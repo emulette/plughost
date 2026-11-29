@@ -15,6 +15,7 @@ mod text_tests;
 #[cfg(test)]
 mod timing_tests;
 use std::collections::HashMap;
+use std::path::Path;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -42,6 +43,7 @@ use plughost_core::{
     ProcessConfig, ProcessMode, SampleFormat,
 };
 
+use super::bundle;
 use super::components::{component, parse_class_id};
 use super::errors::{AuError, NativeError};
 use super::plist::{self, State};
@@ -217,6 +219,28 @@ impl Plugin {
         let info = component(description)
             .filter(|info| info.id == id)
             .ok_or_else(|| AuError::ClassNotFound(class_id.to_owned()))?;
+        Plugin::instantiate(description, info)
+    }
+
+    /// Instantiates the unit with `class_id` that the version 2 `.component` bundle at `bundle`
+    /// lists, which need not be installed: the bundle's units are registered in this process at
+    /// the highest version, so an installed unit with the same class ID is not the one made.
+    ///
+    /// # Safety
+    ///
+    /// Loading the bundle and instantiating its unit runs the bundle's code in this process, as
+    /// for [`Plugin::new`].
+    pub unsafe fn from_bundle(bundle: &Path, class_id: &str) -> Result<Plugin, crate::Error> {
+        let description = parse_class_id(class_id)?;
+        let id = plughost_core::PluginId::new(PluginFormat::AudioUnit, class_id);
+        let info = bundle::unit(bundle, &id)?;
+        Plugin::instantiate(description, info)
+    }
+
+    fn instantiate(
+        description: AudioComponentDescription,
+        info: PluginInfo,
+    ) -> Result<Plugin, crate::Error> {
         let unit = instantiate(description)?;
         let invalidated = Arc::new(AtomicBool::new(false));
         let invalidation = invalidation::Observation::new(&unit, invalidated.clone());

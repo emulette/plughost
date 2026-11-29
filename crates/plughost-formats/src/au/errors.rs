@@ -19,6 +19,9 @@ const FACTORY_PRESET_METADATA: &str =
 const FACTORY_PRESET_SELECTION: &str = "the Audio Unit did not select the requested factory preset";
 const CLASS_ID: &str = "not an Audio Unit class ID (24 hexadecimal digits)";
 const CLASS_NOT_FOUND: &str = "no registered Audio Unit has class ID";
+const BUNDLE: &str = "the Audio Unit bundle could not be read or loaded";
+const BUNDLE_CLASS: &str = "the Audio Unit bundle lists no unit with class ID";
+const FACTORY: &str = "the Audio Unit bundle does not have the factory function it names";
 const INSTANTIATE: &str = "the Audio Unit could not be instantiated";
 const SET_PARAMETER: &str = "the Audio Unit rejected the parameter change";
 const SAMPLE_FORMAT_UNSUPPORTED: &str = "Audio Units process 32-bit float samples only";
@@ -90,6 +93,12 @@ pub(crate) enum AuError {
     ClassId(String),
     /// No registered Audio Unit has the class ID.
     ClassNotFound(String),
+    /// The `.component` bundle at the path could not be read or its executable loaded.
+    Bundle(std::path::PathBuf),
+    /// The bundle's `Info.plist` lists no unit with the class ID.
+    BundleClass(String),
+    /// The bundle does not have the factory function its `Info.plist` names.
+    Factory(String),
     /// The Audio Unit could not be instantiated, with the error it returned if any.
     Instantiate(Option<NativeError>),
     /// Audio Units process 32-bit float samples only.
@@ -151,6 +160,9 @@ impl fmt::Display for AuError {
             AuError::Input(_) => f.write_str(INPUT),
             AuError::ClassId(id) => write!(f, "{CLASS_ID}: {id}"),
             AuError::ClassNotFound(id) => write!(f, "{CLASS_NOT_FOUND} {id}"),
+            AuError::Bundle(path) => write!(f, "{BUNDLE}: {}", path.display()),
+            AuError::BundleClass(id) => write!(f, "{BUNDLE_CLASS} {id}"),
+            AuError::Factory(name) => write!(f, "{FACTORY}: {name}"),
             AuError::Instantiate(_) => f.write_str(INSTANTIATE),
             AuError::SetParameter(status) => write!(f, "{SET_PARAMETER} (OSStatus {status})"),
             AuError::SampleFormatUnsupported(format) => {
@@ -222,8 +234,8 @@ impl AuError {
             Self::Input(_) | Self::ClassId(_) | Self::UnknownEventPort { .. } => {
                 FailureKind::InvalidInput
             }
-            Self::ClassNotFound(_) => FailureKind::NotFound,
-            Self::Instantiate(_) => FailureKind::Load,
+            Self::ClassNotFound(_) | Self::BundleClass(_) => FailureKind::NotFound,
+            Self::Instantiate(_) | Self::Bundle(_) | Self::Factory(_) => FailureKind::Load,
             Self::SetParameter(_) => FailureKind::State,
             Self::SampleFormatUnsupported(_) | Self::NoEditor => FailureKind::Unsupported,
             Self::NoBus(_)

@@ -98,7 +98,8 @@ pub struct BundleScan {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Catalog {
-    /// Every VST3 and CLAP bundle found, in directory priority order.
+    /// Every VST3, CLAP, and (on macOS) Audio Unit `.component` bundle found, in directory
+    /// priority order.
     pub bundles: Vec<BundleScan>,
     /// Allowed Audio Units in the system registry (macOS), read fresh by a helper without loading.
     pub audio_units: ScanOutcome,
@@ -119,6 +120,7 @@ impl BundleScan {
                 let plugin = match class.id.format() {
                     PluginFormat::Vst3 => PluginRef::vst3(&self.path, class_id),
                     PluginFormat::Clap => PluginRef::clap(&self.path, class_id),
+                    PluginFormat::AudioUnit => PluginRef::audio_unit_bundle(&self.path, class_id),
                     // A helper reported a class no bundle can hold.
                     _ => return None,
                 };

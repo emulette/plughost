@@ -58,7 +58,9 @@ fn walk(
         }
         let path = entry.path();
         let is_module = path.extension().is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("vst3") || extension.eq_ignore_ascii_case("clap")
+            extension.eq_ignore_ascii_case("vst3")
+                || extension.eq_ignore_ascii_case("clap")
+                || (cfg!(target_os = "macos") && extension.eq_ignore_ascii_case("component"))
         });
         if is_module {
             found.push(path);

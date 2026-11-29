@@ -1,4 +1,4 @@
-//! Scan mode: load one VST3 or CLAP bundle and report its classes, or list the registered Audio Units. Each
+//! Scan mode: load one VST3, CLAP, or Audio Unit bundle and report its classes, or list the registered Audio Units. Each
 //! message is progress, so loading the module and the work after it each get the application's
 //! stall timeout, and a slow load does not cut off its enumeration and unloading.
 
@@ -12,10 +12,15 @@ use plughost_formats::vst3::Module;
 use crate::Responder;
 
 pub fn scan(bundle: &Path, host: &HostIdentity, responder: &Responder) -> io::Result<()> {
-    let is_clap = bundle
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("clap"));
-    if is_clap {
+    let has_extension = |name: &str| {
+        bundle
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case(name))
+    };
+    if has_extension("component") {
+        return scan_audio_units(bundle, responder);
+    }
+    if has_extension("clap") {
         // SAFETY: plugin code runs only in this helper process, so whatever it does stays in it.
         let entry = match unsafe { plughost_formats::clap::Entry::load(bundle) } {
             Ok(entry) => entry,
@@ -53,6 +58,28 @@ fn send(classes: Vec<plughost_core::PluginInfo>, responder: &Responder) -> io::R
         responder.send(&Response::Class(class))?;
     }
     Ok(())
+}
+
+/// Reports the units of an Audio Unit bundle: loading it registers them, without making any.
+#[cfg(target_os = "macos")]
+fn scan_audio_units(bundle: &Path, responder: &Responder) -> io::Result<()> {
+    match plughost_formats::au::bundle_classes(bundle) {
+        Ok(classes) => {
+            responder.send(&Response::ModuleLoaded)?;
+            send(classes, responder)?;
+            responder.send(&Response::Done)
+        }
+        Err(error) => responder.fail(None, error.failure()),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn scan_audio_units(_: &Path, responder: &Responder) -> io::Result<()> {
+    let failure = plughost_core::Failure::new(
+        plughost_core::FailureKind::Unsupported,
+        crate::errors::AUDIO_UNITS_MACOS,
+    );
+    responder.fail(None, failure)
 }
 
 /// Reports the Audio Units in the system registry. Reading the registry loads no plugin code.

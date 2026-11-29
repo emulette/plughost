@@ -12,6 +12,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `plughost_helper::started_as_helper`: an executable that is also the helper calls it first and
   runs `plughost_helper::run` when the library started it. The library marks each helper it
   starts with the `PLUGHOST_HELPER` environment variable; the helper's arguments are unchanged.
+- Audio Units from a `.component` bundle that is not installed:
+  `PluginRef::audio_unit_bundle(bundle, class_id)` loads the version 2 unit the bundle's
+  `Info.plist` lists, through `Chain` and `plughost_formats::load` alike, even when a unit with the
+  same class ID is installed: the loading process registers the bundle's units at the highest
+  version. `plughost_formats::au::Plugin::from_bundle` and `au::bundle_classes` are the direct
+  forms. On macOS the scanner inspects `.component` bundles in its directories, and their
+  `BundleScan::plugins()` give such references.
+
+### Changed
+
+- `PluginRef::bundle()` is `Some` for an Audio Unit reference made with `audio_unit_bundle`.
+- The internal helper protocol is now 48. Rebuild and distribute the helper with the application.
 
 ## [0.2.6] - 2026-11-14
 

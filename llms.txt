@@ -28,7 +28,7 @@ The application depends on `plughost = "=0.2.6"`. A separate executable depends 
 and IPC handshake, and sets the `PLUGHOST_HELPER` environment variable in each helper it starts.
 An executable that is also the helper (the `plughost` command-line tool is one) checks
 `plughost_helper::started_as_helper()` first in `main` and then only calls `run()`. Keep application and helper versions matched; the internal helper protocol
-is 47, and an application and a helper with different protocol versions fail the handshake with
+is 48, and an application and a helper with different protocol versions fail the handshake with
 `Error::ProtocolVersion`, which carries both versions.
 
 Supported targets are `aarch64-apple-darwin`, on macOS 15 or newer, and
@@ -44,7 +44,8 @@ signing and notarization. On Windows pass the helper `.exe` path.
 
 `plughost-formats` loads native code in the calling process, so its loaders are `unsafe fn`:
 `plughost_formats::load(&plugin_ref, &host)`, `vst3::Module::load` and `load_with_host`,
-`clap::Entry::load(bundle)` and `au::Plugin::new(class_id)`. Their safety condition is trusting
+`clap::Entry::load(bundle)`, `au::Plugin::new(class_id)`, `au::Plugin::from_bundle(bundle, class_id)`
+and `au::bundle_classes(bundle)`. Their safety condition is trusting
 the plugin's code with the whole process, or running it in a process of its own, as plughost's
 helper does. Using a loaded plugin is safe, apart from `open_editor`, which takes a raw parent
 view: `vst3::Plugin::new(&module, ..)`, `clap::Plugin::new(&entry, ..)`, `entry.classes()`,
@@ -69,7 +70,11 @@ and loops: it processes blocks on a thread of its own, which also makes those ca
 
 Construct `Scanner::new(helper_path, cache_path)`. Both arguments are `&Path`. The default
 search covers standard VST3/CLAP directories, `CLAP_PATH`, and the macOS Audio Unit registry.
-Use `.directories(Vec<PathBuf>)` to choose bundle directories explicitly. Native inspection
+Use `.directories(Vec<PathBuf>)` to choose bundle directories explicitly. On macOS the scanner
+also inspects Audio Unit `.component` bundles it finds in those directories, which need not be
+installed: the scan helper loads the bundle and reports the version 2 units its `Info.plist`
+lists under `AudioComponents`, without instantiating them. The default directories do not include
+the Audio Unit `Components` folders, whose installed units come from the registry. Native inspection
 is serial by default; `.jobs(n)` explicitly enables parallel loading (`0` selects `1`).
 On macOS, Audio Unit registry enumeration uses one of those worker slots and overlaps bundle
 inspection when the limit exceeds one. The serial default queries the registry after bundles.
@@ -115,8 +120,16 @@ from the highest priority directory that has it. Persist the `PluginId` (it supp
 `format` of `"vst3"`, `"audio-unit"` or `"clap"` and a `class_id`), not a path, and find the
 installed class with `Catalog::resolve(&id)`, which returns the `PluginRef` to load or `None`.
 A `PluginRef` is the identity and the location: build it with `PluginRef::vst3(bundle, class_id)`,
-`PluginRef::clap(bundle, class_id)` or `PluginRef::audio_unit(class_id)`, or take discovered
-values; Audio Units are found in the system registry, without a bundle.
+`PluginRef::clap(bundle, class_id)`, `PluginRef::audio_unit(class_id)` or
+`PluginRef::audio_unit_bundle(bundle, class_id)`, or take discovered values. Installed Audio Units
+are found in the system registry, without a bundle (`bundle()` is `None`). An Audio Unit reference
+with a bundle loads the unit from that `.component` bundle, installed or not: the process that
+loads it (the helper, or the caller of `plughost_formats::load`) registers the bundle's units at
+the highest version, so `AUAudioUnit` makes the bundle's unit even when a unit with the same class
+ID is installed. A bundle's units are registered once per process and its code stays loaded.
+Discovered `.component` bundles give such references, and the catalog lists a bundle's class ahead
+of the registry's unit with the same ID. Only version 2 units in `.component` bundles load this
+way; Audio Unit app extensions are found through the registry.
 Bundle and preset paths must be valid Unicode. `Chain::spawn`, `load_discovered_preset`,
 `preset_providers` and `discover_presets` reject unrepresentable paths with
 `InputError::PathEncoding` before sending them to a helper, and `discover_presets` rejects a

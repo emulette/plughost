@@ -275,7 +275,7 @@ pub unsafe fn load(
     host: &HostIdentity,
 ) -> Result<Box<dyn HostedPlugin>, Error> {
     host.validate()?;
-    // A VST3 or CLAP reference always has a bundle and an Audio Unit one none.
+    // A VST3 or CLAP reference always has a bundle; an Audio Unit one may have one.
     match (plugin.id().format(), plugin.bundle()) {
         #[cfg(feature = "vst3")]
         (plughost_core::PluginFormat::Vst3, Some(bundle)) => {
@@ -285,9 +285,13 @@ pub unsafe fn load(
             Ok(Box::new(vst3::Plugin::new(&module, class_id, host)?))
         }
         #[cfg(all(feature = "au", target_os = "macos"))]
-        (plughost_core::PluginFormat::AudioUnit, _) => {
+        (plughost_core::PluginFormat::AudioUnit, bundle) => {
+            let class_id = plugin.id().class_id().as_str();
             // SAFETY: the caller accepts running the plugin's code.
-            let plugin = unsafe { au::Plugin::new(plugin.id().class_id().as_str()) }?;
+            let plugin = match bundle {
+                Some(bundle) => unsafe { au::Plugin::from_bundle(bundle, class_id) },
+                None => unsafe { au::Plugin::new(class_id) },
+            }?;
             Ok(Box::new(plugin))
         }
         #[cfg(feature = "clap")]

@@ -127,7 +127,8 @@ impl<'de> Deserialize<'de> for PluginId {
 }
 
 /// A plugin class to load: its identity and where it is installed. VST3 and CLAP classes live in
-/// a bundle; Audio Units have none, the system registry finds them. Build it with the format's
+/// a bundle. The system registry finds installed Audio Units, which have none; an Audio Unit can
+/// also be loaded from a `.component` bundle that is not installed. Build it with the format's
 /// constructor, or take it from the scanner's catalog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginRef {
@@ -164,12 +165,24 @@ impl PluginRef {
         }
     }
 
+    /// The Audio Unit `class_id` that the version 2 `.component` bundle at `bundle` lists, which
+    /// need not be installed. The process that loads it registers the bundle's units at the
+    /// highest version, so a unit installed with the same class ID is not the one loaded.
+    #[must_use]
+    pub fn audio_unit_bundle(bundle: impl Into<PathBuf>, class_id: impl Into<String>) -> PluginRef {
+        PluginRef {
+            id: PluginId::new(PluginFormat::AudioUnit, class_id),
+            bundle: Some(bundle.into()),
+        }
+    }
+
     /// The class's identity.
     pub fn id(&self) -> &PluginId {
         &self.id
     }
 
-    /// The bundle that contains a VST3 or CLAP class; `None` for an Audio Unit.
+    /// The bundle that contains the class; `None` for an Audio Unit found in the system
+    /// registry.
     pub fn bundle(&self) -> Option<&Path> {
         self.bundle.as_deref()
     }

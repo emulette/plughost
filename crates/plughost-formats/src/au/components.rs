@@ -68,38 +68,51 @@ fn info(component: AudioComponent) -> Option<PluginInfo> {
         // SAFETY: AudioComponentCopyName returns a +1 reference.
         .map(|name| unsafe { objc2_core_foundation::CFRetained::from_raw(name) }.to_string())
         .unwrap_or_default();
-    // Registered names read "Manufacturer: Name".
-    let (vendor, name) = full_name
-        .split_once(": ")
-        .map_or((String::new(), full_name.clone()), |(v, n)| {
-            (v.to_owned(), n.to_owned())
-        });
     let mut version = 0u32;
     unsafe { AudioComponentGetVersion(component, NonNull::from(&mut version)) };
-    let instrument = description.componentType == kAudioUnitType_MusicDevice;
     let v3 = AudioComponentFlags(description.componentFlags)
         .contains(AudioComponentFlags::IsV3AudioUnit);
-    Some({
-        let mut plugin_info = PluginInfo::new(
-            PluginId::new(PluginFormat::AudioUnit, class_id(&description)),
-            name,
-            if instrument {
-                PluginKind::Instrument
-            } else {
-                PluginKind::Effect
-            },
-        );
-        plugin_info.vendor = vendor;
-        plugin_info.version = format!(
-            "{}.{}.{}",
-            version >> 16,
-            (version >> 8) & 0xFF,
-            version & 0xFF
-        );
-        plugin_info.sdk_version = if v3 { "AUv3" } else { "AUv2" }.to_owned();
-        plugin_info.categories = vec![if instrument { "Instrument" } else { "Fx" }.to_owned()];
-        plugin_info
-    })
+    Some(plugin_info(&description, &full_name, version, v3))
+}
+
+/// A unit's class information from its description, its registered name ("Manufacturer: Name"),
+/// its version, and whether it is a version 3 unit.
+pub(crate) fn plugin_info(
+    description: &AudioComponentDescription,
+    full_name: &str,
+    version: u32,
+    v3: bool,
+) -> PluginInfo {
+    let (vendor, name) = full_name
+        .split_once(": ")
+        .map_or((String::new(), full_name.to_owned()), |(v, n)| {
+            (v.to_owned(), n.to_owned())
+        });
+    let instrument = description.componentType == kAudioUnitType_MusicDevice;
+    let mut plugin_info = PluginInfo::new(
+        PluginId::new(PluginFormat::AudioUnit, class_id(description)),
+        name,
+        if instrument {
+            PluginKind::Instrument
+        } else {
+            PluginKind::Effect
+        },
+    );
+    plugin_info.vendor = vendor;
+    plugin_info.version = format!(
+        "{}.{}.{}",
+        version >> 16,
+        (version >> 8) & 0xFF,
+        version & 0xFF
+    );
+    plugin_info.sdk_version = if v3 { "AUv3" } else { "AUv2" }.to_owned();
+    plugin_info.categories = vec![if instrument { "Instrument" } else { "Fx" }.to_owned()];
+    plugin_info
+}
+
+/// Whether a component of `component_type` is one the host can use.
+pub(crate) fn supported(component_type: u32) -> bool {
+    TYPES.contains(&component_type)
 }
 
 pub(crate) fn description(
