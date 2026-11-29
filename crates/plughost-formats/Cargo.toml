@@ -9,7 +9,7 @@ readme = "README.md"
 repository.workspace = true
 documentation = "https://docs.rs/plughost-formats"
 publish = true
-include = ["/src/**", "/examples/**", "/Cargo.toml", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 keywords = ["audio", "plugin", "vst3", "clap", "audio-unit"]
 categories = ["multimedia::audio"]
 
@@ -38,11 +38,7 @@ au = [
     "dep:objc2-foundation",
 ]
 
-# Tests and the example load fixtures of these formats.
-[[example]]
-name = "check"
-required-features = ["vst3", "clap", "au"]
-
+# Tests load fixtures of these formats.
 [[test]]
 name = "au"
 required-features = ["au"]

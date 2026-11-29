@@ -1,0 +1,28 @@
+[package]
+name = "plughost-cli"
+description = "Command-line tool that checks and plays VST3, CLAP, and Audio Unit plugins in isolated helper processes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+repository.workspace = true
+publish = true
+include = ["/src/**", "/tests/**", "/Cargo.toml", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+keywords = ["audio", "plugin", "vst3", "clap", "audio-unit"]
+categories = ["multimedia::audio", "command-line-utilities"]
+
+[[bin]]
+name = "plughost"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+plughost.workspace = true
+plughost-helper.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true

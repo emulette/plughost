@@ -20,10 +20,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
   forms. On macOS the scanner inspects `.component` bundles in its directories, and their
   `BundleScan::plugins()` give such references.
 
+- The `plughost` command-line tool (crate `plughost-cli`), its own helper. `plughost check` runs
+  each class of a VST3, CLAP, or `.component` bundle, or of a registered Audio Unit, through
+  loading, processing at six sample rates, latency, project and preset state, reset, host bypass,
+  and automatable parameters, each item in a helper so a crash or hang fails only that item. It
+  prints a table or, with `--json`, a report whose schema is not stable yet, and exits 0, 1 when an
+  item failed, or 2 when it could not run.
+
 ### Changed
 
 - `PluginRef::bundle()` is `Some` for an Audio Unit reference made with `audio_unit_bundle`.
 - The internal helper protocol is now 48. Rebuild and distribute the helper with the application.
+
+### Removed
+
+- The `plughost-formats` `check` example and `scripts/check-plugins.*`; `plughost check` replaces
+  them.
 
 ## [0.2.6] - 2026-11-14
 

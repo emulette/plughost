@@ -1,0 +1,286 @@
+//! The items `plughost check` runs on one class. Each returns what it saw, or the error that
+//! ended it.
+
+use std::time::Instant;
+
+use plughost::{FailureKind, ParameterInfo, StatePurpose, Tail};
+
+use super::session::{
+    ItemError, Session, difference, peak, prepare, render_input, render_signal, stream, tones,
+};
+use crate::errors::{BYPASS_CHANGED, NO_EDIT_RESTORED, NOT_CLEARED, READ_BACK};
+use crate::report::Status;
+
+pub const RATES: [f64; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
+const RATE: f64 = 48_000.0;
+/// Plugins may store normalized values with reduced precision.
+const TOLERANCE: f64 = 1e-3;
+/// Output peak after reset that still counts as cleared, unless the plugin's idle output is
+/// louder.
+const RESIDUE_LIMIT: f64 = 1e-4;
+/// Bypassed output may differ from its input by float rounding alone.
+const BYPASS_TOLERANCE: f64 = 1e-6;
+/// Parameters edited, one after another, until one is restored from the saved state.
+const EDITS: usize = 5;
+/// Parameters written and read back.
+const WRITES: usize = 32;
+
+pub struct Outcome {
+    pub status: Status,
+    pub detail: String,
+}
+
+impl Outcome {
+    fn passed(detail: String) -> Outcome {
+        Outcome {
+            status: Status::Passed,
+            detail,
+        }
+    }
+
+    fn failed(detail: String) -> Outcome {
+        Outcome {
+            status: Status::Failed,
+            detail,
+        }
+    }
+
+    fn skipped(detail: String) -> Outcome {
+        Outcome {
+            status: Status::Skipped,
+            detail,
+        }
+    }
+}
+
+fn tail(tail: Tail) -> String {
+    match tail {
+        Tail::Samples(samples) => format!("{samples} samples"),
+        Tail::Infinite => "infinite".to_owned(),
+        other => format!("{other:?}"),
+    }
+}
+
+pub fn load(session: &mut Session) -> Result<Outcome, ItemError> {
+    let (input, output) = session.load()?;
+    Ok(Outcome::passed(format!(
+        "main buses {input:?} in, {output:?} out"
+    )))
+}
+
+pub fn process(session: &mut Session, sample_rate: f64) -> Result<Outcome, ItemError> {
+    let buses = session.buses;
+    let instrument = session.instrument;
+    let chain = session.prepare(sample_rate)?;
+    let frames = sample_rate as usize;
+    let input = tones(buses.0.channels(), sample_rate, frames);
+    // Rendering fails on NaN or infinite output, so what it returns is finite.
+    let output = render_input(chain, &input, frames, instrument)?;
+    Ok(Outcome::passed(format!(
+        "latency {} samples, tail {}, peak {:.4}",
+        chain.latency(),
+        tail(chain.tail()),
+        peak(&output)
+    )))
+}
+
+/// The reported latency and tail, and a latency change the plugin reports while it processes,
+/// which takes effect when the chain is prepared again.
+pub fn latency(session: &mut Session) -> Result<Outcome, ItemError> {
+    let (buses, instrument) = (session.buses, session.instrument);
+    let chain = session.prepare(RATE)?;
+    let reported = chain.latency();
+    let reported_tail = tail(chain.tail());
+    stream(chain, buses, instrument, RATE, 1.0, false)?;
+    let changed = chain
+        .take_changes()?
+        .changes
+        .iter()
+        .any(|change| change.timing.latency_changed);
+    if !changed {
+        return Ok(Outcome::passed(format!(
+            "latency {reported} samples, tail {reported_tail}, no change while processing"
+        )));
+    }
+    chain.reprepare()?;
+    Ok(Outcome::passed(format!(
+        "latency {reported} samples, then {} as reported while processing, tail {reported_tail}",
+        chain.latency()
+    )))
+}
+
+fn value(parameters: &[(ParameterInfo, Option<f64>)], id: u64) -> Option<f64> {
+    parameters
+        .iter()
+        .find(|(parameter, _)| parameter.id == id)
+        .and_then(|(_, value)| *value)
+}
+
+/// A value away from `before`, on the parameter's steps.
+fn edited_value(parameter: &ParameterInfo, before: Option<f64>) -> f64 {
+    let requested = if before.is_some_and(|before| before > 0.5) {
+        0.25
+    } else {
+        0.75
+    };
+    match parameter.step_count {
+        0 => requested,
+        steps => (requested * f64::from(steps)).round() / f64::from(steps),
+    }
+}
+
+/// Parameters a user could edit, continuous ones first.
+fn editable(parameters: Vec<(ParameterInfo, Option<f64>)>) -> Vec<(ParameterInfo, Option<f64>)> {
+    let mut editable: Vec<_> = parameters
+        .into_iter()
+        .filter(|(parameter, _)| {
+            let flags = &parameter.flags;
+            flags.automatable
+                && !flags.read_only
+                && !flags.hidden
+                && !flags.bypass
+                && !flags.program_change
+        })
+        .collect();
+    editable.sort_by_key(|(parameter, _)| parameter.step_count != 0);
+    editable
+}
+
+/// Edits a parameter, saves the state for `purpose`, and restores it into a new instance, which
+/// must have the edit: its value, or its output where the controller's value lags.
+pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, ItemError> {
+    let (buses, instrument) = (session.buses, session.instrument);
+    let chain = session.prepare(RATE)?;
+    let unedited = match chain.save_state(0, purpose) {
+        Err(error) if error.kind() == FailureKind::Unsupported => {
+            return Ok(Outcome::skipped(crate::describe(&error)));
+        }
+        result => result?,
+    };
+    let candidates = editable(chain.parameters(0)?);
+    let mut baseline = session.spawn()?;
+    baseline.restore_state(0, &unedited, purpose)?;
+    if candidates.is_empty() {
+        return Ok(Outcome::passed(
+            "saved and restored; no editable parameter".to_owned(),
+        ));
+    }
+    prepare(&mut baseline, buses, RATE)?;
+    let unedited_output = render_signal(&mut baseline, buses, instrument, RATE, 1.0)?;
+    drop(baseline);
+    for (parameter, before) in candidates.into_iter().take(EDITS) {
+        let expected = edited_value(&parameter, before);
+        let chain = session.prepare(RATE)?;
+        chain.set_parameter(0, parameter.id, expected)?;
+        let state = chain.save_state(0, purpose)?;
+        let mut fresh = session.spawn()?;
+        fresh.restore_state(0, &state, purpose)?;
+        // Some Audio Units list their parameters only once prepared.
+        prepare(&mut fresh, buses, RATE)?;
+        let restored = value(&fresh.parameters(0)?, parameter.id);
+        if restored.is_some_and(|restored| (restored - expected).abs() < TOLERANCE) {
+            return Ok(Outcome::passed(format!(
+                "\"{}\" restored at {expected:.3}",
+                parameter.title
+            )));
+        }
+        // The controller's value can lag: output that matches the edited instance and differs
+        // from the unedited one also shows the edit was restored.
+        let restored_output = render_signal(&mut fresh, buses, instrument, RATE, 1.0)?;
+        let chain = session.prepare(RATE)?;
+        let edited_output = render_signal(chain, buses, instrument, RATE, 1.0)?;
+        if difference(&edited_output, &restored_output) == 0.0
+            && difference(&restored_output, &unedited_output) > 0.0
+        {
+            return Ok(Outcome::passed(format!(
+                "\"{}\" restored: the new instance sounds edited",
+                parameter.title
+            )));
+        }
+    }
+    Ok(Outcome::failed(NO_EDIT_RESTORED.to_owned()))
+}
+
+/// Reset clears the audio the plugin holds, down to its own output for silence.
+pub fn reset(session: &mut Session) -> Result<Outcome, ItemError> {
+    let (buses, instrument) = (session.buses, session.instrument);
+    let chain = session.prepare(RATE)?;
+    // Some plugins make sound of their own with no input (analog noise emulation); a fresh
+    // instance's output for silence is the floor reset is judged against. The blocks are not
+    // aligned for latency, so audio a delay line holds shows.
+    let idle = stream(chain, buses, instrument, RATE, 0.5, true)?;
+    stream(chain, buses, instrument, RATE, 1.0, false)?;
+    let start = Instant::now();
+    chain.reset()?;
+    let milliseconds = start.elapsed().as_secs_f64() * 1000.0;
+    let residue = stream(chain, buses, instrument, RATE, 0.5, true)?;
+    let detail = format!("reset {milliseconds:.0} ms, residue {residue:.2e}, idle {idle:.2e}");
+    Ok(if residue <= RESIDUE_LIMIT.max(2.0 * idle) {
+        Outcome::passed(detail)
+    } else {
+        Outcome::failed(format!("{NOT_CLEARED}: {detail}"))
+    })
+}
+
+/// With the host bypass on, the main output is the main input delayed by the latency, which a
+/// render removes.
+pub fn host_bypass(session: &mut Session) -> Result<Outcome, ItemError> {
+    if session.instrument {
+        return Ok(Outcome::skipped(
+            "instruments have no main input".to_owned(),
+        ));
+    }
+    let (input_layout, output_layout) = session.buses;
+    let chain = session.prepare(RATE)?;
+    chain.set_host_bypass(0, true)?;
+    let frames = RATE as usize / 2;
+    let input = tones(input_layout.channels(), RATE, frames);
+    let output = render_input(chain, &input, frames, false)?;
+    chain.set_host_bypass(0, false)?;
+    if input_layout.channels() != output_layout.channels() {
+        return Ok(Outcome::passed(format!(
+            "processed {input_layout:?} into {output_layout:?}; output not compared"
+        )));
+    }
+    let difference = difference(&output, &input);
+    let detail = format!("largest difference from the input {difference:.2e}");
+    Ok(if difference <= BYPASS_TOLERANCE {
+        Outcome::passed(detail)
+    } else {
+        Outcome::failed(format!("{BYPASS_CHANGED}: {detail}"))
+    })
+}
+
+/// Writes automatable parameters one at a time and reads each back.
+pub fn parameters(session: &mut Session) -> Result<Outcome, ItemError> {
+    let chain = session.prepare(RATE)?;
+    // A host may change an automatable parameter at any time; others, such as one that changes
+    // the ranges of others, may take a value only while the plugin is inactive.
+    let writable: Vec<_> = editable(chain.parameters(0)?)
+        .into_iter()
+        .take(WRITES)
+        .collect();
+    if writable.is_empty() {
+        return Ok(Outcome::skipped("no automatable parameter".to_owned()));
+    }
+    let mut differing = Vec::new();
+    for (parameter, before) in &writable {
+        let written = edited_value(parameter, *before);
+        chain.set_parameter(0, parameter.id, written)?;
+        let read = value(&chain.parameters(0)?, parameter.id);
+        if !read.is_some_and(|read| (read - written).abs() < TOLERANCE) {
+            differing.push(format!(
+                "\"{}\" wrote {written:.3}, read {read:.3?}",
+                parameter.title
+            ));
+        }
+    }
+    Ok(if differing.is_empty() {
+        Outcome::passed(format!(
+            "{} parameters written and read back",
+            writable.len()
+        ))
+    } else {
+        Outcome::failed(format!("{READ_BACK}: {}", differing.join("; ")))
+    })
+}

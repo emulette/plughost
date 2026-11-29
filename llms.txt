@@ -967,7 +967,7 @@ stdout is discarded. Applications own recovery decisions and user-facing reporti
 Repository examples are `plughost --example scan`, `plughost --example render` (an offline
 batch with a state snapshot and recovery), `plughost --example realtime` (an audio callback
 driving a realtime endpoint, with resynchronization and recovery), `plughost --example editor`,
-`plughost-helper --example helper`, and `plughost-formats --example check`.
+and `plughost-helper --example helper`.
 Run them through `cargo run -p <crate> --example <name> -- <arguments>`; each source file
 lists its arguments. Native loading can show license dialogs, so select plugins explicitly.
 

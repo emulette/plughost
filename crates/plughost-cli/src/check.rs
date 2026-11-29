@@ -1,0 +1,151 @@
+//! `plughost check`: runs each class of a target through the formats' own APIs in a helper, one
+//! item at a time. An item that crashes or hangs the helper fails, and the next item starts a new
+//! helper.
+
+mod items;
+mod session;
+
+use std::io::Write;
+use std::path::Path;
+use std::time::Duration;
+
+use plughost::{
+    HostIdentity, PluginInfo, PluginKind, PluginRef, SpawnOptions, StatePurpose, Timeouts,
+};
+
+use crate::report::{ClassReport, Item, Report, Status, write_json, write_table};
+use crate::target::{Discovery, Target, discover};
+use crate::{Exit, ToolError, errors};
+use items::{Outcome, RATES};
+use session::{ItemError, Session};
+
+#[derive(clap::Args)]
+pub struct Arguments {
+    /// A `.vst3`, `.clap`, or `.component` bundle, or `au:<class ID>` for a registered Audio Unit
+    target: Target,
+    /// Check only the class with this ID
+    #[arg(long, value_name = "ID")]
+    class: Option<String>,
+    /// Print the report as JSON
+    #[arg(long)]
+    json: bool,
+    /// Seconds a helper may take to answer a processing or control request, or a scan to make
+    /// progress, before the item fails
+    #[arg(long, value_name = "SECONDS")]
+    timeout: Option<u64>,
+}
+
+pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
+    let timeout = arguments.timeout.map(Duration::from_secs);
+    let discovery = discover(
+        helper,
+        &arguments.target,
+        arguments.class.as_deref(),
+        timeout,
+    )?;
+    let (scan, classes) = match discovery {
+        Discovery::Found(classes) => (
+            item(
+                "scan",
+                None,
+                Status::Passed,
+                format!("{} classes", classes.len()),
+            ),
+            classes,
+        ),
+        Discovery::Failed(detail) => (item("scan", None, Status::Failed, detail), Vec::new()),
+    };
+    let mut timeouts = Timeouts::default();
+    if let Some(timeout) = timeout {
+        timeouts.process = timeout;
+        timeouts.control = timeout;
+    }
+    let options = SpawnOptions::new(HostIdentity::default(), timeouts);
+    let classes = classes
+        .iter()
+        .map(|(plugin, info)| check_class(helper, plugin, info, &options))
+        .collect();
+    let report = Report::new(arguments.target.to_string(), scan, classes);
+    let written = if arguments.json {
+        write_json(&report, out)
+    } else {
+        write_table(&report, out)
+    };
+    written.map_err(|error| ToolError::new(errors::WRITE, &error))?;
+    Ok(if report.passed {
+        Exit::Passed
+    } else {
+        Exit::Failed
+    })
+}
+
+fn item(name: &'static str, sample_rate: Option<f64>, status: Status, detail: String) -> Item {
+    Item {
+        name,
+        sample_rate,
+        status,
+        detail,
+    }
+}
+
+fn check_class(
+    helper: &Path,
+    plugin: &PluginRef,
+    info: &PluginInfo,
+    options: &SpawnOptions,
+) -> ClassReport {
+    let instrument = info.kind == PluginKind::Instrument;
+    let mut session = Session::new(helper, plugin, options.clone(), instrument);
+    let mut items = Vec::new();
+    let mut record = |session: &mut Session,
+                      name: &'static str,
+                      sample_rate: Option<f64>,
+                      result: Result<Outcome, ItemError>| {
+        let item = match result {
+            Ok(outcome) => item(name, sample_rate, outcome.status, outcome.detail),
+            Err(error) => {
+                session.discard();
+                item(name, sample_rate, Status::Failed, error.describe())
+            }
+        };
+        let failed = item.status == Status::Failed;
+        items.push(item);
+        failed
+    };
+    let result = items::load(&mut session);
+    if !record(&mut session, "load", None, result) {
+        for rate in RATES {
+            let result = items::process(&mut session, rate);
+            record(&mut session, "process", Some(rate), result);
+        }
+        let result = items::latency(&mut session);
+        record(&mut session, "latency", None, result);
+        let result = items::state(&mut session, StatePurpose::Project);
+        record(&mut session, "state (project)", None, result);
+        let result = items::state(&mut session, StatePurpose::Preset);
+        record(&mut session, "state (preset)", None, result);
+        let result = items::reset(&mut session);
+        record(&mut session, "reset", None, result);
+        let result = items::host_bypass(&mut session);
+        record(&mut session, "host bypass", None, result);
+        let result = items::parameters(&mut session);
+        record(&mut session, "parameters", None, result);
+    }
+    ClassReport {
+        id: info.id.class_id().to_string(),
+        format: format_name(plugin),
+        name: info.name.clone(),
+        vendor: info.vendor.clone(),
+        version: info.version.clone(),
+        kind: if instrument { "instrument" } else { "effect" },
+        items,
+    }
+}
+
+fn format_name(plugin: &PluginRef) -> &'static str {
+    match plugin.id().format() {
+        plughost::PluginFormat::Vst3 => "vst3",
+        plughost::PluginFormat::Clap => "clap",
+        _ => "audio-unit",
+    }
+}
