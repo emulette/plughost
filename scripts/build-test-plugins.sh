@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the VST3 and CLAP plugins the integration tests load into target/test-plugins:
+# Builds the VST3, CLAP, and Audio Unit plugins the integration tests load into target/test-plugins:
 #   plughost-test-delay.{vst3,clap}  from test-plugins/delay, and its faulty variants
 #                                    plughost-test-{crash,hang}-{in-process,on-scan}, -noop-reset,
 #                                    -latency-overflow, -large-state, -stall-main-thread,
@@ -18,6 +18,9 @@
 #                                    plughost-test-routing-strict.vst3
 #   again.vst3, again-simple.vst3, adelay.vst3, note-expression-synth.vst3, host-checker.vst3,
 #   utf16-name.vst3                  VST3 SDK examples (MIT); VST3_SDK_DIR reuses a complete SDK
+#   plughost-test-au.component       from test-plugins/au, and its faulty variants
+#                                    plughost-test-au-{crash,hang}.component (the same binary; each
+#                                    bundle registers the subtype that picks its variant)
 # For macOS; use build-test-plugins.ps1 on Windows.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -57,6 +60,56 @@ for variant in delay crash-in-process hang-in-process crash-on-scan hang-on-scan
         package "$root/target/release/libplughost_test_delay.dylib" "plughost-test-$variant" "$extension"
     done
 done
+# component <name> <subtype> <unit name>: wraps the AU test unit as a signed <name>.component bundle
+# whose Info.plist registers it under <subtype>
+component() {
+    path="$out/$1.component"
+    rm -rf "$path"
+    mkdir -p "$path/Contents/MacOS"
+    cp "$root/target/release/libplughost_test_au.dylib" "$path/Contents/MacOS/$1"
+    cat > "$path/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>$1</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.studio.plughost.$1.component</string>
+    <key>CFBundlePackageType</key>
+    <string>BNDL</string>
+    <key>CFBundleVersion</key>
+    <string>1.0.0</string>
+    <key>AudioComponents</key>
+    <array>
+        <dict>
+            <key>type</key>
+            <string>aufx</string>
+            <key>subtype</key>
+            <string>$2</string>
+            <key>manufacturer</key>
+            <string>Plgh</string>
+            <key>name</key>
+            <string>$3</string>
+            <key>version</key>
+            <integer>65536</integer>
+            <key>factoryFunction</key>
+            <string>PlughostTestAUFactory</string>
+            <key>sandboxSafe</key>
+            <true/>
+        </dict>
+    </array>
+</dict>
+</plist>
+PLIST
+    codesign --force --sign - "$path"
+}
+
+cargo build --release --locked -p plughost-test-au --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
+component plughost-test-au ptau "plughost: test AU"
+component plughost-test-au-crash ptcr "plughost: test AU crash"
+component plughost-test-au-hang pthg "plughost: test AU hang"
+
 cargo build --release --locked -p plughost-test-synth --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
 for extension in vst3 clap; do
     package "$root/target/release/libplughost_test_synth.dylib" plughost-test-synth "$extension"

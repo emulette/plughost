@@ -5,6 +5,7 @@ members = [
     "crates/plughost-formats",
     "crates/plughost-helper",
     "crates/plughost",
+    "test-plugins/au",
     "test-plugins/delay",
     "test-plugins/presets",
     "test-plugins/routing",

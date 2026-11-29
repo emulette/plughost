@@ -9,6 +9,7 @@ run() {
     "$@"
 }
 run scripts/build-test-plugins.sh
+run scripts/macos/auval-test-au.sh
 run scripts/build-helper.sh
 # Benchmarks are ignored tests too; they run on their own, in release mode. Moving a dialog in
 # from another display needs that display, which PLUGHOST_TEST_DISPLAY names; CI runners have one.

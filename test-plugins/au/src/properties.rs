@@ -1,0 +1,291 @@
+//! The unit's properties.
+
+use std::ffi::c_void;
+use std::ptr::NonNull;
+
+use objc2_audio_toolbox::{
+    AUChannelInfo, AudioUnitCocoaViewInfo, AudioUnitConnection, AudioUnitParameterInfo,
+    AudioUnitParameterOptions, AudioUnitParameterUnit, AudioUnitPropertyID, AudioUnitScope,
+    kAudioUnitErr_FormatNotSupported, kAudioUnitErr_Initialized, kAudioUnitErr_InvalidProperty,
+    kAudioUnitProperty_ClassInfo, kAudioUnitProperty_CocoaUI, kAudioUnitProperty_ElementCount,
+    kAudioUnitProperty_Latency, kAudioUnitProperty_MakeConnection,
+    kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitProperty_ParameterInfo,
+    kAudioUnitProperty_ParameterList, kAudioUnitProperty_SampleRate,
+    kAudioUnitProperty_SetRenderCallback, kAudioUnitProperty_StreamFormat,
+    kAudioUnitProperty_SupportedNumChannels, kAudioUnitProperty_TailTime, kAudioUnitScope_Global,
+    kAudioUnitScope_Input, kAudioUnitScope_Output,
+};
+use objc2_core_audio_types::AudioStreamBasicDescription;
+use objc2_core_foundation::{CFRetained, CFString};
+
+use crate::unit::{
+    GAIN, LATENCY, MAX_LATENCY, OsStatus, RenderCallback, Source, State, state, stereo,
+};
+use crate::{state as class_info, view};
+
+// Property IDs under names that can be matched on.
+const CLASS_INFO: AudioUnitPropertyID = kAudioUnitProperty_ClassInfo;
+const MAKE_CONNECTION: AudioUnitPropertyID = kAudioUnitProperty_MakeConnection;
+const SAMPLE_RATE: AudioUnitPropertyID = kAudioUnitProperty_SampleRate;
+const PARAMETER_LIST: AudioUnitPropertyID = kAudioUnitProperty_ParameterList;
+const PARAMETER_INFO: AudioUnitPropertyID = kAudioUnitProperty_ParameterInfo;
+const STREAM_FORMAT: AudioUnitPropertyID = kAudioUnitProperty_StreamFormat;
+const ELEMENT_COUNT: AudioUnitPropertyID = kAudioUnitProperty_ElementCount;
+const LATENCY_TIME: AudioUnitPropertyID = kAudioUnitProperty_Latency;
+const SUPPORTED_NUM_CHANNELS: AudioUnitPropertyID = kAudioUnitProperty_SupportedNumChannels;
+const MAXIMUM_FRAMES_PER_SLICE: AudioUnitPropertyID = kAudioUnitProperty_MaximumFramesPerSlice;
+const TAIL_TIME: AudioUnitPropertyID = kAudioUnitProperty_TailTime;
+const SET_RENDER_CALLBACK: AudioUnitPropertyID = kAudioUnitProperty_SetRenderCallback;
+const COCOA_UI: AudioUnitPropertyID = kAudioUnitProperty_CocoaUI;
+
+/// The size of a property, or `None` when the unit does not have it there.
+fn property_size(id: AudioUnitPropertyID, scope: AudioUnitScope, element: u32) -> Option<usize> {
+    let global = scope == kAudioUnitScope_Global;
+    let input = scope == kAudioUnitScope_Input && element == 0;
+    let bus = (input || scope == kAudioUnitScope_Output) && element == 0;
+    Some(match id {
+        CLASS_INFO if global => size_of::<*const c_void>(),
+        MAKE_CONNECTION if input => size_of::<AudioUnitConnection>(),
+        SET_RENDER_CALLBACK if input => size_of::<RenderCallback>(),
+        SAMPLE_RATE if global || bus => size_of::<f64>(),
+        STREAM_FORMAT if bus => size_of::<AudioStreamBasicDescription>(),
+        PARAMETER_LIST => usize::from(global) * 2 * size_of::<u32>(),
+        PARAMETER_INFO if global && element <= LATENCY => size_of::<AudioUnitParameterInfo>(),
+        ELEMENT_COUNT => size_of::<u32>(),
+        LATENCY_TIME | TAIL_TIME if global => size_of::<f64>(),
+        SUPPORTED_NUM_CHANNELS if global => size_of::<AUChannelInfo>(),
+        MAXIMUM_FRAMES_PER_SLICE if global => size_of::<u32>(),
+        COCOA_UI if global => size_of::<AudioUnitCocoaViewInfo>(),
+        _ => return None,
+    })
+}
+
+fn writable(id: AudioUnitPropertyID) -> bool {
+    matches!(
+        id,
+        CLASS_INFO
+            | MAKE_CONNECTION
+            | SET_RENDER_CALLBACK
+            | SAMPLE_RATE
+            | STREAM_FORMAT
+            | MAXIMUM_FRAMES_PER_SLICE
+    )
+}
+
+pub(crate) unsafe extern "C-unwind" fn get_property_info(
+    _: NonNull<c_void>,
+    id: AudioUnitPropertyID,
+    scope: AudioUnitScope,
+    element: u32,
+    size: *mut u32,
+    can_write: *mut u8,
+) -> OsStatus {
+    let Some(bytes) = property_size(id, scope, element) else {
+        return kAudioUnitErr_InvalidProperty;
+    };
+    // SAFETY: the caller passes null or valid outputs.
+    unsafe {
+        if let Some(size) = size.as_mut() {
+            *size = bytes as u32;
+        }
+        if let Some(can_write) = can_write.as_mut() {
+            *can_write = u8::from(writable(id));
+        }
+    }
+    0
+}
+
+fn parameter_info(id: u32) -> AudioUnitParameterInfo {
+    let (name, unit, max, default) = if id == GAIN {
+        ("Gain", AudioUnitParameterUnit::LinearGain, 2.0, 1.0)
+    } else {
+        (
+            "Latency",
+            AudioUnitParameterUnit::SampleFrames,
+            MAX_LATENCY as f32,
+            0.0,
+        )
+    };
+    AudioUnitParameterInfo {
+        name: [0; 52],
+        unitName: std::ptr::null(),
+        clumpID: 0,
+        // Released by the caller, as the flag says.
+        cfNameString: CFRetained::into_raw(CFString::from_str(name)).as_ptr(),
+        unit,
+        minValue: 0.0,
+        maxValue: max,
+        defaultValue: default,
+        flags: AudioUnitParameterOptions::Flag_IsReadable
+            | AudioUnitParameterOptions::Flag_IsWritable
+            | AudioUnitParameterOptions::Flag_HasCFNameString
+            | AudioUnitParameterOptions::Flag_CFNameRelease,
+    }
+}
+
+/// Writes `value` to a property's output, checking the size the caller offers.
+///
+/// # Safety
+///
+/// `data` must be writable for `*size` bytes and `size` valid.
+unsafe fn put<T>(data: *mut c_void, size: *mut u32, value: T) -> OsStatus {
+    // SAFETY: as the caller guarantees.
+    unsafe {
+        if (*size as usize) < size_of::<T>() {
+            return kAudioUnitErr_InvalidProperty;
+        }
+        data.cast::<T>().write_unaligned(value);
+        *size = size_of::<T>() as u32;
+    }
+    0
+}
+
+fn format(state: &State, scope: AudioUnitScope) -> AudioStreamBasicDescription {
+    if scope == kAudioUnitScope_Input {
+        state.input
+    } else {
+        state.output
+    }
+}
+
+pub(crate) unsafe extern "C-unwind" fn get_property(
+    this: NonNull<c_void>,
+    id: AudioUnitPropertyID,
+    scope: AudioUnitScope,
+    element: u32,
+    data: *mut c_void,
+    size: *mut u32,
+) -> OsStatus {
+    if property_size(id, scope, element).is_none() {
+        return kAudioUnitErr_InvalidProperty;
+    }
+    let state = state(this);
+    // SAFETY: the caller passes an output of the size the property info reported.
+    unsafe {
+        match id {
+            CLASS_INFO => put(data, size, class_info::save(&state)),
+            SAMPLE_RATE => put(data, size, format(&state, scope).mSampleRate),
+            STREAM_FORMAT => put(data, size, format(&state, scope)),
+            PARAMETER_LIST if scope == kAudioUnitScope_Global => put(data, size, [GAIN, LATENCY]),
+            PARAMETER_LIST => {
+                *size = 0;
+                0
+            }
+            PARAMETER_INFO => put(data, size, parameter_info(element)),
+            ELEMENT_COUNT => put(data, size, 1u32),
+            LATENCY_TIME => put(
+                data,
+                size,
+                f64::from(state.latency) / state.output.mSampleRate,
+            ),
+            TAIL_TIME => put(data, size, 0.0f64),
+            SUPPORTED_NUM_CHANNELS => put(
+                data,
+                size,
+                AUChannelInfo {
+                    inChannels: 2,
+                    outChannels: 2,
+                },
+            ),
+            MAXIMUM_FRAMES_PER_SLICE => put(data, size, state.max_frames),
+            COCOA_UI => match view::info() {
+                Some(info) => put(data, size, info),
+                None => kAudioUnitErr_InvalidProperty,
+            },
+            // Connections and render callbacks are set, not read.
+            _ => kAudioUnitErr_InvalidProperty,
+        }
+    }
+}
+
+/// Takes a new format for the input or output, refused while initialized unless it is the same.
+fn set_format(
+    state: &mut State,
+    scope: AudioUnitScope,
+    new: AudioStreamBasicDescription,
+) -> OsStatus {
+    if new != stereo(new.mSampleRate) || new.mSampleRate <= 0.0 {
+        return kAudioUnitErr_FormatNotSupported;
+    }
+    let current = if scope == kAudioUnitScope_Input {
+        &mut state.input
+    } else {
+        &mut state.output
+    };
+    if *current == new {
+        return 0;
+    }
+    if state.initialized {
+        return kAudioUnitErr_Initialized;
+    }
+    *current = new;
+    0
+}
+
+pub(crate) unsafe extern "C-unwind" fn set_property(
+    this: NonNull<c_void>,
+    id: AudioUnitPropertyID,
+    scope: AudioUnitScope,
+    element: u32,
+    data: *const c_void,
+    size: u32,
+) -> OsStatus {
+    let expected = property_size(id, scope, element);
+    if expected.is_some_and(|expected| (size as usize) < expected) {
+        return kAudioUnitErr_InvalidProperty;
+    }
+    let mut state = state(this);
+    // SAFETY: the caller passes `size` readable bytes, at least the property's size.
+    unsafe {
+        match (id, expected) {
+            (CLASS_INFO, Some(_)) => {
+                class_info::restore(state, data.cast::<*const c_void>().read_unaligned())
+            }
+            (MAKE_CONNECTION, Some(_)) => {
+                let connection = data.cast::<AudioUnitConnection>().read_unaligned();
+                state.source = if connection.sourceAudioUnit.is_null() {
+                    Source::Silence
+                } else {
+                    Source::Connection(connection)
+                };
+                0
+            }
+            (SET_RENDER_CALLBACK, Some(_)) => {
+                let callback = data.cast::<RenderCallback>().read_unaligned();
+                state.source = match callback.proc {
+                    Some(proc) => Source::Callback(proc, callback.ref_con),
+                    None => Source::Silence,
+                };
+                0
+            }
+            (SAMPLE_RATE, Some(_)) => {
+                let rate = data.cast::<f64>().read_unaligned();
+                let scopes: &[AudioUnitScope] = if scope == kAudioUnitScope_Global {
+                    &[kAudioUnitScope_Input, kAudioUnitScope_Output]
+                } else {
+                    &[scope]
+                };
+                for &scope in scopes {
+                    let status = set_format(&mut state, scope, stereo(rate));
+                    if status != 0 {
+                        return status;
+                    }
+                }
+                0
+            }
+            (STREAM_FORMAT, Some(_)) => set_format(
+                &mut state,
+                scope,
+                data.cast::<AudioStreamBasicDescription>().read_unaligned(),
+            ),
+            (MAXIMUM_FRAMES_PER_SLICE, Some(_)) => {
+                let frames = data.cast::<u32>().read_unaligned();
+                state.set_max_frames(frames);
+                0
+            }
+            (_, Some(_)) => kAudioUnitErr_InvalidProperty,
+            // Hosts also set properties this unit has no use for, such as host callbacks.
+            (_, None) => 0,
+        }
+    }
+}
