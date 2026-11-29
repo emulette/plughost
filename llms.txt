@@ -16,6 +16,7 @@ Use the typed API documentation for complete signatures.
 - [In-process formats](https://docs.rs/plughost-formats/0.2.6/plughost_formats/)
 - [Helper runtime](https://docs.rs/plughost-helper/0.2.6/plughost_helper/)
 - [Remote editor capture (macOS)](https://docs.rs/plughost-capture/0.2.6/plughost_capture/)
+- [The `plughost` command](crates/plughost-cli/README.md)
 - [Application exports](crates/plughost/src/lib.rs)
 - [Changes](CHANGELOG.md)
 
@@ -961,6 +962,43 @@ was activated with, its tail, a restart request, and a pending latency change. `
 bounded structured plugin logs and helper failures. Unread helper-local diagnostics are lost
 when that helper exits. Startup errors and arbitrary plugin stderr remain on stderr; plugin
 stdout is discarded. Applications own recovery decisions and user-facing reporting.
+
+## Command line
+
+The `plughost-cli` crate builds the `plughost` command (`cargo install --locked plughost-cli`),
+which is its own helper: it starts helpers from its own executable, and `main` runs
+`plughost_helper::run()` when `plughost_helper::started_as_helper()` is true. A target is a
+`.vst3`, `.clap`, or `.component` bundle (scanned with `Scanner::retry` in a temporary cache), or
+`au:<class ID>` for a registered Audio Unit; `--class <ID>` selects one class.
+
+`plughost check <target> [--class <ID>] [--json] [--timeout <seconds>]` checks each class on a
+`Chain`, item by item: `load` (the main layouts), `process` at 44.1, 48, 88.2, 96, 176.4 and 192
+kHz (a one-second render of tones, or a note for instruments), `latency` (reported latency and
+tail, and a latency change reported while processing, applied by preparing again), `state
+(project)` and `state (preset)` (an automatable parameter edited, saved, and restored into a new
+instance, judged by the value or by output that matches the edit; skipped when the purpose is
+unsupported), `reset` (output for silence after reset, without latency alignment, at most
+`max(1e-4, 2 × the fresh instance's output for silence)`), `host bypass` (the main output equals
+the input once latency is removed; skipped for instruments), and `parameters` (up to 32
+automatable parameters written and read back within 1e-3). An item that ends in an error fails,
+and the next item starts a new helper; a latency over ten seconds fails each item that renders.
+`--timeout` sets the chain's process and control timeouts and the scan stall timeout. Exit codes
+are stable: 0 when no item failed, 1 when the scan or an item failed, 2 when the command could not
+run (no bundle at the path, no such class, no helper). With `--json` the report on standard
+output is `{ schema: 1, stable: false, target, scan, classes: [{ id, format ("vst3", "clap" or
+"audio-unit"), name, vendor, version, kind ("effect" or "instrument"), items }], passed }`, where
+`scan` and each item are `{ name, sample_rate (process items only), status ("passed", "failed"
+or "skipped"), detail }`. Schema 1 is not stable: fields may still change.
+
+`plughost run <target> [--class <ID>] [--input <file.wav>] [--state <file>] [--quantum <frames>]
+[--no-editor]` plays the class on a realtime endpoint through the default output device (cpal,
+32-bit float), asking for callbacks of `--quantum` frames (default 256) within the device's range.
+Effects process the WAV file (hound), looped and converted to the device's rate (rubato), or a
+tone; instruments play a note held one second of every two. The editor opens in the helper's
+window. Enter ends the run and saves the project state with `PluginState::to_bytes` to the state
+file, `<class ID>.plughost-state` in the current directory unless `--state` names one; a run with
+an existing state file restores it, and refuses one of another class. A helper that exits or
+stalls is recovered with `recover_realtime` from a snapshot taken every few seconds.
 
 ## Development and examples
 

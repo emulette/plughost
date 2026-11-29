@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run a clean application and helper against cargo package artifacts."""
+"""Build and run a clean application, helper, and plughost command against cargo package artifacts."""
 
 import argparse
 import json
@@ -26,7 +26,8 @@ def main() -> None:
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"], cwd=root
     ))
-    names = ["plughost-core", "plughost-formats", "plughost-helper", "plughost", "plughost-capture"]
+    libraries = ["plughost-core", "plughost-formats", "plughost-helper", "plughost", "plughost-capture"]
+    names = libraries + ["plughost-cli"]
     version = next(p["version"] for p in metadata["packages"] if p["name"] == "plughost")
     # The consumer below builds every crate from these archives. Cargo's own verification would
     # reuse sources it extracted earlier for the same unreleased version.
@@ -45,10 +46,11 @@ def main() -> None:
             # Archives were created above by cargo from this checkout.
             contents.extractall(consumer / "crates")
     patches = "\n".join(
-        f'{name} = {{ path = "crates/{name}-{version}" }}' for name in names
+        f'{name} = {{ path = "crates/{name}-{version}" }}' for name in libraries
     )
+    # The packaged command is a member as it was published, its dependencies patched in.
     (consumer / "Cargo.toml").write_text(
-        '[workspace]\nmembers = ["app", "helper"]\nresolver = "3"\n'
+        f'[workspace]\nmembers = ["app", "helper", "crates/plughost-cli-{version}"]\nresolver = "3"\n'
         f"[patch.crates-io]\n{patches}\n", encoding="utf-8"
     )
     # The application also builds plughost-capture, which is empty off macOS.
@@ -86,6 +88,13 @@ def main() -> None:
         helper = app / "Contents/MacOS/package-helper"
     run([str(build / "release" / f"package-app{suffix}"), str(helper),
          str(root / "target/test-plugins"), str(consumer / "scan.json")], consumer)
+    # The packaged command is its own helper; it checks the working test plugins.
+    command = str(build / "release" / f"plughost{suffix}")
+    bundles = ["plughost-test-delay.vst3", "plughost-test-delay.clap"]
+    if sys.platform == "darwin":
+        bundles.append("plughost-test-au.component")
+    for bundle in bundles:
+        run([command, "check", str(root / "target/test-plugins" / bundle)], consumer)
 
 
 if __name__ == "__main__":

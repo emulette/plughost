@@ -3,6 +3,7 @@
 plughost loads VST3, Audio Unit, and CLAP plugins for offline and realtime audio processing in
 Rust.
 Each plugin chain runs in a helper process, isolating plugin crashes and hangs from the application.
+The `plughost` command checks and plays plugin bundles the same way; see [Command line](#command-line).
 
 ## Installation
 
@@ -38,7 +39,10 @@ On macOS, package the helper as a background `LSUIElement` application with Hard
 [packaging script](https://github.com/emulette/plughost/blob/v0.2.6/scripts/macos/package-app.sh) and
 [entitlements](https://github.com/emulette/plughost/blob/v0.2.6/scripts/macos/helper.entitlements)
 provide a local, ad-hoc signed example. Distribution signing and notarization belong to the
-shipping application; the script does not perform them.
+shipping application; the script does not perform them. An executable that is not signed with
+Hardened Runtime can also be its own helper, as the `plughost` command is: its `main` calls
+`plughost_helper::run()` when `plughost_helper::started_as_helper()` is true. A signed and
+notarized application keeps the helper separate, so only the helper carries the entitlements.
 
 ## Usage
 
@@ -123,7 +127,8 @@ which the endpoint reports as late or missed quanta.
 
 ## Capabilities and limits
 
-- VST3 and CLAP on both supported platforms; Audio Units on macOS.
+- VST3 and CLAP on both supported platforms; Audio Units on macOS, installed or from a
+  `.component` bundle that is not installed.
 - Block timing, caller transport, automation, parameters, state, and presets.
 - Notes with IDs, per-note expression, MIDI 1.0, and system exclusive input and output on
   multiple event ports, routed between slots.
@@ -143,6 +148,24 @@ scan directories, allow/block policy, cancellation, and recovery decisions. See 
 for discovery, native inspection, retry, progress, and cache behavior.
 Query plugin capabilities before relying on optional native behavior.
 
+## Command line
+
+```sh
+cargo install --locked plughost-cli
+plughost check <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--json]
+plughost run <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--input file.wav]
+```
+
+`plughost check` runs each class of the target through its format's API in a helper: processing
+at six sample rates, latency, project and preset state, reset, host bypass, and automatable
+parameters. A crash or hang fails only its item. It exits 0 when every item passed, 1 when one
+failed, and 2 when it could not run; `--json` prints the report, whose schema is not stable yet.
+`plughost run` plays the plugin through the default output device with its editor open, and
+saves its state to a file the next run restores when Enter ends the run. A `.component` bundle
+need not be installed. The command is its own helper. See the
+[crate README](https://github.com/emulette/plughost/blob/v0.2.6/crates/plughost-cli/README.md)
+for every option.
+
 ## Crates
 
 | Crate | Role |
@@ -152,6 +175,7 @@ Query plugin capabilities before relying on optional native behavior.
 | `plughost-formats` | In-process hosting; `vst3`, `au`, and `clap` features are enabled by default |
 | `plughost-helper` | Helper process body; applications supply the executable |
 | `plughost-capture` | macOS: reads the display region of a remote editor with only its helper's windows |
+| `plughost-cli` | The `plughost` command: checks and plays plugin bundles |
 
 Most applications depend on `plughost` and use `plughost-helper` in a separate executable.
 `plughost-formats` executes plugin code in the caller's process and requires native lifecycle
@@ -213,9 +237,10 @@ python3 scripts/package-consumer.py
 ```
 
 Use `python` on Windows. The script replaces `target/package-consumer`, runs `cargo package`, then
-builds a clean application and helper from the extracted crates. It scans and renders both routing
-fixtures and checks state restoration and exact output samples. `--allow-dirty` permits local work
-before committing.
+builds a clean application, helper, and `plughost` command from the extracted crates. It scans and
+renders both routing fixtures and checks state restoration and exact output samples, then runs
+`plughost check` on the delay fixtures (and on macOS the Audio Unit test bundle). `--allow-dirty`
+permits local work before committing.
 
 Parser corpus tests run with the normal test suite. For bounded AddressSanitizer fuzz sessions,
 install `cargo-fuzz` and run `python3 fuzz/run.py --seconds 60` with a nightly toolchain.
