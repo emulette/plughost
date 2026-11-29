@@ -4,16 +4,9 @@
 #![cfg(target_os = "macos")]
 
 use std::path::PathBuf;
-use std::ptr::NonNull;
 
-use objc2_audio_toolbox::{
-    AudioComponentDescription, AudioComponentPlugInInterface, AudioComponentRegister,
-    kAudioUnitType_Effect,
-};
-use objc2_core_foundation::CFString;
 use plughost_core::{
-    BlockContext, Events, HostIdentity, Layout, PluginKind, PluginRef, ProcessConfig, SampleFormat,
-    StatePurpose,
+    BlockContext, Events, Layout, PluginKind, ProcessConfig, SampleFormat, StatePurpose,
 };
 use plughost_formats::HostedPlugin;
 use plughost_formats::au::{self, Plugin};
@@ -91,37 +84,6 @@ fn a_bundle_lists_its_units_with_their_registered_classes() {
     );
     assert_eq!(class.kind, PluginKind::Effect);
     assert_eq!(class.version, "1.0.0");
-}
-
-#[test]
-fn the_bundle_unit_is_made_in_place_of_another_registered_with_its_class_id() {
-    unsafe extern "C-unwind" fn nothing(
-        _: NonNull<AudioComponentDescription>,
-    ) -> *mut AudioComponentPlugInInterface {
-        std::ptr::null_mut()
-    }
-    let mut description = AudioComponentDescription {
-        componentType: kAudioUnitType_Effect,
-        componentSubType: u32::from_be_bytes(*b"ptau"),
-        componentManufacturer: u32::from_be_bytes(*b"Plgh"),
-        componentFlags: 0,
-        componentFlagsMask: 0,
-    };
-    // A unit with the same class ID, as an installed copy would be, whose factory makes nothing:
-    // loading fails if it is the one made.
-    // SAFETY: the description and name are valid, and the factory has the factory's signature.
-    unsafe {
-        AudioComponentRegister(
-            NonNull::from(&mut description),
-            &CFString::from_str("plughost: installed test AU"),
-            1,
-            Some(nothing),
-        )
-    };
-    let plugin = PluginRef::audio_unit_bundle(bundle(), CLASS_ID);
-    // SAFETY: the tests load only the repository's fixtures.
-    let loaded = unsafe { plughost_formats::load(&plugin, &HostIdentity::default()) }.unwrap();
-    assert_eq!(loaded.info().name, "test AU");
 }
 
 #[test]

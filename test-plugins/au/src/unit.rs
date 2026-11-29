@@ -79,8 +79,10 @@ pub(crate) struct State {
     pub(crate) max_frames: u32,
     pub(crate) initialized: bool,
     pub(crate) gain: f32,
-    /// In samples.
-    pub(crate) latency: u32,
+    /// In samples, as set; the delay is its nearest whole number.
+    pub(crate) latency: f32,
+    /// The status of the last render that failed, until it is read.
+    pub(crate) last_render_error: OsStatus,
     pub(crate) listeners: Vec<Listener>,
     pub(crate) source: Source,
     inputs: [Vec<f32>; 2],
@@ -142,7 +144,8 @@ pub(crate) fn new(
             max_frames: DEFAULT_MAX_FRAMES,
             initialized: false,
             gain: 1.0,
-            latency: 0,
+            latency: 0.0,
+            last_render_error: 0,
             listeners: Vec::new(),
             source: Source::Silence,
             inputs: [Vec::new(), Vec::new()],
@@ -230,7 +233,7 @@ unsafe extern "C-unwind" fn get_parameter(
     let state = state(this);
     let current = match id {
         GAIN => state.gain,
-        LATENCY => state.latency as f32,
+        LATENCY => state.latency,
         _ => return kAudioUnitErr_InvalidParameter,
     };
     if scope != kAudioUnitScope_Global {
@@ -244,13 +247,18 @@ unsafe extern "C-unwind" fn get_parameter(
 impl State {
     /// Sets a parameter, and says whether the latency changed.
     pub(crate) fn set(&mut self, id: u32, value: f32) -> Result<bool, OsStatus> {
-        let latency = self.latency;
+        let latency = self.latency_samples();
         match id {
             GAIN => self.gain = value.clamp(0.0, 2.0),
-            LATENCY => self.latency = value.round().clamp(0.0, MAX_LATENCY as f32) as u32,
+            LATENCY => self.latency = value.clamp(0.0, MAX_LATENCY as f32),
             _ => return Err(kAudioUnitErr_InvalidParameter),
         }
-        Ok(self.latency != latency)
+        Ok(self.latency_samples() != latency)
+    }
+
+    /// The delay, in whole samples.
+    pub(crate) fn latency_samples(&self) -> u32 {
+        self.latency.round() as u32
     }
 }
 
@@ -266,6 +274,18 @@ pub(crate) fn apply(mut state: MutexGuard<'_, State>, id: u32, value: f32) -> Os
     }
 }
 
+/// AudioUnitPropertyListenerProc with a reference constant that may be null, as C allows.
+type ListenerProc =
+    unsafe extern "C-unwind" fn(*mut c_void, AudioUnit, AudioUnitPropertyID, AudioUnitScope, u32);
+/// AudioUnitPropertyListenerProc as the binding has it.
+type BoundListenerProc = unsafe extern "C-unwind" fn(
+    NonNull<c_void>,
+    AudioUnit,
+    AudioUnitPropertyID,
+    AudioUnitScope,
+    u32,
+);
+
 /// Calls the listeners of `property`, without the unit's lock, since they may query the unit.
 pub(crate) fn notify(state: MutexGuard<'_, State>, property: AudioUnitPropertyID) {
     let unit = state.unit;
@@ -273,14 +293,15 @@ pub(crate) fn notify(state: MutexGuard<'_, State>, property: AudioUnitPropertyID
         .listeners
         .iter()
         .filter(|listener| listener.property == property)
-        .map(|listener| (listener.proc, listener.user_data))
+        .filter_map(|listener| listener.proc.map(|proc| (proc, listener.user_data)))
         .collect();
     drop(state);
     for (proc, user_data) in listeners {
-        if let (Some(proc), Some(user_data)) = (proc, NonNull::new(user_data)) {
-            // SAFETY: the listener was registered for this unit with this user data.
-            unsafe { proc(user_data, unit, property, kAudioUnitScope_Global, 0) };
-        }
+        // SAFETY: the binding's non-null first parameter has the representation of a pointer
+        // that may be null.
+        let proc = unsafe { std::mem::transmute::<BoundListenerProc, ListenerProc>(proc) };
+        // SAFETY: the listener was registered for this unit with this user data.
+        unsafe { proc(user_data, unit, property, kAudioUnitScope_Global, 0) };
     }
 }
 
@@ -386,9 +407,11 @@ unsafe extern "C-unwind" fn render(
 ) -> OsStatus {
     let mut guard = state(this);
     if !guard.initialized {
+        guard.last_render_error = kAudioUnitErr_Uninitialized;
         return kAudioUnitErr_Uninitialized;
     }
     if frames > guard.max_frames {
+        guard.last_render_error = kAudioUnitErr_TooManyFramesToProcess;
         return kAudioUnitErr_TooManyFramesToProcess;
     }
     match guard.variant {
@@ -443,10 +466,11 @@ unsafe extern "C-unwind" fn render(
             }
         }
     };
+    let mut state = state(this);
     if status != 0 {
+        state.last_render_error = status;
         return status;
     }
-    let mut state = state(this);
     // SAFETY: the caller passes a buffer list with its declared buffers.
     let outputs = unsafe {
         std::slice::from_raw_parts_mut(
@@ -456,7 +480,7 @@ unsafe extern "C-unwind" fn render(
     };
     let ring = state.delay[0].len();
     let start = state.position;
-    let (latency, gain) = (state.latency as usize, state.gain);
+    let (latency, gain) = (state.latency_samples() as usize, state.gain);
     for (channel, output) in outputs.iter_mut().enumerate() {
         if output.mData.is_null() {
             // A null buffer asks the unit for its own.

@@ -19,7 +19,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
   version. `plughost_formats::au::Plugin::from_bundle` and `au::bundle_classes` are the direct
   forms. On macOS the scanner inspects `.component` bundles in its directories, and their
   `BundleScan::plugins()` give such references.
-
 - The `plughost` command-line tool (crate `plughost-cli`), its own helper. `plughost check` runs
   each class of a VST3, CLAP, or `.component` bundle, or of a registered Audio Unit, through
   loading, processing at six sample rates, latency, project and preset state, reset, host bypass,

@@ -1,17 +1,15 @@
-//! The editor: the view factory class the unit names in `kAudioUnitProperty_CocoaUI`, in the
-//! unit's own bundle. The class is registered with the runtime the first time the unit names it,
-//! under one name for every bundle of this binary.
+//! The editor: the view factory class the unit names in `kAudioUnitProperty_CocoaUI`. The class is
+//! registered with the runtime the first time the unit names it, under one name for every bundle
+//! of this binary.
 
-use std::ffi::{CStr, OsStr, c_void};
-use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::ffi::CStr;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyProtocol, ClassBuilder, NSObject, Sel};
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::NSView;
 use objc2_audio_toolbox::{AudioUnit, AudioUnitCocoaViewInfo};
-use objc2_core_foundation::{CFRetained, CFString, CFURL};
+use objc2_core_foundation::{CFBundle, CFRetained, CFString};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 const FACTORY: &CStr = c"PlughostTestAUViewFactory";
@@ -58,27 +56,14 @@ unsafe extern "C-unwind" fn view(_: *mut NSObject, _: Sel, _: AudioUnit, _: NSSi
     Retained::autorelease_return(NSView::initWithFrame(NSView::alloc(mtm), frame))
 }
 
-/// The bundle this binary was loaded from: `<bundle>/Contents/MacOS/<executable>`.
-fn bundle() -> Option<CFRetained<CFURL>> {
-    // SAFETY: Dl_info is plain data, which dladdr fills.
-    let mut info: libc::Dl_info = unsafe { std::mem::zeroed() };
-    // SAFETY: the address is a function of this binary.
-    if unsafe { libc::dladdr(bundle as *const c_void, &mut info) } == 0 || info.dli_fname.is_null()
-    {
-        return None;
-    }
-    // SAFETY: dladdr returned a NUL-terminated path that lives as long as the image.
-    let executable = OsStr::from_bytes(unsafe { CStr::from_ptr(info.dli_fname) }.to_bytes());
-    let bundle = Path::new(executable).parent()?.parent()?.parent()?;
-    CFURL::from_directory_path(bundle)
-}
-
 /// The view factory's bundle and class, retained for the caller of the property to release.
 pub(crate) fn info() -> Option<AudioUnitCocoaViewInfo> {
     if AnyClass::get(FACTORY).is_none() {
         register();
     }
-    let location = bundle()?;
+    // The class is made at run time, so it belongs to no image: hosts find it with
+    // `classNamed:` in the main bundle of their own process, which `bundleForClass:` reports.
+    let location = CFBundle::main_bundle()?.bundle_url()?;
     let class = CFString::from_str(FACTORY.to_str().ok()?);
     Some(AudioUnitCocoaViewInfo {
         mCocoaAUViewBundleLocation: CFRetained::into_raw(location),

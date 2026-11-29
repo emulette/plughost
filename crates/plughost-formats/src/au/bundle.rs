@@ -22,8 +22,9 @@ use plughost_core::{PluginId, PluginInfo};
 use super::components::{description, plugin_info, supported};
 use super::errors::AuError;
 
-/// Above any version an installed unit can have.
-const VERSION: u32 = u32::MAX;
+/// Above any version an installed unit can have, whether versions compare as signed or
+/// unsigned numbers.
+const VERSION: u32 = i32::MAX as u32;
 
 type Factory = unsafe extern "C-unwind" fn(
     NonNull<AudioComponentDescription>,

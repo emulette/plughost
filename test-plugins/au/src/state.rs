@@ -20,7 +20,7 @@ fn code(code: u32) -> CFRetained<CFNumber> {
 /// The unit's state as a retained property list, which the caller of the property releases.
 pub(crate) fn save(state: &State) -> *const c_void {
     let mut data = state.gain.to_le_bytes().to_vec();
-    data.extend_from_slice(&(state.latency as f32).to_le_bytes());
+    data.extend_from_slice(&state.latency.to_le_bytes());
     let keys =
         ["version", "type", "subtype", "manufacturer", "name", "data"].map(CFString::from_str);
     let version = CFNumber::new_i32(VERSION);

@@ -40,6 +40,14 @@ au = [
 
 # Tests load fixtures of these formats.
 [[test]]
+name = "au_bundle"
+required-features = ["au"]
+
+[[test]]
+name = "au_bundle_precedence"
+required-features = ["au"]
+
+[[test]]
 name = "au"
 required-features = ["au"]
 
