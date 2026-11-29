@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use interprocess::local_socket::prelude::*;
 use plughost_core::PluginRef;
 use plughost_core::ipc::shared::{Activity, Caller, transfer};
-use plughost_core::ipc::{PROTOCOL_VERSION, Request, Response};
+use plughost_core::ipc::{HELPER_VARIABLE, PROTOCOL_VERSION, Request, Response};
 use plughost_core::{FailureKind, HostIdentity};
 
 use crate::errors::Error;
@@ -109,6 +109,7 @@ impl Helper {
             .arg(&name)
             .arg(format!("{token:x}"))
             .arg(std::process::id().to_string())
+            .env(HELPER_VARIABLE, "1")
             .stdin(stdin)
             // Plugins print to standard output; the application may use its own for data.
             .stdout(Stdio::null())

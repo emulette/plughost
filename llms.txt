@@ -25,7 +25,9 @@ The application depends on `plughost = "=0.2.6"`. A separate executable depends 
 `plughost-helper = "=0.2.6"` and calls `plughost_helper::run()` from `main`, returning
 `std::process::ExitCode`. Ship that executable with the application and pass its path to
 `Scanner::new` and `Chain::spawn`. The library supplies the helper's command-line arguments
-and IPC handshake. Keep application and helper versions matched; the internal helper protocol
+and IPC handshake, and sets the `PLUGHOST_HELPER` environment variable in each helper it starts.
+An executable that is also the helper (the `plughost` command-line tool is one) checks
+`plughost_helper::started_as_helper()` first in `main` and then only calls `run()`. Keep application and helper versions matched; the internal helper protocol
 is 47, and an application and a helper with different protocol versions fail the handshake with
 `Error::ProtocolVersion`, which carries both versions.
 

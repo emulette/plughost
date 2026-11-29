@@ -7,6 +7,10 @@
 //! takes a handle-transfer socket from stdin and restores null stdin before loading plugins.
 //! Standard output remains available to plugins and is never used for protocol messages.
 //!
+//! An executable can also be the helper itself, as the `plughost` command-line tool is: its
+//! `main` calls [`run`] when [`started_as_helper`] says the application started it, and does its
+//! own work otherwise.
+//!
 //! An IPC thread receives requests and passes audio blocks to a processing thread, so a main
 //! thread held up by a plugin (a modal dialog, a window being dragged) does not stall audio. The
 //! processing thread owns the chain's processing state and also makes the audio-thread calls
@@ -60,6 +64,12 @@ enum Mode {
     /// Host mode for remote editors (macOS): the helper never activates itself.
     #[cfg(target_os = "macos")]
     Remote,
+}
+
+/// Whether the plughost library started this process as its helper. An executable that is also
+/// an application calls it before anything else and, when it is true, only [`run`].
+pub fn started_as_helper() -> bool {
+    std::env::var_os(plughost_core::ipc::HELPER_VARIABLE).is_some()
 }
 
 /// Runs the helper until the application disconnects or asks it to shut down.

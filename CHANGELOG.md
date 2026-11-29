@@ -5,6 +5,14 @@ All notable changes to plughost are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `plughost_helper::started_as_helper`: an executable that is also the helper calls it first and
+  runs `plughost_helper::run` when the library started it. The library marks each helper it
+  starts with the `PLUGHOST_HELPER` environment variable; the helper's arguments are unchanged.
+
 ## [0.2.6] - 2026-11-14
 
 ### Fixed

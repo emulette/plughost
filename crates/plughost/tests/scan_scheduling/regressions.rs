@@ -15,6 +15,9 @@ pub(super) fn run(only: Option<&str>) {
     if only.is_none_or(|name| name == "protocol-version") {
         helpers_of_another_version_report_both_protocol_versions();
     }
+    if only.is_none_or(|name| name == "helper-variable") {
+        only_helpers_are_told_they_are_helpers();
+    }
     if only.is_none_or(|name| name == "path-encoding") {
         unsupported_bundle_paths_do_not_poison_other_scans_or_start_a_chain();
     }
@@ -113,6 +116,22 @@ fn audio_unit_registry_overlaps_a_blocked_bundle_within_the_job_budget() {
     );
     assert_eq!(result.bundles[0].outcome, ScanOutcome::Cancelled);
     assert_eq!(result.audio_units, ScanOutcome::Cancelled);
+}
+
+fn only_helpers_are_told_they_are_helpers() {
+    let directory = Directory::new();
+    let path = bundle(directory.path(), "a");
+    fs::write(directory.path().join("release"), []).unwrap();
+    let scanner = directory.fault("variable");
+    assert!(matches!(
+        scanner.retry(&path).unwrap().outcome,
+        ScanOutcome::Found(_)
+    ));
+    assert_eq!(
+        fs::read_to_string(directory.path().join("variable")).unwrap(),
+        "1"
+    );
+    assert!(std::env::var_os(plughost_core::ipc::HELPER_VARIABLE).is_none());
 }
 
 fn helpers_of_another_version_report_both_protocol_versions() {

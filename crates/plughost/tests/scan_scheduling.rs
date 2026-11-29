@@ -15,7 +15,7 @@ use interprocess::local_socket::prelude::*;
 use interprocess::local_socket::{GenericNamespaced, Stream};
 use plughost::{ScanOutcome, Scanner};
 use plughost_core::ipc::{
-    Hello, MessageReader, MessageWriter, PROTOCOL_VERSION, Request, Response,
+    HELPER_VARIABLE, Hello, MessageReader, MessageWriter, PROTOCOL_VERSION, Request, Response,
 };
 
 fn main() {
@@ -45,6 +45,10 @@ fn peer(name: &str, token: u64) {
     let executable = std::env::current_exe().unwrap();
     let root = executable.parent().unwrap();
     let fault = fs::read_to_string(root.join("fault")).unwrap_or_default();
+    if fault == "variable" {
+        let value = std::env::var(HELPER_VARIABLE).unwrap_or_default();
+        fs::write(root.join("variable"), value).unwrap();
+    }
     if fault == "exit-before-connect" {
         return;
     }

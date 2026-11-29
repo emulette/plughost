@@ -19,6 +19,9 @@ use crate::state::{PluginState, PresetInfo, StatePurpose};
 use crate::{CapabilityReport, DiagnosticBatch, Failure, HostIdentity};
 
 pub const PROTOCOL_VERSION: u32 = 47;
+/// The environment variable the application sets in each helper it starts, and in no other
+/// process, so an executable that is also the helper can tell how it was started.
+pub const HELPER_VARIABLE: &str = "PLUGHOST_HELPER";
 /// Upper bound on one message. A helper whose memory a plugin corrupted could send anything.
 pub const MAX_MESSAGE_BYTES: usize = 256 << 20;
 /// The deepest submenu a menu notice carries: the helper leaves deeper ones out, and the
