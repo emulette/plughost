@@ -5,6 +5,7 @@
 mod check;
 mod errors;
 mod report;
+mod run;
 mod target;
 
 use std::fmt;
@@ -25,6 +26,9 @@ enum Command {
     /// Check each class of a plugin through its format's API: processing at six sample rates,
     /// latency, state, reset, host bypass, and parameters
     Check(check::Arguments),
+    /// Play a plugin through the default output device with its editor open, and save its state
+    /// to a file when Enter ends the run
+    Run(run::Arguments),
 }
 
 /// How a command ended, as its exit code: 0 when everything passed, 1 when an item failed, and 2
@@ -74,6 +78,7 @@ fn main() -> ExitCode {
         .map_err(|error| ToolError::new(errors::NO_EXECUTABLE, &error))
         .and_then(|helper| match &cli.command {
             Command::Check(arguments) => check::run(&helper, arguments, &mut io::stdout().lock()),
+            Command::Run(arguments) => run::run(&helper, arguments, &mut io::stdout()),
         });
     match result {
         Ok(Exit::Passed) => ExitCode::SUCCESS,

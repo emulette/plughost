@@ -1,0 +1,213 @@
+//! `plughost run`: plays a plugin through the default output device, with the plugin in a helper.
+//! Effects process a WAV file, looped, or a tone; instruments play a repeating note. The editor
+//! opens in the helper's window. Enter ends the run and saves the plugin's state to a file, which
+//! the next run with that file restores. A helper that crashes or stalls is replaced by a new one
+//! from the last snapshot while the device keeps playing.
+
+mod audio;
+mod state;
+
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::Duration;
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use plughost::{Chain, Layout, PluginKind, ProcessMode, RealtimeConfig, SpawnOptions};
+
+use crate::errors::{CHAIN, DEVICE, NO_CLASS, NO_DEVICE, RECOVERY, SCAN_FAILED};
+use crate::target::{Discovery, Target, discover};
+use crate::{Exit, ToolError, describe};
+use audio::{Callback, Source};
+
+/// Seconds between snapshots of a chain that is well.
+const SNAPSHOT_EVERY: u32 = 3;
+/// How long the helper may go without completing a quantum before the processing counts as hung:
+/// many quanta, and long enough not to mistake a slow moment for a hang.
+const HANG_AFTER: Duration = Duration::from_millis(500);
+
+#[derive(clap::Args)]
+pub struct Arguments {
+    /// A `.vst3`, `.clap`, or `.component` bundle, or `au:<class ID>` for a registered Audio Unit
+    target: Target,
+    /// Play the class with this ID; the first class otherwise
+    #[arg(long, value_name = "ID")]
+    class: Option<String>,
+    /// WAV file effects process, looped; a tone without one
+    #[arg(long, value_name = "WAV")]
+    input: Option<PathBuf>,
+    /// State file restored when it exists and saved at the end; `<class ID>.plughost-state` in
+    /// the current directory by default
+    #[arg(long, value_name = "FILE")]
+    state: Option<PathBuf>,
+    /// Frames per callback asked of the device
+    #[arg(long, default_value_t = 256)]
+    quantum: usize,
+    /// Leave the editor closed
+    #[arg(long)]
+    no_editor: bool,
+}
+
+fn chain_error(error: &plughost::Error) -> ToolError {
+    ToolError::new(CHAIN, error)
+}
+
+pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
+    let classes = match discover(helper, &arguments.target, arguments.class.as_deref(), None)? {
+        Discovery::Found(classes) => classes,
+        Discovery::Failed(detail) => {
+            return Err(ToolError::message(format!("{SCAN_FAILED}: {detail}")));
+        }
+    };
+    let count = classes.len();
+    let (plugin, info) = classes
+        .into_iter()
+        .next()
+        .ok_or_else(|| ToolError::message(NO_CLASS.to_owned()))?;
+    let instrument = info.kind == PluginKind::Instrument;
+    let state_path = arguments
+        .state
+        .clone()
+        .unwrap_or_else(|| state::default_path(&info));
+    let (slot, restored) = state::slot(&plugin, &state_path)?;
+
+    let device = cpal::default_host().default_output_device();
+    let (device, device_config) = device
+        .and_then(|device| {
+            let config = device.default_output_config().ok()?;
+            (config.sample_format() == cpal::SampleFormat::F32).then_some((device, config))
+        })
+        .ok_or_else(|| ToolError::message(NO_DEVICE.to_owned()))?;
+    let rate = device_config.sample_rate();
+    let channels = usize::from(device_config.channels());
+    let mut stream_config = device_config.config();
+    let mut quantum = arguments.quantum;
+    // The device calls back with sizes in this range only; WASAPI's shared mode has one, its
+    // period.
+    if let cpal::SupportedBufferSize::Range { min, max } = *device_config.buffer_size() {
+        quantum = quantum.clamp(min as usize, max as usize);
+        stream_config.buffer_size = cpal::BufferSize::Fixed(quantum as u32);
+    }
+    let source = match &arguments.input {
+        _ if instrument => Source::Note,
+        Some(path) => Source::File {
+            audio: audio::read_wav(path, 2, rate)?,
+            position: 0,
+        },
+        None => Source::Tone,
+    };
+
+    let mut chain = Chain::spawn(helper, &[slot], &SpawnOptions::default())
+        .map_err(|error| chain_error(&error))?;
+    let input = if instrument {
+        Layout::None
+    } else {
+        Layout::Stereo
+    };
+    let mut config = chain
+        .main_bus_config(f64::from(rate), quantum, input, &[Layout::Stereo])
+        .map_err(|error| chain_error(&error))?;
+    config.mode = ProcessMode::Realtime;
+    chain
+        .prepare_audio(&config)
+        .map_err(|error| chain_error(&error))?;
+    let endpoint = chain
+        .realtime_endpoint(&RealtimeConfig::new(quantum))
+        .map_err(|error| chain_error(&error))?;
+    let latency = chain
+        .start_realtime()
+        .map_err(|error| chain_error(&error))?;
+    let mut callback = Callback::new(endpoint, quantum, f64::from(rate), source);
+    let stream = device
+        .build_output_stream::<f32, _, _>(
+            stream_config,
+            move |data, _| callback.fill(data, channels),
+            // The control loop finds a stream that stopped through the endpoint's status.
+            |_| {},
+            None,
+        )
+        .and_then(|stream| stream.play().map(|()| stream))
+        .map_err(|error| ToolError::new(DEVICE, &error))?;
+
+    let mut lines = vec![format!(
+        "{} | {} | {}",
+        info.name,
+        info.vendor,
+        plugin.id().class_id()
+    )];
+    if count > 1 {
+        lines.push(format!(
+            "the first of {count} classes; choose another with --class"
+        ));
+    }
+    if restored {
+        lines.push(format!("state restored from {}", state_path.display()));
+    }
+    lines.push(format!(
+        "playing at {rate} Hz in quanta of {quantum} frames, latency {latency} frames"
+    ));
+    if !arguments.no_editor {
+        lines.push(match chain.open_editor(0) {
+            Ok(()) => "editor open".to_owned(),
+            Err(error) => format!("no editor: {}", describe(&error)),
+        });
+    }
+    lines.push(format!(
+        "press Enter to stop and save the state to {}",
+        state_path.display()
+    ));
+    for line in lines {
+        let _ = writeln!(out, "{line}");
+    }
+    let _ = out.flush();
+
+    let mut chain = play(chain, out)?;
+    state::save(&mut chain, &state_path)?;
+    let _ = writeln!(out, "state saved to {}", state_path.display());
+    // The stream owns the endpoint; dropping it stops the callbacks before the chain stops.
+    drop(stream);
+    chain.stop_realtime().map_err(|error| chain_error(&error))?;
+    Ok(Exit::Passed)
+}
+
+/// Keeps the chain playing until Enter: resynchronizes the endpoint after a resynchronization,
+/// snapshots the chain while it is well, and moves the endpoint to a new helper from the last
+/// snapshot when the helper exits or its processing stalls.
+fn play(mut chain: Chain, out: &mut dyn Write) -> Result<Chain, ToolError> {
+    let (enter, entered) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = std::io::stdin().lock().read_line(&mut String::new());
+        let _ = enter.send(());
+    });
+    let mut snapshot = chain.snapshot().map_err(|error| chain_error(&error))?;
+    let mut second = 0u32;
+    while entered.recv_timeout(Duration::from_secs(1)).is_err() {
+        second += 1;
+        let exit = chain.helper_monitor().exit_status();
+        let Some(status) = chain.realtime_status() else {
+            break;
+        };
+        let mut recover = exit.is_some() || status.stalled > HANG_AFTER;
+        // A helper that hung or died since the check above fails the resynchronization.
+        if status.resync && !recover && chain.resync_realtime().is_err() {
+            recover = true;
+        }
+        if recover {
+            let _ = writeln!(out, "the helper stopped; recovering from the last snapshot");
+            // The endpoint moves to the new chain; the callback keeps it.
+            chain = chain
+                .recover_realtime(&snapshot.slots)
+                .map_err(|error| ToolError::new(RECOVERY, &error))?;
+        } else if second.is_multiple_of(SNAPSHOT_EVERY)
+            && !status.resync
+            && status.stalled < HANG_AFTER / 10
+        {
+            // A helper that died since the check above fails the snapshot; the next check finds
+            // its exit and recovers from the previous one.
+            if let Ok(taken) = chain.snapshot() {
+                snapshot = taken;
+            }
+        }
+    }
+    Ok(chain)
+}

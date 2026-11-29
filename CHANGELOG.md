@@ -26,6 +26,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
   and automatable parameters, each item in a helper so a crash or hang fails only that item. It
   prints a table or, with `--json`, a report whose schema is not stable yet, and exits 0, 1 when an
   item failed, or 2 when it could not run.
+  `plughost run` plays a plugin through the default output device, processing a WAV file (converted
+  to the device's rate) or a tone, or playing notes for an instrument, with the editor open in the
+  helper's window; Enter saves the plugin's state to a file the next run restores.
 
 ### Changed
 

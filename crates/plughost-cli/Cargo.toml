@@ -21,8 +21,11 @@ workspace = true
 
 [dependencies]
 clap.workspace = true
+cpal.workspace = true
+hound.workspace = true
 plughost.workspace = true
 plughost-helper.workspace = true
+rubato.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

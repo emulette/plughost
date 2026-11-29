@@ -1,8 +1,8 @@
 # plughost-cli
 
-The `plughost` command checks VST3, CLAP, and Audio Unit plugins through each format's own API,
-with every plugin in a helper process, so a plugin that crashes or hangs fails a check instead of
-ending the command. The command is its own helper: install it once with
+The `plughost` command checks and plays VST3, CLAP, and Audio Unit plugins through each format's
+own API, with every plugin in a helper process, so a plugin that crashes or hangs fails a check
+instead of ending the command. The command is its own helper: install it once with
 
 ```sh
 cargo install --locked plughost-cli
@@ -24,5 +24,18 @@ take to answer before an item fails.
 The exit code is 0 when every item passed, 1 when an item failed, and 2 when the command could not
 run (no such bundle or class, or no helper). `--json` prints the report as JSON; its `schema` is 1
 and `stable` is `false`: its fields may still change, while the exit codes are stable.
+
+## run
+
+```sh
+plughost run <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--class <ID>] [--input <file.wav>] [--state <file>] [--quantum <frames>] [--no-editor]
+```
+
+Plays the plugin through the default output device. Effects process the WAV file, looped and
+converted to the device's sample rate, or a tone without one; instruments play a note held one
+second of every two. The editor opens in the helper's window. Enter ends the run and saves the
+plugin's state to the state file (`<class ID>.plughost-state` in the current directory unless
+`--state` names one), which the next run with that file restores. A helper that crashes or stalls
+is replaced by a new one from the last snapshot while the device keeps playing.
 
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.
