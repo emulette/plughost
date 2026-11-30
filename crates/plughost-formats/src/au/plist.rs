@@ -46,11 +46,16 @@ pub fn decode(bytes: &[u8]) -> Result<Retained<State>, AuError> {
     Ok(unsafe { Retained::cast_unchecked(dictionary) })
 }
 
-/// Converts a stored state into the XML property list of an `.aupreset` file.
+/// Converts a stored state into the XML property list of an `.aupreset` file, refusing a state the
+/// file would not identify the same way: an XML property list drops a string's leading U+FEFF,
+/// which a binary one keeps, so such a name would change.
 pub fn to_preset(state: &[u8]) -> Result<Vec<u8>, crate::Error> {
     let state = decode(state)?;
     let bytes = encode(&state, NSPropertyListFormat::XMLFormat_v1_0)?;
     validate_preset_size(&bytes)?;
+    if inspect_dictionary(&state).ok() != inspect_dictionary(&*decode(&bytes)?).ok() {
+        return Err(AuError::State.into());
+    }
     Ok(bytes)
 }
 

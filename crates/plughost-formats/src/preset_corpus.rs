@@ -56,6 +56,28 @@ fn corpus_au_plists_preserve_identity_and_reject_noninteger_fourccs() {
 
 #[cfg(all(feature = "au", target_os = "macos"))]
 #[test]
+fn corpus_au_state_whose_name_xml_would_change_is_not_exported() {
+    // The name begins with U+FEFF, which a binary property list keeps and an XML one drops.
+    let bytes = include_bytes!("corpus/au_plist/bom-name.binary");
+    objc2::rc::autoreleasepool(|_| {
+        let info = crate::au::inspect_preset(bytes).unwrap();
+        let plughost_core::PresetMetadata::AudioUnit { name } = &info.metadata else {
+            unreachable!()
+        };
+        assert!(
+            name.as_deref()
+                .is_some_and(|name| name.starts_with('\u{feff}'))
+        );
+        let state = crate::au::from_preset(bytes).unwrap();
+        assert_eq!(
+            crate::au::to_preset(&state).unwrap_err().kind(),
+            plughost_core::FailureKind::State
+        );
+    });
+}
+
+#[cfg(all(feature = "au", target_os = "macos"))]
+#[test]
 fn corpus_au_identity_inspection_does_not_guarantee_encodable_payload() {
     let bytes = include_bytes!("corpus/au_plist/null-payload.binary");
     objc2::rc::autoreleasepool(|_| {

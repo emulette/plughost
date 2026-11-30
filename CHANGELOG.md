@@ -40,6 +40,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `Chain::snapshot` no longer fails for a chain with a plugin that saves no state, such as a CLAP
   plugin without the state extension: the slot's `state` is `None`, and recovery loads it as a new
   instance.
+- Writing an Audio Unit state as an `.aupreset` file (`plughost_formats::preset::encode`,
+  `au::to_preset`) fails with a state error instead of changing the preset's name when the name
+  begins with U+FEFF, which an XML property list drops.
 
 ### Removed
 
