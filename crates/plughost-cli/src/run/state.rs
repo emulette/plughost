@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use plughost::{Chain, ChainSlot, PluginInfo, PluginRef, PluginState, StatePurpose};
+use plughost::{Chain, ChainSlot, FailureKind, PluginInfo, PluginRef, PluginState, StatePurpose};
 
 use crate::ToolError;
 use crate::errors::{STATE_OTHER_PLUGIN, STATE_READ, STATE_SAVE, STATE_WRITE};
@@ -51,12 +51,16 @@ pub fn slot(plugin: &PluginRef, path: &Path) -> Result<(ChainSlot, bool), ToolEr
     Ok((ChainSlot::new(plugin.clone()).with_state(state), true))
 }
 
-/// Saves the plugin's project state to `path`.
-pub fn save(chain: &mut Chain, path: &Path) -> Result<(), ToolError> {
-    let state = chain
-        .save_state(0, StatePurpose::Project)
-        .map_err(|error| ToolError::new(STATE_SAVE, &error))?;
-    fs::write(path, state.to_bytes()).map_err(|error| ToolError::new(STATE_WRITE, &error))
+/// Saves the plugin's project state to `path`, and says whether it did: a plugin that saves no
+/// state leaves no file.
+pub fn save(chain: &mut Chain, path: &Path) -> Result<bool, ToolError> {
+    let state = match chain.save_state(0, StatePurpose::Project) {
+        Ok(state) => state,
+        Err(error) if error.kind() == FailureKind::Unsupported => return Ok(false),
+        Err(error) => return Err(ToolError::new(STATE_SAVE, &error)),
+    };
+    fs::write(path, state.to_bytes()).map_err(|error| ToolError::new(STATE_WRITE, &error))?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -107,7 +111,7 @@ mod tests {
             0.75
         };
         chain.set_parameter(0, id, edited).unwrap();
-        save(&mut chain, &path).unwrap();
+        assert!(save(&mut chain, &path).unwrap());
         drop(chain);
 
         let (saved, restored) = slot(&plugin, &path).unwrap();
@@ -115,6 +119,26 @@ mod tests {
         let mut reopened = Chain::spawn(&helper(), &[saved], &options).unwrap();
         let (_, value) = gain(&mut reopened);
         assert!(value.is_some_and(|value| (value - edited).abs() < 1e-3));
+    }
+
+    #[test]
+    #[ignore = "needs the helper and the test plugins (.ps1 or .sh build scripts)"]
+    fn a_plugin_that_saves_no_state_leaves_no_state_file() {
+        // The CLAP test synth has no state extension.
+        let plugin = PluginRef::clap(
+            target().join("test-plugins/plughost-test-synth.clap"),
+            "com.studio.plughost.test-synth",
+        );
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("synth.plughost-state");
+        let mut chain = Chain::spawn(
+            &helper(),
+            &[ChainSlot::new(plugin)],
+            &SpawnOptions::default(),
+        )
+        .unwrap();
+        assert!(!save(&mut chain, &path).unwrap());
+        assert!(!path.exists());
     }
 
     #[test]

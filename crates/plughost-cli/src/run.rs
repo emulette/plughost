@@ -162,8 +162,12 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     let _ = out.flush();
 
     let mut chain = play(chain, out)?;
-    state::save(&mut chain, &state_path)?;
-    let _ = writeln!(out, "state saved to {}", state_path.display());
+    let saved = if state::save(&mut chain, &state_path)? {
+        format!("state saved to {}", state_path.display())
+    } else {
+        "the plugin saves no state; no state file written".to_owned()
+    };
+    let _ = writeln!(out, "{saved}");
     // The stream owns the endpoint; dropping it stops the callbacks before the chain stops.
     drop(stream);
     chain.stop_realtime().map_err(|error| chain_error(&error))?;

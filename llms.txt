@@ -627,7 +627,8 @@ endpoint started or was recovered), while quanta the callback submitted are outs
 zero otherwise. It grows while a plugin hangs in its processing, and how long counts as a hang
 is the application's choice. A crashed helper shows through `helper_monitor()` instead.
 `chain.snapshot()` returns a `ChainSnapshot` whose `slots` hold each slot's plugin,
-`StatePurpose::Project` state, native bypass (`None` where unavailable) and host bypass; it also
+`StatePurpose::Project` state (`None` for a plugin that saves no state, which recovery loads as a
+new instance), native bypass (`None` where unavailable) and host bypass; it also
 works while the endpoint runs, and plughost takes none by itself. After a crash or hang, call
 `chain.recover_realtime(&snapshot.slots)`: it prepares a chain of those slots in a new helper as
 `recover` does, installs a new ring there and moves the same
@@ -997,8 +998,9 @@ Effects process the WAV file (hound), looped and converted to the device's rate 
 tone; instruments play a note held one second of every two. The editor opens in the helper's
 window. Enter ends the run and saves the project state with `PluginState::to_bytes` to the state
 file, `<class ID>.plughost-state` in the current directory unless `--state` names one; a run with
-an existing state file restores it, and refuses one of another class. A helper that exits or
-stalls is recovered with `recover_realtime` from a snapshot taken every few seconds.
+an existing state file restores it, and refuses one of another class. A plugin that saves no
+state (`FailureKind::Unsupported`) plays without one, and Enter writes no file. A helper that
+exits or stalls is recovered with `recover_realtime` from a snapshot taken every few seconds.
 
 ## Development and examples
 

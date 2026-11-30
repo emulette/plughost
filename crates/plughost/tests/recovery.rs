@@ -5,7 +5,7 @@ use plughost::{Chain, Error, Events, FailureKind, PluginFormat, StatePurpose};
 
 mod support;
 
-use support::{block, delay, delay_variant, prepare, prepared_delay, routing, spawn};
+use support::{block, delay, delay_variant, prepare, prepared_delay, routing, spawn, synth};
 
 const GAIN: u64 = 0;
 
@@ -71,6 +71,28 @@ fn a_crashed_chain_recovers_from_its_last_snapshot() {
         assert_eq!(gain(&mut recovered), 0.25, "{format:?}");
         assert!(matches!(chain.parameters(0), Err(Error::Crashed { .. })));
     }
+}
+
+#[test]
+#[ignore = "needs helper, delay and synth fixtures (.ps1 or .sh build scripts)"]
+fn a_plugin_that_saves_no_state_is_snapshotted_without_one_and_recovered() {
+    // The CLAP test synth has no state extension.
+    let mut chain = spawn(&[synth(PluginFormat::Clap), delay(PluginFormat::Clap)]);
+    chain.set_parameter(1, GAIN, 0.25).unwrap();
+    let states = snapshot(&mut chain);
+    assert_eq!(states[0].state, None);
+    assert!(states[1].state.is_some());
+    let mut recovered = chain.recover(&states).unwrap();
+    assert_eq!(recovered.references(), chain.references());
+    assert_eq!(
+        recovered
+            .parameters(1)
+            .unwrap()
+            .into_iter()
+            .find(|(info, _)| info.id == GAIN)
+            .and_then(|(_, value)| value),
+        Some(0.25)
+    );
 }
 
 #[test]

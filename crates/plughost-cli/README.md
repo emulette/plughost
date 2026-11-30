@@ -35,7 +35,8 @@ Plays the plugin through the default output device. Effects process the WAV file
 converted to the device's sample rate, or a tone without one; instruments play a note held one
 second of every two. The editor opens in the helper's window. Enter ends the run and saves the
 plugin's state to the state file (`<class ID>.plughost-state` in the current directory unless
-`--state` names one), which the next run with that file restores. A helper that crashes or stalls
+`--state` names one), which the next run with that file restores; a plugin that saves no state
+plays without one and leaves no file. A helper that crashes or stalls
 is replaced by a new one from the last snapshot while the device keeps playing.
 
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

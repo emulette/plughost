@@ -161,8 +161,8 @@ at six sample rates, latency, project and preset state, reset, host bypass, and 
 parameters. A crash or hang fails only its item. It exits 0 when every item passed, 1 when one
 failed, and 2 when it could not run; `--json` prints the report, whose schema is not stable yet.
 `plughost run` plays the plugin through the default output device with its editor open, and
-saves its state to a file the next run restores when Enter ends the run. A `.component` bundle
-need not be installed. The command is its own helper. See the
+saves its state, if it has one, to a file the next run restores when Enter ends the run. A
+`.component` bundle need not be installed. The command is its own helper. See the
 [crate README](https://github.com/emulette/plughost/blob/v0.2.6/crates/plughost-cli/README.md)
 for every option.
 

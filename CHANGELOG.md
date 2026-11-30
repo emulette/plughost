@@ -27,12 +27,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
   item failed, or 2 when it could not run.
   `plughost run` plays a plugin through the default output device, processing a WAV file (converted
   to the device's rate) or a tone, or playing notes for an instrument, with the editor open in the
-  helper's window; Enter saves the plugin's state to a file the next run restores.
+  helper's window; Enter saves the plugin's state to a file the next run restores (a plugin that
+  saves no state plays without one).
 
 ### Changed
 
 - `PluginRef::bundle()` is `Some` for an Audio Unit reference made with `audio_unit_bundle`.
 - The internal helper protocol is now 48. Rebuild and distribute the helper with the application.
+
+### Fixed
+
+- `Chain::snapshot` no longer fails for a chain with a plugin that saves no state, such as a CLAP
+  plugin without the state extension: the slot's `state` is `None`, and recovery loads it as a new
+  instance.
 
 ### Removed
 
