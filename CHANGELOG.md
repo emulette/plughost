@@ -5,7 +5,7 @@ All notable changes to plughost are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.7] - 2026-11-30
 
 ### Added
 
@@ -1156,6 +1156,7 @@ Windows x64, and of Audio Units on macOS, with each chain isolated in a helper p
 - Failures: typed errors with the failing slot, helper exit monitoring, diagnostics, and chain
   recovery in a new helper from saved states.
 
+[0.2.7]: https://github.com/emulette/plughost/releases/tag/v0.2.7
 [0.2.6]: https://github.com/emulette/plughost/releases/tag/v0.2.6
 [0.2.5]: https://github.com/emulette/plughost/releases/tag/v0.2.5
 [0.2.4]: https://github.com/emulette/plughost/releases/tag/v0.2.4
