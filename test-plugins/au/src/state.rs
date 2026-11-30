@@ -1,5 +1,5 @@
 //! The unit's state: its `kAudioUnitProperty_ClassInfo` dictionary, with the keys a component's
-//! saved state has, and its parameter values as `data`.
+//! saved state has, the present preset's name as `name`, and its parameter values as `data`.
 
 use std::ffi::c_void;
 use std::sync::MutexGuard;
@@ -27,7 +27,7 @@ pub(crate) fn save(state: &State) -> *const c_void {
     let component_type = code(state.description.componentType);
     let subtype = code(state.description.componentSubType);
     let manufacturer = code(state.description.componentManufacturer);
-    let name = CFString::from_str("Untitled");
+    let name = CFString::from_str(&state.preset_name);
     let data = CFData::from_bytes(&data);
     let values: [&CFType; 6] = [
         &version,
@@ -81,10 +81,14 @@ pub(crate) fn restore(mut state: MutexGuard<'_, State>, plist: *const c_void) ->
     };
     let gain = f32::from_le_bytes([values[0], values[1], values[2], values[3]]);
     let latency = f32::from_le_bytes([values[4], values[5], values[6], values[7]]);
+    let Some(name) = value::<CFString>(dictionary, "name").map(CFString::to_string) else {
+        return kAudioUnitErr_InvalidPropertyValue;
+    };
     let changed = match (state.set(GAIN, gain), state.set(LATENCY, latency)) {
         (Ok(_), Ok(changed)) => changed,
         (Err(status), _) | (_, Err(status)) => return status,
     };
+    state.preset_name = name;
     if changed {
         notify(state, kAudioUnitProperty_Latency);
     }

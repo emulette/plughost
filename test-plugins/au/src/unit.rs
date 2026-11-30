@@ -31,6 +31,8 @@ pub(crate) const LATENCY: u32 = 1;
 pub(crate) const MAX_LATENCY: u32 = 1024;
 const DEFAULT_SAMPLE_RATE: f64 = 44_100.0;
 const DEFAULT_MAX_FRAMES: u32 = 1156;
+/// The present preset's name until a host names one.
+const UNTITLED: &str = "Untitled";
 
 /// AURenderCallbackStruct, with a reference constant that may be null.
 #[repr(C)]
@@ -70,6 +72,13 @@ pub(crate) struct Listener {
     pub(crate) user_data: *mut c_void,
 }
 
+/// A render notification and its reference constant, which may be null.
+#[derive(Clone, Copy)]
+pub(crate) struct RenderNotify {
+    proc: InputProc,
+    ref_con: *mut c_void,
+}
+
 pub(crate) struct State {
     pub(crate) unit: AudioUnit,
     pub(crate) description: AudioComponentDescription,
@@ -84,6 +93,9 @@ pub(crate) struct State {
     /// The status of the last render that failed, until it is read.
     pub(crate) last_render_error: OsStatus,
     pub(crate) listeners: Vec<Listener>,
+    render_notifies: Vec<RenderNotify>,
+    /// The name of the present preset, a user preset; the unit has no factory presets.
+    pub(crate) preset_name: String,
     pub(crate) source: Source,
     inputs: [Vec<f32>; 2],
     outputs: [Vec<f32>; 2],
@@ -147,6 +159,8 @@ pub(crate) fn new(
             latency: 0.0,
             last_render_error: 0,
             listeners: Vec::new(),
+            render_notifies: Vec::new(),
+            preset_name: UNTITLED.to_owned(),
             source: Source::Silence,
             inputs: [Vec::new(), Vec::new()],
             outputs: [Vec::new(), Vec::new()],
@@ -182,6 +196,8 @@ unsafe extern "C-unwind" fn lookup(selector: i16) -> AudioComponentMethod {
         0x000B => remove_listener as *const c_void,
         0x0012 => remove_listener_with_user_data as *const c_void,
         0x000E => render as *const c_void,
+        0x000F => add_render_notify as *const c_void,
+        0x0010 => remove_render_notify as *const c_void,
         0x0011 => schedule_parameters as *const c_void,
         _ => return None,
     };
@@ -397,11 +413,87 @@ unsafe extern "C-unwind" fn remove_listener_with_user_data(
     0
 }
 
+unsafe extern "C-unwind" fn add_render_notify(
+    this: NonNull<c_void>,
+    proc: Option<InputProc>,
+    ref_con: *mut c_void,
+) -> OsStatus {
+    let Some(proc) = proc else {
+        return kAudioUnitErr_InvalidParameter;
+    };
+    state(this)
+        .render_notifies
+        .push(RenderNotify { proc, ref_con });
+    0
+}
+
+unsafe extern "C-unwind" fn remove_render_notify(
+    this: NonNull<c_void>,
+    proc: Option<InputProc>,
+    ref_con: *mut c_void,
+) -> OsStatus {
+    let proc = proc.map(|proc| proc as usize);
+    state(this)
+        .render_notifies
+        .retain(|notify| Some(notify.proc as usize) != proc || notify.ref_con != ref_con);
+    0
+}
+
+/// Calls the render notifications with `flags`, without the unit's lock, since they may query
+/// the unit.
+///
+/// # Safety
+///
+/// `time` and `data` must be the render's own.
+unsafe fn notify_render(
+    notifies: &[RenderNotify],
+    flags: AudioUnitRenderActionFlags,
+    time: *const AudioTimeStamp,
+    bus: u32,
+    frames: u32,
+    data: *mut AudioBufferList,
+) {
+    for notify in notifies {
+        let mut flags = flags;
+        // SAFETY: the host registered this notification for this unit's renders.
+        unsafe { (notify.proc)(notify.ref_con, &mut flags, time, bus, frames, data) };
+    }
+}
+
 unsafe extern "C-unwind" fn render(
     this: NonNull<c_void>,
     _: *mut AudioUnitRenderActionFlags,
     time: *const AudioTimeStamp,
-    _: u32,
+    bus: u32,
+    frames: u32,
+    data: *mut AudioBufferList,
+) -> OsStatus {
+    let guard = state(this);
+    // Cloning no notifications, as plughost registers none, allocates nothing.
+    let notifies = guard.render_notifies.clone();
+    drop(guard);
+    let pre = AudioUnitRenderActionFlags::UnitRenderAction_PreRender;
+    // SAFETY: the time stamp and buffers are this render's.
+    unsafe { notify_render(&notifies, pre, time, bus, frames, data) };
+    // SAFETY: as the caller passes them.
+    let status = unsafe { process(this, time, frames, data) };
+    let mut post = AudioUnitRenderActionFlags::UnitRenderAction_PostRender;
+    if status != 0 {
+        post |= AudioUnitRenderActionFlags::UnitRenderAction_PostRenderError;
+    }
+    // SAFETY: the time stamp and buffers are this render's.
+    unsafe { notify_render(&notifies, post, time, bus, frames, data) };
+    status
+}
+
+/// Renders `frames` into `data`: pulls the input and writes it delayed and scaled.
+///
+/// # Safety
+///
+/// `time` and `data` must be valid as the render call passes them.
+unsafe fn process(
+    this: NonNull<c_void>,
+    time: *const AudioTimeStamp,
     frames: u32,
     data: *mut AudioBufferList,
 ) -> OsStatus {

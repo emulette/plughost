@@ -4,14 +4,15 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 
 use objc2_audio_toolbox::{
-    AUChannelInfo, AudioUnitCocoaViewInfo, AudioUnitConnection, AudioUnitParameterInfo,
+    AUChannelInfo, AUPreset, AudioUnitCocoaViewInfo, AudioUnitConnection, AudioUnitParameterInfo,
     AudioUnitParameterOptions, AudioUnitParameterUnit, AudioUnitPropertyID, AudioUnitScope,
     kAudioUnitErr_FormatNotSupported, kAudioUnitErr_Initialized, kAudioUnitErr_InvalidProperty,
-    kAudioUnitProperty_ClassInfo, kAudioUnitProperty_ClassInfoFromDocument,
-    kAudioUnitProperty_CocoaUI, kAudioUnitProperty_ElementCount,
-    kAudioUnitProperty_LastRenderError, kAudioUnitProperty_Latency,
-    kAudioUnitProperty_MakeConnection, kAudioUnitProperty_MaximumFramesPerSlice,
-    kAudioUnitProperty_ParameterInfo, kAudioUnitProperty_ParameterList,
+    kAudioUnitErr_InvalidPropertyValue, kAudioUnitProperty_ClassInfo,
+    kAudioUnitProperty_ClassInfoFromDocument, kAudioUnitProperty_CocoaUI,
+    kAudioUnitProperty_ElementCount, kAudioUnitProperty_LastRenderError,
+    kAudioUnitProperty_Latency, kAudioUnitProperty_MakeConnection,
+    kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitProperty_ParameterInfo,
+    kAudioUnitProperty_ParameterList, kAudioUnitProperty_PresentPreset,
     kAudioUnitProperty_SampleRate, kAudioUnitProperty_SetRenderCallback,
     kAudioUnitProperty_StreamFormat, kAudioUnitProperty_SupportedNumChannels,
     kAudioUnitProperty_TailTime, kAudioUnitScope_Global, kAudioUnitScope_Input,
@@ -21,7 +22,7 @@ use objc2_core_audio_types::AudioStreamBasicDescription;
 use objc2_core_foundation::{CFRetained, CFString};
 
 use crate::unit::{
-    GAIN, LATENCY, MAX_LATENCY, OsStatus, RenderCallback, Source, State, state, stereo,
+    GAIN, LATENCY, MAX_LATENCY, OsStatus, RenderCallback, Source, State, notify, state, stereo,
 };
 use crate::{state as class_info, view};
 
@@ -43,6 +44,9 @@ const MAXIMUM_FRAMES_PER_SLICE: AudioUnitPropertyID = kAudioUnitProperty_Maximum
 const TAIL_TIME: AudioUnitPropertyID = kAudioUnitProperty_TailTime;
 const SET_RENDER_CALLBACK: AudioUnitPropertyID = kAudioUnitProperty_SetRenderCallback;
 const COCOA_UI: AudioUnitPropertyID = kAudioUnitProperty_CocoaUI;
+const PRESENT_PRESET: AudioUnitPropertyID = kAudioUnitProperty_PresentPreset;
+/// The preset number of a user preset, which is named rather than numbered.
+const USER_PRESET: i32 = -1;
 
 /// The size of a property, or `None` when the unit does not have it there.
 fn property_size(id: AudioUnitPropertyID, scope: AudioUnitScope, element: u32) -> Option<usize> {
@@ -63,6 +67,7 @@ fn property_size(id: AudioUnitPropertyID, scope: AudioUnitScope, element: u32) -
         SUPPORTED_NUM_CHANNELS if global => size_of::<AUChannelInfo>(),
         MAXIMUM_FRAMES_PER_SLICE if global => size_of::<u32>(),
         COCOA_UI if global => size_of::<AudioUnitCocoaViewInfo>(),
+        PRESENT_PRESET if global => size_of::<AUPreset>(),
         _ => return None,
     })
 }
@@ -70,7 +75,8 @@ fn property_size(id: AudioUnitPropertyID, scope: AudioUnitScope, element: u32) -
 /// Whether a property can be set; formats and the block size only while uninitialized.
 fn writable(id: AudioUnitPropertyID, initialized: bool) -> bool {
     match id {
-        CLASS_INFO | DOCUMENT_CLASS_INFO | MAKE_CONNECTION | SET_RENDER_CALLBACK => true,
+        CLASS_INFO | DOCUMENT_CLASS_INFO | MAKE_CONNECTION | SET_RENDER_CALLBACK
+        | PRESENT_PRESET => true,
         SAMPLE_RATE | STREAM_FORMAT | MAXIMUM_FRAMES_PER_SLICE => !initialized,
         _ => false,
     }
@@ -198,6 +204,16 @@ pub(crate) unsafe extern "C-unwind" fn get_property(
                 Some(info) => put(data, size, info),
                 None => kAudioUnitErr_InvalidProperty,
             },
+            PRESENT_PRESET => put(
+                data,
+                size,
+                AUPreset {
+                    presetNumber: USER_PRESET,
+                    // Released by the caller, as the property has it.
+                    presetName: CFRetained::into_raw(CFString::from_str(&state.preset_name))
+                        .as_ptr(),
+                },
+            ),
             // Connections and render callbacks are set, not read.
             _ => kAudioUnitErr_InvalidProperty,
         }
@@ -293,7 +309,19 @@ pub(crate) unsafe extern "C-unwind" fn set_property(
                     kAudioUnitErr_Initialized
                 } else {
                     state.set_max_frames(frames);
+                    notify(state, MAXIMUM_FRAMES_PER_SLICE);
                     0
+                }
+            }
+            (PRESENT_PRESET, Some(_)) => {
+                let preset = data.cast::<AUPreset>().read_unaligned();
+                match preset.presetName.as_ref() {
+                    // The unit has no factory presets to select by number.
+                    Some(name) if preset.presetNumber < 0 => {
+                        state.preset_name = name.to_string();
+                        0
+                    }
+                    _ => kAudioUnitErr_InvalidPropertyValue,
                 }
             }
             (_, Some(_)) => kAudioUnitErr_InvalidProperty,
