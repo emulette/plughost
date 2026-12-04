@@ -144,6 +144,21 @@ fn static_metadata_never_substitutes_for_native_inspection_or_native_cache() {
 }
 
 #[test]
+#[ignore = "needs helper and hang-on-scan VST3 fixture"]
+fn an_inspection_times_out_at_the_configured_stall_timeout() {
+    let directory = tempfile::tempdir().unwrap();
+    let started = Instant::now();
+    let scan = Scanner::new(&helper(), &directory.path().join("cache.json"))
+        .stall_timeout(Duration::from_secs(1))
+        .inspect(&plugins().join("plughost-test-hang-on-scan.vst3"))
+        .unwrap();
+    assert_eq!(scan.outcome, ScanOutcome::TimedOut);
+    assert_eq!(scan.source, Source::Loaded);
+    // A retry would wait a day for someone to answer the plugin.
+    assert!(started.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
 #[ignore = "needs helper and crash-on-scan VST3 fixture"]
 fn discovery_preserves_a_cached_failure_without_retrying_or_incrementing_it() {
     let directory = tempfile::tempdir().unwrap();

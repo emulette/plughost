@@ -19,7 +19,9 @@ reported latency and tail and a latency change reported while processing, state 
 into a new instance (project and preset purposes), reset, host bypass, and writing and reading
 automatable parameters. A `.component` bundle need not be installed. An item that crashes or hangs
 the helper fails, and the next item starts a new helper; `--timeout` sets how long a helper may
-take to answer before an item fails.
+take to answer before an item fails, or a scan may go without progress (30 seconds by default).
+The helper stays in the background and takes no focus: a plugin that waits for an answer to a
+dialog fails the scan.
 
 The exit code is 0 when every item passed, 1 when an item failed, and 2 when the command could not
 run (no such bundle or class, or no helper). `--json` prints the report as JSON; its `schema` is 1

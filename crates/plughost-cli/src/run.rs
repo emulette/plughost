@@ -16,7 +16,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use plughost::{Chain, Layout, PluginKind, ProcessMode, RealtimeConfig, SpawnOptions};
 
 use crate::errors::{CHAIN, DEVICE, NO_CLASS, NO_DEVICE, RECOVERY, SCAN_FAILED};
-use crate::target::{Discovery, Target, discover};
+use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, describe};
 use audio::{Callback, Source};
 
@@ -53,7 +53,14 @@ fn chain_error(error: &plughost::Error) -> ToolError {
 }
 
 pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
-    let classes = match discover(helper, &arguments.target, arguments.class.as_deref(), None)? {
+    let discovery = discover(
+        helper,
+        &arguments.target,
+        arguments.class.as_deref(),
+        None,
+        Dialogs::Answered,
+    )?;
+    let classes = match discovery {
         Discovery::Found(classes) => classes,
         Discovery::Failed(detail) => {
             return Err(ToolError::message(format!("{SCAN_FAILED}: {detail}")));

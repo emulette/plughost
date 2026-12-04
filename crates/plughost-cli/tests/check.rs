@@ -95,6 +95,18 @@ fn a_crash_while_scanning_fails_the_scan() {
 }
 
 #[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_hang_while_scanning_fails_the_scan_after_the_timeout() {
+    // An interactive scan would wait a day for someone to answer the plugin.
+    let started = std::time::Instant::now();
+    let (code, report) = report("plughost-test-hang-on-scan.clap");
+    assert!(started.elapsed() < std::time::Duration::from_secs(30));
+    assert_eq!(code, 1);
+    assert_eq!(report["scan"]["status"], "failed");
+    assert_eq!(report["classes"], serde_json::json!([]));
+}
+
+#[test]
 fn a_missing_bundle_is_a_usage_error() {
     let output = check(&["no-such-plugin.vst3"]);
     assert_eq!(output.status.code(), Some(2));

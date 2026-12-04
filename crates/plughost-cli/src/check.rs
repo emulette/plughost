@@ -14,7 +14,7 @@ use plughost::{
 };
 
 use crate::report::{ClassReport, Item, Report, Status, write_json, write_table};
-use crate::target::{Discovery, Target, discover};
+use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, errors};
 use items::{Outcome, RATES};
 use session::{ItemError, Session};
@@ -42,6 +42,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         &arguments.target,
         arguments.class.as_deref(),
         timeout,
+        Dialogs::Unattended,
     )?;
     let (scan, classes) = match discovery {
         Discovery::Found(classes) => (

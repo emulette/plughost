@@ -217,6 +217,9 @@ type Scanned = (BundleScan, Option<cache::Entry>);
 enum ScanMode {
     Metadata,
     Native,
+    /// Native code now, cached or excluded, without bringing the helper to the front.
+    Inspect,
+    /// Native code now, cached or excluded, in front and waiting for someone to answer.
     Retry,
 }
 
@@ -373,7 +376,8 @@ impl Scanner {
     }
 
     /// Scans one bundle again with a 24-hour stall timeout, even if excluded, so the user can answer
-    /// a dialog the plugin shows. Updates the cache. Explicit policy blocks still apply.
+    /// a dialog the plugin shows: the helper comes to the front. Updates the cache. Explicit
+    /// policy blocks still apply.
     pub fn retry(&self, path: &Path) -> Result<BundleScan, Error> {
         self.retry_controlled(path, &ScanControl::default(), &|_| {})
     }
@@ -382,6 +386,23 @@ impl Scanner {
     pub fn retry_controlled(
         &self,
         path: &Path,
+        control: &ScanControl,
+        events: &(dyn Fn(&ScanEvent) + Sync),
+    ) -> Result<BundleScan, Error> {
+        self.scan_now(path, ScanMode::Retry, control, events)
+    }
+
+    /// Scans one bundle's native code now, even if it is cached or excluded, as
+    /// [`Self::retry`] does, but for no one to answer: the helper stays in the background and
+    /// [`Self::stall_timeout`] applies. Updates the cache. Explicit policy blocks still apply.
+    pub fn inspect(&self, path: &Path) -> Result<BundleScan, Error> {
+        self.scan_now(path, ScanMode::Inspect, &ScanControl::default(), &|_| {})
+    }
+
+    fn scan_now(
+        &self,
+        path: &Path,
+        mode: ScanMode,
         control: &ScanControl,
         events: &(dyn Fn(&ScanEvent) + Sync),
     ) -> Result<BundleScan, Error> {
@@ -409,7 +430,7 @@ impl Scanner {
             events(&ScanEvent::BundleFinished(scan.clone()));
             return Ok(scan);
         };
-        let (scan, entry) = self.scan_bundle(path, cached.as_ref(), ScanMode::Retry, &work);
+        let (scan, entry) = self.scan_bundle(path, cached.as_ref(), mode, &work);
         writer.update(path, entry).map_err(Error::Cache)?;
         writer.finish().map_err(Error::Cache)?;
         events(&ScanEvent::BundleFinished(scan.clone()));
@@ -488,7 +509,7 @@ impl Scanner {
         let fingerprint = bundle::fingerprint(path, &executable);
         let unchanged = cached.filter(|entry| entry.fingerprint == fingerprint);
         if let Some(entry) = unchanged
-            && mode != ScanMode::Retry
+            && !matches!(mode, ScanMode::Inspect | ScanMode::Retry)
         {
             let excluded = entry.failures >= self.exclude_after;
             if mode == ScanMode::Metadata || !entry.outcome.is_failure() || excluded {

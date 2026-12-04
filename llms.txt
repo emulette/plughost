@@ -147,7 +147,10 @@ Matching fingerprints reuse the native result before reading binary headers or s
 The default scan stall timeout is 30 seconds. Two consecutive failures of an unchanged
 bundle exclude it from automatic loading; the scan that reaches the limit already reports
 `excluded`. `Scanner::retry(path)` bypasses exclusion and
-uses a 24-hour stall timeout for interactive loading.
+uses a 24-hour stall timeout for interactive loading: the helper comes to the front so someone
+can answer a dialog the plugin shows. `Scanner::inspect(path)` also scans the bundle's native
+code now, cached or excluded, but for no one to answer: the helper stays in the background and
+the configured stall timeout applies.
 Failures before the helper receives its scan request, including startup and handshake errors,
 do not replace cached native results or increase a bundle's failure count.
 

@@ -1,16 +1,19 @@
-//! Editor windows of a real helper on the macOS desktop: keyboard focus, editors that open without
-//! taking it, editors that show, hide and close themselves, and Audio Unit views. Build the helper
-//! and the test plugins first (see `support`).
+//! Editor windows of a real helper on the macOS desktop: keyboard focus, editors and inspections
+//! that leave the front application in front, editors that show, hide and close themselves, and
+//! Audio Unit views. Build the helper and the test plugins first (see `support`).
 #![cfg(target_os = "macos")]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use plughost::{BlockContext, Chain, Event, Events, Layout, PluginFormat, PluginRef, StatePurpose};
+use plughost::{
+    BlockContext, Chain, Event, Events, Layout, PluginFormat, PluginRef, Scanner, StatePurpose,
+};
 
 mod support;
 
 use support::desktop::{Window, act, frontmost, wait, windows};
-use support::{delay_variant, fixture, prepare, spawn};
+use support::{delay_variant, fixture, helper, plugins, prepare, spawn};
 
 /// 'aufx' 'dely' 'appl'
 const AU_DELAY: &str = "6175667864656C796170706C";
@@ -97,6 +100,35 @@ fn an_editor_opened_without_focus_shows_and_leaves_the_front_application_in_fron
     assert_ne!(frontmost(), Some(pid as i32));
     assert_eq!(frontmost(), front);
     chain.close_editor(0).unwrap();
+}
+
+#[test]
+#[ignore = "needs helper and hang-on-scan VST3 fixture and a desktop session"]
+fn an_inspection_leaves_the_front_application_in_front() {
+    let _serial = support::editor_test();
+    let directory = tempfile::tempdir().unwrap();
+    let scanner = Scanner::new(&helper(), &directory.path().join("cache.json"))
+        .stall_timeout(Duration::from_secs(1));
+    let front = frontmost();
+    // An interactive scan brings the helper to the front as it receives the request; watch while
+    // the plugin hangs.
+    let done = AtomicBool::new(false);
+    let fronts = std::thread::scope(|scope| {
+        let watcher = scope.spawn(|| {
+            let mut fronts = Vec::new();
+            while !done.load(Ordering::Relaxed) {
+                fronts.push(frontmost());
+            }
+            fronts
+        });
+        scanner
+            .inspect(&plugins().join("plughost-test-hang-on-scan.vst3"))
+            .unwrap();
+        done.store(true, Ordering::Relaxed);
+        watcher.join().unwrap()
+    });
+    assert!(fronts.len() > 1);
+    assert!(fronts.iter().all(|now| *now == front), "{fronts:?}");
 }
 
 #[test]

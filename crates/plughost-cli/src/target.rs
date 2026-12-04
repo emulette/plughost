@@ -47,6 +47,15 @@ pub enum Discovery {
     Failed(String),
 }
 
+/// How a bundle's scan meets a dialog its plugin shows.
+#[derive(Clone, Copy)]
+pub enum Dialogs {
+    /// The helper comes to the front and waits for someone to answer it.
+    Answered,
+    /// The helper stays in the background, and the scan fails when it stalls.
+    Unattended,
+}
+
 /// Scans the target in a helper, with a scan cache of its own that is removed afterwards, and
 /// keeps the class `class_id` alone when one is given.
 pub fn discover(
@@ -54,6 +63,7 @@ pub fn discover(
     target: &Target,
     class_id: Option<&str>,
     stall_timeout: Option<Duration>,
+    dialogs: Dialogs,
 ) -> Result<Discovery, ToolError> {
     let cache = tempfile::tempdir().map_err(|error| ToolError::new(SCAN_CACHE, &error))?;
     let mut scanner = Scanner::new(helper, &cache.path().join("cache.json"));
@@ -68,9 +78,11 @@ pub fn discover(
                     path.display()
                 )));
             }
-            let scanned = scanner
-                .retry(path)
-                .map_err(|error| ToolError::message(describe(&error)))?;
+            let scanned = match dialogs {
+                Dialogs::Answered => scanner.retry(path),
+                Dialogs::Unattended => scanner.inspect(path),
+            }
+            .map_err(|error| ToolError::message(describe(&error)))?;
             if !matches!(scanned.outcome, ScanOutcome::Found(_)) {
                 return Ok(Discovery::Failed(outcome(&scanned.outcome)));
             }

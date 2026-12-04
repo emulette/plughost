@@ -13,9 +13,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
   activating the helper: the active application keeps the keyboard. Tests and checks that open
   editors no longer take the focus from the application the developer is using. `open_editor`
   still activates the helper.
+- `Scanner::inspect` scans one bundle's native code now, cached or excluded, as `retry` does, but
+  with the helper in the background and the configured stall timeout instead of 24 hours.
 
 ### Changed
 
+- `plughost check` scans the bundle with `Scanner::inspect`: it no longer brings the helper to
+  the front, and a scan that waits on a dialog fails after the stall timeout (`--timeout`, 30
+  seconds by default) instead of 24 hours. `plughost run` still scans interactively.
 - The internal helper protocol is now 49. Rebuild and distribute the helper with the application.
 
 ## [0.2.7] - 2026-11-30

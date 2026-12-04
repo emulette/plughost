@@ -22,7 +22,7 @@ fn an_uninstalled_bundle_is_scanned_loaded_processed_and_edited() {
     let bundle = support::plugins().join("plughost-test-au.component");
     let cache = tempfile::tempdir().unwrap();
     let scanned = Scanner::new(&support::helper(), &cache.path().join("cache.json"))
-        .retry(&bundle)
+        .inspect(&bundle)
         .unwrap();
     let plugins = scanned.plugins();
     let [(plugin, class)] = plugins.as_slice() else {

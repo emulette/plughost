@@ -75,7 +75,7 @@ fn vst3_scans_present_the_scanner_host_identity() {
     };
     let scan = Scanner::new(&helper(), &directory.path().join("cache.json"))
         .host(identity.clone())
-        .retry(&bundle(PluginFormat::Vst3, "plughost-test-routing"))
+        .inspect(&bundle(PluginFormat::Vst3, "plughost-test-routing"))
         .unwrap();
     let ScanOutcome::Found(classes) = &scan.outcome else {
         panic!("{:?}", scan.outcome)
