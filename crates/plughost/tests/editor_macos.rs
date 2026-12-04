@@ -12,7 +12,9 @@ use plughost::{
 
 mod support;
 
-use support::desktop::{Window, act, frontmost, on_screen_owners, value, wait, windows};
+use support::desktop::{
+    Window, act, frontmost, on_screen_numbers, on_screen_owners, value, wait, windows,
+};
 use support::{delay_variant, fixture, helper, plugins, prepare, spawn};
 
 /// 'aufx' 'dely' 'appl'
@@ -103,6 +105,35 @@ fn an_editor_opened_without_focus_shows_and_leaves_the_front_application_in_fron
 }
 
 #[test]
+#[ignore = "needs helper and delay fixtures and a desktop session"]
+fn an_editor_opened_without_focus_returns_the_activation_it_was_given_when_it_closes() {
+    let _serial = support::editor_test();
+    // The editor activates its application, as a click in it does.
+    const ACTIVATE: u8 = 4;
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
+    let pid = chain.helper_monitor().process_id();
+    let front = frontmost();
+    chain.open_editor_without_focus(0).unwrap();
+    wait(
+        &mut chain,
+        |_| windows(pid).iter().any(|window| window.on_screen),
+        "the editor window never showed",
+    );
+    act(&mut chain, ACTIVATE);
+    wait(
+        &mut chain,
+        |_| frontmost() == Some(pid as i32),
+        "the editor did not activate the helper",
+    );
+    chain.close_editor(0).unwrap();
+    wait(
+        &mut chain,
+        |_| frontmost() == front,
+        "the application in front before did not get the activation back",
+    );
+}
+
+#[test]
 #[ignore = "needs helper and hang-on-scan VST3 fixture and a desktop session"]
 fn an_inspection_leaves_the_front_application_in_front() {
     let _serial = support::editor_test();
@@ -160,10 +191,13 @@ fn an_editor_kept_in_front_comes_over_other_applications_windows_and_draws_on() 
     act(&mut other, COVER_SCREEN);
     wait(
         &mut other,
-        |_| on_screen_owners(&[kept_pid, other_pid]).first() == Some(&other_pid),
+        |_| {
+            on_screen_numbers(other_pid).len() == 2
+                && on_screen_owners(&[kept_pid, other_pid]).first() == Some(&other_pid)
+        },
         "the other application's window never came over the editor",
     );
-    std::thread::sleep(Duration::from_millis(300));
+    // Occlusion reaches the covered window shortly after the cover shows.
     std::thread::sleep(Duration::from_millis(300));
     assert!(frames(&mut kept) < 3.0, "the covered editor drew on");
 

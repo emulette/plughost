@@ -59,7 +59,8 @@ const APPLICATION_ACTIVE: ClapId = ClapId::new(18);
 const ACCEPTED_SIZES: ClapId = ClapId::new(40);
 /// How many characters the `editor` variant's text view holds.
 const TEXT_LENGTH: ClapId = ClapId::new(41);
-/// The frames the `editor` variant's display link gave its editor (see `editor.rs`).
+/// The frames the `editor` variant's editor drew: one per frame of its display link while its
+/// window can be seen.
 const EDITOR_FRAMES: ClapId = ClapId::new(42);
 /// The `meters` variant's meters, which report their values every block, and its count of the
 /// host's parameter value reads.

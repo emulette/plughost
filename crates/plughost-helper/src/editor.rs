@@ -469,7 +469,12 @@ mod platform {
         /// Brings the window to the front. With `activate`, a local editor's also activates the
         /// helper and takes the keyboard; a remote editor's never does.
         fn bring_to_front(&self, activate: bool) {
-            if self.remote.is_some() || !activate {
+            if self.remote.is_some() {
+                self.window.orderFrontRegardless();
+                return;
+            }
+            if !activate {
+                crate::events::remember_front();
                 self.window.orderFrontRegardless();
                 return;
             }

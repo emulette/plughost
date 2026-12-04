@@ -451,7 +451,9 @@ impl Chain {
 
     /// Opens the editor as [`Chain::open_editor`] does, in front of other windows, but leaves the
     /// active application active and its keyboard focus where it is: for an editor no one uses
-    /// yet, as in tests, checks and measurements. A click in the window activates the helper.
+    /// yet, as in tests, checks and measurements. A click in the window activates the helper, as
+    /// the plugin's own request to open or show its editor does; the helper returns the
+    /// activation once its last window closes.
     pub fn open_editor_without_focus(&mut self, slot: usize) -> Result<(), Error> {
         self.request_done(
             Request::OpenEditor {

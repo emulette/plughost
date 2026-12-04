@@ -10,7 +10,7 @@ mod state;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use plughost::{
@@ -62,7 +62,7 @@ pub struct Arguments {
     /// Tempo of the playing transport, in quarter notes per minute
     #[arg(long, value_name = "BPM", default_value = "120", value_parser = tempo)]
     tempo: f64,
-    /// Time signature of the playing transport, as <beats>/<note value>
+    /// Time signature of the playing transport, as `<beats>/<note value>`
     #[arg(long, value_name = "N/D", default_value = "4/4", value_parser = time_signature)]
     time_signature: TimeSignature,
 }
@@ -270,13 +270,19 @@ fn play(mut chain: Chain, seconds: Option<u32>, out: &mut dyn Write) -> Result<C
         }
     });
     let mut snapshot = chain.snapshot().map_err(|error| chain_error(&error))?;
+    // From the start of playing, however long the checks below take.
+    let end = seconds.map(|seconds| Instant::now() + Duration::from_secs(seconds.into()));
     let mut second = 0u32;
-    while seconds.is_none_or(|seconds| second < seconds) {
-        match entered.recv_timeout(Duration::from_secs(1)) {
+    while end.is_none_or(|end| Instant::now() < end) {
+        let wait = end.map_or(Duration::from_secs(1), |end| {
+            end.saturating_duration_since(Instant::now())
+                .min(Duration::from_secs(1))
+        });
+        match entered.recv_timeout(wait) {
             Ok(()) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             // The input ended without a line and the time ends the run.
-            Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(Duration::from_secs(1)),
+            Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(wait),
         }
         second += 1;
         let exit = chain.helper_monitor().exit_status();

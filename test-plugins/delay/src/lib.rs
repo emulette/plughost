@@ -32,7 +32,7 @@
 //! VST3 side count the activation, processing and flush calls it sees with subnormal numbers not
 //! flushed, in the parameter that reports concurrent mapping for `mapping-probe`. `transport`
 //! makes the CLAP side keep the last transport it processed with and save it after the gain in its
-//! state (see `clap.rs`).
+//! state.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is

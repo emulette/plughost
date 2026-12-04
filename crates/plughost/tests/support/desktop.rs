@@ -137,6 +137,24 @@ pub fn windows(pid: u32) -> Vec<Window> {
 
 /// The processes of the windows on screen, front to back, keeping those of `pids` only.
 pub fn on_screen_owners(pids: &[u32]) -> Vec<u32> {
+    on_screen()
+        .into_iter()
+        .map(|(pid, _)| pid)
+        .filter(|pid| pids.contains(pid))
+        .collect()
+}
+
+/// The numbers of the windows of `pid` on screen, front to back.
+pub fn on_screen_numbers(pid: u32) -> Vec<f64> {
+    on_screen()
+        .into_iter()
+        .filter(|(owner, _)| *owner == pid)
+        .map(|(_, number)| number)
+        .collect()
+}
+
+/// The owner and number of each window on screen, front to back.
+fn on_screen() -> Vec<(u32, f64)> {
     // kCGWindowListOptionOnScreenOnly, relative to no window: front to back.
     let Some(list) = NonNull::new(unsafe { CGWindowListCopyWindowInfo(1, 0) }.cast_mut()) else {
         return Vec::new();
@@ -145,9 +163,10 @@ pub fn on_screen_owners(pids: &[u32]) -> Vec<u32> {
     let list: CFRetained<CFArray<Info>> = unsafe { CFRetained::from_raw(list.cast()) };
     (0..list.len())
         .filter_map(|index| list.get(index))
-        .filter_map(|info| number(&info, "kCGWindowOwnerPID"))
-        .map(|pid| pid as u32)
-        .filter(|pid| pids.contains(pid))
+        .filter_map(|info| {
+            let pid = number(&info, "kCGWindowOwnerPID")?;
+            Some((pid as u32, number(&info, "kCGWindowNumber")?))
+        })
         .collect()
 }
 

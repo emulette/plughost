@@ -133,6 +133,11 @@ fn a_tempo_or_time_signature_the_transport_cannot_carry_is_a_usage_error() {
     ] {
         let output = run("plughost-test-transport.clap", arguments, &state);
         assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            message.contains("the tempo must be") || message.contains("the time signature must be"),
+            "{arguments:?}: {message}"
+        );
         assert!(!state.exists());
     }
 }

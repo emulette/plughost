@@ -187,14 +187,20 @@ mod platform {
             return;
         };
         let app = application(mtm);
+        remember_front();
+        #[allow(deprecated)]
+        app.activateIgnoringOtherApps(true);
+    }
+
+    /// Remembers the frontmost application, which gets the activation back once the helper shows
+    /// no windows, should a click in a window it shows without activating make it active.
+    pub fn remember_front() {
         let previous = NSWorkspace::sharedWorkspace().frontmostApplication();
         if let Some(previous) =
             previous.filter(|app| *app != NSRunningApplication::currentApplication())
         {
             PREVIOUS.set(Some(previous));
         }
-        #[allow(deprecated)]
-        app.activateIgnoringOtherApps(true);
     }
 
     /// An accessory application stays active after its last window closes, which leaves key input
@@ -371,7 +377,7 @@ mod platform {
 
 pub use platform::{activate, init, pump, wake, with_pool};
 #[cfg(target_os = "macos")]
-pub use platform::{handling, in_wait, interactive, nested_depth, wait};
+pub use platform::{handling, in_wait, interactive, nested_depth, remember_front, wait};
 #[cfg(target_os = "windows")]
 pub use platform::{raise, signal, wait_sent};
 

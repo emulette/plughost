@@ -10,9 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 ### Added
 
 - `Chain::open_editor_without_focus` opens or shows an editor in front of other windows without
-  activating the helper: the active application keeps the keyboard. Tests and checks that open
-  editors no longer take the focus from the application the developer is using. `open_editor`
-  still activates the helper.
+  activating the helper: the active application keeps the keyboard. Tests that open editors no
+  longer take the focus from the application the developer is using. `open_editor` still
+  activates the helper.
 - `Scanner::inspect` scans one bundle's native code now, cached or excluded, as `retry` does, but
   with the helper in the background and the configured stall timeout instead of 24 hours.
 - `plughost run --seconds <seconds>` ends the run after that many seconds and saves the state, as
@@ -20,10 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `plughost run` plays the plugin with a playing transport, at `--tempo` (120 quarter notes per
   minute by default) in `--time-signature` (`4/4` by default), so displays that move only while
   the transport plays, such as a meter's history, move. Before, it passed no transport.
-- `Chain::keep_editors_in_front` (macOS) keeps the helper's editors and every window their plugins
-  open in front of other applications' windows, and `plughost run --keep-in-front` uses it. An
-  editor that stops drawing while its window is covered, as one presenting through a Metal layer
-  does, draws on while the developer works in another application.
+- `Chain::keep_editors_in_front` (macOS) keeps the helper's editors and the windows their plugins
+  open in the helper in front of other applications' windows, and `plughost run --keep-in-front`
+  uses it. An editor that stops drawing while its window is covered, as one presenting through a
+  Metal layer does, draws on while the developer works in another application.
 - `plughost check --state <file>` restores a state file an earlier build of the plugin saved, as
   `plughost run` writes it, into the class it belongs to, then saves and restores that instance
   again. The `state file` item fails when the plugin cannot restore the file or when the state

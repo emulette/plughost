@@ -801,10 +801,11 @@ frontmost before is activated again when the helper's last window closes.
 windows, but leaves the active application active and the keyboard where it is: for an editor no
 one uses yet, as in tests, checks and measurements. A click in its window activates the helper.
 A plugin's own request to open or show its editor still activates the helper.
-`keep_editors_in_front()` (macOS) keeps the helper's windows, its editors and every window their
-plugins open, at the floating level from then on, in front of other applications' windows. An
-editor that draws only while its window can be seen, as one presenting through a Metal layer
-does, then keeps drawing while the developer works in other applications, as for a measurement.
+`keep_editors_in_front()` (macOS) keeps the helper's windows, its editors and the windows their
+plugins open in the helper (not those of an Audio Unit extension's own process), at the floating
+level from then on, in front of other applications' windows. An editor that draws only while its
+window can be seen, as one presenting through a Metal layer does, then keeps drawing while the
+developer works in other applications, as for a measurement.
 It fails as unsupported in a remote helper.
 
 Remote editors (macOS) show editors to someone who is not in front of the machine. Start the
