@@ -46,6 +46,9 @@ pub struct Arguments {
     /// Leave the editor closed
     #[arg(long)]
     no_editor: bool,
+    /// End the run after this many seconds, as Enter does; Enter still ends it before
+    #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u32).range(1..))]
+    seconds: Option<u32>,
 }
 
 fn chain_error(error: &plughost::Error) -> ToolError {
@@ -159,16 +162,22 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
             Err(error) => format!("no editor: {}", describe(&error)),
         });
     }
-    lines.push(format!(
-        "press Enter to stop and save the state to {}",
-        state_path.display()
-    ));
+    lines.push(match arguments.seconds {
+        Some(seconds) => format!(
+            "stopping after {seconds} seconds, or on Enter, and saving the state to {}",
+            state_path.display()
+        ),
+        None => format!(
+            "press Enter to stop and save the state to {}",
+            state_path.display()
+        ),
+    });
     for line in lines {
         let _ = writeln!(out, "{line}");
     }
     let _ = out.flush();
 
-    let mut chain = play(chain, out)?;
+    let mut chain = play(chain, arguments.seconds, out)?;
     let saved = if state::save(&mut chain, &state_path)? {
         format!("state saved to {}", state_path.display())
     } else {
@@ -181,18 +190,27 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     Ok(Exit::Passed)
 }
 
-/// Keeps the chain playing until Enter: resynchronizes the endpoint after a resynchronization,
-/// snapshots the chain while it is well, and moves the endpoint to a new helper from the last
-/// snapshot when the helper exits or its processing stalls.
-fn play(mut chain: Chain, out: &mut dyn Write) -> Result<Chain, ToolError> {
+/// Keeps the chain playing until Enter, or for `seconds`: resynchronizes the endpoint after a
+/// resynchronization, snapshots the chain while it is well, and moves the endpoint to a new helper
+/// from the last snapshot when the helper exits or its processing stalls.
+fn play(mut chain: Chain, seconds: Option<u32>, out: &mut dyn Write) -> Result<Chain, ToolError> {
     let (enter, entered) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = std::io::stdin().lock().read_line(&mut String::new());
-        let _ = enter.send(());
+        let read = std::io::stdin().lock().read_line(&mut String::new());
+        // Input that ends without a line, as from a script, ends only a run with no time set.
+        if seconds.is_none() || matches!(read, Ok(length) if length > 0) {
+            let _ = enter.send(());
+        }
     });
     let mut snapshot = chain.snapshot().map_err(|error| chain_error(&error))?;
     let mut second = 0u32;
-    while entered.recv_timeout(Duration::from_secs(1)).is_err() {
+    while seconds.is_none_or(|seconds| second < seconds) {
+        match entered.recv_timeout(Duration::from_secs(1)) {
+            Ok(()) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            // The input ended without a line and the time ends the run.
+            Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(Duration::from_secs(1)),
+        }
         second += 1;
         let exit = chain.helper_monitor().exit_status();
         let Some(status) = chain.realtime_status() else {

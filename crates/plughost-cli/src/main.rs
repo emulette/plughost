@@ -27,7 +27,7 @@ enum Command {
     /// latency, state, reset, host bypass, and parameters
     Check(check::Arguments),
     /// Play a plugin through the default output device with its editor open, and save its state
-    /// to a file when Enter ends the run
+    /// to a file when Enter, or `--seconds`, ends the run
     Run(run::Arguments),
 }
 

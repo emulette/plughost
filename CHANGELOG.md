@@ -15,6 +15,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
   still activates the helper.
 - `Scanner::inspect` scans one bundle's native code now, cached or excluded, as `retry` does, but
   with the helper in the background and the configured stall timeout instead of 24 hours.
+- `plughost run --seconds <seconds>` ends the run after that many seconds and saves the state, as
+  Enter does, for scripts that measure for a set time.
 
 ### Changed
 
