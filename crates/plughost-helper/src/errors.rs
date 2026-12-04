@@ -12,6 +12,9 @@ pub const NOT_MAIN_THREAD: &str = "editors can only open on the helper's main th
 pub const EXTENSION_EDITOR: &str =
     "the editor runs in its Audio Unit extension's process, which a remote editor cannot reach";
 pub const NOT_REMOTE: &str = "remote editors need a chain started in remote mode";
+pub const IN_FRONT_IN_REMOTE: &str =
+    "a helper in remote mode places its windows itself; keeping them in front is for local editors";
+pub const IN_FRONT_ON_WINDOWS: &str = "keeping editors in front is available on macOS only";
 #[cfg(not(target_os = "macos"))]
 pub const AUDIO_UNITS_MACOS: &str = "Audio Unit bundles load on macOS only";
 pub const LOCAL_EDITOR_IN_REMOTE: &str =

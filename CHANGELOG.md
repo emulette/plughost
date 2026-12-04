@@ -20,6 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `plughost run` plays the plugin with a playing transport, at `--tempo` (120 quarter notes per
   minute by default) in `--time-signature` (`4/4` by default), so displays that move only while
   the transport plays, such as a meter's history, move. Before, it passed no transport.
+- `Chain::keep_editors_in_front` (macOS) keeps the helper's editors and every window their plugins
+  open in front of other applications' windows, and `plughost run --keep-in-front` uses it. An
+  editor that stops drawing while its window is covered, as one presenting through a Metal layer
+  does, draws on while the developer works in another application.
 
 ### Changed
 

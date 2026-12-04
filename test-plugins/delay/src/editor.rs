@@ -6,7 +6,10 @@
 //! `clap::ACCEPTED_SIZES` the sizes it accepted. Set
 //! `clap::EDITOR_WINDOW`, it hides or shows the helper application, closes its window, activates
 //! the application as a click in a JUCE editor does, opens a popup window beside the editor,
-//! runs a modal dialog for `MODAL` and ends it, or paints its window red and green in turn.
+//! runs a modal dialog for `MODAL` and ends it, or paints its window red and green in turn. Its
+//! view draws a frame at each frame of its display link while its window can be seen, as an
+//! editor that presents through a Metal layer does, whose layer gives it no drawable while other
+//! windows cover the window completely; `clap::EDITOR_FRAMES` counts the frames drawn.
 
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -24,9 +27,11 @@ use objc2::{
 use objc2_app_kit::{
     NSApplication, NSBackingStoreType, NSColor, NSCursor, NSEvent, NSEventModifierFlags,
     NSEventType, NSPanel, NSResponder, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow,
-    NSWindowOrderingMode, NSWindowStyleMask,
+    NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask,
 };
-use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{
+    NSArray, NSObject, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString,
+};
 
 use crate::clap::MainThread;
 use crate::errors;
@@ -63,13 +68,24 @@ pub fn application_active() -> bool {
     APPLICATION_ACTIVE.load(Ordering::Relaxed)
 }
 
+/// Frames the open views drew, reported as `clap::EDITOR_FRAMES`.
+static FRAMES: AtomicU32 = AtomicU32::new(0);
+
+pub fn frames() -> f64 {
+    f64::from(FRAMES.load(Ordering::Relaxed))
+}
+
 pub struct Ivars {
     focus: Arc<AtomicU32>,
     popup: RefCell<Option<Retained<NSWindow>>>,
     behind: RefCell<Option<Retained<NSWindow>>>,
     panel: RefCell<Option<Retained<NSPanel>>>,
+    /// A window over the whole screen.
+    cover: RefCell<Option<Retained<NSWindow>>>,
     /// The window is painted red, not green.
     red: std::cell::Cell<bool>,
+    /// The view's display link (`CADisplayLink`), invalidated as the editor closes.
+    display_link: RefCell<Option<Retained<NSObject>>>,
 }
 
 define_class!(
@@ -205,6 +221,29 @@ define_class!(
             }
         }
 
+        /// Opens a borderless window over the whole main screen, in front of the windows of
+        /// other applications, as an application's window that covers everything below it does.
+        #[unsafe(method(openCover))]
+        fn open_cover(&self) {
+            let Some(screen) = self.window().and_then(|window| window.screen()) else {
+                return;
+            };
+            let cover = unsafe {
+                NSWindow::initWithContentRect_styleMask_backing_defer(
+                    NSWindow::alloc(self.mtm()),
+                    screen.frame(),
+                    NSWindowStyleMask::Borderless,
+                    NSBackingStoreType::Buffered,
+                    false,
+                )
+            };
+            unsafe { cover.setReleasedWhenClosed(false) };
+            cover.orderFrontRegardless();
+            if let Some(old) = self.ivars().cover.replace(Some(cover)) {
+                old.close();
+            }
+        }
+
         /// Opens a floating utility panel over the editor, as iZotope's preset browser is: a
         /// panel hides while its application is inactive.
         #[unsafe(method(openUtilityPanel))]
@@ -293,6 +332,17 @@ define_class!(
             }
             app.runModalForWindow(&dialog);
             dialog.close();
+        }
+
+        /// A frame of the display the view is on is due: the view draws it if its window can be
+        /// seen.
+        #[unsafe(method(frameDue:))]
+        fn frame_due(&self, _link: &NSObject) {
+            if self.window().is_some_and(|window| {
+                window.occlusionState().contains(NSWindowOcclusionState::Visible)
+            }) {
+                FRAMES.fetch_add(1, Ordering::Relaxed);
+            }
         }
 
         /// Paints the window red, then green the next time, and so on.
@@ -940,7 +990,8 @@ impl Editor {
     /// page, 24 shows a file in the Finder, 25 opens a web page through Launch Services, 26 begins
     /// an open panel and closes it, as a plugin does when its editor goes away, 27 opens a titled
     /// window behind the editor's, 28 pops up the menu with its submenu open, 29 puts a text view
-    /// holding "abc" in the editor and makes it take the keys.
+    /// holding "abc" in the editor and makes it take the keys, 30 opens a floating utility panel,
+    /// 31 opens a window over the whole screen.
     pub fn act(&self, action: u32) {
         let action = match action {
             1 => sel!(hideApplication),
@@ -973,6 +1024,7 @@ impl Editor {
             28 => sel!(popUpMenuOnSubmenu),
             29 => sel!(openTextView),
             30 => sel!(openUtilityPanel),
+            31 => sel!(openCover),
             _ => return,
         };
         unsafe {
@@ -992,6 +1044,14 @@ impl Drop for Editor {
         }
         if let Some(panel) = self.0.ivars().panel.take() {
             panel.close();
+        }
+        if let Some(cover) = self.0.ivars().cover.take() {
+            cover.close();
+        }
+        if let Some(link) = self.0.ivars().display_link.take() {
+            unsafe {
+                let _: () = msg_send![&link, invalidate];
+            }
         }
         self.0.removeFromSuperview();
     }
@@ -1083,7 +1143,9 @@ unsafe fn open(parent: *mut c_void, focus: Arc<AtomicU32>) -> Option<Editor> {
         popup: RefCell::new(None),
         behind: RefCell::new(None),
         panel: RefCell::new(None),
+        cover: RefCell::new(None),
         red: std::cell::Cell::new(false),
+        display_link: RefCell::new(None),
     });
     // At the top of the parent it is given, as iZotope's views place themselves: AppKit measures
     // the frame up from the parent's bottom.
@@ -1108,6 +1170,14 @@ unsafe fn open(parent: *mut c_void, focus: Arc<AtomicU32>) -> Option<Editor> {
     };
     view.addTrackingArea(&area);
     parent.addSubview(&view);
+    // The view's display link, as a view that animates has, in the run loop's common modes.
+    unsafe {
+        let link: Retained<NSObject> =
+            msg_send![&view, displayLinkWithTarget: &*view, selector: sel!(frameDue:)];
+        let _: () = msg_send![&link, addToRunLoop: &*NSRunLoop::mainRunLoop(),
+            forMode: NSRunLoopCommonModes];
+        view.ivars().display_link.replace(Some(link));
+    }
     // Once the host has shown its window.
     unsafe {
         let _: () = msg_send![&view, performSelector: sel!(dragWindow),

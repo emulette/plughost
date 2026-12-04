@@ -59,6 +59,8 @@ const APPLICATION_ACTIVE: ClapId = ClapId::new(18);
 const ACCEPTED_SIZES: ClapId = ClapId::new(40);
 /// How many characters the `editor` variant's text view holds.
 const TEXT_LENGTH: ClapId = ClapId::new(41);
+/// The frames the `editor` variant's display link gave its editor (see `editor.rs`).
+const EDITOR_FRAMES: ClapId = ClapId::new(42);
 /// The `meters` variant's meters, which report their values every block, and its count of the
 /// host's parameter value reads.
 const METERS: u32 = 200;
@@ -415,7 +417,7 @@ impl PluginMainThreadParams for MainThread<'_> {
         15 + u32::from(matches!(
             variant(),
             Variant::Editor | Variant::Timers | Variant::FlushRequest | Variant::ThreadCheck
-        )) + 26 * u32::from(variant() == Variant::Editor)
+        )) + 27 * u32::from(variant() == Variant::Editor)
             + 3 * u32::from(variant() == Variant::Timers)
             + 5 * u32::from(variant() == Variant::ThreadCheck)
             + (1 + METERS) * u32::from(variant() == Variant::Meters)
@@ -531,7 +533,17 @@ impl PluginMainThreadParams for MainThread<'_> {
                 name: b"Editor window action",
                 module: b"",
                 min_value: 0.0,
-                max_value: 30.0,
+                max_value: 31.0,
+                default_value: 0.0,
+            }),
+            42 if variant() == Variant::Editor => info.set(&ParamInfo {
+                id: EDITOR_FRAMES,
+                flags: ParamInfoFlags::IS_READONLY | ParamInfoFlags::IS_STEPPED,
+                cookie: Cookie::empty(),
+                name: b"Editor frames",
+                module: b"",
+                min_value: 0.0,
+                max_value: 1e12,
                 default_value: 0.0,
             }),
             41 if variant() == Variant::Editor => info.set(&ParamInfo {
@@ -738,6 +750,12 @@ impl PluginMainThreadParams for MainThread<'_> {
         }
         if id == REFUSED_SIZES && variant() == Variant::Editor {
             return Some(f64::from(self.shared.refused_sizes.load(Ordering::Relaxed)));
+        }
+        if id == EDITOR_FRAMES && variant() == Variant::Editor {
+            #[cfg(target_os = "macos")]
+            return Some(crate::editor::frames());
+            #[cfg(not(target_os = "macos"))]
+            return Some(0.0);
         }
         if id == TEXT_LENGTH && variant() == Variant::Editor {
             #[cfg(target_os = "macos")]

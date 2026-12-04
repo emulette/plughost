@@ -801,6 +801,11 @@ frontmost before is activated again when the helper's last window closes.
 windows, but leaves the active application active and the keyboard where it is: for an editor no
 one uses yet, as in tests, checks and measurements. A click in its window activates the helper.
 A plugin's own request to open or show its editor still activates the helper.
+`keep_editors_in_front()` (macOS) keeps the helper's windows, its editors and every window their
+plugins open, at the floating level from then on, in front of other applications' windows. An
+editor that draws only while its window can be seen, as one presenting through a Metal layer
+does, then keeps drawing while the developer works in other applications, as for a measurement.
+It fails as unsupported in a remote helper.
 
 Remote editors (macOS) show editors to someone who is not in front of the machine. Start the
 chain with `SpawnOptions::remote` set: its helper never activates itself, so it does not take the
@@ -976,8 +981,10 @@ stdout is discarded. Applications own recovery decisions and user-facing reporti
 The `plughost-cli` crate builds the `plughost` command (`cargo install --locked plughost-cli`),
 which is its own helper: it starts helpers from its own executable, and `main` runs
 `plughost_helper::run()` when `plughost_helper::started_as_helper()` is true. A target is a
-`.vst3`, `.clap`, or `.component` bundle (scanned with `Scanner::retry` in a temporary cache), or
-`au:<class ID>` for a registered Audio Unit; `--class <ID>` selects one class.
+`.vst3`, `.clap`, or `.component` bundle, scanned in a temporary cache (`check` with
+`Scanner::inspect`, in the background; `run` with `Scanner::retry`, which lets someone answer a
+plugin's dialog), or `au:<class ID>` for a registered Audio Unit; `--class <ID>` selects one
+class.
 
 `plughost check <target> [--class <ID>] [--json] [--timeout <seconds>]` checks each class on a
 `Chain`, item by item: `load` (the main layouts), `process` at 44.1, 48, 88.2, 96, 176.4 and 192
@@ -999,15 +1006,21 @@ output is `{ schema: 1, stable: false, target, scan, classes: [{ id, format ("vs
 or "skipped"), detail }`. Schema 1 is not stable: fields may still change.
 
 `plughost run <target> [--class <ID>] [--input <file.wav>] [--state <file>] [--quantum <frames>]
-[--no-editor]` plays the class on a realtime endpoint through the default output device (cpal,
-32-bit float), asking for callbacks of `--quantum` frames (default 256) within the device's range.
-Effects process the WAV file (hound), looped and converted to the device's rate (rubato), or a
-tone; instruments play a note held one second of every two. The editor opens in the helper's
-window. Enter ends the run and saves the project state with `PluginState::to_bytes` to the state
-file, `<class ID>.plughost-state` in the current directory unless `--state` names one; a run with
-an existing state file restores it, and refuses one of another class. A plugin that saves no
-state (`FailureKind::Unsupported`) plays without one, and Enter writes no file. A helper that
-exits or stalls is recovered with `recover_realtime` from a snapshot taken every few seconds.
+[--no-editor] [--keep-in-front] [--seconds <seconds>] [--tempo <BPM>] [--time-signature <N/D>]`
+plays the class on a realtime endpoint through the default output device (cpal, 32-bit float),
+asking for callbacks of `--quantum` frames (default 256) within the device's range. Effects
+process the WAV file (hound), looped and converted to the device's rate (rubato), or a tone;
+instruments play a note held one second of every two. Every block carries a playing `Transport`
+from frame 0: `--tempo` quarter notes per minute (default 120), `--time-signature` (default 4/4),
+bar 0 at beat 0, the position running on when the WAV file loops; a tempo or time signature
+`Transport::validate` refuses is a usage error. The editor opens in the helper's window;
+`--keep-in-front` (macOS) first calls `keep_editors_in_front`. Enter, or `--seconds` after that
+many seconds, ends the run and saves the project state with `PluginState::to_bytes` to the state
+file, `<class ID>.plughost-state` in the current directory unless `--state` names one; with
+`--seconds`, standard input that ends without a line does not end the run. A run with an
+existing state file restores it, and refuses one of another class. A plugin that saves no state
+(`FailureKind::Unsupported`) plays without one, and the end writes no file. A helper that exits
+or stalls is recovered with `recover_realtime` from a snapshot taken every few seconds.
 
 ## Development and examples
 

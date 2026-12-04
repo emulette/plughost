@@ -135,6 +135,22 @@ pub fn windows(pid: u32) -> Vec<Window> {
         .collect()
 }
 
+/// The processes of the windows on screen, front to back, keeping those of `pids` only.
+pub fn on_screen_owners(pids: &[u32]) -> Vec<u32> {
+    // kCGWindowListOptionOnScreenOnly, relative to no window: front to back.
+    let Some(list) = NonNull::new(unsafe { CGWindowListCopyWindowInfo(1, 0) }.cast_mut()) else {
+        return Vec::new();
+    };
+    // SAFETY: the copy returns +1 an array of window information dictionaries.
+    let list: CFRetained<CFArray<Info>> = unsafe { CFRetained::from_raw(list.cast()) };
+    (0..list.len())
+        .filter_map(|index| list.get(index))
+        .filter_map(|info| number(&info, "kCGWindowOwnerPID"))
+        .map(|pid| pid as u32)
+        .filter(|pid| pids.contains(pid))
+        .collect()
+}
+
 /// Waits until `check` holds, with the chain's editor state polled so the helper serves requests.
 pub fn wait(chain: &mut Chain, mut check: impl FnMut(&mut Chain) -> bool, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(5);

@@ -27,6 +27,9 @@ mod platform {
 
     /// AppKit's level for menus (`NSPopUpMenuWindowLevel`).
     const MENU_LEVEL: isize = 101;
+    /// AppKit's level for floating windows (`NSFloatingWindowLevel`), over every application's
+    /// normal windows.
+    const FLOATING_LEVEL: isize = 3;
 
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
@@ -189,6 +192,20 @@ mod platform {
     pub fn move_in_region(id: u64, region: &Region, at: Point) {
         if let (Some(window), Some(top_left)) = (numbered(id), screen_point(region, at)) {
             window.setFrameTopLeftPoint(top_left);
+        }
+    }
+
+    /// Raises the helper's windows below the floating level to it, over other applications'
+    /// windows: editors and the windows their plugins opened. Menus, modal panels and the
+    /// plugins' own floating windows keep their higher levels.
+    pub fn keep_in_front() {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        for window in NSApplication::sharedApplication(mtm).windows() {
+            if window.level() < FLOATING_LEVEL {
+                window.setLevel(FLOATING_LEVEL);
+            }
         }
     }
 
@@ -518,8 +535,8 @@ pub use platform::EditorWindow;
 /// Windows.
 #[cfg(target_os = "macos")]
 pub use platform::{
-    display_in_region, front_to_back, main_height, menu_windows, move_in_region, order_front,
-    plugin_window, raise, region_fits, remote_window_list, screen_point,
+    display_in_region, front_to_back, keep_in_front, main_height, menu_windows, move_in_region,
+    order_front, plugin_window, raise, region_fits, remote_window_list, screen_point,
 };
 #[cfg(target_os = "windows")]
 pub fn region_fits(_region: &plughost_core::remote::Region) -> bool {

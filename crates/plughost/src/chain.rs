@@ -467,6 +467,17 @@ impl Chain {
         self.request_done(Request::CloseEditor { slot }, self.timeouts.control)
     }
 
+    /// Keeps the helper's windows, its editors and the windows their plugins open, in front of
+    /// other applications' windows from now on (macOS only). An editor that draws only while its
+    /// window can be seen, as one presenting through a Metal layer does, stops while other windows
+    /// cover it completely; kept in front, an editor watched or measured while another
+    /// application is in front draws on. Menus and modal dialogs keep their own levels. A remote
+    /// chain, whose helper places its windows itself, fails as unsupported.
+    #[cfg(target_os = "macos")]
+    pub fn keep_editors_in_front(&mut self) -> Result<(), Error> {
+        self.request_done(Request::KeepEditorsInFront, self.timeouts.control)
+    }
+
     /// Whether the editor of `slot` is open; the user may have closed its window.
     pub fn editor_open(&mut self, slot: usize) -> Result<bool, Error> {
         match self.request(Request::EditorOpen { slot }, self.timeouts.control)? {

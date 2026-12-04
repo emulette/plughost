@@ -51,6 +51,11 @@ pub struct Arguments {
     /// Leave the editor closed
     #[arg(long)]
     no_editor: bool,
+    /// Keep the editor and the windows its plugin opens in front of other applications'
+    /// windows, which would stop it drawing were they to cover it
+    #[cfg(target_os = "macos")]
+    #[arg(long, conflicts_with = "no_editor")]
+    keep_in_front: bool,
     /// End the run after this many seconds, as Enter does; Enter still ends it before
     #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u32).range(1..))]
     seconds: Option<u32>,
@@ -213,6 +218,12 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         arguments.time_signature.denominator
     ));
     if !arguments.no_editor {
+        #[cfg(target_os = "macos")]
+        if arguments.keep_in_front
+            && let Err(error) = chain.keep_editors_in_front()
+        {
+            lines.push(format!("editor not kept in front: {}", describe(&error)));
+        }
         lines.push(match chain.open_editor(0) {
             Ok(()) => "editor open".to_owned(),
             Err(error) => format!("no editor: {}", describe(&error)),

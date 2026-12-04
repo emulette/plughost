@@ -12,7 +12,7 @@ use plughost::{
 
 mod support;
 
-use support::desktop::{Window, act, frontmost, wait, windows};
+use support::desktop::{Window, act, frontmost, on_screen_owners, value, wait, windows};
 use support::{delay_variant, fixture, helper, plugins, prepare, spawn};
 
 /// 'aufx' 'dely' 'appl'
@@ -129,6 +129,63 @@ fn an_inspection_leaves_the_front_application_in_front() {
     });
     assert!(fronts.len() > 1);
     assert!(fronts.iter().all(|now| *now == front), "{fronts:?}");
+}
+
+#[test]
+#[ignore = "needs helper and delay fixtures and a desktop session"]
+fn an_editor_kept_in_front_comes_over_other_applications_windows_and_draws_on() {
+    let _serial = support::editor_test();
+    // The editor variant counts the frames its view's display link gives it.
+    const FRAMES: u64 = 42;
+    const OPEN_BEHIND: u8 = 27;
+    const COVER_SCREEN: u8 = 31;
+    let frames = |chain: &mut Chain| {
+        let before = value(chain, FRAMES);
+        std::thread::sleep(Duration::from_millis(500));
+        value(chain, FRAMES) - before
+    };
+    let editor = delay_variant(PluginFormat::Clap, "editor", 0xB);
+    let mut kept = spawn(std::slice::from_ref(&editor));
+    let kept_pid = kept.helper_monitor().process_id();
+    kept.open_editor_without_focus(0).unwrap();
+    wait(
+        &mut kept,
+        |_| windows(kept_pid).iter().any(|window| window.on_screen),
+        "the editor window never showed",
+    );
+    // Another application opens a window over the whole screen, which stops it drawing.
+    let mut other = spawn(&[editor]);
+    let other_pid = other.helper_monitor().process_id();
+    other.open_editor_without_focus(0).unwrap();
+    act(&mut other, COVER_SCREEN);
+    wait(
+        &mut other,
+        |_| on_screen_owners(&[kept_pid, other_pid]).first() == Some(&other_pid),
+        "the other application's window never came over the editor",
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(frames(&mut kept) < 3.0, "the covered editor drew on");
+
+    kept.keep_editors_in_front().unwrap();
+    wait(
+        &mut kept,
+        |_| on_screen_owners(&[kept_pid, other_pid]).first() == Some(&kept_pid),
+        "the kept editor did not come over the other window",
+    );
+    assert!(
+        frames(&mut kept) > 10.0,
+        "the editor kept in front did not draw"
+    );
+    // A window its plugin opens later, behind the editor, comes over the other window too.
+    act(&mut kept, OPEN_BEHIND);
+    wait(
+        &mut kept,
+        |_| on_screen_owners(&[kept_pid, other_pid]).starts_with(&[kept_pid, kept_pid]),
+        "the plugin's window stayed behind the other application's",
+    );
+    kept.close_editor(0).unwrap();
+    other.close_editor(0).unwrap();
 }
 
 #[test]

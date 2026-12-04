@@ -60,6 +60,8 @@ pub struct Host {
     realtime_running: bool,
     /// The remote editors of a helper started in remote mode, which opens no other editors.
     remote: Option<remote::RemoteEditors>,
+    /// The helper's windows stay in front of other applications' windows.
+    editors_in_front: bool,
 }
 
 impl Host {
@@ -102,6 +104,7 @@ impl Host {
             realtime_installed: false,
             realtime_running: false,
             remote: remote.then(Default::default),
+            editors_in_front: false,
         }
     }
 
@@ -335,6 +338,7 @@ impl Host {
             Request::Reset => self.reset(),
             Request::Timing => self.timing(),
             Request::OpenEditor { slot, activate } => self.open_editor(slot, activate),
+            Request::KeepEditorsInFront => self.keep_editors_in_front(),
             Request::CloseEditor { slot } => {
                 if let Some(window) = self.editors[slot].take() {
                     window.close(self.slots[slot].as_mut());
@@ -422,6 +426,10 @@ impl Host {
             }
         }
         #[cfg(target_os = "macos")]
+        if self.editors_in_front {
+            crate::editor::keep_in_front();
+        }
+        #[cfg(target_os = "macos")]
         self.publish_remote();
     }
 
@@ -466,6 +474,25 @@ impl Host {
         call: impl FnOnce(&mut dyn HostedPlugin) -> Result<Response, Error>,
     ) -> Response {
         call(self.slots[slot].as_mut()).unwrap_or_else(|error| rejected_or_failed(slot, &error))
+    }
+
+    /// From now on, raises the helper's windows over other applications' each tick, so the
+    /// windows plugins open later come along, and no other application's window covers them.
+    fn keep_editors_in_front(&mut self) -> Response {
+        if self.remote.is_some() {
+            return Response::Failed {
+                slot: None,
+                failure: Failure::new(FailureKind::Unsupported, crate::errors::IN_FRONT_IN_REMOTE),
+            };
+        }
+        if cfg!(not(target_os = "macos")) {
+            return Response::Failed {
+                slot: None,
+                failure: Failure::new(FailureKind::Unsupported, crate::errors::IN_FRONT_ON_WINDOWS),
+            };
+        }
+        self.editors_in_front = true;
+        Response::Done
     }
 
     fn open_editor(&mut self, slot: usize, activate: bool) -> Response {

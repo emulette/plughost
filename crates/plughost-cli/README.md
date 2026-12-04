@@ -30,7 +30,7 @@ and `stable` is `false`: its fields may still change, while the exit codes are s
 ## run
 
 ```sh
-plughost run <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--class <ID>] [--input <file.wav>] [--state <file>] [--quantum <frames>] [--no-editor] [--seconds <seconds>] [--tempo <BPM>] [--time-signature <N/D>]
+plughost run <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--class <ID>] [--input <file.wav>] [--state <file>] [--quantum <frames>] [--no-editor] [--keep-in-front] [--seconds <seconds>] [--tempo <BPM>] [--time-signature <N/D>]
 ```
 
 Plays the plugin through the default output device. Effects process the WAV file, looped and
@@ -38,11 +38,14 @@ converted to the device's sample rate, or a tone without one; instruments play a
 second of every two. The plugin plays with a playing transport from the first frame: at `--tempo`
 quarter notes per minute (120 by default) in `--time-signature` (`4/4` by default), from bar 0
 and beat 0, with the position running on when a WAV file loops; a tempo or time signature a
-transport cannot carry is a usage error. The editor opens in the helper's window. Enter, or `--seconds` after that
-many seconds, ends the run and saves the plugin's state to the state file (`<class ID>.plughost-state` in the current directory unless
-`--state` names one), which the next run with that file restores; a plugin that saves no state
-plays without one and leaves no file. With `--seconds`, input that ends without a line, as from
-a script, does not end the run. A helper that crashes or stalls
-is replaced by a new one from the last snapshot while the device keeps playing.
+transport cannot carry is a usage error. The editor opens in the helper's window; on macOS,
+`--keep-in-front` keeps it and the windows its plugin opens in front of other applications'
+windows, so an editor that stops drawing while covered draws on. Enter, or `--seconds` after that
+many seconds, ends the run and saves the plugin's state to the state file
+(`<class ID>.plughost-state` in the current directory unless `--state` names one), which the next
+run with that file restores; a plugin that saves no state plays without one and leaves no file.
+With `--seconds`, input that ends without a line, as from a script, does not end the run. A
+helper that crashes or stalls is replaced by a new one from the last snapshot while the device
+keeps playing.
 
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

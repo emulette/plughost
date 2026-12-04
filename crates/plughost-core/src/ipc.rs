@@ -279,6 +279,9 @@ pub enum Request<'a> {
     EditorOpen {
         slot: usize,
     },
+    /// Keeps the helper's windows, editors and the windows their plugins open, in front of other
+    /// applications' windows from now on (macOS).
+    KeepEditorsInFront,
     /// Sets where a remote-mode helper shows its remote editors, moving those open there.
     SetRemoteRegion {
         #[serde_as(as = "wire::RegionDef")]
