@@ -794,6 +794,10 @@ extension process keeps the size it opened with: macOS does not pass later size 
 such a view to the host. The editor window is not embedded in application windows. Opening
 or showing an editor brings the helper to the front; on macOS the application that was
 frontmost before is activated again when the helper's last window closes.
+`open_editor_without_focus(slot)` opens or shows the editor the same way, in front of other
+windows, but leaves the active application active and the keyboard where it is: for an editor no
+one uses yet, as in tests, checks and measurements. A click in its window activates the helper.
+A plugin's own request to open or show its editor still activates the helper.
 
 Remote editors (macOS) show editors to someone who is not in front of the machine. Start the
 chain with `SpawnOptions::remote` set: its helper never activates itself, so it does not take the

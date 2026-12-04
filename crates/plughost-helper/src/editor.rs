@@ -257,13 +257,17 @@ mod platform {
     }
 
     impl EditorWindow {
-        /// Opens the editor in a new window, centered and in front.
-        pub fn open(plugin: &mut dyn HostedPlugin) -> Result<EditorWindow, Failure> {
+        /// Opens the editor in a new window, centered and in front; with `activate` the helper
+        /// becomes the active application and the editor takes the keyboard.
+        pub fn open(
+            plugin: &mut dyn HostedPlugin,
+            activate: bool,
+        ) -> Result<EditorWindow, Failure> {
             let mut editor = Self::new(plugin, None)?;
             editor.attach(plugin)?;
             if !editor.floating {
                 editor.window.center();
-                editor.bring_to_front();
+                editor.bring_to_front(activate);
             }
             Ok(editor)
         }
@@ -287,7 +291,7 @@ mod platform {
                 plugin.close_editor();
                 return Err(Failure::new(FailureKind::Unsupported, FLOATING_REMOTE));
             }
-            editor.bring_to_front();
+            editor.bring_to_front(false);
             Ok(editor)
         }
 
@@ -416,15 +420,15 @@ mod platform {
             Ok(())
         }
 
-        /// Shows the editor and brings its window to the front. A floating editor is asked to
-        /// show its own window.
-        pub fn show(&mut self, plugin: &mut dyn HostedPlugin) {
+        /// Shows the editor and brings its window to the front, activating the helper with
+        /// `activate`. A floating editor is asked to show its own window.
+        pub fn show(&mut self, plugin: &mut dyn HostedPlugin, activate: bool) {
             if self.floating || self.hidden {
                 plugin.set_editor_visible(true);
             }
             self.hidden = false;
             if !self.floating {
-                self.bring_to_front();
+                self.bring_to_front(activate);
             }
         }
 
@@ -445,10 +449,10 @@ mod platform {
             self.remote.as_ref().map(|remote| remote.region.get())
         }
 
-        /// Brings the window to the front; a local editor's also activates the helper and takes
-        /// the keyboard.
-        fn bring_to_front(&self) {
-            if self.remote.is_some() {
+        /// Brings the window to the front. With `activate`, a local editor's also activates the
+        /// helper and takes the keyboard; a remote editor's never does.
+        fn bring_to_front(&self, activate: bool) {
+            if self.remote.is_some() || !activate {
                 self.window.orderFrontRegardless();
                 return;
             }

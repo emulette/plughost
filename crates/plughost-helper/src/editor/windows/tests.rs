@@ -37,7 +37,7 @@ fn native_editor_scales_minimizes_closes_and_reopens() {
     )
     .unwrap();
     let original_context = unsafe { GetThreadDpiAwarenessContext() };
-    let mut editor = EditorWindow::open(&mut plugin).unwrap();
+    let mut editor = EditorWindow::open(&mut plugin, false).unwrap();
     assert_ne!(
         unsafe { AreDpiAwarenessContextsEqual(original_context, GetThreadDpiAwarenessContext()) },
         0
@@ -63,7 +63,7 @@ fn native_editor_scales_minimizes_closes_and_reopens() {
     unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
     assert!(editor.tick(&mut plugin));
     assert_ne!(unsafe { IsWindow(hwnd) }, 0);
-    editor.bring_to_front();
+    editor.bring_to_front(false);
     unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
     crate::events::pump();
     assert!(!editor.tick(&mut plugin));
@@ -71,7 +71,9 @@ fn native_editor_scales_minimizes_closes_and_reopens() {
     assert_ne!(unsafe { IsWindow(hwnd) }, 0);
     drop(editor);
     assert_eq!(unsafe { IsWindow(hwnd) }, 0);
-    EditorWindow::open(&mut plugin).unwrap().close(&mut plugin);
+    EditorWindow::open(&mut plugin, false)
+        .unwrap()
+        .close(&mut plugin);
 }
 
 #[test]
@@ -88,7 +90,7 @@ fn a_size_the_system_does_not_give_the_window_is_refused_and_undone() {
         &plughost_core::HostIdentity::default(),
     )
     .unwrap();
-    let editor = EditorWindow::open(&mut plugin).unwrap();
+    let editor = EditorWindow::open(&mut plugin, false).unwrap();
     let hwnd = editor.state.hwnd.get();
     let initial = client_size(hwnd);
     let (width, height) = (initial.0 as u32, initial.1 as u32);
@@ -137,7 +139,7 @@ fn a_minimized_window_restores_to_the_size_it_was_given_and_a_maximized_one_refu
         &plughost_core::HostIdentity::default(),
     )
     .unwrap();
-    let editor = EditorWindow::open(&mut plugin).unwrap();
+    let editor = EditorWindow::open(&mut plugin, false).unwrap();
     let hwnd = editor.state.hwnd.get();
     let initial = client_size(hwnd);
     let (width, height) = (initial.0 as u32 + 20, initial.1 as u32 + 10);

@@ -1,6 +1,6 @@
-//! Editor windows of a real helper on the desktop: keyboard focus, window sizes the system
-//! corrects, editors that show, hide and close themselves, and windows that outlast the instance
-//! whose editor they show. Build the helper and the test plugins first (see `support`).
+//! Editor windows of a real helper on the desktop: keyboard focus, editors that open without taking
+//! it, window sizes the system corrects, editors that show, hide and close themselves, and windows
+//! that outlast the instance whose editor they show. Build the helper and the test plugins first (see `support`).
 #![cfg(target_os = "windows")]
 
 use std::time::{Duration, Instant};
@@ -101,7 +101,7 @@ fn a_floating_editor_follows_its_own_requests_and_reopens() {
         .unwrap();
     chain.prepare_audio(&config).unwrap();
     assert_eq!(editor_window(chain.helper_monitor().process_id()), None);
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     expect(&mut chain, true, Some(true));
     request(&mut chain, 0);
     expect(&mut chain, true, Some(false));
@@ -110,7 +110,7 @@ fn a_floating_editor_follows_its_own_requests_and_reopens() {
     // The editor reports its window closed; the host detaches and destroys it.
     request(&mut chain, 2);
     expect(&mut chain, false, None);
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     expect(&mut chain, true, Some(true));
     chain.close_editor(0).unwrap();
     expect(&mut chain, false, None);
@@ -129,7 +129,7 @@ fn a_hidden_floating_editor_stays_hidden_when_the_chain_is_prepared_again() {
         .main_bus_config(48_000.0, 512, Layout::None, &[Layout::Stereo])
         .unwrap();
     chain.prepare_audio(&config).unwrap();
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     expect(&mut chain, true, Some(true));
     request(&mut chain, 0);
     expect(&mut chain, true, Some(false));
@@ -226,6 +226,30 @@ fn an_editor_keeps_its_window_when_its_instance_is_replaced() {
 }
 
 #[test]
+#[ignore = "needs helper and delay fixtures and a desktop session"]
+fn an_editor_opened_without_focus_shows_and_leaves_the_foreground_window_in_front() {
+    let _serial = support::editor_test();
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
+    let pid = chain.helper_monitor().process_id();
+    let foreground = unsafe { GetForegroundWindow() };
+    chain.open_editor_without_focus(0).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let editor = loop {
+        if let Some(window) = window(pid, "PlughostEditorWindow")
+            && unsafe { IsWindowVisible(window) } != 0
+        {
+            break window;
+        }
+        assert!(Instant::now() < deadline, "the editor window never showed");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    assert_ne!(unsafe { GetForegroundWindow() }, editor);
+    assert_eq!(unsafe { GetForegroundWindow() }, foreground);
+    chain.close_editor(0).unwrap();
+}
+
+#[test]
 #[ignore = "needs helper and SDK sample fixtures and a desktop session"]
 fn an_activated_editor_window_gives_the_editor_keyboard_focus() {
     let _serial = support::editor_test();
@@ -270,7 +294,7 @@ fn a_window_the_system_widens_past_the_editor_is_not_offered_to_it() {
     const WIDTH: i32 = 40;
     const REFUSED_SIZES: u64 = 16;
     let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     let pid = chain.helper_monitor().process_id();
     let deadline = Instant::now() + Duration::from_secs(5);
     let width = loop {
@@ -327,7 +351,7 @@ fn a_size_the_window_cannot_take_returns_the_editor_to_the_size_it_had() {
     const ACCEPTED_SIZES: u64 = 40;
     const ONE_PIXEL_WIDE: &str = "27";
     let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     let pid = chain.helper_monitor().process_id();
     let deadline = Instant::now() + Duration::from_secs(5);
     let (window, size) = loop {
@@ -377,7 +401,7 @@ fn edits_and_saves_with_the_editor_open_survive_until_a_crash_and_recovery_reope
     );
     let mut chain = spawn(std::slice::from_ref(&plugin));
     prepare(&mut chain);
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     let input = [0.5f32; 512];
     let mut snapshot = None;
     for block in 0..40 {
@@ -439,7 +463,7 @@ fn edits_and_saves_with_the_editor_open_survive_until_a_crash_and_recovery_reope
             .unwrap(),
         snapshot
     );
-    recovered.open_editor(0).unwrap();
+    recovered.open_editor_without_focus(0).unwrap();
     assert!(recovered.editor_open(0).unwrap());
     recovered.close_editor(0).unwrap();
 }

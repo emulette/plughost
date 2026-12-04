@@ -613,7 +613,7 @@ fn editors_open_while_the_chain_processes() {
         chain.capabilities(0).unwrap().plugin.embedded_editor,
         plughost::Support::Unknown
     );
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     assert_eq!(
         chain.capabilities(0).unwrap().plugin.embedded_editor,
         plughost::Support::Supported
@@ -629,7 +629,7 @@ fn editors_open_while_the_chain_processes() {
         chain.capabilities(0).unwrap().plugin.embedded_editor,
         plughost::Support::Unknown
     );
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     chain.reset().unwrap();
     assert!(chain.editor_open(0).unwrap());
     assert!(max_difference(&process_block(&mut chain, &input), &input, 0.5) < 1e-6);
@@ -764,7 +764,7 @@ fn audio_unit_editors_open_in_the_helper() {
     let _serial = support::editor_test();
     let mut chain = spawn(&[audio_unit(AU_DELAY)]);
     prepare(&mut chain);
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     assert!(chain.editor_open(0).unwrap());
     process_block(&mut chain, &signal(512));
     chain.close_editor(0).unwrap();

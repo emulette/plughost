@@ -5,6 +5,19 @@ All notable changes to plughost are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `Chain::open_editor_without_focus` opens or shows an editor in front of other windows without
+  activating the helper: the active application keeps the keyboard. Tests and checks that open
+  editors no longer take the focus from the application the developer is using. `open_editor`
+  still activates the helper.
+
+### Changed
+
+- The internal helper protocol is now 49. Rebuild and distribute the helper with the application.
+
 ## [0.2.7] - 2026-11-30
 
 ### Added

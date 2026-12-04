@@ -435,10 +435,31 @@ impl Chain {
         self.request_refreshed(Request::Reset)
     }
 
-    /// Opens the editor of the plugin in `slot` in a window of the helper. The chain keeps
-    /// processing while it is open, and edits in it reach the processor.
+    /// Opens the editor of the plugin in `slot` in a window of the helper, or shows it again when
+    /// it is open, in front: the helper becomes the active application and the editor takes the
+    /// keyboard, for someone who uses it now. The chain keeps processing while it is open, and
+    /// edits in it reach the processor.
     pub fn open_editor(&mut self, slot: usize) -> Result<(), Error> {
-        self.request_done(Request::OpenEditor { slot }, self.timeouts.load)
+        self.request_done(
+            Request::OpenEditor {
+                slot,
+                activate: true,
+            },
+            self.timeouts.load,
+        )
+    }
+
+    /// Opens the editor as [`Chain::open_editor`] does, in front of other windows, but leaves the
+    /// active application active and its keyboard focus where it is: for an editor no one uses
+    /// yet, as in tests, checks and measurements. A click in the window activates the helper.
+    pub fn open_editor_without_focus(&mut self, slot: usize) -> Result<(), Error> {
+        self.request_done(
+            Request::OpenEditor {
+                slot,
+                activate: false,
+            },
+            self.timeouts.load,
+        )
     }
 
     /// Closes the helper-owned editor window for this slot, if open.

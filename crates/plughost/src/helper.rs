@@ -371,7 +371,7 @@ impl Helper {
         #[cfg(target_os = "windows")]
         if matches!(
             &request,
-            Request::OpenEditor { .. }
+            Request::OpenEditor { activate: true, .. }
                 | Request::Scan {
                     interactive: true,
                     ..

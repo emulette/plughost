@@ -18,7 +18,7 @@ use crate::render::Tail;
 use crate::state::{PluginState, PresetInfo, StatePurpose};
 use crate::{CapabilityReport, DiagnosticBatch, Failure, HostIdentity};
 
-pub const PROTOCOL_VERSION: u32 = 48;
+pub const PROTOCOL_VERSION: u32 = 49;
 /// The environment variable the application sets in each helper it starts, and in no other
 /// process, so an executable that is also the helper can tell how it was started.
 pub const HELPER_VARIABLE: &str = "PLUGHOST_HELPER";
@@ -265,9 +265,12 @@ pub enum Request<'a> {
     },
     Reset,
     Timing,
-    /// Opens the plugin's editor in a window of the helper, which processes while it is open.
+    /// Opens the plugin's editor in a window of the helper, which processes while it is open,
+    /// and brings it to the front: with `activate`, the helper becomes the active application
+    /// and the editor takes the keyboard; without it, the active application stays active.
     OpenEditor {
         slot: usize,
+        activate: bool,
     },
     CloseEditor {
         slot: usize,
@@ -348,7 +351,7 @@ impl Request<'_> {
             | Self::SaveState { slot, .. }
             | Self::RestoreState { slot, .. }
             | Self::LoadState { slot, .. }
-            | Self::OpenEditor { slot }
+            | Self::OpenEditor { slot, .. }
             | Self::CloseEditor { slot }
             | Self::EditorOpen { slot }
             | Self::OpenRemoteEditor { slot }

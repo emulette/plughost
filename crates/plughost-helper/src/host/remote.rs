@@ -181,7 +181,7 @@ impl Host {
             window.hide(self.slots[previous].as_mut());
         }
         if let Some(window) = &mut self.editors[slot] {
-            window.show(self.slots[slot].as_mut());
+            window.show(self.slots[slot].as_mut(), false);
         }
     }
 }

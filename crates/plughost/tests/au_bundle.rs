@@ -37,7 +37,7 @@ fn an_uninstalled_bundle_is_scanned_loaded_processed_and_edited() {
     prepare(&mut chain);
     assert_eq!(block(&mut chain, 256, 0.25), vec![0.25; 256]);
 
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     let pid = chain.helper_monitor().process_id();
     wait(
         &mut chain,

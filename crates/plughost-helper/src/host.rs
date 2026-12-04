@@ -334,7 +334,7 @@ impl Host {
             Request::MoveSlot { from, to } => self.move_slot(from, to),
             Request::Reset => self.reset(),
             Request::Timing => self.timing(),
-            Request::OpenEditor { slot } => self.open_editor(slot),
+            Request::OpenEditor { slot, activate } => self.open_editor(slot, activate),
             Request::CloseEditor { slot } => {
                 if let Some(window) = self.editors[slot].take() {
                     window.close(self.slots[slot].as_mut());
@@ -394,14 +394,18 @@ impl Host {
                     Some(slot),
                     &Failure::new(FailureKind::Unsupported, LOCAL_EDITOR_IN_REMOTE),
                 ),
-                (Some(EditorRequest::Open), None) => match EditorWindow::open(plugin.as_mut()) {
-                    Ok(window) => *editor = Some(window),
-                    Err(failure) => crate::record_failure(&self.diagnostics, Some(slot), &failure),
-                },
+                (Some(EditorRequest::Open), None) => {
+                    match EditorWindow::open(plugin.as_mut(), true) {
+                        Ok(window) => *editor = Some(window),
+                        Err(failure) => {
+                            crate::record_failure(&self.diagnostics, Some(slot), &failure)
+                        }
+                    }
+                }
                 (Some(EditorRequest::Open | EditorRequest::Show), Some(_))
                     if remote && shown != Some(slot) => {}
                 (Some(EditorRequest::Open | EditorRequest::Show), Some(window)) => {
-                    window.show(plugin.as_mut());
+                    window.show(plugin.as_mut(), true);
                 }
                 (Some(EditorRequest::Hide), Some(window)) => window.hide(plugin.as_mut()),
                 (Some(EditorRequest::Closed), Some(_)) => {
@@ -464,7 +468,7 @@ impl Host {
         call(self.slots[slot].as_mut()).unwrap_or_else(|error| rejected_or_failed(slot, &error))
     }
 
-    fn open_editor(&mut self, slot: usize) -> Response {
+    fn open_editor(&mut self, slot: usize, activate: bool) -> Response {
         if self.remote.is_some() {
             return Response::Failed {
                 slot: Some(slot),
@@ -473,10 +477,10 @@ impl Host {
         }
         let (plugin, editor) = (&mut self.slots[slot], &mut self.editors[slot]);
         if let Some(window) = editor {
-            window.show(plugin.as_mut());
+            window.show(plugin.as_mut(), activate);
             return Response::Done;
         }
-        match EditorWindow::open(plugin.as_mut()) {
+        match EditorWindow::open(plugin.as_mut(), activate) {
             Ok(window) => {
                 *editor = Some(window);
                 Response::Done

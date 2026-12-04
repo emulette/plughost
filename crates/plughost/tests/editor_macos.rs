@@ -1,6 +1,6 @@
-//! Editor windows of a real helper on the macOS desktop: keyboard focus, editors that show, hide
-//! and close themselves, and Audio Unit views. Build the helper and the test plugins first (see
-//! `support`).
+//! Editor windows of a real helper on the macOS desktop: keyboard focus, editors that open without
+//! taking it, editors that show, hide and close themselves, and Audio Unit views. Build the helper
+//! and the test plugins first (see `support`).
 #![cfg(target_os = "macos")]
 
 use std::time::Duration;
@@ -9,7 +9,7 @@ use plughost::{BlockContext, Chain, Event, Events, Layout, PluginFormat, PluginR
 
 mod support;
 
-use support::desktop::{Window, act, wait, windows};
+use support::desktop::{Window, act, frontmost, wait, windows};
 use support::{delay_variant, fixture, prepare, spawn};
 
 /// 'aufx' 'dely' 'appl'
@@ -81,6 +81,26 @@ fn an_opened_editor_window_gives_the_editor_keyboard_focus() {
 
 #[test]
 #[ignore = "needs helper and delay fixtures and a desktop session"]
+fn an_editor_opened_without_focus_shows_and_leaves_the_front_application_in_front() {
+    let _serial = support::editor_test();
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
+    let pid = chain.helper_monitor().process_id();
+    let front = frontmost();
+    chain.open_editor_without_focus(0).unwrap();
+    wait(
+        &mut chain,
+        |_| windows(pid).iter().any(|window| window.on_screen),
+        "the editor window never showed",
+    );
+    // Activation reaches Launch Services shortly after the window shows.
+    std::thread::sleep(Duration::from_millis(300));
+    assert_ne!(frontmost(), Some(pid as i32));
+    assert_eq!(frontmost(), front);
+    chain.close_editor(0).unwrap();
+}
+
+#[test]
+#[ignore = "needs helper and delay fixtures and a desktop session"]
 fn a_window_size_the_editor_refuses_returns_to_the_size_it_accepted() {
     let _serial = support::editor_test();
     // The editor variant drags its window 60 points past its 240 by 120 size, which it refuses,
@@ -99,7 +119,7 @@ fn a_window_size_the_editor_refuses_returns_to_the_size_it_accepted() {
     };
     let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
     let pid = chain.helper_monitor().process_id();
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     wait(
         &mut chain,
         |chain| refused(chain) >= 1.0,
@@ -136,7 +156,7 @@ fn a_floating_editor_follows_its_own_requests_and_reopens() {
     chain.prepare_audio(&config).unwrap();
     let pid = chain.helper_monitor().process_id();
     assert_eq!(synth_editor(pid), None);
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     expect(&mut chain, true, Some(true));
     // The host's own window stays hidden behind a floating editor.
     assert!(
@@ -151,7 +171,7 @@ fn a_floating_editor_follows_its_own_requests_and_reopens() {
     // The editor reports its window closed; the host detaches and destroys it.
     request(&mut chain, 2);
     expect(&mut chain, false, None);
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     expect(&mut chain, true, Some(true));
     chain.close_editor(0).unwrap();
     expect(&mut chain, false, None);
@@ -170,7 +190,7 @@ fn a_hidden_floating_editor_stays_hidden_when_the_chain_is_prepared_again() {
         .main_bus_config(48_000.0, 512, Layout::None, &[Layout::Stereo])
         .unwrap();
     chain.prepare_audio(&config).unwrap();
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     expect(&mut chain, true, Some(true));
     request(&mut chain, 0);
     expect(&mut chain, true, Some(false));
@@ -194,7 +214,7 @@ fn an_editor_keeps_its_window_when_its_state_is_restored() {
             .filter(|window| window.on_screen)
             .collect()
     };
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     wait(
         &mut chain,
         |_| !shown().is_empty(),
@@ -218,7 +238,7 @@ fn a_hidden_helper_keeps_its_editors_open() {
     let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
     let pid = chain.helper_monitor().process_id();
     let shown = || windows(pid).iter().any(|window| window.on_screen);
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     wait(&mut chain, |_| shown(), "the editor window never showed");
     act(&mut chain, 1);
     wait(
@@ -244,7 +264,7 @@ fn an_editor_whose_window_the_user_closes_is_closed() {
     let _serial = support::editor_test();
     let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
     let pid = chain.helper_monitor().process_id();
-    chain.open_editor(0).unwrap();
+    chain.open_editor_without_focus(0).unwrap();
     wait(
         &mut chain,
         |_| windows(pid).iter().any(|window| window.on_screen),
@@ -269,7 +289,7 @@ fn an_audio_unit_view_shows_in_a_window_that_fits_it_and_reopens() {
     let pid = chain.helper_monitor().process_id();
     let mut sizes = Vec::new();
     for _ in 0..2 {
-        chain.open_editor(0).unwrap();
+        chain.open_editor_without_focus(0).unwrap();
         wait(
             &mut chain,
             |chain| {

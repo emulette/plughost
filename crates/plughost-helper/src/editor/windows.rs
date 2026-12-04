@@ -167,7 +167,9 @@ pub struct EditorWindow {
 }
 
 impl EditorWindow {
-    pub fn open(plugin: &mut dyn HostedPlugin) -> Result<Self, Failure> {
+    /// Opens the editor in a new window in front; with `activate` it becomes the foreground
+    /// window and takes the keyboard.
+    pub fn open(plugin: &mut dyn HostedPlugin, activate: bool) -> Result<Self, Failure> {
         let _context = DpiContext::enter();
         register().map_err(window_error)?;
         let state = Rc::new(WindowState::default());
@@ -201,7 +203,7 @@ impl EditorWindow {
         };
         window.attach(plugin)?;
         if !window.floating {
-            window.bring_to_front();
+            window.bring_to_front(activate);
         }
         Ok(window)
     }
@@ -295,15 +297,15 @@ impl EditorWindow {
         }
     }
 
-    /// Shows the editor and brings its window to the front. A floating editor is asked to show
-    /// its own window.
-    pub fn show(&mut self, plugin: &mut dyn HostedPlugin) {
+    /// Shows the editor and brings its window to the front, as the foreground window with
+    /// `activate`. A floating editor is asked to show its own window.
+    pub fn show(&mut self, plugin: &mut dyn HostedPlugin, activate: bool) {
         if self.floating || self.hidden {
             plugin.set_editor_visible(true);
         }
         self.hidden = false;
         if !self.floating {
-            self.bring_to_front();
+            self.bring_to_front(activate);
         }
     }
 
@@ -319,17 +321,28 @@ impl EditorWindow {
         }
     }
 
-    fn bring_to_front(&self) {
+    fn bring_to_front(&self, activate: bool) {
         let hwnd = self.state.hwnd.get();
+        let iconic = unsafe { IsIconic(hwnd) } != 0;
+        if !activate {
+            // Restored or shown, and raised over the other windows, without activating it: the
+            // foreground window keeps the keyboard.
+            unsafe {
+                ShowWindow(hwnd, if iconic { SW_SHOWNOACTIVATE } else { SW_SHOWNA });
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
+            return;
+        }
         unsafe {
-            ShowWindow(
-                hwnd,
-                if IsIconic(hwnd) != 0 {
-                    SW_RESTORE
-                } else {
-                    SW_SHOW
-                },
-            );
+            ShowWindow(hwnd, if iconic { SW_RESTORE } else { SW_SHOW });
             SetForegroundWindow(hwnd);
         }
     }
