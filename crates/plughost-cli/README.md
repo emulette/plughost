@@ -11,7 +11,7 @@ cargo install --locked plughost-cli
 ## check
 
 ```sh
-plughost check <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--class <ID>] [--json] [--timeout <seconds>]
+plughost check <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--class <ID>] [--json] [--timeout <seconds>] [--state <file>]
 ```
 
 For each class of the target: loading, processing at 44.1, 48, 88.2, 96, 176.4, and 192 kHz, the
@@ -22,6 +22,12 @@ the helper fails, and the next item starts a new helper; `--timeout` sets how lo
 take to answer before an item fails, or a scan may go without progress (30 seconds by default).
 The helper stays in the background and takes no focus: a plugin that waits for an answer to a
 dialog fails the scan.
+
+`--state` takes a state file an earlier build of the plugin saved, as `run` writes it, to see
+that a new build still opens old sessions: the `state file` item restores it into a new
+instance, saves that instance's state and restores it into another, and passes when the two have
+the same parameter values, or where those differ, the same output. A file of another plugin is a
+usage error.
 
 The exit code is 0 when every item passed, 1 when an item failed, and 2 when the command could not
 run (no such bundle or class, or no helper). `--json` prints the report as JSON; its `schema` is 1

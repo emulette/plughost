@@ -24,6 +24,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
   open in front of other applications' windows, and `plughost run --keep-in-front` uses it. An
   editor that stops drawing while its window is covered, as one presenting through a Metal layer
   does, draws on while the developer works in another application.
+- `plughost check --state <file>` restores a state file an earlier build of the plugin saved, as
+  `plughost run` writes it, into the class it belongs to, then saves and restores that instance
+  again. The `state file` item fails when the plugin cannot restore the file or when the state
+  changes on the second round, in its parameters and its output. A file of another plugin is a
+  usage error.
 
 ### Changed
 

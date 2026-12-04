@@ -22,6 +22,9 @@ pub const STATE_READ: &str = "could not read the state file";
 pub const STATE_OTHER_PLUGIN: &str = "the state file belongs to another plugin";
 pub const STATE_SAVE: &str = "the plugin could not save its state";
 pub const STATE_WRITE: &str = "could not write the state file";
+pub const STATE_NOT_RESTORED: &str = "the plugin could not restore the state file";
+pub const STATE_CHANGED: &str =
+    "the restored state changed when saved and restored again, in its parameters and its output";
 pub const WAV_READ: &str = "could not read the WAV file";
 pub const RESAMPLE: &str = "could not convert the WAV file to the device's sample rate";
 pub const TEMPO: &str = "the tempo must be a positive number of quarter notes per minute";

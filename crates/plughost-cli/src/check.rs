@@ -6,11 +6,12 @@ mod items;
 mod session;
 
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use plughost::{
-    HostIdentity, PluginInfo, PluginKind, PluginRef, SpawnOptions, StatePurpose, Timeouts,
+    HostIdentity, PluginInfo, PluginKind, PluginRef, PluginState, SpawnOptions, StatePurpose,
+    Timeouts,
 };
 
 use crate::report::{ClassReport, Item, Report, Status, write_json, write_table};
@@ -33,9 +34,14 @@ pub struct Arguments {
     /// progress, before the item fails
     #[arg(long, value_name = "SECONDS")]
     timeout: Option<u64>,
+    /// A state file an earlier build of the plugin saved, as `plughost run` writes, restored into
+    /// the class it belongs to
+    #[arg(long, value_name = "FILE")]
+    state: Option<PathBuf>,
 }
 
 pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
+    let state = arguments.state.as_deref().map(read_state).transpose()?;
     let timeout = arguments.timeout.map(Duration::from_secs);
     let discovery = discover(
         helper,
@@ -56,6 +62,16 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         ),
         Discovery::Failed(detail) => (item("scan", None, Status::Failed, detail), Vec::new()),
     };
+    if let (Some(state), Some(path)) = (&state, &arguments.state)
+        && !classes.is_empty()
+        && !classes.iter().any(|(plugin, _)| plugin.id() == state.id())
+    {
+        return Err(ToolError::message(format!(
+            "{}: {}",
+            errors::STATE_OTHER_PLUGIN,
+            path.display()
+        )));
+    }
     let mut timeouts = Timeouts::default();
     if let Some(timeout) = timeout {
         timeouts.process = timeout;
@@ -64,7 +80,10 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     let options = SpawnOptions::new(HostIdentity::default(), timeouts);
     let classes = classes
         .iter()
-        .map(|(plugin, info)| check_class(helper, plugin, info, &options))
+        .map(|(plugin, info)| {
+            let state = state.as_ref().filter(|state| state.id() == plugin.id());
+            check_class(helper, plugin, info, &options, state)
+        })
         .collect();
     let report = Report::new(arguments.target.to_string(), scan, classes);
     let written = if arguments.json {
@@ -78,6 +97,11 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     } else {
         Exit::Failed
     })
+}
+
+fn read_state(path: &Path) -> Result<PluginState, ToolError> {
+    let bytes = std::fs::read(path).map_err(|error| ToolError::new(errors::STATE_READ, &error))?;
+    PluginState::from_bytes(&bytes).map_err(|error| ToolError::new(errors::STATE_READ, &error))
 }
 
 fn item(name: &'static str, sample_rate: Option<f64>, status: Status, detail: String) -> Item {
@@ -94,6 +118,7 @@ fn check_class(
     plugin: &PluginRef,
     info: &PluginInfo,
     options: &SpawnOptions,
+    state: Option<&PluginState>,
 ) -> ClassReport {
     let instrument = info.kind == PluginKind::Instrument;
     let mut session = Session::new(helper, plugin, options.clone(), instrument);
@@ -125,6 +150,10 @@ fn check_class(
         record(&mut session, "state (project)", None, result);
         let result = items::state(&mut session, StatePurpose::Preset);
         record(&mut session, "state (preset)", None, result);
+        if let Some(state) = state {
+            let result = items::state_file(&mut session, state);
+            record(&mut session, "state file", None, result);
+        }
         let result = items::reset(&mut session);
         record(&mut session, "reset", None, result);
         let result = items::host_bypass(&mut session);

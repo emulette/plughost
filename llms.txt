@@ -986,7 +986,7 @@ which is its own helper: it starts helpers from its own executable, and `main` r
 plugin's dialog), or `au:<class ID>` for a registered Audio Unit; `--class <ID>` selects one
 class.
 
-`plughost check <target> [--class <ID>] [--json] [--timeout <seconds>]` checks each class on a
+`plughost check <target> [--class <ID>] [--json] [--timeout <seconds>] [--state <file>]` checks each class on a
 `Chain`, item by item: `load` (the main layouts), `process` at 44.1, 48, 88.2, 96, 176.4 and 192
 kHz (a one-second render of tones, or a note for instruments), `latency` (reported latency and
 tail, and a latency change reported while processing, applied by preparing again), `state
@@ -995,7 +995,12 @@ instance, judged by the value or by output that matches the edit; skipped when t
 unsupported), `reset` (output for silence after reset, without latency alignment, at most
 `max(1e-4, 2 × the fresh instance's output for silence)`), `host bypass` (the main output equals
 the input once latency is removed; skipped for instruments), and `parameters` (up to 32
-automatable parameters written and read back within 1e-3). An item that ends in an error fails,
+automatable parameters written and read back within 1e-3). With `--state`, the class the state
+file (`PluginState::to_bytes`, as `run` writes it) belongs to also runs `state file`: the file
+restored into a new instance with `StatePurpose::Project`, that instance's state saved and
+restored into another, and the two compared by their parameters that are not read-only (within
+1e-3) or, where those differ, by their output; a restore that fails, or a change in both, fails
+the item. A file that is not such a state, or of no class of the target, is a usage error. An item that ends in an error fails,
 and the next item starts a new helper; a latency over ten seconds fails each item that renders.
 `--timeout` sets the chain's process and control timeouts and the scan stall timeout. Exit codes
 are stable: 0 when no item failed, 1 when the scan or an item failed, 2 when the command could not

@@ -3,12 +3,14 @@
 
 use std::time::Instant;
 
-use plughost::{FailureKind, ParameterInfo, StatePurpose, Tail};
+use plughost::{FailureKind, ParameterInfo, PluginState, StatePurpose, Tail};
 
 use super::session::{
     ItemError, Session, difference, peak, prepare, render_input, render_signal, stream, tones,
 };
-use crate::errors::{BYPASS_CHANGED, NO_EDIT_RESTORED, NOT_CLEARED, READ_BACK};
+use crate::errors::{
+    BYPASS_CHANGED, NO_EDIT_RESTORED, NOT_CLEARED, READ_BACK, STATE_CHANGED, STATE_NOT_RESTORED,
+};
 use crate::report::Status;
 
 pub const RATES: [f64; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
@@ -199,6 +201,57 @@ pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, It
         }
     }
     Ok(Outcome::failed(NO_EDIT_RESTORED.to_owned()))
+}
+
+/// Restores `state`, which an earlier build of the plugin saved, into a new instance, saves that
+/// instance's state, and restores it into another, which must be the same: its parameters, or
+/// where they differ, as plugins that store values with reduced precision do, its output.
+pub fn state_file(session: &mut Session, state: &PluginState) -> Result<Outcome, ItemError> {
+    let (buses, instrument) = (session.buses, session.instrument);
+    let mut restored = session.spawn()?;
+    if let Err(error) = restored.restore_state(0, state, StatePurpose::Project) {
+        return Ok(Outcome::failed(format!(
+            "{STATE_NOT_RESTORED}: {}",
+            crate::describe(&error)
+        )));
+    }
+    prepare(&mut restored, buses, RATE)?;
+    let saved = restored.save_state(0, StatePurpose::Project)?;
+    let mut again = session.spawn()?;
+    again.restore_state(0, &saved, StatePurpose::Project)?;
+    prepare(&mut again, buses, RATE)?;
+    let values = again.parameters(0)?;
+    let parameters: Vec<_> = restored
+        .parameters(0)?
+        .into_iter()
+        .filter(|(parameter, _)| !parameter.flags.read_only)
+        .collect();
+    let differing: Vec<String> = parameters
+        .iter()
+        .filter(
+            |(parameter, first)| match (*first, value(&values, parameter.id)) {
+                (Some(first), Some(second)) => (first - second).abs() >= TOLERANCE,
+                (first, second) => first.is_some() != second.is_some(),
+            },
+        )
+        .map(|(parameter, _)| format!("\"{}\"", parameter.title))
+        .collect();
+    if differing.is_empty() {
+        return Ok(Outcome::passed(format!(
+            "restored; {} parameters the same after saving and restoring again",
+            parameters.len()
+        )));
+    }
+    let first = render_signal(&mut restored, buses, instrument, RATE, 1.0)?;
+    let second = render_signal(&mut again, buses, instrument, RATE, 1.0)?;
+    let differing = differing.join(", ");
+    Ok(if difference(&first, &second) == 0.0 {
+        Outcome::passed(format!(
+            "restored; {differing} differ after saving and restoring again, the output does not"
+        ))
+    } else {
+        Outcome::failed(format!("{STATE_CHANGED}: {differing}"))
+    })
 }
 
 /// Reset clears the audio the plugin holds, down to its own output for silence.

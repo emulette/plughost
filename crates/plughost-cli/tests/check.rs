@@ -106,6 +106,59 @@ fn a_hang_while_scanning_fails_the_scan_after_the_timeout() {
     assert_eq!(report["classes"], serde_json::json!([]));
 }
 
+/// A state file in the repository: `delay.plughost-state`, which the CLAP delay saved with its
+/// gain at 0.25, or `delay-unreadable.plughost-state`, of the same class with the gain as a
+/// 32-bit float, which the delay cannot read.
+fn state_file(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/states")
+        .join(name)
+}
+
+/// Checks the CLAP delay with a state file and returns the exit code and the JSON report.
+fn report_with_state(bundle: &str, state: &str) -> (i32, Value) {
+    let path = plugins().join(bundle);
+    let state = state_file(state);
+    let output = check(&[
+        path.to_str().unwrap(),
+        "--json",
+        "--state",
+        state.to_str().unwrap(),
+    ]);
+    let report = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
+    (output.status.code().unwrap(), report)
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_state_file_the_plugin_reads_restores_and_stays_the_same_saved_again() {
+    let (code, report) = report_with_state("plughost-test-delay.clap", "delay.plughost-state");
+    assert_eq!(code, 0, "{report:#}");
+    assert_eq!(statuses(&report, "state file"), ["passed"], "{report:#}");
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_state_file_the_plugin_cannot_read_fails() {
+    let (code, report) = report_with_state(
+        "plughost-test-delay.clap",
+        "delay-unreadable.plughost-state",
+    );
+    assert_eq!(code, 1, "{report:#}");
+    assert_eq!(statuses(&report, "state file"), ["failed"], "{report:#}");
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_state_file_of_another_plugin_is_a_usage_error() {
+    let path = plugins().join("plughost-test-delay.vst3");
+    let state = state_file("delay.plughost-state");
+    let output = check(&[path.to_str().unwrap(), "--state", state.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(2));
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("belongs to another plugin"), "{message}");
+}
+
 #[test]
 fn a_missing_bundle_is_a_usage_error() {
     let output = check(&["no-such-plugin.vst3"]);
