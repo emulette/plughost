@@ -13,9 +13,14 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use plughost::{Chain, Layout, PluginKind, ProcessMode, RealtimeConfig, SpawnOptions};
+use plughost::{
+    BarPosition, Chain, Layout, PluginKind, ProcessMode, RealtimeConfig, SpawnOptions,
+    TimeSignature, Transport,
+};
 
-use crate::errors::{CHAIN, DEVICE, NO_CLASS, NO_DEVICE, RECOVERY, SCAN_FAILED};
+use crate::errors::{
+    CHAIN, DEVICE, NO_CLASS, NO_DEVICE, RECOVERY, SCAN_FAILED, TEMPO, TIME_SIGNATURE,
+};
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, describe};
 use audio::{Callback, Source};
@@ -49,6 +54,48 @@ pub struct Arguments {
     /// End the run after this many seconds, as Enter does; Enter still ends it before
     #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u32).range(1..))]
     seconds: Option<u32>,
+    /// Tempo of the playing transport, in quarter notes per minute
+    #[arg(long, value_name = "BPM", default_value = "120", value_parser = tempo)]
+    tempo: f64,
+    /// Time signature of the playing transport, as <beats>/<note value>
+    #[arg(long, value_name = "N/D", default_value = "4/4", value_parser = time_signature)]
+    time_signature: TimeSignature,
+}
+
+/// A tempo the transport can carry.
+fn tempo(text: &str) -> Result<f64, String> {
+    let mut transport = Transport::new(0, true);
+    transport.tempo = text.parse().ok();
+    match transport.tempo {
+        Some(tempo) if transport.validate().is_ok() => Ok(tempo),
+        _ => Err(TEMPO.to_owned()),
+    }
+}
+
+/// A time signature the transport can carry: `<beats>/<note value>`.
+fn time_signature(text: &str) -> Result<TimeSignature, String> {
+    let meter = text
+        .split_once('/')
+        .and_then(|(beats, value)| {
+            Some(TimeSignature::new(beats.parse().ok()?, value.parse().ok()?))
+        })
+        .ok_or_else(|| TIME_SIGNATURE.to_owned())?;
+    let mut transport = Transport::new(0, true);
+    transport.time_signature = Some(meter);
+    transport
+        .validate()
+        .map(|()| meter)
+        .map_err(|_| TIME_SIGNATURE.to_owned())
+}
+
+/// The transport the run starts with: playing from the first frame, at bar 0 and beat 0.
+fn transport(arguments: &Arguments) -> Transport {
+    let mut transport = Transport::new(0, true);
+    transport.tempo = Some(arguments.tempo);
+    transport.time_signature = Some(arguments.time_signature);
+    transport.beat_position = Some(0.0);
+    transport.bar_position = Some(BarPosition::new(0.0, 0));
+    transport
 }
 
 fn chain_error(error: &plughost::Error) -> ToolError {
@@ -127,7 +174,13 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     let latency = chain
         .start_realtime()
         .map_err(|error| chain_error(&error))?;
-    let mut callback = Callback::new(endpoint, quantum, f64::from(rate), source);
+    let mut callback = Callback::new(
+        endpoint,
+        quantum,
+        f64::from(rate),
+        source,
+        transport(arguments),
+    );
     let stream = device
         .build_output_stream::<f32, _, _>(
             stream_config,
@@ -154,7 +207,10 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         lines.push(format!("state restored from {}", state_path.display()));
     }
     lines.push(format!(
-        "playing at {rate} Hz in quanta of {quantum} frames, latency {latency} frames"
+        "playing at {rate} Hz in quanta of {quantum} frames, latency {latency} frames, at {} BPM in {}/{}",
+        arguments.tempo,
+        arguments.time_signature.numerator,
+        arguments.time_signature.denominator
     ));
     if !arguments.no_editor {
         lines.push(match chain.open_editor(0) {

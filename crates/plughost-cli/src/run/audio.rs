@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use plughost::{BlockContext, Event, Events, RealtimeEndpoint};
+use plughost::{BlockContext, Event, Events, RealtimeEndpoint, Transport};
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
 use rubato::{Fft, FixedSync, Resampler};
 
@@ -110,6 +110,8 @@ pub struct Callback {
     /// The quantum's notes and the events the chain produced, in room reserved up front.
     pub notes: Events,
     pub produced: Events,
+    /// The transport at the next quantum: playing, from the first frame on.
+    pub transport: Transport,
 }
 
 impl Callback {
@@ -118,6 +120,7 @@ impl Callback {
         quantum: usize,
         sample_rate: f64,
         source: Source,
+        transport: Transport,
     ) -> Callback {
         Callback {
             endpoint,
@@ -130,6 +133,7 @@ impl Callback {
             quanta: 0,
             notes: Events::for_block(),
             produced: Events::for_block(),
+            transport,
         }
     }
 
@@ -198,7 +202,7 @@ impl Callback {
         };
         let [left, right] = &mut self.output;
         let played = self.endpoint.process_audio_f32(
-            &BlockContext::new(self.quantum),
+            &BlockContext::new(self.quantum).with_transport(self.transport),
             input,
             &mut [left, right],
             &[],
@@ -209,6 +213,11 @@ impl Callback {
         if played.is_err() {
             left.fill(0.0);
             right.fill(0.0);
+        }
+        // A transport that would leave the range plugins can represent, after many years of
+        // playing, stays at its last position.
+        if let Ok(next) = self.transport.advanced(self.quantum, self.sample_rate) {
+            self.transport = next;
         }
         self.quanta += 1;
         self.played = 0;

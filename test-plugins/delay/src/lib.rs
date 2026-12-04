@@ -30,7 +30,9 @@
 //! the audio thread, and log a host misbehaving whenever the host calls it on another thread; it
 //! also counts the port scans it sees while active, which CLAP forbids. `float-mode` makes the
 //! VST3 side count the activation, processing and flush calls it sees with subnormal numbers not
-//! flushed, in the parameter that reports concurrent mapping for `mapping-probe`.
+//! flushed, in the parameter that reports concurrent mapping for `mapping-probe`. `transport`
+//! makes the CLAP side keep the last transport it processed with and save it after the gain in its
+//! state (see `clap.rs`).
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is

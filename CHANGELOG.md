@@ -17,6 +17,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
   with the helper in the background and the configured stall timeout instead of 24 hours.
 - `plughost run --seconds <seconds>` ends the run after that many seconds and saves the state, as
   Enter does, for scripts that measure for a set time.
+- `plughost run` plays the plugin with a playing transport, at `--tempo` (120 quarter notes per
+  minute by default) in `--time-signature` (`4/4` by default), so displays that move only while
+  the transport plays, such as a meter's history, move. Before, it passed no transport.
 
 ### Changed
 

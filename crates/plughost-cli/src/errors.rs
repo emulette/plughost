@@ -24,3 +24,5 @@ pub const STATE_SAVE: &str = "the plugin could not save its state";
 pub const STATE_WRITE: &str = "could not write the state file";
 pub const WAV_READ: &str = "could not read the WAV file";
 pub const RESAMPLE: &str = "could not convert the WAV file to the device's sample rate";
+pub const TEMPO: &str = "the tempo must be a positive number of quarter notes per minute";
+pub const TIME_SIGNATURE: &str = "the time signature must be <beats>/<note value>, with beats above zero and a note value that is a power of two";

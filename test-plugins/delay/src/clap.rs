@@ -166,6 +166,11 @@ impl DefaultPluginFactory for TestPlugin {
             system_timer_calls: Arc::new(AtomicU32::new(0)),
             flush_calls: AtomicU32::new(0),
             tail_reads: AtomicU32::new(0),
+            transport_flags: AtomicU32::new(0),
+            transport_tempo: AtomicU64::new(0),
+            transport_meter: AtomicU32::new(0),
+            transport_seconds: AtomicU64::new(0),
+            transport_beats: AtomicU64::new(0),
         })
     }
 
@@ -226,7 +231,17 @@ pub struct Shared {
     system_timer_calls: Arc<AtomicU32>,
     flush_calls: AtomicU32,
     tail_reads: AtomicU32,
+    /// The `transport` variant's last processed transport: its flags, with
+    /// [`TRANSPORT_RECEIVED`] set once one came, and its tempo, meter, and song position.
+    transport_flags: AtomicU32,
+    transport_tempo: AtomicU64,
+    transport_meter: AtomicU32,
+    transport_seconds: AtomicU64,
+    transport_beats: AtomicU64,
 }
+
+/// Set in `transport_flags` once a transport came; CLAP's own flags use the low bits.
+const TRANSPORT_RECEIVED: u32 = 1 << 31;
 
 /// The thread CLAP assigns a plugin function to.
 #[derive(Clone, Copy)]
@@ -864,6 +879,23 @@ impl PluginStateImpl for MainThread<'_> {
                 let _ = output.write_all(bytes);
             });
         }
+        // The last transport, little-endian: flags (u32), tempo (f64), meter numerator and
+        // denominator (u16 each), and song position in seconds and in beats (f64 each).
+        if variant() == Variant::Transport {
+            let shared = &self.shared;
+            let meter = shared.transport_meter.load(Ordering::Relaxed);
+            output.write_all(&shared.transport_flags.load(Ordering::Relaxed).to_le_bytes())?;
+            output.write_all(&shared.transport_tempo.load(Ordering::Relaxed).to_le_bytes())?;
+            output.write_all(&((meter >> 16) as u16).to_le_bytes())?;
+            output.write_all(&(meter as u16).to_le_bytes())?;
+            output.write_all(
+                &shared
+                    .transport_seconds
+                    .load(Ordering::Relaxed)
+                    .to_le_bytes(),
+            )?;
+            output.write_all(&shared.transport_beats.load(Ordering::Relaxed).to_le_bytes())?;
+        }
         Ok(())
     }
 
@@ -984,6 +1016,29 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
         self.shared
             .clock
             .store(process.steady_time.unwrap_or(0) + count, Ordering::Relaxed);
+        if variant() == Variant::Transport
+            && let Some(time) = process.transport
+        {
+            let shared = &self.shared;
+            shared
+                .transport_flags
+                .store(time.flags.bits() | TRANSPORT_RECEIVED, Ordering::Relaxed);
+            shared
+                .transport_tempo
+                .store(time.tempo.to_bits(), Ordering::Relaxed);
+            shared.transport_meter.store(
+                u32::from(time.time_signature_numerator) << 16
+                    | u32::from(time.time_signature_denominator),
+                Ordering::Relaxed,
+            );
+            shared.transport_seconds.store(
+                time.song_pos_seconds.to_float().to_bits(),
+                Ordering::Relaxed,
+            );
+            shared
+                .transport_beats
+                .store(time.song_pos_beats.to_float().to_bits(), Ordering::Relaxed);
+        }
         let mut gains = vec![self.shared.gain() as f32; count as usize];
         for event in events.input {
             if let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event()
