@@ -494,7 +494,9 @@ fn the_completion_times_count_the_quanta_the_callback_missed() {
     /// Longer than a quantum, so a quantum of the slow call's length is late, and shorter than
     /// the slow call, so the callback after it misses its output.
     const SLOW_PACE: Duration = Duration::from_millis(4);
-    const CALLBACKS: usize = 16;
+    /// Enough for the callbacks after several slow calls, so one late wake-up of this thread
+    /// does not hide every miss.
+    const CALLBACKS: usize = 40;
     let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "slow-process", 0x1F)]);
     prepare(&mut chain);
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));

@@ -182,13 +182,19 @@ mod audio_unit {
                 *data = way.apply(data);
                 true
             }
-            Value::Dictionary(dictionary) => dictionary
-                .values_mut()
-                .fold(false, |found, value| break_data(value, way) || found),
-            Value::Array(array) => array
-                .iter_mut()
-                .fold(false, |found, value| break_data(value, way) || found),
+            Value::Dictionary(dictionary) => break_all(dictionary.values_mut(), way),
+            Value::Array(array) => break_all(array.iter_mut(), way),
             _ => false,
         }
+    }
+
+    /// Breaks every data value among `values`, not only the first, and tells whether there was
+    /// one.
+    fn break_all<'a>(values: impl Iterator<Item = &'a mut Value>, way: Break) -> bool {
+        let mut found = false;
+        for value in values {
+            found |= break_data(value, way);
+        }
+        found
     }
 }

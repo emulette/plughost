@@ -407,12 +407,14 @@ fn the_monitor_reports_the_cpu_time_the_helper_used_until_it_exits() {
     prepare(&mut chain);
     let monitor = chain.helper_monitor();
     let before = monitor.cpu_time().unwrap();
-    // The slow calls sleep, which takes no CPU time; the others process, which does.
+    // The slow calls sleep, which takes no CPU time; the others process, which does. Windows
+    // counts CPU time in steps of 15.625 ms, so the blocks go on until it moves.
     let started = Instant::now();
-    while started.elapsed() < Duration::from_millis(500) {
+    let mut after = before;
+    while after == before && started.elapsed() < Duration::from_secs(10) {
         process_block(&mut chain, &signal(512));
+        after = monitor.cpu_time().unwrap();
     }
-    let after = monitor.cpu_time().unwrap();
     assert!(after > before, "{before:?} then {after:?}");
     assert!(
         after - before < started.elapsed(),
