@@ -501,7 +501,11 @@ fn the_completion_times_count_the_quanta_the_callback_missed() {
     prepare(&mut chain);
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
     for index in 0..CALLBACKS {
-        thread::sleep(SLOW_PACE);
+        // Spun, not slept: a busy runner's sleep can outlast the slow call and hide its miss.
+        let paced = Instant::now() + SLOW_PACE;
+        while Instant::now() < paced {
+            std::hint::spin_loop();
+        }
         serve(&mut endpoint, &sine(index));
     }
     thread::sleep(2 * SLOW_FOR);
