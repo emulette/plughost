@@ -557,10 +557,12 @@ fn a_stalled_plugin_misses_overflows_and_recovers_after_a_restart() {
         callback(&mut endpoint, &sine(11)).0,
         RealtimeOutput::Fallback(FallbackReason::Resync)
     );
+    // A busy runner can complete a quantum before the stall past its deadline too.
+    let late_before = chain.realtime_status().unwrap().late;
     drop(stall);
     // The helper completes the three quanta it holds, each past its deadline.
     let started_waiting = Instant::now();
-    while chain.realtime_status().unwrap().late < 3 {
+    while chain.realtime_status().unwrap().late < late_before + 3 {
         assert!(started_waiting.elapsed() < Duration::from_secs(10));
         thread::sleep(PACE);
     }
@@ -573,7 +575,7 @@ fn a_stalled_plugin_misses_overflows_and_recovers_after_a_restart() {
             status.overflows,
             status.late
         ),
-        (STALL_AT, 2, 1, 3)
+        (STALL_AT, 2, 1, late_before + 3)
     );
 
     chain.stop_realtime().unwrap();

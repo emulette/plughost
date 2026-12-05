@@ -409,7 +409,8 @@ fn the_monitor_reports_the_cpu_time_the_helper_used_until_it_exits() {
     let before = monitor.cpu_time().unwrap();
     // Windows charges CPU time to the thread running at each clock tick, so the helper is kept
     // busy until its time moves; it waits for each block meanwhile, so it uses less than all of
-    // the time that passes.
+    // the time that passes, give or take the one tick the charge is rounded to.
+    const TICK: Duration = Duration::from_micros(15_625);
     let started = Instant::now();
     let mut after = before;
     while after == before && started.elapsed() < Duration::from_secs(10) {
@@ -418,7 +419,7 @@ fn the_monitor_reports_the_cpu_time_the_helper_used_until_it_exits() {
     }
     assert!(after > before, "{before:?} then {after:?}");
     assert!(
-        after - before < started.elapsed(),
+        after - before < started.elapsed() + TICK,
         "{before:?} then {after:?}"
     );
     drop(chain);
