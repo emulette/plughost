@@ -480,6 +480,17 @@ impl Chain {
         self.request_done(Request::KeepEditorsInFront, self.timeouts.control)
     }
 
+    /// The native ID of the window the editor of `slot` is open in: its `CGWindowID` on macOS,
+    /// which `plughost_capture::Capture::start_window` captures, and its `HWND` on Windows.
+    /// `None` when the editor is not open, or when the plugin draws in a window of its own, which
+    /// plughost does not know.
+    pub fn editor_window(&mut self, slot: usize) -> Result<Option<u64>, Error> {
+        match self.request(Request::EditorWindow { slot }, self.timeouts.control)? {
+            Response::EditorWindow(window) => Ok(window),
+            _ => Err(self.protocol_error()),
+        }
+    }
+
     /// Whether the editor of `slot` is open; the user may have closed its window.
     pub fn editor_open(&mut self, slot: usize) -> Result<bool, Error> {
         match self.request(Request::EditorOpen { slot }, self.timeouts.control)? {

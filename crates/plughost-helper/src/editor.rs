@@ -333,6 +333,11 @@ mod platform {
             }
         }
 
+        /// The window's `CGWindowID`, or `None` while the plugin draws in a window of its own.
+        pub fn id(&self) -> Option<u64> {
+            (!self.floating).then(|| self.window.windowNumber() as u64)
+        }
+
         /// The window, for following a remote editor's windows from outside the host.
         pub fn native(&self) -> Retained<NSWindow> {
             self.window.clone()

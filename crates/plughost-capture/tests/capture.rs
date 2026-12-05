@@ -344,3 +344,67 @@ fn a_capture_dropped_in_its_own_callback_ends() {
         .recv_timeout(Duration::from_secs(5))
         .expect("the capture was not dropped in its callback");
 }
+
+/// A chain showing the delay fixture's editor variant in a window of its own, not remotely.
+fn local_editor() -> Chain {
+    let plugin = PluginRef::clap(
+        target().join("test-plugins/plughost-test-editor.clap"),
+        "com.studio.plughost.test-delay.7900000b",
+    );
+    let helper = target().join("helper/PlughostHelper.app/Contents/MacOS/plughost-helper");
+    let mut chain = Chain::spawn(
+        &helper,
+        &[ChainSlot::from(plugin)],
+        &SpawnOptions::default(),
+    )
+    .unwrap();
+    chain.open_editor_without_focus(0).unwrap();
+    chain
+}
+
+#[test]
+#[ignore = "needs screen recording permission, the helper and the delay fixtures"]
+fn a_capture_of_an_editor_window_holds_that_window() {
+    let _serial = serial();
+    let mut chain = local_editor();
+    let window = u32::try_from(chain.editor_window(0).unwrap().unwrap()).unwrap();
+    let frames = Frames::default();
+    // The window server lists the window a while after it opened.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let _capture = loop {
+        match Capture::start_window(
+            window,
+            &CaptureOptions::default(),
+            frames.keep(),
+            |reason| panic!("the capture stopped: {reason}"),
+        ) {
+            Ok(capture) => break capture,
+            Err(CaptureError::NoWindow) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(error) => panic!("the capture did not start: {error:?}"),
+        }
+    };
+    // Red, after the capture started.
+    paint(&mut chain);
+    // The window is the editor's 240 points wide, with its title bar above the 120 high editor.
+    frames.until(
+        |frame| {
+            let height = frame.height() as f64 / frame.scale();
+            frame.width() == (240.0 * frame.scale()) as usize
+                && height >= 120.0
+                && red(pixel(frame, 120.0, height - 60.0))
+        },
+        "the editor's window is not in the frames",
+    );
+}
+
+#[test]
+#[ignore = "needs screen recording permission"]
+fn a_capture_of_no_window_is_refused() {
+    let _serial = serial();
+    assert!(matches!(
+        Capture::start_window(u32::MAX, &CaptureOptions::default(), |_| {}, |_| {}),
+        Err(CaptureError::NoWindow)
+    ));
+}

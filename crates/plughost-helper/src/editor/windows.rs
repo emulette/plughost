@@ -229,6 +229,11 @@ impl EditorWindow {
         self.state.size.get()
     }
 
+    /// The window's `HWND`, or `None` while the plugin draws in a window of its own.
+    pub fn id(&self) -> Option<u64> {
+        (!self.floating).then(|| self.state.hwnd.get() as usize as u64)
+    }
+
     pub fn set_region(&mut self, _region: Region) {}
 
     /// Opens `plugin`'s editor in this window after [`EditorWindow::detach`]. The window keeps

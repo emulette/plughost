@@ -1,4 +1,5 @@
-//! A ScreenCaptureKit stream of a region of a display, filtered to one helper's windows.
+//! A ScreenCaptureKit stream of a region of a display, filtered to one helper's windows, or of
+//! one window.
 
 use std::ffi::c_void;
 use std::fmt;
@@ -22,7 +23,14 @@ use objc2_screen_capture_kit::{
 };
 use plughost_core::remote::{Rect, Region};
 
-use crate::errors::{NO_ANSWER, NO_DISPLAY, NO_HELPER, PERMISSION, REGION, START, STOPPED};
+use crate::errors::{
+    NO_ANSWER, NO_DISPLAY, NO_HELPER, NO_WINDOW, PERMISSION, REGION, START, STOPPED,
+};
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGMainDisplayID() -> u32;
+}
 
 /// How long ScreenCaptureKit may take to answer a request.
 const ANSWER: Duration = Duration::from_secs(10);
@@ -77,7 +85,7 @@ impl Default for CaptureOptions {
     }
 }
 
-/// One complete frame of the region: its pixel buffer, at the display's backing scale.
+/// One complete frame of the region or window: its pixel buffer, at the display's backing scale.
 pub struct Frame {
     buffer: CFRetained<CVPixelBuffer>,
     scale: f64,
@@ -135,8 +143,11 @@ pub enum CaptureError {
     NoDisplay,
     /// The helper has no window to capture yet.
     NoHelper,
-    /// The region is not within its display, or a capture would move to another display.
+    /// The region is not within its display, a capture would move to another display, or a
+    /// window's capture was given a region.
     Region,
+    /// No window on screen has the window ID.
+    NoWindow,
     /// ScreenCaptureKit failed with this error.
     Failed {
         /// The error's code.
@@ -155,6 +166,7 @@ impl fmt::Display for CaptureError {
             CaptureError::NoDisplay => f.write_str(NO_DISPLAY),
             CaptureError::NoHelper => f.write_str(NO_HELPER),
             CaptureError::Region => f.write_str(REGION),
+            CaptureError::NoWindow => f.write_str(NO_WINDOW),
             CaptureError::Failed { code, message } => write!(f, "{START}: {message} ({code})"),
             CaptureError::NoAnswer => f.write_str(NO_ANSWER),
         }
@@ -474,16 +486,78 @@ fn configuration(
 /// A running capture of a region with only one helper's windows. Dropping it stops the stream
 /// and waits for it: no callback runs once the drop returns.
 pub struct Capture {
-    /// Keeps the refresher leaving out other helpers' windows while the capture runs.
-    _watched: Arc<Watched>,
+    source: Source,
     stream: Retained<SCStream>,
     _output: Retained<Output>,
     queue: DispatchRetained<DispatchQueue>,
     shared: Arc<Shared>,
-    display: u32,
-    /// The display's size in points.
-    bounds: Rect,
     options: CaptureOptions,
+}
+
+/// What a capture shows.
+enum Source {
+    /// A region of `display`, whose size in points is `bounds`, with one helper's windows.
+    Region {
+        display: u32,
+        bounds: Rect,
+        /// Keeps the refresher leaving out other helpers' windows while the capture runs.
+        _watched: Arc<Watched>,
+    },
+    /// One window, wherever it is and whatever covers it.
+    Window,
+}
+
+/// A started stream and what its callbacks share.
+struct Started {
+    stream: Retained<SCStream>,
+    output: Retained<Output>,
+    queue: DispatchRetained<DispatchQueue>,
+    shared: Arc<Shared>,
+}
+
+/// Starts a stream of `rect`, in points, of what `filter` shows, and returns once frames can
+/// come.
+fn start(
+    filter: &SCContentFilter,
+    rect: &Rect,
+    options: &CaptureOptions,
+    on_frame: impl Fn(Frame) + Send + Sync + 'static,
+    on_stop: impl Fn(StopReason) + Send + Sync + 'static,
+) -> Result<Started, CaptureError> {
+    let scale = f64::from(unsafe { filter.pointPixelScale() });
+    let shared = Arc::new(Shared {
+        on_frame: Box::new(on_frame),
+        on_stop: Box::new(on_stop),
+        scale,
+        paused: AtomicBool::new(false),
+        ended: AtomicBool::new(false),
+    });
+    let output = Output::new(Arc::clone(&shared));
+    let config = configuration(rect, scale, options);
+    let stream = unsafe {
+        SCStream::initWithFilter_configuration_delegate(
+            SCStream::alloc(),
+            filter,
+            &config,
+            Some(ProtocolObject::from_ref(&*output)),
+        )
+    };
+    let queue = DispatchQueue::new("plughost.capture", None);
+    unsafe {
+        stream.addStreamOutput_type_sampleHandlerQueue_error(
+            ProtocolObject::from_ref(&*output),
+            SCStreamOutputType::Screen,
+            Some(&queue),
+        )
+    }
+    .map_err(|error| failed(&error))?;
+    completed(|handler| unsafe { stream.startCaptureWithCompletionHandler(Some(handler)) })?;
+    Ok(Started {
+        stream,
+        output,
+        queue,
+        shared,
+    })
 }
 
 // SAFETY: ScreenCaptureKit's stream is used from any thread; the callbacks run on the
@@ -494,7 +568,13 @@ unsafe impl Sync for Capture {}
 impl fmt::Debug for Capture {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Capture")
-            .field("display", &self.display)
+            .field(
+                "display",
+                &match &self.source {
+                    Source::Region { display, .. } => Some(*display),
+                    Source::Window => None,
+                },
+            )
             .field("scale", &self.shared.scale)
             .finish_non_exhaustive()
     }
@@ -522,58 +602,72 @@ impl Capture {
         if !bounds.contains(&region.rect) {
             return Err(CaptureError::Region);
         }
-        let scale = f64::from(unsafe { filter.pointPixelScale() });
-        let shared = Arc::new(Shared {
-            on_frame: Box::new(on_frame),
-            on_stop: Box::new(on_stop),
-            scale,
-            paused: AtomicBool::new(false),
-            ended: AtomicBool::new(false),
-        });
-        let output = Output::new(Arc::clone(&shared));
-        let config = configuration(&region.rect, scale, options);
-        let stream = unsafe {
-            SCStream::initWithFilter_configuration_delegate(
-                SCStream::alloc(),
-                &filter,
-                &config,
-                Some(ProtocolObject::from_ref(&*output)),
-            )
-        };
-        let queue = DispatchQueue::new("plughost.capture", None);
-        unsafe {
-            stream.addStreamOutput_type_sampleHandlerQueue_error(
-                ProtocolObject::from_ref(&*output),
-                SCStreamOutputType::Screen,
-                Some(&queue),
-            )
-        }
-        .map_err(|error| failed(&error))?;
-        completed(|handler| unsafe { stream.startCaptureWithCompletionHandler(Some(handler)) })?;
+        let started = start(&filter, &region.rect, options, on_frame, on_stop)?;
         let watched = Arc::new(Watched {
-            stream: stream.clone(),
+            stream: started.stream.clone(),
             display: region.display,
             helper: helper_pid,
             excepted: Mutex::new(excepted),
         });
         watch(&watched);
-        Ok(Capture {
-            _watched: watched,
-            stream,
-            _output: output,
-            queue,
-            shared,
+        let source = Source::Region {
             display: region.display,
             bounds,
+            _watched: watched,
+        };
+        Ok(Capture::new(source, started, options))
+    }
+
+    /// Starts capturing the window with the `CGWindowID` `window`, as
+    /// `plughost::Chain::editor_window` gives an editor's, and returns once frames can come. The
+    /// capture shows the window alone at its size when it started, also while other windows
+    /// cover it, though an editor that stops drawing while covered has no new frames then.
+    /// Frames and stops reach the application as from [`Capture::start`].
+    pub fn start_window(
+        window: u32,
+        options: &CaptureOptions,
+        on_frame: impl Fn(Frame) + Send + Sync + 'static,
+        on_stop: impl Fn(StopReason) + Send + Sync + 'static,
+    ) -> Result<Capture, CaptureError> {
+        // A window's filter needs the process's connection to the window server, which an
+        // application has and a command-line tool makes on its first use of it; without it,
+        // the process aborts.
+        let _ = unsafe { CGMainDisplayID() };
+        let Content(content) = shareable_content()?;
+        let found = unsafe { content.windows() }
+            .iter()
+            .find(|candidate| unsafe { candidate.windowID() } == window)
+            .ok_or(CaptureError::NoWindow)?;
+        let frame = unsafe { found.frame() };
+        let filter = unsafe {
+            SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &found)
+        };
+        let rect = Rect::new(0.0, 0.0, frame.size.width, frame.size.height);
+        let started = start(&filter, &rect, options, on_frame, on_stop)?;
+        Ok(Capture::new(Source::Window, started, options))
+    }
+
+    fn new(source: Source, started: Started, options: &CaptureOptions) -> Capture {
+        Capture {
+            source,
+            stream: started.stream,
+            _output: started.output,
+            queue: started.queue,
+            shared: started.shared,
             options: *options,
-        })
+        }
     }
 
     /// Captures `region` instead, on the same display; it moves with the application's layout.
+    /// A window's capture refuses it.
     pub fn set_region(&self, region: &Region) -> Result<(), CaptureError> {
-        if !region.is_well_formed()
-            || region.display != self.display
-            || !self.bounds.contains(&region.rect)
+        let Source::Region {
+            display, bounds, ..
+        } = &self.source
+        else {
+            return Err(CaptureError::Region);
+        };
+        if !region.is_well_formed() || region.display != *display || !bounds.contains(&region.rect)
         {
             return Err(CaptureError::Region);
         }

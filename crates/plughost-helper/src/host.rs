@@ -349,6 +349,10 @@ impl Host {
                 self.tick();
                 Response::EditorOpen(self.editors[slot].is_some())
             }
+            Request::EditorWindow { slot } => {
+                self.tick();
+                Response::EditorWindow(self.editors[slot].as_ref().and_then(EditorWindow::id))
+            }
             Request::SetRemoteRegion { region } => self.set_remote_region(region),
             Request::OpenRemoteEditor { slot } => self.open_remote_editor(slot),
             Request::ShowRemoteEditor { slot } => self.show_remote_editor(slot),

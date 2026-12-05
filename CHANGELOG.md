@@ -17,6 +17,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `HelperMonitor::cpu_time` reads the CPU time the helper process has used so far, user and
   system, from the OS without a request to the helper: its plugins' processing and their editors'
   drawing. It is `None` once the helper's exit is observed.
+- `Chain::editor_window` gives the native ID of the window an editor is open in: its `CGWindowID`
+  on macOS and its `HWND` on Windows, or `None` when the editor is closed or draws in a window of
+  its own.
+- `plughost_capture::Capture::start_window` captures one window alone, such as a local editor's,
+  at its size when the capture started and while other windows cover it. A capture of a window
+  no longer on screen fails with the new `CaptureError::NoWindow`.
 
 ### Changed
 

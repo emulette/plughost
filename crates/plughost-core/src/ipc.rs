@@ -279,6 +279,10 @@ pub enum Request<'a> {
     EditorOpen {
         slot: usize,
     },
+    /// The native ID of the open editor's window. Answered with `EditorWindow`.
+    EditorWindow {
+        slot: usize,
+    },
     /// Keeps the helper's windows, editors and the windows their plugins open, in front of other
     /// applications' windows from now on (macOS).
     KeepEditorsInFront,
@@ -357,6 +361,7 @@ impl Request<'_> {
             | Self::OpenEditor { slot, .. }
             | Self::CloseEditor { slot }
             | Self::EditorOpen { slot }
+            | Self::EditorWindow { slot }
             | Self::OpenRemoteEditor { slot }
             | Self::ShowRemoteEditor { slot } => Some(*slot),
             _ => None,
@@ -442,6 +447,9 @@ pub enum Response {
         latency_changed: bool,
     },
     EditorOpen(bool),
+    /// The open editor's window: its `CGWindowID` on macOS, its `HWND` on Windows; `None` when
+    /// no editor is open or the plugin draws in a window of its own.
+    EditorWindow(Option<u64>),
     /// Whether the slot's host bypass is on.
     HostBypass(bool),
     RemoteEditorOpened(#[serde_as(as = "wire::OpenedDef")] crate::remote::Opened),

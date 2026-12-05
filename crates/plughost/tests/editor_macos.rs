@@ -91,6 +91,7 @@ fn an_editor_opened_without_focus_shows_and_leaves_the_front_application_in_fron
     let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
     let pid = chain.helper_monitor().process_id();
     let front = frontmost();
+    assert_eq!(chain.editor_window(0).unwrap(), None);
     chain.open_editor_without_focus(0).unwrap();
     wait(
         &mut chain,
@@ -101,7 +102,15 @@ fn an_editor_opened_without_focus_shows_and_leaves_the_front_application_in_fron
     std::thread::sleep(Duration::from_millis(300));
     assert_ne!(frontmost(), Some(pid as i32));
     assert_eq!(frontmost(), front);
+    // The chain names the window the editor shows in.
+    let number = chain.editor_window(0).unwrap().unwrap();
+    assert!(
+        windows(pid)
+            .iter()
+            .any(|window| window.on_screen && window.number as u64 == number)
+    );
     chain.close_editor(0).unwrap();
+    assert_eq!(chain.editor_window(0).unwrap(), None);
 }
 
 #[test]
@@ -281,6 +290,8 @@ fn a_floating_editor_follows_its_own_requests_and_reopens() {
     assert_eq!(synth_editor(pid), None);
     chain.open_editor_without_focus(0).unwrap();
     expect(&mut chain, true, Some(true));
+    // The plugin's own window is not one the chain knows.
+    assert_eq!(chain.editor_window(0).unwrap(), None);
     // The host's own window stays hidden behind a floating editor.
     assert!(
         windows(pid)

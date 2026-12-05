@@ -901,9 +901,14 @@ its pixel size, `scale` in pixels per point and `time`) to `on_frame` and a `Sto
 `on_stop`, one at a time on the capture's queue; `CaptureOptions` sets the most frames a second
 (frames come only when the region changes), how many frames are in flight and the `PixelFormat`
 (`Bgra` or `Nv12`). `set_region` follows the layout on the same display, `pause` and `resume`
-stop and restart the frames, and dropping the capture, from a callback too, ends it. It fails with
-a `CaptureError` (no screen recording permission, no display, no helper window yet, a region
-outside its display, a ScreenCaptureKit error, no answer).
+stop and restart the frames, and dropping the capture, from a callback too, ends it.
+`Capture::start_window(window, &CaptureOptions, on_frame, on_stop)` captures one window instead,
+alone, at its size when it started and while other windows cover it: the `CGWindowID` that
+`chain.editor_window(slot)` gives for a local editor's window (`None` when no editor is open or
+it draws in a window of its own; an `HWND` on Windows). A window's capture refuses `set_region`.
+It fails with a `CaptureError` (no screen recording permission, no display, no helper window
+yet, a region outside its display, no window with the ID on screen, a ScreenCaptureKit error,
+no answer).
 
 Match typed `Error` variants (`Error::Render` carries a `RenderError`, `Error::Input` an
 `InputError`) or use `Error::kind()` for the shared `FailureKind`; do not parse display text.

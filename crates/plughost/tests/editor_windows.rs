@@ -103,6 +103,8 @@ fn a_floating_editor_follows_its_own_requests_and_reopens() {
     assert_eq!(editor_window(chain.helper_monitor().process_id()), None);
     chain.open_editor_without_focus(0).unwrap();
     expect(&mut chain, true, Some(true));
+    // The plugin's own window is not one the chain knows.
+    assert_eq!(chain.editor_window(0).unwrap(), None);
     request(&mut chain, 0);
     expect(&mut chain, true, Some(false));
     request(&mut chain, 1);
@@ -246,7 +248,12 @@ fn an_editor_opened_without_focus_shows_and_leaves_the_foreground_window_in_fron
     std::thread::sleep(Duration::from_millis(300));
     assert_ne!(unsafe { GetForegroundWindow() }, editor);
     assert_eq!(unsafe { GetForegroundWindow() }, foreground);
+    assert_eq!(
+        chain.editor_window(0).unwrap(),
+        Some(editor as usize as u64)
+    );
     chain.close_editor(0).unwrap();
+    assert_eq!(chain.editor_window(0).unwrap(), None);
 }
 
 #[test]

@@ -6,6 +6,9 @@ someone who is not in front of the machine (macOS only, with ScreenCaptureKit). 
 in one process of the application: capture streams of processes with the same code signing
 identifier break when one of them ends its stream.
 
+It also reads one window alone, such as a local editor's, whose ID `Chain::editor_window` gives,
+also while other windows cover it.
+
 The capturing application needs screen recording permission. The helper does not.
 
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

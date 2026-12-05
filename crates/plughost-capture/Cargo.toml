@@ -1,6 +1,6 @@
 [package]
 name = "plughost-capture"
-description = "Reads the region of a display where a plughost remote editor shows, with only its helper's windows"
+description = "Reads the region of a display where a plughost remote editor shows, with only its helper's windows, or one editor window"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
