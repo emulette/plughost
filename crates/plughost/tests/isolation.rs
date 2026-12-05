@@ -402,6 +402,29 @@ fn a_call_held_up_by_a_plugin_is_cancelled_from_another_thread() {
 
 #[test]
 #[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+fn the_monitor_reports_the_cpu_time_the_helper_used_until_it_exits() {
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "slow-process", 0x1F)]);
+    prepare(&mut chain);
+    let monitor = chain.helper_monitor();
+    let before = monitor.cpu_time().unwrap();
+    // The slow calls sleep, which takes no CPU time; the others process, which does.
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_millis(500) {
+        process_block(&mut chain, &signal(512));
+    }
+    let after = monitor.cpu_time().unwrap();
+    assert!(after > before, "{before:?} then {after:?}");
+    assert!(
+        after - before < started.elapsed(),
+        "{before:?} then {after:?}"
+    );
+    drop(chain);
+    assert!(monitor.wait_for_exit(Duration::from_secs(5)).is_some());
+    assert_eq!(monitor.cpu_time(), None);
+}
+
+#[test]
+#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
 fn the_load_timeout_applies_to_each_plugin_of_a_chain() {
     // Each plugin takes 400 ms to load, well within the timeout; all of them take longer.
     let timeouts = {

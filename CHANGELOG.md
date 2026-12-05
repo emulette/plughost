@@ -14,6 +14,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
   from the endpoint's creation on and across recoveries. The helper times each quantum where it
   counts `late`, so the quanta the callback missed count too; `RealtimeEndpoint::last_completion`
   sees only the outputs the callback played.
+- `HelperMonitor::cpu_time` reads the CPU time the helper process has used so far, user and
+  system, from the OS without a request to the helper: its plugins' processing and their editors'
+  drawing. It is `None` once the helper's exit is observed.
 
 ### Changed
 

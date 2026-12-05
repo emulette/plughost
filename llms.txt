@@ -965,7 +965,10 @@ the chain is idle; wait from application or control code. Once the exit is obser
 `end_reason()` tells why the helper ended, which the later `Error::Crashed` results do not:
 `FailureKind::Crashed` when it exited on its own (a crash, or a plugin ending the process),
 `TimedOut`, `Protocol` or `Cancelled` when plughost terminated it for that reason, and `Closed`
-when its chain shut it down. A recovered chain has its own monitor.
+when its chain shut it down. `cpu_time()` reads the CPU time the helper process has used so far,
+user and system across its threads (the plugins' processing and their editors' drawing), from
+the OS without IPC, and is `None` once the exit is observed; two samples give the share of a
+core it used between them. A recovered chain has its own monitor.
 Helpers run in an application-owned macOS process group or Windows kill-on-close Job. Drop,
 timeout, and scan cancellation terminate the helper and descendants that stay in that scope; a
 helper also terminates its scope when the application exits or disconnects, even if a modal
