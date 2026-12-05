@@ -39,10 +39,11 @@ pub enum Variant {
     Meters,
     Transport,
     SlowProcess,
+    Repaint,
 }
 
 /// Module file name (without extension), class ID suffix, and plugin name of each variant.
-const VARIANTS: [(Variant, &str, u32, &str); 31] = [
+const VARIANTS: [(Variant, &str, u32, &str); 32] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -228,6 +229,12 @@ const VARIANTS: [(Variant, &str, u32, &str); 31] = [
         "plughost-test-slow-process",
         0x7900001F,
         "plughost test slow process",
+    ),
+    (
+        Variant::Repaint,
+        "plughost-test-repaint",
+        0x79000020,
+        "plughost test repaint",
     ),
 ];
 

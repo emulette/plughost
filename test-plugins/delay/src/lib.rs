@@ -33,7 +33,9 @@
 //! flushed, in the parameter that reports concurrent mapping for `mapping-probe`. `transport`
 //! makes the CLAP side keep the last transport it processed with and save it after the gain in its
 //! state. `slow-process` makes the CLAP side sleep [`SLOW_FOR`] in every [`SLOW_EVERY`]th process
-//! call, longer than a realtime quantum.
+//! call, longer than a realtime quantum. On macOS, `repaint` gives the CLAP side the `editor`
+//! variant's editor, which paints its window at every frame of the display and saves after the
+//! gain how many frames it painted.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is

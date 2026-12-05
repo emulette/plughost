@@ -9,7 +9,9 @@
 //! runs a modal dialog for `MODAL` and ends it, or paints its window red and green in turn. Its
 //! view draws a frame at each frame of its display link while its window can be seen, as an
 //! editor that presents through a Metal layer does, whose layer gives it no drawable while other
-//! windows cover the window completely; `clap::EDITOR_FRAMES` counts the frames drawn.
+//! windows cover the window completely; `clap::EDITOR_FRAMES` counts the frames drawn. The
+//! `repaint` variant's editor also paints its window at each of those frames, so the window
+//! changes as often as the display shows a frame, and saves the count in its state.
 
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -342,6 +344,9 @@ define_class!(
                 window.occlusionState().contains(NSWindowOcclusionState::Visible)
             }) {
                 FRAMES.fetch_add(1, Ordering::Relaxed);
+                if crate::variant::variant() == crate::variant::Variant::Repaint {
+                    let _: () = unsafe { msg_send![self, paint] };
+                }
             }
         }
 

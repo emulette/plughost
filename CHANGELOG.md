@@ -23,6 +23,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `plughost_capture::Capture::start_window` captures one window alone, such as a local editor's,
   at its size when the capture started and while other windows cover it. A capture of a window
   no longer on screen fails with the new `CaptureError::NoWindow`.
+- `plughost run` reports every 5 seconds, and over the whole run at the end, how long the helper
+  took to complete a quantum, as a mean and the longest, with the late, missed and overflowing
+  quanta, and the helper's CPU time as a share of one core. On macOS, `--frames` also counts how
+  often the editor's window changes a second, with screen recording permission.
 
 ### Changed
 

@@ -113,7 +113,7 @@ jobs:
         run: >-
           cargo test --workspace --locked -- --include-ignored --skip benchmark
           --skip a_dialog_opened_on_another_display_moves_into_the_region
-          ${{ runner.os == 'Windows' && '--skip a_timed_run_ends_after_its_seconds_and_saves_the_state --skip the_plugin_plays_with_a_transport_that_plays_at_the_tempo_and_meter_given' || '' }}
+          ${{ runner.os == 'Windows' && '--skip a_timed_run_ends_after_its_seconds_and_saves_the_state --skip the_plugin_plays_with_a_transport_that_plays_at_the_tempo_and_meter_given --skip the_run_reports_the_processing_time_of_a_plugin_that_takes_long' || '' }}
 
   fuzz:
     name: Parser corpus and AddressSanitizer fuzzing

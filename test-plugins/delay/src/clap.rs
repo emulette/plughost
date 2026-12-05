@@ -99,7 +99,7 @@ impl Plugin for TestPlugin {
             builder.register::<PluginNotePorts>();
         }
         #[cfg(any(target_os = "macos", target_os = "windows"))]
-        if variant() == Variant::Editor {
+        if matches!(variant(), Variant::Editor | Variant::Repaint) {
             builder.register::<clack_extensions::gui::PluginGui>();
         }
     }
@@ -914,6 +914,14 @@ impl PluginStateImpl for MainThread<'_> {
                     .to_le_bytes(),
             )?;
             output.write_all(&shared.transport_beats.load(Ordering::Relaxed).to_le_bytes())?;
+        }
+        // The frames its editor drew, little-endian (u64).
+        if variant() == Variant::Repaint {
+            #[cfg(target_os = "macos")]
+            let frames = crate::editor::frames() as u64;
+            #[cfg(not(target_os = "macos"))]
+            let frames = 0u64;
+            output.write_all(&frames.to_le_bytes())?;
         }
         Ok(())
     }

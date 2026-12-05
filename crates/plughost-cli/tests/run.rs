@@ -23,16 +23,44 @@ fn plugins() -> PathBuf {
 
 /// Runs `bundle` with the editor closed and input that ends at once, as from a script.
 fn run(bundle: &str, arguments: &[&str], state: &Path) -> Output {
+    run_with(bundle, &[&["--no-editor"], arguments].concat(), state)
+}
+
+/// Runs `bundle` with `arguments` and input that ends at once.
+fn run_with(bundle: &str, arguments: &[&str], state: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_plughost"))
         .arg("run")
         .arg(plugins().join(bundle))
-        .arg("--no-editor")
         .args(arguments)
         .arg("--state")
         .arg(state)
         .stdin(Stdio::null())
         .output()
         .unwrap()
+}
+
+/// The run's summary of its measurements, which it prints last before saving the state.
+fn summary(output: &Output) -> String {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find(|line| line.starts_with("over "))
+        .unwrap_or_else(|| panic!("no summary in {}", String::from_utf8_lossy(&output.stdout)))
+        .to_owned()
+}
+
+/// The number in `summary` just after `before`, as in `longest 8.16 ms`.
+fn measured(summary: &str, before: &str) -> f64 {
+    summary
+        .split(before)
+        .nth(1)
+        .and_then(|rest| rest.split([' ', ',', ';', '%']).next())
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_else(|| panic!("no {before:?} in {summary}"))
 }
 
 /// The last transport the `transport` fixture processed with, from its state: flags, tempo,
@@ -140,4 +168,55 @@ fn a_tempo_or_time_signature_the_transport_cannot_carry_is_a_usage_error() {
         );
         assert!(!state.exists());
     }
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
+fn the_run_reports_the_processing_time_of_a_plugin_that_takes_long() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("slow.plughost-state");
+    // The fixture sleeps 8 ms in every fourth process call, more than a quantum of 256 frames.
+    let slow = summary(&run(
+        "plughost-test-slow-process.clap",
+        &["--seconds", "2"],
+        &state,
+    ));
+    assert!(measured(&slow, "longest ") >= 8.0, "{slow}");
+    assert!(measured(&slow, "late ") > 0.0, "{slow}");
+    let delay = summary(&run(
+        "plughost-test-delay.clap",
+        &["--seconds", "2"],
+        &directory.path().join("delay.plughost-state"),
+    ));
+    assert!(
+        measured(&delay, "mean ") < measured(&slow, "mean "),
+        "{delay} against {slow}"
+    );
+    assert!(measured(&delay, "helper CPU ") > 0.0, "{delay}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs the test plugins, an output device, a desktop session and screen recording permission"]
+fn the_run_counts_how_often_the_editor_window_changes() {
+    const SECONDS: f64 = 4.0;
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("repaint.plughost-state");
+    // The editor paints its window at every frame of the display, and saves how many it painted.
+    let output = run_with(
+        "plughost-test-repaint.clap",
+        &["--frames", "--seconds", "4"],
+        &state,
+    );
+    let rate = measured(&summary(&output), "editor ");
+    let state = PluginState::from_bytes(&std::fs::read(&state).unwrap()).unwrap();
+    // The gain comes first, then the frames painted while the editor was open, a little longer
+    // than the run played.
+    let painted = u64::from_le_bytes(state.component()[8..16].try_into().unwrap()) as f64;
+    let painted_rate = painted / SECONDS;
+    assert!(painted_rate > 20.0, "{painted} frames painted");
+    assert!(
+        (rate - painted_rate).abs() < 0.3 * painted_rate,
+        "{rate} frames/s counted, {painted_rate} painted"
+    );
 }

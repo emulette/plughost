@@ -36,7 +36,7 @@ and `stable` is `false`: its fields may still change, while the exit codes are s
 ## run
 
 ```sh
-plughost run <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--class <ID>] [--input <file.wav>] [--state <file>] [--quantum <frames>] [--no-editor] [--keep-in-front] [--seconds <seconds>] [--tempo <BPM>] [--time-signature <N/D>]
+plughost run <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--class <ID>] [--input <file.wav>] [--state <file>] [--quantum <frames>] [--no-editor] [--keep-in-front] [--frames] [--seconds <seconds>] [--tempo <BPM>] [--time-signature <N/D>]
 ```
 
 Plays the plugin through the default output device. Effects process the WAV file, looped and
@@ -53,5 +53,14 @@ run with that file restores; a plugin that saves no state plays without one and 
 With `--seconds`, input that ends without a line, as from a script, does not end the run. A
 helper that crashes or stalls is replaced by a new one from the last snapshot while the device
 keeps playing.
+
+Every 5 seconds, and over the whole run when it ends, `run` reports what the host measures of
+any plugin alike: how long the helper took to complete a quantum from its submission, as a mean
+and the longest so far, in milliseconds and as a share of the quantum, which is late after one
+quantum; how many quanta were late, how many outputs the device missed and how often the helper
+fell a whole ring behind; and the helper's CPU time as a share of one core, its editor's drawing
+included. On macOS, `--frames` also counts how often the editor's window changes, in frames a
+second: it keeps the editor in front, as `--keep-in-front` does, and needs screen recording
+permission, which macOS gives to the terminal application `plughost` runs in.
 
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

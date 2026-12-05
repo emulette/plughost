@@ -2,9 +2,12 @@
 //! Effects process a WAV file, looped, or a tone; instruments play a repeating note. The editor
 //! opens in the helper's window. Enter ends the run and saves the plugin's state to a file, which
 //! the next run with that file restores. A helper that crashes or stalls is replaced by a new one
-//! from the last snapshot while the device keeps playing.
+//! from the last snapshot while the device keeps playing. While it plays, it reports how long the
+//! helper takes to process each quantum and how much CPU time it uses, and on macOS with
+//! `--frames`, how often the editor's window changes.
 
 mod audio;
+mod measure;
 mod state;
 
 use std::io::{BufRead, Write};
@@ -24,9 +27,12 @@ use crate::errors::{
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, describe};
 use audio::{Callback, Source};
+use measure::Measure;
 
 /// Seconds between snapshots of a chain that is well.
 const SNAPSHOT_EVERY: u32 = 3;
+/// Seconds between reports of the measurements.
+const REPORT_EVERY: u32 = 5;
 /// How long the helper may go without completing a quantum before the processing counts as hung:
 /// many quanta, and long enough not to mistake a slow moment for a hang.
 const HANG_AFTER: Duration = Duration::from_millis(500);
@@ -56,6 +62,11 @@ pub struct Arguments {
     #[cfg(target_os = "macos")]
     #[arg(long, conflicts_with = "no_editor")]
     keep_in_front: bool,
+    /// Count how often the editor's window changes, which needs screen recording permission;
+    /// keeps the editor in front, as `--keep-in-front` does
+    #[cfg(target_os = "macos")]
+    #[arg(long, conflicts_with = "no_editor")]
+    frames: bool,
     /// End the run after this many seconds, as Enter does; Enter still ends it before
     #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u32).range(1..))]
     seconds: Option<u32>,
@@ -219,7 +230,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     ));
     if !arguments.no_editor {
         #[cfg(target_os = "macos")]
-        if arguments.keep_in_front
+        if (arguments.keep_in_front || arguments.frames)
             && let Err(error) = chain.keep_editors_in_front()
         {
             lines.push(format!("editor not kept in front: {}", describe(&error)));
@@ -239,12 +250,21 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
             state_path.display()
         ),
     });
+    #[cfg(target_os = "macos")]
+    let frames = arguments.frames;
+    #[cfg(not(target_os = "macos"))]
+    let frames = false;
+    let quantum_time = Duration::from_secs_f64(quantum as f64 / f64::from(rate));
+    let measure = Measure::start(&mut chain, quantum_time, frames, &mut lines);
+    lines.push(format!(
+        "reporting every {REPORT_EVERY} seconds; a quantum is late after one quantum"
+    ));
     for line in lines {
         let _ = writeln!(out, "{line}");
     }
     let _ = out.flush();
 
-    let mut chain = play(chain, arguments.seconds, out)?;
+    let mut chain = play(chain, measure, arguments.seconds, out)?;
     let saved = if state::save(&mut chain, &state_path)? {
         format!("state saved to {}", state_path.display())
     } else {
@@ -258,9 +278,15 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
 }
 
 /// Keeps the chain playing until Enter, or for `seconds`: resynchronizes the endpoint after a
-/// resynchronization, snapshots the chain while it is well, and moves the endpoint to a new helper
-/// from the last snapshot when the helper exits or its processing stalls.
-fn play(mut chain: Chain, seconds: Option<u32>, out: &mut dyn Write) -> Result<Chain, ToolError> {
+/// resynchronization, snapshots the chain while it is well, moves the endpoint to a new helper
+/// from the last snapshot when the helper exits or its processing stalls, and reports the
+/// measurements every [`REPORT_EVERY`] seconds and at the end.
+fn play(
+    mut chain: Chain,
+    mut measure: Measure,
+    seconds: Option<u32>,
+    out: &mut dyn Write,
+) -> Result<Chain, ToolError> {
     let (enter, entered) = mpsc::channel();
     std::thread::spawn(move || {
         let read = std::io::stdin().lock().read_line(&mut String::new());
@@ -300,6 +326,11 @@ fn play(mut chain: Chain, seconds: Option<u32>, out: &mut dyn Write) -> Result<C
             chain = chain
                 .recover_realtime(&snapshot.slots)
                 .map_err(|error| ToolError::new(RECOVERY, &error))?;
+            let mut notes = Vec::new();
+            measure.recovered(&mut chain, &mut notes);
+            for note in notes {
+                let _ = writeln!(out, "{note}");
+            }
         } else if second.is_multiple_of(SNAPSHOT_EVERY)
             && !status.resync
             && status.stalled < HANG_AFTER / 10
@@ -310,6 +341,12 @@ fn play(mut chain: Chain, seconds: Option<u32>, out: &mut dyn Write) -> Result<C
                 snapshot = taken;
             }
         }
+        if second.is_multiple_of(REPORT_EVERY) {
+            let _ = writeln!(out, "{}", measure.report(&chain, &status));
+        }
+    }
+    if let Some(status) = chain.realtime_status() {
+        let _ = writeln!(out, "{}", measure.summary(&chain, &status));
     }
     Ok(chain)
 }

@@ -51,6 +51,7 @@ objc2-core-video = "0.3.2"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDate", "NSGeometry", "NSRunLoop", "NSString", "NSObjCRuntime"] }
 objc2-screen-capture-kit = "0.3.2"
 plughost = { path = "crates/plughost", version = "=0.2.8" }
+plughost-capture = { path = "crates/plughost-capture", version = "=0.2.8" }
 plughost-core = { path = "crates/plughost-core", version = "=0.2.8" }
 plughost-formats = { path = "crates/plughost-formats", version = "=0.2.8" }
 plughost-helper = { path = "crates/plughost-helper", version = "=0.2.8" }
