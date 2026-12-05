@@ -403,12 +403,13 @@ fn a_call_held_up_by_a_plugin_is_cancelled_from_another_thread() {
 #[test]
 #[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
 fn the_monitor_reports_the_cpu_time_the_helper_used_until_it_exits() {
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "slow-process", 0x1F)]);
+    let mut chain = spawn(&[delay(PluginFormat::Clap)]);
     prepare(&mut chain);
     let monitor = chain.helper_monitor();
     let before = monitor.cpu_time().unwrap();
-    // The slow calls sleep, which takes no CPU time; the others process, which does. Windows
-    // counts CPU time in steps of 15.625 ms, so the blocks go on until it moves.
+    // Windows charges CPU time to the thread running at each clock tick, so the helper is kept
+    // busy until its time moves; it waits for each block meanwhile, so it uses less than all of
+    // the time that passes.
     let started = Instant::now();
     let mut after = before;
     while after == before && started.elapsed() < Duration::from_secs(10) {

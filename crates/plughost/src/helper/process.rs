@@ -45,7 +45,10 @@ impl HelperMonitor {
     /// The CPU time the helper process has used so far, user and system, across all its threads:
     /// the plugins' processing and, as its editors draw in the helper, their drawing. `None` once
     /// its exit is observed, or when the OS cannot tell. Sample it twice and divide the
-    /// difference by the time between to get the share of one core the helper used.
+    /// difference by the time between to get the share of one core the helper used. Windows
+    /// charges CPU time to the thread running at each clock tick, usually every 15.625 ms, so
+    /// brief work that starts and ends between ticks, as after a sleep, may not count: sample
+    /// over seconds.
     pub fn cpu_time(&self) -> Option<Duration> {
         if self.exit_status().is_some() {
             return None;
