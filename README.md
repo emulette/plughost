@@ -182,7 +182,7 @@ Most applications depend on `plughost` and use `plughost-helper` in a separate e
 calls and an OS event loop on the appropriate thread. Its feature selection applies to direct
 users of that crate; `plughost-helper` builds with all three format features.
 
-docs.rs documents each crate for `aarch64-apple-darwin` (the default) and `x86_64-pc-windows-msvc`,
+docs.rs documents each library crate for `aarch64-apple-darwin` (the default) and `x86_64-pc-windows-msvc`,
 except `plughost-capture`, which is empty outside macOS and is documented for `aarch64-apple-darwin`
 alone.
 
@@ -199,6 +199,7 @@ On macOS:
 
 ```sh
 scripts/build-test-plugins.sh
+scripts/macos/auval-test-au.sh
 scripts/build-helper.sh
 cargo test --workspace --locked -- --include-ignored --skip benchmark
 cargo fmt --all -- --check
@@ -208,9 +209,9 @@ cargo deny --locked --all-features check licenses bans sources
 ```
 
 `scripts/verify-macos.sh` runs these commands in order. On Windows,
-`pwsh -NoProfile -File scripts/verify-windows.ps1` runs the same commands. Both asset
-scripts use the same pinned VST3 SDK archive, or an existing complete SDK supplied through
-`VST3_SDK_DIR`.
+`pwsh -NoProfile -File scripts/verify-windows.ps1` runs the same commands without the Audio Unit
+check. Both asset scripts use the same pinned VST3 SDK archive, or an existing complete SDK
+supplied through `VST3_SDK_DIR`.
 Tests use repository fixtures and Apple system Audio Units, include native editor windows and
 intentional crashes/hangs, and require a desktop session. They do not bulk-load commercial plugins.
 

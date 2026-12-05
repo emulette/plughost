@@ -1075,7 +1075,7 @@ Every 5 seconds, and over the whole run at the end, it reports from `RealtimeSta
 completion time since the last report (or the start) and the longest so far, in milliseconds and
 as a share of the quantum (a quantum is late after one quantum), the `late`, `missed` and
 `overflows` counts, and the helper's CPU time (`HelperMonitor::cpu_time`, with the CPU time of
-helpers recoveries replaced) as a share of one core. On macOS, `--frames` also keeps the editor
+helpers that recoveries replaced) as a share of one core. On macOS, `--frames` also keeps the editor
 in front and counts the changes of its window a second with `Capture::start_window` on
 `editor_window(0)`, which needs screen recording permission; a recovery closes the editor and
 ends the counting.

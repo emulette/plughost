@@ -60,7 +60,10 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
                 "scan",
                 None,
                 Status::Passed,
-                format!("{} classes", classes.len()),
+                match classes.len() {
+                    1 => "1 class".to_owned(),
+                    count => format!("{count} classes"),
+                },
             ),
             classes,
         ),
