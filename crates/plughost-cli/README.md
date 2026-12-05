@@ -29,13 +29,13 @@ for an answer to a dialog fails the scan.
 Three items look for faults that hosts and listeners meet. `corrupt state` restores the saved
 state broken in three ways (emptied, cut in half, and with bytes flipped from a fixed seed; for an
 Audio Unit, the data values in its property list) into new instances, and fails when the plugin
-crashes, hangs, or outputs NaN or infinite samples, naming the broken state; refusing it, or
-restoring it and processing on, passes. `block sizes` processes the same input in blocks of 1024,
+crashes, hangs, or outputs NaN or infinite samples, naming the broken state; returning an error,
+restoring or after it, or restoring it and processing on, passes. `block sizes` processes the same input in blocks of 1024,
 of 64, and of sizes that change at every block, each in a new instance, and warns when the outputs
 differ by more than float rounding; NaN or infinite output fails. `output` fails a peak at +24
 dBFS or above, and warns of a channel whose mean is 0.01 (-40 dBFS) or more away from zero, and of
-output above -80 dBFS in the second of silence after the reported tail (not looked at for an
-infinite tail or one over ten seconds). A warning is past a limit that some correct plugins pass
+output above -80 dBFS in the second of silence after the reported tail, where NaN or a peak at
++24 dBFS or above fails (not looked at for an infinite tail or one over ten seconds). A warning is past a limit that some correct plugins pass
 too, such as a plugin that updates once a block, saturates asymmetrically or reports a wrong tail:
 it is reported and does not fail the check.
 

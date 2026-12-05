@@ -18,26 +18,44 @@ pub fn block_sizes(session: &mut Session) -> Result<Outcome, ItemError> {
     let frames = RATE as usize;
     let input = tones(buses.0.channels(), RATE, frames);
     let mut outputs = Vec::new();
+    let mut latency_changed = None;
     for (name, sizes) in SEQUENCES {
         // A new instance each time: reset is left out, so a fault of its own does not show here.
-        let mut chain = session.spawn()?;
-        prepare(&mut chain, buses, RATE)?;
-        let output = process_blocks(&mut chain, buses, instrument, &input, frames, sizes)?;
+        let processed = session
+            .spawn()
+            .map_err(ItemError::from)
+            .and_then(|mut chain| {
+                prepare(&mut chain, buses, RATE)?;
+                let output = process_blocks(&mut chain, buses, instrument, &input, frames, sizes)?;
+                let changed = chain
+                    .take_changes()?
+                    .changes
+                    .iter()
+                    .any(|change| change.timing.latency_changed);
+                Ok((output, changed))
+            });
+        let (output, changed) = match processed {
+            Ok(processed) => processed,
+            Err(error) => {
+                return Ok(Outcome::failed(format!(
+                    "blocks of {name}: {}",
+                    error.describe()
+                )));
+            }
+        };
         if !finite(&output) {
             return Ok(Outcome::failed(format!("{NON_FINITE} in blocks of {name}")));
         }
-        // The outputs are compared without aligning latency, which holds while it stays.
-        if chain
-            .take_changes()?
-            .changes
-            .iter()
-            .any(|change| change.timing.latency_changed)
-        {
-            return Ok(Outcome::passed(format!(
-                "the latency changed while processing blocks of {name}; outputs not compared"
-            )));
+        if changed {
+            latency_changed.get_or_insert(name);
         }
         outputs.push((name, output));
+    }
+    // The outputs are compared without aligning latency, which holds while it stays.
+    if let Some(name) = latency_changed {
+        return Ok(Outcome::passed(format!(
+            "processed every block size; the latency changed while processing blocks of {name}, so the outputs are not compared"
+        )));
     }
     let ((_, reference), others) = outputs.split_first().expect("SEQUENCES is not empty");
     let differences: Vec<_> = others

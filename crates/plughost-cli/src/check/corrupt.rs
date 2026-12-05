@@ -67,7 +67,9 @@ fn broken_states(info: &PluginInfo, state: &PluginState) -> Vec<(String, PluginS
         if info.id.format() == PluginFormat::AudioUnit {
             // An Audio Unit's payload is a property list a broken one would not even decode
             // from: the data values in it are broken instead.
-            if let Some(component) = audio_unit::broken(state.component(), way) {
+            if let Some(component) = audio_unit::broken(state.component(), way)
+                && component != state.component()
+            {
                 broken.push((
                     format!("property list data {}", way.name()),
                     PluginState::new(info, component, None),
@@ -84,7 +86,9 @@ fn broken_states(info: &PluginInfo, state: &PluginState) -> Vec<(String, PluginS
         }
         if let Some(controller) = state.controller() {
             let broken_controller = way.apply(controller);
-            if broken_controller != controller {
+            // An empty controller state never reaches a VST3 controller, which plughost does not
+            // pass on.
+            if broken_controller != controller && !broken_controller.is_empty() {
                 broken.push((
                     format!("controller state {}", way.name()),
                     PluginState::new(info, state.component().to_vec(), Some(broken_controller)),
@@ -107,7 +111,7 @@ pub fn corrupt_state(session: &mut Session, info: &PluginInfo) -> Result<Outcome
     let broken = broken_states(info, &state);
     if broken.is_empty() {
         return Ok(Outcome::skipped(
-            "the saved state is empty, with nothing to break".to_owned(),
+            "the saved state holds nothing to break".to_owned(),
         ));
     }
     let frames = RATE as usize / 2;
@@ -115,31 +119,32 @@ pub fn corrupt_state(session: &mut Session, info: &PluginInfo) -> Result<Outcome
     let (mut refused, mut restored) = (0, 0);
     for (name, state) in &broken {
         let mut fresh = session.spawn()?;
-        // The report names the broken state, so the failure can be reproduced.
-        let failed = |error: ItemError| {
-            Outcome::failed(format!("{CORRUPT_STATE} ({name}): {}", error.describe()))
-        };
-        match fresh.restore_state(0, state, StatePurpose::Project) {
-            Ok(()) => {}
-            Err(error) if matches!(error.kind(), FailureKind::Crashed | FailureKind::TimedOut) => {
-                return Ok(failed(error.into()));
-            }
-            Err(_) => {
-                refused += 1;
-                continue;
-            }
-        }
-        if let Err(error) = prepare(&mut fresh, buses, RATE) {
-            return Ok(failed(error));
-        }
-        match process_blocks(&mut fresh, buses, instrument, &input, frames, &[BLOCK]) {
+        // An error the plugin returns, restoring the state or preparing or processing after it,
+        // refuses the state; a crash or hang fails, naming the state so it can be reproduced.
+        let processed = fresh
+            .restore_state(0, state, StatePurpose::Project)
+            .map_err(ItemError::from)
+            .and_then(|()| prepare(&mut fresh, buses, RATE))
+            .and_then(|()| {
+                process_blocks(&mut fresh, buses, instrument, &input, frames, &[BLOCK])
+                    .map_err(ItemError::from)
+            });
+        match processed {
             Ok(output) if finite(&output) => restored += 1,
             Ok(_) => {
                 return Ok(Outcome::failed(format!(
                     "{NON_FINITE} after restoring the {name}"
                 )));
             }
-            Err(error) => return Ok(failed(error.into())),
+            Err(ItemError::Chain(error))
+                if matches!(error.kind(), FailureKind::Crashed | FailureKind::TimedOut) =>
+            {
+                return Ok(Outcome::failed(format!(
+                    "{CORRUPT_STATE} ({name}): {}",
+                    crate::describe(&error)
+                )));
+            }
+            Err(_) => refused += 1,
         }
     }
     Ok(Outcome::passed(format!(

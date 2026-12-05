@@ -5,8 +5,8 @@
 use plughost::{Event, Events, RenderOptions, Tail, TailPolicy, render};
 
 use super::items::{Outcome, RATE, RESIDUE_LIMIT, tail};
-use super::session::{ItemError, Session, peak, prepare, stream, tones};
-use crate::errors::{DC_OFFSET, ENDLESS_OUTPUT, TOO_LOUD};
+use super::session::{BLOCK, ItemError, Session, finite, peak, prepare, process_blocks, tones};
+use crate::errors::{DC_OFFSET, ENDLESS_OUTPUT, NON_FINITE, TOO_LOUD};
 
 /// The peak that fails, +24 dBFS.
 const LOUDEST: f64 = 15.848_931_924_611_133;
@@ -78,14 +78,19 @@ pub fn output(session: &mut Session) -> Result<Outcome, ItemError> {
     }
     match rendered_tail {
         Some(_) => {
-            let after = stream(
-                &mut chain,
-                buses,
-                instrument,
-                RATE,
-                AFTER_TAIL_SECONDS,
-                true,
-            )?;
+            let frames = (RATE * AFTER_TAIL_SECONDS) as usize;
+            let silence = vec![vec![0.0; frames]; buses.0.channels()];
+            let output = process_blocks(&mut chain, buses, false, &silence, frames, &[BLOCK])?;
+            if !finite(&output) {
+                return Ok(Outcome::failed(format!("{NON_FINITE} after its tail")));
+            }
+            let after = peak(&output);
+            if after >= LOUDEST {
+                return Ok(Outcome::failed(format!(
+                    "{TOO_LOUD} after its tail: peak {after:.1} ({:+.1} dBFS)",
+                    dbfs(after)
+                )));
+            }
             if after > RESIDUE_LIMIT {
                 warnings.push(format!(
                     "{ENDLESS_OUTPUT}: peak {after:.2e} in the {AFTER_TAIL_SECONDS} s of silence after its tail of {}",

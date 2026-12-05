@@ -229,15 +229,27 @@ fn output_that_depends_on_block_sizes_or_harms_ears_is_reported() {
         assert_eq!(statuses(&working, name), ["passed"], "{name}: {working:#}");
     }
     // Warnings leave the check passed.
-    for (bundle, name) in [
-        ("plughost-test-block-steps.clap", "block sizes"),
-        ("plughost-test-dc.clap", "output"),
-        ("plughost-test-endless.clap", "output"),
+    for (bundle, name, warned) in [
+        (
+            "plughost-test-block-steps.clap",
+            "block sizes",
+            "block sizes",
+        ),
+        ("plughost-test-dc.clap", "output", "DC offset"),
+        (
+            "plughost-test-endless.clap",
+            "output",
+            "after the reported tail",
+        ),
     ] {
         let (code, report) = report(bundle);
         assert_eq!(code, 0, "{bundle}: {report:#}");
         assert_eq!(report["passed"], true);
         assert_eq!(statuses(&report, name), ["warning"], "{bundle}: {report:#}");
+        assert!(
+            detail(&report, name).contains(warned),
+            "{bundle}: {report:#}"
+        );
     }
     let (code, hot) = report("plughost-test-hot.clap");
     assert_eq!(code, 1, "{hot:#}");
@@ -254,6 +266,5 @@ fn a_plugin_that_crashes_on_a_broken_state_fails_and_names_it() {
         detail(&report, "corrupt state").contains("component state emptied"),
         "{report:#}"
     );
-    // The items after it run in a new helper.
     assert_eq!(statuses(&report, "reset"), ["passed"]);
 }

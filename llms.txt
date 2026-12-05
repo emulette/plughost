@@ -1024,16 +1024,19 @@ took; the sizes it closed and reopened at are told, not judged; skipped as `Unsu
 an editor or `NoDisplay` without a display). `corrupt state` saves the project state and restores
 it into new instances with its payload broken (`PluginState::new` with the component, or the VST3
 controller, emptied, cut in half, or with one byte in sixteen flipped from a fixed seed; for an
-Audio Unit the `plist` data values are broken instead): a crash, hang, preparing or processing
-error, or NaN or infinite output fails, naming the broken state; a refused restore or one
-processed on passes; skipped when the state is empty or saving it unsupported. `block sizes`
+Audio Unit the `plist` data values are broken instead; an empty VST3 controller state, which is
+never passed on, is left out): a crash or hang restoring, preparing or processing, or NaN or
+infinite output, fails, naming the broken state; an error returned at any of those steps, or
+processing on, passes; skipped when the state holds nothing to break or saving it is
+unsupported. `block sizes`
 processes one second of tones (or a note split at block boundaries) in blocks of 1024, of 64 and
 of a fixed irregular sequence from 1 to 1024 frames, each in a new instance, without latency
-alignment: a difference over 1e-6 is a warning, NaN or infinite output fails, a latency change
-while processing leaves them uncompared. `output` renders one second in a new instance with
+alignment: a difference over 1e-6 is a warning, an error or NaN or infinite output fails, naming
+the sizes, and a latency change while processing leaves the outputs uncompared. `output` renders one second in a new instance with
 `TailPolicy::Reported` (the reported tail up to ten seconds): a peak at or over +24 dBFS fails, a
 channel mean of 0.01 or more is a warning, and so is a peak over 1e-4 in one second of silence
-processed after the tail (not looked at for an infinite or longer tail). A warning does not fail
+processed after the tail, where NaN or infinite output or a peak at or over +24 dBFS fails (not
+looked at for an infinite or longer tail). A warning does not fail
 the check. With `--state`, the class the state
 file (`PluginState::to_bytes`, as `run` writes it) belongs to also runs `state file`: the file
 restored into a new instance with `StatePurpose::Project`, that instance's state saved and

@@ -45,7 +45,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
   data values of its property list) and fails on a crash, hang or NaN output, naming the broken
   state. `block sizes` processes the same input in blocks of 1024, 64 and irregular sizes, each in
   a new instance, and warns when the outputs differ. `output` fails a peak at or above +24 dBFS
-  and warns of a DC offset and of output after the reported tail.
+  and warns of a DC offset and of output after the reported tail, failing NaN or a peak at or
+  above +24 dBFS there too.
 
 ### Changed
 
