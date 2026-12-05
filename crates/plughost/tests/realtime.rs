@@ -162,6 +162,10 @@ fn offline_equivalence(plugin: PluginRef, plugin_latency: usize) {
         (CALLBACKS as u64, CALLBACKS as u64 - 2, 0, 0)
     );
     assert_eq!(status.latency, whole);
+    // The worker completed every quantum the endpoint played, each well within a callback.
+    assert!(status.completions >= status.processed);
+    assert!(status.longest_completion < PACE);
+    assert!(status.completion_time >= status.longest_completion);
     chain.stop_realtime().unwrap();
     assert_eq!(
         callback(&mut endpoint, &sine(0)).0,
@@ -480,6 +484,33 @@ fn a_callback_of_another_size_resyncs_until_the_endpoint_restarts() {
     let status = chain.realtime_status().unwrap();
     assert!(!status.resync);
     assert_eq!(status.processed, 3);
+}
+
+#[test]
+#[ignore = "needs helper and the slow-process fixture (.ps1 or .sh build scripts)"]
+fn the_completion_times_count_the_quanta_the_callback_missed() {
+    /// The fixture sleeps this long in every fourth process call.
+    const SLOW_FOR: Duration = Duration::from_millis(8);
+    /// Longer than a quantum, so a quantum of the slow call's length is late, and shorter than
+    /// the slow call, so the callback after it misses its output.
+    const SLOW_PACE: Duration = Duration::from_millis(4);
+    const CALLBACKS: usize = 16;
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "slow-process", 0x1F)]);
+    prepare(&mut chain);
+    let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
+    for index in 0..CALLBACKS {
+        thread::sleep(SLOW_PACE);
+        serve(&mut endpoint, &sine(index));
+    }
+    thread::sleep(2 * SLOW_FOR);
+    let status = chain.realtime_status().unwrap();
+    assert!(status.missed > 0 && status.late > 0, "{status:?}");
+    // The longest completion is one the callback missed: the endpoint never read it, and the
+    // helper timed it all the same.
+    assert!(status.longest_completion >= SLOW_FOR, "{status:?}");
+    assert!(status.completions > status.processed, "{status:?}");
+    assert!(status.completion_time > status.longest_completion);
+    chain.stop_realtime().unwrap();
 }
 
 #[test]

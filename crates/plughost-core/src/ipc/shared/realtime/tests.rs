@@ -264,7 +264,70 @@ fn completions_after_their_deadline_are_counted_late() {
             Tail::Samples(0),
         )
         .unwrap();
-    assert_eq!(owner.worker().0, 1);
+    let completions = owner.completions();
+    assert_eq!(completions.late, 1);
+    assert_eq!(completions.count, 1);
+    assert!(completions.ticks >= clock::ticks(std::time::Duration::from_millis(1)));
+    assert_eq!(completions.longest, completions.ticks);
+}
+
+#[test]
+fn completions_sum_their_times_and_keep_the_longest() {
+    let (mut owner, mut worker) = pair(3);
+    owner.start(1, u64::MAX);
+    for (sequence, pause) in [(1, 3), (2, 0)] {
+        owner
+            .submit_f32(
+                1,
+                sequence,
+                &BlockContext::new(8),
+                &[&[0.0f32; 8][..]; 2],
+                &[],
+                &Events::new(),
+            )
+            .unwrap();
+        let (quantum, _, _) = take(&mut worker, 1, sequence);
+        std::thread::sleep(std::time::Duration::from_millis(pause));
+        worker
+            .complete_f32(
+                &quantum,
+                &[&[0.0f32; 8][..]; 2],
+                &Events::new(),
+                0,
+                Tail::Samples(0),
+            )
+            .unwrap();
+    }
+    let completions = owner.completions();
+    assert_eq!(completions.count, 2);
+    assert_eq!(completions.late, 0);
+    assert!(completions.longest >= clock::ticks(std::time::Duration::from_millis(3)));
+    assert!(completions.ticks > completions.longest);
+}
+
+#[test]
+fn completions_of_a_later_ring_add_to_an_earlier_one() {
+    let earlier = Completions {
+        count: 2,
+        late: 1,
+        ticks: 30,
+        longest: 20,
+    };
+    let later = Completions {
+        count: 3,
+        late: 0,
+        ticks: 15,
+        longest: 9,
+    };
+    assert_eq!(
+        earlier.and(later),
+        Completions {
+            count: 5,
+            late: 1,
+            ticks: 45,
+            longest: 20,
+        }
+    );
 }
 
 #[test]
@@ -285,7 +348,7 @@ fn a_quantum_the_worker_could_not_take_is_not_counted_late() {
     worker
         .fail(1, 1, None, None, FailureKind::Protocol)
         .unwrap();
-    assert_eq!(owner.worker().0, 0);
+    assert_eq!(owner.completions(), Completions::default());
 }
 
 #[test]

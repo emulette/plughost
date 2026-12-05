@@ -136,7 +136,12 @@ fn a_dry_callback_longer_than_the_line_plays_the_history_it_holds_and_silence_be
         .unwrap();
 
     assert_eq!(played, RealtimeOutput::Fallback(FallbackReason::Resync));
-    assert_eq!(state.status(0, Default::default(), 0).size_mismatches, 1);
+    assert_eq!(
+        state
+            .status(Default::default(), Default::default(), 0)
+            .size_mismatches,
+        1
+    );
     // The line holds the last two quanta of input. Delayed by one quantum, the older of them
     // plays in the callback's last quantum; what would play before it is no longer held.
     let held = frames - QUANTUM;
@@ -181,7 +186,7 @@ fn a_failure_in_a_slot_the_chain_does_not_have_is_a_protocol_failure() {
         call(&mut endpoint),
         RealtimeOutput::Fallback(FallbackReason::Resync)
     );
-    let status = state.status(0, Default::default(), 0);
+    let status = state.status(Default::default(), Default::default(), 0);
     assert_eq!(status.failures, 1);
     assert_eq!(
         status.last_failure,
@@ -221,7 +226,7 @@ fn outputs_with_non_finite_samples_play_and_are_counted() {
         RealtimeOutput::Fallback(FallbackReason::Priming)
     );
     assert_eq!(call(&mut endpoint), RealtimeOutput::Processed);
-    let status = state.status(0, Default::default(), 0);
+    let status = state.status(Default::default(), Default::default(), 0);
     assert_eq!((status.processed, status.non_finite_outputs), (1, 1));
 }
 
@@ -279,5 +284,10 @@ fn a_missed_quantums_events_go_out_with_the_first_callback_after_it_completed() 
         (missed, Events::from_iter([Event::note_off(0, 0, 60, 0)]))
     );
     assert_eq!(serve(&mut endpoint), (missed, Events::new()));
-    assert_eq!(state.status(0, Default::default(), 0).dropped_events, 0);
+    assert_eq!(
+        state
+            .status(Default::default(), Default::default(), 0)
+            .dropped_events,
+        0
+    );
 }

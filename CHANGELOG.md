@@ -5,6 +5,20 @@ All notable changes to plughost are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `RealtimeStatus::completions`, `completion_time` and `longest_completion`: how many quanta the
+  helper completed and how long they took from submission to completion, summed and at most,
+  from the endpoint's creation on and across recoveries. The helper times each quantum where it
+  counts `late`, so the quanta the callback missed count too; `RealtimeEndpoint::last_completion`
+  sees only the outputs the callback played.
+
+### Changed
+
+- The internal helper protocol is now 50. Rebuild and distribute the helper with the application.
+
 ## [0.2.8] - 2026-12-04
 
 ### Added

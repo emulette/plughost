@@ -10,7 +10,8 @@
 //! writes, and checks after reading an output that the lane still holds it.
 //!
 //! The control mapping also holds the start generation, the last submitted and completed
-//! sequences, the doorbell counter, and the worker's heartbeat and late-completion count. Each
+//! sequences, the doorbell counter, the worker's heartbeat, and its completion counts: how many
+//! quanta it completed, late or in all, and how long they took from submission. Each
 //! side writes one of the sequences: the callback the submitted one, the worker the completed
 //! one. A start resets both while neither runs; a resync under a running worker resets each on
 //! its own side, the submitted one while the callback is held off and the completed one as the
@@ -34,7 +35,7 @@ use crate::{AutomationEvent, BlockContext, Events, FailureKind, Transport};
 /// The most lanes a ring has: a latency of three quanta plus two.
 pub const MAX_LANES: usize = 5;
 /// Changes whenever the control mapping's layout changes; the helper refuses another.
-const FORMAT: u64 = 1;
+const FORMAT: u64 = 2;
 
 const VERSION: usize = 0;
 const GENERATION_WORD: usize = 64;
@@ -43,6 +44,10 @@ const COMPLETED: usize = 192;
 const BELL: usize = 256;
 const HEARTBEAT: usize = 320;
 const LATE: usize = 384;
+// The worker alone writes these, on the same cache line as `LATE`.
+const COMPLETIONS: usize = 392;
+const COMPLETION_TICKS: usize = 400;
+const LONGEST_COMPLETION: usize = 408;
 const DEADLINE: usize = 448;
 const HEADERS: usize = 512;
 /// Each lane has an input header and an output header of this size.
@@ -92,6 +97,33 @@ impl RingDescriptor {
             return Err(invalid(CONFIGURATION));
         }
         Ok(())
+    }
+}
+
+/// What the worker counted of the quanta it completed that the application had submitted, failed
+/// ones included, since the ring was made: its counts go on across generations.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Completions {
+    /// Quanta completed.
+    pub count: u64,
+    /// Those completed later than their deadline.
+    pub late: u64,
+    /// The [`clock`] ticks from submission to completion, summed over them.
+    pub ticks: u64,
+    /// The most ticks one of them took.
+    pub longest: u64,
+}
+
+impl Completions {
+    /// These counts followed by `later`'s, as of a ring that took over from this one's.
+    #[must_use]
+    pub fn and(self, later: Completions) -> Completions {
+        Completions {
+            count: self.count + later.count,
+            late: self.late + later.late,
+            ticks: self.ticks + later.ticks,
+            longest: self.longest.max(later.longest),
+        }
     }
 }
 
@@ -193,13 +225,20 @@ impl Control {
         )
     }
 
-    /// How many quanta the worker completed later than their deadline, and its heartbeat: the
-    /// time it last completed one, in [`clock`] ticks.
-    pub fn worker(&self) -> (u64, u64) {
-        (
-            self.word(LATE).load(Ordering::Relaxed),
-            self.word(HEARTBEAT).load(Ordering::Relaxed),
-        )
+    /// The worker's heartbeat: when it last completed a quantum, in [`clock`] ticks.
+    pub fn heartbeat(&self) -> u64 {
+        self.word(HEARTBEAT).load(Ordering::Relaxed)
+    }
+
+    /// What the worker counted of the quanta it completed.
+    pub fn completions(&self) -> Completions {
+        let load = |offset| self.word(offset).load(Ordering::Relaxed);
+        Completions {
+            count: load(COMPLETIONS),
+            late: load(LATE),
+            ticks: load(COMPLETION_TICKS),
+            longest: load(LONGEST_COMPLETION),
+        }
     }
 
     /// Wakes the worker, as the helper's main thread does after queueing a command.
@@ -371,9 +410,9 @@ impl Ring {
         self.control.word(COMPLETED).load(Ordering::Acquire)
     }
 
-    /// See [`Control::worker`].
-    pub fn worker(&self) -> (u64, u64) {
-        self.control.worker()
+    /// See [`Control::completions`].
+    pub fn completions(&self) -> Completions {
+        self.control.completions()
     }
 
     /// Whether the callback may reuse the lane of quantum `sequence`.
@@ -462,8 +501,9 @@ impl Ring {
         })
     }
 
-    /// Publishes the lane's result; one submitted at `submitted_at` counts late after the
-    /// deadline, and one the worker could not take, with no submission time, does not.
+    /// Publishes the lane's result. One submitted at `submitted_at` counts among the completions,
+    /// and late after the deadline; one the worker could not take, with no submission time, does
+    /// not count.
     fn finish(&self, header: usize, generation: u64, sequence: u64, submitted_at: Option<u64>) {
         let control = &self.control;
         control
@@ -474,10 +514,18 @@ impl Ring {
         control
             .word(header + SEQUENCE)
             .store(sequence, Ordering::Release);
-        if submitted_at.is_some_and(|submitted_at| {
-            now.saturating_sub(submitted_at) > control.word(DEADLINE).load(Ordering::Relaxed)
-        }) {
-            control.word(LATE).fetch_add(1, Ordering::Relaxed);
+        if let Some(submitted_at) = submitted_at {
+            let ticks = now.saturating_sub(submitted_at);
+            control.word(COMPLETIONS).fetch_add(1, Ordering::Relaxed);
+            control
+                .word(COMPLETION_TICKS)
+                .fetch_add(ticks, Ordering::Relaxed);
+            control
+                .word(LONGEST_COMPLETION)
+                .fetch_max(ticks, Ordering::Relaxed);
+            if ticks > control.word(DEADLINE).load(Ordering::Relaxed) {
+                control.word(LATE).fetch_add(1, Ordering::Relaxed);
+            }
         }
         control.word(HEARTBEAT).store(now, Ordering::Relaxed);
         control.word(COMPLETED).store(sequence, Ordering::Release);

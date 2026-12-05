@@ -29,7 +29,7 @@ The application depends on `plughost = "=0.2.8"`. A separate executable depends 
 and IPC handshake, and sets the `PLUGHOST_HELPER` environment variable in each helper it starts.
 An executable that is also the helper (the `plughost` command-line tool is one) checks
 `plughost_helper::started_as_helper()` first in `main` and then only calls `run()`. Keep application and helper versions matched; the internal helper protocol
-is 48, and an application and a helper with different protocol versions fail the handshake with
+is 50, and an application and a helper with different protocol versions fail the handshake with
 `Error::ProtocolVersion`, which carries both versions.
 
 Supported targets are `aarch64-apple-darwin`, on macOS 15 or newer, and
@@ -608,7 +608,9 @@ quanta; like `resync_realtime` and `recover_realtime`, it waits for a callback i
 that none submits afterwards. `chain.realtime_status()` reports callbacks, processed and missed
 outputs, overflows, callbacks of another size, failed quanta and the last failure, late
 completions (quanta the helper completed more than `latency` quanta after their submission,
-carried over a recovery), outputs played with a NaN or infinite sample (`non_finite_outputs`;
+carried over a recovery), the quanta the helper completed with their summed and longest time
+from submission to completion (`completions`, `completion_time`, `longest_completion`, timed in
+the helper as `late` is, so missed quanta count, and carried over a recovery), outputs played with a NaN or infinite sample (`non_finite_outputs`;
 the device receives them as is, where rendering fails with `RenderError::NonFiniteOutput`),
 dropped events, the latency, and `stalled`. A callback of another size, a full ring (the helper
 fell `latency + 2` quanta behind), a failed quantum, or invalid input sets `resync`: the endpoint plays its fallback until

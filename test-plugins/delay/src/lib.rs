@@ -32,7 +32,8 @@
 //! VST3 side count the activation, processing and flush calls it sees with subnormal numbers not
 //! flushed, in the parameter that reports concurrent mapping for `mapping-probe`. `transport`
 //! makes the CLAP side keep the last transport it processed with and save it after the gain in its
-//! state.
+//! state. `slow-process` makes the CLAP side sleep [`SLOW_FOR`] in every [`SLOW_EVERY`]th process
+//! call, longer than a realtime quantum.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is
@@ -87,6 +88,10 @@ pub const LATENCY: usize = 480;
 pub const LATENCY_CHANGE_AFTER: usize = 2400;
 /// The CLAP process call, counted from 0, that the `stall-in-process` variant holds up.
 pub const STALL_AT: u32 = 8;
+/// The `slow-process` variant's CLAP side sleeps [`SLOW_FOR`] in every `SLOW_EVERY`th process
+/// call.
+pub const SLOW_EVERY: u32 = 4;
+pub const SLOW_FOR: std::time::Duration = std::time::Duration::from_millis(8);
 /// VST3 parameters: the output gain, whether the last restored state was marked as project
 /// state (read-only), and the MIDI controller mapped to the gain (0: volume, 1: expression).
 const GAIN: ParamID = 0;

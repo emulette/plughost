@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use plughost_core::InputError;
-use plughost_core::ipc::shared::realtime::{Control, MAX_LANES, Ring, RingDescriptor};
+use plughost_core::ipc::shared::realtime::{Completions, Control, MAX_LANES, Ring, RingDescriptor};
 use plughost_core::ipc::shared::{SlotConfig, clock};
 
 use super::*;
@@ -27,8 +27,8 @@ pub(super) struct Realtime {
     dry_capacity: usize,
     /// When the current generation started, in [`clock`] ticks.
     started: u64,
-    /// Late completions the rings of the chains the endpoint left in recoveries counted.
-    pub(super) late: u64,
+    /// What the rings of the chains the endpoint left in recoveries counted of their completions.
+    pub(super) left: Completions,
 }
 
 impl Realtime {
@@ -45,7 +45,7 @@ impl Realtime {
         if !running || submitted <= completed {
             return Duration::ZERO;
         }
-        let heartbeat = self.control.worker().1;
+        let heartbeat = self.control.heartbeat();
         clock::duration(clock::now().saturating_sub(heartbeat.max(self.started)))
     }
 }
@@ -99,7 +99,7 @@ impl Chain {
             running: false,
             dry_capacity,
             started: 0,
-            late: 0,
+            left: Completions::default(),
         });
         Ok(endpoint)
     }
@@ -249,7 +249,7 @@ impl Chain {
         realtime.state.reclaim();
         let running = realtime.state.running();
         Some(realtime.state.status(
-            realtime.late + realtime.control.worker().0,
+            realtime.left.and(realtime.control.completions()),
             realtime.stalled(running),
             realtime.added(),
         ))

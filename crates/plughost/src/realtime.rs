@@ -14,7 +14,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, fence};
 use std::time::Duration;
 
 use plughost_core::FailureKind;
-use plughost_core::ipc::shared::realtime::Ring;
+use plughost_core::ipc::shared::clock;
+use plughost_core::ipc::shared::realtime::{Completions, Ring};
 
 pub use endpoint::{FallbackReason, RealtimeEndpoint, RealtimeOutput};
 
@@ -108,6 +109,15 @@ pub struct RealtimeStatus {
     /// Quanta the helper completed later than `latency` quanta after their submission, whether
     /// or not the callback still waited for them.
     pub late: u64,
+    /// Quanta the helper completed, late or not, failed ones included, from the endpoint's
+    /// creation on, across recoveries: the quanta `late` counts among, which the callback may
+    /// have played or missed.
+    pub completions: u64,
+    /// The time those quanta took from their submission to their completion, summed: divided by
+    /// `completions`, the mean. It includes the time the helper's worker took to wake.
+    pub completion_time: Duration,
+    /// The longest of those times. One longer than `latency` quanta is late.
+    pub longest_completion: Duration,
     /// Callbacks that played the chain's output with a NaN or infinite sample in it, which the
     /// device received as is. Rendering fails on such output with
     /// [`crate::RenderError::NonFiniteOutput`]; the endpoint plays it and counts it, from the
@@ -208,7 +218,12 @@ impl State {
         })
     }
 
-    pub(crate) fn status(&self, late: u64, stalled: Duration, added: u32) -> RealtimeStatus {
+    pub(crate) fn status(
+        &self,
+        completions: Completions,
+        stalled: Duration,
+        added: u32,
+    ) -> RealtimeStatus {
         let load = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
         RealtimeStatus {
             running: self.running.load(Ordering::Acquire),
@@ -220,7 +235,10 @@ impl State {
             size_mismatches: load(&self.size_mismatches),
             failures: load(&self.failures),
             last_failure: self.last_failure(),
-            late,
+            late: completions.late,
+            completions: completions.count,
+            completion_time: clock::duration(completions.ticks),
+            longest_completion: clock::duration(completions.longest),
             non_finite_outputs: load(&self.non_finite_outputs),
             dropped_events: load(&self.dropped_events),
             latency: self.latency.load(Ordering::Relaxed).saturating_add(added),

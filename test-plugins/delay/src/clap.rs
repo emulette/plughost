@@ -1029,6 +1029,14 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 }
             }
             Variant::CrashInProcess => crate::fail(),
+            Variant::SlowProcess => {
+                static CALLS: AtomicU32 = AtomicU32::new(0);
+                if CALLS.fetch_add(1, Ordering::Relaxed) % crate::SLOW_EVERY
+                    == crate::SLOW_EVERY - 1
+                {
+                    std::thread::sleep(crate::SLOW_FOR);
+                }
+            }
             _ => {}
         }
         let count = audio.frames_count() as u64;
