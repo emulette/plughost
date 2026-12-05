@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use plughost::{
-    BlockContext, Chain, Event, Events, Layout, PluginFormat, PluginRef, Scanner, StatePurpose,
+    BlockContext, Chain, Error, Event, Events, InputError, Layout, PluginFormat, PluginRef,
+    Scanner, StatePurpose,
 };
 
 mod support;
@@ -57,6 +58,26 @@ fn request(chain: &mut Chain, key: u8) {
             &mut Events::for_block(),
         )
         .unwrap();
+}
+
+#[test]
+#[ignore = "needs helper and delay fixtures and a desktop session"]
+fn an_editor_size_of_zero_or_past_i32_is_refused_and_the_editor_keeps_its_own() {
+    let _serial = support::editor_test();
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "resizable", 0x27)]);
+    chain.open_editor_without_focus(0).unwrap();
+    let before = chain.editor_size(0).unwrap();
+    for (width, height) in [(0, 100), (100, 0), (u32::MAX, 100)] {
+        assert!(matches!(
+            chain.resize_editor(0, width, height),
+            Err(Error::Input {
+                slot: Some(0),
+                error: InputError::EditorSize
+            })
+        ));
+    }
+    assert_eq!(chain.editor_size(0).unwrap(), before);
+    chain.close_editor(0).unwrap();
 }
 
 #[test]

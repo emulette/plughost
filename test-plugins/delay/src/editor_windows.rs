@@ -5,6 +5,7 @@
 //! `ONE_PIXEL_WIDE`, it asks the host for a size one pixel wide, which no captioned window takes.
 
 use std::cell::RefCell;
+use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
 use clack_extensions::gui::{
@@ -82,7 +83,13 @@ impl PluginGuiImpl for MainThread<'_> {
     }
 
     fn get_size(&self) -> Option<GuiSize> {
-        Some(SIZE)
+        // The `resizable` variant reports the size the host set, once it set one.
+        let set = *self
+            .shared
+            .set_size
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Some(set.map_or(SIZE, |(width, height)| GuiSize { width, height }))
     }
 
     fn can_resize(&self) -> bool {
@@ -90,8 +97,22 @@ impl PluginGuiImpl for MainThread<'_> {
     }
 
     fn set_size(&self, size: GuiSize) -> Result<(), PluginError> {
-        // The `lying-size` variant takes any size and goes on reporting its own.
-        if size == SIZE || crate::variant::variant() == crate::variant::Variant::LyingSize {
+        // The `lying-size` variant takes any size and goes on reporting its own; the `resizable`
+        // variant takes any size and reports it.
+        let variant = crate::variant::variant();
+        if variant == crate::variant::Variant::Resizable {
+            *self
+                .shared
+                .set_size
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some((size.width, size.height));
+        }
+        if size == SIZE
+            || matches!(
+                variant,
+                crate::variant::Variant::LyingSize | crate::variant::Variant::Resizable
+            )
+        {
             self.shared.accepted_sizes.fetch_add(1, Ordering::Relaxed);
             Ok(())
         } else {

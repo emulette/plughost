@@ -46,10 +46,11 @@ pub enum Variant {
     Dc,
     Endless,
     CrashOnTruncatedState,
+    Resizable,
 }
 
 /// Module file name (without extension), class ID suffix, and plugin name of each variant.
-const VARIANTS: [(Variant, &str, u32, &str); 38] = [
+const VARIANTS: [(Variant, &str, u32, &str); 39] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -277,6 +278,12 @@ const VARIANTS: [(Variant, &str, u32, &str); 38] = [
         "plughost-test-crash-on-truncated-state",
         0x79000026,
         "plughost test crash on truncated state",
+    ),
+    (
+        Variant::Resizable,
+        "plughost-test-resizable",
+        0x79000027,
+        "plughost test resizable",
     ),
 ];
 

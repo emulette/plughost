@@ -40,7 +40,8 @@ pub enum FailureKind {
     TimedOut,
     /// The application cancelled the operation, which terminated the helper.
     Cancelled,
-    /// An editor cannot open: the helper's session has no display.
+    /// An editor cannot open: the helper has no window server session or display (macOS), or no
+    /// visible window station or monitor (Windows).
     NoDisplay,
 }
 
@@ -264,6 +265,8 @@ pub enum InputError {
     RemoteRegion,
     /// The slot has no open remote editor.
     RemoteEditor,
+    /// An editor size is zero or exceeds `i32::MAX` in a dimension.
+    EditorSize,
 }
 
 impl fmt::Display for InputError {
@@ -324,6 +327,7 @@ impl fmt::Display for InputError {
             Self::RealtimeDry => f.write_str(REALTIME_DRY),
             Self::RemoteRegion => f.write_str(REMOTE_REGION),
             Self::RemoteEditor => f.write_str(REMOTE_EDITOR),
+            Self::EditorSize => f.write_str(EDITOR_SIZE),
         }
     }
 }
@@ -336,6 +340,7 @@ const REALTIME_QUANTUM: &str =
 const REALTIME_LATENCY: &str = "a realtime latency must be one, two or three quanta";
 const REALTIME_DRY: &str = "a dry fallback needs as many output channels as input channels";
 const REMOTE_EDITOR: &str = "the slot has no open remote editor";
+const EDITOR_SIZE: &str = "an editor size must be between 1 and i32::MAX in each dimension";
 const REMOTE_REGION: &str = "a remote editor needs a region set, with a finite position and a positive size within an existing display";
 
 const INPUT: &str = "invalid render input";

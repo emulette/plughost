@@ -101,7 +101,7 @@ impl Plugin for TestPlugin {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         if matches!(
             variant(),
-            Variant::Editor | Variant::Repaint | Variant::LyingSize
+            Variant::Editor | Variant::Repaint | Variant::LyingSize | Variant::Resizable
         ) {
             builder.register::<clack_extensions::gui::PluginGui>();
         }
@@ -167,6 +167,7 @@ impl DefaultPluginFactory for TestPlugin {
             editor_focus: Arc::new(AtomicU32::new(0)),
             refused_sizes: AtomicU32::new(0),
             accepted_sizes: AtomicU32::new(0),
+            set_size: std::sync::Mutex::new(None),
             removed_timer_calls: AtomicU32::new(0),
             timer_calls: AtomicU32::new(0),
             system_timer_calls: Arc::new(AtomicU32::new(0)),
@@ -230,6 +231,8 @@ pub struct Shared {
     pub(crate) refused_sizes: AtomicU32,
     /// How often the `editor` variant's editor accepted a size, reported as `ACCEPTED_SIZES`.
     pub(crate) accepted_sizes: AtomicU32,
+    /// The size the host last set on the `resizable` variant's editor, which it reports.
+    pub(crate) set_size: std::sync::Mutex<Option<(u32, u32)>>,
     /// Calls the `timers` variant received for a timer it had removed, reported as
     /// `REMOVED_TIMER_CALLS`.
     pub(crate) removed_timer_calls: AtomicU32,

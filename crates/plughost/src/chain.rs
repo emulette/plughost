@@ -504,15 +504,24 @@ impl Chain {
 
     /// Asks the open editor of `slot` to take `width` by `height`, as a user dragging its window
     /// there would: the editor may adjust the size first (VST3 `checkSizeConstraint`, CLAP
-    /// `gui.adjust_size`), and its window takes the size the editor took, which this returns.
-    /// `None` when the editor keeps its own size: it is not open, hidden, draws in a window of
-    /// its own, takes no host sizes, or refused this one.
+    /// `gui.adjust_size`), and its window takes the size the editor took, which this returns. A
+    /// window the system keeps smaller, as within the screen, offers the editor its own size in
+    /// turn, and this returns the size the editor took then. `None` when the editor keeps its own size: it is not open, hidden, draws in a window of
+    /// its own, takes no host sizes, or refused this one. A size of zero or over `i32::MAX` in a
+    /// dimension fails as [`InputError::EditorSize`](crate::InputError::EditorSize).
     pub fn resize_editor(
         &mut self,
         slot: usize,
         width: u32,
         height: u32,
     ) -> Result<Option<(u32, u32)>, Error> {
+        let fits = |length: u32| length > 0 && i32::try_from(length).is_ok();
+        if !(fits(width) && fits(height)) {
+            return Err(Error::Input {
+                slot: Some(slot),
+                error: plughost_core::InputError::EditorSize,
+            });
+        }
         let request = Request::ResizeEditor {
             slot,
             width,

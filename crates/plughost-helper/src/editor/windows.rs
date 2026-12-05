@@ -11,6 +11,9 @@ use plughost_core::{Failure, FailureKind};
 use plughost_formats::{EditorView, HostedPlugin, ResizeRequest};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::StationsAndDesktops::{
+    GetProcessWindowStation, GetUserObjectInformationW, UOI_FLAGS, USEROBJECTFLAGS,
+};
 use windows_sys::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
     GetDpiForWindow, GetSystemMetricsForDpi, SetThreadDpiAwarenessContext,
@@ -158,6 +161,25 @@ impl WindowState {
     }
 }
 
+/// Whether the helper runs on a desktop someone sees, with a monitor: a service's window station
+/// is not visible, and a session without monitors shows nothing.
+fn interactive() -> bool {
+    let mut flags = USEROBJECTFLAGS::default();
+    // SAFETY: the window station handle needs no closing, and `flags` has the size passed.
+    let visible = unsafe {
+        GetUserObjectInformationW(
+            GetProcessWindowStation(),
+            UOI_FLAGS,
+            (&raw mut flags).cast(),
+            size_of::<USEROBJECTFLAGS>() as u32,
+            null_mut(),
+        )
+    } != 0
+        && flags.dwFlags & WSF_VISIBLE as u32 != 0;
+    // SAFETY: reads a system metric.
+    visible && unsafe { GetSystemMetrics(SM_CMONITORS) } != 0
+}
+
 pub struct EditorWindow {
     state: Rc<WindowState>,
     /// The plugin draws in its own window; this one stays hidden.
@@ -170,8 +192,7 @@ impl EditorWindow {
     /// Opens the editor in a new window in front; with `activate` it becomes the foreground
     /// window and takes the keyboard.
     pub fn open(plugin: &mut dyn HostedPlugin, activate: bool) -> Result<Self, Failure> {
-        // SAFETY: reads a system metric.
-        if unsafe { GetSystemMetrics(SM_CMONITORS) } == 0 {
+        if !interactive() {
             return Err(Failure::new(
                 FailureKind::NoDisplay,
                 crate::errors::NO_DISPLAY,
@@ -370,9 +391,16 @@ impl EditorWindow {
             return true;
         }
         self.update_scale(plugin);
+        self.follow(plugin);
+        true
+    }
+
+    /// Offers the editor the size the window's client area has, when the editor has another,
+    /// and gives the window the size the editor took.
+    fn follow(&self, plugin: &mut dyn HostedPlugin) {
         let hwnd = self.state.hwnd.get();
         if unsafe { IsIconic(hwnd) } != 0 {
-            return true;
+            return;
         }
         let mut rect = RECT::default();
         if unsafe { GetClientRect(hwnd, &mut rect) } != 0 {
@@ -397,7 +425,6 @@ impl EditorWindow {
                 }
             }
         }
-        true
     }
 
     /// Asks the editor to take `width` by `height` physical pixels, as a user dragging its
@@ -417,7 +444,10 @@ impl EditorWindow {
         let accepted = plugin.resize_editor(width, height)?;
         self.state.unmaximize();
         self.state.resize(accepted.0, accepted.1);
-        Some(accepted)
+        // The system keeps a window within its largest size, so the editor is offered the size
+        // the window got.
+        self.follow(plugin);
+        Some(self.state.size.get())
     }
 
     pub fn close(self, plugin: &mut dyn HostedPlugin) {

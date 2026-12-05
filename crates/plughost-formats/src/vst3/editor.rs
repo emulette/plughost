@@ -99,8 +99,9 @@ impl Editor {
     }
 
     /// Offers the size the user dragged the window to. The view may adjust it, and may ask for
-    /// another size while it resizes; the returned size is the view's, which the window should
-    /// have.
+    /// another size while it resizes; the returned size is the one it took, which the window
+    /// should have: the size it asked for, or else the adjusted size it accepted, or its own
+    /// when it refused. What the view reports afterwards is [`Editor::size`].
     pub fn resize(&self, width: u32, height: u32) -> (u32, u32) {
         let mut rect = ViewRect {
             left: 0,
@@ -109,10 +110,17 @@ impl Editor {
             bottom: height as i32,
         };
         unsafe { self.view.checkSizeConstraint(&mut rect) };
-        if dimensions(&rect) != self.size() {
-            unsafe { self.view.onSize(&mut rect) };
+        let adjusted = dimensions(&rect);
+        let window = self._frame.window.get();
+        if adjusted != self.size() && unsafe { self.view.onSize(&mut rect) } != kResultOk {
+            return self.sized();
         }
-        self.sized()
+        let taken = match self._frame.window.get() {
+            Some(asked) if Some(asked) != window => asked,
+            _ => adjusted,
+        };
+        self._frame.window.set(Some(taken));
+        taken
     }
 
     /// The view's size, which the host gives the window on returning it.

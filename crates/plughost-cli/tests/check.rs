@@ -188,9 +188,18 @@ fn an_uninstalled_audio_unit_bundle_is_checked_and_its_faults_fail() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and a display"]
 fn an_editor_that_reports_another_size_than_it_took_fails() {
-    let (code, honest) = report("plughost-test-editor.clap");
+    // This editor takes any size and reports it, in a window the screen keeps smaller than the
+    // largest size asked.
+    let (code, honest) = report("plughost-test-resizable.clap");
     assert_eq!(code, 0, "{honest:#}");
     assert_eq!(statuses(&honest, "editor"), ["passed"]);
+    assert!(
+        detail(&honest, "editor").contains("asked 1x1"),
+        "{honest:#}"
+    );
+    let (code, refusing) = report("plughost-test-editor.clap");
+    assert_eq!(code, 0, "{refusing:#}");
+    assert_eq!(statuses(&refusing, "editor"), ["passed"]);
     // The test plugins' VST3 builds have no editor.
     let (code, without) = report("plughost-test-editor.vst3");
     assert_eq!(code, 0, "{without:#}");

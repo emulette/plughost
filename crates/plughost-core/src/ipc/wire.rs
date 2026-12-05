@@ -912,6 +912,7 @@ pub(super) enum InputErrorDef {
     RealtimeDry,
     RemoteRegion,
     RemoteEditor,
+    EditorSize,
 }
 remote!(InputErrorDef, crate::InputError);
 

@@ -55,10 +55,14 @@ pub fn editor(session: &mut Session) -> Result<Outcome, ItemError> {
     }
     let reopened = reopened_size(chain)?;
     details.extend(reopened);
+    let details = details.join(", ");
     Ok(if mismatches.is_empty() {
-        Outcome::passed(details.join(", "))
+        Outcome::passed(details)
     } else {
-        Outcome::failed(format!("{EDITOR_SIZE_MISMATCH}: {}", mismatches.join("; ")))
+        Outcome::failed(format!(
+            "{EDITOR_SIZE_MISMATCH}: {}; {details}",
+            mismatches.join("; ")
+        ))
     })
 }
 

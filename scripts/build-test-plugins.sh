@@ -10,7 +10,7 @@
 #                                    -stall-in-process, -stall-in-state,
 #                                    -float-mode, -slow-load, -reset-failure, -meters, -transport,
 #                                    -slow-process, -repaint, -lying-size, -block-steps, -hot,
-#                                    -dc, -endless, -crash-on-truncated-state
+#                                    -dc, -endless, -crash-on-truncated-state, -resizable
 #                                    (the same binary; the plugin picks its variant from its
 #                                    bundle name)
 #   plughost-test-synth.{vst3,clap}  from test-plugins/synth
@@ -58,7 +58,7 @@ for variant in delay crash-in-process hang-in-process crash-on-scan hang-on-scan
     timers latency-change thread-check start-failure flush-request mpe-ports context-required mapping-probe \
     crash-on-destroy no-factory slow-unload stall-in-process stall-in-state float-mode slow-load reset-failure \
     meters transport slow-process repaint lying-size block-steps hot dc endless \
-    crash-on-truncated-state; do
+    crash-on-truncated-state resizable; do
     for extension in vst3 clap; do
         package "$root/target/release/libplughost_test_delay.dylib" "plughost-test-$variant" "$extension"
     done

@@ -19,9 +19,10 @@ reported latency and tail and a latency change reported while processing, state 
 into a new instance (project and preset purposes), reset, host bypass, writing and reading
 automatable parameters, and the editor: opened and closed 5 times without taking the focus, and,
 when it takes host sizes, asked for a tiny and a huge size to see that it reports the size it
-took. A class without an editor, or a session without a display, skips the editor item. A `.component` bundle need not be installed. An item that crashes or hangs
-the helper fails, and the next item starts a new helper; `--timeout` sets how long a helper may
-take to answer before an item fails, and how long the scan may go without progress, which is 30
+took. A class without an editor, or a session without a display or an interactive desktop, skips
+the editor item. A `.component` bundle need not be installed. An item that crashes or hangs the
+helper fails, and the next item starts a new helper; `--timeout` sets how long a helper may take
+to answer before an item fails, and how long the scan may go without progress, which is 30
 seconds by default. The helper stays in the background and takes no focus: a plugin that waits
 for an answer to a dialog fails the scan.
 

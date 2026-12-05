@@ -37,10 +37,11 @@
 //! variant's editor, which paints its window at every frame of the display and saves after the
 //! gain how many frames it painted and the seconds since it painted the first. `lying-size` gives
 //! the CLAP side the same editor, which takes any size the host sets and goes on reporting its
-//! own. The CLAP side of `block-steps` lowers its gain by [`BLOCK_STEP`] in every other block, so
-//! its output depends on the block sizes; `hot` raises its gain by [`HOT_GAIN`]; `dc` adds
-//! [`DC_OFFSET`]; `endless` adds a hum of [`HUM_LEVEL`] whether or not there is input; and
-//! `crash-on-truncated-state` crashes on a state too short to hold the gain.
+//! own; `resizable` gives it the same editor, which takes any size and reports it. The CLAP side
+//! of `block-steps` lowers its gain by [`BLOCK_STEP`] in every other block, so its output depends
+//! on the block sizes; `hot` raises its gain by [`HOT_GAIN`]; `dc` adds [`DC_OFFSET`]; `endless`
+//! adds a hum of [`HUM_LEVEL`] whether or not there is input; and `crash-on-truncated-state`
+//! crashes on a state too short to hold the gain.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is

@@ -36,14 +36,27 @@ mod platform {
         fn CGDisplayBounds(display: u32) -> NSRect;
         fn CGMainDisplayID() -> u32;
         fn CGGetActiveDisplayList(capacity: u32, displays: *mut u32, count: *mut u32) -> i32;
+        fn CGSessionCopyCurrentDictionary() -> *const c_void;
     }
 
-    /// Whether the session has a display to show a window on.
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFRelease(object: *const c_void);
+    }
+
+    /// Whether the process has a window server session, as one outside a login session (started
+    /// over SSH or as a daemon) has not, with a display to show a window on.
     fn has_display() -> bool {
+        // SAFETY: the dictionary returned, when there is one, is this caller's to release.
+        let session = unsafe { CGSessionCopyCurrentDictionary() };
+        if session.is_null() {
+            return false;
+        }
+        unsafe { CFRelease(session) };
         let mut count = 0;
         // SAFETY: with no room for displays, the call only counts them.
-        unsafe { CGGetActiveDisplayList(0, std::ptr::null_mut(), &mut count) };
-        count > 0
+        let error = unsafe { CGGetActiveDisplayList(0, std::ptr::null_mut(), &mut count) };
+        error == 0 && count > 0
     }
 
     /// The height of the main display, against whose top Core Graphics measures global points
@@ -511,24 +524,30 @@ mod platform {
                 return true;
             }
             if plugin.editor_can_resize() {
-                let frame = self.window.contentRectForFrameRect(self.window.frame());
-                let dragged = (frame.size.width as u32, frame.size.height as u32);
-                if dragged != self.size.get() {
-                    // A refused size restores the last size the editor accepted.
-                    let accepted = plugin
-                        .resize_editor(dragged.0, dragged.1)
-                        .unwrap_or(self.size.get());
-                    if accepted != dragged {
-                        set_content_size(
-                            &self.window,
-                            content_size(accepted.0, accepted.1),
-                            self.region(),
-                        );
-                    }
-                    self.size.set(accepted);
-                }
+                self.follow(plugin);
             }
             true
+        }
+
+        /// Offers the editor the size its window has, when the editor has another, and gives the
+        /// window the size the editor took.
+        fn follow(&self, plugin: &mut dyn HostedPlugin) {
+            let frame = self.window.contentRectForFrameRect(self.window.frame());
+            let dragged = (frame.size.width as u32, frame.size.height as u32);
+            if dragged != self.size.get() {
+                // A refused size restores the last size the editor accepted.
+                let accepted = plugin
+                    .resize_editor(dragged.0, dragged.1)
+                    .unwrap_or(self.size.get());
+                if accepted != dragged {
+                    set_content_size(
+                        &self.window,
+                        content_size(accepted.0, accepted.1),
+                        self.region(),
+                    );
+                }
+                self.size.set(accepted);
+            }
         }
 
         /// Asks the editor to take `width` by `height` points, as a user dragging its window
@@ -550,7 +569,10 @@ mod platform {
                 self.region(),
             );
             self.size.set(accepted);
-            Some(accepted)
+            // AppKit keeps a window within its screen, so the editor is offered the size the
+            // window got.
+            self.follow(plugin);
+            Some(self.size.get())
         }
 
         pub fn close(self, plugin: &mut dyn HostedPlugin) {

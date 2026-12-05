@@ -28,11 +28,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
   quanta, and the helper's CPU time as a share of one core. On macOS, `--frames` also counts how
   often the editor's window changes a second, with screen recording permission.
 - `Chain::resize_editor` asks an open editor to take a size, as dragging its window would, and
-  returns the size the editor took after adjusting it; `Chain::editor_size` asks the editor for
-  the size it reports, which a correct editor keeps equal to the size it took. Their formats'
-  side is the new `HostedPlugin::editor_size`.
-- `FailureKind::NoDisplay`: an editor cannot open because the helper's session has no display
-  (macOS) or no monitor (Windows). Before, such a failure came as an editor or host error.
+  returns the size the editor took after adjusting it, offering it the size its window got when
+  the system keeps the window smaller; `Chain::editor_size` asks the editor for the size it
+  reports, which a correct editor keeps equal to the size it took. Their formats' side is the new
+  `HostedPlugin::editor_size`. A size of zero or over `i32::MAX` fails as the new
+  `InputError::EditorSize`.
+- `FailureKind::NoDisplay`: an editor cannot open because the helper has no window server session
+  or display (macOS), or no visible window station or monitor (Windows), as in a service or over
+  SSH. Before, such a failure came as an editor or host error.
 - `plughost check` runs an `editor` item: it opens and closes the editor 5 times without taking
   the focus, asks an editor that takes host sizes for 1×1 and 8192×8192, and fails when the
   editor reports another size than the one it took. The size it reopens at is told, not judged.
