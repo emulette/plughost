@@ -1,0 +1,108 @@
+//! The `output` item: output that harms speakers and ears, beyond the NaN and infinite samples a
+//! render refuses: a peak far above full scale, a DC offset, and output that goes on after the
+//! reported tail.
+
+use plughost::{Event, Events, RenderOptions, Tail, TailPolicy, render};
+
+use super::items::{Outcome, RATE, RESIDUE_LIMIT, tail};
+use super::session::{ItemError, Session, peak, prepare, stream, tones};
+use crate::errors::{DC_OFFSET, ENDLESS_OUTPUT, TOO_LOUD};
+
+/// The peak that fails, +24 dBFS.
+const LOUDEST: f64 = 15.848_931_924_611_133;
+/// The mean of a channel's output that counts as a DC offset, -40 dBFS.
+const DC_LIMIT: f64 = 0.01;
+/// The longest reported tail rendered; output after a longer one is not looked at.
+const MAX_TAIL_SECONDS: f64 = 10.0;
+/// The silence processed after the reported tail.
+const AFTER_TAIL_SECONDS: f64 = 1.0;
+
+fn dbfs(level: f64) -> f64 {
+    20.0 * level.log10()
+}
+
+pub fn output(session: &mut Session) -> Result<Outcome, ItemError> {
+    let (buses, instrument) = (session.buses, session.instrument);
+    // A new instance, so audio an earlier item left in it is not taken for output of its own.
+    let mut chain = session.spawn()?;
+    prepare(&mut chain, buses, RATE)?;
+    let reported = chain.tail();
+    let rendered_tail = match reported {
+        Tail::Samples(samples) if f64::from(samples) / RATE <= MAX_TAIL_SECONDS => {
+            Some(f64::from(samples) / RATE)
+        }
+        _ => None,
+    };
+    let frames = RATE as usize;
+    let input = tones(buses.0.channels(), RATE, frames);
+    let inputs: Vec<&[f32]> = input.iter().map(Vec::as_slice).collect();
+    let notes = if instrument {
+        Events::from_iter([
+            Event::note_on(0, 0, 60, 100),
+            Event::note_off(frames / 2, 0, 60, 0),
+        ])
+    } else {
+        Events::new()
+    };
+    let options = RenderOptions::new(TailPolicy::Reported, rendered_tail.unwrap_or(0.0));
+    // Rendering fails on NaN or infinite output, so what it returns is finite.
+    let output = render(&mut chain, &inputs, frames, &notes, &options)?.channels;
+    let loudest = peak(&output);
+    if loudest >= LOUDEST {
+        return Ok(Outcome::failed(format!(
+            "{TOO_LOUD}: peak {loudest:.1} ({:+.1} dBFS)",
+            dbfs(loudest)
+        )));
+    }
+    let offsets: Vec<f64> = output
+        .iter()
+        .map(|channel| {
+            channel.iter().map(|sample| f64::from(*sample)).sum::<f64>() / channel.len() as f64
+        })
+        .collect();
+    let largest_offset = offsets
+        .iter()
+        .map(|offset| offset.abs())
+        .fold(0.0, f64::max);
+    let mut details = vec![format!(
+        "peak {:+.1} dBFS, largest channel mean {largest_offset:.2e}",
+        dbfs(loudest)
+    )];
+    let mut warnings = Vec::new();
+    if largest_offset >= DC_LIMIT {
+        let offsets: Vec<_> = offsets
+            .iter()
+            .map(|offset| format!("{offset:+.3}"))
+            .collect();
+        warnings.push(format!("{DC_OFFSET}: channel means {}", offsets.join(", ")));
+    }
+    match rendered_tail {
+        Some(_) => {
+            let after = stream(
+                &mut chain,
+                buses,
+                instrument,
+                RATE,
+                AFTER_TAIL_SECONDS,
+                true,
+            )?;
+            if after > RESIDUE_LIMIT {
+                warnings.push(format!(
+                    "{ENDLESS_OUTPUT}: peak {after:.2e} in the {AFTER_TAIL_SECONDS} s of silence after its tail of {}",
+                    tail(reported)
+                ));
+            } else {
+                details.push(format!("silent after its tail of {}", tail(reported)));
+            }
+        }
+        None => details.push(format!(
+            "tail {}; output after it not looked at",
+            tail(reported)
+        )),
+    }
+    Ok(if warnings.is_empty() {
+        Outcome::passed(details.join(", "))
+    } else {
+        Outcome::warning(warnings.join("; "))
+    })
+}

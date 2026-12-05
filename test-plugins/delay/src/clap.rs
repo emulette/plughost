@@ -937,7 +937,11 @@ impl PluginStateImpl for MainThread<'_> {
     fn load(&self, input: &mut InputStream) -> Result<(), PluginError> {
         self.check("state.load");
         let mut bytes = [0; 8];
-        input.read_exact(&mut bytes)?;
+        let read = input.read_exact(&mut bytes);
+        if read.is_err() && variant() == Variant::CrashOnTruncatedState {
+            crate::fail();
+        }
+        read?;
         self.shared
             .gain
             .store(f64::from_le_bytes(bytes).to_bits(), Ordering::Relaxed);
@@ -1106,6 +1110,18 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 );
             }
         }
+        // The `block-steps` variant's gain steps at every block boundary.
+        static BLOCKS: AtomicU32 = AtomicU32::new(0);
+        let step = if variant() == Variant::BlockSteps
+            && BLOCKS.fetch_add(1, Ordering::Relaxed).is_multiple_of(2)
+        {
+            crate::BLOCK_STEP
+        } else {
+            1.0
+        };
+        // The `endless` variant's hum, counted in samples from its first block.
+        static HUMMED: AtomicU64 = AtomicU64::new(0);
+        let hummed = HUMMED.fetch_add(count, Ordering::Relaxed);
         for mut port in &mut audio {
             let Some(channels) = port.channels()?.into_f32() else {
                 continue;
@@ -1157,9 +1173,19 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                         sample
                     };
                     let gain = gains[index];
+                    let hum = (hummed + index as u64) as f64 * crate::HUM_PITCH / rate;
                     index += 1;
                     line.push_back(sample);
-                    line.pop_front().unwrap_or_default() * gain
+                    let out = line.pop_front().unwrap_or_default() * gain;
+                    match variant() {
+                        Variant::BlockSteps => out * step,
+                        Variant::Hot => out * crate::HOT_GAIN,
+                        Variant::Dc => out + crate::DC_OFFSET,
+                        Variant::Endless => {
+                            out + crate::HUM_LEVEL * (hum * std::f64::consts::TAU).sin() as f32
+                        }
+                        _ => out,
+                    }
                 };
                 match pair {
                     ChannelPair::InputOutput(input, output) => {

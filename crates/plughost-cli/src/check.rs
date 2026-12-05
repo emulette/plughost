@@ -2,8 +2,11 @@
 //! item at a time. An item that crashes or hangs the helper fails, and the next item starts a new
 //! helper.
 
+mod blocks;
+mod corrupt;
 mod editor;
 mod items;
+mod output;
 mod session;
 
 use std::io::Write;
@@ -155,10 +158,16 @@ fn check_class(
             let result = items::state_file(&mut session, state);
             record(&mut session, "state file", None, result);
         }
+        let result = corrupt::corrupt_state(&mut session, info);
+        record(&mut session, "corrupt state", None, result);
         let result = items::reset(&mut session);
         record(&mut session, "reset", None, result);
         let result = items::host_bypass(&mut session);
         record(&mut session, "host bypass", None, result);
+        let result = blocks::block_sizes(&mut session);
+        record(&mut session, "block sizes", None, result);
+        let result = output::output(&mut session);
+        record(&mut session, "output", None, result);
         let result = items::parameters(&mut session);
         record(&mut session, "parameters", None, result);
         let result = editor::editor(&mut session);

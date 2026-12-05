@@ -4,13 +4,15 @@ use std::io::{self, Write};
 
 use serde::Serialize;
 
-/// The JSON report's schema. Version 1 is not stable yet: fields may still change.
-pub const SCHEMA: u32 = 1;
+/// The JSON report's schema. Version 2 is not stable yet: fields may still change.
+pub const SCHEMA: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Passed,
+    /// Past a limit some correct plugins pass too; it does not fail the check.
+    Warning,
     Failed,
     Skipped,
 }
@@ -19,6 +21,7 @@ impl Status {
     fn label(self) -> &'static str {
         match self {
             Status::Passed => "passed",
+            Status::Warning => "warning",
             Status::Failed => "FAILED",
             Status::Skipped => "skipped",
         }

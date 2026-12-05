@@ -13,6 +13,12 @@ pub const NOT_CLEARED: &str = "reset left audio above the plugin's idle output";
 pub const BYPASS_CHANGED: &str = "the host-bypassed output differs from the input";
 pub const EDITOR_SIZE_MISMATCH: &str =
     "the editor reports another size than the one it took from the host";
+pub const BLOCK_SIZE_DEPENDENT: &str = "the output depends on the block sizes";
+pub const NON_FINITE: &str = "the plugin output NaN or infinite samples";
+pub const TOO_LOUD: &str = "the output peaks at +24 dBFS or above";
+pub const DC_OFFSET: &str = "the output has a DC offset";
+pub const ENDLESS_OUTPUT: &str = "the output goes on after the reported tail";
+pub const CORRUPT_STATE: &str = "the plugin failed on a broken state";
 pub const READ_BACK: &str = "parameters read back other values than written";
 pub const LATENCY_TOO_LONG: &str = "the plugin reports a latency longer than a render makes up for";
 pub const SCAN_FAILED: &str = "scanning the target failed";

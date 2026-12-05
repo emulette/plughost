@@ -37,9 +37,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
   the focus, asks an editor that takes host sizes for 1×1 and 8192×8192, and fails when the
   editor reports another size than the one it took. The size it reopens at is told, not judged.
   A class without an editor, or a session without a display, skips the item.
+- `plughost check` runs three more items. `corrupt state` restores the saved state with its
+  payload emptied, cut in half and with bytes flipped from a fixed seed (for an Audio Unit, the
+  data values of its property list) and fails on a crash, hang or NaN output, naming the broken
+  state. `block sizes` processes the same input in blocks of 1024, 64 and irregular sizes, each in
+  a new instance, and warns when the outputs differ. `output` fails a peak at or above +24 dBFS
+  and warns of a DC offset and of output after the reported tail.
 
 ### Changed
 
+- `plughost check` reports a `warning` status for a result past a limit that some correct plugins
+  pass too. A warning does not fail the check: the exit code stays 0. The JSON report's `schema`
+  is now 2.
 - The internal helper protocol is now 50. Rebuild and distribute the helper with the application.
 
 ## [0.2.8] - 2026-12-04

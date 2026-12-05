@@ -207,6 +207,55 @@ pub fn stream(
     Ok(loudest)
 }
 
+/// Processes `frames` of `input`, or for an instrument middle C for the first half, block by
+/// block in the sizes of `sizes` over and over, without aligning latency, and returns the output.
+/// The notes fall in the blocks that hold their frames, at offsets within those blocks.
+pub fn process_blocks(
+    chain: &mut Chain,
+    buses: (Layout, Layout),
+    instrument: bool,
+    input: &[Vec<f32>],
+    frames: usize,
+    sizes: &[usize],
+) -> Result<Vec<Vec<f32>>, Error> {
+    let mut output = vec![vec![0.0f32; frames]; buses.1.channels()];
+    let mut start = 0;
+    for &size in sizes.iter().cycle() {
+        if start == frames {
+            break;
+        }
+        let end = (start + size).min(frames);
+        let inputs: Vec<&[f32]> = input.iter().map(|channel| &channel[start..end]).collect();
+        let mut outputs: Vec<&mut [f32]> = output
+            .iter_mut()
+            .map(|channel| &mut channel[start..end])
+            .collect();
+        let mut notes = Vec::new();
+        if instrument && start == 0 {
+            notes.push(Event::note_on(0, 0, 60, 100));
+        }
+        if instrument && (start..end).contains(&(frames / 2)) {
+            notes.push(Event::note_off(frames / 2 - start, 0, 60, 0));
+        }
+        let notes = Events::from_iter(notes);
+        chain.process_audio_f32(
+            &BlockContext::new(end - start),
+            &inputs,
+            &mut outputs,
+            &[],
+            &notes,
+            &mut Events::for_block(),
+        )?;
+        start = end;
+    }
+    Ok(output)
+}
+
+/// Whether every sample is a finite number.
+pub fn finite(channels: &[Vec<f32>]) -> bool {
+    channels.iter().flatten().all(|sample| sample.is_finite())
+}
+
 pub fn peak(channels: &[Vec<f32>]) -> f64 {
     channels
         .iter()

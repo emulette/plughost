@@ -25,15 +25,29 @@ take to answer before an item fails, and how long the scan may go without progre
 seconds by default. The helper stays in the background and takes no focus: a plugin that waits
 for an answer to a dialog fails the scan.
 
+Three items look for faults that hosts and listeners meet. `corrupt state` restores the saved
+state broken in three ways (emptied, cut in half, and with bytes flipped from a fixed seed; for an
+Audio Unit, the data values in its property list) into new instances, and fails when the plugin
+crashes, hangs, or outputs NaN or infinite samples, naming the broken state; refusing it, or
+restoring it and processing on, passes. `block sizes` processes the same input in blocks of 1024,
+of 64, and of sizes that change at every block, each in a new instance, and warns when the outputs
+differ by more than float rounding; NaN or infinite output fails. `output` fails a peak at +24
+dBFS or above, and warns of a channel whose mean is 0.01 (-40 dBFS) or more away from zero, and of
+output above -80 dBFS in the second of silence after the reported tail (not looked at for an
+infinite tail or one over ten seconds). A warning is past a limit that some correct plugins pass
+too, such as a plugin that updates once a block, saturates asymmetrically or reports a wrong tail:
+it is reported and does not fail the check.
+
 `--state` takes a state file an earlier build of the plugin saved, as `run` writes it, to see
 that a new build restores old sessions without an error and keeps what it restored: the `state
 file` item restores it into a new instance, saves that instance's state and restores it into
 another, and passes when the two have the same parameter values, or where those differ, the same
 output. A file of another plugin is a usage error.
 
-The exit code is 0 when every item passed, 1 when an item failed, and 2 when the command could not
-run (no such bundle or class, or no helper). `--json` prints the report as JSON; its `schema` is 1
-and `stable` is `false`: its fields may still change, while the exit codes are stable.
+The exit code is 0 when no item failed, warnings included, 1 when an item failed, and 2 when the
+command could not run (no such bundle or class, or no helper). `--json` prints the report as JSON;
+its `schema` is 2 and `stable` is `false`: its fields may still change, while the exit codes are
+stable.
 
 ## run
 

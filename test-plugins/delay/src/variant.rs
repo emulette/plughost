@@ -41,10 +41,15 @@ pub enum Variant {
     SlowProcess,
     Repaint,
     LyingSize,
+    BlockSteps,
+    Hot,
+    Dc,
+    Endless,
+    CrashOnTruncatedState,
 }
 
 /// Module file name (without extension), class ID suffix, and plugin name of each variant.
-const VARIANTS: [(Variant, &str, u32, &str); 33] = [
+const VARIANTS: [(Variant, &str, u32, &str); 38] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -242,6 +247,36 @@ const VARIANTS: [(Variant, &str, u32, &str); 33] = [
         "plughost-test-lying-size",
         0x79000021,
         "plughost test lying size",
+    ),
+    (
+        Variant::BlockSteps,
+        "plughost-test-block-steps",
+        0x79000022,
+        "plughost test block steps",
+    ),
+    (
+        Variant::Hot,
+        "plughost-test-hot",
+        0x79000023,
+        "plughost test hot",
+    ),
+    (
+        Variant::Dc,
+        "plughost-test-dc",
+        0x79000024,
+        "plughost test dc",
+    ),
+    (
+        Variant::Endless,
+        "plughost-test-endless",
+        0x79000025,
+        "plughost test endless",
+    ),
+    (
+        Variant::CrashOnTruncatedState,
+        "plughost-test-crash-on-truncated-state",
+        0x79000026,
+        "plughost test crash on truncated state",
     ),
 ];
 

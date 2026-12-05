@@ -37,7 +37,10 @@
 //! variant's editor, which paints its window at every frame of the display and saves after the
 //! gain how many frames it painted and the seconds since it painted the first. `lying-size` gives
 //! the CLAP side the same editor, which takes any size the host sets and goes on reporting its
-//! own.
+//! own. The CLAP side of `block-steps` lowers its gain by [`BLOCK_STEP`] in every other block, so
+//! its output depends on the block sizes; `hot` raises its gain by [`HOT_GAIN`]; `dc` adds
+//! [`DC_OFFSET`]; `endless` adds a hum of [`HUM_LEVEL`] whether or not there is input; and
+//! `crash-on-truncated-state` crashes on a state too short to hold the gain.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is
@@ -96,6 +99,16 @@ pub const STALL_AT: u32 = 8;
 /// call.
 pub const SLOW_EVERY: u32 = 8;
 pub const SLOW_FOR: std::time::Duration = std::time::Duration::from_millis(25);
+/// The gain the `block-steps` variant's CLAP side applies in every other block.
+pub const BLOCK_STEP: f32 = 0.99;
+/// The gain the `hot` variant's CLAP side adds, which takes the test tones above +24 dBFS.
+pub const HOT_GAIN: f32 = 100.0;
+/// The offset the `dc` variant's CLAP side adds to every sample.
+pub const DC_OFFSET: f32 = 0.05;
+/// The pitch and level of the hum the `endless` variant's CLAP side adds, input or not.
+pub const HUM_PITCH: f64 = 50.0;
+pub const HUM_LEVEL: f32 = 1e-3;
+
 /// VST3 parameters: the output gain, whether the last restored state was marked as project
 /// state (read-only), and the MIDI controller mapped to the gain (0: volume, 1: expression).
 const GAIN: ParamID = 0;
@@ -131,7 +144,10 @@ fn class_id() -> TUID {
 /// Stops the process the way a crashing plugin does, or never returns, the way a plugin stuck in
 /// a dialog or a deadlock does.
 fn fail() {
-    if matches!(variant(), Variant::CrashInProcess | Variant::CrashOnScan) {
+    if matches!(
+        variant(),
+        Variant::CrashInProcess | Variant::CrashOnScan | Variant::CrashOnTruncatedState
+    ) {
         std::process::abort();
     }
     // The lifetime harness opts into a real descendant before this native call stops returning.

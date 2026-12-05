@@ -47,7 +47,7 @@ fn working_plugins_pass_every_item() {
     ] {
         let (code, report) = report(bundle);
         assert_eq!(code, 0, "{bundle}: {report:#}");
-        assert_eq!(report["schema"], 1);
+        assert_eq!(report["schema"], 2);
         assert_eq!(report["stable"], false);
         assert_eq!(report["passed"], true);
         assert_eq!(statuses(&report, "process").len(), 6);
@@ -198,4 +198,53 @@ fn an_editor_that_reports_another_size_than_it_took_fails() {
     let (code, lying) = report("plughost-test-lying-size.clap");
     assert_eq!(code, 1, "{lying:#}");
     assert_eq!(statuses(&lying, "editor"), ["failed"]);
+}
+
+/// The detail of the report's first item with this name.
+fn detail(report: &Value, name: &str) -> String {
+    report["classes"][0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["name"] == name)
+        .map(|item| item["detail"].as_str().unwrap().to_owned())
+        .unwrap()
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn output_that_depends_on_block_sizes_or_harms_ears_is_reported() {
+    let (code, working) = report("plughost-test-delay.clap");
+    assert_eq!(code, 0, "{working:#}");
+    for name in ["block sizes", "output", "corrupt state"] {
+        assert_eq!(statuses(&working, name), ["passed"], "{name}: {working:#}");
+    }
+    // Warnings leave the check passed.
+    for (bundle, name) in [
+        ("plughost-test-block-steps.clap", "block sizes"),
+        ("plughost-test-dc.clap", "output"),
+        ("plughost-test-endless.clap", "output"),
+    ] {
+        let (code, report) = report(bundle);
+        assert_eq!(code, 0, "{bundle}: {report:#}");
+        assert_eq!(report["passed"], true);
+        assert_eq!(statuses(&report, name), ["warning"], "{bundle}: {report:#}");
+    }
+    let (code, hot) = report("plughost-test-hot.clap");
+    assert_eq!(code, 1, "{hot:#}");
+    assert_eq!(statuses(&hot, "output"), ["failed"]);
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_plugin_that_crashes_on_a_broken_state_fails_and_names_it() {
+    let (code, report) = report("plughost-test-crash-on-truncated-state.clap");
+    assert_eq!(code, 1, "{report:#}");
+    assert_eq!(statuses(&report, "corrupt state"), ["failed"]);
+    assert!(
+        detail(&report, "corrupt state").contains("component state emptied"),
+        "{report:#}"
+    );
+    // The items after it run in a new helper.
+    assert_eq!(statuses(&report, "reset"), ["passed"]);
 }

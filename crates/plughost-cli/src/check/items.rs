@@ -19,9 +19,9 @@ pub const RATE: f64 = 48_000.0;
 const TOLERANCE: f64 = 1e-3;
 /// Output peak after reset that still counts as cleared, unless the plugin's idle output is
 /// louder.
-const RESIDUE_LIMIT: f64 = 1e-4;
+pub const RESIDUE_LIMIT: f64 = 1e-4;
 /// Bypassed output may differ from its input by float rounding alone.
-const BYPASS_TOLERANCE: f64 = 1e-6;
+pub const BYPASS_TOLERANCE: f64 = 1e-6;
 /// Parameters edited, one after another, until one is restored from the saved state.
 const EDITS: usize = 5;
 /// Parameters written and read back.
@@ -36,6 +36,13 @@ impl Outcome {
     pub fn passed(detail: String) -> Outcome {
         Outcome {
             status: Status::Passed,
+            detail,
+        }
+    }
+
+    pub fn warning(detail: String) -> Outcome {
+        Outcome {
+            status: Status::Warning,
             detail,
         }
     }
@@ -55,7 +62,7 @@ impl Outcome {
     }
 }
 
-fn tail(tail: Tail) -> String {
+pub fn tail(tail: Tail) -> String {
     match tail {
         Tail::Samples(samples) => format!("{samples} samples"),
         Tail::Infinite => "infinite".to_owned(),

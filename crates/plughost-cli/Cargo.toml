@@ -31,4 +31,5 @@ serde_json.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+plist.workspace = true
 plughost-capture.workspace = true
