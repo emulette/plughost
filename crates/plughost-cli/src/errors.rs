@@ -11,6 +11,8 @@ pub const WRITE: &str = "could not write the report";
 pub const NO_EDIT_RESTORED: &str = "no edited parameter was restored";
 pub const NOT_CLEARED: &str = "reset left audio above the plugin's idle output";
 pub const BYPASS_CHANGED: &str = "the host-bypassed output differs from the input";
+pub const EDITOR_SIZE_MISMATCH: &str =
+    "the editor reports another size than the one it took from the host";
 pub const READ_BACK: &str = "parameters read back other values than written";
 pub const LATENCY_TOO_LONG: &str = "the plugin reports a latency longer than a render makes up for";
 pub const SCAN_FAILED: &str = "scanning the target failed";

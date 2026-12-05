@@ -2,6 +2,7 @@
 //! item at a time. An item that crashes or hangs the helper fails, and the next item starts a new
 //! helper.
 
+mod editor;
 mod items;
 mod session;
 
@@ -160,6 +161,8 @@ fn check_class(
         record(&mut session, "host bypass", None, result);
         let result = items::parameters(&mut session);
         record(&mut session, "parameters", None, result);
+        let result = editor::editor(&mut session);
+        record(&mut session, "editor", None, result);
     }
     ClassReport {
         id: info.id.class_id().to_string(),

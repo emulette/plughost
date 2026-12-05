@@ -183,3 +183,19 @@ fn an_uninstalled_audio_unit_bundle_is_checked_and_its_faults_fail() {
         assert_eq!(statuses(&report, "process"), ["failed"; 6]);
     }
 }
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts) and a display"]
+fn an_editor_that_reports_another_size_than_it_took_fails() {
+    let (code, honest) = report("plughost-test-editor.clap");
+    assert_eq!(code, 0, "{honest:#}");
+    assert_eq!(statuses(&honest, "editor"), ["passed"]);
+    // The test plugins' VST3 builds have no editor.
+    let (code, without) = report("plughost-test-editor.vst3");
+    assert_eq!(code, 0, "{without:#}");
+    assert_eq!(statuses(&without, "editor"), ["skipped"]);
+    let (code, lying) = report("plughost-test-lying-size.clap");
+    assert_eq!(code, 1, "{lying:#}");
+    assert_eq!(statuses(&lying, "editor"), ["failed"]);
+}

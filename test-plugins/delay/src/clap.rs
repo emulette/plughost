@@ -99,7 +99,10 @@ impl Plugin for TestPlugin {
             builder.register::<PluginNotePorts>();
         }
         #[cfg(any(target_os = "macos", target_os = "windows"))]
-        if matches!(variant(), Variant::Editor | Variant::Repaint) {
+        if matches!(
+            variant(),
+            Variant::Editor | Variant::Repaint | Variant::LyingSize
+        ) {
             builder.register::<clack_extensions::gui::PluginGui>();
         }
     }

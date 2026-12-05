@@ -11,6 +11,7 @@ pub const LATENCY_OVERFLOW: &str = "the chain latency exceeds the supported samp
 pub const NOT_MAIN_THREAD: &str = "editors can only open on the helper's main thread";
 pub const EXTENSION_EDITOR: &str =
     "the editor runs in its Audio Unit extension's process, which a remote editor cannot reach";
+pub const NO_DISPLAY: &str = "the helper's session has no display to open an editor on";
 pub const NOT_REMOTE: &str = "remote editors need a chain started in remote mode";
 pub const IN_FRONT_IN_REMOTE: &str =
     "a helper in remote mode places its windows itself; keeping them in front is for local editors";

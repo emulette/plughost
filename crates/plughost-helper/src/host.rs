@@ -353,6 +353,27 @@ impl Host {
                 self.tick();
                 Response::EditorWindow(self.editors[slot].as_ref().and_then(EditorWindow::id))
             }
+            Request::EditorSize { slot } => {
+                self.tick();
+                let size = match &self.editors[slot] {
+                    Some(_) => self.slots[slot].editor_size(),
+                    None => None,
+                };
+                Response::EditorSize(size)
+            }
+            Request::ResizeEditor {
+                slot,
+                width,
+                height,
+            } => {
+                self.tick();
+                let plugin = self.slots[slot].as_mut();
+                Response::EditorSize(
+                    self.editors[slot]
+                        .as_mut()
+                        .and_then(|editor| editor.resize(plugin, width, height)),
+                )
+            }
             Request::SetRemoteRegion { region } => self.set_remote_region(region),
             Request::OpenRemoteEditor { slot } => self.open_remote_editor(slot),
             Request::ShowRemoteEditor { slot } => self.show_remote_editor(slot),

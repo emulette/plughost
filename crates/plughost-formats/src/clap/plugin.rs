@@ -613,6 +613,14 @@ impl Plugin {
         Some((size.width, size.height))
     }
 
+    /// The size the open GUI reports now.
+    pub(crate) fn editor_size(&mut self) -> Option<(u32, u32)> {
+        self.editor.as_ref()?;
+        let gui = self.shared().extensions().gui?;
+        let size = gui.get_size(&self.instance.plugin_handle())?;
+        Some((size.width, size.height))
+    }
+
     pub(crate) fn resize_editor(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
         self.editor.as_ref()?;
         let gui = self.shared().extensions().gui?;

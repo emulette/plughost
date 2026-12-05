@@ -1103,7 +1103,8 @@ impl PluginGuiImpl for MainThread<'_> {
     }
 
     fn set_size(&self, size: GuiSize) -> Result<(), PluginError> {
-        if size == SIZE {
+        // The `lying-size` variant takes any size and goes on reporting its own.
+        if size == SIZE || crate::variant::variant() == crate::variant::Variant::LyingSize {
             self.shared.accepted_sizes.fetch_add(1, Ordering::Relaxed);
             Ok(())
         } else {

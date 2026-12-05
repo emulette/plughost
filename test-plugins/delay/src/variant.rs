@@ -40,10 +40,11 @@ pub enum Variant {
     Transport,
     SlowProcess,
     Repaint,
+    LyingSize,
 }
 
 /// Module file name (without extension), class ID suffix, and plugin name of each variant.
-const VARIANTS: [(Variant, &str, u32, &str); 32] = [
+const VARIANTS: [(Variant, &str, u32, &str); 33] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -235,6 +236,12 @@ const VARIANTS: [(Variant, &str, u32, &str); 32] = [
         "plughost-test-repaint",
         0x79000020,
         "plughost test repaint",
+    ),
+    (
+        Variant::LyingSize,
+        "plughost-test-lying-size",
+        0x79000021,
+        "plughost test lying size",
     ),
 ];
 

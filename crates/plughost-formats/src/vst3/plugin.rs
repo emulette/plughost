@@ -454,6 +454,11 @@ impl Plugin {
         self.editor.as_ref()?.set_scale(scale)
     }
 
+    /// The size the open view reports now.
+    pub(crate) fn editor_size(&self) -> Option<(u32, u32)> {
+        self.editor.as_ref().map(Editor::size)
+    }
+
     /// Offers the size the user dragged the editor window to; returns the size the view accepted.
     pub(crate) fn resize_editor(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
         self.editor

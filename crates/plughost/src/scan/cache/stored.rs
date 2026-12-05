@@ -58,6 +58,7 @@ enum StoredKind {
     Crashed,
     TimedOut,
     Cancelled,
+    NoDisplay,
 }
 
 impl From<FailureKind> for StoredKind {
@@ -81,6 +82,7 @@ impl From<FailureKind> for StoredKind {
             FailureKind::Crashed => StoredKind::Crashed,
             FailureKind::TimedOut => StoredKind::TimedOut,
             FailureKind::Cancelled => StoredKind::Cancelled,
+            FailureKind::NoDisplay => StoredKind::NoDisplay,
             // The core crate's version is pinned to this one, which names all of its kinds.
             _ => StoredKind::Host,
         }
@@ -108,6 +110,7 @@ impl From<StoredKind> for FailureKind {
             StoredKind::Crashed => FailureKind::Crashed,
             StoredKind::TimedOut => FailureKind::TimedOut,
             StoredKind::Cancelled => FailureKind::Cancelled,
+            StoredKind::NoDisplay => FailureKind::NoDisplay,
         }
     }
 }

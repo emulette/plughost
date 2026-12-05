@@ -40,6 +40,8 @@ pub enum FailureKind {
     TimedOut,
     /// The application cancelled the operation, which terminated the helper.
     Cancelled,
+    /// An editor cannot open: the helper's session has no display.
+    NoDisplay,
 }
 
 /// A portable category with the original diagnostic message, including native codes when provided.

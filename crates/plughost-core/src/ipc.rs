@@ -283,6 +283,18 @@ pub enum Request<'a> {
     EditorWindow {
         slot: usize,
     },
+    /// The size the open editor reports when asked now. Answered with `EditorSize`.
+    EditorSize {
+        slot: usize,
+    },
+    /// Asks the open editor to take a size, as dragging its window there would, and gives its
+    /// window the size it took. Answered with `EditorSize`: that size, or `None` when the editor
+    /// keeps its own.
+    ResizeEditor {
+        slot: usize,
+        width: u32,
+        height: u32,
+    },
     /// Keeps the helper's windows, editors and the windows their plugins open, in front of other
     /// applications' windows from now on (macOS).
     KeepEditorsInFront,
@@ -362,6 +374,8 @@ impl Request<'_> {
             | Self::CloseEditor { slot }
             | Self::EditorOpen { slot }
             | Self::EditorWindow { slot }
+            | Self::EditorSize { slot }
+            | Self::ResizeEditor { slot, .. }
             | Self::OpenRemoteEditor { slot }
             | Self::ShowRemoteEditor { slot } => Some(*slot),
             _ => None,
@@ -450,6 +464,8 @@ pub enum Response {
     /// The open editor's window: its `CGWindowID` on macOS, its `HWND` on Windows; `None` when
     /// no editor is open or the plugin draws in a window of its own.
     EditorWindow(Option<u64>),
+    /// An editor's size in points on macOS and physical pixels on Windows, or `None`.
+    EditorSize(Option<(u32, u32)>),
     /// Whether the slot's host bypass is on.
     HostBypass(bool),
     RemoteEditorOpened(#[serde_as(as = "wire::OpenedDef")] crate::remote::Opened),

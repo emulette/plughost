@@ -838,6 +838,7 @@ pub(super) enum FailureKindDef {
     Crashed,
     TimedOut,
     Cancelled,
+    NoDisplay,
 }
 remote!(FailureKindDef, crate::FailureKind);
 

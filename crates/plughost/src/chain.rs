@@ -491,6 +491,39 @@ impl Chain {
         }
     }
 
+    /// The size the open editor of `slot` reports when asked now (VST3 `IPlugView::getSize`,
+    /// CLAP `gui.get_size`), in points on macOS and physical pixels on Windows. After
+    /// [`Chain::resize_editor`] it should be the size the editor took. `None` when the editor is
+    /// not open, or for an Audio Unit's view, which has no such question.
+    pub fn editor_size(&mut self, slot: usize) -> Result<Option<(u32, u32)>, Error> {
+        match self.request(Request::EditorSize { slot }, self.timeouts.control)? {
+            Response::EditorSize(size) => Ok(size),
+            _ => Err(self.protocol_error()),
+        }
+    }
+
+    /// Asks the open editor of `slot` to take `width` by `height`, as a user dragging its window
+    /// there would: the editor may adjust the size first (VST3 `checkSizeConstraint`, CLAP
+    /// `gui.adjust_size`), and its window takes the size the editor took, which this returns.
+    /// `None` when the editor keeps its own size: it is not open, hidden, draws in a window of
+    /// its own, takes no host sizes, or refused this one.
+    pub fn resize_editor(
+        &mut self,
+        slot: usize,
+        width: u32,
+        height: u32,
+    ) -> Result<Option<(u32, u32)>, Error> {
+        let request = Request::ResizeEditor {
+            slot,
+            width,
+            height,
+        };
+        match self.request(request, self.timeouts.control)? {
+            Response::EditorSize(size) => Ok(size),
+            _ => Err(self.protocol_error()),
+        }
+    }
+
     /// Whether the editor of `slot` is open; the user may have closed its window.
     pub fn editor_open(&mut self, slot: usize) -> Result<bool, Error> {
         match self.request(Request::EditorOpen { slot }, self.timeouts.control)? {

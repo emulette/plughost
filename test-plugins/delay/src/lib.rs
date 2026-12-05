@@ -35,7 +35,8 @@
 //! state. `slow-process` makes the CLAP side sleep [`SLOW_FOR`] in every [`SLOW_EVERY`]th process
 //! call, longer than a realtime quantum. On macOS, `repaint` gives the CLAP side the `editor`
 //! variant's editor, which paints its window at every frame of the display and saves after the
-//! gain how many frames it painted.
+//! gain how many frames it painted. `lying-size` gives the CLAP side the same editor, which takes
+//! any size the host sets and goes on reporting its own.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is

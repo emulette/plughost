@@ -16,8 +16,10 @@ plughost check <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [-
 
 For each class of the target: loading, processing at 44.1, 48, 88.2, 96, 176.4, and 192 kHz, the
 reported latency and tail and a latency change reported while processing, state saved and restored
-into a new instance (project and preset purposes), reset, host bypass, and writing and reading
-automatable parameters. A `.component` bundle need not be installed. An item that crashes or hangs
+into a new instance (project and preset purposes), reset, host bypass, writing and reading
+automatable parameters, and the editor: opened and closed 5 times without taking the focus, and,
+when it takes host sizes, asked for a tiny and a huge size to see that it reports the size it
+took. A class without an editor, or a session without a display, skips the editor item. A `.component` bundle need not be installed. An item that crashes or hangs
 the helper fails, and the next item starts a new helper; `--timeout` sets how long a helper may
 take to answer before an item fails, and how long the scan may go without progress, which is 30
 seconds by default. The helper stays in the background and takes no focus: a plugin that waits

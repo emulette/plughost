@@ -170,6 +170,13 @@ impl EditorWindow {
     /// Opens the editor in a new window in front; with `activate` it becomes the foreground
     /// window and takes the keyboard.
     pub fn open(plugin: &mut dyn HostedPlugin, activate: bool) -> Result<Self, Failure> {
+        // SAFETY: reads a system metric.
+        if unsafe { GetSystemMetrics(SM_CMONITORS) } == 0 {
+            return Err(Failure::new(
+                FailureKind::NoDisplay,
+                crate::errors::NO_DISPLAY,
+            ));
+        }
         let _context = DpiContext::enter();
         register().map_err(window_error)?;
         let state = Rc::new(WindowState::default());
@@ -391,6 +398,26 @@ impl EditorWindow {
             }
         }
         true
+    }
+
+    /// Asks the editor to take `width` by `height` physical pixels, as a user dragging its
+    /// window there would, and gives the window the size it took, as far as the system lets it;
+    /// `None` when the editor keeps its own size, as a hidden or floating editor and one that
+    /// takes no host sizes do.
+    pub fn resize(
+        &mut self,
+        plugin: &mut dyn HostedPlugin,
+        width: u32,
+        height: u32,
+    ) -> Option<(u32, u32)> {
+        let _context = DpiContext::enter();
+        if self.floating || self.hidden || !plugin.editor_can_resize() {
+            return None;
+        }
+        let accepted = plugin.resize_editor(width, height)?;
+        self.state.unmaximize();
+        self.state.resize(accepted.0, accepted.1);
+        Some(accepted)
     }
 
     pub fn close(self, plugin: &mut dyn HostedPlugin) {

@@ -205,6 +205,12 @@ pub trait HostedPlugin: sealed::Sealed {
     fn resize_editor(&mut self, _width: u32, _height: u32) -> Option<(u32, u32)> {
         None
     }
+    /// The size the open editor reports when asked now (VST3 `IPlugView::getSize`, CLAP
+    /// `gui.get_size`), which after a resize may differ from the size it took. `None` when no
+    /// editor is open or the format has no such question, as an Audio Unit's view has not.
+    fn editor_size(&mut self) -> Option<(u32, u32)> {
+        None
+    }
     /// Sends a Windows monitor scale to an editor that supports explicit scaling, returning
     /// its resulting size in physical pixels. Other editors keep their own size, and on other
     /// platforms it does nothing and returns `None`.
@@ -443,6 +449,10 @@ impl HostedPlugin for vst3::Plugin {
 
     fn resize_editor(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
         vst3::Plugin::resize_editor(self, width, height)
+    }
+
+    fn editor_size(&mut self) -> Option<(u32, u32)> {
+        vst3::Plugin::editor_size(self)
     }
 
     #[cfg(target_os = "windows")]
@@ -804,6 +814,10 @@ impl HostedPlugin for clap::Plugin {
 
     fn resize_editor(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
         clap::Plugin::resize_editor(self, width, height)
+    }
+
+    fn editor_size(&mut self) -> Option<(u32, u32)> {
+        clap::Plugin::editor_size(self)
     }
 
     #[cfg(target_os = "windows")]

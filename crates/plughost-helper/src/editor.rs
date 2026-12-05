@@ -23,7 +23,7 @@ mod platform {
     use plughost_core::{Failure, FailureKind};
     use plughost_formats::{EditorView, HostedPlugin, ResizeRequest};
 
-    use crate::errors::{EXTENSION_EDITOR, FLOATING_REMOTE, NOT_MAIN_THREAD};
+    use crate::errors::{EXTENSION_EDITOR, FLOATING_REMOTE, NO_DISPLAY, NOT_MAIN_THREAD};
 
     /// AppKit's level for menus (`NSPopUpMenuWindowLevel`).
     const MENU_LEVEL: isize = 101;
@@ -35,6 +35,15 @@ mod platform {
     unsafe extern "C" {
         fn CGDisplayBounds(display: u32) -> NSRect;
         fn CGMainDisplayID() -> u32;
+        fn CGGetActiveDisplayList(capacity: u32, displays: *mut u32, count: *mut u32) -> i32;
+    }
+
+    /// Whether the session has a display to show a window on.
+    fn has_display() -> bool {
+        let mut count = 0;
+        // SAFETY: with no room for displays, the call only counts them.
+        unsafe { CGGetActiveDisplayList(0, std::ptr::null_mut(), &mut count) };
+        count > 0
     }
 
     /// The height of the main display, against whose top Core Graphics measures global points
@@ -280,6 +289,9 @@ mod platform {
             plugin: &mut dyn HostedPlugin,
             activate: bool,
         ) -> Result<EditorWindow, Failure> {
+            if !has_display() {
+                return Err(Failure::new(FailureKind::NoDisplay, NO_DISPLAY));
+            }
             let mut editor = Self::new(plugin, None)?;
             editor.attach(plugin)?;
             if !editor.floating {
@@ -517,6 +529,28 @@ mod platform {
                 }
             }
             true
+        }
+
+        /// Asks the editor to take `width` by `height` points, as a user dragging its window
+        /// there would, and gives the window the size it took; `None` when it keeps its own
+        /// size, as a hidden or floating editor and one that takes no host sizes do.
+        pub fn resize(
+            &mut self,
+            plugin: &mut dyn HostedPlugin,
+            width: u32,
+            height: u32,
+        ) -> Option<(u32, u32)> {
+            if self.floating || self.hidden || !plugin.editor_can_resize() {
+                return None;
+            }
+            let accepted = plugin.resize_editor(width, height)?;
+            set_content_size(
+                &self.window,
+                content_size(accepted.0, accepted.1),
+                self.region(),
+            );
+            self.size.set(accepted);
+            Some(accepted)
         }
 
         pub fn close(self, plugin: &mut dyn HostedPlugin) {

@@ -14,7 +14,7 @@ use crate::errors::{
 use crate::report::Status;
 
 pub const RATES: [f64; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
-const RATE: f64 = 48_000.0;
+pub const RATE: f64 = 48_000.0;
 /// Plugins may store normalized values with reduced precision.
 const TOLERANCE: f64 = 1e-3;
 /// Output peak after reset that still counts as cleared, unless the plugin's idle output is
@@ -33,21 +33,21 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    fn passed(detail: String) -> Outcome {
+    pub fn passed(detail: String) -> Outcome {
         Outcome {
             status: Status::Passed,
             detail,
         }
     }
 
-    fn failed(detail: String) -> Outcome {
+    pub fn failed(detail: String) -> Outcome {
         Outcome {
             status: Status::Failed,
             detail,
         }
     }
 
-    fn skipped(detail: String) -> Outcome {
+    pub fn skipped(detail: String) -> Outcome {
         Outcome {
             status: Status::Skipped,
             detail,
