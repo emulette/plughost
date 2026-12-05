@@ -182,7 +182,9 @@ Most applications depend on `plughost` and use `plughost-helper` in a separate e
 calls and an OS event loop on the appropriate thread. Its feature selection applies to direct
 users of that crate; `plughost-helper` builds with all three format features.
 
-docs.rs documents each crate for `aarch64-apple-darwin` (the default) and `x86_64-pc-windows-msvc`.
+docs.rs documents each crate for `aarch64-apple-darwin` (the default) and `x86_64-pc-windows-msvc`,
+except `plughost-capture`, which is empty outside macOS and is documented for `aarch64-apple-darwin`
+alone.
 
 ## Development
 
