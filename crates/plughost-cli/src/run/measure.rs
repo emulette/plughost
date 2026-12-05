@@ -42,6 +42,13 @@ impl Measure {
         frames: bool,
         notes: &mut Vec<String>,
     ) -> Measure {
+        // The capture starts first, so the time it takes to start counts no frames it missed.
+        #[cfg(target_os = "macos")]
+        let frames = frames
+            .then(|| frames::Frames::start(chain))
+            .and_then(|started| started.map_err(|error| notes.push(error)).ok());
+        #[cfg(not(target_os = "macos"))]
+        let _ = (frames, notes);
         let helper_cpu = chain.helper_monitor().cpu_time().unwrap_or_default();
         // The CPU time the helper took to start and load the plugin is left out.
         let first = Sample {
@@ -52,12 +59,6 @@ impl Measure {
             #[cfg(target_os = "macos")]
             frames: 0,
         };
-        #[cfg(target_os = "macos")]
-        let frames = frames
-            .then(|| frames::Frames::start(chain))
-            .and_then(|started| started.map_err(|error| notes.push(error)).ok());
-        #[cfg(not(target_os = "macos"))]
-        let _ = (frames, notes);
         Measure {
             quantum,
             first,
@@ -83,19 +84,21 @@ impl Measure {
         }
     }
 
-    /// Follows the chain a recovery moved the endpoint to: its helper is a new one, with a new
-    /// editor window.
-    pub fn recovered(&mut self, chain: &mut Chain, notes: &mut Vec<String>) {
+    /// Takes the last measurements of the chain's helper before a recovery replaces it: its CPU
+    /// time adds to the next helper's, and the editor the recovery closes ends the counting of
+    /// its frames.
+    pub fn replacing(&mut self, chain: &Chain, notes: &mut Vec<String>) {
+        if let Some(cpu) = chain.helper_monitor().cpu_time() {
+            self.helper_cpu = cpu;
+        }
         self.replaced_cpu += self.helper_cpu;
         self.helper_cpu = Duration::ZERO;
         #[cfg(target_os = "macos")]
-        if let Some(counting) = &mut self.frames
-            && let Err(error) = counting.restart(chain)
-        {
-            notes.push(error);
+        if self.frames.take().is_some() {
+            notes.push(crate::errors::FRAMES_RECOVERY.to_owned());
         }
         #[cfg(not(target_os = "macos"))]
-        let _ = (chain, notes);
+        let _ = notes;
     }
 
     /// What the run measured since the last report.
@@ -205,13 +208,6 @@ mod frames {
                 stopped,
                 _capture: capture,
             })
-        }
-
-        /// Captures the window of the chain's editor instead, going on counting.
-        pub fn restart(&mut self, chain: &mut Chain) -> Result<(), String> {
-            *self.stopped.lock().unwrap_or_else(PoisonError::into_inner) = None;
-            self._capture = capture(chain, &self.count, &self.stopped)?;
-            Ok(())
         }
 
         pub fn count(&self) -> u64 {

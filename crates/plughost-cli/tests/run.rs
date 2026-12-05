@@ -175,13 +175,14 @@ fn a_tempo_or_time_signature_the_transport_cannot_carry_is_a_usage_error() {
 fn the_run_reports_the_processing_time_of_a_plugin_that_takes_long() {
     let directory = tempfile::tempdir().unwrap();
     let state = directory.path().join("slow.plughost-state");
-    // The fixture sleeps 8 ms in every fourth process call, more than a quantum of 256 frames.
+    // The fixture sleeps 25 ms in every eighth process call, more than a quantum of 256 frames
+    // and than the 10 ms period WASAPI's shared mode keeps to.
     let slow = summary(&run(
         "plughost-test-slow-process.clap",
         &["--seconds", "2"],
         &state,
     ));
-    assert!(measured(&slow, "longest ") >= 8.0, "{slow}");
+    assert!(measured(&slow, "longest ") >= 25.0, "{slow}");
     assert!(measured(&slow, "late ") > 0.0, "{slow}");
     let delay = summary(&run(
         "plughost-test-delay.clap",
@@ -199,7 +200,6 @@ fn the_run_reports_the_processing_time_of_a_plugin_that_takes_long() {
 #[test]
 #[ignore = "needs the test plugins, an output device, a desktop session and screen recording permission"]
 fn the_run_counts_how_often_the_editor_window_changes() {
-    const SECONDS: f64 = 4.0;
     let directory = tempfile::tempdir().unwrap();
     let state = directory.path().join("repaint.plughost-state");
     // The editor paints its window at every frame of the display, and saves how many it painted.
@@ -210,10 +210,11 @@ fn the_run_counts_how_often_the_editor_window_changes() {
     );
     let rate = measured(&summary(&output), "editor ");
     let state = PluginState::from_bytes(&std::fs::read(&state).unwrap()).unwrap();
-    // The gain comes first, then the frames painted while the editor was open, a little longer
-    // than the run played.
+    // The gain comes first, then the frames painted and the seconds since the first, a little
+    // longer than the run counted them.
     let painted = u64::from_le_bytes(state.component()[8..16].try_into().unwrap()) as f64;
-    let painted_rate = painted / SECONDS;
+    let seconds = f64::from_le_bytes(state.component()[16..24].try_into().unwrap());
+    let painted_rate = painted / seconds;
     assert!(painted_rate > 20.0, "{painted} frames painted");
     assert!(
         (rate - painted_rate).abs() < 0.3 * painted_rate,

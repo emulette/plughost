@@ -1034,7 +1034,7 @@ output is `{ schema: 1, stable: false, target, scan, classes: [{ id, format ("vs
 or "skipped"), detail }`. Schema 1 is not stable: fields may still change.
 
 `plughost run <target> [--class <ID>] [--input <file.wav>] [--state <file>] [--quantum <frames>]
-[--no-editor] [--keep-in-front] [--seconds <seconds>] [--tempo <BPM>] [--time-signature <N/D>]`
+[--no-editor] [--keep-in-front] [--frames] [--seconds <seconds>] [--tempo <BPM>] [--time-signature <N/D>]`
 plays the class on a realtime endpoint through the default output device (cpal, 32-bit float),
 asking for callbacks of `--quantum` frames (default 256) within the device's range. Effects
 process the WAV file (hound), looped and converted to the device's rate (rubato), or a tone;
@@ -1049,6 +1049,14 @@ file, `<class ID>.plughost-state` in the current directory unless `--state` name
 existing state file restores it, and refuses one of another class. A plugin that saves no state
 (`FailureKind::Unsupported`) plays without one, and the end writes no file. A helper that exits
 or stalls is recovered with `recover_realtime` from a snapshot taken every few seconds.
+Every 5 seconds, and over the whole run at the end, it reports from `RealtimeStatus` the mean
+completion time since the last report (or the start) and the longest so far, in milliseconds and
+as a share of the quantum (a quantum is late after one quantum), the `late`, `missed` and
+`overflows` counts, and the helper's CPU time (`HelperMonitor::cpu_time`, with the CPU time of
+helpers recoveries replaced) as a share of one core. On macOS, `--frames` also keeps the editor
+in front and counts the changes of its window a second with `Capture::start_window` on
+`editor_window(0)`, which needs screen recording permission; a recovery closes the editor and
+ends the counting.
 
 ## Development and examples
 

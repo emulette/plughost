@@ -32,6 +32,9 @@ pub const RESAMPLE: &str = "could not convert the WAV file to the device's sampl
 #[cfg(target_os = "macos")]
 pub const FRAMES_NOT_COUNTED: &str = "the editor's frames are not counted";
 #[cfg(target_os = "macos")]
+pub const FRAMES_RECOVERY: &str =
+    "the editor's frames are no longer counted: the recovery closed the editor";
+#[cfg(target_os = "macos")]
 pub const NO_EDITOR_WINDOW: &str = "the editor is not open in a window of the helper";
 pub const TEMPO: &str = "the tempo must be a positive number of quarter notes per minute";
 pub const TIME_SIGNATURE: &str = "the time signature must be <beats>/<note value>, with beats above zero and a note value that is a power of two";

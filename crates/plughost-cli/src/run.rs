@@ -322,15 +322,15 @@ fn play(
         }
         if recover {
             let _ = writeln!(out, "the helper stopped; recovering from the last snapshot");
+            let mut notes = Vec::new();
+            measure.replacing(&chain, &mut notes);
+            for note in notes {
+                let _ = writeln!(out, "{note}");
+            }
             // The endpoint moves to the new chain; the callback keeps it.
             chain = chain
                 .recover_realtime(&snapshot.slots)
                 .map_err(|error| ToolError::new(RECOVERY, &error))?;
-            let mut notes = Vec::new();
-            measure.recovered(&mut chain, &mut notes);
-            for note in notes {
-                let _ = writeln!(out, "{note}");
-            }
         } else if second.is_multiple_of(SNAPSHOT_EVERY)
             && !status.resync
             && status.stalled < HANG_AFTER / 10

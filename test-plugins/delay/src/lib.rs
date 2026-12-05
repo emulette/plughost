@@ -35,8 +35,9 @@
 //! state. `slow-process` makes the CLAP side sleep [`SLOW_FOR`] in every [`SLOW_EVERY`]th process
 //! call, longer than a realtime quantum. On macOS, `repaint` gives the CLAP side the `editor`
 //! variant's editor, which paints its window at every frame of the display and saves after the
-//! gain how many frames it painted. `lying-size` gives the CLAP side the same editor, which takes
-//! any size the host sets and goes on reporting its own.
+//! gain how many frames it painted and the seconds since it painted the first. `lying-size` gives
+//! the CLAP side the same editor, which takes any size the host sets and goes on reporting its
+//! own.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is
@@ -93,8 +94,8 @@ pub const LATENCY_CHANGE_AFTER: usize = 2400;
 pub const STALL_AT: u32 = 8;
 /// The `slow-process` variant's CLAP side sleeps [`SLOW_FOR`] in every `SLOW_EVERY`th process
 /// call.
-pub const SLOW_EVERY: u32 = 4;
-pub const SLOW_FOR: std::time::Duration = std::time::Duration::from_millis(8);
+pub const SLOW_EVERY: u32 = 8;
+pub const SLOW_FOR: std::time::Duration = std::time::Duration::from_millis(25);
 /// VST3 parameters: the output gain, whether the last restored state was marked as project
 /// state (read-only), and the MIDI controller mapped to the gain (0: volume, 1: expression).
 const GAIN: ParamID = 0;

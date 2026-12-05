@@ -63,6 +63,7 @@ quantum; how many quanta were late, how many outputs the device missed and how o
 fell a whole ring behind; and the helper's CPU time as a share of one core, its editor's drawing
 included. On macOS, `--frames` also counts how often the editor's window changes, in frames a
 second: it keeps the editor in front, as `--keep-in-front` does, and needs screen recording
-permission, which macOS gives to the terminal application `plughost` runs in.
+permission, which macOS gives to the terminal application `plughost` runs in. A recovery closes
+the editor, which ends the counting.
 
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

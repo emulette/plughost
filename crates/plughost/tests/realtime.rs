@@ -489,8 +489,8 @@ fn a_callback_of_another_size_resyncs_until_the_endpoint_restarts() {
 #[test]
 #[ignore = "needs helper and the slow-process fixture (.ps1 or .sh build scripts)"]
 fn the_completion_times_count_the_quanta_the_callback_missed() {
-    /// The fixture sleeps this long in every fourth process call.
-    const SLOW_FOR: Duration = Duration::from_millis(8);
+    /// The fixture sleeps this long in every eighth process call.
+    const SLOW_FOR: Duration = Duration::from_millis(25);
     /// Longer than a quantum, so a quantum of the slow call's length is late, and shorter than
     /// the slow call, so the callback after it misses its output.
     const SLOW_PACE: Duration = Duration::from_millis(4);

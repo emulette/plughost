@@ -15,8 +15,9 @@
 
 use std::cell::RefCell;
 use std::ffi::c_void;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 use clack_extensions::gui::{
     GuiApiType, GuiConfiguration, GuiSize, PluginGuiImpl, Window as ParentWindow,
@@ -75,6 +76,16 @@ static FRAMES: AtomicU32 = AtomicU32::new(0);
 
 pub fn frames() -> f64 {
     f64::from(FRAMES.load(Ordering::Relaxed))
+}
+
+/// When the `repaint` variant's editor painted its first frame.
+static FIRST_PAINT: OnceLock<Instant> = OnceLock::new();
+
+/// The seconds since the `repaint` variant's editor painted its first frame.
+pub fn painting_seconds() -> f64 {
+    FIRST_PAINT
+        .get()
+        .map_or(0.0, |first| first.elapsed().as_secs_f64())
 }
 
 pub struct Ivars {
@@ -345,6 +356,7 @@ define_class!(
             }) {
                 FRAMES.fetch_add(1, Ordering::Relaxed);
                 if crate::variant::variant() == crate::variant::Variant::Repaint {
+                    FIRST_PAINT.get_or_init(Instant::now);
                     let _: () = unsafe { msg_send![self, paint] };
                 }
             }

@@ -918,13 +918,18 @@ impl PluginStateImpl for MainThread<'_> {
             )?;
             output.write_all(&shared.transport_beats.load(Ordering::Relaxed).to_le_bytes())?;
         }
-        // The frames its editor drew, little-endian (u64).
+        // The frames its editor drew, little-endian (u64), and the seconds since it drew the
+        // first (f64).
         if variant() == Variant::Repaint {
             #[cfg(target_os = "macos")]
-            let frames = crate::editor::frames() as u64;
+            let (frames, seconds) = (
+                crate::editor::frames() as u64,
+                crate::editor::painting_seconds(),
+            );
             #[cfg(not(target_os = "macos"))]
-            let frames = 0u64;
+            let (frames, seconds) = (0u64, 0.0f64);
             output.write_all(&frames.to_le_bytes())?;
+            output.write_all(&seconds.to_le_bytes())?;
         }
         Ok(())
     }
