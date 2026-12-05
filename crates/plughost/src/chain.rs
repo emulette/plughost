@@ -505,9 +505,10 @@ impl Chain {
     /// Asks the open editor of `slot` to take `width` by `height`, as a user dragging its window
     /// there would: the editor may adjust the size first (VST3 `checkSizeConstraint`, CLAP
     /// `gui.adjust_size`), and its window takes the size the editor took, which this returns. A
-    /// window the system keeps smaller, as within the screen, offers the editor its own size in
-    /// turn, and this returns the size the editor took then. `None` when the editor keeps its own size: it is not open, hidden, draws in a window of
-    /// its own, takes no host sizes, or refused this one. A size of zero or over `i32::MAX` in a
+    /// window the system keeps to another size, within the screen or no smaller than its
+    /// smallest window, offers the editor that size in turn, and this returns the size the
+    /// editor took then. `None` when the editor keeps its own size: it is not open, hidden, draws
+    /// in a window of its own, takes no host sizes, or refused this one. A size of zero or over `i32::MAX` in a
     /// dimension fails as [`InputError::EditorSize`](crate::InputError::EditorSize).
     pub fn resize_editor(
         &mut self,

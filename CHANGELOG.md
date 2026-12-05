@@ -29,7 +29,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
   often the editor's window changes a second, with screen recording permission.
 - `Chain::resize_editor` asks an open editor to take a size, as dragging its window would, and
   returns the size the editor took after adjusting it, offering it the size its window got when
-  the system keeps the window smaller; `Chain::editor_size` asks the editor for the size it
+  the system keeps the window to another size; `Chain::editor_size` asks the editor for the size it
   reports, which a correct editor keeps equal to the size it took. Their formats' side is the new
   `HostedPlugin::editor_size`. A size of zero or over `i32::MAX` fails as the new
   `InputError::EditorSize`.

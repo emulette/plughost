@@ -812,10 +812,10 @@ It fails as unsupported in a remote helper.
 `resize_editor(slot, width, height)` asks an open editor to take a size, as dragging its window
 would: the editor may adjust it first (VST3 `checkSizeConstraint`, CLAP `gui.adjust_size`), its
 window takes the size it took, and that size is returned, or `None` when the editor keeps its own
-(closed, hidden, floating, not resizable, or the size refused). A window the system keeps smaller
-(within the screen) offers the editor its size in turn, and the size the editor then took is
-returned. A size of zero or over `i32::MAX` fails with `InputError::EditorSize`. `editor_size(slot)` asks the
-editor for the size it reports now (VST3 `getSize`, CLAP `get_size`; `None` for an Audio Unit's
+(closed, hidden, floating, not resizable, or the size refused). A window the system keeps to
+another size (within the screen, or no smaller than its smallest window) offers the editor that
+size in turn, and the size the editor then took is returned. A size of zero or over `i32::MAX`
+fails with `InputError::EditorSize`. `editor_size(slot)` asks the editor for the size it reports now (VST3 `getSize`, CLAP `get_size`; `None` for an Audio Unit's
 view or a closed editor), which a correct editor keeps equal to the size it took. Sizes are in
 points on macOS and physical pixels on Windows. Opening an editor without a window server session
 or display (macOS), or without a visible window station or monitor (Windows), as in a service or

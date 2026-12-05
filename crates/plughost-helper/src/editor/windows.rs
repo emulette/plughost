@@ -444,10 +444,19 @@ impl EditorWindow {
         let accepted = plugin.resize_editor(width, height)?;
         self.state.unmaximize();
         self.state.resize(accepted.0, accepted.1);
-        // The system keeps a window within its largest size, so the editor is offered the size
-        // the window got.
-        self.follow(plugin);
-        Some(self.state.size.get())
+        // The system keeps a window between its smallest and largest sizes, which `resize`
+        // records: the editor is offered the size the window got.
+        let got = self.state.size.get();
+        if got == accepted {
+            return Some(accepted);
+        }
+        let Some(taken) = plugin.resize_editor(got.0, got.1) else {
+            return Some(accepted);
+        };
+        if taken != got {
+            self.state.resize(taken.0, taken.1);
+        }
+        Some(taken)
     }
 
     pub fn close(self, plugin: &mut dyn HostedPlugin) {
