@@ -4,6 +4,7 @@
 //! timeout, so they use overlapped I/O; Unix sockets are polled.
 
 use std::io;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use interprocess::local_socket::Stream;
@@ -38,8 +39,9 @@ pub(super) struct Transport {
     pipe: Option<pipe::Pipe>,
     decoder: FrameDecoder,
     greeted: bool,
-    /// The frame being written, and how much of it was written.
-    outgoing: Vec<u8>,
+    /// The frame being written, and how much of it was written. A Windows write that outlives
+    /// its timeout shares the frame, so it stays alive and unchanged until the write ends.
+    outgoing: Arc<Vec<u8>>,
     written: usize,
 }
 
@@ -49,7 +51,7 @@ impl Transport {
             pipe: Some(pipe::Pipe::new(stream)?),
             decoder: FrameDecoder::default(),
             greeted: false,
-            outgoing: Vec::new(),
+            outgoing: Arc::default(),
             written: 0,
         })
     }
@@ -60,8 +62,9 @@ impl Transport {
         if self.pipe.is_none() || self.written < self.outgoing.len() {
             return Err(Unqueued::Closed);
         }
-        encode_message(&mut self.outgoing, request).map_err(|_| {
-            self.outgoing.shrink_to(RETAINED_BYTES);
+        let outgoing = Arc::make_mut(&mut self.outgoing);
+        encode_message(outgoing, request).map_err(|_| {
+            outgoing.shrink_to(RETAINED_BYTES);
             Unqueued::Unencodable
         })?;
         self.written = 0;
@@ -74,16 +77,16 @@ impl Transport {
         let deadline = Instant::now().checked_add(timeout);
         let pipe = self.pipe.as_mut().ok_or(Stopped::Closed)?;
         while self.written < self.outgoing.len() {
-            match pipe.write(&self.outgoing[self.written..], remaining(deadline, timeout)) {
+            match pipe.write(&self.outgoing, self.written, remaining(deadline, timeout)) {
                 Ok(Some(0)) | Err(_) => return Err(Stopped::Closed),
                 Ok(Some(count)) => self.written += count,
                 Ok(None) => return Err(Stopped::TimedOut),
             }
         }
-        // An incomplete write keeps `outgoing` unchanged, so the next flush passes the bytes the
-        // write in progress copied.
-        self.outgoing.clear();
-        self.outgoing.shrink_to(RETAINED_BYTES);
+        // The finished write released its share, so the frame's allocation is reused.
+        let outgoing = Arc::make_mut(&mut self.outgoing);
+        outgoing.clear();
+        outgoing.shrink_to(RETAINED_BYTES);
         self.written = 0;
         Ok(())
     }
@@ -118,7 +121,7 @@ impl Transport {
     pub fn close(&mut self) {
         // Drop cancels and completes any pending Windows write before its storage is released.
         self.pipe = None;
-        self.outgoing = Vec::new();
+        self.outgoing = Arc::default();
         self.written = 0;
         self.decoder = FrameDecoder::default();
     }
@@ -136,6 +139,7 @@ fn remaining(deadline: Option<Instant>, timeout: Duration) -> Duration {
 mod pipe {
     use std::io;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::sync::Arc;
     use std::time::Duration;
 
     use interprocess::local_socket::Stream;
@@ -160,17 +164,17 @@ mod pipe {
         pending_write: Option<Box<PendingWrite>>,
     }
 
-    /// Kernel-owned progress for the one outstanding write, and the bytes it reads. The write
-    /// owns its bytes, so no caller's buffer has to outlive it. Boxing it keeps the OVERLAPPED's
-    /// address stable when the transport moves to another thread.
+    /// Kernel-owned progress for the one outstanding write, and a share of the frame it reads,
+    /// which keeps the frame alive and unchanged without relying on the caller. Boxing it keeps
+    /// the OVERLAPPED's address stable when the transport moves to another thread.
     struct PendingWrite {
         overlapped: OVERLAPPED,
-        data: Vec<u8>,
+        frame: Arc<Vec<u8>>,
     }
 
     // SAFETY: no field is read or changed by Rust while Windows owns the operation. Every
     // operation needs `&mut Pipe`; the event and pipe handles have no thread affinity. Pipe's
-    // Drop cancels and joins the operation before this box or its bytes can be freed.
+    // Drop cancels and joins the operation before this box or its frame can be released.
     unsafe impl Send for PendingWrite {}
     // SAFETY: shared references to Pipe expose no OVERLAPPED access or concurrent I/O. All
     // progress is obtained through Windows' synchronization APIs under exclusive Pipe access.
@@ -215,28 +219,34 @@ mod pipe {
             })
         }
 
-        /// Writes from `buffer`, returning the byte count or `None` when the timeout passes first.
-        /// A write that times out stays in progress with its own copy of the bytes: the next
-        /// call waits for it instead of starting another, and its count covers those bytes, so
-        /// the caller passes the same bytes again.
-        pub fn write(&mut self, buffer: &[u8], timeout: Duration) -> io::Result<Option<usize>> {
+        /// Writes from `frame[start..]`, returning the byte count or `None` when the timeout passes
+        /// first. A write that times out stays in progress, sharing the frame: the next call
+        /// waits for it instead of starting another, so the caller passes the same position
+        /// again.
+        pub fn write(
+            &mut self,
+            frame: &Arc<Vec<u8>>,
+            start: usize,
+            timeout: Duration,
+        ) -> io::Result<Option<usize>> {
             let handle = self.handle.as_raw_handle();
             if self.pending_write.is_none() {
-                let length = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
                 let mut write = Box::new(PendingWrite {
                     // SAFETY: OVERLAPPED is plain C data, boxed so it stays in place while the
                     // write is in progress.
                     overlapped: unsafe { std::mem::zeroed() },
-                    data: buffer[..length as usize].to_vec(),
+                    frame: Arc::clone(frame),
                 });
                 write.overlapped.hEvent = self.write_event.as_raw_handle();
-                // SAFETY: `write` owns the bytes and the OVERLAPPED, and stays in
-                // `pending_write` until the write completes or `Drop` has cancelled and waited
-                // for it.
+                let bytes = &write.frame[start..];
+                let length = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+                // SAFETY: `write` shares the frame, which no one can change while it is shared,
+                // and owns the OVERLAPPED. It stays in `pending_write` until the write completes
+                // or `Drop` has cancelled and waited for it.
                 let started = unsafe {
                     WriteFile(
                         handle,
-                        write.data.as_ptr(),
+                        bytes.as_ptr(),
                         length,
                         std::ptr::null_mut(),
                         &mut write.overlapped,
@@ -332,7 +342,7 @@ mod pipe {
 
     impl Drop for Pipe {
         /// Stops a write still in progress and waits for it, so that neither its OVERLAPPED nor
-        /// the bytes it reads are freed while Windows uses them. The owner terminates the helper
+        /// the frame it reads is released while Windows uses them. The owner terminates the helper
         /// first, so the stream is abandoned either way.
         fn drop(&mut self) {
             if let Some(write) = &self.pending_write {
@@ -376,8 +386,15 @@ mod pipe {
             self.retry(timeout, PollFlags::IN, |stream| stream.read(buffer))
         }
 
-        /// Writes from `buffer`, returning the byte count or `None` when the timeout passes first.
-        pub fn write(&mut self, buffer: &[u8], timeout: Duration) -> io::Result<Option<usize>> {
+        /// Writes from `frame[start..]`, returning the byte count or `None` when the timeout passes
+        /// first.
+        pub fn write(
+            &mut self,
+            frame: &[u8],
+            start: usize,
+            timeout: Duration,
+        ) -> io::Result<Option<usize>> {
+            let buffer = &frame[start..];
             self.retry(timeout, PollFlags::OUT, |stream| {
                 // Per-send suppression works even if the peer disconnected before accept.
                 // rustix does not expose Apple's flag, so take it from the system bindings.
