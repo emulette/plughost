@@ -15,37 +15,12 @@ use plughost::{
 
 mod support;
 
+use support::realtime::{
+    GAIN, LATENCY, PACE, PRIMING, QUANTUM, RESYNC, STALL_AT, Stereo, silence, sine, started,
+};
 use support::{delay, delay_variant, fixture, prepare, routing, spawn, spawn_with};
 
-const QUANTUM: usize = 128;
-/// The delay fixture's latency, by which it passes its input through.
-const LATENCY: usize = 480;
-/// The time the manual driver leaves between callbacks.
-const PACE: Duration = Duration::from_millis(10);
-/// The process call the `stall-in-process` fixture holds up, counted from 0.
-const STALL_AT: usize = 8;
-/// The CLAP delay fixture's gain parameter.
-const GAIN: u64 = 0;
-
 const PROCESSED: RealtimeOutput = RealtimeOutput::Processed;
-const PRIMING: RealtimeOutput = RealtimeOutput::Fallback(plughost::FallbackReason::Priming);
-const RESYNC: RealtimeOutput = RealtimeOutput::Fallback(plughost::FallbackReason::Resync);
-
-type Stereo = [Vec<f32>; 2];
-
-fn silence(frames: usize) -> Stereo {
-    [vec![0.0; frames], vec![0.0; frames]]
-}
-
-/// Callback `index`'s input: a different sine on each channel.
-fn sine(index: usize) -> Stereo {
-    let channel = |offset: f32| {
-        (0..QUANTUM)
-            .map(|frame| (((index * QUANTUM + frame) as f32) * 0.01 + offset).sin() * 0.5)
-            .collect()
-    };
-    [channel(0.0), channel(1.0)]
-}
 
 /// Serves one callback with `events`, returning what it played and produced.
 fn serve(
@@ -109,13 +84,6 @@ fn prepared(plugin: &PluginRef, state: Option<&plughost::PluginState>) -> Chain 
             .unwrap();
     }
     chain
-}
-
-/// A started endpoint for the prepared chain.
-fn started(chain: &mut Chain, config: &RealtimeConfig) -> RealtimeEndpoint {
-    let endpoint = chain.realtime_endpoint(config).unwrap();
-    chain.start_realtime().unwrap();
-    endpoint
 }
 
 /// Whether each channel of `outputs`, end to end, is `inputs` end to end delayed by `delay`

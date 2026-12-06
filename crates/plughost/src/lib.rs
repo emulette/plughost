@@ -105,3 +105,16 @@ pub use scan::{
 #[cfg(fuzzing)]
 #[doc(hidden)]
 pub use scan::fuzz;
+
+// The owners and errors move and are shared across threads, the endpoint moves to the audio
+// callback's thread, and cancellers and monitors are called from control threads.
+const _: () = {
+    const fn shared<T: Send + Sync>() {}
+    const fn movable<T: Send>() {}
+    shared::<Chain>();
+    shared::<Scanner>();
+    shared::<Error>();
+    shared::<ChainCanceller>();
+    shared::<HelperMonitor>();
+    movable::<RealtimeEndpoint>();
+};

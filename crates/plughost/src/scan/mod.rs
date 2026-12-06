@@ -1,7 +1,5 @@
 //! Scanning installed plugins in helper processes, one helper per bundle.
 
-#[cfg(test)]
-mod benchmark;
 mod bundle;
 mod cache;
 #[cfg(test)]

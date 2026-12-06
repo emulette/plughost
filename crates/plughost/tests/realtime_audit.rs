@@ -7,7 +7,6 @@
 #![cfg(feature = "realtime-audit")]
 
 use std::thread;
-use std::time::Duration;
 
 use plughost::{
     AutomationEvent, BlockContext, Event, Events, Fallback, FallbackReason, Layout,
@@ -16,16 +15,11 @@ use plughost::{
 
 mod support;
 
+use support::realtime::{PACE, QUANTUM, STALL_AT};
 use support::{delay, delay_variant, prepare, routing, spawn, spawn_with, synth};
 
 #[global_allocator]
 static ALLOCATOR: plughost_core::audit::Allocator = plughost_core::audit::Allocator;
-
-const QUANTUM: usize = 128;
-/// The time left between callbacks, far more than the helper needs for a quantum.
-const PACE: Duration = Duration::from_millis(10);
-/// The process call the `stall-in-process` fixture holds up, counted from 0.
-const STALL_AT: usize = 8;
 
 /// One callback of `frames` frames on `inputs` input channels, after the pace.
 fn call(

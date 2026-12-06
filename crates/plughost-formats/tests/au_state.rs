@@ -314,28 +314,3 @@ fn prepare_applies_a_restore_the_unit_did_not_take_before_allocation() {
     assert_eq!(timing.latency, 16);
     assert_eq!(timing.tail, Tail::Samples(16));
 }
-
-#[test]
-#[ignore = "AU instantiation benchmark; run in release mode with --nocapture"]
-fn au_instantiation_benchmark() {
-    use std::io::Write;
-    let _serial = SERIAL.lock().unwrap();
-    let first = plugin();
-    let expected = first.info().clone();
-    drop(first);
-    let started = std::time::Instant::now();
-    for _ in 0..300 {
-        // SAFETY: the tests load only the repository's fixtures and Apple's own units.
-        let mut unit = unsafe { Plugin::new(expected.id.class_id().as_str()) }.unwrap();
-        assert_eq!(unit.info().name, expected.name);
-        assert_eq!(unit.info().vendor, expected.vendor);
-        assert_eq!(unit.info().sdk_version, expected.sdk_version);
-        assert_eq!(unit.parameters().len(), 2);
-    }
-    writeln!(
-        std::io::stdout(),
-        "instances=300 ms={:.3}",
-        started.elapsed().as_secs_f64() * 1000.0
-    )
-    .unwrap();
-}

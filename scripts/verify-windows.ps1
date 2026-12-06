@@ -15,10 +15,9 @@ Push-Location $root
 try {
     Invoke-Step 'pwsh' @('-NoProfile', '-File', "$PSScriptRoot/build-test-plugins.ps1")
     Invoke-Step 'pwsh' @('-NoProfile', '-File', "$PSScriptRoot/build-helper.ps1")
-    # Benchmarks are ignored tests too; they run on their own, in release mode. `plughost run` plays
-    # through the default output device, which needs an active render endpoint; hosted runners have
-    # none.
-    $skip = @('--skip', 'benchmark')
+    # `plughost run` plays through the default output device, which needs an active render
+    # endpoint; hosted runners have none.
+    $skip = @()
     $render = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render'
     $active = @(Get-ChildItem $render -ErrorAction SilentlyContinue |
         Where-Object { (Get-ItemProperty $_.PSPath).DeviceState -eq 1 })

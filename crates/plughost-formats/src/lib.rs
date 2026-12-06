@@ -63,3 +63,9 @@ pub use hosted::{BlockProcessor, EditorRequest, EditorView, HostedPlugin, Resize
 
 #[cfg(test)]
 mod preset_corpus;
+
+// Errors cross from the processing thread to the thread that owns the plugin.
+const _: () = {
+    const fn shared<T: Send + Sync>() {}
+    shared::<Error>();
+};

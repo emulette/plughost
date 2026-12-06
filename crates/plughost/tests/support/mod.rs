@@ -6,6 +6,7 @@
 
 #[cfg(target_os = "macos")]
 pub mod desktop;
+pub mod realtime;
 pub mod stall;
 
 /// Desktop activation is process-global; editor tests in one test executable run serially. A

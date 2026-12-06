@@ -1,8 +1,6 @@
 //! Additional application heap used while sending caller-owned state to a native helper.
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::io::Write;
-use std::time::{Duration, Instant};
 
 use plughost::{PluginFormat, StatePurpose};
 
@@ -63,24 +61,16 @@ unsafe impl GlobalAlloc for Counting {
     }
 }
 
-struct Measurement {
-    heap: Heap,
-    elapsed: Duration,
-}
-
-fn measure<T>(action: impl FnOnce() -> T) -> (T, Measurement) {
+fn measure<T>(action: impl FnOnce() -> T) -> (T, Heap) {
     HEAP.set(Heap {
         enabled: true,
         ..Heap::default()
     });
-    let started = Instant::now();
     let result = action();
-    let elapsed = started.elapsed();
-    let heap = HEAP.replace(Heap::default());
-    (result, Measurement { heap, elapsed })
+    (result, HEAP.replace(Heap::default()))
 }
 
-fn transfer(payload: usize) -> [Measurement; 2] {
+fn transfer(payload: usize) -> [Heap; 2] {
     let mut chain = support::spawn(&[support::delay(PluginFormat::Clap)]);
     chain.set_parameter(0, 0, 0.375).unwrap();
     let saved = chain.save_state(0, StatePurpose::Project).unwrap();
@@ -104,32 +94,13 @@ fn transfer(payload: usize) -> [Measurement; 2] {
 #[ignore = "needs helper and native delay fixture"]
 fn state_transfer_releases_large_scratch() {
     const PAYLOAD: usize = 8 << 20;
-    for measurement in transfer(PAYLOAD) {
-        assert!(
-            measurement.heap.bytes < 1 << 20,
-            "retained {}",
-            measurement.heap.bytes
-        );
+    for heap in transfer(PAYLOAD) {
+        assert!(heap.bytes < 1 << 20, "retained {}", heap.bytes);
         // One encoded copy of the state; a second copy of the payload would exceed this.
         assert!(
-            measurement.heap.peak < (PAYLOAD + PAYLOAD / 2) as isize,
+            heap.peak < (PAYLOAD + PAYLOAD / 2) as isize,
             "peak {}",
-            measurement.heap.peak
+            heap.peak
         );
-    }
-}
-
-#[test]
-#[ignore = "state transfer benchmark; run in release mode with --nocapture"]
-fn state_transfer_benchmark() {
-    for (operation, measurement) in ["restore", "recover"].into_iter().zip(transfer(64 << 20)) {
-        writeln!(
-            std::io::stdout(),
-            "operation={operation} payload_mib=64 peak_bytes={} retained_bytes={} ms={:.3}",
-            measurement.heap.peak,
-            measurement.heap.bytes,
-            measurement.elapsed.as_secs_f64() * 1000.0
-        )
-        .unwrap();
     }
 }

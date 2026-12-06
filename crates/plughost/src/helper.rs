@@ -3,8 +3,6 @@
 mod listener;
 mod process;
 #[cfg(test)]
-mod scan_benchmark;
-#[cfg(test)]
 mod tests;
 mod transport;
 pub use process::{ChainCanceller, HelperMonitor};

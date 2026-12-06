@@ -186,7 +186,7 @@ On macOS:
 scripts/build-test-plugins.sh
 scripts/macos/auval-test-au.sh
 scripts/build-helper.sh
-cargo test --workspace --locked -- --include-ignored --skip benchmark
+cargo test --workspace --locked -- --include-ignored
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked

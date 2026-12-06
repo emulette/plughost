@@ -13,42 +13,17 @@ use plughost::{
 
 mod support;
 
+use support::realtime::{GAIN, PACE, PRIMING, QUANTUM, RESYNC, STALL_AT, Stereo, silence, sine};
 use support::{delay, delay_variant, prepare, prepared_delay, routing, spawn, spawn_with};
 
-const QUANTUM: usize = 128;
-/// The time the manual driver leaves between callbacks.
-const PACE: Duration = Duration::from_millis(10);
-/// The process call the `stall-in-process` fixture holds up, counted from 0.
-const STALL_AT: usize = 8;
-/// The delay fixture's gain parameter.
-const GAIN: u64 = 0;
 /// How long the application in these tests waits for a stalled helper before recovering.
 const HANG: Duration = Duration::from_millis(100);
-
-type Stereo = [Vec<f32>; 2];
-
-const PRIMING: RealtimeOutput = RealtimeOutput::Fallback(FallbackReason::Priming);
-const RESYNC: RealtimeOutput = RealtimeOutput::Fallback(FallbackReason::Resync);
-
-fn silence() -> Stereo {
-    [vec![0.0; QUANTUM], vec![0.0; QUANTUM]]
-}
-
-/// Callback `index`'s input: a different sine on each channel.
-fn sine(index: usize) -> Stereo {
-    let channel = |offset: f32| {
-        (0..QUANTUM)
-            .map(|frame| (((index * QUANTUM + frame) as f32) * 0.01 + offset).sin() * 0.5)
-            .collect()
-    };
-    [channel(0.0), channel(1.0)]
-}
 
 /// One callback of the manual driver, with callback `index`'s input.
 fn callback(endpoint: &mut RealtimeEndpoint, index: usize) -> (RealtimeOutput, Stereo) {
     thread::sleep(PACE);
     let input = sine(index);
-    let mut output = silence();
+    let mut output = silence(QUANTUM);
     let [left, right] = &mut output;
     let played = endpoint
         .process_audio_f32(
@@ -73,7 +48,7 @@ fn offline(slots: &[plughost::ChainSlot], first: usize, callbacks: usize) -> Vec
     (first..first + callbacks)
         .map(|index| {
             let input = sine(index);
-            let mut output = silence();
+            let mut output = silence(QUANTUM);
             let [left, right] = &mut output;
             chain
                 .process_audio_f32(
@@ -206,7 +181,7 @@ fn crash_recovery(plugin: PluginRef) {
             .iter()
             .all(|&(_, output, _)| output == RESYNC)
     );
-    assert_eq!(played[start].2, silence());
+    assert_eq!(played[start].2, silence(QUANTUM));
     let expected = offline(&snapshot.slots, played[start].0, PROCESSED);
     for (offset, (index, output, samples)) in played[start + 1..].iter().enumerate() {
         assert_eq!(*output, RealtimeOutput::Processed, "callback {index}");

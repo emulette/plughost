@@ -16,31 +16,8 @@ use plughost::{
 
 mod support;
 
+use support::realtime::{LATENCY, PACE, QUANTUM, STALL_AT, Stereo, silence, sine, started};
 use support::{delay, delay_variant, prepare, routing, spawn, spawn_with, stereo_config};
-
-const QUANTUM: usize = 128;
-/// The delay fixture's latency, by which it passes its input through.
-const LATENCY: usize = 480;
-/// The time the manual driver leaves between callbacks.
-const PACE: Duration = Duration::from_millis(10);
-/// The process call the `stall-in-process` fixture holds up, counted from 0.
-const STALL_AT: u64 = 8;
-
-type Stereo = [Vec<f32>; 2];
-
-fn silence(frames: usize) -> Stereo {
-    [vec![0.0; frames], vec![0.0; frames]]
-}
-
-/// Callback `index`'s input: a different sine on each channel.
-fn sine(index: usize) -> Stereo {
-    let channel = |offset: f32| {
-        (0..QUANTUM)
-            .map(|frame| (((index * QUANTUM + frame) as f32) * 0.01 + offset).sin() * 0.5)
-            .collect()
-    };
-    [channel(0.0), channel(1.0)]
-}
 
 /// Serves one callback in the endpoint's quantum, or in the input's length.
 fn serve(endpoint: &mut RealtimeEndpoint, input: &Stereo) -> (RealtimeOutput, Stereo) {
@@ -97,13 +74,6 @@ fn offline(plugin: &PluginRef, callbacks: usize) -> Vec<Stereo> {
             output
         })
         .collect()
-}
-
-/// A started endpoint for the prepared chain.
-fn started(chain: &mut Chain, config: &RealtimeConfig) -> RealtimeEndpoint {
-    let endpoint = chain.realtime_endpoint(config).unwrap();
-    chain.start_realtime().unwrap();
-    endpoint
 }
 
 #[test]
@@ -531,7 +501,7 @@ fn a_stalled_plugin_misses_overflows_and_recovers_after_a_restart() {
     prepare(&mut chain);
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
     let mut last = silence(QUANTUM);
-    for index in 0..=STALL_AT as usize {
+    for index in 0..=STALL_AT {
         last = callback(&mut endpoint, &sine(index)).1;
     }
     // The helper holds up the quantum just submitted; the next two callbacks miss its output and
@@ -575,7 +545,7 @@ fn a_stalled_plugin_misses_overflows_and_recovers_after_a_restart() {
             status.overflows,
             status.late
         ),
-        (STALL_AT, 2, 1, late_before + 3)
+        (STALL_AT as u64, 2, 1, late_before + 3)
     );
 
     chain.stop_realtime().unwrap();
