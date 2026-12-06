@@ -229,6 +229,7 @@ fn the_run_counts_how_often_the_editor_window_changes() {
 
 /// The frames a second the `repaint` fixture's editor had due and presented, and the run's
 /// summary.
+#[cfg(target_os = "macos")]
 struct Presenting {
     due: f64,
     presented: f64,
@@ -236,6 +237,7 @@ struct Presenting {
 }
 
 /// What the `repaint` fixture's editor did in a run of 4 seconds with `arguments`.
+#[cfg(target_os = "macos")]
 fn presenting(arguments: &[&str]) -> Presenting {
     let directory = tempfile::tempdir().unwrap();
     let state = directory.path().join("repaint.plughost-state");
