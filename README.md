@@ -161,7 +161,10 @@ failed, and 2 when it could not run; `--json` prints the report, whose schema is
 Enter or `--seconds` ends the run, it saves the plugin's state, if any, to a file the next run
 restores. `plughost render` renders a mono or stereo WAV file through the plugin into another,
 at the plugin's sample rate and back, aligned and with the plugin's tail, or plays a `.mid` or
-`.midi` file through an instrument into a WAV file; `--state` restores a state file first. A `.component` bundle need not be installed. The command is its own helper. See the
+`.midi` file through an instrument into a WAV file; `--state` restores a state file first. The
+[REAPER script](https://github.com/emulette/plughost/blob/v0.2.10/scripts/reaper/render-midi.lua)
+renders a MIDI file through an instrument in REAPER the same way, to compare the two renders.
+A `.component` bundle need not be installed. The command is its own helper. See the
 [crate README](https://github.com/emulette/plughost/blob/v0.2.10/crates/plughost-cli/README.md)
 for every option.
 
