@@ -86,7 +86,10 @@ With the `file` feature (`plughost = { version = "=0.2.10", features = ["file"] 
 a block at a time: the input is converted to the chain's sample rate and its channels fed to the
 chain's input as `WavOptions::channels` says, and the output, aligned and with its tail, is
 converted back to the input's rate or another and written as 8-, 16-, 24- or 32-bit integers or
-32-bit floats. `read_wav` reads a file at any rate, and `wav_info` reads a file's header.
+32-bit floats. `render_midi` plays a Standard MIDI File of type 0 or 1 through a chain, such as
+an instrument, into a WAV file: every track's messages reach the chain's event input at the
+samples of the file's tempo map, with a playing transport that carries its tempo, time signature
+and position. `read_wav` reads a file at any rate, and `wav_info` reads a file's header.
 
 ## Realtime processing
 
@@ -147,7 +150,7 @@ Query plugin capabilities before relying on optional native behavior.
 cargo install --locked plughost-cli
 plughost check <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--json]
 plughost run <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--input file.wav]
-plughost render <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> <in.wav> <out.wav>
+plughost render <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> <in.wav | song.mid> <out.wav>
 ```
 
 `plughost check` runs each class of the target through its format's API in a helper: processing
@@ -157,8 +160,8 @@ failed, and 2 when it could not run; `--json` prints the report, whose schema is
 `plughost run` plays the plugin through the default output device with its editor open. When
 Enter or `--seconds` ends the run, it saves the plugin's state, if any, to a file the next run
 restores. `plughost render` renders a mono or stereo WAV file through the plugin into another,
-at the plugin's sample rate and back, aligned and with the plugin's tail; `--state` restores a
-state file first. A `.component` bundle need not be installed. The command is its own helper. See the
+at the plugin's sample rate and back, aligned and with the plugin's tail, or plays a `.mid` or
+`.midi` file through an instrument into a WAV file; `--state` restores a state file first. A `.component` bundle need not be installed. The command is its own helper. See the
 [crate README](https://github.com/emulette/plughost/blob/v0.2.10/crates/plughost-cli/README.md)
 for every option.
 

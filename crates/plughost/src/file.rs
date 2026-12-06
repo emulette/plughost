@@ -1,6 +1,7 @@
-//! WAV files in and out of a chain, with the `file` feature: [`render_wav`] renders a file through
-//! a prepared chain into another file, and [`read_wav`] reads a file at the rate an application
-//! plays at.
+//! WAV files in and out of a chain, and Standard MIDI Files played through one, with the `file`
+//! feature: [`render_wav`] renders a WAV file through a prepared chain into another file,
+//! [`render_midi`] plays a MIDI file through a chain, such as an instrument, into a WAV file, and
+//! [`read_wav`] reads a file at the rate an application plays at.
 //!
 //! [`render_wav`] reads and writes a block at a time, so it never holds a long file whole. A file
 //! whose rate differs from the chain's is converted to the chain's rate on the way in, and the
@@ -11,6 +12,7 @@
 //! [`RenderSession::finish`]'s rules.
 
 mod errors;
+mod midi;
 mod resample;
 mod wav;
 
@@ -20,8 +22,8 @@ use std::path::Path;
 pub use errors::FileError;
 
 use crate::{
-    Chain, ChannelAdaptation, Error, Events, Process, RenderInput, RenderOptions, RenderSession,
-    RenderStatus,
+    Chain, ChannelAdaptation, Error, Events, Process, RenderInput, RenderOptions, RenderProgress,
+    RenderSession, RenderStatus,
 };
 use resample::Resample;
 
@@ -73,11 +75,34 @@ impl Default for WavOptions {
     }
 }
 
-/// What [`render_wav`] wrote.
+/// How [`render_midi`] renders and writes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct MidiOptions {
+    /// The output's sample rate; the chain's when `None`, the default.
+    pub sample_rate: Option<u32>,
+    /// The output's sample format; [`WavFormat::Int24`] by default. Integer formats round to the
+    /// nearest step, without dither, and clip at full scale.
+    pub format: WavFormat,
+    /// The tail rendered after the song; [`RenderOptions::default`] by default.
+    pub render: RenderOptions,
+}
+
+impl Default for MidiOptions {
+    fn default() -> MidiOptions {
+        MidiOptions {
+            sample_rate: None,
+            format: WavFormat::Int24,
+            render: RenderOptions::default(),
+        }
+    }
+}
+
+/// What [`render_wav`] or [`render_midi`] wrote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct WavRendered {
-    /// Frames in the output file: the input's and the tail's, at the output's rate.
+    /// Frames in the output file: the input's or the song's, and the tail's, at the output's rate.
     pub frames: u64,
     /// The output's sample rate.
     pub sample_rate: u32,
@@ -147,6 +172,42 @@ pub fn render_wav(
     render_with(chain, input, output, options)
 }
 
+/// Plays the Standard MIDI File `input` through `chain` into the WAV file `output`, and returns
+/// what it wrote.
+///
+/// The chain must be prepared for `f32` audio at a whole-number sample rate, and is not reset
+/// first. A file of type 0 or 1 plays its tracks together, with its division in ticks per
+/// quarter note or in SMPTE frames; a track damaged partway plays up to the damage. Every
+/// track's channel messages and complete system exclusive messages go, in time order and on their
+/// own channels, to the chain's event input port 0; a system exclusive message divided into
+/// packets or with a status byte inside, and the other meta events, are left out. Each message
+/// falls on the sample nearest its time, counted exactly from the start by the file's tempos,
+/// which apply to every track, at 120 quarter notes a minute in 4/4 until the first. The
+/// transport plays throughout, and gives each block its sample, quarter note, bar, tempo and
+/// time signature; a time signature change starts a bar, and bars count from 0. Audio inputs the
+/// chain has take silence. The song lasts until the track that ends last ends, or until just
+/// after the last message, and the tail follows it by `options.render`. The chain's latency is
+/// removed, so each message's sound starts at its time. The output, the chain's output channels,
+/// is converted to `options.sample_rate` and written in `options.format`, to a temporary file
+/// next to `output` that replaces `output` once complete.
+///
+/// # Errors
+///
+/// [`FileError::Midi`] for an input that cannot be read, is not a Standard MIDI File, is of
+/// type 2, has a damaged header, tempo or time signature, or lasts longer than the output file
+/// holds, [`FileError::NoOutput`] for a chain without audio outputs, [`FileError::SampleRate`]
+/// for a rate that cannot be converted, [`FileError::Render`] for the chain's errors, among them
+/// a chain without an event input and more messages on one sample than a block holds, and
+/// [`FileError::Write`] for an output that cannot be written.
+pub fn render_midi(
+    chain: &mut Chain,
+    input: &Path,
+    output: &Path,
+    options: &MidiOptions,
+) -> Result<WavRendered, FileError> {
+    midi::render(chain, input, output, options)
+}
+
 /// Reads the WAV file at `path` as planar audio, one vector per channel, converted to
 /// `sample_rate`.
 ///
@@ -203,11 +264,7 @@ fn render_with<P: Process<f32, Error = Error>>(
     if outputs == 0 {
         return Err(FileError::NoOutput);
     }
-    let chain_rate = processor.sample_rate();
-    if chain_rate.fract() != 0.0 || !(1.0..=f64::from(u32::MAX)).contains(&chain_rate) {
-        return Err(FileError::SampleRate(chain_rate));
-    }
-    let chain_rate = chain_rate as u32;
+    let chain_rate = whole_rate(processor.sample_rate())?;
     let sample_rate = options.sample_rate.unwrap_or(reader.sample_rate());
     let format = options.format.unwrap_or(reader.format());
     let mut to_chain = Resample::new(reader.sample_rate(), chain_rate, inputs)?;
@@ -247,9 +304,37 @@ fn render_with<P: Process<f32, Error = Error>>(
     to_chain.finish(&mut feed)?;
     // Windows replaces no file another handle has open, and `output` may be `input`.
     drop(reader);
+    let (frames, progress) = complete(session, sink, &options.render)?;
+    temporary
+        .persist(output)
+        .map_err(|error| FileError::Write(Box::new(error.error)))?;
+    Ok(WavRendered {
+        frames,
+        sample_rate,
+        format,
+        latency: progress.latency,
+        status: progress.status,
+    })
+}
+
+/// A chain's rate as a whole number of hertz, which the resampler converts.
+fn whole_rate(rate: f64) -> Result<u32, FileError> {
+    if rate.fract() != 0.0 || !(1.0..=f64::from(u32::MAX)).contains(&rate) {
+        return Err(FileError::SampleRate(rate));
+    }
+    Ok(rate as u32)
+}
+
+/// Renders the session's tail into the sink and completes the output, and returns its frames and
+/// the tail's progress.
+fn complete<P: Process<f32, Error = Error>>(
+    mut session: RenderSession<'_, f32, P>,
+    sink: RefCell<Sink<'_>>,
+    render: &RenderOptions,
+) -> Result<(u64, RenderProgress), FileError> {
     let progress = session
         .finish(
-            &options.render,
+            render,
             |delivery| sink.borrow_mut().accept(delivery.audio),
             || sink.borrow().failure.is_some(),
         )
@@ -261,17 +346,7 @@ fn render_with<P: Process<f32, Error = Error>>(
         ..
     } = sink.into_inner();
     resample.finish(&mut |piece| writer.write(piece))?;
-    let frames = writer.finalize()?;
-    temporary
-        .persist(output)
-        .map_err(|error| FileError::Write(Box::new(error.error)))?;
-    Ok(WavRendered {
-        frames,
-        sample_rate,
-        format,
-        latency: progress.latency,
-        status: progress.status,
-    })
+    Ok((writer.finalize()?, progress))
 }
 
 /// A temporary file in `output`'s directory, with the permissions `output` has, or a new file's.

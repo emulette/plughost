@@ -78,3 +78,81 @@ fn a_44_1_khz_file_rendered_at_48_khz_comes_back_at_44_1_khz_aligned_with_the_in
         }
     }
 }
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_midi_file_plays_through_an_instrument_at_44_1_khz_in_24_bits() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("song.mid");
+    let output = directory.path().join("song.wav");
+    // Type 0, 96 ticks a quarter note, at the default 120 a minute: a note of velocity 127 on
+    // channel 2 from tick 96, half a second in, to tick 192.
+    let mut file = b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk\0\0\0\x0C".to_vec();
+    file.extend_from_slice(&[
+        0x60, 0x91, 69, 127, 0x60, 0x81, 69, 0, 0x00, 0xFF, 0x2F, 0x00,
+    ]);
+    std::fs::write(&input, &file).unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_plughost"))
+        .arg("render")
+        .arg(plugins().join("plughost-test-synth.clap"))
+        .arg(&input)
+        .arg(&output)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        result.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(
+        stdout.contains("Hz to") && stdout.contains("through the plugin at 44100 Hz"),
+        "{stdout}"
+    );
+
+    let mut reader = hound::WavReader::open(&output).unwrap();
+    assert_eq!(
+        reader.spec(),
+        hound::WavSpec {
+            channels: 2,
+            sample_rate: 44_100,
+            bits_per_sample: 24,
+            sample_format: hound::SampleFormat::Int,
+        }
+    );
+    let left: Vec<i32> = reader
+        .samples::<i32>()
+        .step_by(2)
+        .map(Result::unwrap)
+        .collect();
+    // The note's first sample is its velocity, full scale.
+    assert_eq!(left[22_049], 0);
+    assert_eq!(left[22_050], 8_388_607);
+    assert!(left[..22_050].iter().all(|sample| *sample == 0));
+    assert!(left[44_100..].iter().all(|sample| *sample == 0));
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_midi_file_does_not_play_through_an_effect() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("song.mid");
+    std::fs::write(
+        &input,
+        b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk\0\0\0\x04\0\xFF\x2F\0",
+    )
+    .unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_plughost"))
+        .arg("render")
+        .arg(plugins().join("plughost-test-delay.clap"))
+        .arg(&input)
+        .arg(directory.path().join("song.wav"))
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr)
+            .contains("a MIDI file plays through an instrument, not an effect")
+    );
+}

@@ -39,6 +39,7 @@ pub const STATE_CHANGED: &str =
 pub const INPUT_FILE: &str = "could not read the input file";
 pub const INPUT_CHANNELS: &str = "the input file must be mono or stereo; it has";
 pub const INSTRUMENT_RENDER: &str = "an instrument has no audio input to render a file through";
+pub const EFFECT_MIDI: &str = "a MIDI file plays through an instrument, not an effect";
 pub const RENDER: &str = "rendering the file failed";
 #[cfg(target_os = "macos")]
 pub const FRAMES_NOT_COUNTED: &str = "the editor's frames are not counted";

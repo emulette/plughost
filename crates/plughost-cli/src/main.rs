@@ -31,8 +31,9 @@ enum Command {
     /// Play a plugin through the default output device with its editor open, and save its state
     /// to a file when Enter, or `--seconds`, ends the run
     Run(run::Arguments),
-    /// Render a WAV file through a plugin into another WAV file, converted to the plugin's sample
-    /// rate and back, aligned with the input and with the plugin's tail after it
+    /// Render a WAV file through an effect into another WAV file, converted to the plugin's sample
+    /// rate and back, aligned with the input and with the plugin's tail after it, or play a MIDI
+    /// file through an instrument into a WAV file
     Render(render::Arguments),
 }
 

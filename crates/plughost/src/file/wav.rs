@@ -42,6 +42,12 @@ impl WavFormat {
         }
     }
 
+    /// Whether `frames` of `channels` fit a WAV file's data, whose length is 32 bits.
+    pub(super) fn holds(self, channels: usize, frames: u64) -> bool {
+        let bytes = u128::from(self.spec(1, 1).bits_per_sample / 8);
+        u128::from(frames) * channels as u128 * bytes <= u128::from(u32::MAX)
+    }
+
     /// Full scale of an integer format: the sample value of +1.0.
     fn full_scale(self) -> Option<f64> {
         match self {

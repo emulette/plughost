@@ -10,6 +10,11 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 ## [Unreleased]
 
+### Added
+
+- `plughost::file::render_midi` plays a Standard MIDI File of type 0 or 1 through a chain, such as an instrument, into a WAV file: every track's channel and system exclusive messages reach the chain at the samples of the file's tempo map, with a playing transport that carries its tempo, time signature and position, and the tail after the last track's end; `MidiOptions` and `FileError::Midi`.
+- `plughost render` plays a `.mid` or `.midi` file through an instrument into a WAV file, at 44100 Hz in 24-bit integers unless `--sample-rate`, `--output-rate` or `--format` say otherwise.
+
 ### Changed
 
 - `plughost_capture::Capture::start_window` captures the window through the display that holds most of it, following it within half a second as it moves: a part of the window past that display's edges is black.
