@@ -68,7 +68,7 @@ fn call(endpoint: &mut RealtimeEndpoint) -> RealtimeOutput {
 }
 
 #[test]
-fn the_callback_takes_a_recovered_ring_and_the_control_thread_frees_the_old_one() {
+fn callback_swaps_in_a_recovered_ring() {
     let priming = RealtimeOutput::Fallback(FallbackReason::Priming);
     let state = Arc::new(State::default());
     let old = ring(1);
@@ -111,7 +111,7 @@ fn the_callback_takes_a_recovered_ring_and_the_control_thread_frees_the_old_one(
 }
 
 #[test]
-fn a_dry_callback_longer_than_the_line_plays_the_history_it_holds_and_silence_before() {
+fn dry_callback_longer_than_the_line_pads_with_silence() {
     let state = Arc::new(State::default());
     let config = RealtimeConfig::new(QUANTUM).with_fallback(Fallback::Dry);
     // One quantum of added latency over a chain latency of 0: the line holds two quanta.

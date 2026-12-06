@@ -3,8 +3,8 @@ use block2::RcBlock;
 
 #[test]
 fn sidechain_and_noncontiguous_outputs_keep_native_bus_identity() {
-    // The only stub is AU's foreign render block. The host must route real buffer lists
-    // through its pull callback and retain each output before the next render call.
+    // The host must route its buffer lists through the pull callback and keep each output
+    // before the next render call.
     let native: RcBlock<Render> = RcBlock::new(
         move |flags: NonNull<AudioUnitRenderActionFlags>,
               time: NonNull<AudioTimeStamp>,

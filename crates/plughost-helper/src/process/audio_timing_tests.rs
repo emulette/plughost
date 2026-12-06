@@ -136,7 +136,7 @@ fn declared_delays_reject_excessive_storage() {
 }
 
 #[test]
-fn replacement_preserves_own_inputs_and_disconnected_paths_but_retimes_dependents() {
+fn replacement_retimes_only_dependents() {
     let mut config = config(true);
     config.slots.push(config.slots[0].clone());
     config.slots.push(config.slots[1].clone());
@@ -326,7 +326,7 @@ fn dry_lines_delay_by_their_slot_latency_within_the_budget() {
 }
 
 #[test]
-fn a_replacement_keeps_its_dry_line_at_the_same_latency_and_renews_it_at_another() {
+fn replacement_keeps_or_renews_its_dry_line() {
     let config = config(false);
     let paths = [dry(1), dry(1)];
     let timing = AudioTiming::new(&config, &[native(3, 0), native(0, 0)]).unwrap();

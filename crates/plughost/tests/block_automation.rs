@@ -10,7 +10,7 @@ fn point(slot: usize, id: u64, offset: usize, value: f64) -> AutomationEvent {
 
 #[test]
 #[ignore = "needs helper and routing VST3/CLAP fixtures"]
-fn overlapping_slot_ramps_discrete_points_and_duplicate_edits_preserve_samples() {
+fn overlapping_ramps_points_and_duplicates_keep_samples() {
     let ramps = [
         AutomationRamp::new(0, 0, 0, 8191, 0.0, 1.0),
         AutomationRamp::new(1, 0, 0, 8191, 1.0, 0.0),

@@ -121,7 +121,7 @@ fn shared_audio_child() {
 }
 
 #[test]
-fn anonymous_slots_round_trip_across_processes_and_remain_owned_after_child_exit() {
+fn anonymous_slots_survive_the_child_process() {
     for (trial, sample_format) in [SampleFormat::F32, SampleFormat::F64]
         .into_iter()
         .enumerate()

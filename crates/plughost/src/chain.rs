@@ -436,9 +436,9 @@ impl Chain {
     }
 
     /// Opens the editor of the plugin in `slot` in a window of the helper, or shows it again when
-    /// it is open, in front: the helper becomes the active application and the editor takes the
-    /// keyboard, for someone who uses it now. The chain keeps processing while it is open, and
-    /// edits in it reach the processor.
+    /// it is open, in front: the helper becomes the active application and the editor gets
+    /// keyboard focus. The chain keeps processing while it is open, and edits in it reach the
+    /// processor.
     pub fn open_editor(&mut self, slot: usize) -> Result<(), Error> {
         self.request_done(
             Request::OpenEditor {

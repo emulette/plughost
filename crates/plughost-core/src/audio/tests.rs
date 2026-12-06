@@ -204,7 +204,7 @@ fn silent_and_disabled_buses_do_not_require_a_connected_source() {
 }
 
 #[test]
-fn bus_validation_rejects_duplicate_ids_and_inactive_only_layouts_before_preparation() {
+fn bus_validation_rejects_duplicates_and_inactive_layouts() {
     let mut native = config().slot_config(0).unwrap();
     native.inputs.push(native.inputs[0]);
     assert_eq!(

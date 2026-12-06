@@ -26,7 +26,7 @@ fn classes(outcome: &ScanOutcome) -> &[plughost::PluginInfo] {
 
 #[test]
 #[ignore = "needs repository test plugins; no native bundle loading"]
-fn discovery_leaves_crashing_and_hanging_modules_unloaded_and_does_not_write_cache() {
+fn crashing_and_hanging_modules_stay_out_of_the_cache() {
     let directory = tempfile::tempdir().unwrap();
     let cache = directory.path().join("cache.json");
     let plugins = plugins();
@@ -188,7 +188,7 @@ fn discovery_preserves_a_cached_failure_without_retrying_or_incrementing_it() {
 
 #[test]
 #[ignore = "needs helper and crash-on-scan VST3 fixture"]
-fn a_changed_bundle_whose_scan_is_interrupted_does_not_report_its_old_failures() {
+fn interrupted_rescan_drops_old_failures() {
     let directory = tempfile::tempdir().unwrap();
     let bundle = directory.path().join("plughost-test-crash-on-scan.vst3");
     copy(&plugins().join("plughost-test-crash-on-scan.vst3"), &bundle);

@@ -61,7 +61,7 @@ fn provider_declarations_and_metadata_preserve_native_load_identity() {
 }
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
-fn directories_are_crawled_for_declared_file_types_and_refused_files_are_listed() {
+fn crawl_lists_declared_and_refused_files() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     std::fs::create_dir(root.join("nested")).unwrap();

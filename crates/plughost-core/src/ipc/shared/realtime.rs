@@ -100,8 +100,8 @@ impl RingDescriptor {
     }
 }
 
-/// What the worker counted of the quanta it completed that the application had submitted, failed
-/// ones included, since the ring was made: its counts go on across generations.
+/// Counts of the submitted quanta the worker completed since the ring was made, failed ones
+/// included. The counts continue across generations.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Completions {
     /// Quanta completed.

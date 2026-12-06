@@ -229,7 +229,7 @@ fn an_editor_keeps_its_window_when_its_instance_is_replaced() {
 
 #[test]
 #[ignore = "needs helper and delay fixtures and a desktop session"]
-fn an_editor_opened_without_focus_shows_and_leaves_the_foreground_window_in_front() {
+fn unfocused_editor_leaves_the_foreground_window() {
     let _serial = support::editor_test();
     let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
     let pid = chain.helper_monitor().process_id();
@@ -398,7 +398,7 @@ fn a_size_the_window_cannot_take_returns_the_editor_to_the_size_it_had() {
 
 #[test]
 #[ignore = "needs helper and SDK sample fixtures and a desktop session"]
-fn edits_and_saves_with_the_editor_open_survive_until_a_crash_and_recovery_reopens_it() {
+fn editor_edits_survive_a_crash_and_recovery_reopens_it() {
     let _serial = support::editor_test();
     const GAIN: u64 = 0;
     let plugin = fixture(

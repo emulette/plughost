@@ -1,4 +1,4 @@
-//! A real OS timer: it advances only when the host pumps its native event loop.
+//! An OS timer that advances only when the host pumps its native event loop.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 

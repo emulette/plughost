@@ -56,7 +56,7 @@ fn timing_changes_follow_the_slots_the_chain_has() {
 
 #[test]
 #[ignore = "needs helper and native delay and routing fixtures"]
-fn slots_change_in_the_running_helper_and_the_chain_is_prepared_again_for_them() {
+fn slots_change_in_the_running_helper() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let mut chain = spawn(&[delay(format)]);
         let helper = chain.helper_monitor().process_id();

@@ -340,7 +340,7 @@ mod tests {
     }
 
     #[test]
-    fn reused_writer_recovers_after_an_oversized_message_without_emitting_a_prefix() {
+    fn reused_writer_recovers_after_an_oversized_message() {
         let mut wire = Vec::new();
         let mut writer = MessageWriter::new(&mut wire);
         writer.write(&Request::Reset).unwrap();
@@ -376,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn the_decoder_resumes_frames_split_at_any_byte_and_rejects_oversized_prefixes() {
+    fn decoder_resumes_split_frames_and_rejects_oversized_prefixes() {
         let mut wire = Vec::new();
         encode_message(&mut wire, &Request::Reset).unwrap();
         let mut second = Vec::new();
@@ -406,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn reused_reader_separates_owned_payloads_and_rejects_trailing_data_after_a_large_frame() {
+    fn reused_reader_rejects_trailing_data_after_a_large_frame() {
         let large = Request::ImportPreset {
             slot: 0,
             bytes: vec![42; 4096].into(),

@@ -71,7 +71,7 @@ fn audio_unit_policy_filters_both_progress_and_catalog() {
 
 #[test]
 #[ignore = "needs helper and repository crash/routing fixtures"]
-fn explicit_policy_blocks_native_scan_and_retry_without_changing_cached_failures() {
+fn explicit_policy_blocks_scan_and_retry() {
     let directory = tempfile::tempdir().unwrap();
     let bundle = directory.path().join("plughost-test-crash-on-scan.vst3");
     copy(&plugins().join("plughost-test-crash-on-scan.vst3"), &bundle);

@@ -35,8 +35,8 @@ impl Sample for f64 {
     }
 }
 
-/// What a block of audio holds, as rendering checks each block it delivers and the realtime
-/// endpoint each output it plays.
+/// The peak and first non-finite frame of a block of audio. Rendering checks each block it
+/// delivers, and the realtime endpoint each output it plays.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Level {
     /// The largest magnitude among the finite samples, 0 without any.
@@ -70,7 +70,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_level_finds_the_earliest_non_finite_frame_of_any_channel_and_the_finite_peak() {
+    fn level_finds_first_non_finite_frame_and_peak() {
         let channels = [
             [0.25f32, -0.5, 0.0, f32::NAN],
             [0.0, 0.0, f32::INFINITY, -0.75],

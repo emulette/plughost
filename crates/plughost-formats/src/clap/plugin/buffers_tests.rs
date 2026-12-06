@@ -47,8 +47,8 @@ fn verify<S: Sample + PartialEq + std::fmt::Debug>(value: S) {
         buffers.inputs.begin(frames);
         buffers.outputs.begin(frames);
         buffers.inputs.copy_input(&[&input], Some(1), true);
-        // Only the foreign boundary is simulated. Inspect and modify real host-owned arrays
-        // through the CLAP ABI, including the inactive f32 ports in an f64 configuration.
+        // Read and write the host's arrays through the CLAP ABI, including the inactive f32
+        // ports in an f64 configuration.
         unsafe {
             for raw in [&mut buffers.inputs.raw[0], &mut buffers.outputs.raw[0]] {
                 assert_eq!(raw.channel_count, 1);

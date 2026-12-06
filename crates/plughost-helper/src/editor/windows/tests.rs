@@ -127,7 +127,7 @@ fn restored_size(hwnd: HWND) -> (i32, i32) {
 
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1; opens a window"]
-fn a_minimized_window_restores_to_the_size_it_was_given_and_a_maximized_one_refuses_it() {
+fn minimized_windows_restore_to_size_and_maximized_refuse() {
     let _serial = serial();
     let _runtime = crate::events::init(true).unwrap();
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins/again.vst3");

@@ -107,7 +107,7 @@ fn an_opened_editor_window_gives_the_editor_keyboard_focus() {
 
 #[test]
 #[ignore = "needs helper and delay fixtures and a desktop session"]
-fn an_editor_opened_without_focus_shows_and_leaves_the_front_application_in_front() {
+fn unfocused_editor_leaves_the_front_application() {
     let _serial = support::editor_test();
     let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
     let pid = chain.helper_monitor().process_id();
@@ -136,7 +136,7 @@ fn an_editor_opened_without_focus_shows_and_leaves_the_front_application_in_fron
 
 #[test]
 #[ignore = "needs helper and delay fixtures and a desktop session"]
-fn an_editor_opened_without_focus_returns_the_activation_it_was_given_when_it_closes() {
+fn unfocused_editor_returns_activation_on_close() {
     let _serial = support::editor_test();
     // The editor activates its application, as a click in it does.
     const ACTIVATE: u8 = 4;

@@ -262,7 +262,7 @@ fn audio_config(layout: Layout) -> plughost_core::AudioConfig {
 }
 
 #[test]
-fn explicit_bus_api_preserves_speaker_order_and_rejects_f64_without_unpreparing() {
+fn bus_api_keeps_speaker_order_and_rejects_f64() {
     for layout in Layout::ALL
         .into_iter()
         .filter(|&layout| layout != Layout::None)

@@ -28,7 +28,7 @@ fn one_read_can_supply_several_frames() {
 }
 
 #[test]
-fn fragmented_and_coalesced_frames_preserve_large_payloads_and_following_messages() {
+fn fragmented_and_coalesced_frames_keep_payloads() {
     let requests = [
         Request::Reset,
         Request::ImportPreset {

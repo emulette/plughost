@@ -325,9 +325,9 @@ fn handle(
     Ok(())
 }
 
-/// How long a request the main thread holds goes without a message to the application before a
-/// remote-mode helper keeps it alive. The helper checks four times as often, so the application
-/// hears at most a quarter of it later.
+/// The longest a remote-mode helper lets a request held on the main thread go without a
+/// keep-alive message to the application. The helper checks four times as often, so a message
+/// is at most a quarter of this late.
 #[cfg(target_os = "macos")]
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
 

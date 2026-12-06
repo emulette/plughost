@@ -34,7 +34,7 @@ fn host_advertises_the_plugin_interfaces_it_calls() {
 }
 
 #[test]
-fn an_edit_past_the_range_by_rounding_is_clamped_and_one_further_out_asks_for_a_resync() {
+fn edits_past_the_range_clamp_or_resync() {
     let owner = ComWrapper::new(ComponentHandler::default());
     let handler = owner.as_com_ref::<IComponentHandler>().unwrap();
     unsafe {

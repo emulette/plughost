@@ -43,8 +43,8 @@ pub(crate) fn unconvertible_output_events(count: u64) -> String {
     format!("{UNCONVERTIBLE_OUTPUT_EVENTS} {count}")
 }
 
-/// What an `NSError` an Audio Unit call returned says: its code, which is an `OSStatus` for
-/// Audio Unit errors, and its localized description.
+/// The code and localized description of an `NSError` returned by an Audio Unit call. The code
+/// is an `OSStatus` for Audio Unit errors.
 #[derive(Debug)]
 pub(crate) struct NativeError {
     pub(crate) code: isize,

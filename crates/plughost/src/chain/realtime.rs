@@ -27,7 +27,7 @@ pub(super) struct Realtime {
     dry_capacity: usize,
     /// When the current generation started, in [`clock`] ticks.
     started: u64,
-    /// What the rings of the chains the endpoint left in recoveries counted of their completions.
+    /// Completion counts from the rings the endpoint stopped using in recoveries.
     pub(super) left: Completions,
 }
 
@@ -58,7 +58,7 @@ impl Drop for Realtime {
 
 impl Chain {
     /// Creates the realtime endpoint for the prepared chain, replacing one created before, which
-    /// then plays its fallback for good, as does an endpoint after the chain that has it is
+    /// then plays its fallback from now on, as does an endpoint whose chain is
     /// prepared again or dropped; [`Chain::recover_realtime`] moves it to another chain. Each
     /// callback is one quantum of `config.quantum` frames, at most the prepared maximum block
     /// size, in the prepared precision. Move the returned endpoint to the audio callback's thread;
@@ -242,8 +242,8 @@ impl Chain {
         expect_done(response)
     }
 
-    /// What the realtime endpoint did, or `None` without one. Call it from a control thread: it
-    /// also releases the ring the endpoint stopped using after a recovery.
+    /// The realtime endpoint's status, or `None` without an endpoint. Call it from a control
+    /// thread: it also releases the ring the endpoint stopped using after a recovery.
     pub fn realtime_status(&self) -> Option<RealtimeStatus> {
         let realtime = self.realtime.as_ref()?;
         realtime.state.reclaim();

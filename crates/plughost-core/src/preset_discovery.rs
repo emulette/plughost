@@ -5,8 +5,8 @@ use std::path::PathBuf;
 pub const PRESET_DISCOVERY_TEXT_BYTES: usize = 16384;
 
 bitflags::bitflags! {
-    /// What a CLAP preset provider says of a location's, soundpack's or preset's content. Bits
-    /// that later CLAP versions define are kept, though they have no name here.
+    /// Content flags a CLAP preset provider reports for a location, soundpack or preset. Bits
+    /// defined by later CLAP versions are kept without a name.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
     pub struct PresetFlags: u32 {
         /// Content that comes with the plugin.
@@ -322,7 +322,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_target_takes_a_provider_id_and_an_absolute_unicode_path_within_the_text_limit() {
+    fn target_takes_provider_id_and_absolute_path() {
         let file = |path: PathBuf| PresetLocation::File { path };
         let absolute = std::env::temp_dir().join("preset.phcp");
         for (provider, location) in [

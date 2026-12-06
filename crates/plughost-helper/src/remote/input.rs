@@ -2,9 +2,9 @@
 //! loop, or in a dialog's, a menu's or a panel's nested in it. The session's reader thread queues
 //! them and signals a run loop source in the common modes, which every such loop runs.
 //!
-//! All input goes into the application's event queue, in the order it came, which calls no
-//! plugin code here: whatever loop runs then takes it, a dialog's the key before opened
-//! included. The application hands each event out, through the helper's mouse's monitor: mouse
+//! All input goes into the application's event queue in arrival order, which calls no plugin
+//! code here. Whichever loop runs next takes it, including a dialog's that a preceding key
+//! opened. The application dispatches each event through the helper's mouse monitor: mouse
 //! events go on to their windows, with the tracking areas under a move messaged; keys and wheel
 //! events, which AppKit would send to the key window or the real cursor's, go to the window they
 //! are for directly. Menu and panel commands, which are no events, run in order from one-shot

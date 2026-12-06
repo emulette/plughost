@@ -99,7 +99,7 @@ mod tests {
     }
 
     #[test]
-    fn unchanged_observations_do_not_wake_the_worker_but_native_changes_are_not_hidden() {
+    fn only_native_changes_wake_the_worker() {
         let (processing, queue, mut changes) = setup();
         changes.observe(0, timing(1));
         for _ in 0..10 {

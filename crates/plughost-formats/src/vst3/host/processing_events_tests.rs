@@ -36,7 +36,7 @@ fn native_parameter_queues_order_replace_bound_and_reuse_points() {
 }
 
 #[test]
-fn host_points_in_any_order_are_read_per_queue_in_offset_order_with_the_last_value() {
+fn host_points_are_read_per_queue_in_offset_order() {
     let changes = ParameterChanges::new(2, 8).unwrap();
     for (id, offset, value) in [
         (1, 0, 0.0),

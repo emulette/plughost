@@ -204,7 +204,7 @@ fn crawled_presets_load_through_the_file_they_were_found_in() {
 }
 #[test]
 #[ignore = "needs helper and test plugins"]
-fn returned_preset_load_failures_preserve_prepared_output_and_success_round_trips() {
+fn failed_preset_loads_keep_prepared_output() {
     let mut chain = make_chain();
     for key in ["fail", "callback-error"] {
         assert_eq!(

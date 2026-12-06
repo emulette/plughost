@@ -167,7 +167,7 @@ fn host_bypass_keeps_the_chain_latency_and_the_alignment_after_the_slot() {
 
 #[test]
 #[ignore = "needs helper and the routing fixtures (.ps1 or .sh build scripts)"]
-fn host_bypass_silences_auxiliary_outputs_while_the_sidechain_feeds_the_plugin() {
+fn host_bypass_silences_auxiliary_outputs() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let (key, main, auxiliary, out) = match format {
             PluginFormat::Vst3 => (0, 1, 0, 1),
@@ -392,7 +392,7 @@ fn host_bypass_of_a_mono_to_stereo_slot_puts_its_input_on_both_sides() {
 
 #[test]
 #[ignore = "needs helper and the latency-overflow fixture (.ps1 or .sh build scripts)"]
-fn a_latency_too_long_for_the_alignment_budget_refuses_host_bypass_but_not_preparation() {
+fn excess_latency_refuses_host_bypass_but_not_preparation() {
     // The fixture reports a latency of u32::MAX samples, whose delay no chain can reserve.
     let overflow = support::delay_variant(PluginFormat::Vst3, "latency-overflow", 7);
     let mut chain = spawn(&[overflow]);

@@ -36,7 +36,7 @@ fn timing_poll_does_not_wait_for_a_busy_clap_engine() {
 
 #[test]
 #[ignore = "needs CLAP thread-check fixture"]
-fn quiet_polls_skip_native_tail_reads_and_flush_notifications_refresh_the_tail() {
+fn quiet_polls_skip_tail_reads_until_a_flush() {
     let mut plugin = plugin();
     let first = plugin.timing().unwrap();
     let before = tail_reads(&mut plugin);

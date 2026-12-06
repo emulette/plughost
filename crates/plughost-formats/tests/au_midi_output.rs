@@ -474,7 +474,7 @@ fn the_main_configuration_prepares_the_first_output() {
 }
 
 #[test]
-fn system_exclusive_input_longer_than_a_native_event_is_rejected_before_scheduling() {
+fn oversized_system_exclusive_input_is_rejected() {
     let mut plugin = prepared(vec![0]);
     let message = |length: usize| {
         let mut bytes = vec![1; length];

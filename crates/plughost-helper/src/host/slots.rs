@@ -161,7 +161,7 @@ impl Host {
             self.retain_diagnostics(slot, candidate.as_ref());
             return Err(Box::new(failed(slot, &error)));
         }
-        // What the plugin reported while loading gives way to its first parameter read.
+        // The first parameter read replaces what the plugin reported while loading.
         let _ = candidate.take_parameter_events();
         Ok(candidate)
     }

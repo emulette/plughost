@@ -2,7 +2,7 @@ use super::*;
 use vst3::Steinberg::IBStream_::IStreamSeekMode_::{kIBSeekCur, kIBSeekSet};
 
 #[test]
-fn state_stream_refuses_native_overflow_before_copying_and_keeps_failure_sticky() {
+fn state_stream_refuses_overflow_before_copying() {
     let owner = MemoryStream::bounded(StateKind::Project, 16);
     let stream = owner.as_com_ref::<IBStream>().unwrap();
     let mut bytes = [0x5A; 16];
@@ -63,7 +63,7 @@ fn state_stream_bounds_sparse_seeks_and_handles_read_past_end_without_copying() 
 }
 
 #[test]
-fn state_stream_transfers_large_native_payload_and_limits_remaining_controller_budget() {
+fn state_stream_moves_large_payloads_within_budget() {
     let owner = MemoryStream::bounded(StateKind::Project, 8 << 20);
     let stream = owner.as_com_ref::<IBStream>().unwrap();
     for byte in 0..128u8 {

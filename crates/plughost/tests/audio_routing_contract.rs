@@ -34,7 +34,7 @@ fn config(
 
 #[test]
 #[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
-fn reversed_bus_requests_route_previous_auxiliary_by_id_in_native_channel_order() {
+fn reversed_bus_requests_route_auxiliary_by_id() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let (aux_in, main_in, aux_out, main_out) = ids(format);
         let mut chain = spawn(&[routing(format), routing(format)]);

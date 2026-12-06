@@ -87,7 +87,7 @@ mod tests {
     }
 
     #[test]
-    fn invalidation_is_instance_scoped_sticky_and_rejects_processing_without_output_changes() {
+    fn invalidation_is_per_instance_and_sticky() {
         let mut invalid = plugin();
         let healthy = plugin();
         let processor = invalid.processor();

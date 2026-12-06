@@ -94,7 +94,7 @@ fn recovery_restores_states_that_together_exceed_one_message() {
 
 #[test]
 #[ignore = "needs scripts/build-helper and scripts/build-test-plugins (.ps1 or .sh)"]
-fn native_state_save_timeout_terminates_the_helper_and_explicit_recovery_replaces_it() {
+fn state_save_timeout_kills_the_helper_and_recovery_replaces_it() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let plugin = delay_variant(format, "large-state", 8);
         let mut chain = spawn_with(&[plugin], &HostIdentity::default(), {

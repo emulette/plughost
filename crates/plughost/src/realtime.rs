@@ -80,7 +80,7 @@ pub struct RealtimeFailure {
     pub kind: FailureKind,
 }
 
-/// What a realtime endpoint did since it was created, read from the control thread.
+/// A realtime endpoint's counters since it was created, read from the control thread.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RealtimeStatus {
@@ -168,7 +168,7 @@ const KINDS: [FailureKind; 19] = [
 #[derive(Default)]
 pub(crate) struct State {
     running: AtomicBool,
-    /// The chain was prepared again or dropped; the endpoint plays its fallback for good.
+    /// The chain was prepared again or dropped; the endpoint plays its fallback from now on.
     closed: AtomicBool,
     generation: AtomicU64,
     /// The generation a resync stopped: the callback submits nothing more of it.

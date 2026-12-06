@@ -445,7 +445,7 @@ fn edit_saved_right_after_it_is_made_survives_in_a_fresh_instance() {
 
 #[test]
 #[ignore = "needs scripts/build-test-plugins.sh"]
-fn edit_saved_before_the_plugin_was_ever_prepared_survives_in_a_fresh_instance() {
+fn edit_saved_before_preparing_survives_a_fresh_instance() {
     let _serial = serial();
     let input = signal(4800, |v| v as f32);
     let mut original = plugin("again");
@@ -893,7 +893,7 @@ const TEST_DELAY_GAIN_CONTROLLER: u64 = 2;
 
 #[test]
 #[ignore = "needs scripts/build-test-plugins.sh"]
-fn controller_values_past_the_range_are_clamped_and_those_not_finite_are_absent() {
+fn controller_values_clamp_and_drop_non_finite() {
     let _serial = serial();
     let mut plugin = plugin("plughost-test-delay");
     let saved = plugin
@@ -1140,7 +1140,7 @@ fn a_failed_block_keeps_host_edits_for_the_next_one() {
 
 #[test]
 #[ignore = "needs scripts/build-test-plugins.sh"]
-fn the_owning_thread_queries_nothing_vst3_forbids_while_the_processor_processes() {
+fn owning_thread_avoids_forbidden_queries_during_processing() {
     /// The thread-check fixture counts here the bus, sample size and tail queries it took while
     /// in `process`.
     const QUERIES_WHILE_PROCESSING: u64 = 10;

@@ -109,7 +109,7 @@ impl Opened {
     }
 }
 
-/// What a window the helper shows is.
+/// The kind of a window the helper shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WindowKind {
@@ -129,7 +129,7 @@ pub enum WindowKind {
 pub struct Window {
     /// The window's number, which stays the same while the window exists.
     pub id: u64,
-    /// What the window is.
+    /// The window's kind.
     pub kind: WindowKind,
     /// The window's frame, in points from the region's top-left corner.
     pub frame: Rect,
@@ -152,8 +152,8 @@ impl Window {
     }
 }
 
-/// What a remote-mode helper tells the application on its remote session channel, as it
-/// happens. Match it with a wildcard arm: notices are added.
+/// A notice from a remote-mode helper to the application on its remote session channel, sent
+/// as the event happens. Match it with a wildcard arm: notices are added.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Notice {
@@ -282,7 +282,7 @@ impl PanelAnswer {
     }
 }
 
-/// What a panel asked for, as [`Notice::PanelRequested`] tells it.
+/// A panel's request, carried by [`Notice::PanelRequested`].
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PanelRequest {
@@ -655,7 +655,7 @@ pub enum Button {
     Middle,
 }
 
-/// What a wheel input's distances count.
+/// The unit of a wheel input's distances.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WheelUnit {
@@ -747,7 +747,7 @@ pub struct WheelInput {
     pub dx: f64,
     /// The vertical distance.
     pub dy: f64,
-    /// What the distances count.
+    /// The unit of `dx` and `dy`.
     pub unit: WheelUnit,
     /// The modifiers held.
     pub modifiers: Modifiers,
@@ -860,7 +860,8 @@ impl ModifiersInput {
     }
 }
 
-/// What the application tells a remote session's helper to do, in order. Commands get no answer.
+/// A command from the application to a remote session's helper, run in order. Commands get no
+/// answer.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Command {

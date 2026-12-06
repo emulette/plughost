@@ -863,7 +863,7 @@ fn order_until(session: &mut Session, expected: &[WindowKind], what: &str) {
 
 #[test]
 #[ignore = "needs helper and delay fixtures and a desktop session"]
-fn a_window_the_plugin_opens_behind_comes_forward_and_a_click_raises_the_window_under_it() {
+fn windows_opened_behind_come_forward_and_clicks_raise() {
     let _serial = support::editor_test();
     let (mut chain, mut session, editor) = shown_editor();
     let sender = session.sender();
@@ -1749,7 +1749,7 @@ fn a_panel_the_plugin_closes_is_given_up() {
 
 #[test]
 #[ignore = "needs helper and delay fixtures and a desktop session"]
-fn a_waiting_panel_is_given_up_when_its_editor_closes_or_its_instance_is_replaced() {
+fn a_waiting_panel_ends_with_its_editor_or_instance() {
     let _serial = support::editor_test();
     let (mut chain, mut session, _) = shown_editor();
     let (panel, _, _) = ask_panel(&mut chain, &mut session, "20");
@@ -1819,7 +1819,7 @@ fn audelay() -> PluginRef {
 
 #[test]
 #[ignore = "needs helper and delay fixtures and a desktop session"]
-fn a_wait_of_the_host_in_a_request_is_no_nested_loop_and_runs_no_panel_handler() {
+fn host_waits_in_requests_run_no_panel_handler() {
     // AUDelay's save runs the run loop for 100 ms after an edit, for its listeners.
     const SAVE_WAIT: Duration = Duration::from_millis(100);
     let _serial = support::editor_test();

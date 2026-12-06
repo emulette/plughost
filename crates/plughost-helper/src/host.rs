@@ -657,7 +657,7 @@ impl Host {
                 return self.failed_reset(slot, &error);
             }
             let parameters = parameter_infos(plugin.as_mut());
-            // What the plugin reported while resetting gives way to the resynchronization below.
+            // The resynchronization below replaces what the plugin reported while resetting.
             let _ = plugin.take_parameter_events();
             self.processing
                 .request(Command::Parameters(slot, parameters));
