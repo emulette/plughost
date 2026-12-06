@@ -1,0 +1,71 @@
+name: Bug report
+description: plughost, the helper or the plughost command does something wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report vulnerabilities privately, as SECURITY.md describes, not here.
+  - type: input
+    id: version
+    attributes:
+      label: plughost version
+      placeholder: "0.2.9"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS on Apple Silicon
+        - Windows x64
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      placeholder: "macOS 15.5, Windows 11 24H2"
+  - type: dropdown
+    id: formats
+    attributes:
+      label: Plugin formats affected
+      multiple: true
+      options:
+        - VST3
+        - CLAP
+        - Audio Unit
+        - Not format specific
+    validations:
+      required: true
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin and version
+      description: The plugin the problem shows with, or a test plugin from this repository.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Include the full error, or the crash or hang you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: A minimal program or command. `plughost check <bundle> --json` output helps.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and output
+      render: text
