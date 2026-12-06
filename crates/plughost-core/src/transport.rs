@@ -110,7 +110,7 @@ impl Transport {
     pub fn validate(&self) -> Result<(), InputError> {
         // CLAP represents beats/seconds as signed 31-bit fixed point. Keep positions in the
         // common representable range instead of silently saturating at the format boundary.
-        let beat = |v: f64| v.is_finite() && (-4_294_967_296.0..4_294_967_296.0).contains(&v);
+        let beat = |v: f64| (-4_294_967_296.0..4_294_967_296.0).contains(&v);
         if self.beat_position.is_some_and(|v| !beat(v))
             || self.bar_position.is_some_and(|v| {
                 !beat(v.start) || self.beat_position.is_none_or(|position| v.start > position)
@@ -151,7 +151,6 @@ impl Transport {
 
     /// Advance within a constant-tempo segment. Stopped transport stays in place.
     pub fn advanced(self, frames: usize, sample_rate: f64) -> Result<Self, InputError> {
-        crate::config::validate_processing(sample_rate, 1)?;
         self.validate_at_rate(sample_rate)?;
         if !self.playing {
             return Ok(self);

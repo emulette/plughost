@@ -6,6 +6,7 @@
 #![warn(missing_docs)]
 
 mod audio;
+mod block;
 mod capabilities;
 pub use audio::{
     AudioBusConfig, AudioBusInfo, AudioBusRole, AudioConfig, AudioConfiguration, AudioDirection,
@@ -55,6 +56,7 @@ pub mod audit;
 /// plughost-helper; exempt from semver.
 #[doc(hidden)]
 pub mod internal {
+    pub use crate::block::{automation_fits, buffers_fit, validate_block};
     pub use crate::changes::ChangeBuffer;
     pub use crate::diagnostics::DiagnosticBuffer;
     pub use crate::event::{events_fit, validate_event_budget};

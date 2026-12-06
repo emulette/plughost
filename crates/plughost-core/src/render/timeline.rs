@@ -130,8 +130,6 @@ impl RenderSchedule<'_> {
         for ramp in self.ramps {
             if ramp.start >= ramp.end
                 || ramp.end >= frames
-                || !ramp.from.is_finite()
-                || !ramp.to.is_finite()
                 || !(0.0..=1.0).contains(&ramp.from)
                 || !(0.0..=1.0).contains(&ramp.to)
             {

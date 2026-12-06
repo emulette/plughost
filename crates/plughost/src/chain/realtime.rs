@@ -108,7 +108,7 @@ impl Chain {
     pub(super) fn install_ring(&mut self, config: &RealtimeConfig) -> Result<Ring, Error> {
         let chain = self.config.as_ref().ok_or(Error::NotPrepared)?;
         let lanes = config.latency + 2;
-        let first = self.generation.checked_add(1).ok_or(Error::Protocol)?;
+        let first = self.generation + 1;
         self.generation = first + lanes as u64;
         let descriptor = RingDescriptor {
             control: first,

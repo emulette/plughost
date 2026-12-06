@@ -60,7 +60,7 @@ jobs:
         if: runner.os == 'macOS'
         run: cargo clippy -p plughost-formats --all-targets --locked --no-default-features --features au -- -D warnings
       - name: Lint the processing audit build
-        run: cargo clippy --workspace --all-targets --locked --features realtime-audit -- -D warnings
+        run: cargo clippy -p plughost-core -p plughost-formats -p plughost-helper -p plughost --all-targets --locked --features realtime-audit -- -D warnings
       # RealtimeSanitizer runs on macOS; the Windows build counts allocations alone.
       - name: Audit the realtime callback
         run: cargo test -p plughost --locked --features realtime-audit --test realtime_audit -- --include-ignored

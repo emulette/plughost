@@ -17,7 +17,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, OnceLock};
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyClass;
@@ -229,7 +229,7 @@ pub fn install(mtm: MainThreadMarker) {
 }
 
 fn queue() -> std::sync::MutexGuard<'static, VecDeque<Queued>> {
-    QUEUE.lock().unwrap_or_else(PoisonError::into_inner)
+    QUEUE.lock().unwrap()
 }
 
 fn wake() {
@@ -880,7 +880,9 @@ mod tests {
     /// The queue is the process's; one test uses it at a time.
     fn serial() -> std::sync::MutexGuard<'static, ()> {
         static SERIAL: Mutex<()> = Mutex::new(());
-        SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+        SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn wheel(editor: EditorId, dy: f64) -> Command {

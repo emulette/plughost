@@ -44,11 +44,14 @@ pub fn decode(format: PluginFormat, bytes: &[u8]) -> Result<DecodedPreset, Error
             })
         }
         #[cfg(all(feature = "au", target_os = "macos"))]
-        PluginFormat::AudioUnit => Ok(DecodedPreset {
-            info: crate::au::inspect_preset(bytes)?,
-            component: crate::au::from_preset(bytes)?,
-            controller: None,
-        }),
+        PluginFormat::AudioUnit => {
+            let (info, component) = crate::au::decode_preset(bytes)?;
+            Ok(DecodedPreset {
+                info,
+                component,
+                controller: None,
+            })
+        }
         _ => Err(Error::new(Repr::PresetUnsupported)),
     }
 }
@@ -58,17 +61,9 @@ pub fn decode(format: PluginFormat, bytes: &[u8]) -> Result<DecodedPreset, Error
 pub fn encode(state: &PluginState) -> Result<Vec<u8>, Error> {
     match state.id().format() {
         #[cfg(feature = "vst3")]
-        PluginFormat::Vst3 => bounded(crate::vst3::Preset::from_state(state).to_bytes()?),
+        PluginFormat::Vst3 => crate::vst3::Preset::from_state(state).to_bytes(),
         #[cfg(all(feature = "au", target_os = "macos"))]
-        PluginFormat::AudioUnit => bounded(crate::au::to_preset(state.component())?),
+        PluginFormat::AudioUnit => crate::au::to_preset(state.component()),
         _ => Err(Error::new(Repr::PresetUnsupported)),
     }
-}
-
-#[cfg(any(feature = "vst3", all(feature = "au", target_os = "macos")))]
-fn bounded(bytes: Vec<u8>) -> Result<Vec<u8>, Error> {
-    if bytes.len() > MAX_PRESET_BYTES {
-        return Err(InputError::PresetSize.into());
-    }
-    Ok(bytes)
 }

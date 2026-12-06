@@ -1,11 +1,10 @@
 //! Serial, explicitly routed audio. Preparation resolves native bus identities to channel ranges.
-//! Each block is validated here, at the helper's IPC boundary, before any slot or delay advances.
+//! Blocks arrive validated by the application, which shares this crate's version.
 use super::*;
-use plughost_core::internal::events_fit;
 use plughost_core::ipc::AudioSamples;
 use plughost_core::ipc::shared::Caller;
 use plughost_core::messages::CHAIN_NOT_PREPARED;
-use plughost_core::{Events, Failure, FailureKind, InputError, RoutedChainConfig, Sample};
+use plughost_core::{Events, Failure, FailureKind, InputError, Sample};
 use std::io;
 use std::ops::{Add, Mul};
 
@@ -98,13 +97,6 @@ pub(super) fn process(
             Failure::new(FailureKind::Processing, crate::errors::EVENT_RESYNC),
         );
     }
-    let validation = match input {
-        AudioSamples::F32(input) => validate(config, input, context, automation, events),
-        AudioSamples::F64(input) => validate(config, input, context, automation, events),
-    };
-    if let Err(error) = validation {
-        return sink.reject(None, error);
-    }
     for event in automation {
         let result = pipeline.parameters[event.slot]
             .get(event.change.id)
@@ -170,47 +162,6 @@ pub(super) fn process(
             Failure::new(FailureKind::NotPrepared, CHAIN_NOT_PREPARED),
         ),
     }
-}
-fn validate<S: WireSample>(
-    config: &RoutedChainConfig,
-    input: &[Vec<S>],
-    context: &plughost_core::BlockContext,
-    automation: &[plughost_core::AutomationEvent],
-    events: &Events,
-) -> Result<(), InputError> {
-    context.validate()?;
-    plughost_core::internal::validate_event_budget(automation.len(), events)?;
-    if let Some(event) = events
-        .iter()
-        .find(|event| event.port >= config.event_inputs)
-    {
-        return Err(InputError::EventPort { port: event.port });
-    }
-    if let Some(transport) = context.transport {
-        transport.validate_at_rate(config.sample_rate)?;
-    }
-    if S::FORMAT != config.sample_format {
-        return Err(InputError::AudioSampleFormat);
-    }
-    if !events_fit(events, context.frames) {
-        return Err(InputError::Events);
-    }
-    if context.frames > config.max_block_size
-        || input.len() != config.input_channels()
-        || input.iter().any(|channel| channel.len() != context.frames)
-    {
-        return Err(InputError::AudioBuffers);
-    }
-    if automation.iter().any(|event| {
-        event.slot >= config.slots.len()
-            || !plughost_core::internal::changes_fit(&[event.change], context.frames)
-    }) || automation
-        .windows(2)
-        .any(|events| events[0].change.offset > events[1].change.offset)
-    {
-        return Err(InputError::Automation);
-    }
-    Ok(())
 }
 struct AudioState<'a, S: Sample> {
     plan: &'a audio_timing::AudioTiming,

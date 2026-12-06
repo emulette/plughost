@@ -10,7 +10,7 @@ mod state;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use plughost_core::internal::{events_fit, validate_choice_page, validate_parameter_text};
+use plughost_core::internal::{validate_choice_page, validate_parameter_text};
 use plughost_core::ipc::{Request, Response};
 use plughost_core::render::Tail;
 use plughost_core::{

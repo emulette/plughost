@@ -35,7 +35,6 @@ use objc2_audio_toolbox::{
 use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp};
 use objc2_core_foundation::CFString;
 use objc2_foundation::{NSError, NSInteger, NSPropertyListFormat, NSString};
-use plughost_core::internal::events_fit;
 use plughost_core::render::Tail;
 use plughost_core::{Capabilities, Support};
 use plughost_core::{
@@ -901,14 +900,15 @@ impl Engine {
     ) -> Result<(), AuError> {
         self.unit()?;
         let prepared = self.prepared.as_mut().ok_or(AuError::NotPrepared)?;
-        context.validate().map_err(AuError::Input)?;
-        if let Some(transport) = context.transport {
-            transport
-                .validate_at_rate(prepared.config.sample_rate)
-                .map_err(AuError::Input)?;
-        }
-        plughost_core::internal::validate_event_budget(automation.len(), events)
-            .map_err(AuError::Input)?;
+        let midi_input = !prepared.config.events.inputs.is_empty();
+        plughost_core::internal::validate_block(
+            context,
+            prepared.config.sample_rate,
+            automation.len(),
+            events,
+            |port| port == 0 && midi_input,
+        )
+        .map_err(AuError::Input)?;
         // An AU MIDI event carries at most 65,535 bytes; longer messages fail before any part of
         // the block is scheduled.
         let native = |event: Event<'_>| match event.data {
@@ -918,22 +918,14 @@ impl Engine {
         if !events.iter().all(native) {
             return Err(AuError::Input(plughost_core::InputError::EventCapacity));
         }
-        let midi_input = !prepared.config.events.inputs.is_empty();
-        if let Some(event) = events.iter().find(|event| event.port != 0 || !midi_input) {
-            return Err(AuError::Input(plughost_core::InputError::EventPort {
-                port: event.port,
-            }));
-        }
         let frames = context.frames;
-        if !events_fit(events, frames) {
-            return Err(AuError::Input(plughost_core::InputError::Events));
-        }
-        if input.len() != prepared.input_channels
-            || output.len() != prepared.output_channels
-            || frames > prepared.config.max_block_size
-            || input.iter().any(|c| c.len() != frames)
-            || output.iter().any(|c| c.len() != frames)
-        {
+        if !plughost_core::internal::buffers_fit(
+            input,
+            output,
+            (prepared.input_channels, prepared.output_channels),
+            frames,
+            prepared.config.max_block_size,
+        ) {
             return Err(AuError::Input(plughost_core::InputError::AudioBuffers));
         }
         if !plughost_core::internal::changes_fit(automation, frames) {

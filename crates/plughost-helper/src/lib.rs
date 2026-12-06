@@ -33,7 +33,7 @@ mod scan;
 
 use std::io;
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -393,11 +393,11 @@ impl Responder {
     }
 
     fn writer(&self) -> std::sync::MutexGuard<'_, MessageWriter<Connection>> {
-        self.send.lock().unwrap_or_else(PoisonError::into_inner)
+        self.send.lock().unwrap()
     }
 
     fn waiting(&self) -> std::sync::MutexGuard<'_, Waiting> {
-        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+        self.waiting.lock().unwrap()
     }
 
     /// Records that the main thread has a request to answer.

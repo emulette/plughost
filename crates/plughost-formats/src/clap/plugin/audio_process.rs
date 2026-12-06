@@ -29,26 +29,19 @@ impl Processor {
         {
             return Err(ClapError::RestartRequired);
         }
-        context.validate().map_err(ClapError::Input)?;
-        if let Some(transport) = context.transport {
-            transport
-                .validate_at_rate(prepared.config.sample_rate)
-                .map_err(ClapError::Input)?;
+        if S::FORMAT != prepared.config.sample_format {
+            return Err(ClapError::Input(
+                plughost_core::InputError::AudioSampleFormat,
+            ));
         }
-        plughost_core::internal::validate_event_budget(automation.len(), events)
-            .map_err(ClapError::Input)?;
-        if let Some(event) = events.iter().find(|event| {
-            prepared
-                .event_inputs
-                .get(event.port)
-                .copied()
-                .flatten()
-                .is_none()
-        }) {
-            return Err(ClapError::Input(plughost_core::InputError::EventPort {
-                port: event.port,
-            }));
-        }
+        plughost_core::internal::validate_block(
+            context,
+            prepared.config.sample_rate,
+            automation.len(),
+            events,
+            |port| prepared.event_inputs.get(port).copied().flatten().is_some(),
+        )
+        .map_err(ClapError::Input)?;
         let frames = context.frames;
         // Explicit bus preparation flattens every active port; main-bus preparation uses main ports.
         let all_buses = prepared.audio_config.is_some();
@@ -60,21 +53,13 @@ impl Processor {
                 prepared.main_output.map_or(0, |i| prepared.outputs[i]),
             )
         };
-        if S::FORMAT != prepared.config.sample_format {
-            return Err(ClapError::Input(
-                plughost_core::InputError::AudioSampleFormat,
-            ));
-        }
-
-        if !events_fit(events, frames) {
-            return Err(ClapError::Input(plughost_core::InputError::Events));
-        }
-        if input.len() != main_inputs
-            || output.len() != main_outputs
-            || frames > prepared.config.max_block_size
-            || input.iter().any(|c| c.len() != frames)
-            || output.iter().any(|c| c.len() != frames)
-        {
+        if !plughost_core::internal::buffers_fit(
+            input,
+            output,
+            (main_inputs, main_outputs),
+            frames,
+            prepared.config.max_block_size,
+        ) {
             return Err(ClapError::Input(plughost_core::InputError::AudioBuffers));
         }
         if !plughost_core::internal::changes_fit(automation, frames) {

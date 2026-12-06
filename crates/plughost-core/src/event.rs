@@ -186,9 +186,7 @@ impl Note {
     }
 
     fn is_valid(&self) -> bool {
-        valid_address(self.id, self.channel, self.key)
-            && self.velocity.is_finite()
-            && (0.0..=1.0).contains(&self.velocity)
+        valid_address(self.id, self.channel, self.key) && (0.0..=1.0).contains(&self.velocity)
     }
 }
 
@@ -215,9 +213,7 @@ impl NoteExpression {
     }
 
     fn is_valid(&self) -> bool {
-        valid_address(self.id, self.channel, self.key)
-            && self.value.is_finite()
-            && self.kind.range().contains(&self.value)
+        valid_address(self.id, self.channel, self.key) && self.kind.range().contains(&self.value)
     }
 }
 

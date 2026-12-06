@@ -35,7 +35,7 @@ use clack_host::events::event_types::{
 use clack_host::events::{Match, Pckn};
 use clack_host::plugin::PluginDescriptor;
 use clack_host::prelude::*;
-use plughost_core::internal::{DiagnosticBuffer, events_fit};
+use plughost_core::internal::DiagnosticBuffer;
 use plughost_core::render::Tail;
 use plughost_core::{DiagnosticBatch, PluginId};
 use plughost_core::{
@@ -380,7 +380,7 @@ impl Plugin {
     /// away; an active one takes it with the next block, or with a flush from [`Plugin::idle`]
     /// once no block came for two of the longest blocks.
     pub(crate) fn set_parameter(&mut self, id: u64, value: f64) -> Result<(), ClapError> {
-        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+        if !(0.0..=1.0).contains(&value) {
             return Err(ClapError::Input(plughost_core::InputError::ParameterValue));
         }
         let cache = self.parameter_cache();

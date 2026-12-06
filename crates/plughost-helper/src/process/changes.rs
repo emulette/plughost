@@ -27,7 +27,7 @@ impl Changes {
         }
         publish(&mut self.current, slot, timing);
         self.buffer.observe(slot, timing);
-        let mut observations = self.observations.lock().unwrap_or_else(|e| e.into_inner());
+        let mut observations = self.observations.lock().unwrap();
         publish(&mut observations, slot, timing);
     }
 
@@ -40,10 +40,7 @@ impl Changes {
     pub fn clear(&mut self) {
         self.buffer.clear();
         self.current.clear();
-        self.observations
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
+        self.observations.lock().unwrap().clear();
     }
 }
 

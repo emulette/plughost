@@ -6,8 +6,8 @@
 
 use std::fs::File;
 use std::os::fd::AsRawFd;
+use std::sync::Mutex;
 use std::sync::mpsc;
-use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use plughost_core::ipc::shared::transfer;
@@ -26,7 +26,7 @@ static CURRENT: Mutex<Option<Current>> = Mutex::new(None);
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn current() -> std::sync::MutexGuard<'static, Option<Current>> {
-    CURRENT.lock().unwrap_or_else(PoisonError::into_inner)
+    CURRENT.lock().unwrap()
 }
 
 /// Starts the session whose pipes the application transferred as `commands` and `notices`,

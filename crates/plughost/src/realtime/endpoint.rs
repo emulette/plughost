@@ -222,24 +222,14 @@ impl RealtimeEndpoint {
         automation: &[AutomationEvent],
         events: &Events,
     ) -> Result<(), InputError> {
-        context.validate()?;
-        if let Some(transport) = context.transport {
-            transport.validate_at_rate(self.sample_rate)?;
-        }
-        plughost_core::internal::validate_event_budget(automation.len(), events)?;
-        if let Some(event) = events.iter().find(|event| event.port >= self.event_inputs) {
-            return Err(InputError::EventPort { port: event.port });
-        }
-        if !plughost_core::internal::events_fit(events, context.frames) {
-            return Err(InputError::Events);
-        }
-        if automation.iter().any(|event| {
-            event.slot >= self.slots
-                || !plughost_core::internal::changes_fit(&[event.change], context.frames)
-        }) || automation
-            .windows(2)
-            .any(|pair| pair[0].change.offset > pair[1].change.offset)
-        {
+        plughost_core::internal::validate_block(
+            context,
+            self.sample_rate,
+            automation.len(),
+            events,
+            |port| port < self.event_inputs,
+        )?;
+        if !plughost_core::internal::automation_fits(automation, self.slots, context.frames) {
             return Err(InputError::Automation);
         }
         Ok(())

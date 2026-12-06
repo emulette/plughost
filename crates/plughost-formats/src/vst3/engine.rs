@@ -16,8 +16,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use plughost_core::internal::events_fit;
-
 use super::audio::Queried;
 use plughost_core::render::Tail;
 use plughost_core::{
@@ -348,36 +346,22 @@ impl Engine {
                 plughost_core::InputError::AudioSampleFormat,
             ));
         }
-        context.validate().map_err(Vst3Error::Input)?;
-        if let Some(transport) = context.transport {
-            transport
-                .validate_at_rate(prepared.config.sample_rate)
-                .map_err(Vst3Error::Input)?;
-        }
-        plughost_core::internal::validate_event_budget(changes.len(), events)
-            .map_err(Vst3Error::Input)?;
-        if let Some(event) = events.iter().find(|event| {
-            !prepared
-                .event_inputs
-                .get(event.port)
-                .copied()
-                .unwrap_or(false)
-        }) {
-            return Err(Vst3Error::Input(plughost_core::InputError::EventPort {
-                port: event.port,
-            }));
-        }
+        plughost_core::internal::validate_block(
+            context,
+            prepared.config.sample_rate,
+            changes.len(),
+            events,
+            |port| prepared.event_inputs.get(port).copied().unwrap_or(false),
+        )
+        .map_err(Vst3Error::Input)?;
         let frames = context.frames;
-        if !events_fit(events, frames) {
-            return Err(Vst3Error::Input(plughost_core::InputError::Events));
-        }
-        let (main_inputs, main_outputs) = prepared.buffers.channels();
-        if input.len() != main_inputs
-            || output.len() != main_outputs
-            || frames > prepared.config.max_block_size
-            || input.iter().any(|c| c.len() != frames)
-            || output.iter().any(|c| c.len() != frames)
-        {
+        if !plughost_core::internal::buffers_fit(
+            input,
+            output,
+            prepared.buffers.channels(),
+            frames,
+            prepared.config.max_block_size,
+        ) {
             return Err(Vst3Error::Input(plughost_core::InputError::AudioBuffers));
         }
         if !plughost_core::internal::changes_fit(changes, frames) {

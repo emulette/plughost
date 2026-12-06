@@ -158,11 +158,7 @@ impl Pipeline {
                     &mut pipeline.changes.observations,
                 );
                 swap(self, pipeline);
-                self.changes
-                    .observations
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clear();
+                self.changes.observations.lock().unwrap().clear();
             }
             Command::Processors(processors) => swap(&mut self.processors, processors),
             Command::Slots(processors) => {
@@ -324,10 +320,7 @@ impl Processing {
     /// Runs `command` between blocks and returns it with the state it replaced. A helper whose
     /// processing thread is gone cannot go on.
     pub fn request(&self, command: Command) -> Command {
-        let returned = self
-            .returned
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let returned = self.returned.lock().unwrap();
         if self.work.send(Work::Command(command)).is_err() {
             crate::lifetime::disconnected();
         }
@@ -360,20 +353,13 @@ impl Processing {
 
     /// Sets the doorbell that commands ring, which a realtime worker waits on.
     pub fn set_bell(&self, bell: Option<Arc<Control>>) {
-        *self
-            .bell
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = bell;
+        *self.bell.lock().unwrap() = bell;
     }
 
     /// Wakes a realtime worker to read the queue, which otherwise it reads only when a callback
     /// submits a quantum.
     fn ring(&self) {
-        if let Some(bell) = &*self
-            .bell
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-        {
+        if let Some(bell) = &*self.bell.lock().unwrap() {
             bell.ring();
         }
     }
@@ -382,10 +368,8 @@ impl Processing {
     /// observations do not fill the queue while no callback submits. A full queue skips it: the
     /// next idle tick reads the timing again.
     pub fn observe(&self, slot: usize, timing: PluginTiming) -> bool {
-        let mut observed = match self.observations.try_lock() {
-            Ok(observed) => observed,
-            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return false,
+        let Ok(mut observed) = self.observations.try_lock() else {
+            return false;
         };
         if observed.get(slot) == Some(&Some(timing)) {
             return true;

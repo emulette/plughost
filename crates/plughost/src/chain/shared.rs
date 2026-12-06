@@ -43,7 +43,7 @@ impl Chain {
         result
     }
     pub(super) fn transport_candidate(&mut self, config: SlotConfig) -> Result<Transport, Error> {
-        let generation = self.generation.checked_add(1).ok_or(Error::Protocol)?;
+        let generation = self.generation + 1;
         self.generation = generation;
         let memory = SharedAudio::new(Descriptor { generation, config }).map_err(storage_error)?;
         Ok(Transport {
@@ -74,8 +74,7 @@ macro_rules! process {
             ) -> Result<(), Error> {
                 let mut transport = self.shared.take().ok_or(Error::NotPrepared)?;
                 let result = (|| {
-                    transport.sequence =
-                        transport.sequence.checked_add(1).ok_or(Error::Protocol)?;
+                    transport.sequence += 1;
                     let submission = transport
                         .memory
                         .$write(

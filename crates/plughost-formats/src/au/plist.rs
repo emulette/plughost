@@ -61,10 +61,20 @@ pub fn to_preset(state: &[u8]) -> Result<Vec<u8>, crate::Error> {
 
 /// Reads an `.aupreset` file into the binary form states are stored in.
 pub fn from_preset(preset: &[u8]) -> Result<Vec<u8>, crate::Error> {
+    Ok(decode_preset(preset)?.1)
+}
+
+/// Reads an `.aupreset` file's identity and its state in binary form, parsing it once.
+pub(crate) fn decode_preset(
+    preset: &[u8],
+) -> Result<(plughost_core::PresetInfo, Vec<u8>), crate::Error> {
     validate_preset_size(preset)?;
     let state = decode(preset)?;
-    inspect_dictionary(&state)?;
-    Ok(encode(&state, NSPropertyListFormat::BinaryFormat_v1_0)?)
+    let info = inspect_dictionary(&state)?;
+    Ok((
+        info,
+        encode(&state, NSPropertyListFormat::BinaryFormat_v1_0)?,
+    ))
 }
 
 /// Reads identity from the container itself, before a host applies any opaque state.

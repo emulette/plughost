@@ -71,9 +71,7 @@ impl ParameterInfo {
     /// plughost crates; exempt from semver.
     #[doc(hidden)]
     pub fn validate_edit(&self, value: f64) -> Result<(), crate::InputError> {
-        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
-            return Err(crate::InputError::ParameterValue);
-        }
+        validate_normalized(value)?;
         if self.flags.read_only {
             return Err(crate::InputError::ReadOnlyParameter { id: self.id });
         }
@@ -125,7 +123,7 @@ impl AutomationEvent {
 pub fn changes_fit(changes: &[ParameterChange], frames: usize) -> bool {
     changes
         .iter()
-        .all(|c| c.offset < frames && c.value.is_finite() && (0.0..=1.0).contains(&c.value))
+        .all(|c| c.offset < frames && (0.0..=1.0).contains(&c.value))
         && changes
             .windows(2)
             .all(|pair| pair[0].offset <= pair[1].offset)
@@ -145,7 +143,7 @@ pub fn validate_parameter_text(text: &str) -> Result<(), crate::InputError> {
 
 /// Rejects non-finite values and values outside the inclusive normalized range `0..=1`.
 pub fn validate_normalized(value: f64) -> Result<(), crate::InputError> {
-    if value.is_finite() && (0.0..=1.0).contains(&value) {
+    if (0.0..=1.0).contains(&value) {
         Ok(())
     } else {
         Err(crate::InputError::ParameterValue)

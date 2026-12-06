@@ -234,46 +234,28 @@ impl Chain {
         self.refuse_while_realtime()?;
         self.validate_render_precision(S::FORMAT)?;
         let config = self.config.as_ref().ok_or(Error::NotPrepared)?;
-        context
-            .validate()
-            .map_err(|error| Error::Input { slot: None, error })?;
-        if let Some(transport) = context.transport {
-            transport
-                .validate_at_rate(config.sample_rate)
-                .map_err(|error| Error::Input { slot: None, error })?;
-        }
-        plughost_core::internal::validate_event_budget(automation.len(), events)
-            .map_err(|error| Error::Input { slot: None, error })?;
-        self.validate_render_events(events)?;
+        let input_error = |error| Error::Input { slot: None, error };
         let frames = context.frames;
-        if automation.iter().any(|event| {
-            event.slot >= self.plugins.len()
-                || !plughost_core::internal::changes_fit(&[event.change], frames)
-        }) || automation
-            .windows(2)
-            .any(|pair| pair[0].change.offset > pair[1].change.offset)
-        {
-            return Err(Error::Input {
-                slot: None,
-                error: InputError::Automation,
-            });
+        plughost_core::internal::validate_block(
+            context,
+            config.sample_rate,
+            automation.len(),
+            events,
+            |port| port < config.event_inputs,
+        )
+        .map_err(input_error)?;
+        if !plughost_core::internal::automation_fits(automation, self.plugins.len(), frames) {
+            return Err(input_error(InputError::Automation));
         }
-        if !events_fit(events, frames) {
-            return Err(Error::Input {
-                slot: None,
-                error: InputError::Events,
-            });
-        }
-        if input.len() != config.input_channels()
-            || output.len() != config.output_channels()
-            || frames > config.max_block_size
-            || input.iter().any(|channel| channel.len() != frames)
-            || output.iter().any(|channel| channel.len() != frames)
-        {
-            return Err(Error::Input {
-                slot: None,
-                error: InputError::AudioBuffers,
-            });
+        let channels = (config.input_channels(), config.output_channels());
+        if !plughost_core::internal::buffers_fit(
+            input,
+            output,
+            channels,
+            frames,
+            config.max_block_size,
+        ) {
+            return Err(input_error(InputError::AudioBuffers));
         }
         Ok(())
     }
@@ -321,7 +303,7 @@ impl Chain {
                     error: InputError::Slot,
                 });
             }
-            if !event.change.value.is_finite() || !(0.0..=1.0).contains(&event.change.value) {
+            if !(0.0..=1.0).contains(&event.change.value) {
                 return Err(Error::Input {
                     slot: Some(event.slot),
                     error: InputError::ParameterValue,
