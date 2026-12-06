@@ -59,7 +59,7 @@ pub mod internal {
     pub use crate::block::{automation_fits, buffers_fit, validate_block};
     pub use crate::changes::ChangeBuffer;
     pub use crate::diagnostics::DiagnosticBuffer;
-    pub use crate::event::{events_fit, validate_event_budget};
+    pub use crate::event::validate_event_budget;
     pub use crate::parameter::{
         changes_fit, validate_choice_page, validate_normalized, validate_parameter_text,
     };
