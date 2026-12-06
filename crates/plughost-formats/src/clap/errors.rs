@@ -55,87 +55,50 @@ pub(crate) fn too_many_parameters(count: u32, read: u32) -> String {
 /// CLAP loading, extensions, processing, state, and editor failures.
 #[derive(Debug)]
 pub(crate) enum ClapError {
-    /// Caller input violated a processing or control contract.
     Input(InputError),
-    /// The CLAP plugin returned invalid audio bus metadata.
     AudioMetadata,
-    /// The CLAP plugin does not support this audio bus operation.
     AudioUnsupported,
-    /// The CLAP plugin refused the requested audio bus configuration.
     AudioConfiguration,
-    /// The CLAP plugin does not provide a writable bypass parameter.
     BypassUnsupported,
-    /// The CLAP module does not support the requested preset operation.
     PresetUnsupported,
-    /// The CLAP provider failed to discover presets.
     PresetDiscovery,
-    /// The CLAP provider returned malformed preset metadata.
     PresetMetadata,
-    /// The CLAP plugin failed to load the preset.
     PresetLoad,
-    /// The CLAP preset location, provider ID, or load key is invalid.
     PresetInput,
-    /// The CLAP plugin returned invalid note port metadata.
     NotePortMetadata,
-    /// The requested native event port does not exist or is not enabled.
     UnknownEventPort {
         /// Requested native event port ID.
         id: u64,
     },
-    /// Native output exceeded the per-block event or system-exclusive budget; reset before processing again.
     OutputEventCapacity,
-    /// The CLAP preset location could not be read.
     PresetLocation(std::io::Error),
-    /// The plugin does not support the requested state context.
     StatePurposeUnsupported,
-    /// The plugin does not support the requested parameter conversion.
     ParameterConversion,
-    /// The plugin returned a non-finite or otherwise invalid parameter conversion.
     ParameterResult,
-    /// The CLAP module could not be loaded.
     Load(PluginEntryError),
-    /// The CLAP module has no plugin factory.
     NoFactory,
-    /// The factory has no plugin with the supplied class ID.
     ClassNotFound(String),
-    /// The CLAP plugin could not be created.
     Instantiate(PluginInstanceError),
-    /// The CLAP audio ports do not support the requested sample format.
     SampleFormatUnsupported(SampleFormat),
-    /// The plugin refused the requested channel layout.
     LayoutRefused {
         /// The layout the host requested.
         requested: Layout,
         /// The channel count the plugin exposed instead.
         plugin_channels: u32,
     },
-    /// The plugin cannot render offline (hard real-time requirement).
     RealtimeOnly,
-    /// The plugin failed to activate.
     Activate(PluginInstanceError),
-    /// The plugin is not prepared for processing.
     NotPrepared,
-    /// The plugin requested explicit re-preparation.
     RestartRequired,
-    /// CLAP beat transport requires an explicit bar position because it has no separate bar-valid flag.
     BarPositionRequired,
-    /// Could not reserve the prepared CLAP audio buffers.
     ProcessingStorage,
-    /// Could not reserve the prepared CLAP input events.
     EventStorage,
-    /// The plugin failed to start processing or its process call failed.
     Process(PluginInstanceError),
-    /// The plugin failed to save or load its state.
     State,
-    /// The encoded native state exceeds `MAX_STATE_BYTES`.
     StateTooLarge,
-    /// The plugin does not provide the CLAP state extension.
     StateUnsupported,
-    /// Saved state belongs to a different plugin format or class.
     StateMismatch,
-    /// The plugin has no editor for this platform.
     NoEditor,
-    /// The plugin's editor failed to open.
     Editor(GuiError),
 }
 

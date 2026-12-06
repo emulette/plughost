@@ -17,8 +17,8 @@
 //! prepared sample type. For instruments with an empty input slice, specify
 //! `render::<f32, _>` or `render::<f64, _>` so Rust can infer the output precision.
 //!
-//! The [detailed API guide](https://github.com/emulette/plughost/blob/v0.2.9/llms.txt)
-//! covers scanning, cancellation, routing, state, and failure contracts.
+//! The [overview](https://github.com/emulette/plughost/blob/v0.2.9/llms.txt) summarizes the
+//! isolation, threading and failure model.
 //!
 //! # Stereo effect rendering
 //!

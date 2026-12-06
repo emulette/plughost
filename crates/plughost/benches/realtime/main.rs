@@ -1,37 +1,7 @@
-//! Isolated realtime processing at the audio rate for minutes, the gate for changes to realtime
-//! processing. A synthetic audio device calls the realtime endpoint of a chain of the
-//! repository's VST3 routing fixture on an absolute grid of quanta at 48 kHz, and skips to its
-//! next slot when it wakes late instead of calling back in a burst; that delay is the driver's and
-//! is reported apart. The run passes when the helper completed every quantum within the
-//! endpoint's latency, the endpoint never resynchronized, callbacks at p99.9 took no longer than
-//! the limit, and none took longer than its quantum. The longest callback is reported: the system
-//! can stop any thread for a few hundred microseconds, which the thread cannot tell from its own
-//! work. With `--stall`, the CLAP stall-in-process fixture holds up one process call for
-//! `--stall-ms`; then only the callback limits apply, and the control thread resynchronizes the
-//! endpoint (`Chain::resync_realtime`) after the resync that follows, as an application does.
-//! `--load` keeps every core busy.
-//! `--automation` gives every quantum eight gain points, and `--control` edits the gain from the
-//! control thread every 10 ms and saves the state every 100 ms, as an editor and an autosave do;
-//! with either, the run records its results and only the callback limits apply. `--reconfigure`
-//! replaces the plugin under the running endpoint every `--fault-interval`, alternately with
-//! `restore_state` of a saved state with another gain and with `reprepare_slot`; these are not
-//! faults, so the stream must go on without a resync or late quantum, and a replacement that
-//! fails fails the run.
-//!
-//! The fault-injection runs check what an application does when the helper fails or the audio
-//! configuration changes while its callback goes on with the same endpoint. `--crash` kills the
-//! helper every `--fault-interval` and recovers the endpoint from the last snapshot, which the
-//! control thread saves every second while the helper is well. `--hang` holds up the helper's
-//! process call with the stall fixture, which never returns, notices it once the endpoint has
-//! stalled for `--hang-ms`, and recovers the same way; every recovered helper hangs again, so it
-//! injects `--faults` hangs back to back. `--overflow` makes the callback submit one block of
-//! more events than a block may hold every `--fault-interval`, which the endpoint refuses and
-//! resynchronizes on, and the control thread resynchronizes it without stopping it
-//! (`Chain::resync_realtime`). `--rate-change` stops the endpoint every
-//! `--fault-interval`, prepares the chain at another rate and quantum, and starts a new endpoint,
-//! which the driver takes over between two callbacks. Only the callback limits and the recovery
-//! are judged: the misses, late quanta and fallbacks of a fault are expected, and its recovery
-//! time and fallback quanta are reported.
+//! The realtime gate: drives a routing-fixture chain's realtime endpoint from a synthetic audio
+//! device at 48 kHz and fails when a quantum completes late, the endpoint resynchronizes, or
+//! callbacks exceed their limits. Load and fault-injection options are listed in `USAGE`; a fault
+//! run is judged by its callback limits and its recovery.
 mod callback;
 mod driver;
 mod errors;
@@ -57,13 +27,7 @@ use errors::Result;
 use faults::{Fault, Faults, Hang};
 
 const USAGE: &str = "cargo bench -p plughost --bench realtime -- [--seconds 600] [--quantum 128] [--latency 1] [--load] [--automation] [--control] [--stall] [--stall-ms 100] [--crash | --hang | --overflow | --rate-change] [--reconfigure] [--fault-interval 20] [--faults N] [--hang-ms 100] [--callback-limit 200] [--helper FILE] [--assets DIR]\n\
-Calls a routing-fixture chain's realtime endpoint at 48 kHz and exits with a failure when the gate fails.\n\
---callback-limit is in microseconds, at p99.9. Build the repository test plugins and the helper first.\n\
---crash kills the helper, --overflow submits too many events and --rate-change prepares the chain at\n\
-44.1 kHz and 1.5 quanta and back every --fault-interval seconds (at most --faults times); --hang (stall\n\
-fixture) hangs every recovered helper until --faults (default 10) hangs are injected. Each is recovered\n\
-from, and the recovery time and the fallback quanta per fault are reported. --reconfigure replaces the\n\
-plugin every --fault-interval seconds with restore_state and reprepare_slot; the stream must go on.";
+--callback-limit is in microseconds at p99.9. Build the repository test plugins and the helper first.";
 const RATE: f64 = 48_000.0;
 /// The rate `--rate-change` alternates to, with a quantum of one and a half.
 const OTHER_RATE: f64 = 44_100.0;

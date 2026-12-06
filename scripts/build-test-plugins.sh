@@ -1,29 +1,7 @@
 #!/bin/sh
-# Builds the VST3, CLAP, and Audio Unit plugins the integration tests load into target/test-plugins:
-#   plughost-test-delay.{vst3,clap}  from test-plugins/delay, and its faulty variants
-#                                    plughost-test-{crash,hang}-{in-process,on-scan}, -noop-reset,
-#                                    -latency-overflow, -large-state, -stall-main-thread,
-#                                    -arrangement-false, -editor, -restart-on-activate, -timers,
-#                                    -latency-change, -thread-check, -start-failure,
-#                                    -flush-request, -mpe-ports, -context-required, -mapping-probe,
-#                                    -crash-on-destroy, -no-factory, -slow-unload,
-#                                    -stall-in-process, -stall-in-state,
-#                                    -float-mode, -slow-load, -reset-failure, -meters, -transport,
-#                                    -slow-process, -repaint, -lying-size, -block-steps, -hot,
-#                                    -dc, -endless, -crash-on-truncated-state, -resizable
-#                                    (the same binary; the plugin picks its variant from its
-#                                    bundle name)
-#   plughost-test-synth.{vst3,clap}  from test-plugins/synth
-#   plughost-test-presets.clap       from test-plugins/presets
-#   plughost-test-routing.{vst3,clap} from test-plugins/routing, and its variants
-#                                    plughost-test-routing-{faults,fixed-ports,counts}.clap and
-#                                    plughost-test-routing-strict.vst3
-#   again.vst3, again-simple.vst3, adelay.vst3, note-expression-synth.vst3, host-checker.vst3,
-#   utf16-name.vst3                  VST3 SDK examples (MIT); VST3_SDK_DIR reuses a complete SDK
-#   plughost-test-au.component       from test-plugins/au, and its faulty variants
-#                                    plughost-test-au-{crash,hang}.component (the same binary; each
-#                                    bundle registers the subtype that picks its variant)
-# For macOS; use build-test-plugins.ps1 on Windows.
+# Builds the test plugins, VST3 SDK examples and Audio Unit test bundles the integration tests
+# load into target/test-plugins. The delay and Audio Unit variants are copies of one binary that
+# picks its behavior from its bundle name. For macOS; use build-test-plugins.ps1 on Windows.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/target/test-plugins"

@@ -1,7 +1,7 @@
 //! Shared types and offline render rules for plughost.
 //!
-//! See the [integration guide](https://github.com/emulette/plughost/blob/v0.2.9/llms.txt)
-//! for end-to-end processing, routing, scanning, and recovery contracts.
+//! The [overview](https://github.com/emulette/plughost/blob/v0.2.9/llms.txt) summarizes the
+//! isolation, threading and failure model.
 
 #![warn(missing_docs)]
 

@@ -272,10 +272,8 @@ pub trait BlockProcessor: sealed::Sealed + Send {
 ///
 /// # Safety
 ///
-/// Loading runs the plugin's own code, in this process unless it is an Audio Unit macOS runs in
-/// its extension process, with everything the process may do, and nothing checks that code: a
-/// plugin that is not sound can corrupt or end the process. Load only plugins trusted to behave,
-/// or load them in a process of their own, as `plughost`'s helper does.
+/// The plugin's code runs in this process unchecked and can corrupt or end it. Load only
+/// trusted plugins, or load them in a separate process as `plughost`'s helper does.
 pub unsafe fn load(
     plugin: &PluginRef,
     host: &HostIdentity,

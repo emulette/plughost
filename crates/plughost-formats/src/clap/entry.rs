@@ -27,10 +27,8 @@ impl Entry {
     ///
     /// # Safety
     ///
-    /// Loading runs the module's own code in this process, with everything the process may do,
-    /// and nothing checks that code: one that is not a sound CLAP plugin can corrupt or end the
-    /// process. Load only modules trusted to behave, or load them in a process of their own, as
-    /// `plughost`'s helper does.
+    /// The plugin's code runs in this process unchecked and can corrupt or end it. Load only
+    /// trusted plugins, or load them in a separate process as `plughost`'s helper does.
     pub unsafe fn load(bundle: &Path) -> Result<Entry, crate::Error> {
         // SAFETY: the caller accepts running the module's code.
         let entry = unsafe { PluginEntry::load(bundle) }.map_err(ClapError::Load)?;

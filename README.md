@@ -103,27 +103,12 @@ fn start(chain: &mut Chain) -> Result<(RealtimeEndpoint, u32), Error> {
 //     &mut [&mut left_out, &mut right_out], &[], &events, &mut produced)?;
 ```
 
-When the helper's output is late, the callback plays silence, or the delayed input for effects,
-and ramps into and out of it. The control thread reads `realtime_status` and, after a
-resynchronization, calls `resync_realtime`, which resets every plugin and starts a new generation
-without stopping the endpoint. Replacing a slot with `restore_state`, a preset or
-`reprepare_slot` goes on under a running endpoint. `RealtimeStatus::stalled` shows how long the
-helper has gone without completing a quantum, so the application can tell a hang from a crash,
-which `helper_monitor` reports. `set_host_bypass` bypasses a slot in the host under a running
-endpoint, crossfading for about 10 ms: the plugin keeps processing while the slot plays its input
-delayed by the slot's latency, so the chain's latency stays. `snapshot` saves each slot's state,
-bypass and host bypass, and
-`recover_realtime` moves the same endpoint to a chain it prepares in a new helper, while the
-audio callback keeps it. The
+When the helper's output is late, the callback plays silence, or the delayed input for effects.
+The control thread watches `realtime_status`, calls `resync_realtime` after a resynchronization,
+and recovers a crashed or hung helper with `recover_realtime` from a `snapshot`, without stopping
+the callback. The
 [realtime example](https://github.com/emulette/plughost/blob/v0.2.9/crates/plughost/examples/realtime.rs)
-plays a chain through the default output device, which it asks for callbacks of one quantum,
-resynchronizes it, and recovers it after its helper crashes or hangs.
-
-Realtime processing is measured at 48 kHz with a latency of one quantum, on Apple Silicon with
-quanta of 64 and 128 frames and on Windows x64 with quanta of 480 frames, the period of
-WASAPI's shared mode. The endpoint's callback never waits, locks, or allocates; the
-helper's processing, the plugins' own code, and the operating system can still take longer,
-which the endpoint reports as late or missed quanta.
+shows the whole cycle with the default output device.
 
 ## Capabilities and limits
 
@@ -225,13 +210,8 @@ clap-validator validate -j 1 target/test-plugins/plughost-test-routing.clap targ
 The delay, preset and `routing-faults` fixtures intentionally expose failure modes, including restart
 loops, hangs and invalid output events; their expected failures are checked by the native host tests.
 
-For repeatable offline performance measurements, build the test assets and helper above, then run
-`cargo bench -p plughost --bench offline --locked`. The [benchmark guide](https://github.com/emulette/plughost/blob/v0.2.9/crates/plughost/benches/README.md)
-describes its workload matrix, options, and output. It uses repository fixtures and does not scan
-installed plugins. The same guide describes the comparison with Pedalboard for one installed plugin
-(`cargo bench -p plughost --bench compare`), including direct, isolated and per-block IPC costs,
-and summarizes its results, and the realtime gate (`cargo bench -p plughost --bench realtime`),
-which calls a realtime endpoint at the audio rate for ten minutes.
+The [benchmark guide](https://github.com/emulette/plughost/blob/v0.2.9/crates/plughost/benches/README.md)
+covers the offline, soak, Pedalboard comparison and realtime gate benchmarks.
 
 Check the distributable crates with Python 3.9 or later after building the native fixtures:
 

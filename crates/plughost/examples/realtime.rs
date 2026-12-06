@@ -1,17 +1,7 @@
-//! The flow of a live application: find a plugin class, prepare a chain at the default output
-//! device's rate, and play it through that device with a realtime endpoint. Effects process a
-//! quiet stereo tone and instruments play a repeating note. The stream asks the device for
-//! callbacks of one quantum, since the endpoint expects one call per quantum's time: quanta
-//! processed in a burst find the previous one unfinished. A quantum the device cannot call back
-//! with becomes its nearest callback size: WASAPI's shared mode has only its period. Devices may
-//! still call back with other sizes (WASAPI's shared mode does as it starts), so the callback cuts
-//! its output from quanta, which adds up to one quantum of latency. The control thread prints the
-//! endpoint's status each second and handles its failures: after a resynchronization it
-//! resynchronizes the endpoint without stopping it. It snapshots the chain every few seconds
-//! while the chain is well, and recovers the endpoint in a new helper from the last snapshot when
-//! the helper exits or its processing stalls; the callback keeps its endpoint through the move.
-//! A failed recovery ends the example: nothing restarts the helper in a loop. Ends after the
-//! given seconds.
+//! Plays a plugin through the default output device with a realtime endpoint. The control thread
+//! prints the endpoint's status each second, resynchronizes it after a failure, and recovers it in
+//! a new helper from a periodic snapshot when the helper exits or stalls. A failed recovery ends
+//! the example.
 //!
 //! usage: realtime <helper executable> <bundle.vst3 | bundle.clap | Audio Unit class ID> [class index] [seconds] [quantum]
 

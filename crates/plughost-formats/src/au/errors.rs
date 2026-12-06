@@ -62,85 +62,49 @@ impl std::error::Error for NativeError {}
 /// Audio Unit loading, configuration, rendering, state, and editor failures.
 #[derive(Debug)]
 pub(crate) enum AuError {
-    /// Caller input violated a processing or control contract.
     Input(InputError),
-    /// The requested native event port does not exist or is not enabled.
     UnknownEventPort {
         /// Requested native event port ID.
         id: u64,
     },
-    /// The Audio Unit returned invalid audio bus metadata.
     AudioBusMetadata,
-    /// The Audio Unit does not support the requested bus configuration.
     AudioConfiguration,
-    /// The Audio Unit does not support the requested bypass state.
     BypassUnsupported,
-    /// The encoded native state exceeds `MAX_STATE_BYTES`.
     StateTooLarge,
-    /// The Audio Unit factory preset is unavailable.
     FactoryPreset,
-    /// The Audio Unit returned invalid or excessive factory preset metadata.
     FactoryPresetMetadata,
-    /// The Audio Unit did not select the requested factory preset.
     FactoryPresetSelection,
-    /// The plugin does not support the requested state context.
     StatePurposeUnsupported,
-    /// The plugin does not support the requested parameter conversion.
     ParameterConversion,
-    /// The plugin returned a non-finite or otherwise invalid parameter conversion.
     ParameterResult,
-    /// The supplied Audio Unit class ID is not 24 hexadecimal digits.
     ClassId(String),
-    /// No registered Audio Unit has the class ID.
     ClassNotFound(String),
-    /// The `.component` bundle at the path could not be read or its executable loaded.
     Bundle(std::path::PathBuf),
-    /// The bundle's `Info.plist` lists no unit with the class ID.
     BundleClass(String),
-    /// The bundle does not have the factory function its `Info.plist` names.
     Factory(String),
-    /// The Audio Unit could not be instantiated, with the error it returned if any.
     Instantiate(Option<NativeError>),
-    /// Audio Units process 32-bit float samples only.
     SampleFormatUnsupported(SampleFormat),
-    /// No main audio bus can provide the requested layout.
     NoBus(Layout),
-    /// The Audio Unit refused the requested layout.
     LayoutRefused(Layout, NativeError),
-    /// The Audio Unit refused the sample rate on a bus it is prepared with inactive.
     RateRefused(NativeError),
-    /// The Audio Unit could not allocate render resources.
     Allocate(NativeError),
-    /// The Audio Unit lowered the maximum block size it was given.
     MaximumFrames {
         /// The prepared maximum block size.
         requested: usize,
         /// The maximum the unit kept.
         accepted: u64,
     },
-    /// `AudioUnitSetParameter` returned the supplied OSStatus error code.
     SetParameter(i32),
-    /// The plugin is not prepared for processing.
     NotPrepared,
-    /// Could not reserve the prepared Audio Unit audio buffers.
     ProcessingStorage,
-    /// The native render call returned the supplied OSStatus error code.
     Render(i32),
-    /// The Audio Unit returned render buffers that do not match the request.
     RenderOutput,
-    /// The Audio Unit returned no render or parameter scheduling block.
     RenderBlocks,
-    /// Native output exceeded the per-block event or system-exclusive budget; reset before processing again.
     OutputEventCapacity,
-    /// The Audio Unit state could not be encoded or decoded.
     State,
-    /// Saved state belongs to a different plugin format or class.
     StateMismatch,
-    /// The owning plugin handle has been dropped; its processor is no longer usable.
     Closed,
-    /// The Audio Unit extension connection was invalidated; create a new instance.
     Invalidated,
-    /// The Audio Unit has no editor view.
     NoEditor,
 }
 
