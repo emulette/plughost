@@ -112,14 +112,15 @@ impl Plugin {
         }
         let id = parameters.native_id(index);
         self.handler.take_pending();
-        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
-        let result = unsafe { self.controller.setParamNormalized(id, value) };
-        if result != kResultOk {
-            return Err(Vst3Error::FactoryPresetSelect(result));
-        }
-        // SAFETY: the handler is this host's own, and the call takes plain values.
-        if unsafe { self.handler.performEdit(id, value) } != kResultOk {
-            return Err(Vst3Error::Input(plughost_core::InputError::EventCapacity));
+        // As `set_parameter`, the controller's answer is not checked: some plugins refuse every
+        // `setParamNormalized` and take the change only through `performEdit`.
+        // SAFETY: a ComPtr keeps the controller alive, the handler is this host's own, and both
+        // calls take plain values.
+        unsafe {
+            self.controller.setParamNormalized(id, value);
+            if self.handler.performEdit(id, value) != kResultOk {
+                return Err(Vst3Error::Input(plughost_core::InputError::EventCapacity));
+            }
         }
         self.flush_edits()
     }

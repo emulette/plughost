@@ -41,7 +41,9 @@
 //! of `block-steps` lowers its gain by [`BLOCK_STEP`] in every other block, so its output depends
 //! on the block sizes; `hot` raises its gain by [`HOT_GAIN`]; `dc` adds [`DC_OFFSET`]; `endless`
 //! adds a hum of [`HUM_LEVEL`] whether or not there is input; and `crash-on-truncated-state`
-//! crashes on a state too short to hold the gain.
+//! crashes on a state too short to hold the gain. `refuse-writes` makes the VST3 controller answer
+//! `kResultFalse` to every `setParamNormalized`, as some commercial plugins do, and take changes
+//! only through the processor.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is
@@ -850,6 +852,9 @@ impl IEditControllerTrait for Delay {
                 // SAFETY: `handler` is the live handler the host set.
                 unsafe { handler.restartComponent(kReloadComponent as int32) };
             }
+            return kResultFalse;
+        }
+        if variant() == Variant::RefuseWrites {
             return kResultFalse;
         }
         let changed = {

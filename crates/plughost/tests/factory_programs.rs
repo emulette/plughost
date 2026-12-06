@@ -1,7 +1,7 @@
 use plughost::*;
 mod support;
 
-use support::{block, delay, prepare, spawn};
+use support::{block, delay, delay_variant, prepare, spawn};
 
 fn spawn_delay() -> Chain {
     spawn(&[delay(PluginFormat::Vst3)])
@@ -82,4 +82,17 @@ fn failed_factory_program_selection_preserves_live_delay_history() {
         saved
     );
     assert_eq!(block(&mut chain, 64, 0.0), vec![0.75; 64]);
+}
+
+#[test]
+#[ignore = "needs helper and test plugins"]
+fn a_factory_program_is_selected_when_the_controller_refuses_every_write() {
+    // The controller answers `kResultFalse` to every `setParamNormalized`; the program change
+    // still reaches the processor.
+    let mut chain = spawn(&[delay_variant(PluginFormat::Vst3, "refuse-writes", 0x28)]);
+    prepare(&mut chain);
+    let presets = chain.factory_presets(0).unwrap();
+    assert_eq!(presets[1].name, "Quarter");
+    chain.select_factory_preset(0, &presets[1].id).unwrap();
+    assert_eq!(&block(&mut chain, 512, 1.0)[480..], &[0.25; 32]);
 }

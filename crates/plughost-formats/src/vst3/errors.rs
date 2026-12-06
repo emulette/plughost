@@ -20,7 +20,6 @@ const FACTORY_PRESETS_UNSUPPORTED: &str =
     "the plugin does not support native factory program selection";
 const INVALID_FACTORY_PRESET: &str = "the factory program does not belong to this plugin";
 const FACTORY_PRESET_METADATA: &str = "the plugin returned invalid factory program metadata";
-const FACTORY_PRESET_SELECT: &str = "the plugin rejected the factory program";
 const EVENT_STORAGE: &str = "could not reserve the prepared VST3 event storage";
 #[cfg(target_os = "macos")]
 const BUNDLE_OPEN: &str = "could not open the VST3 bundle";
@@ -73,8 +72,6 @@ pub(crate) enum Vst3Error {
     FactoryPresetsUnsupported,
     InvalidFactoryPreset,
     FactoryPresetMetadata,
-    /// The plugin rejected the factory program. The payload is a native result code.
-    FactoryPresetSelect(i32),
     ParameterGroups,
     Input(InputError),
     StatePurposeUnsupported,
@@ -146,9 +143,6 @@ impl fmt::Display for Vst3Error {
             Self::FactoryPresetsUnsupported => f.write_str(FACTORY_PRESETS_UNSUPPORTED),
             Self::InvalidFactoryPreset => f.write_str(INVALID_FACTORY_PRESET),
             Self::FactoryPresetMetadata => f.write_str(FACTORY_PRESET_METADATA),
-            Self::FactoryPresetSelect(code) => {
-                write!(f, "{FACTORY_PRESET_SELECT} (tresult {code})")
-            }
             Vst3Error::ParameterConversion => f.write_str(PARAMETER_CONVERSION),
             Vst3Error::ParameterResult => f.write_str(PARAMETER_RESULT),
             Vst3Error::ParameterGroups => f.write_str(PARAMETER_GROUPS),
@@ -221,7 +215,6 @@ impl Vst3Error {
     pub(crate) fn native_code(&self) -> Option<i32> {
         match self {
             Self::AudioBusActivation { code, .. }
-            | Self::FactoryPresetSelect(code)
             | Self::InitializeComponent(code)
             | Self::InitializeController(code)
             | Self::SetupRejected(code)
@@ -249,7 +242,6 @@ impl Vst3Error {
             Self::FactoryPresetsUnsupported => FailureKind::Unsupported,
             Self::InvalidFactoryPreset => FailureKind::InvalidInput,
             Self::FactoryPresetMetadata => FailureKind::Host,
-            Self::FactoryPresetSelect(_) => FailureKind::State,
             Self::ParameterGroups => FailureKind::Host,
             Self::StatePurposeUnsupported => FailureKind::Unsupported,
             Self::ParameterConversion => FailureKind::Unsupported,

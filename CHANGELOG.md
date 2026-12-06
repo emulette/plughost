@@ -17,6 +17,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 ### Fixed
 
+- `Chain::select_factory_preset` selects a VST3 factory program when the plugin's controller refuses `setParamNormalized`, as `set_parameter` and `set_bypass` do.
 - `RealtimeStatus::last_failure` reports `Cancelled` and `NoDisplay` failures as themselves instead of `Protocol`.
 
 ## [0.2.9] - 2026-12-05

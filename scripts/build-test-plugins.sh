@@ -36,7 +36,7 @@ for variant in delay crash-in-process hang-in-process crash-on-scan hang-on-scan
     timers latency-change thread-check start-failure flush-request mpe-ports context-required mapping-probe \
     crash-on-destroy no-factory slow-unload stall-in-process stall-in-state float-mode slow-load reset-failure \
     meters transport slow-process repaint lying-size block-steps hot dc endless \
-    crash-on-truncated-state resizable; do
+    crash-on-truncated-state resizable refuse-writes; do
     for extension in vst3 clap; do
         package "$root/target/release/libplughost_test_delay.dylib" "plughost-test-$variant" "$extension"
     done
