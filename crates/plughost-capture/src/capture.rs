@@ -573,8 +573,7 @@ fn start(
     let output = Output::new(Arc::clone(&shared));
     let config = configuration(rect, scale, options);
     // SAFETY: a stream made from a fresh allocation, a live filter and configuration, and an output
-    // that
-    // outlives it.
+    // that outlives it.
     let stream = unsafe {
         SCStream::initWithFilter_configuration_delegate(
             SCStream::alloc(),
@@ -585,8 +584,7 @@ fn start(
     };
     let queue = DispatchQueue::new("plughost.capture", None);
     // SAFETY: `output` outlives the stream, which the capture stops before dropping it, and `queue`
-    // is
-    // a live serial queue.
+    // is a live serial queue.
     unsafe {
         stream.addStreamOutput_type_sampleHandlerQueue_error(
             ProtocolObject::from_ref(&*output),
@@ -636,10 +634,10 @@ impl Capture {
     ///
     /// # Errors
     ///
-    /// Fails with [`CaptureError::Region`] for a region that is not within its display, and as
-    /// the region's display, the helper's windows, permission and ScreenCaptureKit allow:
-    /// [`CaptureError::PermissionDenied`], [`CaptureError::NoDisplay`],
-    /// [`CaptureError::NoHelper`], [`CaptureError::Failed`] or [`CaptureError::NoAnswer`].
+    /// Fails with [`CaptureError::Region`] for a region that is not within its display, and as the
+    /// region's display, the helper's windows, permission and ScreenCaptureKit allow:
+    /// [`CaptureError::PermissionDenied`], [`CaptureError::NoDisplay`], [`CaptureError::NoHelper`],
+    /// [`CaptureError::Failed`] or [`CaptureError::NoAnswer`].
     pub fn start(
         region: &Region,
         helper_pid: u32,

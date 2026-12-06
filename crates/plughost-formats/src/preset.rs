@@ -33,9 +33,8 @@ pub fn supported(format: PluginFormat) -> Result<(), Error> {
 ///
 /// # Errors
 ///
-/// Fails with `FailureKind::InvalidInput` for bytes over the size limit,
-/// `FailureKind::Unsupported` for a format without preset files in this build, and when the
-/// bytes are not such a preset.
+/// Fails with `FailureKind::InvalidInput` for bytes over the size limit, `FailureKind::Unsupported`
+/// for a format without preset files in this build, and when the bytes are not such a preset.
 pub fn decode(format: PluginFormat, bytes: &[u8]) -> Result<DecodedPreset, Error> {
     if bytes.len() > MAX_PRESET_BYTES {
         return Err(InputError::PresetSize.into());

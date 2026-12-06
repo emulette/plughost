@@ -536,9 +536,8 @@ macro_rules! endpoint_process {
             /// # Errors
             ///
             /// Fails with [`Error::Input`] for a precision other than the prepared one, buffers
-            /// that are
-            /// not the quantum's frames or the chain's channels, and automation or events the chain
-            /// rejects.
+            /// that are not the quantum's frames or the chain's channels, and automation or events
+            /// the chain rejects.
             pub fn $method(
                 &mut self,
                 context: &BlockContext,

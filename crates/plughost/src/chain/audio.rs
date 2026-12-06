@@ -70,8 +70,7 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] when `outputs` does not hold a layout for each slot or a slot
-    /// has
-    /// no main bus for its layout, and as [`Chain::audio_buses`] and [`Chain::event_ports`].
+    /// has no main bus for its layout, and as [`Chain::audio_buses`] and [`Chain::event_ports`].
     pub fn main_bus_config(
         &mut self,
         sample_rate: f64,
@@ -403,14 +402,11 @@ macro_rules! audio_process {
             /// # Errors
             ///
             /// Fails with [`Error::RealtimeRunning`] while the realtime endpoint runs,
-            /// [`Error::NotPrepared`]
-            /// for a chain that is not prepared, [`Error::Input`] for buffers, automation or events
-            /// that do
-            /// not fit the block or the configuration, [`Error::Operation`] when a plugin fails the
-            /// block,
-            /// and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
-            /// [`Error::Protocol`] when
-            /// the helper fails.
+            /// [`Error::NotPrepared`] for a chain that is not prepared, [`Error::Input`] for
+            /// buffers, automation or events that do not fit the block or the configuration,
+            /// [`Error::Operation`] when a plugin fails the block, and [`Error::Crashed`],
+            /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper
+            /// fails.
             pub fn $method(
                 &mut self,
                 context: &BlockContext,

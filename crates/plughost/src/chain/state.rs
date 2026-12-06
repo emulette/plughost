@@ -120,8 +120,7 @@ impl Chain {
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or a state over the size
     /// limit, [`Error::Operation`] when the state is another plugin's or the fresh instance fails,
     /// and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`]
-    /// when
-    /// the helper fails.
+    /// when the helper fails.
     pub fn restore_state(
         &mut self,
         slot: usize,
@@ -184,11 +183,9 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or bytes over the size
-    /// limit,
-    /// [`Error::Operation`] for bytes that are not a preset the plugin's format reads, and
+    /// limit, [`Error::Operation`] for bytes that are not a preset the plugin's format reads, and
     /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when
-    /// the
-    /// helper fails.
+    /// the helper fails.
     pub fn inspect_preset(
         &mut self,
         slot: usize,

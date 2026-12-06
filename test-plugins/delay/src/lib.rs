@@ -368,8 +368,7 @@ impl Delay {
         let probe = lock(&self.values)[4] >= 0.5;
         for (channel, line) in lines.iter_mut().enumerate() {
             // SAFETY: the host passes `frames` samples in each of the bus's channels, which
-            // `process_block`
-            // checked are two on each side.
+            // `process_block` checked are two on each side.
             let (input, output) = unsafe {
                 (
                     std::slice::from_raw_parts(*inputs.add(channel), frames),

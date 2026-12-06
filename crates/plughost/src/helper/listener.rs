@@ -81,8 +81,7 @@ mod windows {
             let mut overlapped: Box<OVERLAPPED> = Box::new(unsafe { std::mem::zeroed() });
             overlapped.hEvent = event.as_raw_handle();
             // SAFETY: `handle` is the overlapped pipe instance and `overlapped` is boxed, so it
-            // stays in place
-            // while the connection is pending.
+            // stays in place while the connection is pending.
             let connected = unsafe { ConnectNamedPipe(handle.as_raw_handle(), &mut *overlapped) };
             let pending = if connected != 0 {
                 false

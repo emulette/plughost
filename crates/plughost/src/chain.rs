@@ -188,13 +188,10 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::HelperStart`], [`Error::Handshake`] or [`Error::ProtocolVersion`] when
-    /// the
-    /// helper does not start as this plughost's, [`Error::Input`] for invalid `options` or slots,
-    /// [`Error::Operation`] when a plugin does not load or take its state, bypass or host bypass,
-    /// and
-    /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when
-    /// the
-    /// helper fails.
+    /// the helper does not start as this plughost's, [`Error::Input`] for invalid `options` or
+    /// slots, [`Error::Operation`] when a plugin does not load or take its state, bypass or host
+    /// bypass, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
+    /// [`Error::Protocol`] when the helper fails.
     pub fn spawn(
         helper: &Path,
         slots: &[ChainSlot],
@@ -596,8 +593,7 @@ impl Chain {
     ///
     /// Fails with [`Error::Operation`] for a remote chain, which does not support it, and
     /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when
-    /// the
-    /// helper fails.
+    /// the helper fails.
     pub fn keep_editors_in_front(&mut self) -> Result<(), Error> {
         self.request_done(Request::KeepEditorsInFront, self.timeouts.control)
     }
@@ -698,10 +694,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a region that is not on a display, [`Error::Operation`] for
-    /// a
-    /// chain that is not remote, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`]
-    /// or
-    /// [`Error::Protocol`] when the helper fails.
+    /// a chain that is not remote, and [`Error::Crashed`], [`Error::TimedOut`],
+    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn set_remote_region(&mut self, region: remote::Region) -> Result<(), Error> {
         self.request_done(Request::SetRemoteRegion { region }, self.timeouts.control)
     }
@@ -721,10 +715,8 @@ impl Chain {
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or without a region,
     /// [`Error::Operation`] for a chain that is not remote or an editor that cannot open in one,
-    /// and
-    /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when
-    /// the
-    /// helper fails.
+    /// and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`]
+    /// when the helper fails.
     pub fn open_remote_editor(&mut self, slot: usize) -> Result<remote::Opened, Error> {
         match self.request(Request::OpenRemoteEditor { slot }, self.timeouts.load)? {
             Response::RemoteEditorOpened(opened) => Ok(opened),

@@ -1243,8 +1243,7 @@ unsafe fn open(parent: *mut c_void, focus: Arc<AtomicU32>) -> Option<Editor> {
     parent.addSubview(&view);
     // The view's display link, as a view that animates has, in the run loop's common modes.
     // SAFETY: the view implements `frameDue:`, and the link is added to the main run loop on the
-    // main
-    // thread.
+    // main thread.
     unsafe {
         let link: Retained<NSObject> =
             msg_send![&view, displayLinkWithTarget: &*view, selector: sel!(frameDue:)];
