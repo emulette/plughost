@@ -202,7 +202,9 @@ fn the_run_reports_the_processing_time_of_a_plugin_that_takes_long() {
 fn the_run_counts_how_often_the_editor_window_changes() {
     let directory = tempfile::tempdir().unwrap();
     let state = directory.path().join("repaint.plughost-state");
-    // The editor paints its window at every frame of the display, and saves how many it painted.
+    // The editor presents a frame through a Metal layer at every frame of the display while the
+    // layer has a drawable free, and saves how many frames were due. A capture that holds the
+    // layer's drawables back makes it skip frames, which the count shows as fewer changes.
     let output = run_with(
         "plughost-test-repaint.clap",
         &["--frames", "--seconds", "4"],
@@ -210,8 +212,8 @@ fn the_run_counts_how_often_the_editor_window_changes() {
     );
     let rate = measured(&summary(&output), "editor ");
     let state = PluginState::from_bytes(&std::fs::read(&state).unwrap()).unwrap();
-    // The gain comes first, then the frames painted and the seconds since the first, a little
-    // longer than the run counted them.
+    // The gain comes first, then the frames due and the seconds since the first, a little longer
+    // than the run counted them.
     let painted = u64::from_le_bytes(state.component()[8..16].try_into().unwrap()) as f64;
     let seconds = f64::from_le_bytes(state.component()[16..24].try_into().unwrap());
     let painted_rate = painted / seconds;

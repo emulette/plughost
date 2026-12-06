@@ -34,16 +34,16 @@
 //! makes the CLAP side keep the last transport it processed with and save it after the gain in its
 //! state. `slow-process` makes the CLAP side sleep [`SLOW_FOR`] in every [`SLOW_EVERY`]th process
 //! call, longer than a realtime quantum. On macOS, `repaint` gives the CLAP side the `editor`
-//! variant's editor, which paints its window at every frame of the display and saves after the
-//! gain how many frames it painted and the seconds since it painted the first. `lying-size` gives
-//! the CLAP side the same editor, which takes any size the host sets and goes on reporting its
-//! own; `resizable` gives it the same editor, which takes any size and reports it. The CLAP side
-//! of `block-steps` lowers its gain by [`BLOCK_STEP`] in every other block, so its output depends
-//! on the block sizes; `hot` raises its gain by [`HOT_GAIN`]; `dc` adds [`DC_OFFSET`]; `endless`
-//! adds a hum of [`HUM_LEVEL`] whether or not there is input; and `crash-on-truncated-state`
-//! crashes on a state too short to hold the gain. `refuse-writes` makes the VST3 controller answer
-//! `kResultFalse` to every `setParamNormalized`, as some commercial plugins do, and take changes
-//! only through the processor.
+//! variant's editor, which presents a frame through a Metal layer at every frame of the display
+//! while a drawable is free, and saves after the gain how many frames were due and the seconds
+//! since the first. `lying-size` gives the CLAP side the same editor, which takes any size the host
+//! sets and goes on reporting its own; `resizable` gives it the same editor, which takes any size
+//! and reports it. The CLAP side of `block-steps` lowers its gain by [`BLOCK_STEP`] in every other
+//! block, so its output depends on the block sizes; `hot` raises its gain by [`HOT_GAIN`]; `dc`
+//! adds [`DC_OFFSET`]; `endless` adds a hum of [`HUM_LEVEL`] whether or not there is input; and
+//! `crash-on-truncated-state` crashes on a state too short to hold the gain. `refuse-writes` makes
+//! the VST3 controller answer `kResultFalse` to every `setParamNormalized`, as some commercial
+//! plugins do, and take changes only through the processor.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is
@@ -83,6 +83,8 @@ mod editor;
 mod editor;
 mod errors;
 mod mapping_probe;
+#[cfg(target_os = "macos")]
+mod metal_layer;
 mod stall;
 mod state_payload;
 mod system_timer;

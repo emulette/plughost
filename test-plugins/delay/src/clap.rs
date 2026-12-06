@@ -921,8 +921,8 @@ impl PluginStateImpl for MainThread<'_> {
             )?;
             output.write_all(&shared.transport_beats.load(Ordering::Relaxed).to_le_bytes())?;
         }
-        // The frames its editor drew, little-endian (u64), and the seconds since it drew the
-        // first (f64).
+        // The frames due to its editor, little-endian (u64), and the seconds since the first
+        // (f64).
         if variant() == Variant::Repaint {
             #[cfg(target_os = "macos")]
             let (frames, seconds) = (

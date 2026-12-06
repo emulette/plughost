@@ -10,8 +10,9 @@
 //! view draws a frame at each frame of its display link while its window can be seen, as an
 //! editor that presents through a Metal layer does, whose layer gives it no drawable while other
 //! windows cover the window completely; `clap::EDITOR_FRAMES` counts the frames drawn. The
-//! `repaint` variant's editor also paints its window at each of those frames, so the window
-//! changes as often as the display shows a frame, and saves the count in its state.
+//! `repaint` variant's editor also presents a red or green frame through a Metal layer at each of
+//! those frames, skipping one when every drawable is taken, and saves the count of frames due in
+//! its state.
 
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -38,6 +39,7 @@ use objc2_foundation::{
 
 use crate::clap::MainThread;
 use crate::errors;
+use crate::metal_layer::MetalLayer;
 
 /// The view became the window's first responder.
 pub const FOCUSED: u32 = 1;
@@ -99,6 +101,8 @@ pub struct Ivars {
     red: std::cell::Cell<bool>,
     /// The view's display link (`CADisplayLink`), invalidated as the editor closes.
     display_link: RefCell<Option<Retained<NSObject>>>,
+    /// The `repaint` variant's Metal layer.
+    metal: RefCell<Option<MetalLayer>>,
 }
 
 define_class!(
@@ -371,11 +375,9 @@ define_class!(
                 window.occlusionState().contains(NSWindowOcclusionState::Visible)
             }) {
                 FRAMES.fetch_add(1, Ordering::Relaxed);
-                if crate::variant::variant() == crate::variant::Variant::Repaint {
+                if let Some(metal) = &*self.ivars().metal.borrow() {
                     FIRST_PAINT.get_or_init(Instant::now);
-                    // SAFETY: the view implements `paint`, which takes no argument and returns
-                    // nothing.
-                    let _: () = unsafe { msg_send![self, paint] };
+                    metal.present();
                 }
             }
         }
@@ -1215,6 +1217,7 @@ unsafe fn open(parent: *mut c_void, focus: Arc<AtomicU32>) -> Option<Editor> {
         cover: RefCell::new(None),
         red: std::cell::Cell::new(false),
         display_link: RefCell::new(None),
+        metal: RefCell::new(None),
     });
     // At the top of the parent it is given, as iZotope's views place themselves: AppKit measures
     // the frame up from the parent's bottom.
@@ -1241,6 +1244,9 @@ unsafe fn open(parent: *mut c_void, focus: Arc<AtomicU32>) -> Option<Editor> {
     };
     view.addTrackingArea(&area);
     parent.addSubview(&view);
+    if crate::variant::variant() == crate::variant::Variant::Repaint {
+        view.ivars().metal.replace(MetalLayer::attach(&view));
+    }
     // The view's display link, as a view that animates has, in the run loop's common modes.
     // SAFETY: the view implements `frameDue:`, and the link is added to the main run loop on the
     // main thread.
