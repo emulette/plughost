@@ -80,8 +80,8 @@ impl Transport {
                 Ok(None) => return Err(Stopped::TimedOut),
             }
         }
-        // Windows releases its overlapped write before returning the final byte count above.
-        // Incomplete writes retain the original allocation unchanged for their next flush.
+        // An incomplete write keeps `outgoing` unchanged, so the next flush passes the bytes the
+        // write in progress copied.
         self.outgoing.clear();
         self.outgoing.shrink_to(RETAINED_BYTES);
         self.written = 0;
@@ -160,13 +160,17 @@ mod pipe {
         pending_write: Option<Box<PendingWrite>>,
     }
 
-    /// Kernel-owned progress for the one outstanding write. Boxing it keeps its address stable
-    /// when the transport moves to another thread.
-    struct PendingWrite(OVERLAPPED);
+    /// Kernel-owned progress for the one outstanding write, and the bytes it reads. The write
+    /// owns its bytes, so no caller's buffer has to outlive it. Boxing it keeps the OVERLAPPED's
+    /// address stable when the transport moves to another thread.
+    struct PendingWrite {
+        overlapped: OVERLAPPED,
+        data: Vec<u8>,
+    }
 
     // SAFETY: no field is read or changed by Rust while Windows owns the operation. Every
     // operation needs `&mut Pipe`; the event and pipe handles have no thread affinity. Pipe's
-    // Drop cancels and joins the operation before this box or its write buffer can be freed.
+    // Drop cancels and joins the operation before this box or its bytes can be freed.
     unsafe impl Send for PendingWrite {}
     // SAFETY: shared references to Pipe expose no OVERLAPPED access or concurrent I/O. All
     // progress is obtained through Windows' synchronization APIs under exclusive Pipe access.
@@ -212,26 +216,30 @@ mod pipe {
         }
 
         /// Writes from `buffer`, returning the byte count or `None` when the timeout passes first.
-        /// A write that times out stays in progress: the next call waits for it and must pass
-        /// the same, unchanged buffer, which stays in use until the write completes or the pipe
-        /// is dropped.
+        /// A write that times out stays in progress with its own copy of the bytes: the next
+        /// call waits for it instead of starting another, and its count covers those bytes, so
+        /// the caller passes the same bytes again.
         pub fn write(&mut self, buffer: &[u8], timeout: Duration) -> io::Result<Option<usize>> {
             let handle = self.handle.as_raw_handle();
             if self.pending_write.is_none() {
-                // SAFETY: OVERLAPPED is plain C data, boxed so it stays in place while the write
-                // is in progress.
-                let mut overlapped = Box::new(PendingWrite(unsafe { std::mem::zeroed() }));
-                overlapped.0.hEvent = self.write_event.as_raw_handle();
                 let length = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
-                // SAFETY: the caller keeps `buffer` unchanged until the write completes, and
-                // `Drop` waits for a write still in progress.
+                let mut write = Box::new(PendingWrite {
+                    // SAFETY: OVERLAPPED is plain C data, boxed so it stays in place while the
+                    // write is in progress.
+                    overlapped: unsafe { std::mem::zeroed() },
+                    data: buffer[..length as usize].to_vec(),
+                });
+                write.overlapped.hEvent = self.write_event.as_raw_handle();
+                // SAFETY: `write` owns the bytes and the OVERLAPPED, and stays in
+                // `pending_write` until the write completes or `Drop` has cancelled and waited
+                // for it.
                 let started = unsafe {
                     WriteFile(
                         handle,
-                        buffer.as_ptr(),
+                        write.data.as_ptr(),
                         length,
                         std::ptr::null_mut(),
-                        &mut overlapped.0,
+                        &mut write.overlapped,
                     )
                 };
                 if started == 0 {
@@ -242,15 +250,15 @@ mod pipe {
                         error => return Err(io::Error::from_raw_os_error(error as i32)),
                     }
                 }
-                self.pending_write = Some(overlapped);
+                self.pending_write = Some(write);
             }
-            let Some(overlapped) = &self.pending_write else {
+            let Some(write) = &self.pending_write else {
                 unreachable!()
             };
             let mut count = 0;
-            // SAFETY: `overlapped` belongs to the write in progress on this handle.
+            // SAFETY: `write.overlapped` belongs to the write in progress on this handle.
             let done = unsafe {
-                GetOverlappedResultEx(handle, &overlapped.0, &mut count, millis(timeout), 0)
+                GetOverlappedResultEx(handle, &write.overlapped, &mut count, millis(timeout), 0)
             };
             if done != 0 {
                 self.pending_write = None;
@@ -324,16 +332,16 @@ mod pipe {
 
     impl Drop for Pipe {
         /// Stops a write still in progress and waits for it, so that neither its OVERLAPPED nor
-        /// the buffer it reads is freed while Windows uses them. The owner terminates the helper
+        /// the bytes it reads are freed while Windows uses them. The owner terminates the helper
         /// first, so the stream is abandoned either way.
         fn drop(&mut self) {
-            if let Some(overlapped) = &self.pending_write {
+            if let Some(write) = &self.pending_write {
                 let handle = self.handle.as_raw_handle();
                 let mut count = 0;
-                // SAFETY: `overlapped` belongs to the write in progress on this handle.
+                // SAFETY: `write.overlapped` belongs to the write in progress on this handle.
                 unsafe {
-                    CancelIoEx(handle, &overlapped.0);
-                    GetOverlappedResult(handle, &overlapped.0, &mut count, 1);
+                    CancelIoEx(handle, &write.overlapped);
+                    GetOverlappedResult(handle, &write.overlapped, &mut count, 1);
                 }
             }
         }
