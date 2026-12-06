@@ -192,7 +192,10 @@ mod platform {
         };
         let app = application(mtm);
         remember_front();
-        #[allow(deprecated)]
+        #[expect(
+            deprecated,
+            reason = "the cooperative `activate` replacing it can leave another app frontmost"
+        )]
         app.activateIgnoringOtherApps(true);
     }
 

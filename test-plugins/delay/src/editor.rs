@@ -176,7 +176,7 @@ define_class!(
         #[unsafe(method(activateApplication))]
         fn activate_application(&self) {
             let app = NSApplication::sharedApplication(self.mtm());
-            #[allow(deprecated)]
+            #[expect(deprecated, reason = "plugins activate their app this way, as JUCE does")]
             app.activateIgnoringOtherApps(true);
             APPLICATION_ACTIVE.store(app.isActive(), Ordering::Relaxed);
         }

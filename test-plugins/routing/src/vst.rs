@@ -1,4 +1,6 @@
 #![allow(non_snake_case)]
+// VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is
+// a no-op on the other.
 #![allow(clippy::unnecessary_cast)]
 use std::ffi::{c_char, c_void};
 use std::sync::{Mutex, MutexGuard};
