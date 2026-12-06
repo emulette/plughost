@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 Every release that changes the internal helper protocol needs the helper rebuilt and shipped with
 the application; mismatched versions fail the handshake with `Error::ProtocolVersion`.
 
+## [Unreleased]
+
+### Changed
+
+- `plughost_capture::Capture::start_window` captures the window through the display that holds most of it, following it within half a second as it moves: a part of the window past that display's edges is black.
+
+### Fixed
+
+- `plughost_capture::Capture::start_window` no longer slows editors drawn with Metal. While its capture ran, Metal reported their frames shown late, so an editor that waits for its frames to show, as plugframe's do, drew a few frames a second and `plughost run --frames` counted that.
+
 ## [0.2.10] - 2026-12-06
 
 ### Added

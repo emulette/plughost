@@ -131,6 +131,10 @@ fn red(bgr: [u8; 3]) -> bool {
     bgr[2] > 200 && bgr[1] < 60 && bgr[0] < 60
 }
 
+fn green(bgr: [u8; 3]) -> bool {
+    bgr[1] > 200 && bgr[2] < 60 && bgr[0] < 60
+}
+
 /// The window server lists an editor's window a while after it opened; until then the capture is
 /// refused as `NoHelper`, and the test starts it again.
 fn start(chain: &Chain, region: Region, frames: &Frames) -> Capture {
@@ -400,6 +404,51 @@ fn a_capture_of_an_editor_window_holds_that_window() {
                 && red(pixel(frame, 120.0, height - 60.0))
         },
         "the editor's window is not in the frames",
+    );
+}
+
+#[test]
+#[ignore = "needs screen recording permission, the helper and the delay fixtures"]
+fn a_capture_of_an_editor_window_follows_it_as_it_moves() {
+    let _serial = serial();
+    let mut chain = local_editor();
+    let window = u32::try_from(chain.editor_window(0).unwrap().unwrap()).unwrap();
+    let frames = Frames::default();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let _capture = loop {
+        match Capture::start_window(
+            window,
+            &CaptureOptions::default(),
+            frames.keep(),
+            |reason| panic!("the capture stopped: {reason}"),
+        ) {
+            Ok(capture) => break capture,
+            Err(CaptureError::NoWindow) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(error) => panic!("the capture did not start: {error:?}"),
+        }
+    };
+    let editor = |frame: &Frame| (120.0, frame.height() as f64 / frame.scale() - 60.0);
+    paint(&mut chain);
+    frames.until(
+        |frame| {
+            let (x, y) = editor(frame);
+            red(pixel(frame, x, y))
+        },
+        "the editor's window is not in the frames",
+    );
+    // The window moves, then turns green where the editor is: the frames show it there only
+    // when the capture followed it.
+    chain.set_parameter_text(0, 17, "32").unwrap();
+    chain.parameters(0).unwrap();
+    paint(&mut chain);
+    frames.until(
+        |frame| {
+            let (x, y) = editor(frame);
+            green(pixel(frame, x, y))
+        },
+        "the capture did not follow the window it moved",
     );
 }
 

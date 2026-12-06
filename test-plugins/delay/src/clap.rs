@@ -540,7 +540,7 @@ impl PluginMainThreadParams for MainThread<'_> {
                 name: b"Editor window action",
                 module: b"",
                 min_value: 0.0,
-                max_value: 31.0,
+                max_value: 32.0,
                 default_value: 0.0,
             }),
             42 if variant() == Variant::Editor => info.set(&ParamInfo {

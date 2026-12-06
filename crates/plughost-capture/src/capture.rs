@@ -18,8 +18,8 @@ use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_core_video::{CVPixelBuffer, CVPixelBufferGetHeight, CVPixelBufferGetWidth};
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSString};
 use objc2_screen_capture_kit::{
-    SCContentFilter, SCShareableContent, SCStream, SCStreamConfiguration, SCStreamDelegate,
-    SCStreamFrameInfoStatus, SCStreamOutput, SCStreamOutputType, SCWindow,
+    SCContentFilter, SCDisplay, SCShareableContent, SCStream, SCStreamConfiguration,
+    SCStreamDelegate, SCStreamFrameInfoStatus, SCStreamOutput, SCStreamOutputType, SCWindow,
 };
 use plughost_core::remote::{Rect, Region};
 
@@ -38,7 +38,8 @@ const ANSWER: Duration = Duration::from_secs(10);
 const DECLINED: isize = -3801;
 /// The status of a complete frame (`SCFrameStatusComplete`).
 const COMPLETE: isize = 0;
-/// How often the captures leave out other helpers' new windows.
+/// How often the captures look at the windows again: the other helpers' windows a region's
+/// capture leaves out, and where a captured window has moved.
 const REFRESH: Duration = Duration::from_millis(500);
 
 /// The pixels of a frame.
@@ -416,10 +417,28 @@ fn filter(
 /// What the refresher needs of a running capture.
 struct Watched {
     stream: Retained<SCStream>,
-    display: u32,
-    helper: u32,
-    /// The other helpers' windows the filter leaves out.
-    excepted: Mutex<Vec<u32>>,
+    kind: Watch,
+}
+
+/// What the refresher keeps up to date in a capture.
+enum Watch {
+    /// A region of `display` with only the windows of the helper process `helper`.
+    Region {
+        display: u32,
+        helper: u32,
+        /// The other helpers' windows the filter leaves out.
+        excepted: Mutex<Vec<u32>>,
+    },
+    /// The window `window`, at its size when the capture started.
+    Window {
+        window: u32,
+        width: f64,
+        height: f64,
+        scale: f64,
+        options: CaptureOptions,
+        /// The display the filter shows and the window's place on it, as last seen.
+        place: Mutex<(u32, Rect)>,
+    },
 }
 
 // SAFETY: ScreenCaptureKit's stream is used from any thread.
@@ -430,8 +449,8 @@ unsafe impl Sync for Watched {}
 static WATCHED: Mutex<Vec<Weak<Watched>>> = Mutex::new(Vec::new());
 
 /// Keeps leaving out the windows other helpers open, such as a neighbouring session's menu that
-/// reaches into the region, for every capture of the process, with one look at the shareable
-/// content each time.
+/// reaches into the region, and following the windows captured as they move, for every capture
+/// of the process, with one look at the shareable content each time.
 fn watch(watched: &Arc<Watched>) {
     WATCHED
         .lock()
@@ -461,22 +480,124 @@ fn refresh() {
         return;
     };
     for watched in live {
-        let Ok((filter, excepted, _)) = filter(&content, watched.display, watched.helper) else {
-            continue;
-        };
-        let mut current = watched
-            .excepted
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if *current != excepted {
-            // SAFETY: `filter` is a live filter; a null handler asks for no completion.
-            unsafe {
-                watched
-                    .stream
-                    .updateContentFilter_completionHandler(&filter, None)
-            };
-            *current = excepted;
+        match &watched.kind {
+            Watch::Region {
+                display,
+                helper,
+                excepted,
+            } => {
+                let Ok((filter, now_excepted, _)) = filter(&content, *display, *helper) else {
+                    continue;
+                };
+                let mut current = excepted.lock().unwrap_or_else(PoisonError::into_inner);
+                if *current != now_excepted {
+                    // SAFETY: `filter` is a live filter; a null handler asks for no completion.
+                    unsafe {
+                        watched
+                            .stream
+                            .updateContentFilter_completionHandler(&filter, None)
+                    };
+                    *current = now_excepted;
+                }
+            }
+            Watch::Window {
+                window,
+                width,
+                height,
+                scale,
+                options,
+                place,
+            } => {
+                let Some(found) = find_window(&content, *window) else {
+                    continue;
+                };
+                let Some((display, rect)) = placed(&content, &found, *width, *height) else {
+                    continue;
+                };
+                // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
+                let display_id = unsafe { display.displayID() };
+                let mut current = place.lock().unwrap_or_else(PoisonError::into_inner);
+                if current.0 != display_id {
+                    // SAFETY: the filter is a live filter; a null handler asks for no completion.
+                    unsafe {
+                        watched.stream.updateContentFilter_completionHandler(
+                            &window_filter(&display, &found),
+                            None,
+                        )
+                    };
+                }
+                if *current != (display_id, rect) {
+                    let config = configuration(&rect, *scale, options);
+                    // SAFETY: `config` is a live configuration; a null handler asks for no
+                    // completion.
+                    unsafe {
+                        watched
+                            .stream
+                            .updateConfiguration_completionHandler(&config, None)
+                    };
+                    *current = (display_id, rect);
+                }
+            }
         }
+    }
+}
+
+/// The on-screen window with the window ID `window`.
+fn find_window(content: &SCShareableContent, window: u32) -> Option<Retained<SCWindow>> {
+    // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
+    unsafe { content.windows() }
+        .iter()
+        // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
+        .find(|candidate| unsafe { candidate.windowID() } == window)
+}
+
+/// The display that holds most of `window`, and the window's place on it at `width` by
+/// `height` points; `None` when it is on no display.
+fn placed(
+    content: &SCShareableContent,
+    window: &SCWindow,
+    width: f64,
+    height: f64,
+) -> Option<(Retained<SCDisplay>, Rect)> {
+    // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
+    let frame = unsafe { window.frame() };
+    let overlap = |display: &SCDisplay| {
+        // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
+        let bounds = unsafe { display.frame() };
+        let across = (frame.origin.x + frame.size.width).min(bounds.origin.x + bounds.size.width)
+            - frame.origin.x.max(bounds.origin.x);
+        let down = (frame.origin.y + frame.size.height).min(bounds.origin.y + bounds.size.height)
+            - frame.origin.y.max(bounds.origin.y);
+        across.max(0.0) * down.max(0.0)
+    };
+    // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
+    let display = unsafe { content.displays() }
+        .iter()
+        .filter(|display| overlap(display) > 0.0)
+        .max_by(|one, other| overlap(one).total_cmp(&overlap(other)))?;
+    // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
+    let bounds = unsafe { display.frame() };
+    let rect = Rect::new(
+        frame.origin.x - bounds.origin.x,
+        frame.origin.y - bounds.origin.y,
+        width,
+        height,
+    );
+    Some((display, rect))
+}
+
+/// A filter for `display` with only `window`. A display's filter, unlike a desktop-independent
+/// window's, does not hold back the window's Metal drawables: while a stream of the latter runs,
+/// Metal reports each drawable shown late, and an editor that waits for its drawables to be
+/// shown before it draws again draws a few frames a second.
+fn window_filter(display: &SCDisplay, window: &SCWindow) -> Retained<SCContentFilter> {
+    // SAFETY: a filter made from a fresh allocation and live display and window objects.
+    unsafe {
+        SCContentFilter::initWithDisplay_includingWindows(
+            SCContentFilter::alloc(),
+            display,
+            &NSArray::from_retained_slice(&[window.retain()]),
+        )
     }
 }
 
@@ -540,8 +661,11 @@ enum Source {
         /// Keeps the refresher leaving out other helpers' windows while the capture runs.
         _watched: Arc<Watched>,
     },
-    /// One window, wherever it is and whatever covers it.
-    Window,
+    /// One window, followed as it moves, whatever covers it.
+    Window {
+        /// Keeps the refresher following the window while the capture runs.
+        _watched: Arc<Watched>,
+    },
 }
 
 /// A started stream and what its callbacks share.
@@ -616,7 +740,7 @@ impl fmt::Debug for Capture {
                 "display",
                 &match &self.source {
                     Source::Region { display, .. } => Some(*display),
-                    Source::Window => None,
+                    Source::Window { .. } => None,
                 },
             )
             .field("scale", &self.shared.scale)
@@ -656,9 +780,11 @@ impl Capture {
         let started = start(&filter, &region.rect, options, on_frame, on_stop)?;
         let watched = Arc::new(Watched {
             stream: started.stream.clone(),
-            display: region.display,
-            helper: helper_pid,
-            excepted: Mutex::new(excepted),
+            kind: Watch::Region {
+                display: region.display,
+                helper: helper_pid,
+                excepted: Mutex::new(excepted),
+            },
         });
         watch(&watched);
         let source = Source::Region {
@@ -672,12 +798,16 @@ impl Capture {
     /// Starts capturing the window with the `CGWindowID` `window`, as
     /// `plughost::Chain::editor_window` gives an editor's, and returns once frames can come. The
     /// capture shows the window alone at its size when it started, also while other windows
-    /// cover it, though an editor that stops drawing while covered has no new frames then.
-    /// Frames and stops reach the application as from [`Capture::start`].
+    /// cover it, though an editor that stops drawing while covered has no new frames then. It
+    /// shows the window on the display that holds most of it, black past that display's edges,
+    /// and follows the window within half a second as it moves, to another display too, at the
+    /// scale it started with; while the window is on no display, the capture stays where it last
+    /// was. Frames and stops reach the application as from [`Capture::start`].
     ///
     /// # Errors
     ///
-    /// Fails with [`CaptureError::NoWindow`] when no window on screen has the ID, and
+    /// Fails with [`CaptureError::NoWindow`] when no window on screen has the ID or the window is
+    /// on no display, and
     /// [`CaptureError::PermissionDenied`], [`CaptureError::Failed`] or [`CaptureError::NoAnswer`]
     /// as permission and ScreenCaptureKit allow.
     pub fn start_window(
@@ -692,21 +822,33 @@ impl Capture {
         // SAFETY: CGMainDisplayID takes no argument.
         let _ = unsafe { CGMainDisplayID() };
         let Content(content) = shareable_content()?;
+        let found = find_window(&content, window).ok_or(CaptureError::NoWindow)?;
         // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
-        let found = unsafe { content.windows() }
-            .iter()
-            // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
-            .find(|candidate| unsafe { candidate.windowID() } == window)
-            .ok_or(CaptureError::NoWindow)?;
-        // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
-        let frame = unsafe { found.frame() };
-        // SAFETY: a filter made from a fresh allocation and a live window.
-        let filter = unsafe {
-            SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &found)
-        };
-        let rect = Rect::new(0.0, 0.0, frame.size.width, frame.size.height);
-        let started = start(&filter, &rect, options, on_frame, on_stop)?;
-        Ok(Capture::new(Source::Window, started, options))
+        let size = unsafe { found.frame() }.size;
+        let (display, rect) =
+            placed(&content, &found, size.width, size.height).ok_or(CaptureError::NoWindow)?;
+        let started = start(
+            &window_filter(&display, &found),
+            &rect,
+            options,
+            on_frame,
+            on_stop,
+        )?;
+        let watched = Arc::new(Watched {
+            stream: started.stream.clone(),
+            kind: Watch::Window {
+                window,
+                width: size.width,
+                height: size.height,
+                scale: started.shared.scale,
+                options: *options,
+                // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
+                place: Mutex::new((unsafe { display.displayID() }, rect)),
+            },
+        });
+        watch(&watched);
+        let source = Source::Window { _watched: watched };
+        Ok(Capture::new(source, started, options))
     }
 
     fn new(source: Source, started: Started, options: &CaptureOptions) -> Capture {

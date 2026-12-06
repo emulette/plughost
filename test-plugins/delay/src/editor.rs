@@ -6,12 +6,12 @@
 //! `clap::ACCEPTED_SIZES` the sizes it accepted. Set
 //! `clap::EDITOR_WINDOW`, it hides or shows the helper application, closes its window, activates
 //! the application as a click in a JUCE editor does, opens a popup window beside the editor,
-//! runs a modal dialog for `MODAL` and ends it, or paints its window red and green in turn. Its
-//! view draws a frame at each frame of its display link while its window can be seen, as an
-//! editor that presents through a Metal layer does, whose layer gives it no drawable while other
-//! windows cover the window completely; `clap::EDITOR_FRAMES` counts the frames drawn. The
-//! `repaint` variant's editor also presents a red or green frame through a Metal layer at each of
-//! those frames, skipping one when every drawable is taken, and saves the count of frames due in
+//! runs a modal dialog for `MODAL` and ends it, paints its window red and green in turn, or moves
+//! its window. Its view draws a frame at each frame of its display link while its window can be
+//! seen, as an editor that presents through a Metal layer does, whose layer gives it no drawable
+//! while other windows cover the window completely; `clap::EDITOR_FRAMES` counts the frames drawn.
+//! The `repaint` variant's editor also presents a red or green frame through a Metal layer at each
+//! of those frames, skipping one when every drawable is taken, and saves the count of frames due in
 //! its state.
 
 use std::cell::RefCell;
@@ -266,6 +266,15 @@ define_class!(
             cover.orderFrontRegardless();
             if let Some(old) = self.ivars().cover.replace(Some(cover)) {
                 old.close();
+            }
+        }
+
+        /// Moves the window 120 points right and 80 down, as a user dragging its title bar does.
+        #[unsafe(method(moveWindow))]
+        fn move_window(&self) {
+            if let Some(window) = self.window() {
+                let origin = window.frame().origin;
+                window.setFrameOrigin(NSPoint::new(origin.x + 120.0, origin.y - 80.0));
             }
         }
 
@@ -1037,7 +1046,7 @@ impl Editor {
     /// an open panel and closes it, as a plugin does when its editor goes away, 27 opens a titled
     /// window behind the editor's, 28 pops up the menu with its submenu open, 29 puts a text view
     /// holding "abc" in the editor and makes it take the keys, 30 opens a floating utility panel,
-    /// 31 opens a window over the whole screen.
+    /// 31 opens a window over the whole screen, 32 moves the window.
     pub fn act(&self, action: u32) {
         let action = match action {
             1 => sel!(hideApplication),
@@ -1071,6 +1080,7 @@ impl Editor {
             29 => sel!(openTextView),
             30 => sel!(openUtilityPanel),
             31 => sel!(openCover),
+            32 => sel!(moveWindow),
             _ => return,
         };
         // SAFETY: the view implements every selector matched above, each without an argument.
