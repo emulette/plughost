@@ -5,9 +5,10 @@
 //! `kAudioUnitProperty_ParameterValueStrings` listeners. Its third parameter is an index from 0 to
 //! 22, whose values the unit records as it receives them.
 //!
-//! Two more registrations of the unit differ in one way each: one lowers a maximum block size
-//! above `FRAME_LIMIT` to it, and one has a second stereo output and fails to initialize while its
-//! outputs have different sample rates.
+//! Three more registrations of the unit differ in one way each: one lowers a maximum block size
+//! above `FRAME_LIMIT` to it, one has a second stereo output and fails to initialize while its
+//! outputs have different sample rates, and one reports a tail of `HOUR_TAIL` seconds, the length
+//! plugframe's glue gives an infinite tail.
 
 #![cfg(target_os = "macos")]
 
@@ -33,6 +34,10 @@ const FRAME_LIMIT: u32 = 256;
 const ECHO: [u8; 4] = *b"v2ec";
 const LIMITED: [u8; 4] = *b"v2lm";
 const AUXILIARY: [u8; 4] = *b"v2ax";
+const HOUR: [u8; 4] = *b"v2hr";
+
+/// The tail the `HOUR` registration reports, in seconds.
+const HOUR_TAIL: f64 = 3600.0;
 
 use objc2_audio_toolbox::{
     AUChannelInfo, AudioComponentDescription, AudioComponentInstance, AudioComponentMethod,
@@ -54,6 +59,7 @@ use objc2_core_audio_types::{
     kAudioFormatFlagIsNonInterleaved, kAudioFormatFlagIsPacked, kAudioFormatLinearPCM,
 };
 use objc2_core_foundation::{CFArray, CFRetained, CFString};
+use plughost_core::render::Tail;
 use plughost_core::{
     AudioBusConfig, AudioConfig, AudioDirection, Event, EventConfig, Events, Layout,
     ParameterEvent, SampleFormat,
@@ -407,6 +413,7 @@ unsafe extern "C-unwind" fn get_property(
     unsafe {
         match id {
             SAMPLE_RATE => put(data, size, state.formats[0].mSampleRate),
+            TAIL_TIME if state.subtype == HOUR => put(data, size, HOUR_TAIL),
             LATENCY | TAIL_TIME => put(data, size, 0.0f64),
             PARAMETER_LIST if scope == kAudioUnitScope_Global => {
                 put(data, size, [MODE, RENAME, STEPS])
@@ -799,6 +806,7 @@ fn registered(subtype: [u8; 4]) -> String {
             (ECHO, "plughost: v2 echo"),
             (LIMITED, "plughost: v2 limited"),
             (AUXILIARY, "plughost: v2 auxiliary"),
+            (HOUR, "plughost: v2 hour tail"),
         ] {
             // SAFETY: the description and name are values, and `factory` has the factory signature.
             unsafe {
@@ -1075,4 +1083,10 @@ fn an_inactive_output_runs_at_the_prepared_sample_rate() {
         2
     );
     prepare(AUXILIARY, 44_100.0, 512).unwrap();
+}
+
+#[test]
+fn a_tail_of_an_hour_is_infinite() {
+    let plugin = prepare(HOUR, 48_000.0, 512).unwrap();
+    assert_eq!(plugin.timing().unwrap().tail, Tail::Infinite);
 }

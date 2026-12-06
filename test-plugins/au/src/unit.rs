@@ -82,7 +82,7 @@ pub(crate) struct RenderNotify {
 pub(crate) struct State {
     pub(crate) unit: AudioUnit,
     pub(crate) description: AudioComponentDescription,
-    variant: Variant,
+    pub(crate) variant: Variant,
     pub(crate) input: AudioStreamBasicDescription,
     pub(crate) output: AudioStreamBasicDescription,
     pub(crate) max_frames: u32,
@@ -308,7 +308,7 @@ impl State {
 
     /// The delay, in whole samples.
     pub(crate) fn latency_samples(&self) -> u32 {
-        self.latency.round() as u32
+        self.latency.clamp(0.0, MAX_LATENCY as f32).round() as u32
     }
 }
 
@@ -582,7 +582,7 @@ unsafe fn process(
         return kAudioUnitErr_TooManyFramesToProcess;
     }
     match guard.variant {
-        Variant::Working => {}
+        Variant::Working | Variant::KeepsRefusedValues => {}
         Variant::CrashInRender => std::process::abort(),
         Variant::HangInRender => {
             drop(guard);

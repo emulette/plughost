@@ -23,11 +23,20 @@ fn native_metadata_and_helper_metadata_preserve_ranges_defaults_and_groups() {
             }
         );
         assert!(!details.info.flags.discrete);
+        assert_eq!(details.value, Some(details.plain_at_one));
         if format == PluginFormat::Vst3 {
             assert_eq!(details.info.units, "units");
             assert_eq!(chain.parameter_to_plain(0, 0, 0.5).unwrap(), 25.0);
         }
         chain.set_parameter(0, 0, 0.25).unwrap();
+        assert_eq!(
+            chain.parameter_details(0, 0).unwrap().value,
+            Some(if format == PluginFormat::Vst3 {
+                6.25
+            } else {
+                0.25
+            })
+        );
         let before = chain
             .save_state(0, plughost::StatePurpose::Project)
             .unwrap();

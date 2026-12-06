@@ -22,6 +22,7 @@ impl Plugin {
         if let Some(default) = info.default_value {
             validate_normalized(default).map_err(|_| ClapError::ParameterResult)?;
         }
+        let value = self.current_plain(parameter.native);
         let module = &parameter.module;
         let mut groups = Vec::new();
         let mut path = String::new();
@@ -40,6 +41,7 @@ impl Plugin {
         }
         Ok({
             let mut parameter_details = plughost_core::ParameterDetails::new(info, min, max);
+            parameter_details.value = value;
             parameter_details.groups = Some(groups);
             parameter_details
         })

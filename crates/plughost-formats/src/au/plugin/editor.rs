@@ -98,6 +98,13 @@ impl Plugin {
         }
     }
 
+    /// The open editor's view size now, from its frame.
+    pub(crate) fn editor_size(&self) -> Option<(u32, u32)> {
+        self.editor
+            .as_ref()
+            .map(|editor| pixels(editor.view.frame().size))
+    }
+
     pub(crate) fn close_editor(&mut self) {
         if let Some(editor) = self.editor.take() {
             editor.view.removeFromSuperview();

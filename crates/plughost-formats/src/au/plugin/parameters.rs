@@ -24,6 +24,9 @@ impl Plugin {
             parameter_details.groups = groups;
             // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             parameter_details.native_unit = Some(unsafe { parameter.unit() }.0);
+            parameter_details.value = super::plain_value(&unit, &parameter)
+                .map(f64::from)
+                .filter(|value| value.is_finite());
             parameter_details
         })
     }

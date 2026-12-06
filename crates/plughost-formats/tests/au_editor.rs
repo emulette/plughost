@@ -216,6 +216,7 @@ mod unit {
         );
         plugin.idle();
         assert_eq!(*requests.borrow(), []);
+        assert_eq!(plugin.editor_size(), Some((300, 200)));
 
         // A v3 view controller asks for a new size.
         controller().setPreferredContentSize(NSSize::new(500.0, 250.0));
@@ -228,8 +229,10 @@ mod unit {
         plugin.idle();
         plugin.idle();
         assert_eq!(*requests.borrow(), [(500, 250), (320, 240)]);
+        assert_eq!(plugin.editor_size(), Some((320, 240)));
 
         plugin.close_editor();
+        assert_eq!(plugin.editor_size(), None);
         controller().setPreferredContentSize(NSSize::new(600.0, 300.0));
         plugin.idle();
         assert_eq!(requests.borrow().len(), 2);

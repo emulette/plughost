@@ -90,6 +90,7 @@ cargo build --release --locked -p plughost-test-au --manifest-path "$root/Cargo.
 component plughost-test-au ptau "plughost: test AU"
 component plughost-test-au-crash ptcr "plughost: test AU crash"
 component plughost-test-au-hang pthg "plughost: test AU hang"
+component plughost-test-au-keep ptkp "plughost: test AU keep"
 
 cargo build --release --locked -p plughost-test-synth --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
 for extension in vst3 clap; do

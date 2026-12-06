@@ -616,9 +616,9 @@ impl Chain {
     }
 
     /// The size the open editor of `slot` reports when asked now (VST3 `IPlugView::getSize`,
-    /// CLAP `gui.get_size`), in points on macOS and physical pixels on Windows. After
-    /// [`Chain::resize_editor`] it should be the size the editor took. `None` when the editor is
-    /// not open, or for an Audio Unit's view, which has no such question.
+    /// CLAP `gui.get_size`, an Audio Unit view's frame), in points on macOS and physical pixels on
+    /// Windows. After [`Chain::resize_editor`] it should be the size the editor took. `None` when
+    /// the editor is not open.
     ///
     /// # Errors
     ///

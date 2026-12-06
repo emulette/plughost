@@ -1,6 +1,9 @@
 //! The `corrupt state` item: a session file can break, and the plugin must refuse or survive the
 //! state it holds, not take the application down. The payload is broken, not the serialized
-//! state, which plughost itself would refuse before the plugin saw it.
+//! state, which plughost itself would refuse before the plugin saw it. An Audio Unit's state is
+//! restored through `AUAudioUnit`, whose setter does not tell the host the unit refused it, so
+//! after a state it seems to take, its writable parameters that held a value in their range must
+//! still hold one.
 
 #[cfg(target_os = "macos")]
 use plughost::PluginFormat;
@@ -8,6 +11,8 @@ use plughost::{FailureKind, PluginInfo, PluginState, StatePurpose};
 
 use super::items::{Outcome, RATE};
 use super::session::{BLOCK, ItemError, Session, finite, prepare, process_blocks, tones};
+#[cfg(target_os = "macos")]
+use crate::errors::CORRUPT_STATE_VALUES;
 use crate::errors::{CORRUPT_STATE, NON_FINITE};
 
 /// The seed of the bytes flipped, so a failure can be reproduced.
@@ -108,6 +113,14 @@ pub fn corrupt_state(session: &mut Session, info: &PluginInfo) -> Result<Outcome
         }
         result => result?,
     };
+    // The writable parameters with a value in their range before the state broke: a meter's
+    // value, or one already outside its range, says nothing of the broken state.
+    #[cfg(target_os = "macos")]
+    let valued = if info.id.format() == PluginFormat::AudioUnit {
+        audio_unit::in_range(chain)?
+    } else {
+        Vec::new()
+    };
     let broken = broken_states(info, &state);
     if broken.is_empty() {
         return Ok(Outcome::skipped(
@@ -130,7 +143,32 @@ pub fn corrupt_state(session: &mut Session, info: &PluginInfo) -> Result<Outcome
                     .map_err(ItemError::from)
             });
         match processed {
-            Ok(output) if finite(&output) => restored += 1,
+            Ok(output) if finite(&output) => {
+                #[cfg(target_os = "macos")]
+                {
+                    let outside = match audio_unit::outside(&mut fresh, &valued) {
+                        Err(error)
+                            if matches!(
+                                error.kind(),
+                                FailureKind::Crashed | FailureKind::TimedOut
+                            ) =>
+                        {
+                            return Ok(Outcome::failed(format!(
+                                "{CORRUPT_STATE} ({name}): {}",
+                                crate::describe(&error)
+                            )));
+                        }
+                        result => result?,
+                    };
+                    if !outside.is_empty() {
+                        return Ok(Outcome::failed(format!(
+                            "{CORRUPT_STATE_VALUES} ({name}): {}",
+                            outside.join(", ")
+                        )));
+                    }
+                }
+                restored += 1;
+            }
             Ok(_) => {
                 return Ok(Outcome::failed(format!(
                     "{NON_FINITE} after restoring the {name}"
@@ -160,8 +198,65 @@ mod audio_unit {
     use std::io::Cursor;
 
     use plist::Value;
+    use plughost::{Chain, ParameterDetails};
 
     use super::Break;
+
+    /// How far past an end of its range a value may be and still be in it: rounding, as a share of
+    /// the range's span, or of 1 for a narrower range.
+    const ROUNDING: f64 = 1e-5;
+
+    /// The ends of the parameter's range, low first.
+    fn range(details: &ParameterDetails) -> (f64, f64) {
+        (
+            details.plain_at_zero.min(details.plain_at_one),
+            details.plain_at_zero.max(details.plain_at_one),
+        )
+    }
+
+    /// Whether the parameter has a value in its range.
+    fn holds_range(details: &ParameterDetails) -> bool {
+        let (low, high) = range(details);
+        let slack = ROUNDING * (high - low).max(1.0);
+        details
+            .value
+            .is_some_and(|value| (low - slack..=high + slack).contains(&value))
+    }
+
+    /// The writable parameters of the chain's plugin with a value in their range.
+    pub fn in_range(chain: &mut Chain) -> Result<Vec<u64>, plughost::Error> {
+        let mut valued = Vec::new();
+        for (parameter, _) in chain.parameters(0)? {
+            if parameter.flags.read_only {
+                continue;
+            }
+            if holds_range(&chain.parameter_details(0, parameter.id)?) {
+                valued.push(parameter.id);
+            }
+        }
+        Ok(valued)
+    }
+
+    /// The titles of the parameters among `valued` without a value in their range, each with the
+    /// value it has.
+    pub fn outside(chain: &mut Chain, valued: &[u64]) -> Result<Vec<String>, plughost::Error> {
+        let mut outside = Vec::new();
+        for &id in valued {
+            let details = chain.parameter_details(0, id)?;
+            if holds_range(&details) {
+                continue;
+            }
+            let (low, high) = range(&details);
+            outside.push(match details.value {
+                Some(value) => format!(
+                    "\"{}\" at {value} outside {low} to {high}",
+                    details.info.title
+                ),
+                None => format!("\"{}\" without a finite value", details.info.title),
+            });
+        }
+        Ok(outside)
+    }
 
     /// The property list with each data value in it broken `way`, or `None` when it does not
     /// decode or holds no data.

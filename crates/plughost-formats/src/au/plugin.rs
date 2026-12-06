@@ -76,7 +76,8 @@ pub const EDIT_SETTLE: Duration = Duration::from_millis(100);
 /// How long a v2 unit must stay alive after a parameter listener notification. AudioToolbox sets
 /// up the bridge's delivery of it asynchronously and crashes if the unit is released first.
 const NOTIFY_SETTLE: Duration = Duration::from_millis(50);
-/// Tails reported beyond this are treated as infinite.
+/// Tails reported this long or longer are treated as infinite: plugframe's glue reports an
+/// infinite tail as an hour.
 const MAX_TAIL_SECONDS: f64 = 3600.0;
 /// How long after this host notified a v2 unit's listeners of an edit the bridge stamps its
 /// report of it: some tens of microseconds, the delivery itself coming some 50 ms later.
@@ -1153,7 +1154,7 @@ fn read_latency(unit: &AUAudioUnit, sample_rate: f64) -> u32 {
 fn read_tail(unit: &AUAudioUnit, sample_rate: f64) -> Tail {
     // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     let seconds = unsafe { unit.tailTime() };
-    if !seconds.is_finite() || seconds > MAX_TAIL_SECONDS {
+    if !seconds.is_finite() || seconds >= MAX_TAIL_SECONDS {
         Tail::Infinite
     } else {
         Tail::Samples((seconds * sample_rate).round() as u32)

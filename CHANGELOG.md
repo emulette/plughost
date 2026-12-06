@@ -14,9 +14,17 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 - The `file` feature and its `plughost::file` module: `render_wav` renders a WAV file through a chain into another WAV file a block at a time, converting it to the chain's sample rate and back, aligned and with the tail; `read_wav`, `wav_info`, `WavOptions`, `WavFormat`, `WavInfo`, `WavRendered` and `FileError`.
 - `plughost render` renders a mono or stereo WAV file through an effect into another WAV file.
+- `ParameterDetails::value`: the parameter's current native value, not clamped to its range.
+
+### Changed
+
+- `Chain::editor_size` reports an Audio Unit editor's size, from its view's frame.
+- `plughost check`'s `corrupt state` fails an Audio Unit that seems to take a broken state but leaves a writable parameter that had a value in its range without one.
+- Helper protocol 51.
 
 ### Fixed
 
+- An Audio Unit tail of 3600 seconds, as plugframe gives an infinite tail, is `Tail::Infinite`.
 - `Chain::select_factory_preset` selects a VST3 factory program when the plugin's controller refuses `setParamNormalized`, as `set_parameter` and `set_bypass` do.
 - `RealtimeStatus::last_failure` reports `Cancelled` and `NoDisplay` failures as themselves instead of `Protocol`.
 

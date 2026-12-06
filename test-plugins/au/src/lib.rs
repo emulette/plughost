@@ -8,7 +8,8 @@
 //!
 //! One binary serves every bundle. A bundle's `Info.plist` registers the unit under one subtype,
 //! and the subtype picks the variant: `ptau` is the working unit, `ptcr` crashes as it renders,
-//! and `pthg` hangs as it renders.
+//! `pthg` hangs as it renders, and `ptkp` refuses a state with values outside their ranges but
+//! keeps those values in its parameters.
 
 #![cfg(target_os = "macos")]
 
@@ -26,6 +27,7 @@ pub(crate) enum Variant {
     Working,
     CrashInRender,
     HangInRender,
+    KeepsRefusedValues,
 }
 
 impl Variant {
@@ -33,6 +35,7 @@ impl Variant {
         match &subtype {
             b"ptcr" => Variant::CrashInRender,
             b"pthg" => Variant::HangInRender,
+            b"ptkp" => Variant::KeepsRefusedValues,
             _ => Variant::Working,
         }
     }

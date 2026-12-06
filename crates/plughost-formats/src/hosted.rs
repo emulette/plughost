@@ -317,8 +317,8 @@ pub trait HostedPlugin: sealed::Sealed {
         None
     }
     /// The size the open editor reports when asked now (VST3 `IPlugView::getSize`, CLAP
-    /// `gui.get_size`), which after a resize may differ from the size it took. `None` when no
-    /// editor is open or the format has no such question, as an Audio Unit's view has not.
+    /// `gui.get_size`, an Audio Unit view's frame), which after a resize may differ from the size
+    /// it took. `None` when no editor is open or the format has no such question.
     fn editor_size(&mut self) -> Option<(u32, u32)> {
         None
     }
@@ -754,6 +754,10 @@ impl HostedPlugin for au::Plugin {
 
     fn close_editor(&mut self) {
         au::Plugin::close_editor(self);
+    }
+
+    fn editor_size(&mut self) -> Option<(u32, u32)> {
+        au::Plugin::editor_size(self)
     }
 
     fn editor_in_extension(&self) -> bool {

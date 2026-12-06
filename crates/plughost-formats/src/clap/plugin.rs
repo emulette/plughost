@@ -387,6 +387,19 @@ impl Plugin {
             .collect()
     }
 
+    /// A parameter's current plain value, not clamped to its range, or `None` when the plugin
+    /// gives none or one that is not finite. Queued host edits reach the plugin first.
+    pub(crate) fn current_plain(&mut self, native: ClapId) -> Option<f64> {
+        if self.shared().has_pending() {
+            self.flush();
+        }
+        let params = self.shared().extensions().params?;
+        let handle = self.instance.plugin_handle();
+        params
+            .get_value(&handle, native)
+            .filter(|value| value.is_finite())
+    }
+
     /// Queues a host edit of a normalized value. An inactive plugin is flushed with it right
     /// away; an active one takes it with the next block, or with a flush from [`Plugin::idle`]
     /// once no block came for two of the longest blocks.

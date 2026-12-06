@@ -200,12 +200,17 @@ pub struct ParameterDetails {
     pub plain_at_zero: f64,
     /// Native value corresponding to normalized one.
     pub plain_at_one: f64,
+    /// The current native value as the plugin reports it, not clamped to the range between
+    /// `plain_at_zero` and `plain_at_one`, so a value the plugin holds outside it shows; `None`
+    /// when the plugin gives none or one that is not finite. A VST3 controller's normalized value
+    /// is converted with the controller's own `normalizedParamToPlain`.
+    pub value: Option<f64>,
     /// Root to leaf. None means unavailable; Some(empty) is ungrouped.
     pub groups: Option<Vec<ParameterGroup>>,
 }
 
 impl ParameterDetails {
-    /// Details without a native unit or group information.
+    /// Details without a native unit, current value or group information.
     #[must_use]
     pub fn new(info: ParameterInfo, plain_at_zero: f64, plain_at_one: f64) -> ParameterDetails {
         ParameterDetails {
@@ -213,6 +218,7 @@ impl ParameterDetails {
             native_unit: None,
             plain_at_zero,
             plain_at_one,
+            value: None,
             groups: None,
         }
     }

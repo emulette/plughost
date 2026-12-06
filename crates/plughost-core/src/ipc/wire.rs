@@ -1006,6 +1006,7 @@ pub(super) struct ParameterDetailsDef {
     native_unit: Option<u32>,
     plain_at_zero: f64,
     plain_at_one: f64,
+    value: Option<f64>,
     #[serde_as(as = "Option<Vec<ParameterGroupDef>>")]
     groups: Option<Vec<ParameterGroup>>,
 }

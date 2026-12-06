@@ -61,6 +61,14 @@ impl Plugin {
         Ok({
             let mut parameter_details =
                 plughost_core::ParameterDetails::new(info, plain_at_zero, plain_at_one);
+            let native = parameters.native_id(index);
+            self.sync_controller();
+            // SAFETY: a ComPtr keeps the interface alive, and the calls take plain values.
+            let plain = unsafe {
+                self.controller
+                    .normalizedParamToPlain(native, self.controller.getParamNormalized(native))
+            };
+            parameter_details.value = plain.is_finite().then_some(plain);
             parameter_details.groups = groups;
             parameter_details
         })
