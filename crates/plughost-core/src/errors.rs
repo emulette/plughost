@@ -206,7 +206,7 @@ pub enum InputError {
     SampleRate,
     /// Maximum block size is outside `1..=i32::MAX`.
     BlockSize,
-    /// The legacy configuration does not provide one output layout per plugin.
+    /// A main-bus chain configuration does not give one output layout per plugin.
     OutputCount,
     /// The plugin has no main audio bus with the requested layout.
     MainBus,

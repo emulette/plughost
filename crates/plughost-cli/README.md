@@ -22,9 +22,10 @@ when it takes host sizes, asked for a tiny and a huge size to see that it report
 took. A class without an editor, or a session without a display or an interactive desktop, skips
 the editor item. A `.component` bundle need not be installed. An item that crashes or hangs the
 helper fails, and the next item starts a new helper; `--timeout` sets how long a helper may take
-to answer before an item fails, and how long the scan may go without progress, which is 30
-seconds by default. The helper stays in the background and takes no focus: a plugin that waits
-for an answer to a dialog fails the scan.
+to answer before an item fails, and how long the scan may go without progress. By default a helper
+may take 10 seconds to process a block and 60 seconds for a control call such as saving state, and
+the scan may go 30 seconds without progress. The helper stays in the background and takes no
+focus: a plugin that waits for an answer to a dialog fails the scan.
 
 Three items look for faults that hosts and listeners meet. `corrupt state` restores the saved
 state broken in three ways (emptied, cut in half, and with bytes flipped from a fixed seed; for an
