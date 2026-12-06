@@ -384,10 +384,9 @@ impl Host {
                 commands, notices, ..
             } => self.remote_session(commands, notices),
             #[cfg(target_os = "windows")]
-            Request::RemoteSession { .. } => Response::Failed {
-                slot: None,
-                failure: Failure::new(FailureKind::Unsupported, crate::errors::NOT_REMOTE),
-            },
+            Request::RemoteSession { .. } => {
+                Response::failed(None, FailureKind::Unsupported, crate::errors::NOT_REMOTE)
+            }
             Request::RealtimeInstall { ring, tokens } => self.install_realtime(ring, &tokens),
             Request::RealtimeStart => self.start_realtime(),
             Request::RealtimeStop => self.stop_realtime(),
@@ -397,10 +396,7 @@ impl Host {
             | Request::Scan { .. }
             | Request::ListAudioUnits
             | Request::Process { .. }
-            | Request::Shutdown => Response::Failed {
-                slot: None,
-                failure: Failure::new(FailureKind::Protocol, WRONG_MODE),
-            },
+            | Request::Shutdown => Response::failed(None, FailureKind::Protocol, WRONG_MODE),
         }
     }
 
@@ -505,16 +501,18 @@ impl Host {
     /// windows plugins open later come along, and no other application's window covers them.
     fn keep_editors_in_front(&mut self) -> Response {
         if self.remote.is_some() {
-            return Response::Failed {
-                slot: None,
-                failure: Failure::new(FailureKind::Unsupported, crate::errors::IN_FRONT_IN_REMOTE),
-            };
+            return Response::failed(
+                None,
+                FailureKind::Unsupported,
+                crate::errors::IN_FRONT_IN_REMOTE,
+            );
         }
         if cfg!(not(target_os = "macos")) {
-            return Response::Failed {
-                slot: None,
-                failure: Failure::new(FailureKind::Unsupported, crate::errors::IN_FRONT_ON_WINDOWS),
-            };
+            return Response::failed(
+                None,
+                FailureKind::Unsupported,
+                crate::errors::IN_FRONT_ON_WINDOWS,
+            );
         }
         self.editors_in_front = true;
         Response::Done
@@ -522,10 +520,7 @@ impl Host {
 
     fn open_editor(&mut self, slot: usize, activate: bool) -> Response {
         if self.remote.is_some() {
-            return Response::Failed {
-                slot: Some(slot),
-                failure: Failure::new(FailureKind::Unsupported, LOCAL_EDITOR_IN_REMOTE),
-            };
+            return Response::failed(Some(slot), FailureKind::Unsupported, LOCAL_EDITOR_IN_REMOTE);
         }
         let (plugin, editor) = (&mut self.slots[slot], &mut self.editors[slot]);
         if let Some(window) = editor {
@@ -555,10 +550,7 @@ impl Host {
                 self.processing.request(Command::Calls(self.calls.clone()));
             }
             Err(error) => {
-                return Response::Failed {
-                    slot: None,
-                    failure: Failure::new(FailureKind::Protocol, error.to_string()),
-                };
+                return Response::failed(None, FailureKind::Protocol, error.to_string());
             }
         }
         if let Err(error) = host.validate() {

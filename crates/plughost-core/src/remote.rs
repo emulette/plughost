@@ -97,7 +97,7 @@ pub struct Opened {
 }
 
 impl Opened {
-    /// The editor `editor` of the given size. Internal to the plughost crates; exempt from semver.
+    /// The editor `editor` of the given size.
     #[doc(hidden)]
     #[must_use]
     pub fn new(editor: EditorId, width: f64, height: f64) -> Opened {
@@ -139,7 +139,7 @@ pub struct Window {
 }
 
 impl Window {
-    /// The window `id` of `kind` at `frame`, reaching out of the region when `outside` is set. Internal to the plughost crates; exempt from semver.
+    /// The window `id` of `kind` at `frame`, reaching out of the region when `outside` is set.
     #[doc(hidden)]
     #[must_use]
     pub fn new(id: u64, kind: WindowKind, frame: Rect, outside: bool) -> Window {
@@ -309,8 +309,7 @@ pub struct PanelRequest {
 }
 
 impl PanelRequest {
-    /// A request taking one file, no folder and bundles as files; see the fields. Internal to
-    /// the plughost crates; exempt from semver.
+    /// A request taking one file, no folder and bundles as files; see the fields.
     #[doc(hidden)]
     #[must_use]
     pub fn new(
@@ -370,7 +369,7 @@ pub struct MenuItem {
 }
 
 impl MenuItem {
-    /// A menu item; see the fields. Internal to the plughost crates; exempt from semver.
+    /// A menu item; see the fields.
     #[doc(hidden)]
     #[must_use]
     pub fn new(
@@ -511,7 +510,7 @@ pub struct CursorImage {
 }
 
 impl CursorImage {
-    /// A cursor image; see the fields. Internal to the plughost crates; exempt from semver.
+    /// A cursor image; see the fields.
     #[doc(hidden)]
     #[must_use]
     pub fn new(png: Vec<u8>, width: f64, height: f64, hot_spot: Point) -> CursorImage {
@@ -524,7 +523,7 @@ impl CursorImage {
     }
 }
 
-/// Internal to the plughost crates; exempt from semver: the helper builds notices.
+/// The helper builds notices.
 impl Notice {
     /// The shown editor's windows.
     #[doc(hidden)]

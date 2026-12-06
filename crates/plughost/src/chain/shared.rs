@@ -60,96 +60,88 @@ impl Chain {
     }
 }
 
-macro_rules! process {
-    ($sample:ty, $method:ident, $write:ident, $read:ident) => {
-        impl Chain {
-            pub(super) fn $method(
-                &mut self,
-                context: &BlockContext,
-                input: &[&[$sample]],
-                output: &mut [&mut [$sample]],
-                automation: &[AutomationEvent],
-                events: &Events,
-                produced: &mut Events,
-            ) -> Result<(), Error> {
-                let mut transport = self.shared.take().ok_or(Error::NotPrepared)?;
-                let result = (|| {
-                    transport.sequence += 1;
-                    let submission = transport
-                        .memory
-                        .$write(
-                            transport.sequence,
-                            context.frames,
-                            input,
-                            automation,
-                            events,
-                        )
-                        .map_err(|_| Error::Protocol)?;
-                    let reply = self.helper.request(
-                        Request::Process {
-                            context: *context,
-                            submission,
-                        },
-                        self.timeouts.process,
-                    )?;
-                    let Response::Processed {
-                        submission: completed,
-                        events: event_count,
-                        latency,
-                        tail,
-                    } = reply
-                    else {
-                        return Err(Error::Protocol);
-                    };
-                    if completed != submission {
-                        return Err(Error::Protocol);
-                    }
-                    let event_ports = self
-                        .config
-                        .as_ref()
-                        .ok_or(Error::NotPrepared)?
-                        .slots
-                        .last()
-                        .unwrap()
-                        .events
-                        .outputs
-                        .len();
-                    transport
-                        .memory
-                        .$read(
-                            submission,
-                            output,
-                            event_count,
-                            event_ports,
-                            &mut transport.events,
-                        )
-                        .map_err(|_| Error::Protocol)?;
-                    produced.clear();
-                    for event in &transport.events {
-                        // A block's events, which one block's room holds.
-                        produced
-                            .push(event)
-                            .map_err(|error| Error::Input { slot: None, error })?;
-                    }
-                    self.latency = latency;
-                    self.tail = tail;
-                    Ok(())
-                })();
-                match &result {
-                    Err(Error::Protocol) => {
-                        self.helper.kill(FailureKind::Protocol);
-                    }
-                    Err(
-                        Error::Crashed { .. } | Error::TimedOut { .. } | Error::Cancelled { .. },
-                    ) => {}
-                    _ => {
-                        self.shared = Some(transport);
-                    }
-                }
-                result
+impl Chain {
+    pub(super) fn process_shared<S: crate::Sample>(
+        &mut self,
+        context: &BlockContext,
+        input: &[&[S]],
+        output: &mut [&mut [S]],
+        automation: &[AutomationEvent],
+        events: &Events,
+        produced: &mut Events,
+    ) -> Result<(), Error> {
+        let mut transport = self.shared.take().ok_or(Error::NotPrepared)?;
+        let result = (|| {
+            transport.sequence += 1;
+            let submission = transport
+                .memory
+                .write_input(
+                    transport.sequence,
+                    context.frames,
+                    input,
+                    automation,
+                    events,
+                )
+                .map_err(|_| Error::Protocol)?;
+            let reply = self.helper.request(
+                Request::Process {
+                    context: *context,
+                    submission,
+                },
+                self.timeouts.process,
+            )?;
+            let Response::Processed {
+                submission: completed,
+                events: event_count,
+                latency,
+                tail,
+            } = reply
+            else {
+                return Err(Error::Protocol);
+            };
+            if completed != submission {
+                return Err(Error::Protocol);
+            }
+            let event_ports = self
+                .config
+                .as_ref()
+                .ok_or(Error::NotPrepared)?
+                .slots
+                .last()
+                .unwrap()
+                .events
+                .outputs
+                .len();
+            transport
+                .memory
+                .read_output(
+                    submission,
+                    output,
+                    event_count,
+                    event_ports,
+                    &mut transport.events,
+                )
+                .map_err(|_| Error::Protocol)?;
+            produced.clear();
+            for event in &transport.events {
+                // A block's events, which one block's room holds.
+                produced
+                    .push(event)
+                    .map_err(|error| Error::Input { slot: None, error })?;
+            }
+            self.latency = latency;
+            self.tail = tail;
+            Ok(())
+        })();
+        match &result {
+            Err(Error::Protocol) => {
+                self.helper.kill(FailureKind::Protocol);
+            }
+            Err(Error::Crashed { .. } | Error::TimedOut { .. } | Error::Cancelled { .. }) => {}
+            _ => {
+                self.shared = Some(transport);
             }
         }
-    };
+        result
+    }
 }
-process!(f32, process_shared_f32, write_input_f32, read_output_f32);
-process!(f64, process_shared_f64, write_input_f64, read_output_f64);

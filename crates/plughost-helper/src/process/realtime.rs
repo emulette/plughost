@@ -171,8 +171,8 @@ fn quantum(pipeline: &mut Pipeline, schedule: &Schedule, generation: u64, sequen
         events,
     } = &mut *transport;
     let taken = match input {
-        AudioSamples::F32(input) => ring.take_f32(generation, sequence, input, automation, events),
-        AudioSamples::F64(input) => ring.take_f64(generation, sequence, input, automation, events),
+        AudioSamples::F32(input) => ring.take(generation, sequence, input, automation, events),
+        AudioSamples::F64(input) => ring.take(generation, sequence, input, automation, events),
     };
     // A lane the application could not have written, or that failed to publish, fails alone.
     let _ = match taken {
@@ -241,7 +241,7 @@ impl audio::Sink for Lane<'_> {
         tail: Tail,
     ) -> io::Result<()> {
         self.ring
-            .complete_f32(self.quantum, output, events, latency, tail)
+            .complete(self.quantum, output, events, latency, tail)
     }
 
     fn complete_f64(
@@ -252,6 +252,6 @@ impl audio::Sink for Lane<'_> {
         tail: Tail,
     ) -> io::Result<()> {
         self.ring
-            .complete_f64(self.quantum, output, events, latency, tail)
+            .complete(self.quantum, output, events, latency, tail)
     }
 }

@@ -17,13 +17,14 @@ impl Host {
         let received = unsafe { self.transfer.receive_ring(ring, tokens) };
         let ring = match received {
             Ok(ring) => ring,
-            Err(error) => return failure(FailureKind::Protocol, error.to_string()),
+            Err(error) => return Response::failed(None, FailureKind::Protocol, error.to_string()),
         };
         if self.realtime_running {
-            return failure(FailureKind::InvalidInput, REALTIME_RUNNING);
+            return Response::failed(None, FailureKind::InvalidInput, REALTIME_RUNNING);
         }
         let Some(config) = &self.audio_config else {
-            return failure(
+            return Response::failed(
+                None,
                 FailureKind::NotPrepared,
                 plughost_core::messages::CHAIN_NOT_PREPARED,
             );
@@ -34,11 +35,11 @@ impl Host {
             || slots.output_channels != config.output_channels()
             || slots.max_frames > config.max_block_size
         {
-            return failure(FailureKind::Configuration, REALTIME_RING);
+            return Response::failed(None, FailureKind::Configuration, REALTIME_RING);
         }
         let transport = match Transport::new(ring) {
             Ok(transport) => transport,
-            Err(error) => return failure(FailureKind::Host, error.to_string()),
+            Err(error) => return Response::failed(None, FailureKind::Host, error.to_string()),
         };
         self.processing.set_bell(Some(transport.ring().control()));
         drop(
@@ -53,7 +54,7 @@ impl Host {
 
     pub(super) fn start_realtime(&mut self) -> Response {
         if !self.realtime_installed {
-            return failure(FailureKind::NotPrepared, REALTIME_NOT_INSTALLED);
+            return Response::failed(None, FailureKind::NotPrepared, REALTIME_NOT_INSTALLED);
         }
         if !self.realtime_running {
             drop(self.processing.request(Command::Realtime(Realtime::Start)));
@@ -77,7 +78,7 @@ impl Host {
     /// the notes they hold, and the timing is the new generation's.
     pub(super) fn resync_realtime(&mut self) -> Response {
         if !self.realtime_running {
-            return failure(FailureKind::InvalidInput, REALTIME_NOT_RUNNING);
+            return Response::failed(None, FailureKind::InvalidInput, REALTIME_NOT_RUNNING);
         }
         drop(self.processing.request(Command::Realtime(Realtime::Resync)));
         match self.reset() {
@@ -115,13 +116,6 @@ impl Host {
                 | Request::MoveSlot { .. }
         );
         (self.realtime_running && refused)
-            .then(|| failure(FailureKind::InvalidInput, REALTIME_RUNNING))
-    }
-}
-
-fn failure(kind: FailureKind, message: impl Into<String>) -> Response {
-    Response::Failed {
-        slot: None,
-        failure: Failure::new(kind, message),
+            .then(|| Response::failed(None, FailureKind::InvalidInput, REALTIME_RUNNING))
     }
 }

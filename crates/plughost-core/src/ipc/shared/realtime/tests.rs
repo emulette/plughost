@@ -44,7 +44,7 @@ fn take(worker: &mut Ring, generation: u64, sequence: u64) -> (Quantum, Vec<Vec<
     let mut automation = Vec::with_capacity(MAX_BLOCK_EVENTS);
     let mut events = Events::for_block();
     let quantum = worker
-        .take_f32(
+        .take::<f32>(
             generation,
             sequence,
             &mut input,
@@ -65,7 +65,7 @@ fn a_quantum_travels_to_the_worker_and_back_with_its_events() {
     let bell = worker.bell_count();
     let note = Event::note_on(2, 0, 60, 100);
     owner
-        .submit_f32(
+        .submit::<f32>(
             4,
             1,
             &context,
@@ -84,13 +84,13 @@ fn a_quantum_travels_to_the_worker_and_back_with_its_events() {
     let mut produced = Events::for_block();
     assert_eq!(
         owner
-            .read_f32(4, 1, &mut views(&mut output), 1, &mut produced)
+            .read::<f32>(4, 1, &mut views(&mut output), 1, &mut produced)
             .unwrap(),
         None
     );
     let sysex = Event::sysex(3, &[0xF0, 0x7D, 0xF7]);
     worker
-        .complete_f32(
+        .complete::<f32>(
             &quantum,
             &[&[1.0; 8], &[2.0; 8]],
             &Events::from_iter([note, sysex]),
@@ -102,7 +102,7 @@ fn a_quantum_travels_to_the_worker_and_back_with_its_events() {
     // System exclusive events are copied into the reader's reserved room.
     assert!(matches!(
         owner
-            .read_f32(4, 1, &mut views(&mut output), 1, &mut produced)
+            .read::<f32>(4, 1, &mut views(&mut output), 1, &mut produced)
             .unwrap(),
         Some((
             Outcome::Done {
@@ -118,7 +118,7 @@ fn a_quantum_travels_to_the_worker_and_back_with_its_events() {
     // Another generation's reader does not take it.
     assert_eq!(
         owner
-            .read_f32(5, 1, &mut views(&mut output), 1, &mut produced)
+            .read::<f32>(5, 1, &mut views(&mut output), 1, &mut produced)
             .unwrap(),
         None
     );
@@ -130,7 +130,7 @@ fn output_events_beyond_the_readers_room_are_counted_instead() {
     owner.start(4, 1000);
     assert_eq!(worker.started(), (4, 1000));
     owner
-        .submit_f32(
+        .submit::<f32>(
             4,
             1,
             &BlockContext::new(8),
@@ -145,7 +145,7 @@ fn output_events_beyond_the_readers_room_are_counted_instead() {
         Event::sysex(3, &[0xF0, 0x7D, 0xF7]),
     ]);
     worker
-        .complete_f32(
+        .complete::<f32>(
             &quantum,
             &[&[1.0; 8], &[2.0; 8]],
             &sent,
@@ -159,7 +159,7 @@ fn output_events_beyond_the_readers_room_are_counted_instead() {
     let mut produced = Events::new();
     assert!(matches!(
         owner
-            .read_f32(4, 1, &mut views(&mut output), 1, &mut produced)
+            .read::<f32>(4, 1, &mut views(&mut output), 1, &mut produced)
             .unwrap(),
         Some((Outcome::Done { .. }, 2))
     ));
@@ -175,7 +175,7 @@ fn a_lane_is_reused_only_after_its_previous_quantum_completed() {
     for sequence in 1..=3 {
         assert!(owner.lane_free(sequence));
         owner
-            .submit_f32(
+            .submit::<f32>(
                 1,
                 sequence,
                 &context,
@@ -188,7 +188,7 @@ fn a_lane_is_reused_only_after_its_previous_quantum_completed() {
     assert!(!owner.lane_free(4));
     let (quantum, _, _) = take(&mut worker, 1, 1);
     worker
-        .complete_f32(
+        .complete::<f32>(
             &quantum,
             &[&[0.0f32; 8][..]; 2],
             &Events::new(),
@@ -205,7 +205,7 @@ fn a_failed_quantum_reports_its_slot_and_kind() {
     let (mut owner, mut worker) = pair(4);
     owner.start(2, 1000);
     owner
-        .submit_f32(
+        .submit::<f32>(
             2,
             1,
             &BlockContext::new(8),
@@ -227,7 +227,7 @@ fn a_failed_quantum_reports_its_slot_and_kind() {
     let mut output = vec![vec![0.0; 8]; 2];
     assert_eq!(
         owner
-            .read_f32(2, 1, &mut views(&mut output), 1, &mut Events::for_block())
+            .read::<f32>(2, 1, &mut views(&mut output), 1, &mut Events::for_block())
             .unwrap(),
         Some((
             Outcome::Failed {
@@ -244,7 +244,7 @@ fn completions_after_their_deadline_are_counted_late() {
     let (mut owner, mut worker) = pair(3);
     owner.start(1, 0);
     owner
-        .submit_f32(
+        .submit::<f32>(
             1,
             1,
             &BlockContext::new(8),
@@ -256,7 +256,7 @@ fn completions_after_their_deadline_are_counted_late() {
     let (quantum, _, _) = take(&mut worker, 1, 1);
     std::thread::sleep(std::time::Duration::from_millis(1));
     worker
-        .complete_f32(
+        .complete::<f32>(
             &quantum,
             &[&[0.0f32; 8][..]; 2],
             &Events::new(),
@@ -277,7 +277,7 @@ fn completions_sum_their_times_and_keep_the_longest() {
     owner.start(1, u64::MAX);
     for (sequence, pause) in [(1, 3), (2, 0)] {
         owner
-            .submit_f32(
+            .submit::<f32>(
                 1,
                 sequence,
                 &BlockContext::new(8),
@@ -289,7 +289,7 @@ fn completions_sum_their_times_and_keep_the_longest() {
         let (quantum, _, _) = take(&mut worker, 1, sequence);
         std::thread::sleep(std::time::Duration::from_millis(pause));
         worker
-            .complete_f32(
+            .complete::<f32>(
                 &quantum,
                 &[&[0.0f32; 8][..]; 2],
                 &Events::new(),
@@ -335,7 +335,7 @@ fn a_quantum_the_worker_could_not_take_is_not_counted_late() {
     let (mut owner, mut worker) = pair(3);
     owner.start(1, 0);
     owner
-        .submit_f32(
+        .submit::<f32>(
             1,
             1,
             &BlockContext::new(8),
@@ -356,7 +356,7 @@ fn a_worker_cannot_take_a_quantum_of_another_generation() {
     let (mut owner, mut worker) = pair(3);
     owner.start(1, 1000);
     owner
-        .submit_f32(
+        .submit::<f32>(
             1,
             1,
             &BlockContext::new(8),
@@ -368,12 +368,12 @@ fn a_worker_cannot_take_a_quantum_of_another_generation() {
     let mut input: Vec<Vec<f32>> = (0..2).map(|_| Vec::with_capacity(8)).collect();
     assert!(
         worker
-            .take_f32(2, 1, &mut input, &mut Vec::new(), &mut Events::for_block())
+            .take::<f32>(2, 1, &mut input, &mut Vec::new(), &mut Events::for_block())
             .is_err()
     );
     assert!(
         worker
-            .take_f32(1, 2, &mut input, &mut Vec::new(), &mut Events::for_block())
+            .take::<f32>(1, 2, &mut input, &mut Vec::new(), &mut Events::for_block())
             .is_err()
     );
 }
@@ -385,7 +385,7 @@ fn a_new_generation_reads_and_frees_only_its_own_quanta() {
     let context = BlockContext::new(8);
     for sequence in 1..=3 {
         owner
-            .submit_f32(
+            .submit::<f32>(
                 1,
                 sequence,
                 &context,
@@ -396,7 +396,7 @@ fn a_new_generation_reads_and_frees_only_its_own_quanta() {
             .unwrap();
         let (quantum, _, _) = take(&mut worker, 1, sequence);
         worker
-            .complete_f32(
+            .complete::<f32>(
                 &quantum,
                 &[&[0.5f32; 8][..]; 2],
                 &Events::new(),
@@ -407,13 +407,13 @@ fn a_new_generation_reads_and_frees_only_its_own_quanta() {
     }
     owner.start(2, 1000);
     owner
-        .submit_f32(2, 1, &context, &[&[0.0f32; 8][..]; 2], &[], &Events::new())
+        .submit::<f32>(2, 1, &context, &[&[0.0f32; 8][..]; 2], &[], &Events::new())
         .unwrap();
     let mut output = vec![vec![0.0; 8]; 2];
     // The lanes still hold the earlier generation's outputs, which are not this one's.
     assert_eq!(
         owner
-            .read_f32(2, 1, &mut views(&mut output), 1, &mut Events::for_block())
+            .read::<f32>(2, 1, &mut views(&mut output), 1, &mut Events::for_block())
             .unwrap(),
         None
     );
@@ -427,7 +427,7 @@ fn a_resync_numbers_the_adopted_generation_from_one() {
     let context = BlockContext::new(8);
     for sequence in 1..=3 {
         owner
-            .submit_f32(
+            .submit::<f32>(
                 1,
                 sequence,
                 &context,
@@ -439,7 +439,7 @@ fn a_resync_numbers_the_adopted_generation_from_one() {
     }
     let (quantum, _, _) = take(&mut worker, 1, 1);
     worker
-        .complete_f32(
+        .complete::<f32>(
             &quantum,
             &[&[0.5f32; 8][..]; 2],
             &Events::new(),
@@ -455,7 +455,7 @@ fn a_resync_numbers_the_adopted_generation_from_one() {
     for sequence in 1..=3 {
         assert!(owner.lane_free(sequence));
         owner
-            .submit_f32(
+            .submit::<f32>(
                 2,
                 sequence,
                 &context,
@@ -470,14 +470,14 @@ fn a_resync_numbers_the_adopted_generation_from_one() {
     let mut output = vec![vec![0.0; 8]; 2];
     assert_eq!(
         owner
-            .read_f32(2, 1, &mut views(&mut output), 1, &mut Events::for_block())
+            .read::<f32>(2, 1, &mut views(&mut output), 1, &mut Events::for_block())
             .unwrap(),
         None
     );
     let (quantum, input, _) = take(&mut worker, 2, 1);
     assert_eq!(input, [vec![0.0; 8], vec![0.0; 8]]);
     worker
-        .complete_f32(
+        .complete::<f32>(
             &quantum,
             &[&[1.0f32; 8][..]; 2],
             &Events::new(),
@@ -488,7 +488,7 @@ fn a_resync_numbers_the_adopted_generation_from_one() {
     assert!(owner.lane_free(4));
     assert!(matches!(
         owner
-            .read_f32(2, 1, &mut views(&mut output), 1, &mut Events::for_block())
+            .read::<f32>(2, 1, &mut views(&mut output), 1, &mut Events::for_block())
             .unwrap(),
         Some((Outcome::Done { .. }, 0))
     ));

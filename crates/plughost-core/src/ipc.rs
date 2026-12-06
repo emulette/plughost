@@ -482,6 +482,21 @@ pub enum Response {
     },
 }
 
+impl Response {
+    /// A failure of `slot`, or of the helper when `slot` is `None`.
+    #[must_use]
+    pub fn failed(
+        slot: Option<usize>,
+        kind: crate::FailureKind,
+        message: impl Into<String>,
+    ) -> Self {
+        Self::Failed {
+            slot,
+            failure: Failure::new(kind, message),
+        }
+    }
+}
+
 /// Local planar scratch with the same precision as the prepared shared slot.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AudioSamples {

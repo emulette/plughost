@@ -67,8 +67,7 @@ impl ParameterInfo {
         })
     }
 
-    /// Rejects a host edit before a controller or processing queue is changed. Internal to the
-    /// plughost crates; exempt from semver.
+    /// Rejects a host edit before a controller or processing queue is changed.
     #[doc(hidden)]
     pub fn validate_edit(&self, value: f64) -> Result<(), crate::InputError> {
         validate_normalized(value)?;
@@ -163,7 +162,7 @@ pub struct ParameterGroup {
 }
 
 impl ParameterGroup {
-    /// Each field as given. Internal to the plughost crates; exempt from semver.
+    /// Each field as given.
     #[doc(hidden)]
     #[must_use]
     pub fn new(id: String, name: String, program_list_id: Option<i32>) -> ParameterGroup {
@@ -223,7 +222,7 @@ pub struct ParameterChoice {
 }
 
 impl ParameterChoice {
-    /// Each field as given. Internal to the plughost crates; exempt from semver.
+    /// Each field as given.
     #[doc(hidden)]
     #[must_use]
     pub fn new(index: u64, normalized: f64, plain: f64, text: String) -> ParameterChoice {
@@ -249,7 +248,7 @@ pub struct ParameterChoicePage {
 }
 
 impl ParameterChoicePage {
-    /// Each field as given. Internal to the plughost crates; exempt from semver.
+    /// Each field as given.
     #[doc(hidden)]
     #[must_use]
     pub fn new(total: u64, start: u64, choices: Vec<ParameterChoice>) -> ParameterChoicePage {

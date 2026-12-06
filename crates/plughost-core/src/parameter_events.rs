@@ -54,7 +54,7 @@ pub struct ParameterEventBatch {
 }
 
 impl ParameterEventBatch {
-    /// Each field as given. Internal to the plughost crates; exempt from semver.
+    /// Each field as given.
     #[doc(hidden)]
     pub fn new(
         events: Vec<ParameterEvent>,

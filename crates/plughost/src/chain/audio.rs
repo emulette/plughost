@@ -326,7 +326,7 @@ impl Chain {
 
 // Shared transport retains the prepared native precision.
 macro_rules! audio_process {
-    ($sample:ty, $method:ident, $shared:ident) => {
+    ($sample:ty, $method:ident) => {
         impl Chain {
             /// Processes one block through the chain. `input` holds one slice per external input
             /// channel, concatenated in `config.inputs` order, and `output` one per active output
@@ -354,13 +354,13 @@ macro_rules! audio_process {
                 produced: &mut Events,
             ) -> Result<(), Error> {
                 self.validate_audio_block(context, input, output, automation, events)?;
-                self.$shared(context, input, output, automation, events, produced)
+                self.process_shared(context, input, output, automation, events, produced)
             }
         }
     };
 }
-audio_process!(f32, process_audio_f32, process_shared_f32);
-audio_process!(f64, process_audio_f64, process_shared_f64);
+audio_process!(f32, process_audio_f32);
+audio_process!(f64, process_audio_f64);
 
 macro_rules! render_process {
     ($sample:ty, $method:ident) => {

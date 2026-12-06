@@ -57,13 +57,13 @@ pub(super) fn process(
     };
     let result = (|| {
         let read = match &mut transport.input {
-            AudioSamples::F32(input) => transport.memory.read_input_f32(
+            AudioSamples::F32(input) => transport.memory.read_input(
                 submission,
                 input,
                 &mut transport.automation,
                 &mut transport.events,
             ),
-            AudioSamples::F64(input) => transport.memory.read_input_f64(
+            AudioSamples::F64(input) => transport.memory.read_input(
                 submission,
                 input,
                 &mut transport.automation,
@@ -100,7 +100,7 @@ pub(super) struct Completion<'a> {
 }
 
 macro_rules! complete {
-    ($sample:ty, $name:ident, $write:ident) => {
+    ($sample:ty, $name:ident) => {
         fn $name(
             &mut self,
             output: &[&[$sample]],
@@ -108,7 +108,7 @@ macro_rules! complete {
             latency: u32,
             tail: plughost_core::render::Tail,
         ) -> io::Result<()> {
-            let result = self.memory.$write(self.submission, output, events);
+            let result = self.memory.write_output(self.submission, output, events);
             if let Err(error) = result {
                 return self
                     .responder
@@ -133,6 +133,6 @@ impl audio::Sink for Completion<'_> {
         self.responder.send(&Response::Rejected { slot, error })
     }
 
-    complete!(f32, complete_f32, write_output_f32);
-    complete!(f64, complete_f64, write_output_f64);
+    complete!(f32, complete_f32);
+    complete!(f64, complete_f64);
 }

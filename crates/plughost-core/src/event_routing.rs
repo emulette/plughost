@@ -122,8 +122,7 @@ impl SlotEventConfig {
         SlotEventConfig { inputs, outputs }
     }
 
-    /// The native input ports routes deliver to, each once, in route order. Internal to the
-    /// plughost crates; exempt from semver.
+    /// The native input ports routes deliver to, each once, in route order.
     #[doc(hidden)]
     pub fn native(&self) -> EventConfig {
         let mut inputs: Vec<u64> = Vec::new();

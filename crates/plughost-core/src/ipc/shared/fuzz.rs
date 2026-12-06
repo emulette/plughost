@@ -77,11 +77,11 @@ pub fn output(bytes: &[u8]) -> bool {
     let frames = submission.frames.min(FRAMES);
     let mut events = crate::Events::for_block();
     macro_rules! read {
-        ($sample:ty, $method:ident) => {{
+        ($sample:ty) => {{
             let sentinel: $sample = -123.25;
             let mut left = [sentinel; FRAMES];
             let mut right = [sentinel; FRAMES];
-            let result = memory.$method(
+            let result = memory.read_output(
                 submission,
                 &mut [&mut left[..frames], &mut right[..frames]],
                 count,
@@ -103,8 +103,8 @@ pub fn output(bytes: &[u8]) -> bool {
         }};
     }
     let accepted = match format {
-        SampleFormat::F32 => read!(f32, read_output_f32),
-        SampleFormat::F64 => read!(f64, read_output_f64),
+        SampleFormat::F32 => read!(f32),
+        SampleFormat::F64 => read!(f64),
     };
     if accepted {
         assert_eq!(events.len(), count);

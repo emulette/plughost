@@ -3,7 +3,6 @@
 //! allocates nothing, takes no lock and waits for nothing: it copies into and out of the ring,
 //! rings the doorbell, updates atomic counters, and keeps track of the notes it delivered.
 
-use std::io;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -118,57 +117,19 @@ impl std::fmt::Debug for RealtimeEndpoint {
 /// The samples the ring carries.
 trait Wire: Sample {
     fn from_f64(value: f64) -> Self;
-    fn submit(
-        ring: &mut Ring,
-        generation: u64,
-        sequence: u64,
-        context: &BlockContext,
-        input: &[&[Self]],
-        automation: &[AutomationEvent],
-        events: &Events,
-    ) -> io::Result<()>;
-    fn read(
-        ring: &mut Ring,
-        generation: u64,
-        sequence: u64,
-        output: &mut [&mut [Self]],
-        event_ports: usize,
-        produced: &mut Events,
-    ) -> io::Result<Option<(Outcome, usize)>>;
 }
 
-macro_rules! wire {
-    ($sample:ty, $submit:ident, $read:ident) => {
-        impl Wire for $sample {
-            fn from_f64(value: f64) -> Self {
-                value as $sample
-            }
-            fn submit(
-                ring: &mut Ring,
-                generation: u64,
-                sequence: u64,
-                context: &BlockContext,
-                input: &[&[Self]],
-                automation: &[AutomationEvent],
-                events: &Events,
-            ) -> io::Result<()> {
-                ring.$submit(generation, sequence, context, input, automation, events)
-            }
-            fn read(
-                ring: &mut Ring,
-                generation: u64,
-                sequence: u64,
-                output: &mut [&mut [Self]],
-                event_ports: usize,
-                produced: &mut Events,
-            ) -> io::Result<Option<(Outcome, usize)>> {
-                ring.$read(generation, sequence, output, event_ports, produced)
-            }
-        }
-    };
+impl Wire for f32 {
+    fn from_f64(value: f64) -> Self {
+        value as f32
+    }
 }
-wire!(f32, submit_f32, read_f32);
-wire!(f64, submit_f64, read_f64);
+
+impl Wire for f64 {
+    fn from_f64(value: f64) -> Self {
+        value
+    }
+}
 
 impl RealtimeEndpoint {
     pub(crate) fn new(
@@ -396,15 +357,9 @@ impl RealtimeEndpoint {
         if self.missed_len > 0 {
             self.take_late(generation);
         }
-        let submitted = S::submit(
-            &mut self.ring,
-            generation,
-            sequence,
-            context,
-            input,
-            automation,
-            events,
-        );
+        let submitted = self
+            .ring
+            .submit(generation, sequence, context, input, automation, events);
         if submitted.is_err() {
             self.state.fail(None, FailureKind::Protocol);
             return Ok(self.fallback(output, FallbackReason::Resync));
@@ -413,8 +368,7 @@ impl RealtimeEndpoint {
         if sequence <= self.latency {
             return Ok(self.fallback(output, FallbackReason::Priming));
         }
-        let read = S::read(
-            &mut self.ring,
+        let read = self.ring.read(
             generation,
             sequence - self.latency,
             output,

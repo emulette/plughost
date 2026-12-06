@@ -142,7 +142,7 @@ pub struct RealtimeStatus {
 }
 
 /// The kinds a failure is stored as, by index.
-const KINDS: [FailureKind; 17] = [
+const KINDS: [FailureKind; 19] = [
     FailureKind::InvalidInput,
     FailureKind::Unsupported,
     FailureKind::NotFound,
@@ -160,6 +160,8 @@ const KINDS: [FailureKind; 17] = [
     FailureKind::Protocol,
     FailureKind::Crashed,
     FailureKind::TimedOut,
+    FailureKind::Cancelled,
+    FailureKind::NoDisplay,
 ];
 
 /// What the control thread and the callback share, all in atomics.

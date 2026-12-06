@@ -126,7 +126,7 @@ fn peer(name: &str, token: u64) {
             } => {
                 let memory = memory.as_mut().unwrap();
                 memory
-                    .read_input_f32(submission, &mut input, &mut edits, &mut events)
+                    .read_input::<f32>(submission, &mut input, &mut edits, &mut events)
                     .unwrap();
                 blocks += 1;
                 if blocks == 2 && fault == "crash" {
@@ -161,7 +161,7 @@ fn peer(name: &str, token: u64) {
                     Events::new()
                 };
                 memory
-                    .write_output_f32(submission, &[&input[0], &input[1]], &output_events)
+                    .write_output::<f32>(submission, &[&input[0], &input[1]], &output_events)
                     .unwrap();
                 let mut completed = submission;
                 if blocks == 2 {

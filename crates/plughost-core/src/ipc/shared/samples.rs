@@ -1,20 +1,9 @@
 use super::*;
 use std::ptr;
 
-// Closed to external implementations: sample format tags alone cannot justify a pointer cast.
-pub(super) trait WireSample: Copy {
-    const FORMAT: SampleFormat;
-}
-impl WireSample for f32 {
-    const FORMAT: SampleFormat = SampleFormat::F32;
-}
-impl WireSample for f64 {
-    const FORMAT: SampleFormat = SampleFormat::F64;
-}
-
 impl SharedAudio {
     /// The start of `frames` samples of one channel in a PCM slot, checked against the mapping.
-    fn channel<T: WireSample>(&self, slot: usize, channel: usize, frames: usize) -> *mut T {
+    fn channel<T: crate::Sample>(&self, slot: usize, channel: usize, frames: usize) -> *mut T {
         let stride = self.descriptor.config.max_frames * size_of::<T>();
         let offset = slot + channel * stride;
         assert!(
@@ -25,7 +14,7 @@ impl SharedAudio {
         self.memory.as_ptr().wrapping_add(offset).cast()
     }
 
-    fn write_pcm<T: WireSample>(&self, slot: usize, channels: &[&[T]]) {
+    fn write_pcm<T: crate::Sample>(&self, slot: usize, channels: &[&[T]]) {
         for (index, source) in channels.iter().enumerate() {
             let destination = self.channel::<T>(slot, index, source.len());
             // SAFETY: `channel` checked the range. The protocol gives one side a slot at a time:
@@ -36,7 +25,7 @@ impl SharedAudio {
         }
     }
 
-    fn read_pcm<T: WireSample>(
+    fn read_pcm<T: crate::Sample>(
         &self,
         slot: usize,
         count: usize,
@@ -61,7 +50,7 @@ impl SharedAudio {
         Ok(())
     }
 
-    fn check_source<T: WireSample>(
+    fn check_source<T: crate::Sample>(
         &self,
         channels: &[&[T]],
         count: usize,
@@ -77,7 +66,9 @@ impl SharedAudio {
         Ok(())
     }
 
-    pub(super) fn write_input<T: WireSample>(
+    /// Writes one input slot. The connection must finish or reject the previous request
+    /// before reusing this slot, and sends the returned submission to the peer.
+    pub fn write_input<T: crate::Sample>(
         &mut self,
         sequence: u64,
         frames: usize,
@@ -101,7 +92,10 @@ impl SharedAudio {
         })
     }
 
-    pub(super) fn read_input<T: WireSample>(
+    /// Copies a received input into preallocated local storage. Events are decoded, not
+    /// validated. Scratch may be modified on error and must not be passed to DSP unless
+    /// this succeeds.
+    pub fn read_input<T: crate::Sample>(
         &mut self,
         submission: Submission,
         scratch: &mut [Vec<T>],
@@ -119,7 +113,9 @@ impl SharedAudio {
         self.read_events(self.layout.input_events, submission.events, events, None)
     }
 
-    pub(super) fn write_output<T: WireSample>(
+    /// Writes the complete output and output events for a received submission before
+    /// the peer is answered; the answer carries the event count.
+    pub fn write_output<T: crate::Sample>(
         &mut self,
         submission: Submission,
         output: &[&[T]],
@@ -139,7 +135,12 @@ impl SharedAudio {
         Ok(())
     }
 
-    fn read_output<T: WireSample>(
+    /// Copies a complete output into one buffer of `submission.frames` samples per output
+    /// channel, and `event_count` output events into `events`, whose capacity must hold
+    /// them. Events must be valid, ordered, within the block and on one of `event_ports`
+    /// collected output ports. The audio buffers are unchanged on error; `events` is
+    /// scratch and must be discarded on error.
+    pub fn read_output<T: crate::Sample>(
         &mut self,
         submission: Submission,
         output: &mut [&mut [T]],
@@ -152,7 +153,7 @@ impl SharedAudio {
 
     /// As [`SharedAudio::read_output`], but leaves the events beyond the room `events` has
     /// reserved out instead of allocating for them, and returns how many it left out.
-    pub(super) fn read_output_within_capacity<T: WireSample>(
+    pub(super) fn read_output_within_capacity<T: crate::Sample>(
         &mut self,
         submission: Submission,
         output: &mut [&mut [T]],
@@ -210,7 +211,7 @@ impl SharedAudio {
         Ok(())
     }
 
-    fn read_output_events<T: WireSample>(
+    fn read_output_events<T: crate::Sample>(
         &mut self,
         submission: Submission,
         output: &mut [&mut [T]],
@@ -242,73 +243,3 @@ impl SharedAudio {
         Ok(())
     }
 }
-
-macro_rules! samples {
-    ($sample:ty, $write_input:ident, $read_input:ident, $write_output:ident, $read_output:ident) => {
-        impl SharedAudio {
-            /// Writes one input slot. The connection must finish or reject the previous request
-            /// before reusing this slot, and sends the returned submission to the peer.
-            pub fn $write_input(
-                &mut self,
-                sequence: u64,
-                frames: usize,
-                input: &[&[$sample]],
-                automation: &[AutomationEvent],
-                events: &Events,
-            ) -> io::Result<Submission> {
-                self.write_input(sequence, frames, input, automation, events)
-            }
-            /// Copies a received input into preallocated local storage. Events are decoded, not
-            /// validated. Scratch may be modified on error and must not be passed to DSP unless
-            /// this succeeds.
-            pub fn $read_input(
-                &mut self,
-                submission: Submission,
-                scratch: &mut [Vec<$sample>],
-                automation: &mut Vec<AutomationEvent>,
-                events: &mut Events,
-            ) -> io::Result<()> {
-                self.read_input(submission, scratch, automation, events)
-            }
-            /// Writes the complete output and output events for a received submission before
-            /// the peer is answered; the answer carries the event count.
-            pub fn $write_output(
-                &mut self,
-                submission: Submission,
-                output: &[&[$sample]],
-                events: &Events,
-            ) -> io::Result<()> {
-                self.write_output(submission, output, events)
-            }
-            /// Copies a complete output into one buffer of `submission.frames` samples per output
-            /// channel, and `event_count` output events into `events`, whose capacity must hold
-            /// them. Events must be valid, ordered, within the block and on one of `event_ports`
-            /// collected output ports. The audio buffers are unchanged on error; `events` is
-            /// scratch and must be discarded on error.
-            pub fn $read_output(
-                &mut self,
-                submission: Submission,
-                output: &mut [&mut [$sample]],
-                event_count: usize,
-                event_ports: usize,
-                events: &mut Events,
-            ) -> io::Result<()> {
-                self.read_output(submission, output, event_count, event_ports, events)
-            }
-        }
-    };
-}
-samples!(
-    f32,
-    write_input_f32,
-    read_input_f32,
-    write_output_f32,
-    read_output_f32
-);
-samples!(
-    f64,
-    write_input_f64,
-    read_input_f64,
-    write_output_f64,
-    read_output_f64
-);

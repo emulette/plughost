@@ -51,7 +51,7 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
-    /// Each field as given. Internal to the plughost crates; exempt from semver.
+    /// Each field as given.
     #[doc(hidden)]
     #[must_use]
     pub fn new(
@@ -85,7 +85,7 @@ pub struct DiagnosticBatch {
 }
 
 impl DiagnosticBatch {
-    /// Each field as given. Internal to the plughost crates; exempt from semver.
+    /// Each field as given.
     #[doc(hidden)]
     pub fn new(records: Vec<Diagnostic>, dropped: u64) -> DiagnosticBatch {
         DiagnosticBatch { records, dropped }

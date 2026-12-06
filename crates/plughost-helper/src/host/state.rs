@@ -273,11 +273,9 @@ pub(super) fn same_class(info: &PluginInfo, state: &PluginState) -> bool {
 }
 
 pub(super) fn mismatch(slot: usize) -> Response {
-    Response::Failed {
-        slot: Some(slot),
-        failure: Failure::new(
-            FailureKind::StateMismatch,
-            plughost_core::messages::STATE_MISMATCH,
-        ),
-    }
+    Response::failed(
+        Some(slot),
+        FailureKind::StateMismatch,
+        plughost_core::messages::STATE_MISMATCH,
+    )
 }

@@ -27,9 +27,8 @@ pub struct PluginState {
 pub const MAX_STATE_BYTES: usize = 128 << 20;
 
 impl PluginState {
-    /// A state of the loaded plugin `info` describes, which names its identity, with a
-    /// `controller` state only for VST3 and a payload of at most [`MAX_STATE_BYTES`]. Internal to
-    /// the plughost crates; exempt from semver.
+    /// A state of the loaded plugin `info` describes, which names its identity, with a `controller`
+    /// state only for VST3 and a payload of at most [`MAX_STATE_BYTES`].
     #[doc(hidden)]
     #[must_use]
     pub fn new(info: &PluginInfo, component: Vec<u8>, controller: Option<Vec<u8>>) -> PluginState {
@@ -63,15 +62,13 @@ impl PluginState {
         &self.version
     }
 
-    /// The processor's state, or the format's single state blob. Internal to the plughost crates;
-    /// exempt from semver.
+    /// The processor's state, or the format's single state blob.
     #[doc(hidden)]
     pub fn component(&self) -> &[u8] {
         &self.component
     }
 
-    /// The VST3 edit controller's state, if it saved one. Internal to the plughost crates; exempt
-    /// from semver.
+    /// The VST3 edit controller's state, if it saved one.
     #[doc(hidden)]
     pub fn controller(&self) -> Option<&[u8]> {
         self.controller.as_deref()

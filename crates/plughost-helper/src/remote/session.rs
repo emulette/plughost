@@ -10,10 +10,10 @@ use std::sync::Mutex;
 use std::sync::mpsc;
 use std::thread;
 
+use plughost_core::FailureKind;
 use plughost_core::ipc::shared::transfer;
 use plughost_core::ipc::{CommandMessage, MessageReader, MessageWriter, NoticeMessage, Response};
 use plughost_core::remote::Notice;
-use plughost_core::{Failure, FailureKind};
 
 struct Current {
     generation: u64,
@@ -49,10 +49,7 @@ pub fn open(
             start(File::from(commands), File::from(notices), menu_timeout);
             Response::Done
         }
-        Err(error) => Response::Failed {
-            slot: None,
-            failure: Failure::new(FailureKind::Protocol, error.to_string()),
-        },
+        Err(error) => Response::failed(None, FailureKind::Protocol, error.to_string()),
     }
 }
 

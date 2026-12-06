@@ -15,9 +15,9 @@ fn malformed_output_events_are_rejected_before_copying_audio() {
     ] {
         let (mut owner, mut peer) = pair(SampleFormat::F32);
         let submission = owner
-            .write_input_f32(1, 8, &[&[0.0; 8][..]; 2], &[], &Events::new())
+            .write_input::<f32>(1, 8, &[&[0.0; 8][..]; 2], &[], &Events::new())
             .unwrap();
-        peer.write_output_f32(
+        peer.write_output::<f32>(
             submission,
             &[&[0.25; 8][..]; 2],
             &Events::from_iter(events.clone()),
@@ -26,7 +26,7 @@ fn malformed_output_events_are_rejected_before_copying_audio() {
         let mut audio = vec![vec![42.0; 8]; 2];
         assert!(
             owner
-                .read_output_f32(
+                .read_output::<f32>(
                     submission,
                     &mut views(&mut audio),
                     events.len(),
@@ -44,12 +44,12 @@ fn malformed_output_events_are_rejected_before_copying_audio() {
 fn overlapping_sysex_ranges_still_share_one_block_budget() {
     let (mut owner, mut peer) = pair(SampleFormat::F32);
     let submission = owner
-        .write_input_f32(1, 8, &[&[0.0; 8][..]; 2], &[], &Events::new())
+        .write_input::<f32>(1, 8, &[&[0.0; 8][..]; 2], &[], &Events::new())
         .unwrap();
     let mut bytes = vec![0x7D; MAX_BLOCK_SYSEX_BYTES];
     bytes[0] = 0xF0;
     bytes[MAX_BLOCK_SYSEX_BYTES - 1] = 0xF7;
-    peer.write_output_f32(
+    peer.write_output::<f32>(
         submission,
         &[&[0.25; 8][..]; 2],
         &Events::from_iter([Event::sysex(0, &bytes)]),
@@ -64,7 +64,7 @@ fn overlapping_sysex_ranges_still_share_one_block_budget() {
     let mut audio = vec![vec![42.0; 8]; 2];
     assert!(
         owner
-            .read_output_f32(
+            .read_output::<f32>(
                 submission,
                 &mut views(&mut audio),
                 2,
@@ -152,9 +152,9 @@ fn fixed_slots_preserve_precision_event_order_and_variable_frames() {
             Events::from_iter(expected_notes)
         };
         let submission = owner
-            .write_input_f64(index as u64 + 1, frames, &[&input, &input], a, &m)
+            .write_input::<f64>(index as u64 + 1, frames, &[&input, &input], a, &m)
             .unwrap();
-        peer.read_input_f64(submission, &mut audio, &mut edits, &mut notes)
+        peer.read_input::<f64>(submission, &mut audio, &mut edits, &mut notes)
             .unwrap();
         assert_eq!(audio, [input.clone(), input.clone()]);
         assert_eq!(edits, a);
@@ -166,13 +166,13 @@ fn fixed_slots_preserve_precision_event_order_and_variable_frames() {
         }
         // The output events are the input events in reverse, echoed back.
         let echoed: Events = notes.iter().rev().collect();
-        peer.write_output_f64(submission, &[&audio[0], &audio[1]], &echoed)
+        peer.write_output::<f64>(submission, &[&audio[0], &audio[1]], &echoed)
             .unwrap();
         returned
             .iter_mut()
             .for_each(|channel| channel.resize(frames, 0.0));
         owner
-            .read_output_f64(
+            .read_output::<f64>(
                 submission,
                 &mut views(&mut returned),
                 echoed.len(),
@@ -192,7 +192,7 @@ fn submissions_outside_the_generation_or_slot_bounds_are_rejected() {
     let mut edits = Vec::with_capacity(MAX_BLOCK_EVENTS);
     let mut notes = Events::for_block();
     let submission = owner
-        .write_input_f32(1, 1, &[&[0.25], &[0.5]], &automation(), &Events::new())
+        .write_input::<f32>(1, 1, &[&[0.25], &[0.5]], &automation(), &Events::new())
         .unwrap();
     for bad in [
         Submission {
@@ -209,13 +209,13 @@ fn submissions_outside_the_generation_or_slot_bounds_are_rejected() {
         },
     ] {
         assert!(
-            peer.read_input_f32(bad, &mut audio, &mut edits, &mut notes)
+            peer.read_input::<f32>(bad, &mut audio, &mut edits, &mut notes)
                 .is_err()
         );
     }
-    peer.read_input_f32(submission, &mut audio, &mut edits, &mut notes)
+    peer.read_input::<f32>(submission, &mut audio, &mut edits, &mut notes)
         .unwrap();
-    peer.write_output_f32(submission, &[&audio[0], &audio[1]], &Events::new())
+    peer.write_output::<f32>(submission, &[&audio[0], &audio[1]], &Events::new())
         .unwrap();
     for bad in [
         Submission {
@@ -229,7 +229,7 @@ fn submissions_outside_the_generation_or_slot_bounds_are_rejected() {
     ] {
         assert!(
             owner
-                .read_output_f32(
+                .read_output::<f32>(
                     bad,
                     &mut views(&mut audio),
                     0,
@@ -240,7 +240,7 @@ fn submissions_outside_the_generation_or_slot_bounds_are_rejected() {
         );
     }
     owner
-        .read_output_f32(
+        .read_output::<f32>(
             submission,
             &mut views(&mut audio),
             0,
@@ -255,26 +255,26 @@ fn submissions_outside_the_generation_or_slot_bounds_are_rejected() {
 fn invalid_shape_precision_and_event_budget_do_not_replace_valid_input() {
     let (mut owner, mut peer) = pair(SampleFormat::F32);
     let submission = owner
-        .write_input_f32(1, 1, &[&[0.25], &[0.5]], &[], &Events::new())
+        .write_input::<f32>(1, 1, &[&[0.25], &[0.5]], &[], &Events::new())
         .unwrap();
     assert!(
         owner
-            .write_input_f64(2, 1, &[&[1.0], &[1.0]], &[], &Events::new())
+            .write_input::<f64>(2, 1, &[&[1.0], &[1.0]], &[], &Events::new())
             .is_err()
     );
     assert!(
         owner
-            .write_input_f32(2, 2, &[&[1.0], &[1.0]], &[], &Events::new())
+            .write_input::<f32>(2, 2, &[&[1.0], &[1.0]], &[], &Events::new())
             .is_err()
     );
     let too_many = Events::from_iter([Event::note_on(0, 0, 60, 127); MAX_BLOCK_EVENTS]);
     assert!(
         owner
-            .write_input_f32(2, 1, &[&[1.0], &[1.0]], &automation(), &too_many)
+            .write_input::<f32>(2, 1, &[&[1.0], &[1.0]], &automation(), &too_many)
             .is_err()
     );
     let mut audio = vec![vec![0.0; 8]; 2];
-    peer.read_input_f32(
+    peer.read_input::<f32>(
         submission,
         &mut audio,
         &mut Vec::new(),
@@ -310,7 +310,7 @@ fn invalid_shape_precision_and_event_budget_do_not_replace_valid_input() {
 fn insufficient_scratch_is_rejected_before_dsp() {
     let (mut owner, mut peer) = pair(SampleFormat::F32);
     let submission = owner
-        .write_input_f32(
+        .write_input::<f32>(
             1,
             1,
             &[&[1.0], &[1.0]],
@@ -322,14 +322,14 @@ fn insufficient_scratch_is_rejected_before_dsp() {
     let mut edits = Vec::with_capacity(MAX_BLOCK_EVENTS);
     let mut notes = Events::for_block();
     assert!(
-        peer.read_input_f32(submission, &mut [], &mut edits, &mut notes)
+        peer.read_input::<f32>(submission, &mut [], &mut edits, &mut notes)
             .is_err()
     );
     assert!(
-        peer.read_input_f32(submission, &mut audio, &mut edits, &mut Events::new())
+        peer.read_input::<f32>(submission, &mut audio, &mut edits, &mut Events::new())
             .is_err()
     );
-    peer.read_input_f32(submission, &mut audio, &mut edits, &mut notes)
+    peer.read_input::<f32>(submission, &mut audio, &mut edits, &mut notes)
         .unwrap();
     assert_eq!(notes, [Event::note_on(0, 0, 60, 127)]);
 }
@@ -338,21 +338,21 @@ fn insufficient_scratch_is_rejected_before_dsp() {
 fn anonymous_mapping_survives_peer_drop() {
     let (mut owner, mut peer) = pair(SampleFormat::F32);
     let submission = owner
-        .write_input_f32(1, 1, &[&[0.25], &[0.5]], &[], &Events::new())
+        .write_input::<f32>(1, 1, &[&[0.25], &[0.5]], &[], &Events::new())
         .unwrap();
     let mut audio = vec![vec![0.0; 8]; 2];
-    peer.read_input_f32(
+    peer.read_input::<f32>(
         submission,
         &mut audio,
         &mut Vec::new(),
         &mut Events::for_block(),
     )
     .unwrap();
-    peer.write_output_f32(submission, &[&audio[0], &audio[1]], &Events::new())
+    peer.write_output::<f32>(submission, &[&audio[0], &audio[1]], &Events::new())
         .unwrap();
     drop(peer);
     owner
-        .read_output_f32(
+        .read_output::<f32>(
             submission,
             &mut views(&mut audio),
             0,
@@ -378,21 +378,21 @@ fn zero_audio_input_carries_the_full_event_budget_and_preserves_float_bits() {
     let notes = Events::from_iter([Event::note_off(0, 0, 60, 0); MAX_BLOCK_EVENTS - 1]);
     let changes = automation();
     let submission = owner
-        .write_input_f32(1, 2, &[], &changes[..1], &notes)
+        .write_input::<f32>(1, 2, &[], &changes[..1], &notes)
         .unwrap();
     let mut edits = Vec::with_capacity(MAX_BLOCK_EVENTS);
     let mut received = Events::for_block();
-    peer.read_input_f32(submission, &mut [], &mut edits, &mut received)
+    peer.read_input::<f32>(submission, &mut [], &mut edits, &mut received)
         .unwrap();
     assert_eq!(edits, changes[..1]);
     assert_eq!(received, notes);
     let bits = [0xffc00123, 0x80000000];
     let output = bits.map(f32::from_bits);
-    peer.write_output_f32(submission, &[&output], &Events::new())
+    peer.write_output::<f32>(submission, &[&output], &Events::new())
         .unwrap();
     let mut result = vec![vec![0.0; 2]];
     owner
-        .read_output_f32(
+        .read_output::<f32>(
             submission,
             &mut views(&mut result),
             0,
@@ -417,10 +417,10 @@ fn a_peer_cannot_shrink_the_shared_memory() {
     let handle = owner.memory.handle().try_clone().unwrap();
     assert!(std::fs::File::from(handle).set_len(0).is_err());
     let submission = owner
-        .write_input_f32(1, 8, &[&[0.25; 8], &[0.5; 8]], &[], &Events::new())
+        .write_input::<f32>(1, 8, &[&[0.25; 8], &[0.5; 8]], &[], &Events::new())
         .unwrap();
     let mut audio = vec![vec![0.0; 8]; 2];
-    peer.read_input_f32(
+    peer.read_input::<f32>(
         submission,
         &mut audio,
         &mut Vec::new(),

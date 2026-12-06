@@ -89,7 +89,7 @@ fn shared_audio_child() {
         measured(|| match descriptor.config.sample_format {
             SampleFormat::F32 => {
                 memory
-                    .read_input_f32(submission, &mut audio32, &mut edits, &mut notes)
+                    .read_input::<f32>(submission, &mut audio32, &mut edits, &mut notes)
                     .unwrap();
                 for channel in &mut audio32 {
                     for sample in channel {
@@ -97,12 +97,12 @@ fn shared_audio_child() {
                     }
                 }
                 memory
-                    .write_output_f32(submission, &[&audio32[0], &audio32[1]], &Events::new())
+                    .write_output::<f32>(submission, &[&audio32[0], &audio32[1]], &Events::new())
                     .unwrap();
             }
             SampleFormat::F64 => {
                 memory
-                    .read_input_f64(submission, &mut audio64, &mut edits, &mut notes)
+                    .read_input::<f64>(submission, &mut audio64, &mut edits, &mut notes)
                     .unwrap();
                 for channel in &mut audio64 {
                     for sample in channel {
@@ -110,7 +110,7 @@ fn shared_audio_child() {
                     }
                 }
                 memory
-                    .write_output_f64(submission, &[&audio64[0], &audio64[1]], &Events::new())
+                    .write_output::<f64>(submission, &[&audio64[0], &audio64[1]], &Events::new())
                     .unwrap();
             }
             _ => unreachable!(),
@@ -191,14 +191,14 @@ fn anonymous_slots_round_trip_across_processes_and_remain_owned_after_child_exit
             let input32 = vec![0.25f32; frames];
             let input64 = vec![1.0 + f64::EPSILON; frames];
             let submission = measured(|| match sample_format {
-                SampleFormat::F32 => memory.write_input_f32(
+                SampleFormat::F32 => memory.write_input::<f32>(
                     index as u64 + 1,
                     frames,
                     &[&input32, &input32],
                     &edits,
                     &notes,
                 ),
-                SampleFormat::F64 => memory.write_input_f64(
+                SampleFormat::F64 => memory.write_input::<f64>(
                     index as u64 + 1,
                     frames,
                     &[&input64, &input64],
@@ -221,7 +221,7 @@ fn anonymous_slots_round_trip_across_processes_and_remain_owned_after_child_exit
                     let mut views: Vec<&mut [f32]> =
                         output32.iter_mut().map(|c| &mut c[..frames]).collect();
                     measured(|| {
-                        memory.read_output_f32(
+                        memory.read_output::<f32>(
                             submission,
                             &mut views,
                             0,
@@ -240,7 +240,7 @@ fn anonymous_slots_round_trip_across_processes_and_remain_owned_after_child_exit
                     let mut views: Vec<&mut [f64]> =
                         output64.iter_mut().map(|c| &mut c[..frames]).collect();
                     measured(|| {
-                        memory.read_output_f64(
+                        memory.read_output::<f64>(
                             submission,
                             &mut views,
                             0,
@@ -265,7 +265,7 @@ fn anonymous_slots_round_trip_across_processes_and_remain_owned_after_child_exit
         .unwrap();
         assert!(
             replacement
-                .read_output_f32(
+                .read_output::<f32>(
                     final_submission.unwrap(),
                     &mut output32.iter_mut().map(|c| &mut c[..9]).collect::<Vec<_>>(),
                     0,

@@ -102,7 +102,7 @@ pub struct AudioConfiguration {
 }
 
 impl AudioConfiguration {
-    /// Each field as given. Internal to the plughost crates; exempt from semver.
+    /// Each field as given.
     #[doc(hidden)]
     #[must_use]
     pub fn new(
@@ -174,7 +174,7 @@ pub struct BypassState {
 }
 
 impl BypassState {
-    /// Each field as given. Internal to the plughost crates; exempt from semver.
+    /// Each field as given.
     #[doc(hidden)]
     #[must_use]
     pub fn new(support: Support, enabled: Option<bool>) -> BypassState {
@@ -485,7 +485,6 @@ impl RoutedChainConfig {
     }
 
     /// The selected slot's native request, retaining the chain's shared processing precision.
-    /// Internal to the plughost crates; exempt from semver.
     #[doc(hidden)]
     pub fn slot_config(&self, slot: usize) -> Result<AudioConfig, InputError> {
         let config = self.slots.get(slot).ok_or(InputError::Slot)?;

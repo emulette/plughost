@@ -421,7 +421,9 @@ impl Ring {
             || self.completed() >= sequence - self.descriptor.lanes as u64
     }
 
-    fn submit<T: super::samples::WireSample>(
+    /// Writes quantum `sequence` of `generation` into its lane, publishes it and rings
+    /// the doorbell. The caller checks [`Ring::lane_free`] first and validated the input.
+    pub fn submit<T: crate::Sample>(
         &mut self,
         generation: u64,
         sequence: u64,
@@ -458,7 +460,8 @@ impl Ring {
         Ok(())
     }
 
-    fn take<T: super::samples::WireSample>(
+    /// Copies quantum `sequence` of `generation` into preallocated local storage.
+    pub fn take<T: crate::Sample>(
         &mut self,
         generation: u64,
         sequence: u64,
@@ -531,7 +534,8 @@ impl Ring {
         control.word(COMPLETED).store(sequence, Ordering::Release);
     }
 
-    fn complete<T: super::samples::WireSample>(
+    /// Publishes a quantum's output and events, and completes it.
+    pub fn complete<T: crate::Sample>(
         &mut self,
         quantum: &Quantum,
         output: &[&[T]],
@@ -652,7 +656,11 @@ impl Ring {
         Ok(Some(skipped))
     }
 
-    fn read<T: super::samples::WireSample>(
+    /// Reads quantum `sequence` of `generation` into `output`, and its events into the
+    /// room `produced` has reserved. `None` while the worker has not completed it;
+    /// otherwise the outcome and how many events were left out for want of room. On a
+    /// failed outcome or an error, `output` is unspecified.
+    pub fn read<T: crate::Sample>(
         &mut self,
         generation: u64,
         sequence: u64,
@@ -736,63 +744,6 @@ impl Ring {
         self.control.bell_count()
     }
 }
-
-macro_rules! ring_samples {
-    ($sample:ty, $submit:ident, $take:ident, $complete:ident, $read:ident) => {
-        impl Ring {
-            /// Writes quantum `sequence` of `generation` into its lane, publishes it and rings
-            /// the doorbell. The caller checks [`Ring::lane_free`] first and validated the input.
-            pub fn $submit(
-                &mut self,
-                generation: u64,
-                sequence: u64,
-                context: &BlockContext,
-                input: &[&[$sample]],
-                automation: &[AutomationEvent],
-                events: &Events,
-            ) -> io::Result<()> {
-                self.submit(generation, sequence, context, input, automation, events)
-            }
-            /// Copies quantum `sequence` of `generation` into preallocated local storage.
-            pub fn $take(
-                &mut self,
-                generation: u64,
-                sequence: u64,
-                scratch: &mut [Vec<$sample>],
-                automation: &mut Vec<AutomationEvent>,
-                events: &mut Events,
-            ) -> io::Result<Quantum> {
-                self.take(generation, sequence, scratch, automation, events)
-            }
-            /// Publishes a quantum's output and events, and completes it.
-            pub fn $complete(
-                &mut self,
-                quantum: &Quantum,
-                output: &[&[$sample]],
-                events: &Events,
-                latency: u32,
-                tail: Tail,
-            ) -> io::Result<()> {
-                self.complete(quantum, output, events, latency, tail)
-            }
-            /// Reads quantum `sequence` of `generation` into `output`, and its events into the
-            /// room `produced` has reserved. `None` while the worker has not completed it;
-            /// otherwise the outcome and how many events were left out for want of room. On a failed outcome or an error, `output` is unspecified.
-            pub fn $read(
-                &mut self,
-                generation: u64,
-                sequence: u64,
-                output: &mut [&mut [$sample]],
-                event_ports: usize,
-                produced: &mut Events,
-            ) -> io::Result<Option<(Outcome, usize)>> {
-                self.read(generation, sequence, output, event_ports, produced)
-            }
-        }
-    };
-}
-ring_samples!(f32, submit_f32, take_f32, complete_f32, read_f32);
-ring_samples!(f64, submit_f64, take_f64, complete_f64, read_f64);
 
 #[cfg(test)]
 mod tests;

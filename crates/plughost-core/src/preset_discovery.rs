@@ -85,7 +85,7 @@ pub struct PresetFileType {
 }
 
 impl PresetFileType {
-    /// Each field as given. Internal to the plughost crates; exempt from semver.
+    /// Each field as given.
     #[doc(hidden)]
     #[must_use]
     pub fn new(
@@ -113,7 +113,7 @@ pub struct PresetLocationInfo {
 }
 
 impl PresetLocationInfo {
-    /// Each field as given. Internal to the plughost crates; exempt from semver.
+    /// Each field as given.
     #[doc(hidden)]
     #[must_use]
     pub fn new(name: String, flags: PresetFlags, location: PresetLocation) -> PresetLocationInfo {
@@ -147,8 +147,7 @@ pub struct PresetSoundpack {
 }
 
 impl PresetSoundpack {
-    /// A soundpack with no optional metadata yet, which the fields then take. Internal to the
-    /// plughost crates; exempt from semver.
+    /// A soundpack with no optional metadata yet, which the fields then take.
     #[doc(hidden)]
     #[must_use]
     pub fn new(id: String, name: String, flags: PresetFlags) -> PresetSoundpack {
@@ -183,7 +182,7 @@ pub struct PresetProviderInfo {
 }
 
 impl PresetProviderInfo {
-    /// Each field as given. Internal to the plughost crates; exempt from semver.
+    /// Each field as given.
     #[doc(hidden)]
     #[must_use]
     pub fn new(
@@ -215,7 +214,7 @@ pub struct PresetPluginId {
 }
 
 impl PresetPluginId {
-    /// Each field as given. Internal to the plughost crates; exempt from semver.
+    /// Each field as given.
     #[doc(hidden)]
     #[must_use]
     pub fn new(abi: String, id: String) -> PresetPluginId {
@@ -285,7 +284,7 @@ pub struct PresetDiscovery {
 }
 
 impl PresetDiscovery {
-    /// Each field as given. Internal to the plughost crates; exempt from semver.
+    /// Each field as given.
     #[doc(hidden)]
     #[must_use]
     pub fn new(
@@ -310,7 +309,7 @@ pub struct PresetFileFailure {
 }
 
 impl PresetFileFailure {
-    /// Each field as given. Internal to the plughost crates; exempt from semver.
+    /// Each field as given.
     #[doc(hidden)]
     #[must_use]
     pub fn new(path: PathBuf, failure: crate::Failure) -> PresetFileFailure {

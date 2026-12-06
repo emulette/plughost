@@ -20,10 +20,7 @@ impl Host {
                 None
             };
             if let Some(message) = refused {
-                return Response::Failed {
-                    slot: Some(slot),
-                    failure: Failure::new(FailureKind::Configuration, message),
-                };
+                return Response::failed(Some(slot), FailureKind::Configuration, message);
             }
         }
         self.host_bypass[slot] = enabled;
@@ -52,10 +49,11 @@ pub(super) fn plan_dry(
         .map(|(setup, buses)| DryPath::new(setup, buses))
         .collect();
     match (0..paths.len()).find(|&slot| bypassed[slot] && paths[slot].is_none()) {
-        Some(slot) => Err(Box::new(Response::Failed {
-            slot: Some(slot),
-            failure: Failure::new(FailureKind::Configuration, HOST_BYPASS_LAYOUT),
-        })),
+        Some(slot) => Err(Box::new(Response::failed(
+            Some(slot),
+            FailureKind::Configuration,
+            HOST_BYPASS_LAYOUT,
+        ))),
         None => Ok(paths),
     }
 }

@@ -45,10 +45,7 @@ impl Host {
         let transport = match process::shared::Transport::receive(&self.transfer, memory, handle) {
             Ok(transport) => transport,
             Err(error) => {
-                return Response::Failed {
-                    slot: None,
-                    failure: Failure::new(FailureKind::Configuration, error.to_string()),
-                };
+                return Response::failed(None, FailureKind::Configuration, error.to_string());
             }
         };
         if let Err(error) = config.validate(self.slots.len()) {
@@ -211,13 +208,11 @@ impl Host {
                         && !requested.iter().any(|bus| bus.active && bus.id == info.id)
                 });
                 if !negotiated {
-                    return Response::Failed {
-                        slot: Some(slot),
-                        failure: Failure::new(
-                            FailureKind::Configuration,
-                            crate::errors::AUDIO_NEGOTIATION,
-                        ),
-                    };
+                    return Response::failed(
+                        Some(slot),
+                        FailureKind::Configuration,
+                        crate::errors::AUDIO_NEGOTIATION,
+                    );
                 }
             }
             request.inputs.sort_by_key(|route| {
@@ -261,10 +256,7 @@ impl Host {
                 (plan, buffers)
             }
             Err(message) => {
-                return Response::Failed {
-                    slot: None,
-                    failure: Failure::new(FailureKind::Configuration, message),
-                };
+                return Response::failed(None, FailureKind::Configuration, message);
             }
         };
         let (plan, tail) = match AudioTiming::plan(&config, &timings, &self.host_bypass) {

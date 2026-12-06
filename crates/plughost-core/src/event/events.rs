@@ -89,8 +89,8 @@ impl Events {
         Ok(())
     }
 
-    /// Appends `event` only when the room already reserved holds it, so that it allocates
-    /// nothing; returns whether it did. Internal to the plughost crates; exempt from semver.
+    /// Appends `event` only when the room already reserved holds it, so that it allocates nothing;
+    /// returns whether it did.
     #[doc(hidden)]
     pub fn push_within_capacity(&mut self, event: Event<'_>) -> bool {
         let bytes = match event.data {

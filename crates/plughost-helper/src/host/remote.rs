@@ -2,10 +2,10 @@
 //! is shown. Each slot's editor can stay open while another is shown; hidden ones keep their
 //! state.
 
+use plughost_core::FailureKind;
 use plughost_core::InputError;
 use plughost_core::ipc::Response;
 use plughost_core::remote::{EditorId, Opened, Region};
-use plughost_core::{Failure, FailureKind};
 
 use super::Host;
 use crate::editor::{self, EditorWindow};
@@ -31,10 +31,7 @@ impl RemoteEditors {
 }
 
 fn unsupported(slot: Option<usize>, message: &str) -> Response {
-    Response::Failed {
-        slot,
-        failure: Failure::new(FailureKind::Unsupported, message),
-    }
+    Response::failed(slot, FailureKind::Unsupported, message)
 }
 
 fn rejected(slot: Option<usize>, error: InputError) -> Response {
@@ -125,10 +122,7 @@ impl Host {
     pub(super) fn remote_session(&mut self, commands: u64, notices: u64) -> Response {
         for channel in [commands, notices] {
             if let Err(error) = self.transfer.receive_channel(channel) {
-                return Response::Failed {
-                    slot: None,
-                    failure: Failure::new(FailureKind::Protocol, error.to_string()),
-                };
+                return Response::failed(None, FailureKind::Protocol, error.to_string());
             }
         }
         unsupported(None, NOT_REMOTE)

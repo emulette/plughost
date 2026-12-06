@@ -198,6 +198,22 @@ fn a_failure_in_a_slot_the_chain_does_not_have_is_a_protocol_failure() {
 }
 
 #[test]
+fn the_last_failure_keeps_its_kind() {
+    let state = State::default();
+    for kind in [FailureKind::Cancelled, FailureKind::NoDisplay] {
+        state.fail(Some(0), kind);
+        let status = state.status(Default::default(), Default::default(), 0);
+        assert_eq!(
+            status.last_failure,
+            Some(RealtimeFailure {
+                slot: Some(0),
+                kind,
+            })
+        );
+    }
+}
+
+#[test]
 fn outputs_with_non_finite_samples_play_and_are_counted() {
     let state = Arc::new(State::default());
     let mut ring = ring(1);
@@ -210,7 +226,7 @@ fn outputs_with_non_finite_samples_play_and_are_counted() {
         context: BlockContext::new(QUANTUM),
         submitted_at: clock::now(),
     };
-    ring.complete_f32(
+    ring.complete::<f32>(
         &quantum,
         &[&left, &[0.25; QUANTUM]],
         &Events::new(),
@@ -271,7 +287,7 @@ fn a_missed_quantums_events_go_out_with_the_first_callback_after_it_completed() 
     let silence = [0.0f32; QUANTUM];
     endpoint
         .ring()
-        .complete_f32(
+        .complete::<f32>(
             &quantum,
             &[&silence, &silence],
             &Events::from_iter([Event::note_off(5, 0, 60, 0)]),
