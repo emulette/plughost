@@ -8,7 +8,7 @@
 use std::cell::Cell;
 use std::ptr::NonNull;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use block2::RcBlock;
 use objc2::encode::{Encode, Encoding};
@@ -50,6 +50,13 @@ unsafe impl Encode for ClearColor {
         "?",
         &[f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING],
     );
+}
+
+/// Frames the layers presented, reported in the `repaint` variant's state.
+static PRESENTED: AtomicU64 = AtomicU64::new(0);
+
+pub fn presented() -> u64 {
+    PRESENTED.load(Ordering::Relaxed)
 }
 
 pub struct MetalLayer {
@@ -150,6 +157,7 @@ impl MetalLayer {
             let _: () = msg_send![&drawable, addPresentedHandler: &*shown];
             let _: () = msg_send![commands, presentDrawable: &*drawable];
             let _: () = msg_send![commands, commit];
+            PRESENTED.fetch_add(1, Ordering::Relaxed);
         }
     }
 }

@@ -10,40 +10,40 @@
 //!
 //! The binary also plays faulty variants, each with its own class ID, selected at run time by the
 //! name of the module the host loaded (see `variant.rs`), to test crash and hang isolation:
-//! `crash-in-process`, `hang-in-process`, `crash-on-scan` (in `GetPluginFactory`),
-//! `hang-on-scan`, and `crash-on-destroy` (as the VST3 component terminates or the CLAP plugin is
-//! destroyed). `no-factory` returns no VST3 factory after its module entry succeeded, and
-//! `slow-unload` takes [`UNLOAD`] to exit its VST3 module or deinitialize its CLAP entry.
-//! `noop-reset` reproduces a CLAP plugin whose reset leaves audio behind.
-//! `stall-main-thread` makes the CLAP side hold up the host's main thread once, connecting to
-//! the test barrier address in the host name and waiting for release; `stall-in-process` holds
-//! up its process call [`STALL_AT`] the same way, and `stall-in-state` the VST3 side's first
-//! component state save after it processed audio. On macOS,
+//! `crash-in-process`, `hang-in-process`, `crash-on-scan` (in `GetPluginFactory`), `hang-on-scan`,
+//! and `crash-on-destroy` (as the VST3 component terminates or the CLAP plugin is destroyed).
+//! `no-factory` returns no VST3 factory after its module entry succeeded, and `slow-unload` takes
+//! [`UNLOAD`] to exit its VST3 module or deinitialize its CLAP entry. `noop-reset` reproduces a
+//! CLAP plugin whose reset leaves audio behind. `stall-main-thread` makes the CLAP side hold up the
+//! host's main thread once, connecting to the test barrier address in the host name and waiting for
+//! release; `stall-in-process` holds up its process call [`STALL_AT`] the same way, and
+//! `stall-in-state` the VST3 side's first component state save after it processed audio. On macOS,
 //! `editor` gives the CLAP side an editor inside the host's window (see `editor.rs`).
-//! `restart-on-activate` makes the VST3 side report changed buses each time it activates.
-//! `timers` gives the CLAP side two timers, the first of which removes the second (`timers.rs`).
-//! `latency-change` makes the VST3 side announce a doubled latency with `kLatencyChanged` from
-//! the process call that reaches [`LATENCY_CHANGE_AFTER`] frames, and take it, as VST3 has it, the
-//! next time it activates; its latency and tail getters, which VST3 lets only the thread that
-//! created the plugin call, answer 0 and an infinite tail on any other thread. `thread-check`
-//! makes the CLAP side ask the host's thread check in each function CLAP assigns to the main or
-//! the audio thread, and log a host misbehaving whenever the host calls it on another thread; it
-//! also counts the port scans it sees while active, which CLAP forbids. `float-mode` makes the
-//! VST3 side count the activation, processing and flush calls it sees with subnormal numbers not
-//! flushed, in the parameter that reports concurrent mapping for `mapping-probe`. `transport`
-//! makes the CLAP side keep the last transport it processed with and save it after the gain in its
-//! state. `slow-process` makes the CLAP side sleep [`SLOW_FOR`] in every [`SLOW_EVERY`]th process
-//! call, longer than a realtime quantum. On macOS, `repaint` gives the CLAP side the `editor`
-//! variant's editor, which presents a frame through a Metal layer at every frame of the display
-//! while a drawable is free, and saves after the gain how many frames were due and the seconds
-//! since the first. `lying-size` gives the CLAP side the same editor, which takes any size the host
-//! sets and goes on reporting its own; `resizable` gives it the same editor, which takes any size
-//! and reports it. The CLAP side of `block-steps` lowers its gain by [`BLOCK_STEP`] in every other
-//! block, so its output depends on the block sizes; `hot` raises its gain by [`HOT_GAIN`]; `dc`
-//! adds [`DC_OFFSET`]; `endless` adds a hum of [`HUM_LEVEL`] whether or not there is input; and
-//! `crash-on-truncated-state` crashes on a state too short to hold the gain. `refuse-writes` makes
-//! the VST3 controller answer `kResultFalse` to every `setParamNormalized`, as some commercial
-//! plugins do, and take changes only through the processor.
+//! `restart-on-activate` makes the VST3 side report changed buses each time it activates. `timers`
+//! gives the CLAP side two timers, the first of which removes the second (`timers.rs`).
+//! `latency-change` makes the VST3 side announce a doubled latency with `kLatencyChanged` from the
+//! process call that reaches [`LATENCY_CHANGE_AFTER`] frames, and take it, as VST3 has it, the next
+//! time it activates; its latency and tail getters, which VST3 lets only the thread that created
+//! the plugin call, answer 0 and an infinite tail on any other thread. `thread-check` makes the
+//! CLAP side ask the host's thread check in each function CLAP assigns to the main or the audio
+//! thread, and log a host misbehaving whenever the host calls it on another thread; it also counts
+//! the port scans it sees while active, which CLAP forbids. `float-mode` makes the VST3 side count
+//! the activation, processing and flush calls it sees with subnormal numbers not flushed, in the
+//! parameter that reports concurrent mapping for `mapping-probe`. `transport` makes the CLAP side
+//! keep the last transport it processed with and save it after the gain in its state.
+//! `slow-process` makes the CLAP side sleep [`SLOW_FOR`] in every [`SLOW_EVERY`]th process call,
+//! longer than a realtime quantum. On macOS, `repaint` gives the CLAP side the `editor` variant's
+//! editor, which presents a frame through a Metal layer at every frame of the display while a
+//! drawable is free, and saves after the gain how many frames were due, the seconds since the
+//! first, and how many it presented. `lying-size` gives the CLAP side the same editor, which takes
+//! any size the host sets and goes on reporting its own; `resizable` gives it the same editor,
+//! which takes any size and reports it. The CLAP side of `block-steps` lowers its gain by
+//! [`BLOCK_STEP`] in every other block, so its output depends on the block sizes; `hot` raises its
+//! gain by [`HOT_GAIN`]; `dc` adds [`DC_OFFSET`]; `endless` adds a hum of [`HUM_LEVEL`] whether or
+//! not there is input; and `crash-on-truncated-state` crashes on a state too short to hold the
+//! gain. `refuse-writes` makes the VST3 controller answer `kResultFalse` to every
+//! `setParamNormalized`, as some commercial plugins do, and take changes only through the
+//! processor.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is

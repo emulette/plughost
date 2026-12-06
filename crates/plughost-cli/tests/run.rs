@@ -200,26 +200,59 @@ fn the_run_reports_the_processing_time_of_a_plugin_that_takes_long() {
 #[test]
 #[ignore = "needs the test plugins, an output device, a desktop session and screen recording permission"]
 fn the_run_counts_how_often_the_editor_window_changes() {
+    // The editor presents a frame through a Metal layer at every frame of the display while the
+    // layer has a drawable free, and saves how many frames were due and how many it presented. A
+    // capture that holds the layer's drawables back makes it skip frames.
+    let alone = presenting(&["--keep-in-front"]);
+    assert!(alone.due > 20.0, "{} frames/s due", alone.due);
+    let counted = presenting(&["--frames"]);
+    let rate = measured(&counted.summary, "editor ");
+    // Half a frame a second for the frames at the edges of the run, a fifth of the rate where the
+    // editor presents a few frames a second.
+    assert!(
+        (rate - counted.presented).abs() < 0.3 * counted.presented + 0.5,
+        "{rate} frames/s counted, {} presented",
+        counted.presented
+    );
+    // A capture that holds the drawables back drops the editor from tens of frames a second to a
+    // few. Where Metal reports frames shown late, as in virtual machines, the editor presents a
+    // few frames a second even without a capture, and such a drop cannot be told from that.
+    if alone.presented > 20.0 {
+        assert!(
+            counted.presented > 0.7 * alone.presented,
+            "{} frames/s presented while counted, {} without",
+            counted.presented,
+            alone.presented
+        );
+    }
+}
+
+/// The frames a second the `repaint` fixture's editor had due and presented, and the run's
+/// summary.
+struct Presenting {
+    due: f64,
+    presented: f64,
+    summary: String,
+}
+
+/// What the `repaint` fixture's editor did in a run of 4 seconds with `arguments`.
+fn presenting(arguments: &[&str]) -> Presenting {
     let directory = tempfile::tempdir().unwrap();
     let state = directory.path().join("repaint.plughost-state");
-    // The editor presents a frame through a Metal layer at every frame of the display while the
-    // layer has a drawable free, and saves how many frames were due. A capture that holds the
-    // layer's drawables back makes it skip frames, which the count shows as fewer changes.
     let output = run_with(
         "plughost-test-repaint.clap",
-        &["--frames", "--seconds", "4"],
+        &[arguments, &["--seconds", "4"]].concat(),
         &state,
     );
-    let rate = measured(&summary(&output), "editor ");
+    let summary = summary(&output);
     let state = PluginState::from_bytes(&std::fs::read(&state).unwrap()).unwrap();
-    // The gain comes first, then the frames due and the seconds since the first, a little longer
-    // than the run counted them.
-    let painted = u64::from_le_bytes(state.component()[8..16].try_into().unwrap()) as f64;
-    let seconds = f64::from_le_bytes(state.component()[16..24].try_into().unwrap());
-    let painted_rate = painted / seconds;
-    assert!(painted_rate > 20.0, "{painted} frames painted");
-    assert!(
-        (rate - painted_rate).abs() < 0.3 * painted_rate,
-        "{rate} frames/s counted, {painted_rate} painted"
-    );
+    // The gain comes first, then the frames due, the seconds since the first, a little longer
+    // than the run counted them, and the frames presented.
+    let at = |offset: usize| state.component()[offset..offset + 8].try_into().unwrap();
+    let seconds = f64::from_le_bytes(at(16));
+    Presenting {
+        due: u64::from_le_bytes(at(8)) as f64 / seconds,
+        presented: u64::from_le_bytes(at(24)) as f64 / seconds,
+        summary,
+    }
 }

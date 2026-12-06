@@ -11,8 +11,8 @@
 //! seen, as an editor that presents through a Metal layer does, whose layer gives it no drawable
 //! while other windows cover the window completely; `clap::EDITOR_FRAMES` counts the frames drawn.
 //! The `repaint` variant's editor also presents a red or green frame through a Metal layer at each
-//! of those frames, skipping one when every drawable is taken, and saves the count of frames due in
-//! its state.
+//! of those frames, skipping one when every drawable is taken, and saves the count of frames due
+//! and of frames presented in its state.
 
 use std::cell::RefCell;
 use std::ffi::c_void;
