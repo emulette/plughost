@@ -154,6 +154,12 @@ impl std::fmt::Debug for Plugin {
 
 impl Plugin {
     /// Creates the named class of a loaded module with the supplied host identity.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::InvalidInput` for an invalid `identity`, `FailureKind::NotFound`
+    /// for a class the module does not list, and when the plugin does not instantiate or
+    /// initialize.
     pub fn new(
         entry: &super::Entry,
         class_id: &str,
@@ -273,6 +279,11 @@ impl Plugin {
     ///
     /// [`HostedPlugin::prepare`]: crate::HostedPlugin::prepare
     /// [`HostedPlugin::prepare_audio`]: crate::HostedPlugin::prepare_audio
+    ///
+    /// # Errors
+    ///
+    /// Fails for input that does not fit the block or the preparation, an event on a port that
+    /// does not take it, before the plugin is prepared, and when the plugin fails the block.
     pub fn process<S: plughost_core::Sample>(
         &mut self,
         context: &plughost_core::BlockContext,

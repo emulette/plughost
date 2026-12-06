@@ -24,6 +24,11 @@ impl Chain {
     /// loads it as a new instance. Take
     /// snapshots while the helper is well: a plugin hanging in its processing may also hold up
     /// saving its state.
+    ///
+    /// # Errors
+    ///
+    /// As [`Chain::save_state`], [`Chain::bypass`] and [`Chain::host_bypass`], except for a plugin
+    /// that cannot save its state.
     pub fn snapshot(&mut self) -> Result<ChainSnapshot, Error> {
         let mut slots = Vec::with_capacity(self.plugins.len());
         for slot in 0..self.plugins.len() {
@@ -61,6 +66,11 @@ impl Chain {
     /// stays with this chain, playing its fallback with `resync` set, and nothing is retried: the
     /// application recovers again, or stops the endpoint, resets this chain and starts it again
     /// when its helper is well.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::NotPrepared`] without an endpoint, and as [`Chain::recover`] and
+    /// [`Chain::start_realtime`].
     pub fn recover_realtime(&mut self, slots: &[ChainSlot]) -> Result<Chain, Error> {
         let realtime = self.realtime.as_ref().ok_or(Error::NotPrepared)?;
         realtime.state.suspend();

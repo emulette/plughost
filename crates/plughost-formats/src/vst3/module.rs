@@ -44,6 +44,10 @@ impl Module {
     ///
     /// The plugin's code runs in this process unchecked and can corrupt or end it. Load only
     /// trusted plugins, or load them in a separate process as `plughost`'s helper does.
+    ///
+    /// # Errors
+    ///
+    /// As [`Module::load_with_host`].
     pub unsafe fn load(path: &Path) -> Result<Rc<Module>, crate::Error> {
         // SAFETY: the caller accepts running the module's code.
         unsafe { Self::load_with_host(path, &HostIdentity::default()) }
@@ -56,6 +60,11 @@ impl Module {
     ///
     /// The plugin's code runs in this process unchecked and can corrupt or end it. Load only
     /// trusted plugins, or load them in a separate process as `plughost`'s helper does.
+    ///
+    /// # Errors
+    ///
+    /// Fails for an invalid `identity`, and when the module does not load, enter or give a
+    /// factory.
     pub unsafe fn load_with_host(
         path: &Path,
         identity: &HostIdentity,

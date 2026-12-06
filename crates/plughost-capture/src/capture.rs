@@ -633,6 +633,13 @@ impl Capture {
     /// one at a time; they should not block. A callback may drop the capture, after which no
     /// other reaches the application. Start it after the helper's remote editor opened:
     /// a helper without windows may not be capturable yet.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CaptureError::Region`] for a region that is not within its display, and as
+    /// the region's display, the helper's windows, permission and ScreenCaptureKit allow:
+    /// [`CaptureError::PermissionDenied`], [`CaptureError::NoDisplay`],
+    /// [`CaptureError::NoHelper`], [`CaptureError::Failed`] or [`CaptureError::NoAnswer`].
     pub fn start(
         region: &Region,
         helper_pid: u32,
@@ -669,6 +676,12 @@ impl Capture {
     /// capture shows the window alone at its size when it started, also while other windows
     /// cover it, though an editor that stops drawing while covered has no new frames then.
     /// Frames and stops reach the application as from [`Capture::start`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CaptureError::NoWindow`] when no window on screen has the ID, and
+    /// [`CaptureError::PermissionDenied`], [`CaptureError::Failed`] or [`CaptureError::NoAnswer`]
+    /// as permission and ScreenCaptureKit allow.
     pub fn start_window(
         window: u32,
         options: &CaptureOptions,
@@ -711,6 +724,12 @@ impl Capture {
 
     /// Captures `region` instead, on the same display; it moves with the application's layout.
     /// A window's capture refuses it.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CaptureError::Region`] for a window's capture, a region that is not within
+    /// the display, or one on another display; [`CaptureError::Failed`] or
+    /// [`CaptureError::NoAnswer`] when ScreenCaptureKit does not take it.
     pub fn set_region(&self, region: &Region) -> Result<(), CaptureError> {
         let Source::Region {
             display, bounds, ..

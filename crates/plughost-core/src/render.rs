@@ -114,18 +114,36 @@ pub trait Process<S: Sample> {
     /// The latency the processor's output has. It must not change while a render runs, so that
     /// one alignment holds; plughost's processors keep the latency they were prepared or last
     /// reset with.
+    ///
+    /// # Errors
+    ///
+    /// The processor's error when it cannot tell.
     fn latency(&self) -> Result<u32, Self::Error>;
     /// Current native tail duration at render start.
+    ///
+    /// # Errors
+    ///
+    /// The processor's error when it cannot tell.
     fn tail(&self) -> Result<Tail, Self::Error>;
     /// Called once as a render starts, before validating input or reading the latency and tail.
     /// Refuse here if the processor is not prepared. A processor whose
     /// latency changed without the change being applied yet refuses here with
     /// [`RenderError::LatencyNotApplied`], since the whole render would keep the old alignment.
+    ///
+    /// # Errors
+    ///
+    /// The processor's error when it cannot render now, as when it is not prepared, and
+    /// [`RenderError::LatencyNotApplied`] for a latency change not applied yet.
     fn begin_render(&mut self) -> Result<(), Self::Error> {
         Ok(())
     }
     /// Validate all scheduled targets before the render advances DSP state. Implementors with
     /// automation must check slot/parameter identity, write access and automatable metadata.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RenderError::Input`] for automation the processor does not take; the default
+    /// rejects any.
     fn validate_automation(
         &mut self,
         automation: &[crate::AutomationEvent],
@@ -140,6 +158,10 @@ pub trait Process<S: Sample> {
     /// Processors with configured input ports must override this to reject unavailable ports.
     /// Offsets, ordering and event values are already checked by the renderer. The default
     /// imposes no port restrictions, preserving processors that do not expose port metadata.
+    ///
+    /// # Errors
+    ///
+    /// The processor's error for an event on a port it does not have; the default rejects none.
     fn validate_events(&mut self, _events: &Events) -> Result<(), Self::Error> {
         Ok(())
     }
@@ -149,6 +171,10 @@ pub trait Process<S: Sample> {
     /// any subdivision needed to avoid implicit interpolation between point edits. `produced`
     /// holds one block's events ([`Events::for_block`]) and is replaced with the block's output
     /// events in offset order, with block offsets.
+    ///
+    /// # Errors
+    ///
+    /// The processor's error when it cannot process the block.
     fn process(
         &mut self,
         context: &crate::BlockContext,
@@ -201,6 +227,15 @@ pub struct Rendered<S> {
 /// `process`. Durations round to the nearest sample. Invalid or unrepresentable values are errors,
 /// not clamped limits. Representable lengths do not guarantee enough memory is available. A NaN
 /// or infinite output sample fails the render ([`RenderError::NonFiniteOutput`]).
+///
+/// # Errors
+///
+/// Fails with [`RenderError::Input`] for input, events or automation the render rules or the
+/// processor reject, [`RenderError::TailDuration`], [`RenderError::SilenceThreshold`],
+/// [`RenderError::SilenceHold`] or [`RenderError::LengthOverflow`] for options that are not
+/// valid, [`RenderError::LatencyChanged`] when the latency changes,
+/// [`RenderError::NonFiniteOutput`] for a NaN or infinite output sample, and the processor's
+/// own errors.
 pub fn render<S: Sample, P: Process<S>>(
     processor: &mut P,
     input: &[&[S]],
@@ -222,6 +257,10 @@ pub fn render<S: Sample, P: Process<S>>(
 /// combined event budget. Ramps expand into exact sample points within each block. Native
 /// adapters preserve point semantics, subdividing internally when required by their format.
 /// Seeks change the transport only; call reset explicitly to discard DSP history.
+///
+/// # Errors
+///
+/// As [`render`], and [`RenderError::Input`] for a schedule that is not valid.
 pub fn render_with_schedule<S: Sample, P: Process<S>>(
     processor: &mut P,
     input: &[&[S]],
@@ -333,6 +372,15 @@ pub struct RenderProgress {
 /// cancellation check. Transport changes and the event budget may shorten a block. No subsequent
 /// block is submitted ahead of that check. Silence detection trims delivered output sample by
 /// sample; DSP may already have advanced through the rest of the submitted block.
+///
+/// # Errors
+///
+/// Fails with [`RenderError::Input`] for input, events or automation the render rules or the
+/// processor reject, [`RenderError::TailDuration`], [`RenderError::SilenceThreshold`],
+/// [`RenderError::SilenceHold`] or [`RenderError::LengthOverflow`] for options that are not
+/// valid, [`RenderError::LatencyChanged`] when the latency changes,
+/// [`RenderError::NonFiniteOutput`] for a NaN or infinite output sample, and the processor's
+/// own errors.
 pub fn render_stream<S: Sample, P: Process<S>>(
     processor: &mut P,
     request: RenderInput<'_, S>,

@@ -29,6 +29,10 @@ impl Entry {
     ///
     /// The plugin's code runs in this process unchecked and can corrupt or end it. Load only
     /// trusted plugins, or load them in a separate process as `plughost`'s helper does.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the bundle does not load or its entry does not initialize.
     pub unsafe fn load(bundle: &Path) -> Result<Entry, crate::Error> {
         // SAFETY: the caller accepts running the module's code.
         let entry = unsafe { PluginEntry::load(bundle) }.map_err(ClapError::Load)?;
@@ -44,6 +48,11 @@ impl Entry {
     }
 
     /// The plugin classes the module's factory lists.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the module has no plugin factory or describes a class without the metadata a
+    /// host needs.
     pub fn classes(&self) -> Result<Vec<PluginInfo>, crate::Error> {
         let factory = self
             .entry

@@ -4,6 +4,12 @@ use plughost_core::PluginState;
 
 impl Chain {
     /// Drains plugin notifications. On overflow, cancel gestures and requery metadata and values.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn take_parameter_events(
         &mut self,
         slot: usize,
@@ -14,6 +20,12 @@ impl Chain {
         }
     }
     /// Lists the slot's native factory presets or programs with their selection IDs.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn factory_presets(
         &mut self,
         slot: usize,
@@ -24,6 +36,12 @@ impl Chain {
         }
     }
     /// Selects on a fresh instance, replacing the whole slot only on success. VST3 needs prepare first.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] when
+    /// the plugin has no such preset or the fresh instance fails, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn select_factory_preset(
         &mut self,
         slot: usize,
@@ -36,6 +54,12 @@ impl Chain {
     }
     /// Applies a CLAP discovery location/key on a fresh instance. The caller selects a compatible
     /// plugin using discovery metadata. Native rejection leaves the active slot unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or a location that is not
+    /// valid, [`Error::Operation`] when the plugin rejects the preset, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn load_discovered_preset(
         &mut self,
         slot: usize,
@@ -56,6 +80,12 @@ impl Chain {
     }
 
     /// Saves the state of the plugin in `slot`, after its pending edits reach the processor.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn save_state(
         &mut self,
         slot: usize,
@@ -84,6 +114,14 @@ impl Chain {
     /// complete: the endpoint then plays its fallback with [`crate::RealtimeStatus::resync`] set,
     /// and a helper the resync found crashed or hung fails the next call, as
     /// [`Chain::helper_monitor`] reports.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or a state over the size
+    /// limit, [`Error::Operation`] when the state is another plugin's or the fresh instance fails,
+    /// and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`]
+    /// when
+    /// the helper fails.
     pub fn restore_state(
         &mut self,
         slot: usize,
@@ -109,6 +147,11 @@ impl Chain {
     /// request, nor the DSP history or notes of the replaced one. A plugin that cannot save its
     /// state, such as an invalidated Audio Unit, fails the call and stays as it is; restore a
     /// state the application saved instead.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::NotPrepared`] for a chain that is not prepared, and as
+    /// [`Chain::restore_state`], with [`Error::Operation`] for a plugin that cannot save its state.
     pub fn reprepare_slot(&mut self, slot: usize) -> Result<(), Error> {
         if self.config.is_none() {
             return Err(Error::NotPrepared);
@@ -137,6 +180,15 @@ impl Chain {
     }
 
     /// Inspects the native container without applying it. File I/O belongs to the caller.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or bytes over the size
+    /// limit,
+    /// [`Error::Operation`] for bytes that are not a preset the plugin's format reads, and
+    /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when
+    /// the
+    /// helper fails.
     pub fn inspect_preset(
         &mut self,
         slot: usize,
@@ -157,6 +209,12 @@ impl Chain {
 
     /// Saves native preset state as .vstpreset or .aupreset bytes. CLAP returns Unsupported.
     /// Caller-owned VST3 XML annotations are not part of the plugin state exported here.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] for a
+    /// CLAP plugin or when the plugin cannot save its state, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn export_preset(&mut self, slot: usize) -> Result<Vec<u8>, Error> {
         match self.request(Request::ExportPreset { slot }, self.timeouts.control)? {
             Response::Preset(bytes) => Ok(bytes),
@@ -165,6 +223,11 @@ impl Chain {
     }
 
     /// Validates the native container and class, then uses the same staged replacement as restore_state.
+    ///
+    /// # Errors
+    ///
+    /// As [`Chain::inspect_preset`], and with [`Error::Operation`] for a preset of another plugin
+    /// class, and as [`Chain::restore_state`].
     pub fn import_preset(&mut self, slot: usize, bytes: &[u8]) -> Result<(), Error> {
         check_preset_size(slot, bytes)?;
         self.accept_restored(Request::ImportPreset {

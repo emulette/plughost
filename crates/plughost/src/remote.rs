@@ -71,11 +71,14 @@ mod session {
     }
 
     impl Sender {
-        /// Queues `command` for the helper. Fails with [`Error::RemoteBacklog`] when the helper
-        /// has not taken the commands before it, and with [`Error::RemoteSessionEnded`] once the
-        /// session ended. The helper takes commands as they come and runs them on its main
-        /// thread; while that thread is held up outside any loop it keeps 1024, merging moves and
-        /// dropping the oldest moves and wheel commands first.
+        /// Queues `command` for the helper. The helper takes commands as they come and runs them
+        /// on its main thread; while that thread is held up outside any loop it keeps 1024,
+        /// merging moves and dropping the oldest moves and wheel commands first.
+        ///
+        /// # Errors
+        ///
+        /// Fails with [`Error::RemoteBacklog`] when the helper has not taken the commands before
+        /// it, and with [`Error::RemoteSessionEnded`] once the session ended.
         pub fn send(&self, command: Command) -> Result<(), Error> {
             self.queue.try_send(command).map_err(|error| match error {
                 TrySendError::Full(_) => Error::RemoteBacklog,
@@ -146,8 +149,11 @@ mod session {
         }
 
         /// The next notice, waiting up to `timeout` for it; `None` when none came in time.
+        ///
+        /// # Errors
+        ///
         /// Fails with [`Error::RemoteSessionEnded`] once the helper exits or a later session
-        /// replaces this one.
+        /// replaces this one, and with [`Error::Protocol`] for a notice that does not decode.
         pub fn recv(&mut self, timeout: Duration) -> Result<Option<Notice>, Error> {
             // A timeout past any instant, such as `Duration::MAX`, waits without a deadline.
             let deadline = Instant::now().checked_add(timeout);

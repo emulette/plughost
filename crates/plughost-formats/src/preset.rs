@@ -15,6 +15,10 @@ pub struct DecodedPreset {
 
 /// Fails with an unsupported error unless this build can encode and decode the format's native
 /// preset files.
+///
+/// # Errors
+///
+/// Fails with `FailureKind::Unsupported` for such a format.
 pub fn supported(format: PluginFormat) -> Result<(), Error> {
     match format {
         #[cfg(feature = "vst3")]
@@ -26,6 +30,12 @@ pub fn supported(format: PluginFormat) -> Result<(), Error> {
 }
 
 /// Validates a bounded native preset container without loading a plugin.
+///
+/// # Errors
+///
+/// Fails with `FailureKind::InvalidInput` for bytes over the size limit,
+/// `FailureKind::Unsupported` for a format without preset files in this build, and when the
+/// bytes are not such a preset.
 pub fn decode(format: PluginFormat, bytes: &[u8]) -> Result<DecodedPreset, Error> {
     if bytes.len() > MAX_PRESET_BYTES {
         return Err(InputError::PresetSize.into());
@@ -58,6 +68,11 @@ pub fn decode(format: PluginFormat, bytes: &[u8]) -> Result<DecodedPreset, Error
 
 /// Encodes current native state. VST3 XML annotations belong to the caller, not plugin state;
 /// use `vst3::Preset` when writing caller-owned annotations.
+///
+/// # Errors
+///
+/// Fails with `FailureKind::Unsupported` for a format without preset files in this build, and
+/// when the state does not encode as one.
 pub fn encode(state: &PluginState) -> Result<Vec<u8>, Error> {
     match state.id().format() {
         #[cfg(feature = "vst3")]

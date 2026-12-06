@@ -34,6 +34,12 @@ pub(crate) fn validate_event_count(
 }
 
 /// Checks the combined count of automation and events, and their system exclusive bytes.
+///
+/// # Errors
+///
+/// Fails with [`crate::InputError::EventCapacity`] when there are more than
+/// [`crate::MAX_BLOCK_EVENTS`] together or more than [`crate::MAX_BLOCK_SYSEX_BYTES`] of
+/// system exclusive data.
 pub fn validate_event_budget(automation: usize, events: &Events) -> Result<(), crate::InputError> {
     validate_event_count(automation, events.len())?;
     if events.sysex_bytes() > MAX_BLOCK_SYSEX_BYTES {

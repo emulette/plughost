@@ -37,6 +37,10 @@ impl Preset {
     }
 
     /// Encodes a size-bounded container after validating its class ID and chunk lengths.
+    ///
+    /// # Errors
+    ///
+    /// Fails for a class ID or chunks that do not fit the container.
     pub fn to_bytes(&self) -> Result<Vec<u8>, crate::Error> {
         Ok(self.encode()?)
     }
@@ -86,6 +90,10 @@ impl Preset {
     }
 
     /// Validates the header, chunk table, offsets, lengths, and overlaps before copying state.
+    ///
+    /// # Errors
+    ///
+    /// Fails for bytes that are not a valid, size-bounded `.vstpreset` container.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, crate::Error> {
         Ok(Self::decode(bytes)?)
     }

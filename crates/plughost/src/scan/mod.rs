@@ -336,6 +336,10 @@ impl Scanner {
     /// Cache access can fail; each bundle's problems are in its outcome. Changed results are
     /// written to the cache before the completion callback, including when a later bundle is
     /// interrupted, and synced to stable storage when the scan ends.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::scan_controlled`].
     pub fn scan(&self, progress: &(dyn Fn(&BundleScan) + Sync)) -> Result<Catalog, Error> {
         self.scan_controlled(&ScanControl::default(), &|event| {
             if let ScanEvent::BundleFinished(scan) = event {
@@ -376,11 +380,21 @@ impl Scanner {
     /// Scans one bundle again with a 24-hour stall timeout, even if excluded, so the user can answer
     /// a dialog the plugin shows: the helper comes to the front. Updates the cache. Explicit
     /// policy blocks still apply.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for an invalid host identity, and [`Error::Cache`] when the
+    /// cache cannot be locked, read or written, as when another scan writes it; the bundle's own
+    /// problems are in its outcome.
     pub fn retry(&self, path: &Path) -> Result<BundleScan, Error> {
         self.retry_controlled(path, &ScanControl::default(), &|_| {})
     }
 
     /// Interactive retry with the same stop/stage contract as [`Self::scan_controlled`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::retry`].
     pub fn retry_controlled(
         &self,
         path: &Path,
@@ -393,6 +407,10 @@ impl Scanner {
     /// Scans one bundle's native code now, even if it is cached or excluded, as
     /// [`Self::retry`] does, but for no one to answer: the helper stays in the background and
     /// [`Self::stall_timeout`] applies. Updates the cache. Explicit policy blocks still apply.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::retry`].
     pub fn inspect(&self, path: &Path) -> Result<BundleScan, Error> {
         self.scan_now(path, ScanMode::Inspect, &ScanControl::default(), &|_| {})
     }

@@ -73,6 +73,11 @@ impl std::fmt::Debug for Plugin {
 
 impl Plugin {
     /// Creates and initializes an instance of the class with `class_id` from `module`.
+    ///
+    /// # Errors
+    ///
+    /// Fails for an invalid `identity`, a class the module does not list, and when the component
+    /// or controller does not instantiate or initialize.
     pub fn new(
         module: &Rc<Module>,
         class_id: &str,
@@ -152,6 +157,11 @@ impl Plugin {
     /// size. `changes` take effect at their sample offsets and hold until the next change.
     /// `events` go to the event input as notes and, through the controller's MIDI mapping, as
     /// parameter changes; MIDI messages without an assignment are dropped.
+    ///
+    /// # Errors
+    ///
+    /// Fails for input that does not fit the block or the preparation, before the plugin is
+    /// prepared, and when the plugin fails the block.
     pub fn process<S: Sample>(
         &mut self,
         context: &plughost_core::BlockContext,
@@ -176,6 +186,10 @@ impl Plugin {
 
     /// Delivers edits that have not reached the processor yet, with a process call that carries
     /// no audio (`numSamples = 0`).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the plugin refuses the edits or the process call.
     pub fn flush(&mut self) -> Result<(), crate::Error> {
         Ok(self.flush_edits()?)
     }
@@ -222,6 +236,10 @@ impl Plugin {
 
     /// The optional VST3 processor's requested context flags, queried on the owning thread
     /// during preparation. Unavailable caller time fields are never fabricated to satisfy them.
+    ///
+    /// # Errors
+    ///
+    /// Fails before the plugin is prepared.
     pub fn process_context_requirements(&self) -> Result<Option<u32>, crate::Error> {
         Ok(lock(&self.engine)
             .prepared
@@ -404,6 +422,11 @@ impl Plugin {
     }
 
     /// Restores a `.vstpreset` saved for this plugin class, telling the plugin it is a preset.
+    ///
+    /// # Errors
+    ///
+    /// Fails for a preset of another class or over the size limit, and when the plugin refuses
+    /// its state.
     pub fn restore_preset(&mut self, preset: &Preset) -> Result<(), crate::Error> {
         if plughost_core::PluginId::new(PluginFormat::Vst3, preset.class_id.as_str())
             != self.info.id

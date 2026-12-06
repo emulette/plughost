@@ -13,6 +13,15 @@ impl Chain {
     /// chain is left unprepared, its realtime endpoint gone with its preparation: prepare it
     /// again for the slots it now has. A plugin that cannot load or take its state leaves the
     /// chain as it was. Refused with [`Error::RealtimeRunning`] while the endpoint runs.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::RealtimeRunning`] while the realtime endpoint runs, [`Error::Input`] for
+    /// a
+    /// position past the slot count or a slot that is not valid, [`Error::Operation`] when the
+    /// plugin
+    /// does not load or take its state, and [`Error::Crashed`], [`Error::TimedOut`],
+    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn insert_slot(&mut self, slot: usize, plugin: &ChainSlot) -> Result<(), Error> {
         self.refuse_while_realtime()?;
         self.check_position(slot, self.plugins.len())?;
@@ -32,6 +41,10 @@ impl Chain {
     /// Loads `plugin`'s class in place of the slot's plugin, as [`Chain::insert_slot`] loads
     /// one; the replaced plugin's editor closes. A plugin that cannot load or take its state
     /// leaves the slot's plugin, and the chain, as they were.
+    ///
+    /// # Errors
+    ///
+    /// As [`Chain::insert_slot`], for a `slot` the chain has.
     pub fn replace_slot(&mut self, slot: usize, plugin: &ChainSlot) -> Result<(), Error> {
         self.refuse_while_realtime()?;
         validate_slot(slot, plugin)?;
@@ -50,6 +63,13 @@ impl Chain {
     /// Removes the slot and its plugin, whose editor closes; slot numbers after it move one
     /// down, with their host bypass. The others stay as [`Chain::insert_slot`] keeps them. The last slot is not removed
     /// (`InputError::EmptyChain`).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::RealtimeRunning`] while the realtime endpoint runs, [`Error::Input`] for
+    /// a
+    /// `slot` the chain does not have or its last one, and [`Error::Crashed`], [`Error::TimedOut`],
+    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn remove_slot(&mut self, slot: usize) -> Result<(), Error> {
         self.refuse_while_realtime()?;
         self.change_slots(Request::RemoveSlot { slot })?;
@@ -60,6 +80,13 @@ impl Chain {
     /// Moves the slot's plugin to `to`, with its state, host bypass and open editor; the slots
     /// between move one toward `from`. The plugins stay loaded, as [`Chain::insert_slot`] keeps
     /// them, and the chain is left unprepared, unless `from` is `to`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::RealtimeRunning`] while the realtime endpoint runs, [`Error::Input`] for
+    /// a
+    /// position the chain does not have, and [`Error::Crashed`], [`Error::TimedOut`],
+    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn move_slot(&mut self, from: usize, to: usize) -> Result<(), Error> {
         self.refuse_while_realtime()?;
         let last = self.plugins.len() - 1;

@@ -47,6 +47,10 @@ impl<S: Sample, P: Process<S>> std::fmt::Debug for RenderSession<'_, S, P> {
 
 impl<'a, S: Sample, P: Process<S>> RenderSession<'a, S, P> {
     /// Begins a continuous render and captures latency without resetting the processor.
+    ///
+    /// # Errors
+    ///
+    /// The processor's error from [`Process::begin_render`] or reading its latency.
     pub fn new(processor: &'a mut P) -> Result<Self, P::Error> {
         processor.begin_render()?;
         let latency = processor.latency()?;
@@ -67,6 +71,11 @@ impl<'a, S: Sample, P: Process<S>> RenderSession<'a, S, P> {
     }
 
     /// Output event offsets count from the start of this segment, like its input events.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RenderError::SessionClosed`] once the session is closed, and as
+    /// [`render_stream`](super::render_stream).
     pub fn push(
         &mut self,
         request: RenderInput<'_, S>,
@@ -82,6 +91,11 @@ impl<'a, S: Sample, P: Process<S>> RenderSession<'a, S, P> {
 
     /// Flushes the remaining latency and tail once, then closes the session.
     /// Output event offsets are relative to this flush; cancellation or errors close the session too.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RenderError::SessionClosed`] once the session is closed, and as
+    /// [`render_stream`](super::render_stream).
     pub fn finish(
         &mut self,
         options: &RenderOptions,

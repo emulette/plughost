@@ -25,6 +25,11 @@ fn host(identity: &HostIdentity) -> Result<HostInfo, ClapError> {
 }
 /// Enumerates a loaded module's providers and their declarations without walking the
 /// filesystem.
+///
+/// # Errors
+///
+/// Fails for an invalid `identity`, and when the module has no preset discovery factory or a
+/// provider does not initialize.
 pub fn preset_providers(
     entry: &super::Entry,
     identity: &HostIdentity,
@@ -72,6 +77,11 @@ fn providers(
 /// without revisiting a link loop, skipping unreadable entries, in path order. Its files matching
 /// the provider's declared file types are queried one by one; a file the provider refuses is
 /// reported without failing the others.
+///
+/// # Errors
+///
+/// Fails for an invalid `identity` or target, and when the provider does not initialize or
+/// refuses the location.
 pub fn discover_presets(
     entry: &super::Entry,
     identity: &HostIdentity,

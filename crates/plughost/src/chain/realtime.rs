@@ -63,6 +63,13 @@ impl Chain {
     /// callback is one quantum of `config.quantum` frames, at most the prepared maximum block
     /// size, in the prepared precision. Move the returned endpoint to the audio callback's thread;
     /// it plays its fallback until [`Chain::start_realtime`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::RealtimeRunning`] while an endpoint runs, [`Error::NotPrepared`] for a
+    /// chain that is not prepared, [`Error::Input`] for a quantum, latency or dry setting the chain
+    /// cannot take, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
+    /// [`Error::Protocol`] when the helper fails.
     pub fn realtime_endpoint(
         &mut self,
         config: &RealtimeConfig,
@@ -139,6 +146,12 @@ impl Chain {
     /// whole latency in frames, the chain's plus `latency * quantum`. After a resync, call
     /// [`Chain::resync_realtime`]; stopping the endpoint, [`Chain::reset`]ting the chain and
     /// starting it again works too.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::NotPrepared`] without an endpoint or a prepared chain,
+    /// [`Error::Operation`] when the helper's worker cannot start, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn start_realtime(&mut self) -> Result<u32, Error> {
         self.start_generation(None)
     }
@@ -185,6 +198,12 @@ impl Chain {
     /// the worker, fails it with [`Error::TimedOut`], and the endpoint plays its fallback until
     /// the application recovers. A stopped endpoint has nothing to resynchronize: the call
     /// returns its latency, as [`Chain::start_realtime`] would, and changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::NotPrepared`] without an endpoint, [`Error::TimedOut`] when a plugin's
+    /// reset does not return in time, and [`Error::Crashed`], [`Error::TimedOut`],
+    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn resync_realtime(&mut self) -> Result<u32, Error> {
         let realtime = self.realtime.as_ref().ok_or(Error::NotPrepared)?;
         if !realtime.running {
@@ -229,6 +248,11 @@ impl Chain {
     /// Stops the realtime endpoint between quanta; its callbacks play the fallback until it is
     /// started again. A callback in progress is waited for, as [`Chain::resync_realtime`] and
     /// [`Chain::recover_realtime`] do, so that none submits after the endpoint stopped.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Operation`] when the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn stop_realtime(&mut self) -> Result<(), Error> {
         let Some(realtime) = &mut self.realtime else {
             return Ok(());

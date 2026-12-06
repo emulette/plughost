@@ -64,6 +64,11 @@ impl PresetFile {
 /// An explicitly supplied host application directory adds its `VST3 Presets` folder last.
 /// CLAP providers have their own discovery API; CLAP has no universal preset file extension.
 /// Failure to resolve a standard root is returned, never hidden by a guessed fallback path.
+///
+/// # Errors
+///
+/// The error resolving a standard root, such as a known folder Windows does not give or a
+/// home directory macOS does not.
 pub fn standard_preset_directories(
     application_directory: Option<&Path>,
 ) -> io::Result<Vec<PresetDirectory>> {
@@ -169,6 +174,11 @@ fn platform_directories() -> io::Result<Vec<PresetDirectory>> {
 /// permission or a broken link, are skipped. Only a root that cannot be read is an error; callers
 /// decide which optional roots may be absent. Discovery does not snapshot the filesystem, so
 /// files may change before the caller opens them.
+///
+/// # Errors
+///
+/// Fails with [`PresetSearchError::UnsupportedFormat`] for a CLAP root, which has no preset
+/// files, and an error when the root itself cannot be read.
 pub fn discover_preset_files(root: &PresetDirectory) -> Result<Vec<PresetFile>, PresetSearchError> {
     let extension = match root.format {
         PluginFormat::Vst3 => "vstpreset",

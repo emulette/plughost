@@ -79,10 +79,21 @@ pub trait HostedPlugin: sealed::Sealed {
     /// Drains parameter values, gestures, rescans, and dirty-state notifications.
     fn take_parameter_events(&mut self) -> plughost_core::ParameterEventBatch;
     /// Lists native factory presets or programs. The default reports unsupported.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::Unsupported` for a plugin without factory presets or programs,
+    /// and when the plugin cannot list them.
     fn factory_presets(&mut self) -> Result<Vec<plughost_core::FactoryPreset>, Error> {
         Err(Error::new(Repr::FactoryPresetsUnsupported))
     }
     /// Selects a native factory preset or program. The default reports unsupported.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::Unsupported` for a plugin without factory presets or programs,
+    /// `FailureKind::InvalidInput` for an ID it does not list, and when the plugin refuses the
+    /// selection.
     fn select_factory_preset(
         &mut self,
         _preset: &plughost_core::FactoryPresetId,
@@ -90,6 +101,11 @@ pub trait HostedPlugin: sealed::Sealed {
         Err(Error::new(Repr::FactoryPresetsUnsupported))
     }
     /// Loads a provider-discovered preset by native location and optional load key.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::Unsupported` for a format without preset discovery, and when the
+    /// plugin refuses the preset.
     fn load_discovered_preset(
         &mut self,
         _location: &plughost_core::PresetLocation,
@@ -98,28 +114,64 @@ pub trait HostedPlugin: sealed::Sealed {
         Err(Error::new(Repr::PresetDiscoveryUnsupported))
     }
     /// Reads native audio bus metadata in input-then-output order, retaining native indices.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the plugin refuses or cannot answer; [`Error::kind`] tells why.
     fn audio_buses(&mut self) -> Result<Vec<plughost_core::AudioBusInfo>, Error>;
     /// Native event ports in both directions, inputs first.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the plugin refuses or cannot answer; [`Error::kind`] tells why.
     fn event_ports(&mut self) -> Result<Vec<plughost_core::EventPortInfo>, Error>;
     /// Lists named native bus configurations when the format supports them. A CLAP plugin that
     /// has configurations but cannot describe their ports (`audio-ports-config` without
     /// `audio-ports-config-info`) fails with an unsupported-audio error.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::Unsupported` for configurations the plugin cannot describe, and
+    /// when the plugin cannot list them.
     fn audio_configurations(&mut self) -> Result<Vec<plughost_core::AudioConfiguration>, Error>;
     /// Applies explicit audio and event bus configuration and returns the resulting bus metadata.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::InvalidInput` for a configuration that is not valid, and with
+    /// `FailureKind::Configuration` when the plugin refuses it; [`Error::kind`] tells why.
     fn prepare_audio(
         &mut self,
         config: &plughost_core::AudioConfig,
     ) -> Result<Vec<plughost_core::AudioBusInfo>, Error>;
     /// Queries native bypass support and its current state.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the plugin refuses or cannot answer; [`Error::kind`] tells why.
     fn bypass(&mut self) -> Result<plughost_core::BypassState, Error>;
     /// Requests native bypass; it does not implement a host-side dry signal path, which a chain
     /// in the helper provides as host bypass.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::Unsupported` for a plugin without native bypass, and when it
+    /// refuses the change.
     fn set_bypass(&mut self, enabled: bool) -> Result<(), Error>;
     /// Metadata identifying this loaded plugin instance.
     fn info(&self) -> &PluginInfo;
     /// Queries the instance for currently available native features.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the plugin refuses or cannot answer; [`Error::kind`] tells why.
     fn capabilities(&mut self) -> Result<Capabilities, Error>;
     /// Prepares the legacy main-bus processing configuration.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::InvalidInput` for a configuration that is not valid, and with
+    /// `FailureKind::Configuration` when the plugin refuses it; [`Error::kind`] tells why.
     fn prepare(&mut self, config: &ProcessConfig) -> Result<(), Error>;
     /// A handle that processes this plugin from another thread.
     fn processor(&self) -> Box<dyn BlockProcessor>;
@@ -129,6 +181,11 @@ pub trait HostedPlugin: sealed::Sealed {
     /// Reads the prepared plugin's timing on this thread, which is what its processor reports
     /// until the next read: the tail the plugin reports now, and the latency it was activated
     /// with, with a change it announced pending until it is prepared again or reset.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::NotPrepared` before the plugin is prepared, and when it cannot
+    /// report its timing.
     fn timing(&self) -> Result<PluginTiming, Error>;
     /// Opportunistically reads timing on the owning thread. `None` means unavailable or not
     /// implemented. Native hosts do not wait for their processing lock or flush pending edits;
@@ -141,8 +198,18 @@ pub trait HostedPlugin: sealed::Sealed {
     /// plugin does not give one, or gives one or a range that is not finite.
     fn parameters(&mut self) -> Vec<(ParameterInfo, Option<f64>)>;
     /// Reads native units, grouping, flags, and value-range metadata for a parameter.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::InvalidInput` for an unknown parameter, and when the plugin
+    /// cannot describe it.
     fn parameter_details(&mut self, id: u64) -> Result<plughost_core::ParameterDetails, Error>;
     /// Reads a bounded page of native labels and values; does not edit the parameter.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::InvalidInput` for an unknown parameter or a page that is not
+    /// valid, and when the plugin cannot list the choices.
     fn parameter_choices(
         &mut self,
         id: u64,
@@ -152,24 +219,63 @@ pub trait HostedPlugin: sealed::Sealed {
         crate::parameter_choices::read(self, id, start, count)
     }
     /// Changes a parameter the way an edit in the plugin's editor does.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::InvalidInput` for an unknown parameter or a value outside
+    /// `0..=1`, and when the plugin refuses; [`Error::kind`] tells why.
     fn set_parameter(&mut self, id: u64, value: f64) -> Result<(), Error>;
     /// Formats a normalized value using the plugin's native display conversion.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::InvalidInput` for an unknown parameter or a value outside
+    /// `0..=1`, and when the plugin refuses; [`Error::kind`] tells why.
     fn parameter_text(&mut self, id: u64, value: f64) -> Result<String, Error>;
     /// Parses native display text to a normalized value without editing the parameter.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::InvalidInput` for an unknown parameter or text the plugin does
+    /// not parse, and when the plugin cannot convert it.
     fn parameter_from_text(&mut self, id: u64, text: &str) -> Result<f64, Error>;
     /// Converts a normalized parameter value to native units.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::InvalidInput` for an unknown parameter or a value outside
+    /// `0..=1`, and when the plugin refuses; [`Error::kind`] tells why.
     fn parameter_to_plain(&mut self, id: u64, value: f64) -> Result<f64, Error>;
     /// Converts native parameter units to a normalized value.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::InvalidInput` for an unknown parameter or a value that is not
+    /// finite, and when the plugin cannot convert it.
     fn parameter_to_normalized(&mut self, id: u64, plain: f64) -> Result<f64, Error>;
     /// Saves the state, after pending edits reach the processor.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::Unsupported` for a plugin that cannot save its state, and when
+    /// saving fails or the state is over the size limit.
     fn save_state(&mut self, purpose: plughost_core::StatePurpose) -> Result<PluginState, Error>;
     /// Restores opaque native state for this plugin identity and the requested context.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::StateMismatch` for a state of another plugin class,
+    /// `FailureKind::InvalidInput` for one over the size limit, and when the plugin refuses it.
     fn restore_state(
         &mut self,
         state: &PluginState,
         purpose: plughost_core::StatePurpose,
     ) -> Result<(), Error>;
     /// Clears internal audio state (tails, delay lines), keeping settings.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the plugin refuses or cannot answer; [`Error::kind`] tells why.
     fn reset(&mut self) -> Result<(), Error>;
     /// Opens the editor in `parent` (`NSView` on macOS, `HWND` on Windows), or in its own window
     /// when the plugin draws only there.
@@ -177,6 +283,11 @@ pub trait HostedPlugin: sealed::Sealed {
     /// # Safety
     ///
     /// `parent` must be a valid native view that outlives the editor.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::Unsupported` for a plugin without an editor, and when the editor
+    /// cannot open.
     unsafe fn open_editor(
         &mut self,
         parent: *mut c_void,
@@ -232,6 +343,12 @@ pub trait BlockProcessor: sealed::Sealed + Send {
     /// `Events::for_block()` to process without allocating for them. A plugin that
     /// produces more events or system exclusive bytes than one block allows fails the block,
     /// which the caller resolves with a reset.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::InvalidInput` for buffers, automation or events that do not fit
+    /// the block or the preparation, `FailureKind::NotPrepared` before the plugin is prepared,
+    /// and when the plugin fails the block or produces more events than one block allows.
     fn process_audio_f32(
         &self,
         context: &plughost_core::BlockContext,
@@ -242,6 +359,10 @@ pub trait BlockProcessor: sealed::Sealed + Send {
         produced: &mut plughost_core::Events,
     ) -> Result<(), Error>;
     /// Processes f64 audio with the event, automation, and capacity contracts of [`Self::process_audio_f32`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::process_audio_f32`].
     fn process_audio_f64(
         &self,
         context: &plughost_core::BlockContext,
@@ -253,6 +374,10 @@ pub trait BlockProcessor: sealed::Sealed + Send {
     ) -> Result<(), Error>;
     /// The timing the owning thread last read (see [`HostedPlugin::timing`]), without calling the
     /// plugin.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::NotPrepared` before the plugin is prepared.
     fn timing(&self) -> Result<PluginTiming, Error>;
     /// Whether a native restart request prevents further processing until re-preparation.
     fn restart_required(&self) -> bool {
@@ -274,6 +399,12 @@ pub trait BlockProcessor: sealed::Sealed + Send {
 ///
 /// The plugin's code runs in this process unchecked and can corrupt or end it. Load only
 /// trusted plugins, or load them in a separate process as `plughost`'s helper does.
+///
+/// # Errors
+///
+/// Fails with `FailureKind::InvalidInput` for an invalid `host`, `FailureKind::Unsupported`
+/// for a format this build does not host, `FailureKind::NotFound` for a class the bundle does
+/// not list, and when the bundle does not load or the plugin does not initialize.
 pub unsafe fn load(
     plugin: &PluginRef,
     host: &HostIdentity,

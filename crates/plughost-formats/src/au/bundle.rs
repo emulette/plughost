@@ -35,6 +35,10 @@ static REGISTERED: Mutex<Vec<(PathBuf, Vec<PluginInfo>)>> = Mutex::new(Vec::new(
 
 /// The classes of the units the bundle lists, after registering them in this process. No unit is
 /// made.
+///
+/// # Errors
+///
+/// Fails when the bundle cannot be read or its units cannot be registered.
 pub fn classes(bundle: &Path) -> Result<Vec<PluginInfo>, crate::Error> {
     Ok(register(bundle)?)
 }

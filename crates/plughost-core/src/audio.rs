@@ -353,6 +353,13 @@ impl AudioConfig {
     }
 
     /// Checks scalar processing values, unique bus IDs, layouts, and audio capacity limits.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`InputError::SampleRate`] or [`InputError::BlockSize`] for processing values
+    /// out of range, and [`InputError::AudioBusCount`], [`InputError::DuplicateAudioBus`],
+    /// [`InputError::AudioBusLayout`] or [`InputError::AudioChannelCount`] for buses that are not
+    /// valid.
     pub fn validate(&self) -> Result<(), InputError> {
         crate::config::validate_processing(self.sample_rate, self.max_block_size)?;
         validate_buses(&self.inputs)?;
@@ -408,6 +415,13 @@ impl RoutedChainConfig {
 
     /// Validates routing without querying or mutating any plugin. Native bus IDs/layouts are
     /// checked when each slot negotiates its requested configuration.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`InputError::EmptyChain`] or [`InputError::AudioSlotCount`] when the
+    /// configuration has no slots or not `slots`, [`InputError::SampleRate`] or
+    /// [`InputError::BlockSize`] for processing values out of range, and the error of the first
+    /// bus, channel, event port or route that is not valid.
     pub fn validate(&self, slots: usize) -> Result<(), InputError> {
         if slots == 0 {
             return Err(InputError::EmptyChain);
@@ -503,6 +517,11 @@ impl RoutedChainConfig {
 
 impl ChannelAdaptation {
     /// Checks whether this conversion supports the exact source and target layouts.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`InputError::ChannelAdaptation`] when the conversion does not support the pair
+    /// of layouts.
     pub fn validate(self, source: Layout, target: Layout) -> Result<(), InputError> {
         let valid = match self {
             Self::Exact => source == target,

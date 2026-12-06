@@ -161,6 +161,11 @@ impl ProcessConfig {
 
     /// Validates scalar values before a format changes the current processing setup.
     /// Layout and sample-format support are negotiated with the plugin afterwards.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`InputError::SampleRate`] for a sample rate that is not finite and positive,
+    /// and [`InputError::BlockSize`] for a block size of zero or over `i32::MAX`.
     pub fn validate(&self) -> Result<(), InputError> {
         validate_processing(self.sample_rate, self.max_block_size)
     }

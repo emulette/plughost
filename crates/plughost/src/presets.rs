@@ -9,6 +9,14 @@ use plughost_core::{
 use std::path::Path;
 use std::time::Duration;
 /// Lists CLAP providers and declared preset locations. Provider code runs only in a scan helper.
+///
+/// # Errors
+///
+/// Fails with [`Error::Input`] for an invalid `host` or a `bundle` path the helper cannot
+/// take, [`Error::HelperStart`], [`Error::Handshake`] or [`Error::ProtocolVersion`] when the
+/// scan helper does not start, [`Error::Operation`] when the helper cannot load the bundle or
+/// query its providers, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
+/// [`Error::Protocol`] when the helper fails.
 pub fn preset_providers(
     helper: &Path,
     bundle: &Path,
@@ -36,6 +44,11 @@ pub fn preset_providers(
 /// A directory is crawled for the provider's file types in one helper, and a file the provider
 /// refuses is listed in `failed_files`. A crash or timeout ends only this short-lived helper and
 /// fails the whole query; query the files of such a directory one by one to isolate the file.
+///
+/// # Errors
+///
+/// As [`preset_providers`], and [`Error::Input`] for a target that is not valid, and
+/// [`Error::Operation`] when the provider refuses the location.
 pub fn discover_presets(
     helper: &Path,
     bundle: &Path,

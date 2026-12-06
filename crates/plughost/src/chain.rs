@@ -184,6 +184,17 @@ impl Chain {
     /// before the chain is returned; a state of another plugin class fails with `FailureKind::StateMismatch` for its
     /// slot. `options.host` identifies the calling application to plugins and is retained across
     /// resets and recovery.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::HelperStart`], [`Error::Handshake`] or [`Error::ProtocolVersion`] when
+    /// the
+    /// helper does not start as this plughost's, [`Error::Input`] for invalid `options` or slots,
+    /// [`Error::Operation`] when a plugin does not load or take its state, bypass or host bypass,
+    /// and
+    /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when
+    /// the
+    /// helper fails.
     pub fn spawn(
         helper: &Path,
         slots: &[ChainSlot],
@@ -214,6 +225,10 @@ impl Chain {
     /// the slots hold: edits made after the states were saved and DSP history such as tails are
     /// not recovered, and editors are closed. The realtime endpoint stays with this chain: it is
     /// not moved to the recovered one, as [`Chain::recover_realtime`] does.
+    ///
+    /// # Errors
+    ///
+    /// As [`Chain::spawn`], and as [`Chain::prepare_audio`] when this chain is prepared.
     pub fn recover(&self, slots: &[ChainSlot]) -> Result<Chain, Error> {
         let mut chain = start(
             &self.helper_path,
@@ -256,6 +271,11 @@ impl Chain {
 
     /// Drains bounded plugin and helper diagnostics. Poll from application/control code.
     /// Unread child-local logs are lost when the helper exits.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
+    /// [`Error::Protocol`] when the helper fails.
     pub fn take_diagnostics(&mut self) -> Result<plughost_core::DiagnosticBatch, Error> {
         match self.request(Request::Diagnostics, self.timeouts.control)? {
             Response::Diagnostics(batch) => Ok(batch),
@@ -265,6 +285,12 @@ impl Chain {
 
     /// Queries the loaded plugin without opening its editor or saving state. Results are a
     /// fresh snapshot, separate from scan/cache metadata. Re-query after configuration changes.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn capabilities(&mut self, slot: usize) -> Result<CapabilityReport, Error> {
         match self.request(Request::Capabilities { slot }, self.timeouts.control)? {
             Response::Capabilities(report) => Ok(report),
@@ -275,6 +301,11 @@ impl Chain {
     /// Drains coalesced timing notifications. This is a pull channel independent of diagnostics;
     /// an idle consumer cannot backpressure processing or shutdown. A recovered chain has its own
     /// stream.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
+    /// [`Error::Protocol`] when the helper fails.
     pub fn take_changes(&mut self) -> Result<plughost_core::ChangeBatch, Error> {
         match self.request(Request::Changes, self.timeouts.control)? {
             Response::Changes(batch) => Ok(batch),
@@ -285,6 +316,11 @@ impl Chain {
     /// Explicitly reactivates the saved configuration once. A repeated plugin restart request
     /// remains visible and never causes an automatic retry loop. DSP history may be discarded.
     /// [`Chain::reprepare_slot`] prepares one slot again, also while the realtime endpoint runs.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::NotPrepared`] when the chain was never prepared, and as
+    /// [`Chain::prepare_audio`].
     pub fn reprepare(&mut self) -> Result<(), Error> {
         let config = self.config.clone().ok_or(Error::NotPrepared)?;
         self.prepare_audio(&config).map(|_| ())
@@ -303,6 +339,12 @@ impl Chain {
     /// Each parameter of the plugin in `slot`, with its current normalized value, clamped to
     /// `0..=1`, or `None` when the plugin does not give one, or gives one or a range that is not
     /// finite.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn parameters(&mut self, slot: usize) -> Result<Vec<(ParameterInfo, Option<f64>)>, Error> {
         match self.request(Request::Parameters { slot }, self.timeouts.control)? {
             Response::Parameters(parameters) => Ok(parameters),
@@ -311,6 +353,12 @@ impl Chain {
     }
 
     /// Reads current native range, default availability and group identity without editing.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn parameter_details(
         &mut self,
         slot: usize,
@@ -326,6 +374,13 @@ impl Chain {
     }
 
     /// Native discrete labels/values in pages of up to 256, without changing the parameter.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or a page that is empty,
+    /// longer than 256 entries or starts past `u32::MAX + 1`, [`Error::Operation`] when the plugin
+    /// or the helper cannot do it, and [`Error::Crashed`], [`Error::TimedOut`],
+    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn parameter_choices(
         &mut self,
         slot: usize,
@@ -352,11 +407,23 @@ impl Chain {
     }
 
     /// Changes a parameter the way an edit in the plugin's editor does.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn set_parameter(&mut self, slot: usize, id: u64, value: f64) -> Result<(), Error> {
         self.request_edit(Request::SetParameter { slot, id, value })
     }
 
     /// Uses the native formatter without changing the parameter.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn parameter_text(&mut self, slot: usize, id: u64, value: f64) -> Result<String, Error> {
         match self.request(
             Request::ParameterText { slot, id, value },
@@ -368,6 +435,13 @@ impl Chain {
     }
 
     /// Parses and edits in one helper operation; rejected text does not queue an edit.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or text that is too long,
+    /// holds a NUL or the plugin does not parse, [`Error::Operation`] when the plugin or the helper
+    /// cannot do it, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
+    /// [`Error::Protocol`] when the helper fails.
     pub fn set_parameter_text(&mut self, slot: usize, id: u64, text: &str) -> Result<(), Error> {
         validate_parameter_text(text).map_err(|error| Error::Input {
             slot: Some(slot),
@@ -381,6 +455,13 @@ impl Chain {
     }
 
     /// Parses native display text into a normalized value without editing the parameter.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or text that is too long,
+    /// holds a NUL or the plugin does not parse, [`Error::Operation`] when the plugin or the helper
+    /// cannot do it, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
+    /// [`Error::Protocol`] when the helper fails.
     pub fn parameter_from_text(&mut self, slot: usize, id: u64, text: &str) -> Result<f64, Error> {
         validate_parameter_text(text).map_err(|error| Error::Input {
             slot: Some(slot),
@@ -400,6 +481,12 @@ impl Chain {
     }
 
     /// Converts a normalized value to the plugin's native parameter units.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn parameter_to_plain(&mut self, slot: usize, id: u64, value: f64) -> Result<f64, Error> {
         match self.request(
             Request::ParameterToPlain { slot, id, value },
@@ -411,6 +498,12 @@ impl Chain {
     }
 
     /// Converts native parameter units to a normalized value without editing it.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn parameter_to_normalized(
         &mut self,
         slot: usize,
@@ -430,6 +523,12 @@ impl Chain {
     /// while the realtime endpoint runs; [`Chain::resync_realtime`] resets the plugins under it.
     /// A reset that fails at one slot, after earlier slots were reset, leaves the chain to be
     /// prepared again.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::RealtimeRunning`] while the realtime endpoint runs, [`Error::Operation`]
+    /// when a plugin's reset fails, and [`Error::Crashed`], [`Error::TimedOut`],
+    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn reset(&mut self) -> Result<(), Error> {
         self.refuse_while_realtime()?;
         self.request_refreshed(Request::Reset)
@@ -439,6 +538,12 @@ impl Chain {
     /// it is open, in front: the helper becomes the active application and the editor gets
     /// keyboard focus. The chain keeps processing while it is open, and edits in it reach the
     /// processor.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] when
+    /// the plugin has no editor or it cannot open, as without a display, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn open_editor(&mut self, slot: usize) -> Result<(), Error> {
         self.request_done(
             Request::OpenEditor {
@@ -454,6 +559,10 @@ impl Chain {
     /// yet, as in tests, checks and measurements. A click in the window activates the helper, as
     /// the plugin's own request to open or show its editor does; the helper returns the
     /// activation once its last window closes.
+    ///
+    /// # Errors
+    ///
+    /// As [`Chain::open_editor`].
     pub fn open_editor_without_focus(&mut self, slot: usize) -> Result<(), Error> {
         self.request_done(
             Request::OpenEditor {
@@ -465,6 +574,12 @@ impl Chain {
     }
 
     /// Closes the helper-owned editor window for this slot, if open.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn close_editor(&mut self, slot: usize) -> Result<(), Error> {
         self.request_done(Request::CloseEditor { slot }, self.timeouts.control)
     }
@@ -476,6 +591,13 @@ impl Chain {
     /// application is in front draws on. Menus and modal dialogs keep their own levels. A remote
     /// chain, whose helper places its windows itself, fails as unsupported.
     #[cfg(target_os = "macos")]
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Operation`] for a remote chain, which does not support it, and
+    /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when
+    /// the
+    /// helper fails.
     pub fn keep_editors_in_front(&mut self) -> Result<(), Error> {
         self.request_done(Request::KeepEditorsInFront, self.timeouts.control)
     }
@@ -484,6 +606,12 @@ impl Chain {
     /// which `plughost_capture::Capture::start_window` captures, and its `HWND` on Windows.
     /// `None` when the editor is not open, or when the plugin draws in a window of its own, which
     /// plughost does not know.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn editor_window(&mut self, slot: usize) -> Result<Option<u64>, Error> {
         match self.request(Request::EditorWindow { slot }, self.timeouts.control)? {
             Response::EditorWindow(window) => Ok(window),
@@ -495,6 +623,12 @@ impl Chain {
     /// CLAP `gui.get_size`), in points on macOS and physical pixels on Windows. After
     /// [`Chain::resize_editor`] it should be the size the editor took. `None` when the editor is
     /// not open, or for an Audio Unit's view, which has no such question.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn editor_size(&mut self, slot: usize) -> Result<Option<(u32, u32)>, Error> {
         match self.request(Request::EditorSize { slot }, self.timeouts.control)? {
             Response::EditorSize(size) => Ok(size),
@@ -510,6 +644,13 @@ impl Chain {
     /// editor took then. `None` when the editor keeps its own size: it is not open, hidden, draws
     /// in a window of its own, takes no host sizes, or refused this one. A size of zero or over `i32::MAX` in a
     /// dimension fails as [`InputError::EditorSize`](crate::InputError::EditorSize).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or a size of zero or over
+    /// `i32::MAX`, [`Error::Operation`] when the plugin or the helper cannot do it, and
+    /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when
+    /// the helper fails.
     pub fn resize_editor(
         &mut self,
         slot: usize,
@@ -535,6 +676,12 @@ impl Chain {
     }
 
     /// Whether the editor of `slot` is open; the user may have closed its window.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn editor_open(&mut self, slot: usize) -> Result<bool, Error> {
         match self.request(Request::EditorOpen { slot }, self.timeouts.control)? {
             Response::EditorOpen(open) => Ok(open),
@@ -547,6 +694,14 @@ impl Chain {
     /// as [`InputError::RemoteRegion`](crate::InputError::RemoteRegion) and nothing changes.
     /// Moving editors to another display changes their scale, which plugins redraw for; closing
     /// and opening them again there avoids that.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a region that is not on a display, [`Error::Operation`] for
+    /// a
+    /// chain that is not remote, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`]
+    /// or
+    /// [`Error::Protocol`] when the helper fails.
     pub fn set_remote_region(&mut self, region: remote::Region) -> Result<(), Error> {
         self.request_done(Request::SetRemoteRegion { region }, self.timeouts.control)
     }
@@ -561,6 +716,15 @@ impl Chain {
     /// [`InputError::RemoteRegion`](crate::InputError::RemoteRegion). An Audio Unit v3 editor,
     /// which runs in its extension's process, and an editor that draws only in its own window
     /// fail as unsupported. Close it with [`Chain::close_editor`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or without a region,
+    /// [`Error::Operation`] for a chain that is not remote or an editor that cannot open in one,
+    /// and
+    /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when
+    /// the
+    /// helper fails.
     pub fn open_remote_editor(&mut self, slot: usize) -> Result<remote::Opened, Error> {
         match self.request(Request::OpenRemoteEditor { slot }, self.timeouts.load)? {
             Response::RemoteEditorOpened(opened) => Ok(opened),
@@ -569,6 +733,12 @@ impl Chain {
     }
 
     /// Shows the open remote editor of `slot` and hides the one shown before.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn show_remote_editor(&mut self, slot: usize) -> Result<(), Error> {
         self.request_done(Request::ShowRemoteEditor { slot }, self.timeouts.control)
     }
@@ -577,6 +747,12 @@ impl Chain {
     /// to its remote editors as it happens, beginning with the current state. A later session
     /// ends this one. Needs a remote chain ([`SpawnOptions::remote`]).
     #[cfg(target_os = "macos")]
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::RemoteChannel`] when the session's channel cannot be made,
+    /// [`Error::Operation`] for a chain that is not remote, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn remote_session(&mut self) -> Result<remote::Session, Error> {
         let (commands_read, commands_write) = remote::pipe().map_err(Error::RemoteChannel)?;
         let (notices_read, notices_write) = remote::pipe().map_err(Error::RemoteChannel)?;

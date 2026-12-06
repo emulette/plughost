@@ -58,6 +58,10 @@ impl Events {
     }
 
     /// As [`Events::for_block`], failing instead of aborting when the room cannot be allocated.
+    ///
+    /// # Errors
+    ///
+    /// The allocation error when the room cannot be allocated.
     pub fn try_for_block() -> Result<Events, TryReserveError> {
         let mut records = Vec::new();
         records.try_reserve_exact(MAX_BLOCK_EVENTS)?;
@@ -71,9 +75,12 @@ impl Events {
     }
 
     /// Appends `event`, copying its system exclusive bytes. Events of a block go in offset
-    /// order; processing refuses others with [`InputError::Events`]. Fails with
-    /// [`InputError::EventCapacity`], keeping the events as they are, when the events come from
-    /// [`Events::for_block`] and would go beyond one block's.
+    /// order; processing refuses others with [`InputError::Events`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`InputError::EventCapacity`], keeping the events as they are, when the events
+    /// come from [`Events::for_block`] and would go beyond one block's.
     pub fn push(&mut self, event: Event<'_>) -> Result<(), InputError> {
         let bytes = match event.data {
             EventData::SysEx(bytes) => bytes.len(),

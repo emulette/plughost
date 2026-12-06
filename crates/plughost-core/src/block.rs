@@ -6,6 +6,12 @@ use crate::{AutomationEvent, BlockContext, Events, InputError};
 
 /// Checks a block's context and transport, its event budget, that every event's port is open,
 /// and that the events lie in order within the block.
+///
+/// # Errors
+///
+/// The error of the context or transport, [`InputError::EventCapacity`] over the event
+/// budget, [`InputError::EventPort`] for an event on a port that is not open, and
+/// [`InputError::Events`] for events out of order or outside the block.
 pub fn validate_block(
     context: &BlockContext,
     sample_rate: f64,

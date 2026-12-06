@@ -70,6 +70,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_UI_WindowsAndMessaging"] 
 
 [workspace.lints.clippy]
 dbg_macro = "deny"
+missing_errors_doc = "deny"
 print_stderr = "deny"
 print_stdout = "deny"
 todo = "deny"

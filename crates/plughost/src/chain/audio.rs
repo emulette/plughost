@@ -12,6 +12,12 @@ use plughost_core::{
 impl Chain {
     /// Current native bus map, including auxiliary and inactive buses. IDs are scoped to the
     /// direction and selected native configuration; `index` defines channel buffer order.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn audio_buses(&mut self, slot: usize) -> Result<Vec<AudioBusInfo>, Error> {
         match self.request(Request::AudioBuses { slot }, self.timeouts.control)? {
             Response::AudioBuses(buses) => Ok(buses),
@@ -21,6 +27,12 @@ impl Chain {
 
     /// Native event ports in both directions, inputs first. IDs are scoped to the direction;
     /// routes name them in [`SlotEventConfig`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn event_ports(&mut self, slot: usize) -> Result<Vec<EventPortInfo>, Error> {
         match self.request(Request::EventPorts { slot }, self.timeouts.control)? {
             Response::EventPorts(ports) => Ok(ports),
@@ -32,6 +44,12 @@ impl Chain {
     /// current buses cannot be configured individually. A CLAP plugin that has configurations
     /// but cannot describe their ports (`audio-ports-config` without `audio-ports-config-info`)
     /// fails with [`crate::FailureKind::Unsupported`] instead of listing them without buses.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn audio_configurations(&mut self, slot: usize) -> Result<Vec<AudioConfiguration>, Error> {
         match self.request(Request::AudioConfigurations { slot }, self.timeouts.control)? {
             Response::AudioConfigurations(configurations) => Ok(configurations),
@@ -48,6 +66,12 @@ impl Chain {
     /// output is the chain's event output. A slot without such a port breaks the event path at
     /// that point. Adjust fields such as `sample_format` or `mode` before
     /// [`Chain::prepare_audio`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] when `outputs` does not hold a layout for each slot or a slot
+    /// has
+    /// no main bus for its layout, and as [`Chain::audio_buses`] and [`Chain::event_ports`].
     pub fn main_bus_config(
         &mut self,
         sample_rate: f64,
@@ -126,6 +150,12 @@ impl Chain {
     }
 
     /// Queries native bypass support and its current value for one slot.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn bypass(&mut self, slot: usize) -> Result<BypassState, Error> {
         match self.request(Request::Bypass { slot }, self.timeouts.control)? {
             Response::Bypass(state) => Ok(state),
@@ -136,6 +166,12 @@ impl Chain {
     /// Sets native bypass. Unsupported plugins return an explicit failure; audio routing is
     /// unchanged and no host dry/wet substitution is performed: that is
     /// [`Chain::set_host_bypass`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] when
+    /// the plugin has no native bypass or refuses the change, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn set_bypass(&mut self, slot: usize, enabled: bool) -> Result<(), Error> {
         match self.request(Request::SetBypass { slot, enabled }, self.timeouts.control)? {
             Response::Bypass(_) => Ok(()),
@@ -144,6 +180,12 @@ impl Chain {
     }
 
     /// Whether the slot's host bypass is on (see [`Chain::set_host_bypass`]).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn host_bypass(&mut self, slot: usize) -> Result<bool, Error> {
         match self.request(Request::HostBypass { slot }, self.timeouts.control)? {
             Response::HostBypass(enabled) => Ok(enabled),
@@ -167,6 +209,12 @@ impl Chain {
     /// [`crate::FailureKind::Configuration`] in a prepared chain, and preparing a chain with it
     /// on fails the same way. So does turning it on for a prepared slot whose latency needs a
     /// delay larger than what [`crate::MAX_ALIGNMENT_BYTES`] leaves.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] for a
+    /// slot whose main buses cannot be passed through, and [`Error::Crashed`], [`Error::TimedOut`],
+    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn set_host_bypass(&mut self, slot: usize, enabled: bool) -> Result<(), Error> {
         self.request_edit(Request::SetHostBypass { slot, enabled })
     }
@@ -185,6 +233,13 @@ impl Chain {
     /// Larger maxima and latencies increase memory requirements; processing is not allocation-free.
     /// Shared PCM/event slots have a separate 256 MiB budget per prepared generation. Candidate
     /// storage is reserved before replacing a prepared chain; both generations can coexist.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::RealtimeRunning`] while the realtime endpoint runs, [`Error::Input`] or
+    /// [`Error::Operation`] for a configuration the chain or a plugin cannot take, its storage over
+    /// budget included, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
+    /// [`Error::Protocol`] when the helper fails.
     pub fn prepare_audio(
         &mut self,
         config: &RoutedChainConfig,
@@ -344,6 +399,18 @@ macro_rules! audio_process {
             /// alignment for plugin latency. When a plugin produces, or routing gathers, more
             /// events than one block allows, the block fails and processing is refused until
             /// [`Chain::reset`], which also ends notes that slots still hold.
+            ///
+            /// # Errors
+            ///
+            /// Fails with [`Error::RealtimeRunning`] while the realtime endpoint runs,
+            /// [`Error::NotPrepared`]
+            /// for a chain that is not prepared, [`Error::Input`] for buffers, automation or events
+            /// that do
+            /// not fit the block or the configuration, [`Error::Operation`] when a plugin fails the
+            /// block,
+            /// and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
+            /// [`Error::Protocol`] when
+            /// the helper fails.
             pub fn $method(
                 &mut self,
                 context: &BlockContext,

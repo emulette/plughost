@@ -55,6 +55,12 @@ impl ParameterInfo {
 
     /// Validates a writable, automatable normalized value and rounds discrete steps.
     /// Rejects non-finite values and values outside `0..=1` before quantization.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`crate::InputError::ParameterValue`] for a value that is not in `0..=1`,
+    /// [`crate::InputError::ReadOnlyParameter`] for a read-only parameter, and
+    /// [`crate::InputError::NotAutomatable`] for one that is not automatable.
     pub fn automation_value(&self, value: f64) -> Result<f64, crate::InputError> {
         self.validate_edit(value)?;
         if !self.flags.automatable {
@@ -132,6 +138,10 @@ pub fn changes_fit(changes: &[ParameterChange], frames: usize) -> bool {
 pub const PARAMETER_TEXT_BYTES: usize = 4096;
 
 /// Rejects text containing NUL or exceeding `PARAMETER_TEXT_BYTES` UTF-8 bytes.
+///
+/// # Errors
+///
+/// Fails with [`crate::InputError::ParameterText`] for such text.
 pub fn validate_parameter_text(text: &str) -> Result<(), crate::InputError> {
     if text.len() > PARAMETER_TEXT_BYTES || text.contains('\0') {
         Err(crate::InputError::ParameterText)
@@ -141,6 +151,10 @@ pub fn validate_parameter_text(text: &str) -> Result<(), crate::InputError> {
 }
 
 /// Rejects non-finite values and values outside the inclusive normalized range `0..=1`.
+///
+/// # Errors
+///
+/// Fails with [`crate::InputError::ParameterValue`] for such a value.
 pub fn validate_normalized(value: f64) -> Result<(), crate::InputError> {
     if (0.0..=1.0).contains(&value) {
         Ok(())
@@ -261,6 +275,11 @@ impl ParameterChoicePage {
 }
 
 /// Checks the page-size limit and the representable discrete-choice index range.
+///
+/// # Errors
+///
+/// Fails with [`crate::InputError::ParameterChoicePage`] for a page that is empty, longer
+/// than [`PARAMETER_CHOICE_PAGE_SIZE`] or starts past `u32::MAX + 1`.
 pub fn validate_choice_page(start: u64, count: u32) -> Result<(), crate::InputError> {
     if count == 0 || count > PARAMETER_CHOICE_PAGE_SIZE || start > u64::from(u32::MAX) + 1 {
         Err(crate::InputError::ParameterChoicePage)

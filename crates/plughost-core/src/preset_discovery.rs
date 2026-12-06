@@ -56,6 +56,10 @@ impl PresetDiscoveryTarget {
     /// Checks the target before any provider code runs: a provider ID and, for a file location,
     /// an absolute Unicode path, each non-empty, without NUL and within
     /// [`PRESET_DISCOVERY_TEXT_BYTES`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`crate::InputError::PresetDiscoveryTarget`] for a target that is not valid.
     pub fn validate(&self) -> Result<(), crate::InputError> {
         let text = |value: &str| {
             !value.is_empty() && value.len() <= PRESET_DISCOVERY_TEXT_BYTES && !value.contains('\0')

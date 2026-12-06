@@ -23,6 +23,12 @@ impl Scanner {
     /// Cancelled/skipped items retain old cache entries/counts; unadmitted items are absent from
     /// the catalog. A cache error stops admissions, reaps active helpers and returns Error::Cache.
     /// One native scan/retry writer may use a cache path at a time; contention returns WouldBlock.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for an invalid host identity, and [`Error::Cache`] when the
+    /// cache cannot be locked, read, published or synced, as when another scan writes it; each
+    /// bundle's problems are in its outcome.
     pub fn scan_controlled(
         &self,
         control: &ScanControl,

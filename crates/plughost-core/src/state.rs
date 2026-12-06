@@ -75,6 +75,10 @@ impl PluginState {
     }
 
     /// Checks the opaque payload before it is cloned or handed to a native plugin.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`crate::InputError::StateSize`] for a payload over [`MAX_STATE_BYTES`].
     pub fn validate(&self) -> Result<(), crate::InputError> {
         let controller = self.controller.as_ref().map_or(0, Vec::len);
         if self.component.len().saturating_add(controller) > MAX_STATE_BYTES {
@@ -96,6 +100,11 @@ impl PluginState {
     /// again unchanged. Bytes that are not such a state fail with [`crate::InputError::StateBytes`],
     /// and a payload over [`MAX_STATE_BYTES`] with [`crate::InputError::StateSize`], before
     /// anything of that size is allocated.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`crate::InputError::StateBytes`] for bytes that are not such a state, and
+    /// [`crate::InputError::StateSize`] for a payload over [`MAX_STATE_BYTES`].
     pub fn from_bytes(bytes: &[u8]) -> Result<PluginState, crate::InputError> {
         encoding::decode(bytes)
     }

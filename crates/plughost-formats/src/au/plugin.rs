@@ -209,6 +209,12 @@ impl Plugin {
     ///
     /// The plugin's code runs in this process unchecked and can corrupt or end it. Load only
     /// trusted plugins, or load them in a separate process as `plughost`'s helper does.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::InvalidInput` for a class ID that is not one,
+    /// `FailureKind::NotFound` for a unit that is not registered, and when the unit does not
+    /// instantiate.
     pub unsafe fn new(class_id: &str) -> Result<Plugin, crate::Error> {
         let description = parse_class_id(class_id)?;
         // Zero codes match any component, so the found one must have the requested ID.
@@ -227,6 +233,10 @@ impl Plugin {
     ///
     /// Loading the bundle and instantiating its unit runs the bundle's code in this process, as
     /// for [`Plugin::new`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Plugin::new`], and when the bundle does not list the unit or cannot be registered.
     pub unsafe fn from_bundle(bundle: &Path, class_id: &str) -> Result<Plugin, crate::Error> {
         let description = parse_class_id(class_id)?;
         let id = plughost_core::PluginId::new(PluginFormat::AudioUnit, class_id);
@@ -346,6 +356,11 @@ impl Plugin {
 
     /// Processes one block; `events` go to the unit's MIDI input on port 0 when preparation
     /// requested it. `produced` receives the MIDI the unit sent on the prepared outputs.
+    ///
+    /// # Errors
+    ///
+    /// Fails for input that does not fit the block or the preparation, before the unit is
+    /// prepared, and when the unit fails to render.
     pub fn process(
         &mut self,
         context: &plughost_core::BlockContext,
@@ -1115,6 +1130,11 @@ impl Processor {
     }
 
     /// Schedules normalized parameter changes for the next block.
+    ///
+    /// # Errors
+    ///
+    /// Fails for an unknown parameter, a value outside `0..=1`, or more changes than one block
+    /// holds.
     pub fn schedule(&self, id: u64, offset: usize, value: f64) -> Result<(), crate::Error> {
         Ok(lock(&self.engine).schedule(id, offset, value)?)
     }

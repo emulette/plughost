@@ -107,6 +107,10 @@ impl Transport {
 
     /// Checks scalar ranges and consistency without querying a plugin.
     /// `Transport::validate_at_rate` additionally checks sample positions at the prepared rate.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`InputError::Transport`] for values out of range or inconsistent.
     pub fn validate(&self) -> Result<(), InputError> {
         // CLAP represents beats/seconds as signed 31-bit fixed point. Keep positions in the
         // common representable range instead of silently saturating at the format boundary.
@@ -133,6 +137,12 @@ impl Transport {
     }
 
     /// Check representability at the configured rate before calling any native processor.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`InputError::SampleRate`] for a sample rate that is not finite and positive,
+    /// and [`InputError::Transport`] for a transport that is not valid or not representable at
+    /// it.
     pub fn validate_at_rate(&self, sample_rate: f64) -> Result<(), InputError> {
         crate::config::validate_processing(sample_rate, 1)?;
         self.validate()?;
@@ -150,6 +160,11 @@ impl Transport {
     }
 
     /// Advance within a constant-tempo segment. Stopped transport stays in place.
+    ///
+    /// # Errors
+    ///
+    /// As [`Transport::validate_at_rate`], before and after advancing, and
+    /// [`InputError::Transport`] when the position overflows.
     pub fn advanced(self, frames: usize, sample_rate: f64) -> Result<Self, InputError> {
         self.validate_at_rate(sample_rate)?;
         if !self.playing {
@@ -222,6 +237,11 @@ impl BlockContext {
     }
 
     /// Checks that the frame count fits native block lengths and validates any transport.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`InputError::BlockSize`] for a frame count over `i32::MAX`, and as
+    /// [`Transport::validate`] for its transport.
     pub fn validate(&self) -> Result<(), InputError> {
         if self.frames > i32::MAX as usize {
             return Err(InputError::BlockSize);

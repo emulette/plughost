@@ -29,6 +29,10 @@ impl HostIdentity {
     }
 
     /// Validates the common identity without truncating strings at a format boundary.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`InputError::HostIdentity`] for an identity a format cannot carry as it is.
     pub fn validate(&self) -> Result<(), InputError> {
         if self.name.is_empty()
             || self.name.encode_utf16().count() > 127
