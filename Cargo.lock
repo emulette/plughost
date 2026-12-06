@@ -1224,12 +1224,14 @@ name = "plughost"
 version = "0.2.9"
 dependencies = [
  "cpal",
+ "hound",
  "interprocess",
  "json5",
  "libc",
  "objc2-core-foundation",
  "plughost-core",
  "plughost-formats",
+ "rubato",
  "rustix",
  "serde",
  "serde_json",
@@ -1265,7 +1267,6 @@ dependencies = [
  "plughost",
  "plughost-capture",
  "plughost-helper",
- "rubato",
  "serde",
  "serde_json",
  "tempfile",

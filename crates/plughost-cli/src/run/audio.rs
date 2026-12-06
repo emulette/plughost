@@ -4,17 +4,13 @@
 use std::path::Path;
 
 use plughost::{BlockContext, Event, Events, RealtimeEndpoint, Transport};
-use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
-use rubato::{Fft, FixedSync, Resampler};
 
 use crate::ToolError;
-use crate::errors::{RESAMPLE, WAV_READ};
+use crate::errors::INPUT_FILE;
 
 /// The tone effects hear without a file, and the instruments' note.
 const PITCH: f64 = 220.0;
 const KEY: u8 = 57;
-/// Frames the resampler converts at a time.
-const CHUNK: usize = 1024;
 
 /// The chain's input: a file looped, a tone, or for an instrument a note held one second of every
 /// two.
@@ -34,62 +30,10 @@ pub fn read_wav(
     channels: usize,
     sample_rate: u32,
 ) -> Result<Vec<Vec<f32>>, ToolError> {
-    let fail = |error: hound::Error| ToolError::new(WAV_READ, &error);
-    let reader = hound::WavReader::open(path).map_err(fail)?;
-    let spec = reader.spec();
-    let interleaved: Vec<f32> = match spec.sample_format {
-        hound::SampleFormat::Float => reader.into_samples::<f32>().collect::<Result<_, _>>(),
-        hound::SampleFormat::Int => {
-            let scale = 1.0 / (1u64 << (spec.bits_per_sample - 1)) as f32;
-            reader
-                .into_samples::<i32>()
-                .map(|sample| sample.map(|sample| sample as f32 * scale))
-                .collect()
-        }
-    }
-    .map_err(fail)?;
-    let file_channels = usize::from(spec.channels);
-    let frames = interleaved.len() / file_channels;
-    let planar: Vec<Vec<f32>> = (0..channels)
-        .map(|channel| {
-            let source = channel.min(file_channels - 1);
-            (0..frames)
-                .map(|frame| interleaved[frame * file_channels + source])
-                .collect()
-        })
-        .collect();
-    if spec.sample_rate == sample_rate || frames == 0 {
-        return Ok(planar);
-    }
-    resample(&planar, spec.sample_rate, sample_rate)
-}
-
-fn resample(planar: &[Vec<f32>], from: u32, to: u32) -> Result<Vec<Vec<f32>>, ToolError> {
-    let channels = planar.len();
-    let frames = planar[0].len();
-    let mut resampler = Fft::<f32>::new(
-        from as usize,
-        to as usize,
-        CHUNK,
-        channels,
-        FixedSync::Input,
-    )
-    .map_err(|error| ToolError::new(RESAMPLE, &error))?;
-    let input = SequentialSliceOfVecs::new(planar, channels, frames)
-        .map_err(|error| ToolError::new(RESAMPLE, &error))?;
-    let output = resampler
-        .process_all(&input, frames, None)
-        .map_err(|error| ToolError::new(RESAMPLE, &error))?;
-    let interleaved = output.take_data();
+    let audio = plughost::file::read_wav(path, sample_rate)
+        .map_err(|error| ToolError::new(INPUT_FILE, &error))?;
     Ok((0..channels)
-        .map(|channel| {
-            interleaved
-                .iter()
-                .skip(channel)
-                .step_by(channels)
-                .copied()
-                .collect()
-        })
+        .map(|channel| audio[channel.min(audio.len() - 1)].clone())
         .collect())
 }
 

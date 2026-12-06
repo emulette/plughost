@@ -1,8 +1,8 @@
 # plughost-cli
 
-The `plughost` command checks and plays VST3, CLAP, and Audio Unit plugins through each format's
-own API, with every plugin in a helper process, so a plugin that crashes or hangs fails a check
-instead of ending the command. The command is its own helper: install it once with
+The `plughost` command checks, plays, and renders with VST3, CLAP, and Audio Unit plugins
+through each format's own API, with every plugin in a helper process, so a plugin that crashes or
+hangs fails a check instead of ending the command. The command is its own helper: install it once with
 
 ```sh
 cargo install --locked plughost-cli
@@ -81,5 +81,23 @@ included. On macOS, `--frames` also counts how often the editor's window changes
 second: it keeps the editor in front, as `--keep-in-front` does, and needs screen recording
 permission, which macOS gives to the terminal application `plughost` runs in. A recovery closes
 the editor, which ends the counting.
+
+## render
+
+```sh
+plughost render <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> <in.wav> <out.wav> [--class <ID>] [--state <file>] [--sample-rate <Hz>] [--output-rate <Hz>] [--format <int8 | int16 | int24 | int32 | float32>]
+```
+
+Renders a mono or stereo WAV file of 8-, 16-, 24- or 32-bit integers or 32-bit floats through an
+effect into another WAV file, which may be the input: it is replaced only once the render is
+complete. The plugin runs with stereo input and output at `--sample-rate` (the input's rate by
+default); a mono file feeds both input channels. The file is converted to that rate on the way in
+and the stereo output to `--output-rate` (the input's rate by default) on the way out, and written
+in `--format` (the input's by default); integer formats round to the nearest step, without dither,
+and clip at full scale. The output is aligned with the input, the plugin's latency removed, and
+the plugin's tail follows until the output stays below -96 dBFS for a second, for at most 30
+seconds. `--state` restores a state file, as `run` saves, before rendering; a missing file or one
+of another plugin is an error. An instrument has no input to render a file through. The exit code
+is 0 when the file was written and 2 when the command could not run.
 
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

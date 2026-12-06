@@ -17,6 +17,9 @@
 //! prepared sample type. For instruments with an empty input slice, specify
 //! `render::<f32, _>` or `render::<f64, _>` so Rust can infer the output precision.
 //!
+//! With the `file` feature, the `file` module renders WAV files through a chain, converting their
+//! sample rate.
+//!
 //! The [overview](https://github.com/emulette/plughost/blob/v0.2.9/llms.txt) summarizes the
 //! isolation, threading and failure model.
 //!
@@ -52,6 +55,8 @@
 
 mod chain;
 mod errors;
+#[cfg(feature = "file")]
+pub mod file;
 mod helper;
 mod preset_paths;
 mod presets;

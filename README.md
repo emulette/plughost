@@ -3,7 +3,8 @@
 plughost loads VST3, Audio Unit, and CLAP plugins for offline and realtime audio processing in
 Rust.
 Each plugin chain runs in a helper process, isolating plugin crashes and hangs from the application.
-The `plughost` command checks and plays plugin bundles the same way; see [Command line](#command-line).
+The `plughost` command checks, plays, and renders with plugin bundles the same way; see
+[Command line](#command-line).
 
 ## Installation
 
@@ -80,6 +81,13 @@ The [render example](https://github.com/emulette/plughost/blob/v0.2.9/crates/plu
 is a complete offline batch: it finds a plugin class, renders several jobs, and recovers the
 chain from a state snapshot when the plugin crashes or hangs.
 
+With the `file` feature (`plughost = { version = "=0.2.9", features = ["file"] }`),
+`plughost::file::render_wav` renders a WAV file through a prepared chain into another WAV file,
+a block at a time: the input is converted to the chain's sample rate and its channels fed to the
+chain's input as `WavOptions::channels` says, and the output, aligned and with its tail, is
+converted back to the input's rate or another and written as 8-, 16-, 24- or 32-bit integers or
+32-bit floats. `read_wav` reads a file at any rate, and `wav_info` reads a file's header.
+
 ## Realtime processing
 
 An audio callback drives a prepared chain through a realtime endpoint. Each callback hands its
@@ -123,8 +131,8 @@ shows the whole cycle with the default output device.
 - Native plugin editors, latency/tail aware rendering, streaming, and render cancellation.
 - `f32` processing; `f64` where the format and plugin support it. Audio Units use `f32` only.
 
-There is no audio device I/O or resampler: the application's audio callback drives realtime
-processing.
+There is no audio device I/O: the application's audio callback drives realtime processing.
+Resampling is limited to the `file` feature's WAV files.
 Intel Macs, Rosetta, Linux, and cross-architecture plugin bridging are not supported.
 Metadata discovery avoids loading plugin code; native scanning and processing can display plugin
 license dialogs. Scans run serially unless explicitly configured otherwise. The application owns
@@ -139,6 +147,7 @@ Query plugin capabilities before relying on optional native behavior.
 cargo install --locked plughost-cli
 plughost check <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--json]
 plughost run <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--input file.wav]
+plughost render <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> <in.wav> <out.wav>
 ```
 
 `plughost check` runs each class of the target through its format's API in a helper: processing
@@ -147,7 +156,9 @@ parameters. A crash or hang fails only its item. It exits 0 when every item pass
 failed, and 2 when it could not run; `--json` prints the report, whose schema is not stable yet.
 `plughost run` plays the plugin through the default output device with its editor open. When
 Enter or `--seconds` ends the run, it saves the plugin's state, if any, to a file the next run
-restores. A `.component` bundle need not be installed. The command is its own helper. See the
+restores. `plughost render` renders a mono or stereo WAV file through the plugin into another,
+at the plugin's sample rate and back, aligned and with the plugin's tail; `--state` restores a
+state file first. A `.component` bundle need not be installed. The command is its own helper. See the
 [crate README](https://github.com/emulette/plughost/blob/v0.2.9/crates/plughost-cli/README.md)
 for every option.
 
@@ -160,7 +171,7 @@ for every option.
 | `plughost-formats` | In-process hosting; `vst3`, `au`, and `clap` features are enabled by default |
 | `plughost-helper` | Helper process body; applications supply the executable |
 | `plughost-capture` | macOS: reads the display region of a remote editor with only its helper's windows |
-| `plughost-cli` | The `plughost` command: checks and plays plugin bundles |
+| `plughost-cli` | The `plughost` command: checks, plays, and renders with plugin bundles |
 
 Most applications depend on `plughost` and use `plughost-helper` in a separate executable.
 `plughost-formats` executes plugin code in the caller's process and requires native lifecycle

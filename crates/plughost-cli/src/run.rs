@@ -8,7 +8,6 @@
 
 mod audio;
 mod measure;
-mod state;
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -25,7 +24,7 @@ use crate::errors::{
     CHAIN, DEVICE, NO_CLASS, NO_DEVICE, RECOVERY, SCAN_FAILED, TEMPO, TIME_SIGNATURE,
 };
 use crate::target::{Dialogs, Discovery, Target, discover};
-use crate::{Exit, ToolError, describe};
+use crate::{Exit, ToolError, describe, state};
 use audio::{Callback, Source};
 use measure::Measure;
 

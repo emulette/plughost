@@ -1,11 +1,13 @@
-//! The `plughost` command: checks and plays VST3, CLAP, and Audio Unit plugins, each in a helper
-//! process. This executable is also that helper: the plughost library marks the helpers it
-//! starts, and a helper start runs only the helper.
+//! The `plughost` command: checks, plays, and renders with VST3, CLAP, and Audio Unit plugins,
+//! each in a helper process. This executable is also that helper: the plughost library marks the
+//! helpers it starts, and a helper start runs only the helper.
 
 mod check;
 mod errors;
+mod render;
 mod report;
 mod run;
+mod state;
 mod target;
 
 use std::fmt;
@@ -29,6 +31,9 @@ enum Command {
     /// Play a plugin through the default output device with its editor open, and save its state
     /// to a file when Enter, or `--seconds`, ends the run
     Run(run::Arguments),
+    /// Render a WAV file through a plugin into another WAV file, converted to the plugin's sample
+    /// rate and back, aligned with the input and with the plugin's tail after it
+    Render(render::Arguments),
 }
 
 /// How a command ended, as its exit code: 0 when everything passed, 1 when an item failed, and 2
@@ -79,6 +84,9 @@ fn main() -> ExitCode {
         .and_then(|helper| match &cli.command {
             Command::Check(arguments) => check::run(&helper, arguments, &mut io::stdout().lock()),
             Command::Run(arguments) => run::run(&helper, arguments, &mut io::stdout()),
+            Command::Render(arguments) => {
+                render::render(&helper, arguments, &mut io::stdout().lock())
+            }
         });
     match result {
         Ok(Exit::Passed) => ExitCode::SUCCESS,

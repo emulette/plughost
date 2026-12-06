@@ -10,6 +10,11 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 ## [Unreleased]
 
+### Added
+
+- The `file` feature and its `plughost::file` module: `render_wav` renders a WAV file through a chain into another WAV file a block at a time, converting it to the chain's sample rate and back, aligned and with the tail; `read_wav`, `wav_info`, `WavOptions`, `WavFormat`, `WavInfo`, `WavRendered` and `FileError`.
+- `plughost render` renders a mono or stereo WAV file through an effect into another WAV file.
+
 ### Fixed
 
 - `RealtimeStatus::last_failure` reports `Cancelled` and `NoDisplay` failures as themselves instead of `Protocol`.

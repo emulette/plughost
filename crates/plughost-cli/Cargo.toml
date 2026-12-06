@@ -1,6 +1,6 @@
 [package]
 name = "plughost-cli"
-description = "Command-line tool that checks and plays VST3, CLAP, and Audio Unit plugins in isolated helper processes"
+description = "Command-line tool that checks, plays, and renders with VST3, CLAP, and Audio Unit plugins in isolated helper processes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -24,13 +24,14 @@ workspace = true
 [dependencies]
 clap.workspace = true
 cpal.workspace = true
-hound.workspace = true
-plughost.workspace = true
+plughost = { workspace = true, features = ["file"] }
 plughost-helper.workspace = true
-rubato.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+
+[dev-dependencies]
+hound.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 plist.workspace = true

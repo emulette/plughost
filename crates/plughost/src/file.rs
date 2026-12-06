@@ -1,0 +1,349 @@
+//! WAV files in and out of a chain, with the `file` feature: [`render_wav`] renders a file through
+//! a prepared chain into another file, and [`read_wav`] reads a file at the rate an application
+//! plays at.
+//!
+//! [`render_wav`] reads and writes a block at a time, so it never holds a long file whole. A file
+//! whose rate differs from the chain's is converted to the chain's rate on the way in, and the
+//! output to the rate asked for on the way out, with an FFT resampler whose output is aligned with
+//! its input, to within half a sample for rates with few common factors.
+//! The render follows the rules of [`RenderSession`]: the chain's latency is removed, so the output
+//! is aligned with the input, and the tail after the input is rendered by
+//! [`RenderSession::finish`]'s rules.
+
+mod errors;
+mod resample;
+mod wav;
+
+use std::cell::RefCell;
+use std::path::Path;
+
+pub use errors::FileError;
+
+use crate::{
+    Chain, ChannelAdaptation, Error, Events, Process, RenderInput, RenderOptions, RenderSession,
+    RenderStatus,
+};
+use resample::Resample;
+
+/// Frames read from the input at a time.
+const BLOCK: usize = 4096;
+
+/// A WAV file's sample format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WavFormat {
+    /// 8-bit integers, stored unsigned.
+    Int8,
+    /// 16-bit integers.
+    Int16,
+    /// 24-bit integers.
+    Int24,
+    /// 32-bit integers.
+    Int32,
+    /// 32-bit floats.
+    Float32,
+}
+
+/// How [`render_wav`] reads, renders and writes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct WavOptions {
+    /// How the file's channels feed the chain's input channels: [`ChannelAdaptation::Exact`] for a
+    /// file with as many channels as the input, [`ChannelAdaptation::MonoToStereo`] for a mono file
+    /// into a stereo input, [`ChannelAdaptation::StereoToMono`] for a stereo file into a mono
+    /// input. The default is `Exact`. The output file has the chain's output channels.
+    pub channels: ChannelAdaptation,
+    /// The output's sample rate; the input's when `None`, the default.
+    pub sample_rate: Option<u32>,
+    /// The output's sample format; the input's when `None`, the default. Integer formats round to
+    /// the nearest step, without dither, and clip at full scale.
+    pub format: Option<WavFormat>,
+    /// The tail rendered after the input; [`RenderOptions::default`] by default.
+    pub render: RenderOptions,
+}
+
+impl Default for WavOptions {
+    fn default() -> WavOptions {
+        WavOptions {
+            channels: ChannelAdaptation::Exact,
+            sample_rate: None,
+            format: None,
+            render: RenderOptions::default(),
+        }
+    }
+}
+
+/// What [`render_wav`] wrote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WavRendered {
+    /// Frames in the output file: the input's and the tail's, at the output's rate.
+    pub frames: u64,
+    /// The output's sample rate.
+    pub sample_rate: u32,
+    /// The output's sample format.
+    pub format: WavFormat,
+    /// The chain's latency removed from the output, in frames at the chain's rate.
+    pub latency: u32,
+    /// [`RenderStatus::Complete`], or [`RenderStatus::TailLimit`] when a
+    /// [`TailPolicy::UntilSilence`](crate::TailPolicy::UntilSilence) tail reached its maximum.
+    pub status: RenderStatus,
+}
+
+/// What a WAV file holds, as [`wav_info`] reads it from its header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WavInfo {
+    /// Channels per frame.
+    pub channels: usize,
+    /// Frames per second.
+    pub sample_rate: u32,
+    /// The samples' format.
+    pub format: WavFormat,
+    /// Frames in the file.
+    pub frames: u64,
+}
+
+/// Reads the header of the WAV file at `path`: what an application chooses the chain's layout
+/// and rate from before [`render_wav`].
+///
+/// # Errors
+///
+/// [`FileError::Read`] for a file that cannot be read and [`FileError::Format`] for one in none of
+/// the [`WavFormat`]s.
+pub fn wav_info(path: &Path) -> Result<WavInfo, FileError> {
+    let reader = wav::Reader::open(path)?;
+    Ok(WavInfo {
+        channels: reader.channels(),
+        sample_rate: reader.sample_rate(),
+        format: reader.format(),
+        frames: reader.frames(),
+    })
+}
+
+/// Renders the WAV file `input` through `chain` into the WAV file `output`, and returns what it
+/// wrote.
+///
+/// The chain must be prepared for `f32` audio at a whole-number sample rate, and is not reset
+/// first: reset it before rendering independent files with one chain. The input is converted to
+/// the chain's rate and its channels fed to the chain's input as `options.channels` says. The
+/// output, the chain's output channels, is converted to `options.sample_rate` and written in
+/// `options.format`. It is written to a temporary file next to `output` that replaces `output`
+/// once complete, so a failed render leaves `output` as it was, and `output` may be `input`.
+///
+/// # Errors
+///
+/// [`FileError::Read`] for an input that cannot be read, [`FileError::Format`] for one in none of
+/// the [`WavFormat`]s, [`FileError::Channels`] for channels that do not fit the chain's input,
+/// [`FileError::NoOutput`] for a chain without audio outputs, [`FileError::SampleRate`] for a rate
+/// that cannot be converted, [`FileError::Render`] for the chain's errors and
+/// [`FileError::Write`] for an output that cannot be written.
+pub fn render_wav(
+    chain: &mut Chain,
+    input: &Path,
+    output: &Path,
+    options: &WavOptions,
+) -> Result<WavRendered, FileError> {
+    render_with(chain, input, output, options)
+}
+
+/// Reads the WAV file at `path` as planar audio, one vector per channel, converted to
+/// `sample_rate`.
+///
+/// # Errors
+///
+/// [`FileError::Read`] for a file that cannot be read, [`FileError::Format`] for one in none of
+/// the [`WavFormat`]s, and [`FileError::SampleRate`] for a rate of zero.
+pub fn read_wav(path: &Path, sample_rate: u32) -> Result<Vec<Vec<f32>>, FileError> {
+    let mut reader = wav::Reader::open(path)?;
+    let channels = reader.channels();
+    let mut resample = Resample::new(reader.sample_rate(), sample_rate, channels)?;
+    let mut block = vec![Vec::new(); channels];
+    let mut audio = vec![Vec::new(); channels];
+    let mut append = |piece: &[&[f32]]| {
+        for (channel, samples) in audio.iter_mut().zip(piece) {
+            channel.extend_from_slice(samples);
+        }
+        Ok(())
+    };
+    while reader.read(BLOCK, &mut block)? > 0 {
+        let slices: Vec<&[f32]> = block.iter().map(Vec::as_slice).collect();
+        resample.push(&slices, &mut append)?;
+    }
+    resample.finish(&mut append)?;
+    Ok(audio)
+}
+
+/// [`render_wav`] for any processor with plughost's error, which the tests render through
+/// without a helper.
+fn render_with<P: Process<f32, Error = Error>>(
+    processor: &mut P,
+    input: &Path,
+    output: &Path,
+    options: &WavOptions,
+) -> Result<WavRendered, FileError> {
+    // An unprepared chain has no rate or channels to check the file against.
+    processor.begin_render().map_err(FileError::Render)?;
+    let mut reader = wav::Reader::open(input)?;
+    let file_channels = reader.channels();
+    let inputs = processor.input_channels();
+    let fits = match options.channels {
+        ChannelAdaptation::Exact => file_channels == inputs,
+        ChannelAdaptation::MonoToStereo => file_channels == 1 && inputs == 2,
+        ChannelAdaptation::StereoToMono => file_channels == 2 && inputs == 1,
+        _ => false,
+    };
+    if !fits {
+        return Err(FileError::Channels {
+            file: file_channels,
+            chain: inputs,
+        });
+    }
+    let outputs = processor.output_channels();
+    if outputs == 0 {
+        return Err(FileError::NoOutput);
+    }
+    let chain_rate = processor.sample_rate();
+    if chain_rate.fract() != 0.0 || !(1.0..=f64::from(u32::MAX)).contains(&chain_rate) {
+        return Err(FileError::SampleRate(chain_rate));
+    }
+    let chain_rate = chain_rate as u32;
+    let sample_rate = options.sample_rate.unwrap_or(reader.sample_rate());
+    let format = options.format.unwrap_or(reader.format());
+    let mut to_chain = Resample::new(reader.sample_rate(), chain_rate, inputs)?;
+    let from_chain = Resample::new(chain_rate, sample_rate, outputs)?;
+
+    let temporary = temporary_beside(output)?;
+    let sink = RefCell::new(Sink {
+        resample: from_chain,
+        writer: wav::Writer::new(temporary.as_file(), outputs, sample_rate, format)?,
+        failure: None,
+    });
+
+    let mut session = RenderSession::new(processor).map_err(FileError::Render)?;
+    let events = Events::new();
+    let mut feed = |piece: &[&[f32]]| {
+        let frames = piece.first().map_or(0, |channel| channel.len());
+        session
+            .push(
+                RenderInput::new(piece, frames, &events),
+                |delivery| sink.borrow_mut().accept(delivery.audio),
+                || sink.borrow().failure.is_some(),
+            )
+            .map_err(FileError::Render)?;
+        sink.borrow_mut().check()
+    };
+    let mut block = vec![Vec::new(); file_channels];
+    let mut adapted = vec![Vec::new(); inputs];
+    loop {
+        let frames = reader.read(BLOCK, &mut block)?;
+        if frames == 0 {
+            break;
+        }
+        adapt(options.channels, &block, &mut adapted);
+        let slices: Vec<&[f32]> = adapted.iter().map(Vec::as_slice).collect();
+        to_chain.push(&slices, &mut feed)?;
+    }
+    to_chain.finish(&mut feed)?;
+    // Windows replaces no file another handle has open, and `output` may be `input`.
+    drop(reader);
+    let progress = session
+        .finish(
+            &options.render,
+            |delivery| sink.borrow_mut().accept(delivery.audio),
+            || sink.borrow().failure.is_some(),
+        )
+        .map_err(FileError::Render)?;
+    sink.borrow_mut().check()?;
+    let Sink {
+        mut resample,
+        mut writer,
+        ..
+    } = sink.into_inner();
+    resample.finish(&mut |piece| writer.write(piece))?;
+    let frames = writer.finalize()?;
+    temporary
+        .persist(output)
+        .map_err(|error| FileError::Write(Box::new(error.error)))?;
+    Ok(WavRendered {
+        frames,
+        sample_rate,
+        format,
+        latency: progress.latency,
+        status: progress.status,
+    })
+}
+
+/// A temporary file in `output`'s directory, with the permissions `output` has, or a new file's.
+fn temporary_beside(output: &Path) -> Result<tempfile::NamedTempFile, FileError> {
+    let write = |error: std::io::Error| FileError::Write(Box::new(error));
+    // A temporary file is made for its owner alone; the output is an ordinary file, which the
+    // umask narrows.
+    #[cfg(unix)]
+    let builder = {
+        let mut builder = tempfile::Builder::new();
+        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+        builder
+    };
+    #[cfg(not(unix))]
+    let builder = tempfile::Builder::new();
+    let temporary = builder
+        .tempfile_in(output.parent().unwrap_or(Path::new("")))
+        .map_err(write)?;
+    if let Ok(existing) = std::fs::metadata(output) {
+        std::fs::set_permissions(temporary.path(), existing.permissions()).map_err(write)?;
+    }
+    Ok(temporary)
+}
+
+/// Feeds the file's channels to the chain's input channels as the adaptation says.
+fn adapt(adaptation: ChannelAdaptation, file: &[Vec<f32>], chain: &mut [Vec<f32>]) {
+    for channel in chain.iter_mut() {
+        channel.clear();
+    }
+    match adaptation {
+        ChannelAdaptation::StereoToMono => chain[0].extend(
+            file[0]
+                .iter()
+                .zip(&file[1])
+                .map(|(left, right)| 0.5 * (left + right)),
+        ),
+        ChannelAdaptation::MonoToStereo => {
+            for channel in chain.iter_mut() {
+                channel.extend_from_slice(&file[0]);
+            }
+        }
+        _ => {
+            for (channel, samples) in chain.iter_mut().zip(file) {
+                channel.extend_from_slice(samples);
+            }
+        }
+    }
+}
+
+/// Where the chain's output goes: converted to the output's rate and written. The render's
+/// delivery cannot fail, so the first failure is kept here and stops the render.
+struct Sink<'a> {
+    resample: Resample,
+    writer: wav::Writer<'a>,
+    failure: Option<FileError>,
+}
+
+impl Sink<'_> {
+    fn accept(&mut self, audio: &[&[f32]]) {
+        if self.failure.is_some() {
+            return;
+        }
+        let writer = &mut self.writer;
+        if let Err(error) = self.resample.push(audio, &mut |piece| writer.write(piece)) {
+            self.failure = Some(error);
+        }
+    }
+
+    fn check(&mut self) -> Result<(), FileError> {
+        self.failure.take().map_or(Ok(()), Err)
+    }
+}
+
+#[cfg(test)]
+mod tests;

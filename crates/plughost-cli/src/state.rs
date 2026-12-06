@@ -1,5 +1,5 @@
-//! The state file `plughost run` restores the plugin from when it opens and saves at the end, in
-//! plughost's persisted state form.
+//! The state file `plughost run` restores the plugin from when it opens and saves at the end, and
+//! `plughost render` restores the plugin from, in plughost's persisted state form.
 
 use std::fs;
 use std::io;
