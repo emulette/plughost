@@ -20,7 +20,7 @@
 //! With the `file` feature, the `file` module renders WAV files through a chain, converting their
 //! sample rate.
 //!
-//! The [overview](https://github.com/emulette/plughost/blob/v0.2.9/llms.txt) summarizes the
+//! The [overview](https://github.com/emulette/plughost/blob/v0.2.10/llms.txt) summarizes the
 //! isolation, threading and failure model.
 //!
 //! # Stereo effect rendering
