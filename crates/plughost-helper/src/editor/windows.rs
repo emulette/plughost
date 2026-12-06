@@ -31,12 +31,15 @@ struct DpiContext(DPI_AWARENESS_CONTEXT);
 
 impl DpiContext {
     fn enter() -> Self {
+        // SAFETY: sets this thread's DPI awareness to a constant context; the drop restores the old
+        // one.
         Self(unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) })
     }
 }
 
 impl Drop for DpiContext {
     fn drop(&mut self) {
+        // SAFETY: restores the context `enter` replaced, on the same thread.
         unsafe { SetThreadDpiAwarenessContext(self.0) };
     }
 }
@@ -54,7 +57,11 @@ impl WindowState {
     /// take its size.
     fn unmaximize(&self) {
         let hwnd = self.hwnd.get();
+        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+        // until the drop.
         if unsafe { IsZoomed(hwnd) } != 0 && unsafe { IsWindowVisible(hwnd) } != 0 {
+            // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+            // until the drop.
             unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
         }
     }
@@ -87,16 +94,23 @@ impl WindowState {
         let (outer_width, outer_height) = (rect.right - rect.left, rect.bottom - rect.top);
         // `SetWindowPos` sizes what shows: the frame of a maximized window, which stays
         // maximized, or nothing of a minimized one, not the window either restores to.
+        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+        // until the drop.
         if unsafe { IsZoomed(hwnd) } != 0 {
             // A maximized window keeps its size, which `tick` offers the editor.
             self.size.set((width, height));
             return true;
         }
+        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+        // until the drop.
         if unsafe { IsIconic(hwnd) } != 0 {
             // The window restores to this size, still minimized and not activated meanwhile.
             // `SetWindowPlacement` stores any size, so the window's smallest and largest sizes,
             // which restoring applies, are applied here.
+            // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+            // until the drop.
             let dpi = unsafe { GetDpiForWindow(hwnd) };
+            // SAFETY: GetSystemMetricsForDpi takes plain values.
             let metric = |index| unsafe { GetSystemMetricsForDpi(index, dpi) };
             let restored = (
                 outer_width.clamp(metric(SM_CXMINTRACK), metric(SM_CXMAXTRACK)),
@@ -106,11 +120,15 @@ impl WindowState {
                 length: size_of::<WINDOWPLACEMENT>() as u32,
                 ..WINDOWPLACEMENT::default()
             };
+            // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+            // until the drop. `placement` is a local.
             let got = unsafe { GetWindowPlacement(hwnd, &mut placement) } != 0;
             let normal = &mut placement.rcNormalPosition;
             normal.right = normal.left + restored.0;
             normal.bottom = normal.top + restored.1;
             placement.showCmd = SW_SHOWMINNOACTIVE as u32;
+            // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+            // until the drop. `placement` is a local.
             if !got || unsafe { SetWindowPlacement(hwnd, &placement) } == 0 {
                 return false;
             }
@@ -122,6 +140,8 @@ impl WindowState {
             ));
             return true;
         }
+        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+        // until the drop.
         let resized = unsafe {
             SetWindowPos(
                 hwnd,
@@ -136,6 +156,8 @@ impl WindowState {
         // The system keeps a window between its smallest and largest sizes. Record the size the
         // window got, which `tick` compares it with.
         let mut client = RECT::default();
+        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+        // until the drop. `client` is a local.
         if resized && unsafe { GetClientRect(hwnd, &mut client) } != 0 {
             self.size.set((
                 (client.right - client.left) as u32,
@@ -149,6 +171,8 @@ impl WindowState {
     /// taking exactly that size, the window goes back to the size it had and the request fails;
     /// a maximized window takes no other size.
     fn resize_exactly(&self, width: u32, height: u32) -> bool {
+        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+        // until the drop.
         if unsafe { IsZoomed(self.hwnd.get()) } != 0 {
             return false;
         }
@@ -275,6 +299,8 @@ impl EditorWindow {
             plugin.set_editor_visible(false);
         } else if was_floating && !self.floating {
             // The floating editor before hid the window; it shows again without activating.
+            // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+            // until the drop.
             unsafe { ShowWindow(self.state.hwnd.get(), SW_SHOWNA) };
         }
         Ok(())
@@ -296,18 +322,24 @@ impl EditorWindow {
         let view = unsafe { plugin.open_editor(hwnd, resize) }.map_err(|error| error.failure())?;
         let EditorView::Embedded { width, height } = view else {
             self.floating = true;
+            // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+            // until the drop.
             unsafe { ShowWindow(hwnd, SW_HIDE) };
             return Ok(());
         };
         self.floating = false;
         // Only the resize frame follows the editor; the window keeps its visible, minimized and
         // maximized state, which a reattached editor must not change.
+        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+        // until the drop.
         let style = unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32;
         let style = if plugin.editor_can_resize() {
             style | WS_THICKFRAME | WS_MAXIMIZEBOX
         } else {
             style & !(WS_THICKFRAME | WS_MAXIMIZEBOX)
         };
+        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+        // until the drop.
         unsafe { SetWindowLongW(hwnd, GWL_STYLE, style as i32) };
         if !plugin.editor_can_resize() {
             self.state.unmaximize();
@@ -317,6 +349,8 @@ impl EditorWindow {
             plugin.close_editor();
             return Err(error);
         }
+        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+        // until the drop.
         self.state.scale.set(Some(unsafe { GetDpiForWindow(hwnd) }));
         self.update_scale(plugin);
         Ok(())
@@ -350,16 +384,22 @@ impl EditorWindow {
         self.hidden = true;
         plugin.set_editor_visible(false);
         if !self.floating {
+            // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+            // until the drop.
             unsafe { ShowWindow(self.state.hwnd.get(), SW_HIDE) };
         }
     }
 
     fn bring_to_front(&self, activate: bool) {
         let hwnd = self.state.hwnd.get();
+        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+        // until the drop.
         let iconic = unsafe { IsIconic(hwnd) } != 0;
         if !activate {
             // Restored or shown, and raised over the other windows, without activating it: the
             // foreground window keeps the keyboard.
+            // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+            // until the drop.
             unsafe {
                 ShowWindow(hwnd, if iconic { SW_SHOWNOACTIVATE } else { SW_SHOWNA });
                 SetWindowPos(
@@ -374,6 +414,8 @@ impl EditorWindow {
             }
             return;
         }
+        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+        // until the drop.
         unsafe {
             ShowWindow(hwnd, if iconic { SW_RESTORE } else { SW_SHOW });
             SetForegroundWindow(hwnd);
@@ -399,10 +441,14 @@ impl EditorWindow {
     /// and gives the window the size the editor took.
     fn follow(&self, plugin: &mut dyn HostedPlugin) {
         let hwnd = self.state.hwnd.get();
+        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+        // until the drop.
         if unsafe { IsIconic(hwnd) } != 0 {
             return;
         }
         let mut rect = RECT::default();
+        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+        // until the drop. `rect` is a local.
         if unsafe { GetClientRect(hwnd, &mut rect) } != 0 {
             let dragged = (
                 (rect.right - rect.left) as u32,
@@ -468,6 +514,7 @@ impl EditorWindow {
 impl Drop for EditorWindow {
     fn drop(&mut self) {
         // The editor has already detached; its parent and the WndProc state can now be freed.
+        // SAFETY: the window this value created, destroyed once.
         unsafe { DestroyWindow(self.state.hwnd.get()) };
     }
 }
@@ -481,11 +528,14 @@ fn register() -> io::Result<()> {
     let result = REGISTERED.get_or_init(|| {
         let class = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
+            // SAFETY: a null module name asks for the current executable's handle.
             hInstance: unsafe { GetModuleHandleW(null_mut()) },
+            // SAFETY: loads a system cursor by its constant ID.
             hCursor: unsafe { LoadCursorW(null_mut(), IDC_ARROW) },
             lpszClassName: CLASS,
             ..Default::default()
         };
+        // SAFETY: `class` names a static class name and a valid window procedure.
         if unsafe { RegisterClassW(&class) } == 0 {
             Err(io::Error::last_os_error().raw_os_error().unwrap())
         } else {
@@ -495,6 +545,12 @@ fn register() -> io::Result<()> {
     result.map_err(io::Error::from_raw_os_error)
 }
 
+/// The window procedure of the editor window class.
+///
+/// # Safety
+///
+/// Win32 calls it for a window of the class, whose `GWLP_USERDATA` is null or the window's live
+/// [`WindowState`], with the message's pointers valid as the message describes.
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
     message: u32,

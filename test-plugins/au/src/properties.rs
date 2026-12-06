@@ -82,6 +82,10 @@ fn writable(id: AudioUnitPropertyID, initialized: bool) -> bool {
     }
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 pub(crate) unsafe extern "C-unwind" fn get_property_info(
     this: NonNull<c_void>,
     id: AudioUnitPropertyID,
@@ -93,7 +97,7 @@ pub(crate) unsafe extern "C-unwind" fn get_property_info(
     let Some(bytes) = property_size(id, scope, element) else {
         return kAudioUnitErr_InvalidProperty;
     };
-    // SAFETY: the caller passes null or valid outputs.
+    // SAFETY: the caller passes null or valid outputs, and the instance `new` made.
     unsafe {
         if let Some(size) = size.as_mut() {
             *size = bytes as u32;
@@ -158,6 +162,10 @@ fn format(state: &State, scope: AudioUnitScope) -> AudioStreamBasicDescription {
     }
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 pub(crate) unsafe extern "C-unwind" fn get_property(
     this: NonNull<c_void>,
     id: AudioUnitPropertyID,
@@ -169,7 +177,8 @@ pub(crate) unsafe extern "C-unwind" fn get_property(
     if property_size(id, scope, element).is_none() {
         return kAudioUnitErr_InvalidProperty;
     }
-    let mut state = state(this);
+    // SAFETY: the component manager passes the instance `new` made.
+    let mut state = unsafe { state(this) };
     // SAFETY: the caller passes an output of the size the property info reported.
     unsafe {
         match id {
@@ -244,6 +253,10 @@ fn set_format(
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 pub(crate) unsafe extern "C-unwind" fn set_property(
     this: NonNull<c_void>,
     id: AudioUnitPropertyID,
@@ -256,7 +269,8 @@ pub(crate) unsafe extern "C-unwind" fn set_property(
     if expected.is_some_and(|expected| (size as usize) < expected) {
         return kAudioUnitErr_InvalidProperty;
     }
-    let mut state = state(this);
+    // SAFETY: the component manager passes the instance `new` made.
+    let mut state = unsafe { state(this) };
     // SAFETY: the caller passes `size` readable bytes, at least the property's size.
     unsafe {
         match (id, expected) {

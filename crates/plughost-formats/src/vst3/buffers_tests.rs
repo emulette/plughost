@@ -56,6 +56,8 @@ fn verify<S: Sample + PartialEq + std::fmt::Debug>(value: S) {
         assert_eq!(outputs[1].silenceFlags, 0);
         // The simulated foreign boundary may write through every native sample pointer,
         // alter output flags, and overwrite input memory after reading it.
+        // SAFETY: the buffers own every channel they hand out, each `frames` samples long, and each
+        // bus has one channel, checked here.
         unsafe {
             let samples = |bus: &mut AudioBusBuffers| {
                 assert_eq!(bus.numChannels, 1);

@@ -6,6 +6,8 @@ fn zero_length_null_binary_round_trips_through_the_native_interface() {
     let owner = ComWrapper::new(AttributeList::default());
     let attributes = owner.as_com_ref::<IAttributeList>().unwrap();
     let (mut data, mut size) = (null(), 9);
+    // SAFETY: the IDs are C string literals, and every other pointer is a local or null with a zero
+    // size.
     unsafe {
         assert_eq!(
             attributes.setBinary(c"empty".as_ptr(), null(), 0),
@@ -27,6 +29,7 @@ fn null_attribute_ids_and_destinations_are_rejected_without_changing_values() {
     let text = [65u16, 0];
     let mut output = [0u16; 2];
     let binary = [1u8, 2];
+    // SAFETY: the IDs are C string literals, and every other pointer is a local.
     unsafe {
         assert_eq!(attributes.setInt(c"int".as_ptr(), 12), kResultOk);
         assert_eq!(attributes.setFloat(c"float".as_ptr(), 0.75), kResultOk);

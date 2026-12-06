@@ -104,4 +104,5 @@ impl<T> Drop for Mailbox<T> {
 
 // SAFETY: the mailbox moves boxed values between threads, so it is as sendable as they are.
 unsafe impl<T: Send> Send for Mailbox<T> {}
+// SAFETY: as for Send: shared references exchange the boxes only through atomic swaps.
 unsafe impl<T: Send> Sync for Mailbox<T> {}

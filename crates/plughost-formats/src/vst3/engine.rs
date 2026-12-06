@@ -182,6 +182,7 @@ impl Engine {
             return Err(Vst3Error::ProcessModeUnsupported(config.mode));
         }
         let sample_size = symbolic_sample_size(config.sample_format);
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         if unsafe { processor.canProcessSampleSize(sample_size) } != kResultOk {
             return Err(Vst3Error::SampleFormatUnsupported(config.sample_format));
         }
@@ -206,6 +207,7 @@ impl Engine {
             maxSamplesPerBlock: config.max_block_size as i32,
             sampleRate: config.sample_rate,
         };
+        // SAFETY: a ComPtr keeps the interface alive, and `setup` is a local.
         let result = unsafe { processor.setupProcessing(&mut setup) };
         if result != kResultOk {
             return Err(Vst3Error::SetupRejected(result));
@@ -213,6 +215,7 @@ impl Engine {
         let event_inputs = instance.activate_events(&config.events)?;
         let event_buses = instance.event_buses();
         let midi_assignments = midi_assignments(&instance.controller, parameters, &event_inputs);
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         let result = unsafe { instance.component.setActive(1) };
         if result != kResultOk {
             return Err(Vst3Error::Activate(result));
@@ -240,6 +243,7 @@ impl Engine {
                 };
                 processor
                     .cast::<IProcessContextRequirements>()
+                    // SAFETY: a ComPtr keeps the interface alive, and the call takes no arguments.
                     .map(|requirements| unsafe { requirements.getProcessContextRequirements() })
             },
             latency,
@@ -270,6 +274,7 @@ impl Engine {
     /// Stops processing and deactivates the plugin.
     pub fn unprepare(&mut self) {
         if let (Some(_), Some(instance)) = (self.prepared.take(), &self.instance) {
+            // SAFETY: ComPtrs keep the interfaces alive, and the calls take plain values.
             unsafe {
                 instance.processor.setProcessing(0);
                 instance.component.setActive(0);
@@ -290,6 +295,7 @@ impl Engine {
         let activation = {
             let _audit = plughost_core::audit::plugin();
             let _floats = crate::float_mode::FlushToZero::enter();
+            // SAFETY: ComPtrs keep the interfaces alive, and the calls take plain values.
             let result = unsafe {
                 instance.processor.setProcessing(0);
                 instance.component.setActive(0);
@@ -442,6 +448,7 @@ impl Engine {
 }
 
 pub(crate) fn tail(processor: &ComPtr<IAudioProcessor>) -> Tail {
+    // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
     match unsafe { processor.getTailSamples() } {
         samples if samples == kInfiniteTail => Tail::Infinite,
         samples => Tail::Samples(samples),
@@ -467,6 +474,7 @@ fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<()
         maxSamplesPerBlock: max_block_size,
         sampleRate: sample_rate,
     };
+    // SAFETY: a ComPtr keeps the interface alive, and `setup` is a local.
     let result = unsafe { processor.setupProcessing(&mut setup) };
     if result != kResultOk {
         return Err(Vst3Error::SetupRejected(result));
@@ -474,6 +482,7 @@ fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<()
     let result = {
         let _audit = plughost_core::audit::plugin();
         let _floats = crate::float_mode::FlushToZero::enter();
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         let result = unsafe { instance.component.setActive(1) };
         if result == kResultOk {
             activated(processor);
@@ -506,6 +515,8 @@ fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<()
     let result = {
         let _audit = plughost_core::audit::plugin();
         let _floats = crate::float_mode::FlushToZero::enter();
+        // SAFETY: ComPtrs keep the interfaces alive; `data` points to locals and to lists that
+        // outlive the call.
         unsafe {
             let result = processor.process(&mut data);
             processor.setProcessing(0);
@@ -529,6 +540,7 @@ fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<()
 /// the latency after every `setActive(true)` and before the first process call, which may be a
 /// parameter flush.
 fn activated(processor: &ComPtr<IAudioProcessor>) -> u32 {
+    // SAFETY: ComPtrs keep the interface alive, and the calls take plain values.
     unsafe {
         let latency = processor.getLatencySamples();
         // Plugins without a processing state return kNotImplemented, which is not an error.
@@ -765,15 +777,18 @@ impl Prepared {
             };
             self.inputs.push((event.offset, native));
             match native {
-                // SAFETY: the union field read matches the event type set where the event was built.
                 NativeInput::Note(note) => match u32::from(note.r#type) {
                     NOTE_ON => {
+                        // SAFETY: `native` built this event with this type, so this union field is
+                        // the one set.
                         let on = unsafe { note.__field0.noteOn };
                         self.counted
                             .note_on(note.busIndex, on.channel, on.pitch, on.noteId);
                         count += 1;
                     }
                     NOTE_OFF => {
+                        // SAFETY: `native` built this event with this type, so this union field is
+                        // the one set.
                         let off = unsafe { note.__field0.noteOff };
                         self.counted.note_off(
                             note.busIndex,
@@ -801,14 +816,15 @@ impl Prepared {
     /// ends each note on its key by that note's ID.
     fn push_note(&mut self, event: Event) {
         let (notes, events) = (&mut self.notes, &self.events);
-        // SAFETY: the union field read matches the event type set where the event was built.
         match u32::from(event.r#type) {
             NOTE_ON => {
+                // SAFETY: the event was built with this type, so this union field is the one set.
                 let on = unsafe { event.__field0.noteOn };
                 notes.note_on(event.busIndex, on.channel, on.pitch, on.noteId);
                 events.push(event);
             }
             NOTE_OFF => {
+                // SAFETY: the event was built with this type, so this union field is the one set.
                 let off = unsafe { event.__field0.noteOff };
                 notes.note_off(event.busIndex, off.channel, off.pitch, off.noteId, |id| {
                     events.push(Event {
@@ -1123,5 +1139,7 @@ fn call_process(
     };
     let _audit = plughost_core::audit::plugin();
     let _floats = crate::float_mode::FlushToZero::enter();
+    // SAFETY: a ComPtr keeps the processor alive; `data` points to the prepared buffers, lists and
+    // the local context, which outlive the call, and its counts match the arrays.
     unsafe { instance.processor.process(&mut data) }
 }

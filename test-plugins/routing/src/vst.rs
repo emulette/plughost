@@ -50,20 +50,35 @@ impl Routing {
             active: Mutex::new([[true; 2]; 2]),
         }
     }
-    fn load(&self, state: *mut IBStream) -> tresult {
-        load_values(&self.values, state)
+    /// # Safety
+    ///
+    /// `state` is a valid stream, or null, for the duration of the call.
+    unsafe fn load(&self, state: *mut IBStream) -> tresult {
+        // SAFETY: the caller's promise for `state`.
+        unsafe { load_values(&self.values, state) }
     }
-    fn save(&self, state: *mut IBStream) -> tresult {
-        save_values(&self.values, state)
+    /// # Safety
+    ///
+    /// `state` is a valid stream, or null, for the duration of the call.
+    unsafe fn save(&self, state: *mut IBStream) -> tresult {
+        // SAFETY: the caller's promise for `state`.
+        unsafe { save_values(&self.values, state) }
     }
 }
 
-fn load_values(values: &Mutex<[f64; 2]>, state: *mut IBStream) -> tresult {
+/// Reads the gain and bypass values from `state`.
+///
+/// # Safety
+///
+/// `state` is a valid stream, or null, for the duration of the call.
+unsafe fn load_values(values: &Mutex<[f64; 2]>, state: *mut IBStream) -> tresult {
+    // SAFETY: the caller passes a valid stream or null, which gives `None`.
     let Some(stream) = (unsafe { ComRef::from_raw(state) }) else {
         return kInvalidArgument;
     };
     let mut bytes = [0; 16];
     let mut read = 0;
+    // SAFETY: `stream` is live and `bytes` has room for the 16 bytes asked for.
     if unsafe { stream.read(bytes.as_mut_ptr().cast(), 16, &mut read) } != kResultOk || read != 16 {
         return kResultFalse;
     }
@@ -74,13 +89,20 @@ fn load_values(values: &Mutex<[f64; 2]>, state: *mut IBStream) -> tresult {
     *lock(values) = [f64::from_le_bytes(gain), f64::from_le_bytes(bypass)];
     kResultOk
 }
-fn save_values(values: &Mutex<[f64; 2]>, state: *mut IBStream) -> tresult {
+/// Writes the gain and bypass values to `state`.
+///
+/// # Safety
+///
+/// `state` is a valid stream, or null, for the duration of the call.
+unsafe fn save_values(values: &Mutex<[f64; 2]>, state: *mut IBStream) -> tresult {
+    // SAFETY: the caller passes a valid stream or null, which gives `None`.
     let Some(stream) = (unsafe { ComRef::from_raw(state) }) else {
         return kInvalidArgument;
     };
     let values = *lock(values);
     let bytes: Vec<_> = values.into_iter().flat_map(f64::to_le_bytes).collect();
     let mut written = 0;
+    // SAFETY: `stream` is live and only reads the 16 bytes of `bytes`.
     unsafe { stream.write(bytes.as_ptr().cast_mut().cast(), 16, &mut written) }
 }
 impl Class for Routing {
@@ -88,7 +110,8 @@ impl Class for Routing {
 }
 impl IPluginBaseTrait for Routing {
     unsafe fn initialize(&self, context: *mut FUnknown) -> tresult {
-        self.connection.initialize(context)
+        // SAFETY: the host passes its context, or null, for the duration of the call.
+        unsafe { self.connection.initialize(context) }
     }
     unsafe fn terminate(&self) -> tresult {
         self.connection.terminate()
@@ -96,6 +119,7 @@ impl IPluginBaseTrait for Routing {
 }
 impl IComponentTrait for Routing {
     unsafe fn getControllerClassId(&self, class: *mut TUID) -> tresult {
+        // SAFETY: the host passes a valid TUID to fill.
         unsafe { *class = CONTROLLER_CID };
         kResultOk
     }
@@ -119,11 +143,13 @@ impl IComponentTrait for Routing {
         out: *mut BusInfo,
     ) -> tresult {
         if media == MediaTypes_::kEvent as i32 {
+            // SAFETY: the host passes a valid BusInfo to fill.
             return event_bus_info(direction, index, unsafe { &mut *out });
         }
         if media != MediaTypes_::kAudio as i32 || !(0..2).contains(&index) {
             return kInvalidArgument;
         }
+        // SAFETY: the host passes a valid BusInfo to fill.
         let out = unsafe { &mut *out };
         out.mediaType = media;
         out.direction = direction;
@@ -186,10 +212,12 @@ impl IComponentTrait for Routing {
         }
     }
     unsafe fn setState(&self, state: *mut IBStream) -> tresult {
-        self.load(state)
+        // SAFETY: the host passes a valid stream, or null, for the duration of the call.
+        unsafe { self.load(state) }
     }
     unsafe fn getState(&self, state: *mut IBStream) -> tresult {
-        self.save(state)
+        // SAFETY: the host passes a valid stream, or null, for the duration of the call.
+        unsafe { self.save(state) }
     }
 }
 fn event_bus_info(direction: i32, index: int32, out: &mut BusInfo) -> tresult {

@@ -60,6 +60,7 @@ impl Plugin {
             view.frame().size
         };
         view.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), size));
+        // SAFETY: the caller guarantees `parent` is a live NSView, as this function requires.
         let parent = unsafe { &*(parent as *const NSView) };
         // The window follows the view; resizing it must not resize the view in turn.
         parent.setAutoresizesSubviews(false);
@@ -108,6 +109,7 @@ impl Plugin {
     /// away is in none; opening its editor fails.
     pub(crate) fn editor_in_extension(&self) -> bool {
         self.shared_unit()
+            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             .is_ok_and(|unit| !unsafe { unit.isLoadedInProcess() })
     }
 
@@ -115,9 +117,12 @@ impl Plugin {
         let slot: Slot<Handoff<Option<Retained<AUViewControllerBase>>>> = Slot::new();
         let fill = slot.clone();
         let completion = RcBlock::new(move |controller: *mut AUViewControllerBase| {
+            // SAFETY: the completion handler gets a controller or null, which it retains.
             fill.fill(Handoff(unsafe { Retained::retain(controller) }));
         });
         let unit = self.shared_unit()?;
+        // SAFETY: the completion block captures only Send state, and the unit retains it while it
+        // needs it.
         unsafe { unit.requestViewControllerWithCompletionHandler(&completion) };
         slot.wait().0.ok_or(AuError::NoEditor)
     }
@@ -129,8 +134,11 @@ impl Plugin {
         let Some(bridge) = unit.downcast_ref::<AUAudioUnitV2Bridge>() else {
             return Ok(None);
         };
+        // SAFETY: a Retained keeps the bridge alive, and its AudioUnit with it.
         let unit = unsafe { bridge.audioUnit() };
         let mut bytes = 0u32;
+        // SAFETY: `unit` is the bridge's live unit, `bytes` a local, and a null writable pointer is
+        // allowed.
         let status = unsafe {
             AudioUnitGetPropertyInfo(
                 unit,
@@ -149,6 +157,7 @@ impl Plugin {
         }
         // AudioUnitCocoaViewInfo with `count` class names; pointer-aligned storage.
         let mut storage = vec![std::ptr::null_mut::<c_void>(); 1 + count];
+        // SAFETY: `storage` holds `bytes` bytes, pointer-aligned, and `bytes` is a local.
         let status = unsafe {
             AudioUnitGetProperty(
                 unit,
@@ -179,17 +188,24 @@ impl Plugin {
         else {
             return Ok(None);
         };
-        Ok(factory_view(class, unit))
+        // SAFETY: `unit` is the bridge's live unit.
+        Ok(unsafe { factory_view(class, unit) })
     }
 }
 
 /// A view of `unit` from the Cocoa view factory `class`; `None` when the class does not make
 /// views or makes no factory.
-fn factory_view(class: &AnyClass, unit: AudioUnit) -> Option<Retained<NSView>> {
+///
+/// # Safety
+///
+/// `unit` must be a live Audio Unit instance, unless the class makes no factory.
+unsafe fn factory_view(class: &AnyClass, unit: AudioUnit) -> Option<Retained<NSView>> {
     if !class.responds_to(sel!(uiViewForAudioUnit:withSize:)) {
         return None;
     }
+    // SAFETY: `new` takes no arguments and returns a retained object or nil.
     let factory: Option<Retained<AnyObject>> = unsafe { msg_send![class, new] };
+    // SAFETY: the caller guarantees `unit` is live, and the selector takes it and a size.
     unsafe { msg_send![&factory?, uiViewForAudioUnit: unit, withSize: NSSize::new(0.0, 0.0)] }
 }
 
@@ -213,10 +229,12 @@ unsafe fn cocoa_metadata(
     // Read nullable pointers from raw storage: the bindings' NonNull fields cannot represent
     // a unit's malformed property. Still release every non-null object when one is missing.
     let location = NonNull::new(storage[0].cast::<CFURL>())
+        // SAFETY: the caller passes a retained CFURL first, as this function requires.
         .map(|location| unsafe { CFRetained::from_raw(location) });
     let names: Vec<CFRetained<CFString>> = storage[1..]
         .iter()
         .filter_map(|&name| NonNull::new(name.cast::<CFString>()))
+        // SAFETY: the caller passes retained CFStrings after the CFURL, as this function requires.
         .map(|name| unsafe { CFRetained::from_raw(name) })
         .collect();
     location.zip(names.into_iter().next())
@@ -256,13 +274,15 @@ mod tests {
     #[test]
     fn a_class_that_makes_no_views_is_not_an_editor() {
         let class = NotAViewFactory::class();
-        assert!(factory_view(class, std::ptr::null_mut()).is_none());
+        // SAFETY: the class makes no view, so the null unit is never passed on.
+        assert!(unsafe { factory_view(class, std::ptr::null_mut()) }.is_none());
     }
 
     #[test]
     fn a_view_factory_that_cannot_be_made_is_not_an_editor() {
         let class = UnmadeViewFactory::class();
-        assert!(factory_view(class, std::ptr::null_mut()).is_none());
+        // SAFETY: the class makes no factory, so the null unit is never passed on.
+        assert!(unsafe { factory_view(class, std::ptr::null_mut()) }.is_none());
     }
 
     fn location() -> *mut c_void {
@@ -274,6 +294,7 @@ mod tests {
     #[test]
     fn cocoa_property_with_no_class_name_is_not_an_editor() {
         let storage = [location(), std::ptr::null_mut(), std::ptr::null_mut()];
+        // SAFETY: the entries are retained CF objects or null.
         assert!(unsafe { cocoa_metadata(&storage) }.is_none());
     }
 
@@ -282,6 +303,7 @@ mod tests {
         let name = CFRetained::into_raw(CFString::from_str("ViewFactory"))
             .as_ptr()
             .cast();
+        // SAFETY: the entries are retained CF objects or null.
         assert!(unsafe { cocoa_metadata(&[std::ptr::null_mut(), name]) }.is_none());
     }
 
@@ -291,6 +313,7 @@ mod tests {
             .as_ptr()
             .cast();
         let storage = [location(), std::ptr::null_mut(), name];
+        // SAFETY: the entries are retained CF objects or null.
         let (_, name) = unsafe { cocoa_metadata(&storage) }.unwrap();
         assert_eq!(name.to_string(), "ViewFactory");
     }

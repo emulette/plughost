@@ -74,7 +74,9 @@ impl Scope {
         if raw.is_null() {
             return Err(io::Error::last_os_error());
         }
+        // SAFETY: `raw` is the new job handle, owned by nothing else.
         let scope = Self(unsafe { OwnedHandle::from_raw_handle(raw) });
+        // SAFETY: the limit information is plain C data, for which all zeros is a valid value.
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         // SAFETY: structures and process/job handles remain live; no breakaway is enabled.
@@ -86,6 +88,7 @@ impl Scope {
                 std::mem::size_of_val(&info) as u32,
             )
         } == 0
+            // SAFETY: `raw` is the live job and `child` a running child process this scope owns.
             || unsafe { AssignProcessToJobObject(raw, child.as_raw_handle()) } == 0
         {
             return Err(io::Error::last_os_error());
@@ -95,6 +98,7 @@ impl Scope {
     pub fn exited(&self, child: &Child) -> io::Result<bool> {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Foundation::{WAIT_FAILED, WAIT_OBJECT_0};
+        // SAFETY: `child` owns its process handle; a zero timeout only polls it.
         let result = unsafe {
             windows_sys::Win32::System::Threading::WaitForSingleObject(child.as_raw_handle(), 0)
         };
@@ -105,6 +109,7 @@ impl Scope {
     }
     pub fn terminate(&self) {
         use std::os::windows::io::AsRawHandle;
+        // SAFETY: `self.0` is the job handle this scope owns.
         unsafe {
             windows_sys::Win32::System::JobObjects::TerminateJobObject(self.0.as_raw_handle(), 1)
         };

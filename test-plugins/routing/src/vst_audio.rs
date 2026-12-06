@@ -10,7 +10,9 @@ impl IAudioProcessorTrait for Routing {
         if num_inputs != 2 || num_outputs != 2 {
             return kResultFalse;
         }
+        // SAFETY: the host passes one buffer per input bus, two as checked above.
         let input = unsafe { std::slice::from_raw_parts(inputs, 2) };
+        // SAFETY: the host passes one buffer per output bus, two as checked above.
         let output = unsafe { std::slice::from_raw_parts(outputs, 2) };
         if input[0] != SpeakerArr::kMono
             || output[0] != SpeakerArr::kStereo
@@ -50,6 +52,7 @@ impl IAudioProcessorTrait for Routing {
         if !(0..2).contains(&index) {
             return kInvalidArgument;
         }
+        // SAFETY: the host passes a valid arrangement to fill; `index` is a bus, checked above.
         unsafe {
             *arrangement = if index == 1 {
                 *lock(&self.arrangement)
@@ -74,6 +77,7 @@ impl IAudioProcessorTrait for Routing {
         0
     }
     unsafe fn setupProcessing(&self, setup: *mut ProcessSetup) -> tresult {
+        // SAFETY: the host passes valid setup data for the duration of the call.
         if unsafe { (*setup).sampleRate } == 12345.0 {
             lock(&self.values)[0] = 0.0;
             return kResultFalse;
@@ -84,19 +88,28 @@ impl IAudioProcessorTrait for Routing {
         kResultOk
     }
     unsafe fn process(&self, data: *mut ProcessData) -> tresult {
+        // SAFETY: the host passes valid process data for the duration of the call.
         let data = unsafe { &*data };
         let frames = data.numSamples as usize;
         let initial = *lock(&self.values);
         let mut points = Vec::new();
+        // SAFETY: the host passes the change list, or null, for the duration of `process`.
         if let Some(changes) = unsafe { ComRef::from_raw(data.inputParameterChanges) } {
+            // SAFETY: `changes` is a live change list for this call.
             for index in 0..unsafe { changes.getParameterCount() } {
+                // SAFETY: `changes` is live and the index is below its count; a null queue gives
+                // `None`.
                 if let Some(queue) = unsafe { ComRef::from_raw(changes.getParameterData(index)) } {
+                    // SAFETY: `queue` is a live queue of `changes`.
                     let id = unsafe { queue.getParameterId() } as usize;
                     if id >= 2 {
                         continue;
                     }
+                    // SAFETY: `queue` is a live queue of `changes`.
                     for point in 0..unsafe { queue.getPointCount() } {
                         let (mut offset, mut value) = (0, 0.0);
+                        // SAFETY: `queue` is live, the point index is below its count, and both
+                        // outputs are locals.
                         if unsafe { queue.getPoint(point, &mut offset, &mut value) } == kResultOk {
                             points.push((offset.max(0) as usize, id, value));
                             lock(&self.values)[id] = value;
@@ -109,6 +122,7 @@ impl IAudioProcessorTrait for Routing {
             *lock(&self.gain_points) = points.iter().filter(|(_, id, _)| *id == 0).count();
         }
         let values = crate::frame_values(initial, frames, points);
+        // SAFETY: `data` is the host's process data for this call.
         unsafe { self.events(data) };
         if frames == 0 {
             return kResultOk;
@@ -116,11 +130,15 @@ impl IAudioProcessorTrait for Routing {
         if data.numInputs != 2 || data.numOutputs != 2 {
             return kResultFalse;
         }
+        // SAFETY: the host passes `numInputs` buffers, two as checked above.
         let inputs = unsafe { std::slice::from_raw_parts(data.inputs, 2) };
+        // SAFETY: the host passes `numOutputs` buffers, two as checked above.
         let outputs = unsafe { std::slice::from_raw_parts_mut(data.outputs, 2) };
         if data.symbolicSampleSize == SymbolicSampleSizes_::kSample64 as i32 {
+            // SAFETY: the buses' channels hold `frames` 64-bit samples, as the sample size says.
             unsafe { self.run::<f64>(inputs, outputs, frames, &values, |x| x) }
         } else {
+            // SAFETY: the buses' channels hold `frames` 32-bit samples, as the sample size says.
             unsafe { self.run::<f32>(inputs, outputs, frames, &values, |x| x as f32) }
         };
         kResultOk
@@ -130,6 +148,11 @@ impl IAudioProcessorTrait for Routing {
     }
 }
 impl Routing {
+    /// Captures the active input buses, then writes each active output bus's channels from them.
+    ///
+    /// # Safety
+    ///
+    /// Each bus's non-null channel pointers point to `frames` samples of type `S`.
     unsafe fn run<S: Copy + Into<f64>>(
         &self,
         inputs: &[AudioBusBuffers],
@@ -143,12 +166,16 @@ impl Routing {
         for (bus, input) in inputs.iter().enumerate() {
             let mut channels = Vec::new();
             for channel in 0..input.numChannels as usize {
+                // SAFETY: the union's pointer fields share one representation; `S` picks the sample
+                // type.
                 let pointers = unsafe { input.__field0.channelBuffers32 }.cast::<*mut S>();
                 let samples = if active[0][bus] && !pointers.is_null() {
+                    // SAFETY: `pointers` holds `numChannels` channel pointers.
                     let p = unsafe { *pointers.add(channel) };
                     if p.is_null() {
                         vec![0.0; frames]
                     } else {
+                        // SAFETY: a non-null channel pointer points to `frames` samples.
                         unsafe { std::slice::from_raw_parts(p, frames) }
                             .iter()
                             .map(|x| (*x).into())
@@ -165,15 +192,20 @@ impl Routing {
             captured[bus].get(channel).map_or(0.0, |s| s[frame])
         };
         for (bus, output) in outputs.iter_mut().enumerate() {
+            // SAFETY: the union's pointer fields share one representation; `S` picks the sample
+            // type.
             let pointers = unsafe { output.__field0.channelBuffers32 }.cast::<*mut S>();
             if pointers.is_null() {
                 continue;
             }
             for channel in 0..output.numChannels as usize {
+                // SAFETY: `pointers` holds `numChannels` channel pointers.
                 let ptr = unsafe { *pointers.add(channel) };
                 if ptr.is_null() {
                     continue;
                 }
+                // SAFETY: a non-null channel pointer points to `frames` samples, which this bus
+                // owns.
                 let samples = unsafe { std::slice::from_raw_parts_mut(ptr, frames) };
                 for (frame, sample) in samples.iter_mut().enumerate() {
                     let key = read(0, 0, frame);

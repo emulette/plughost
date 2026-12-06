@@ -99,6 +99,8 @@ impl Plugin {
         }
         // As `set_parameter`, the controller's answer is not checked: some plugins refuse every
         // `setParamNormalized` and take the change only through `performEdit`.
+        // SAFETY: a ComPtr keeps the controller alive, the handler is this host's own, and both
+        // calls take plain values.
         unsafe {
             self.controller.setParamNormalized(id, value);
             if self.handler.performEdit(id, value) != kResultOk {

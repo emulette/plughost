@@ -291,9 +291,10 @@ pub unsafe fn load(
         #[cfg(all(feature = "au", target_os = "macos"))]
         (plughost_core::PluginFormat::AudioUnit, bundle) => {
             let class_id = plugin.id().class_id().as_str();
-            // SAFETY: the caller accepts running the plugin's code.
             let plugin = match bundle {
+                // SAFETY: the caller accepts running the plugin's code.
                 Some(bundle) => unsafe { au::Plugin::from_bundle(bundle, class_id) },
+                // SAFETY: the caller accepts running the plugin's code.
                 None => unsafe { au::Plugin::new(class_id) },
             }?;
             Ok(Box::new(plugin))
@@ -429,6 +430,7 @@ impl HostedPlugin for vst3::Plugin {
         parent: *mut c_void,
         resize: ResizeRequest,
     ) -> Result<EditorView, Error> {
+        // SAFETY: the caller guarantees `parent` is a live native view, as this method requires.
         let (width, height) = unsafe { vst3::Plugin::open_editor(self, parent, resize)? };
         Ok(EditorView::Embedded { width, height })
     }
@@ -614,6 +616,7 @@ impl HostedPlugin for au::Plugin {
         parent: *mut c_void,
         resize: ResizeRequest,
     ) -> Result<EditorView, Error> {
+        // SAFETY: the caller guarantees `parent` is a live native view, as this method requires.
         let (width, height) = unsafe { au::Plugin::open_editor(self, parent, resize)? };
         Ok(EditorView::Embedded { width, height })
     }
@@ -791,6 +794,7 @@ impl HostedPlugin for clap::Plugin {
         parent: *mut c_void,
         resize: ResizeRequest,
     ) -> Result<EditorView, Error> {
+        // SAFETY: the caller guarantees `parent` is a live native view, as this method requires.
         Ok(unsafe { clap::Plugin::open_editor(self, parent, resize)? })
     }
 

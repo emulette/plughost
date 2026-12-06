@@ -135,8 +135,10 @@ define_class!(
         #[unsafe(method(allocateRenderResourcesAndReturnError:))]
         fn allocate(&self, error: *mut *mut NSError) -> Bool {
             let allocated: Bool =
+                // SAFETY: forwards the error out-parameter AudioToolbox passed to the superclass.
                 unsafe { msg_send![super(self), allocateRenderResourcesAndReturnError: error] };
             *self.ivars().send.lock().unwrap() =
+                // SAFETY: the getter returns the host's live MIDI output block or null.
                 unsafe { RcBlock::copy(self.MIDIOutputEventBlock()) };
             allocated
         }
@@ -161,6 +163,7 @@ define_class!(
                             )
                         };
                         for buffer in buffers.iter().filter(|buffer| !buffer.mData.is_null()) {
+                            // SAFETY: a non-null buffer holds `mDataByteSize` bytes.
                             unsafe {
                                 std::ptr::write_bytes(
                                     buffer.mData.cast::<u8>(),
@@ -177,6 +180,8 @@ define_class!(
                         // SAFETY: the list and its MIDI bytes are valid during this call.
                         while let Some(current) = unsafe { event.as_ref() } {
                             if matches!(current.kind, MIDI | SYSEX) {
+                                // SAFETY: the event's bytes hold `length` bytes, valid during this
+                                // call.
                                 let bytes = unsafe {
                                     std::slice::from_raw_parts(
                                         current.data.as_ptr(),
@@ -204,10 +209,12 @@ impl EchoUnit {
         error: *mut *mut NSError,
     ) -> Option<Retained<Self>> {
         let this = this.set_ivars(Ivars::default());
+        // SAFETY: forwards the arguments AudioToolbox passed to the superclass's initializer.
         let this: Option<Retained<Self>> = unsafe {
             msg_send![super(this), initWithComponentDescription: description, options: options, error: error]
         };
         let this = this?;
+        // SAFETY: the allocation is fresh.
         let format = unsafe {
             AVAudioFormat::initStandardFormatWithSampleRate_channels(
                 AVAudioFormat::alloc(),
@@ -216,7 +223,10 @@ impl EchoUnit {
             )
         }?;
         let bus: Result<Retained<AUAudioUnitBus>, Retained<NSError>> =
+            // SAFETY: the allocation is fresh, `format` is live, and the error returns through
+            // objc2's out-parameter.
             unsafe { msg_send![AUAudioUnitBus::alloc(), initWithFormat: &*format, error: _] };
+        // SAFETY: the allocation is fresh, `this` is the initialized unit, and the buses are live.
         let array = |kind, buses: &[Retained<AUAudioUnitBus>]| unsafe {
             AUAudioUnitBusArray::initWithAudioUnit_busType_busses(
                 AUAudioUnitBusArray::alloc(),
@@ -240,6 +250,7 @@ impl EchoUnit {
 /// Registers the unit once and returns its class ID.
 fn class_id() -> String {
     static REGISTER: Once = Once::new();
+    // SAFETY: the class is an AUAudioUnit subclass, and the description and name are values.
     REGISTER.call_once(|| unsafe {
         AUAudioUnit::registerSubclass_asComponentDescription_name_version(
             EchoUnit::class(),

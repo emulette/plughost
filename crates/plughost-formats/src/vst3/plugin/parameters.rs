@@ -21,6 +21,7 @@ impl Plugin {
             validate_normalized(default).map_err(|_| Vst3Error::ParameterResult)?;
         }
         let groups = if let Some(units) = self.controller.cast::<IUnitInfo>() {
+            // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
             let count = unsafe { units.getUnitCount() };
             let mut current = parameters.unit(index);
             let mut seen = std::collections::HashSet::new();
@@ -30,7 +31,10 @@ impl Plugin {
                     return Err(Vst3Error::ParameterGroups);
                 }
                 let unit = (0..count).find_map(|index| {
+                    // SAFETY: UnitInfo is plain C data the plugin fills in.
                     let mut unit: UnitInfo = unsafe { std::mem::zeroed() };
+                    // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are
+                    // locals.
                     (unsafe { units.getUnitInfo(index, &mut unit) } == kResultOk
                         && unit.id == current)
                         .then_some(unit)
@@ -75,6 +79,7 @@ impl Plugin {
         let id = self.parameter_id(id)?;
         validate_normalized(value).map_err(Vst3Error::Input)?;
         let mut text: String128 = [0; 128];
+        // SAFETY: a ComPtr keeps the interface alive, and `text` is a local String128.
         let result = unsafe { self.controller.getParamStringByValue(id, value, &mut text) };
         if result != kResultOk {
             return Err(Vst3Error::ParameterConversion);
@@ -88,6 +93,8 @@ impl Plugin {
         validate_parameter_text(text).map_err(Vst3Error::Input)?;
         let mut wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
         let mut value = 0.0;
+        // SAFETY: a ComPtr keeps the interface alive, `wide` is a NUL-terminated local, and `value`
+        // a local.
         let result = unsafe {
             self.controller
                 .getParamValueByString(id, wide.as_mut_ptr(), &mut value)
@@ -103,6 +110,7 @@ impl Plugin {
     pub(crate) fn parameter_to_plain(&self, id: u64, value: f64) -> Result<f64, Vst3Error> {
         let id = self.parameter_id(id)?;
         validate_normalized(value).map_err(Vst3Error::Input)?;
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         let plain = unsafe { self.controller.normalizedParamToPlain(id, value) };
         if !plain.is_finite() {
             return Err(Vst3Error::ParameterResult);
@@ -116,6 +124,7 @@ impl Plugin {
         if !plain.is_finite() {
             return Err(Vst3Error::Input(InputError::PlainParameterValue));
         }
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         let value = unsafe { self.controller.plainParamToNormalized(id, plain) };
         validate_normalized(value).map_err(|_| Vst3Error::ParameterResult)?;
         Ok(value)

@@ -73,8 +73,8 @@ fn load_a_module_without_a_factory() {
     }
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/test-plugins/plughost-test-no-factory.vst3");
-    // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
     assert_eq!(
+        // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
         unsafe { Module::load(&path) }.unwrap_err().kind(),
         FailureKind::Load
     );

@@ -112,9 +112,11 @@ impl Module {
     fn audio_classes(&self) -> Vec<(TUID, PluginInfo)> {
         // SAFETY: the info structs are plain C data the factory fills in.
         let mut factory_info: PFactoryInfo = unsafe { std::mem::zeroed() };
+        // SAFETY: a ComPtr keeps the factory alive, and `factory_info` is a local.
         unsafe { self.factory.getFactoryInfo(&mut factory_info) };
         let factory_vendor = c_string(&factory_info.vendor);
 
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         let count = unsafe { self.factory.countClasses() };
         let mut classes = Vec::new();
         for index in 0..count {
@@ -160,7 +162,9 @@ impl Module {
     fn class_info(&self, index: i32) -> Option<ClassInfo> {
         // SAFETY: the info structs are plain C data the factory fills in.
         if let Some(factory3) = self.factory.cast::<IPluginFactory3>() {
+            // SAFETY: PClassInfoW is plain C data the factory fills in.
             let mut info: PClassInfoW = unsafe { std::mem::zeroed() };
+            // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
             if unsafe { factory3.getClassInfoUnicode(index, &mut info) } == kResultOk {
                 return Some(ClassInfo {
                     cid: info.cid,
@@ -174,7 +178,9 @@ impl Module {
             }
         }
         if let Some(factory2) = self.factory.cast::<IPluginFactory2>() {
+            // SAFETY: PClassInfo2 is plain C data the factory fills in.
             let mut info: PClassInfo2 = unsafe { std::mem::zeroed() };
+            // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
             if unsafe { factory2.getClassInfo2(index, &mut info) } == kResultOk {
                 return Some(ClassInfo {
                     cid: info.cid,
@@ -187,7 +193,9 @@ impl Module {
                 });
             }
         }
+        // SAFETY: PClassInfo is plain C data the factory fills in.
         let mut info: PClassInfo = unsafe { std::mem::zeroed() };
+        // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
         (unsafe { self.factory.getClassInfo(index, &mut info) } == kResultOk).then(|| ClassInfo {
             cid: info.cid,
             category: c_string(&info.category),
@@ -272,6 +280,8 @@ mod platform {
             // SAFETY: bundleEntry has this signature in the VST3 module ABI.
             let entry: BundleEntry = unsafe { std::mem::transmute(entry) };
             let bundle_ref = &*binary.bundle as *const CFBundle as *mut c_void;
+            // SAFETY: the entry point has this signature, and the bundle reference outlives the
+            // module.
             if !unsafe { entry(bundle_ref) } {
                 return Err(Vst3Error::EntryFailed);
             }
@@ -282,6 +292,8 @@ mod platform {
             };
             // SAFETY: GetPluginFactory has this signature in the VST3 module ABI.
             let get_factory: GetPluginFactory = unsafe { std::mem::transmute(get_factory) };
+            // SAFETY: the module was entered, and GetPluginFactory returns an owned reference or
+            // null.
             let factory = unsafe { get_factory() };
             Ok((binary, factory))
         }
@@ -290,6 +302,8 @@ mod platform {
             if let Some(exit) = self.function(&["bundleExit", "BundleExit"]) {
                 // SAFETY: bundleExit has this signature in the VST3 module ABI.
                 let exit: BundleExit = unsafe { std::mem::transmute(exit) };
+                // SAFETY: the module was entered, and it is exited once, after its factory is
+                // released.
                 unsafe { exit() };
             }
         }

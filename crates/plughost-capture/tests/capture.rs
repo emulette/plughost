@@ -38,6 +38,7 @@ fn display() -> u32 {
     std::env::var("PLUGHOST_TEST_DISPLAY")
         .ok()
         .and_then(|display| display.parse().ok())
+        // SAFETY: CGMainDisplayID takes no argument.
         .unwrap_or_else(|| unsafe { CGMainDisplayID() })
 }
 
@@ -107,11 +108,13 @@ fn pixel(frame: &Frame, x: f64, y: f64) -> [u8; 3] {
     let buffer: CFRetained<CVPixelBuffer> =
         unsafe { CFRetained::retain(frame.pixel_buffer().cast()) };
     let flags = CVPixelBufferLockFlags::ReadOnly;
+    // SAFETY: `buffer` is a live pixel buffer, unlocked below with the same flags.
     assert_eq!(unsafe { CVPixelBufferLockBaseAddress(&buffer, flags) }, 0);
     let row = (y * frame.scale()) as usize;
     let column = (x * frame.scale()) as usize;
     let base = CVPixelBufferGetBaseAddress(&buffer).cast::<u8>();
     let offset = row * CVPixelBufferGetBytesPerRow(&buffer) + column * 4;
+    // SAFETY: the buffer is locked, and the offset is a pixel of the frame within its rows.
     let bgr = unsafe {
         [
             *base.add(offset),
@@ -119,6 +122,7 @@ fn pixel(frame: &Frame, x: f64, y: f64) -> [u8; 3] {
             *base.add(offset + 2),
         ]
     };
+    // SAFETY: `buffer` was locked above with the same flags.
     unsafe { CVPixelBufferUnlockBaseAddress(&buffer, flags) };
     bgr
 }

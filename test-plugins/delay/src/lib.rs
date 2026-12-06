@@ -225,6 +225,7 @@ struct Delay {
 
 // SAFETY: the component handler is only called from the thread the host calls the controller on.
 unsafe impl Send for Delay {}
+// SAFETY: as for Send: every field shared between threads is a mutex, an atomic or immutable.
 unsafe impl Sync for Delay {}
 
 impl Delay {
@@ -273,23 +274,36 @@ impl Delay {
     }
 
     /// Reads the gain from a state stream.
-    fn read_gain(state: *mut IBStream) -> Option<f64> {
+    ///
+    /// # Safety
+    ///
+    /// `state` is a valid stream, or null, for the duration of the call.
+    unsafe fn read_gain(state: *mut IBStream) -> Option<f64> {
+        // SAFETY: the caller passes a valid stream or null, which gives `None`.
         let stream = unsafe { ComRef::from_raw(state) }?;
         let mut bytes = [0u8; 8];
         let mut read = 0;
+        // SAFETY: `stream` is live for this call and `bytes` has room for the 8 bytes asked for.
         let result = unsafe { stream.read(bytes.as_mut_ptr().cast(), 8, &mut read) };
         (result == kResultOk && read == 8).then(|| f64::from_le_bytes(bytes))
     }
 
     /// Whether the stream's attributes mark it as project state.
-    fn is_project_state(state: *mut IBStream) -> bool {
+    ///
+    /// # Safety
+    ///
+    /// `state` is a valid stream, or null, for the duration of the call.
+    unsafe fn is_project_state(state: *mut IBStream) -> bool {
+        // SAFETY: the caller passes a valid stream or null, which gives `None`.
         let Some(attributes) = unsafe { ComRef::from_raw(state) }
             .and_then(|stream| stream.cast::<IStreamAttributes>())
+            // SAFETY: `stream` is live and returns its attribute list, or null, which gives `None`.
             .and_then(|stream| unsafe { ComRef::from_raw(stream.getAttributes()) })
         else {
             return false;
         };
         let mut value: [TChar; 64] = [0; 64];
+        // SAFETY: `value` has room for the size passed and the key is a NUL-terminated string.
         let found = unsafe {
             attributes.getString(
                 c"StateType".as_ptr(),
@@ -302,19 +316,31 @@ impl Delay {
     }
 
     /// Takes the last gain change of the block.
-    fn apply_changes(&self, data: &ProcessData) {
+    ///
+    /// # Safety
+    ///
+    /// `data`'s parameter change list is valid, or null, for the duration of the call.
+    unsafe fn apply_changes(&self, data: &ProcessData) {
+        // SAFETY: the caller passes a valid change list or null, which gives `None`.
         let Some(changes) = (unsafe { ComRef::from_raw(data.inputParameterChanges) }) else {
             return;
         };
+        // SAFETY: `changes` is a live change list for this call.
         for index in 0..unsafe { changes.getParameterCount() } {
+            // SAFETY: `changes` is live and the index is below its count; a null queue gives
+            // `None`.
             let Some(queue) = (unsafe { ComRef::from_raw(changes.getParameterData(index)) }) else {
                 continue;
             };
+            // SAFETY: `queue` is a live queue of `changes`.
             let points = unsafe { queue.getPointCount() };
             let (mut offset, mut value) = (0, 0.0);
             if points > 0
+                // SAFETY: `queue` is live, the point index is below its count, and both outputs are
+                // locals.
                 && unsafe { queue.getPoint(points - 1, &mut offset, &mut value) } == kResultOk
             {
+                // SAFETY: `queue` is a live queue of `changes`.
                 match unsafe { queue.getParameterId() } {
                     GAIN => *lock(&self.gain) = value,
                     PROGRAM => *lock(&self.gain) = program_gain(value),
@@ -324,6 +350,11 @@ impl Delay {
         }
     }
 
+    /// Delays each of the two channels and applies `gains`, one per frame.
+    ///
+    /// # Safety
+    ///
+    /// `inputs` and `outputs` each hold two channel pointers, each to `frames` samples of type `S`.
     unsafe fn run<S: Copy + Into<f64>>(
         &self,
         inputs: *mut *mut S,
@@ -336,6 +367,9 @@ impl Delay {
         let mut lines = lock(&self.lines);
         let probe = lock(&self.values)[4] >= 0.5;
         for (channel, line) in lines.iter_mut().enumerate() {
+            // SAFETY: the host passes `frames` samples in each of the bus's channels, which
+            // `process_block`
+            // checked are two on each side.
             let (input, output) = unsafe {
                 (
                     std::slice::from_raw_parts(*inputs.add(channel), frames),
@@ -401,11 +435,14 @@ impl Class for Delay {
 impl IPluginBaseTrait for Delay {
     unsafe fn initialize(&self, context: *mut FUnknown) -> tresult {
         let Some(host) =
+            // SAFETY: the host passes its context, or null, for the duration of the call; null
+            // gives `None`.
             (unsafe { ComRef::from_raw(context) }).and_then(|c| c.cast::<IHostApplication>())
         else {
             return kInvalidArgument;
         };
         let mut name = [0; 128];
+        // SAFETY: `host` is live and `name` is the String128 `getName` writes.
         if unsafe { host.getName(&mut name) } != kResultOk {
             return kInvalidArgument;
         }
@@ -444,6 +481,7 @@ impl IComponentTrait for Delay {
         if media != MediaTypes_::kAudio as i32 || index != 0 {
             return kInvalidArgument;
         }
+        // SAFETY: the host passes a valid BusInfo to fill.
         let bus = unsafe { &mut *bus };
         bus.mediaType = media;
         bus.direction = dir;
@@ -493,6 +531,7 @@ impl IComponentTrait for Delay {
                 && let Some(handler) = lock(&self.handler).clone()
             {
                 use vst3::Steinberg::Vst::RestartFlags_::kIoChanged;
+                // SAFETY: `handler` is the live handler the host set.
                 unsafe { handler.restartComponent(kIoChanged as int32) };
             }
         }
@@ -500,10 +539,12 @@ impl IComponentTrait for Delay {
     }
 
     unsafe fn setState(&self, state: *mut IBStream) -> tresult {
-        let Some(gain) = Delay::read_gain(state) else {
+        // SAFETY: the host passes a valid stream, or null, for the duration of the call.
+        let Some(gain) = (unsafe { Delay::read_gain(state) }) else {
             return kResultFalse;
         };
-        let project = if Delay::is_project_state(state) {
+        // SAFETY: as above.
+        let project = if unsafe { Delay::is_project_state(state) } {
             1.0
         } else {
             0.0
@@ -518,6 +559,8 @@ impl IComponentTrait for Delay {
     }
 
     unsafe fn getState(&self, state: *mut IBStream) -> tresult {
+        // SAFETY: the host passes a valid stream, or null, for the duration of the call; null gives
+        // `None`.
         let Some(stream) = (unsafe { ComRef::from_raw(state) }) else {
             return kInvalidArgument;
         };
@@ -531,10 +574,12 @@ impl IComponentTrait for Delay {
         let gain = *lock(&self.gain);
         let bytes = gain.to_le_bytes();
         let mut written = 0;
+        // SAFETY: `stream` is live and only reads the 8 bytes of `bytes`.
         let result = unsafe { stream.write(bytes.as_ptr().cast_mut().cast(), 8, &mut written) };
         if variant() == Variant::LargeState {
             state_payload::write(gain, |bytes| {
                 // Deliberately ignore rejected writes, as a misbehaving native plugin might.
+                // SAFETY: `stream` is live and only reads `bytes`, whose length is passed.
                 unsafe {
                     stream.write(
                         bytes.as_ptr().cast_mut().cast(),
@@ -559,6 +604,7 @@ impl IAudioProcessorTrait for Delay {
         if num_ins != 1 || num_outs != 1 {
             return kResultFalse;
         }
+        // SAFETY: the host passes one arrangement per bus, and there is one bus each way.
         let (input, output) = unsafe { (*inputs, *outputs) };
         if input == SpeakerArr::kStereo && output == SpeakerArr::kStereo {
             *lock(&self.arrangement) = SpeakerArr::kStereo;
@@ -587,6 +633,7 @@ impl IAudioProcessorTrait for Delay {
         if index != 0 {
             return kInvalidArgument;
         }
+        // SAFETY: the host passes a valid arrangement to fill for bus 0.
         unsafe { *arrangement = *lock(&self.arrangement) };
         kResultOk
     }
@@ -618,11 +665,13 @@ impl IAudioProcessorTrait for Delay {
 
     unsafe fn process(&self, data: *mut ProcessData) -> tresult {
         if variant() != Variant::ThreadCheck {
+            // SAFETY: the host passes valid process data for the duration of the call.
             return unsafe { self.process_block(data) };
         }
         self.processing.store(true, Ordering::SeqCst);
         // Long enough for a query from another thread to land in it.
         std::thread::sleep(std::time::Duration::from_micros(200));
+        // SAFETY: the host passes valid process data for the duration of the call.
         let result = unsafe { self.process_block(data) };
         self.processing.store(false, Ordering::SeqCst);
         result
@@ -640,14 +689,16 @@ impl IAudioProcessorTrait for Delay {
 
 impl IEditControllerTrait for Delay {
     unsafe fn setComponentState(&self, state: *mut IBStream) -> tresult {
-        if let Some(gain) = Delay::read_gain(state) {
+        // SAFETY: the host passes a valid stream, or null, for the duration of the call.
+        if let Some(gain) = unsafe { Delay::read_gain(state) } {
             lock(&self.values)[GAIN as usize] = gain;
         }
         kResultOk
     }
 
     unsafe fn setState(&self, state: *mut IBStream) -> tresult {
-        if let Some(value) = Delay::read_gain(state) {
+        // SAFETY: the host passes a valid stream, or null, for the duration of the call.
+        if let Some(value) = unsafe { Delay::read_gain(state) } {
             lock(&self.values)[GAIN as usize] = value;
             if value < 0.0 {
                 return kResultFalse;
@@ -673,6 +724,7 @@ impl IEditControllerTrait for Delay {
         } else {
             flags
         };
+        // SAFETY: the host passes a valid ParameterInfo to fill.
         let info = unsafe { &mut *info };
         info.id = index as ParamID;
         copy_wide(title, &mut info.title);
@@ -699,6 +751,7 @@ impl IEditControllerTrait for Delay {
         string: *mut String128,
     ) -> tresult {
         if id == PROGRAM {
+            // SAFETY: the host passes a String128 to fill, or null, which gives `None`.
             let Some(string) = (unsafe { string.as_mut() }) else {
                 return kInvalidArgument;
             };
@@ -709,6 +762,7 @@ impl IEditControllerTrait for Delay {
             return kResultOk;
         }
         if id == GAIN_CONTROLLER {
+            // SAFETY: the host passes a String128 to fill, or null, which gives `None`.
             if let Some(string) = unsafe { string.as_mut() } {
                 copy_wide(if value < 0.5 { "Volume" } else { "Expression" }, string);
                 return kResultOk;
@@ -718,6 +772,7 @@ impl IEditControllerTrait for Delay {
         if id != GAIN {
             return kNotImplemented;
         }
+        // SAFETY: the host passes a String128 to fill, or null, which gives `None`.
         let Some(string) = (unsafe { string.as_mut() }) else {
             return kInvalidArgument;
         };
@@ -735,9 +790,11 @@ impl IEditControllerTrait for Delay {
             return kInvalidArgument;
         }
         let mut length = 0;
+        // SAFETY: `string` is non-null and NUL-terminated, read at most 4096 units into it.
         while length < 4096 && unsafe { *string.add(length) } != 0 {
             length += 1;
         }
+        // SAFETY: the loop above found `length` units before the terminator.
         let text = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(string, length) });
         let Some(plain) = text
             .trim()
@@ -749,6 +806,7 @@ impl IEditControllerTrait for Delay {
         if !plain.is_finite() || !(0.0..=100.0).contains(&plain) {
             return kResultFalse;
         }
+        // SAFETY: `value` is non-null, checked above, and points to the value to fill.
         unsafe {
             *value = (plain / 100.0).sqrt();
         }
@@ -790,6 +848,7 @@ impl IEditControllerTrait for Delay {
         if std::thread::current().id() != self.owner {
             if let Some(handler) = lock(&self.handler).clone() {
                 use vst3::Steinberg::Vst::RestartFlags_::kReloadComponent;
+                // SAFETY: `handler` is the live handler the host set.
                 unsafe { handler.restartComponent(kReloadComponent as int32) };
             }
             return kResultFalse;
@@ -813,6 +872,8 @@ impl IEditControllerTrait for Delay {
         {
             use vst3::Steinberg::Vst::RestartFlags_::{kParamTitlesChanged, kParamValuesChanged};
             use vst3::Steinberg::Vst::{IComponentHandler2, IComponentHandler2Trait};
+            // SAFETY: `handler` is the live handler the host set, and the cast gives a live
+            // interface or `None`.
             unsafe {
                 if value > 0.5 {
                     handler.beginEdit(GAIN);
@@ -829,6 +890,7 @@ impl IEditControllerTrait for Delay {
             && changed
             && let Some(handler) = &handler
         {
+            // SAFETY: `handler` is the live handler the host set.
             unsafe { handler.restartComponent(kMidiCCAssignmentChanged as int32) };
         }
         if id == RESTART_PROBE
@@ -837,12 +899,15 @@ impl IEditControllerTrait for Delay {
             && let Some(handler) = handler
         {
             use vst3::Steinberg::Vst::RestartFlags_::kIoChanged;
+            // SAFETY: `handler` is the live handler the host set.
             unsafe { handler.restartComponent(kIoChanged as int32) };
         }
         kResultOk
     }
 
     unsafe fn setComponentHandler(&self, handler: *mut IComponentHandler) -> tresult {
+        // SAFETY: the host passes its handler, or null, which gives `None`; `to_com_ptr` keeps it
+        // alive.
         *lock(&self.handler) = unsafe { ComRef::from_raw(handler) }.map(|h| h.to_com_ptr());
         kResultOk
     }
@@ -871,6 +936,7 @@ impl IMidiMappingTrait for Delay {
         if bus != 0 || controller as i64 != mapped as i64 {
             return kResultFalse;
         }
+        // SAFETY: the host passes a valid ParamID to fill.
         unsafe { *id = GAIN };
         kResultTrue
     }
@@ -884,6 +950,7 @@ impl Class for Factory {
 
 impl IPluginFactoryTrait for Factory {
     unsafe fn getFactoryInfo(&self, info: *mut PFactoryInfo) -> tresult {
+        // SAFETY: the host passes a valid PFactoryInfo to fill.
         let info = unsafe { &mut *info };
         copy_c("plughost", &mut info.vendor);
         copy_c("", &mut info.url);
@@ -900,6 +967,7 @@ impl IPluginFactoryTrait for Factory {
         if index != 0 {
             return kInvalidArgument;
         }
+        // SAFETY: the host passes a valid PClassInfo to fill.
         let info = unsafe { &mut *info };
         info.cid = class_id();
         info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
@@ -914,6 +982,7 @@ impl IPluginFactoryTrait for Factory {
         iid: FIDString,
         obj: *mut *mut c_void,
     ) -> tresult {
+        // SAFETY: the host passes a 16-byte class ID.
         if unsafe { *(cid as *const TUID) } != class_id() {
             return kInvalidArgument;
         }
@@ -924,6 +993,8 @@ impl IPluginFactoryTrait for Factory {
             return kResultFalse;
         };
         let ptr = instance.as_ptr();
+        // SAFETY: `ptr` is the live instance just made, and the host passes a valid IID and out
+        // pointer.
         unsafe { ((*(*ptr).vtbl).queryInterface)(ptr, iid as *mut TUID, obj) }
     }
 }
@@ -933,6 +1004,7 @@ impl IPluginFactory2Trait for Factory {
         if index != 0 {
             return kInvalidArgument;
         }
+        // SAFETY: the host passes a valid PClassInfo2 to fill.
         let info = unsafe { &mut *info };
         info.cid = class_id();
         info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
@@ -1012,7 +1084,13 @@ impl IProcessContextRequirementsTrait for Delay {
 }
 
 impl Delay {
+    /// Processes one block of `data`.
+    ///
+    /// # Safety
+    ///
+    /// `data` is valid process data, as the host passes to `process`, for the duration of the call.
     unsafe fn process_block(&self, data: *mut ProcessData) -> tresult {
+        // SAFETY: the caller passes valid process data for the duration of the call.
         let data = unsafe { &*data };
         // The `start-failure` variant fails its first block with audio, before it takes the
         // block's parameter changes.
@@ -1026,6 +1104,7 @@ impl Delay {
             self.mapping_probe.process();
         }
         if variant() == Variant::ContextRequired {
+            // SAFETY: the host passes the process context, or null, which gives `None`.
             let Some(context) = (unsafe { data.processContext.as_ref() }) else {
                 return kInvalidArgument;
             };
@@ -1039,12 +1118,20 @@ impl Delay {
             }
         }
         let mut gains = vec![*lock(&self.gain); data.numSamples as usize];
+        // SAFETY: the host passes the change list, or null, for the duration of `process`.
         if let Some(changes) = unsafe { ComRef::from_raw(data.inputParameterChanges) } {
+            // SAFETY: `changes` is a live change list for this call.
             for index in 0..unsafe { changes.getParameterCount() } {
+                // SAFETY: `changes` is live and the index is below its count; a null queue gives
+                // `None`.
                 if let Some(queue) = unsafe { ComRef::from_raw(changes.getParameterData(index)) } {
+                    // SAFETY: `queue` is a live queue of `changes`.
                     for point in 0..unsafe { queue.getPointCount() } {
                         let (mut offset, mut value) = (0, 0.0);
+                        // SAFETY: `queue` is live, the point index is below its count, and both
+                        // outputs are locals.
                         if unsafe { queue.getPoint(point, &mut offset, &mut value) } == kResultOk {
+                            // SAFETY: `queue` is a live queue of `changes`.
                             match unsafe { queue.getParameterId() } {
                                 GAIN if (offset as usize) < gains.len() => {
                                     gains[offset as usize..].fill(value)
@@ -1061,14 +1148,20 @@ impl Delay {
                 }
             }
         }
-        self.apply_changes(data);
+        // SAFETY: the host passes the change list, or null, for the duration of `process`.
+        unsafe { self.apply_changes(data) };
         if lock(&self.values)[EVENT_PROBE as usize] > 0.5
+            // SAFETY: the host passes the output change list, or null, for the duration of
+            // `process`.
             && let Some(changes) = unsafe { ComRef::from_raw(data.outputParameterChanges) }
         {
             let mut index = 0;
             if let Some(queue) =
+                // SAFETY: `changes` is live and `index` is a local the call fills; a null queue
+                // gives `None`.
                 unsafe { ComRef::from_raw(changes.addParameterData(&GAIN, &mut index)) }
             {
+                // SAFETY: `queue` is the live queue just added and `index` is a local.
                 unsafe {
                     queue.addPoint(0, 0.375, &mut index);
                 }
@@ -1085,6 +1178,7 @@ impl Delay {
                 && let Some(handler) = lock(&self.handler).clone()
             {
                 use vst3::Steinberg::Vst::RestartFlags_::kLatencyChanged;
+                // SAFETY: `handler` is the live handler the host set.
                 unsafe { handler.restartComponent(kLatencyChanged as int32) };
             }
         }
@@ -1097,11 +1191,14 @@ impl Delay {
         if matches!(variant(), Variant::CrashInProcess | Variant::HangInProcess) {
             fail();
         }
+        // SAFETY: at least one bus each way, checked above, so both bus pointers are valid.
         let (input, output) = unsafe { (&*data.inputs, &*data.outputs) };
         if input.numChannels != 2 || output.numChannels != 2 {
             return kInvalidArgument;
         }
         let frames = data.numSamples as usize;
+        // SAFETY: the buses hold two channels of `frames` samples in the sample size the host set,
+        // checked above.
         unsafe {
             if data.symbolicSampleSize == SymbolicSampleSizes_::kSample64 as i32 {
                 self.run(

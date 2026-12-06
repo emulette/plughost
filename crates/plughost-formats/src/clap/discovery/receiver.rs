@@ -43,6 +43,9 @@ impl Receiver {
     fn current(&mut self) -> Result<&mut DiscoveredPreset, ClapError> {
         self.presets.last_mut().ok_or(ClapError::PresetMetadata)
     }
+    /// # Safety
+    ///
+    /// A non-null `ptr` must be a NUL-terminated string valid for the call.
     unsafe fn text(&mut self, ptr: *const c_char) -> Result<String, ClapError> {
         if ptr.is_null() {
             return Err(ClapError::PresetMetadata);
@@ -50,14 +53,26 @@ impl Receiver {
         // SAFETY: provider callback strings must be valid nul-terminated strings for the call.
         text(unsafe { CStr::from_ptr(ptr) })
     }
+    /// # Safety
+    ///
+    /// As [`Receiver::text`].
     unsafe fn optional(&mut self, ptr: *const c_char) -> Result<Option<String>, ClapError> {
         if ptr.is_null() {
             Ok(None)
         } else {
+            // SAFETY: a non-null `ptr` is a NUL-terminated string valid for the call, as this
+            // function requires.
             unsafe { self.text(ptr) }.map(Some)
         }
     }
 }
+/// Runs `action` on the receiver `raw` names, unless an earlier callback failed, and keeps its
+/// error.
+///
+/// # Safety
+///
+/// `raw` must be what [`Receiver::raw`] returned, for a receiver nothing else uses during the
+/// call.
 unsafe fn receive(
     raw: *const Raw,
     action: impl FnOnce(&mut Receiver) -> Result<(), ClapError>,
@@ -75,12 +90,20 @@ unsafe fn receive(
         }
     }
 }
+/// # Safety
+///
+/// The CLAP preset discovery contract: `raw` is what [`Receiver::raw`] returned, and every
+/// pointer is null or valid for the call, each string NUL-terminated.
 unsafe extern "C" fn on_error(raw: *const Raw, _code: i32, _message: *const c_char) {
     // SAFETY: callback arguments obey the provider callback contract.
     unsafe {
         receive(raw, |_| Err(ClapError::PresetDiscovery));
     }
 }
+/// # Safety
+///
+/// The CLAP preset discovery contract: `raw` is what [`Receiver::raw`] returned, and every
+/// pointer is null or valid for the call, each string NUL-terminated.
 unsafe extern "C" fn begin_preset(
     raw: *const Raw,
     name: *const c_char,
@@ -125,6 +148,10 @@ unsafe extern "C" fn begin_preset(
         })
     }
 }
+/// # Safety
+///
+/// The CLAP preset discovery contract: `raw` is what [`Receiver::raw`] returned, and every
+/// pointer is null or valid for the call, each string NUL-terminated.
 unsafe extern "C" fn add_plugin_id(raw: *const Raw, id: *const clap_universal_plugin_id) {
     // SAFETY: the provider's ID and strings remain valid for this callback.
     unsafe {
@@ -145,6 +172,10 @@ unsafe extern "C" fn add_plugin_id(raw: *const Raw, id: *const clap_universal_pl
 }
 macro_rules! text_callback {
     ($name:ident,$field:ident,$action:ident) => {
+        /// # Safety
+        ///
+        /// The CLAP preset discovery contract: `raw` is what [`Receiver::raw`] returned, and
+        /// every pointer is null or valid for the call, each string NUL-terminated.
         unsafe extern "C" fn $name(raw:*const Raw,value:*const c_char) {
             // SAFETY: callback strings remain valid for the synchronous call.
             unsafe { receive(raw, |r| { let value = r.text(value)?; text_callback!(@set r.current()?.$field,value,$action); Ok(()) }); }
@@ -157,6 +188,10 @@ text_callback!(set_soundpack_id, soundpack_id, set);
 text_callback!(add_creator, creators, push);
 text_callback!(set_description, description, set);
 text_callback!(add_feature, features, push);
+/// # Safety
+///
+/// The CLAP preset discovery contract: `raw` is what [`Receiver::raw`] returned, and every
+/// pointer is null or valid for the call, each string NUL-terminated.
 unsafe extern "C" fn set_flags(raw: *const Raw, flags: u32) {
     // SAFETY: receiver is borrowed for this callback.
     unsafe {
@@ -166,6 +201,10 @@ unsafe extern "C" fn set_flags(raw: *const Raw, flags: u32) {
         });
     }
 }
+/// # Safety
+///
+/// The CLAP preset discovery contract: `raw` is what [`Receiver::raw`] returned, and every
+/// pointer is null or valid for the call, each string NUL-terminated.
 unsafe extern "C" fn set_timestamps(raw: *const Raw, creation: u64, modification: u64) {
     // SAFETY: receiver is borrowed for this callback.
     unsafe {
@@ -177,6 +216,10 @@ unsafe extern "C" fn set_timestamps(raw: *const Raw, creation: u64, modification
         });
     }
 }
+/// # Safety
+///
+/// The CLAP preset discovery contract: `raw` is what [`Receiver::raw`] returned, and every
+/// pointer is null or valid for the call, each string NUL-terminated.
 unsafe extern "C" fn add_extra_info(raw: *const Raw, key: *const c_char, value: *const c_char) {
     // SAFETY: callback strings remain valid during the call.
     unsafe {

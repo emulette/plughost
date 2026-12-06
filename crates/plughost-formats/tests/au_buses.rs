@@ -97,10 +97,12 @@ impl PairedUnit {
         error: *mut *mut NSError,
     ) -> Option<Retained<Self>> {
         let this = this.set_ivars(Ivars::default());
+        // SAFETY: forwards the arguments AudioToolbox passed to the superclass's initializer.
         let this: Option<Retained<Self>> = unsafe {
             msg_send![super(this), initWithComponentDescription: description, options: options, error: error]
         };
         let this = this?;
+        // SAFETY: the allocation is fresh.
         let format = unsafe {
             AVAudioFormat::initStandardFormatWithSampleRate_channels(
                 AVAudioFormat::alloc(),
@@ -110,7 +112,11 @@ impl PairedUnit {
         }?;
         let array = |kind| -> Option<Retained<AUAudioUnitBusArray>> {
             let bus: Result<Retained<AUAudioUnitBus>, Retained<NSError>> =
+                // SAFETY: the allocation is fresh, `format` is live, and the error returns through
+                // objc2's out-parameter.
                 unsafe { msg_send![AUAudioUnitBus::alloc(), initWithFormat: &*format, error: _] };
+            // SAFETY: the allocation is fresh, `this` is the initialized unit, and the buses are
+            // live.
             Some(unsafe {
                 AUAudioUnitBusArray::initWithAudioUnit_busType_busses(
                     AUAudioUnitBusArray::alloc(),
@@ -138,6 +144,8 @@ fn class_id(kind: u32) -> String {
     };
     REGISTER.call_once(|| {
         for kind in [kAudioUnitType_MusicDevice, kAudioUnitType_Effect] {
+            // SAFETY: the class is an AUAudioUnit subclass, and the description and name are
+            // values.
             unsafe {
                 AUAudioUnit::registerSubclass_asComponentDescription_name_version(
                     PairedUnit::class(),

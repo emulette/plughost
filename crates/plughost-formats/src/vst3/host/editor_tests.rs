@@ -6,6 +6,7 @@ fn only_editor_open_requests_are_accepted_and_taken_once() {
     let owner = ComWrapper::new(ComponentHandler::default());
     let handler = owner.as_com_ref::<IComponentHandler2>().unwrap();
     assert!(!owner.take_editor_requested());
+    // SAFETY: the names are static C strings.
     unsafe {
         assert_eq!(handler.requestOpenEditor(c"other".as_ptr()), kResultFalse);
         assert_eq!(handler.requestOpenEditor(ViewType::kEditor), kResultOk);
@@ -21,6 +22,7 @@ fn host_advertises_the_plugin_interfaces_it_calls() {
     });
     let support = host.as_com_ref::<IPlugInterfaceSupport>().unwrap();
     let iid = |id: [u8; 16]| id.map(|b| b as std::ffi::c_char);
+    // SAFETY: the IDs are locals.
     unsafe {
         assert_eq!(
             support.isPlugInterfaceSupported(&iid(IMidiMapping::IID)),
@@ -37,6 +39,7 @@ fn host_advertises_the_plugin_interfaces_it_calls() {
 fn edits_past_the_range_clamp_or_resync() {
     let owner = ComWrapper::new(ComponentHandler::default());
     let handler = owner.as_com_ref::<IComponentHandler>().unwrap();
+    // SAFETY: the calls take plain values.
     unsafe {
         assert_eq!(handler.performEdit(3, 1.000_000_1), kResultOk);
         assert_eq!(handler.performEdit(4, 1.5), kInvalidArgument);

@@ -84,6 +84,7 @@ fn terminate(pid: u32) {
         rustix::process::Signal::KILL,
     )
     .unwrap();
+    // SAFETY: the process handle is checked and closed once; the calls take only it and a PID.
     #[cfg(target_os = "windows")]
     unsafe {
         use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::*};
@@ -105,6 +106,7 @@ fn stopped(pid: u32) -> bool {
         // Orphan descendants are reaped by launchd; zombies no longer execute or retain sockets.
         status.trim().is_empty() || status.trim().starts_with('Z')
     }
+    // SAFETY: the process handle is checked and closed once; the calls take only it and a PID.
     #[cfg(target_os = "windows")]
     unsafe {
         use windows_sys::Win32::{

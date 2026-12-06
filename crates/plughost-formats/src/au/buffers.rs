@@ -37,6 +37,7 @@ impl BufferList {
 
     /// Releases sample pointers and restores the owned list header after a native call.
     pub fn clear(&mut self) {
+        // SAFETY: the storage is aligned and large enough for the header and `count` buffers.
         unsafe { (*self.as_mut_ptr()).mNumberBuffers = self.count as u32 };
         for buffer in self.buffers() {
             *buffer = AudioBuffer {
@@ -50,6 +51,7 @@ impl BufferList {
     /// Points buffer `i` at channel `order[i]`, or at channel `i` without an order, and restores
     /// the native-writable header.
     pub fn point_at(&mut self, channels: &mut [&mut [f32]], order: Option<&[usize]>) {
+        // SAFETY: the storage is aligned and large enough for the header and `count` buffers.
         unsafe { (*self.as_mut_ptr()).mNumberBuffers = self.count as u32 };
         for (index, buffer) in self.buffers().iter_mut().enumerate() {
             let channel = &mut channels[order.map_or(index, |order| order[index])];
@@ -68,6 +70,7 @@ impl BufferList {
 ///
 /// `list` must point to a valid `AudioBufferList`.
 pub unsafe fn buffers_of<'a>(list: *mut AudioBufferList) -> &'a mut [AudioBuffer] {
+    // SAFETY: the caller passes a valid AudioBufferList, which holds `mNumberBuffers` buffers.
     unsafe {
         let count = (*list).mNumberBuffers as usize;
         std::slice::from_raw_parts_mut((*list).mBuffers.as_mut_ptr(), count)

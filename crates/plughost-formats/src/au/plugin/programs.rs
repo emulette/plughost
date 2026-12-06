@@ -4,6 +4,7 @@ use plughost_core::{FactoryPreset, FactoryPresetId, MAX_FACTORY_PRESETS};
 impl Plugin {
     pub(crate) fn factory_presets(&self) -> Result<Vec<FactoryPreset>, AuError> {
         let unit = self.shared_unit()?;
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         let Some(presets) = (unsafe { unit.factoryPresets() }) else {
             return Ok(Vec::new());
         };
@@ -14,12 +15,14 @@ impl Plugin {
         (0..presets.count())
             .map(|index| {
                 let preset = presets.objectAtIndex(index);
+                // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                 let number = unsafe { preset.number() } as i64;
                 if number < 0 || !seen.insert(number) {
                     return Err(AuError::FactoryPresetMetadata);
                 }
                 Ok(FactoryPreset::new(
                     FactoryPresetId::AudioUnit { number },
+                    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                     super::text(&*unsafe { preset.name() }),
                 ))
             })
@@ -41,25 +44,31 @@ impl Plugin {
         }
         let engine = lock(&self.engine);
         let unit = engine.unit()?;
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         let presets = unsafe { unit.factoryPresets() }.ok_or(AuError::FactoryPreset)?;
         if presets.count() > MAX_FACTORY_PRESETS {
             return Err(AuError::FactoryPresetMetadata);
         }
         let preset = (0..presets.count())
             .map(|index| presets.objectAtIndex(index))
+            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             .find(|preset| unsafe { preset.number() } as i64 == *number)
             .ok_or(AuError::FactoryPreset)?;
         let before = engine
             .prepared
             .is_none()
             .then(|| super::snapshot(unit, plughost_core::StatePurpose::Preset));
+        // SAFETY: a Retained keeps the unit alive, and the preset is one the unit listed.
         unsafe { unit.setCurrentPreset(Some(&preset)) };
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         let selected = unsafe { unit.currentPreset() }.ok_or(AuError::FactoryPresetSelection)?;
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         if unsafe { selected.number() } as i64 != *number {
             return Err(AuError::FactoryPresetSelection);
         }
         self.restored_unprepared = match before {
             Some(before) => {
+                // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                 let state = unsafe { unit.fullState() }.ok_or(AuError::State)?;
                 let purpose = plughost_core::StatePurpose::Preset;
                 Some(super::Restored::new(unit, before, state, purpose))

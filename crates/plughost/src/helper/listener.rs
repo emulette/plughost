@@ -69,18 +69,25 @@ mod windows {
             let interprocess::local_socket::Listener::NamedPipe(socket) = socket;
             // interprocess creates its pipe instances with FILE_FLAG_OVERLAPPED.
             let handle: OwnedHandle = socket.into();
+            // SAFETY: an unnamed manual-reset event with default security; ownership passes to
+            // OwnedHandle below.
             let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
             if event.is_null() {
                 return Err(io::Error::last_os_error());
             }
             // SAFETY: this is a new event handle; OVERLAPPED is plain C data kept in a Box.
             let event = unsafe { OwnedHandle::from_raw_handle(event) };
+            // SAFETY: OVERLAPPED is plain C data, for which all zeros is a valid value.
             let mut overlapped: Box<OVERLAPPED> = Box::new(unsafe { std::mem::zeroed() });
             overlapped.hEvent = event.as_raw_handle();
+            // SAFETY: `handle` is the overlapped pipe instance and `overlapped` is boxed, so it
+            // stays in place
+            // while the connection is pending.
             let connected = unsafe { ConnectNamedPipe(handle.as_raw_handle(), &mut *overlapped) };
             let pending = if connected != 0 {
                 false
             } else {
+                // SAFETY: GetLastError reads only the thread's last error.
                 match unsafe { GetLastError() } {
                     ERROR_PIPE_CONNECTED => false,
                     ERROR_IO_PENDING => true,
@@ -117,6 +124,7 @@ mod windows {
                 self.pending = false;
                 return Ok(true);
             }
+            // SAFETY: GetLastError reads only the thread's last error.
             match unsafe { GetLastError() } {
                 WAIT_TIMEOUT | ERROR_IO_INCOMPLETE => Ok(false),
                 error => Err(io::Error::from_raw_os_error(error as i32)),

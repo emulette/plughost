@@ -134,7 +134,7 @@ const MACHINE_MOUSE: [u32; 13] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 22, 25, 26, 27];
 /// The tap, which the window server disables when its thread answers late.
 static TAP: OnceLock<usize> = OnceLock::new();
 
-unsafe extern "C-unwind" fn machine_mouse(
+extern "C-unwind" fn machine_mouse(
     _proxy: CGEventTapProxy,
     kind: CGEventType,
     event: NonNull<CGEvent>,
@@ -180,6 +180,7 @@ pub fn keep_machine_mouse() -> bool {
             let _ = made.send(false);
             return;
         };
+        // SAFETY: the run loop mode is a constant CoreFoundation defines.
         run_loop.add_source(Some(&source), unsafe { kCFRunLoopCommonModes });
         let _ = TAP.set(CFRetained::into_raw(tap).as_ptr() as usize);
         let _ = made.send(true);

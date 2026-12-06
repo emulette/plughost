@@ -16,8 +16,14 @@ mod platform {
         _calls: Arc<AtomicU32>,
     }
 
+    /// Counts a call of the timer.
+    ///
+    /// # Safety
+    ///
+    /// `context` is the `Arc<AtomicU32>` the timer was made with, still alive.
     unsafe extern "C-unwind" fn tick(_: *mut CFRunLoopTimer, context: *mut c_void) {
-        // The owner invalidates the timer before releasing this Arc's storage.
+        // SAFETY: `context` is the timer's `Arc<AtomicU32>`, which the owner invalidates the timer
+        // before releasing.
         unsafe { &*context.cast::<AtomicU32>() }.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -30,6 +36,8 @@ mod platform {
                 release: None,
                 copyDescription: None,
             };
+            // SAFETY: `tick` reads `info` as the `Arc<AtomicU32>` the timer's owner keeps alive
+            // until it invalidates the timer in `drop`.
             let timer = unsafe {
                 CFRunLoopTimer::new(
                     None,
@@ -44,6 +52,7 @@ mod platform {
             .unwrap();
             CFRunLoop::current()
                 .unwrap()
+                // SAFETY: the default mode is a constant CoreFoundation defines.
                 .add_timer(Some(&timer), unsafe { kCFRunLoopDefaultMode });
             Self {
                 timer,
@@ -71,7 +80,7 @@ mod platform {
     }
     pub struct SystemTimer(usize);
 
-    unsafe extern "system" fn tick(_: HWND, _: u32, id: usize, _: u32) {
+    extern "system" fn tick(_: HWND, _: u32, id: usize, _: u32) {
         TIMERS.with_borrow(|timers| {
             if let Some(calls) = timers.get(&id) {
                 calls.fetch_add(1, Ordering::Relaxed);
@@ -80,6 +89,7 @@ mod platform {
     }
     impl SystemTimer {
         pub fn new(calls: Arc<AtomicU32>) -> Self {
+            // SAFETY: a thread timer with no window; `tick` matches TIMERPROC.
             let id = unsafe { SetTimer(std::ptr::null_mut(), 0, 1, Some(tick)) };
             assert_ne!(id, 0);
             TIMERS.with_borrow_mut(|timers| timers.insert(id, calls));
@@ -88,6 +98,7 @@ mod platform {
     }
     impl Drop for SystemTimer {
         fn drop(&mut self) {
+            // SAFETY: `self.0` is the thread timer `SetTimer` made, killed once.
             unsafe { KillTimer(std::ptr::null_mut(), self.0) };
             TIMERS.with_borrow_mut(|timers| timers.remove(&self.0));
         }

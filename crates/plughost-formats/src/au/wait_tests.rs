@@ -15,8 +15,11 @@ fn completion_can_arrive_from_another_thread_or_the_waiting_run_loop() {
         assert_eq!(completed.wait(), 23);
         thread.join().unwrap();
 
+        /// # Safety
+        ///
+        /// `context` is the timer's slot, which outlives the timer.
         unsafe extern "C-unwind" fn tick(_: *mut CFRunLoopTimer, context: *mut c_void) {
-            // The timer is invalidated before this slot goes out of scope.
+            // SAFETY: the timer is invalidated before this slot goes out of scope.
             unsafe { &*context.cast::<Slot<u32>>() }.fill(37);
         }
         let mut context = CFRunLoopTimerContext {
@@ -26,6 +29,8 @@ fn completion_can_arrive_from_another_thread_or_the_waiting_run_loop() {
             release: None,
             copyDescription: None,
         };
+        // SAFETY: `tick` matches the callback signature, and the context it reads outlives the
+        // timer.
         let timer = unsafe {
             CFRunLoopTimer::new(
                 None,
@@ -40,6 +45,7 @@ fn completion_can_arrive_from_another_thread_or_the_waiting_run_loop() {
         .unwrap();
         CFRunLoop::current()
             .unwrap()
+            // SAFETY: `kCFRunLoopDefaultMode` is an immutable CoreFoundation constant.
             .add_timer(Some(&timer), unsafe { kCFRunLoopDefaultMode });
         assert_eq!(completed.wait(), 37);
         timer.invalidate();

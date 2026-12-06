@@ -82,7 +82,8 @@ impl Class for Controller {
 }
 impl IPluginBaseTrait for Controller {
     unsafe fn initialize(&self, context: *mut FUnknown) -> tresult {
-        self.connection.initialize(context)
+        // SAFETY: the host passes its context, or null, for the duration of the call.
+        unsafe { self.connection.initialize(context) }
     }
     unsafe fn terminate(&self) -> tresult {
         self.connection.terminate()
@@ -93,21 +94,26 @@ impl IEditControllerTrait for Controller {
         if !self.connection.ready() {
             return kResultFalse;
         }
-        load_values(&self.values, state)
+        // SAFETY: the host passes a valid stream, or null, for the duration of the call.
+        unsafe { load_values(&self.values, state) }
     }
     unsafe fn setState(&self, state: *mut IBStream) -> tresult {
-        load_values(&self.values, state)
+        // SAFETY: the host passes a valid stream, or null, for the duration of the call.
+        unsafe { load_values(&self.values, state) }
     }
     unsafe fn getState(&self, state: *mut IBStream) -> tresult {
-        save_values(&self.values, state)
+        // SAFETY: the host passes a valid stream, or null, for the duration of the call.
+        unsafe { save_values(&self.values, state) }
     }
     unsafe fn getParameterCount(&self) -> int32 {
         if strict() { 4 } else { 3 }
     }
     unsafe fn getParameterInfo(&self, index: int32, info: *mut ParameterInfo) -> tresult {
+        // SAFETY: `getParameterCount` reads no pointer.
         if !(0..unsafe { self.getParameterCount() }).contains(&index) {
             return kInvalidArgument;
         }
+        // SAFETY: the host passes a valid ParameterInfo to fill; `index` is checked above.
         let info = unsafe { &mut *info };
         if index == GAIN_POINTS as i32 || index == BYPASS_WRITES as i32 {
             info.id = index as ParamID;
@@ -148,6 +154,7 @@ impl IEditControllerTrait for Controller {
         value: ParamValue,
         text: *mut String128,
     ) -> tresult {
+        // SAFETY: the host passes a valid String128 to fill.
         copy_wide(&value.to_string(), unsafe { &mut *text });
         kResultOk
     }

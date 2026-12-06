@@ -69,6 +69,8 @@ impl Observation {
             },
         );
         let token =
+            // SAFETY: the callback lives in the observation, which removes the observer before
+            // dropping it.
             unsafe { tree.tokenByAddingParameterAutomationObserver(RcBlock::as_ptr(&callback)) };
         Self {
             tree,
@@ -96,6 +98,7 @@ impl Drop for Observation {
     fn drop(&mut self) {
         // Native removal waits for in-flight callbacks. The retained tree and callback must
         // remain alive until it returns; no callback acquires the engine lock.
+        // SAFETY: `token` is this observation's observer of the retained tree, removed once.
         unsafe { self.tree.removeParameterObserver(self.token) };
     }
 }
@@ -111,8 +114,10 @@ pub(super) struct ValueStrings {
 impl ValueStrings {
     /// None for v3 units, or when the unit does not take the listener.
     pub fn new(unit: &AUAudioUnit) -> Option<Self> {
+        // SAFETY: the bridge's AudioUnit lives as long as the bridge, which the plugin keeps.
         let unit = unsafe { unit.downcast_ref::<AUAudioUnitV2Bridge>()?.audioUnit() };
         let changed = Box::new(AtomicBool::new(false));
+        // SAFETY: the flag is boxed and outlives the listener, which the drop removes.
         let status = unsafe {
             AudioUnitAddPropertyListener(
                 unit,
@@ -130,6 +135,10 @@ impl ValueStrings {
 }
 
 /// Runs on whichever thread the unit announces the change from; it only raises the flag.
+///
+/// # Safety
+///
+/// `changed` is the flag [`ValueStrings::new`] registered, which outlives the listener.
 unsafe extern "C-unwind" fn value_strings_changed(
     changed: NonNull<c_void>,
     _: AudioUnit,
@@ -144,6 +153,8 @@ unsafe extern "C-unwind" fn value_strings_changed(
 impl Drop for ValueStrings {
     fn drop(&mut self) {
         // The unit must still exist; the plugin drops this before releasing it.
+        // SAFETY: the plugin drops this before releasing the unit, and the user data matches the
+        // registration.
         unsafe {
             AudioUnitRemovePropertyListenerWithUserData(
                 self.unit,
@@ -164,6 +175,7 @@ impl Plugin {
         let unit = self.shared_unit().ok();
         let tree = unit
             .as_ref()
+            // SAFETY: a Retained keeps the unit alive, and the getter takes no arguments.
             .and_then(|unit| unsafe { unit.parameterTree() });
         let replaced = match (&self.observation, &tree) {
             (Some(old), Some(new)) => !std::ptr::eq(&*old.tree, &**new),
@@ -293,6 +305,7 @@ mod tests {
         assert_eq!(plugin.take_parameter_events().events, []);
         // The unit sets 0.4 itself, as its own editor would, and tells its listeners.
         let unit = plugin.shared_unit().unwrap();
+        // SAFETY: a Retained keeps the unit alive, and the bridge's AudioUnit lives as long as it.
         let audio_unit = unsafe {
             unit.downcast_ref::<AUAudioUnitV2Bridge>()
                 .unwrap()
@@ -305,6 +318,7 @@ mod tests {
             mScope: objc2_audio_toolbox::kAudioUnitScope_Global,
             mElement: 0,
         };
+        // SAFETY: `audio_unit` is the plugin's live unit, and the call takes plain values.
         unsafe {
             objc2_audio_toolbox::AudioUnitSetParameter(
                 audio_unit,

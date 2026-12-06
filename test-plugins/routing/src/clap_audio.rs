@@ -24,8 +24,8 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
     ) -> Result<ProcessStatus, PluginError> {
         if FAULTS.load(std::sync::atomic::Ordering::Relaxed)
             && events.input.iter().any(|event| {
-                // SAFETY: the host's buffer is valid during this process call.
                 matches!(event.as_core_event(), Some(CoreEventSpace::MidiSysEx(sysex))
+                    // SAFETY: the host's buffer is valid during this process call.
                     if unsafe { sysex.data() } == crate::FAIL)
             })
         {

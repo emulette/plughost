@@ -151,6 +151,8 @@ impl Processor {
                 frames as u32,
             )
         };
+        // SAFETY: as for the inputs above, NativeBuffers owns every array and table, alive across
+        // the process call.
         let mut output_audio = unsafe {
             clack_host::process::audio_buffers::OutputAudioBuffers::from_raw_buffers(
                 &mut outputs.raw,

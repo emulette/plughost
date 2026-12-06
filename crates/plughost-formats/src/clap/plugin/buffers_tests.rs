@@ -49,6 +49,7 @@ fn verify<S: Sample + PartialEq + std::fmt::Debug>(value: S) {
         buffers.inputs.copy_input(&[&input], Some(1), true);
         // Read and write the host's arrays through the CLAP ABI, including the inactive f32
         // ports in an f64 configuration.
+        // SAFETY: the buffers own each bus's one 32-bit channel, checked here, of `frames` samples.
         unsafe {
             for raw in [&mut buffers.inputs.raw[0], &mut buffers.outputs.raw[0]] {
                 assert_eq!(raw.channel_count, 1);
@@ -115,6 +116,7 @@ fn switching_between_main_and_all_ports_restores_silence_masks_and_input_data() 
         } else {
             input.copy_input(&[&[1.0; 8]], Some(1), false);
         }
+        // SAFETY: the buffers own the input's 32-bit channel, of at least 8 samples.
         unsafe {
             let key = std::slice::from_raw_parts(*input.raw[0].data32, 8);
             assert_eq!(key, if all { &[0.25; 8] } else { &[0.0; 8] });

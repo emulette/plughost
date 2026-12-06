@@ -35,6 +35,7 @@ static ALLOCATOR: Counting = Counting;
 // SAFETY: allocation and deallocation are delegated unchanged to the system allocator.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: the caller's promise for the allocator call, forwarded unchanged.
         let pointer = unsafe { System.alloc(layout) };
         if !pointer.is_null() {
             record(layout.size() as isize);
@@ -42,6 +43,7 @@ unsafe impl GlobalAlloc for Counting {
         pointer
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: the caller's promise for the allocator call, forwarded unchanged.
         let pointer = unsafe { System.alloc_zeroed(layout) };
         if !pointer.is_null() {
             record(layout.size() as isize);
@@ -49,10 +51,12 @@ unsafe impl GlobalAlloc for Counting {
         pointer
     }
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        // SAFETY: the caller's promise for the allocator call, forwarded unchanged.
         unsafe { System.dealloc(pointer, layout) };
         record(-(layout.size() as isize));
     }
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        // SAFETY: the caller's promise for the allocator call, forwarded unchanged.
         let result = unsafe { System.realloc(pointer, layout, size) };
         if !result.is_null() {
             record(size as isize - layout.size() as isize);

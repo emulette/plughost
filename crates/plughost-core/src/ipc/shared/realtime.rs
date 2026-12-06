@@ -177,6 +177,8 @@ pub struct Control {
 // SAFETY: the mapping is accessed only through atomics and through header ranges a sequence
 // word hands over; the doorbell's handle may be used from any thread.
 unsafe impl Send for Control {}
+// SAFETY: as for Send: shared references reach the mapping only through atomics and handed-over
+// ranges.
 unsafe impl Sync for Control {}
 
 impl Control {

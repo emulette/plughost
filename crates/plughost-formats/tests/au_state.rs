@@ -95,6 +95,7 @@ define_class!(
             *self.ivars().values.lock().unwrap() = [0.0; 2];
             self.ivars().bypass.set(false);
             self.ivars().ignore_unallocated.set(false);
+            // SAFETY: forwards the error out-parameter AudioToolbox passed to the superclass.
             unsafe { msg_send![super(self), allocateRenderResourcesAndReturnError: error] }
         }
         #[unsafe(method(internalRenderBlock))]
@@ -108,7 +109,9 @@ define_class!(
 
 impl RestoredUnit {
     fn preset() -> Retained<AUAudioUnitPreset> {
+        // SAFETY: `new` takes no arguments.
         let preset = unsafe { AUAudioUnitPreset::new() };
+        // SAFETY: the preset is live, and the setters take values.
         unsafe {
             preset.setNumber(0);
             preset.setName(&NSString::from_str("Initial"));
@@ -158,10 +161,12 @@ impl RestoredUnit {
             ignore_unallocated: Cell::new(IGNORE_UNALLOCATED.load(Ordering::Relaxed)),
             ..Ivars::default()
         });
+        // SAFETY: forwards the arguments AudioToolbox passed to the superclass's initializer.
         let this: Option<Retained<Self>> = unsafe {
             msg_send![super(this), initWithComponentDescription: description, options: options, error: error]
         };
         let this = this?;
+        // SAFETY: the allocation is fresh.
         let format = unsafe {
             AVAudioFormat::initStandardFormatWithSampleRate_channels(
                 AVAudioFormat::alloc(),
@@ -174,8 +179,12 @@ impl RestoredUnit {
             (AUAudioUnitBusType::Output, &this.ivars().outputs),
         ] {
             let bus: Result<Retained<AUAudioUnitBus>, Retained<NSError>> =
+                // SAFETY: the allocation is fresh, `format` is live, and the error returns through
+                // objc2's out-parameter.
                 unsafe { msg_send![AUAudioUnitBus::alloc(), initWithFormat: &*format, error: _] };
             target
+                // SAFETY: the allocation is fresh, `this` is the initialized unit, and the buses
+                // are live.
                 .set(unsafe {
                     AUAudioUnitBusArray::initWithAudioUnit_busType_busses(
                         AUAudioUnitBusArray::alloc(),
@@ -186,6 +195,8 @@ impl RestoredUnit {
                 })
                 .unwrap();
         }
+        // SAFETY: the arguments are live strings and plain values, with no value strings or
+        // dependents.
         let parameters = ["Host", "Editor"].into_iter().enumerate().map(|(id, name)| unsafe {
             AUParameterTree::createParameterWithIdentifier_name_address_min_max_unit_unitName_flags_valueStrings_dependentParameters(
                 &NSString::from_str(name), &NSString::from_str(name), id as u64, 0.0, 1.0,
@@ -193,17 +204,21 @@ impl RestoredUnit {
                 AudioUnitParameterOptions::Flag_IsReadable | AudioUnitParameterOptions::Flag_IsWritable, None, None,
             ).into_super()
         }).collect::<Vec<_>>();
+        // SAFETY: the children are live parameters.
         let tree = unsafe {
             AUParameterTree::createTreeWithChildren(&NSArray::from_retained_slice(&parameters))
         };
         let values = Arc::clone(&this.ivars().values);
         let observer = RcBlock::new(move |parameter: NonNull<AUParameter>, value: f32| {
+            // SAFETY: the tree passes a live parameter.
             values.lock().unwrap()[unsafe { parameter.as_ref().address() } as usize] = value;
         });
         let values = Arc::clone(&this.ivars().values);
         let provider = RcBlock::new(move |parameter: NonNull<AUParameter>| {
+            // SAFETY: the tree passes a live parameter.
             values.lock().unwrap()[unsafe { parameter.as_ref().address() } as usize]
         });
+        // SAFETY: the tree copies the blocks it is given.
         unsafe {
             tree.setImplementorValueObserver(RcBlock::as_ptr(&observer));
             tree.setImplementorValueProvider(RcBlock::as_ptr(&provider));
@@ -216,6 +231,7 @@ impl RestoredUnit {
 
 fn plugin() -> Plugin {
     static REGISTER: Once = Once::new();
+    // SAFETY: the class is an AUAudioUnit subclass, and the description and name are values.
     REGISTER.call_once(|| unsafe {
         AUAudioUnit::registerSubclass_asComponentDescription_name_version(
             RestoredUnit::class(),

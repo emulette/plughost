@@ -61,6 +61,7 @@ fn tuning(id: i32) -> Event {
 fn block(list: &OutputEventList, events: &[Event]) -> (Events, u64) {
     for event in events {
         let mut event = *event;
+        // SAFETY: `event` is a local.
         assert_eq!(unsafe { list.addEvent(&mut event) }, kResultOk);
     }
     let mut taken = Events::for_block();

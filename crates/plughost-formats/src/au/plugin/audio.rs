@@ -69,6 +69,7 @@ impl Plugin {
     /// than pressure do not reach them; a unit declares whether it takes MPE.
     pub(crate) fn event_ports(&self) -> Result<Vec<plughost_core::EventPortInfo>, AuError> {
         let unit = self.shared_unit()?;
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         let mpe = Support::from(unsafe { unit.supportsMPE() });
         let port = |index: u32, name: String, direction| {
             let mut event_port_info =
@@ -144,6 +145,7 @@ impl Plugin {
 
 /// The names of the unit's MIDI outputs, one per cable.
 pub(super) fn midi_output_names(unit: &AUAudioUnit) -> Vec<String> {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     let names = unsafe { unit.MIDIOutputNames() };
     (0..names.count())
         .map(|index| super::text(&names.objectAtIndex(index)))
@@ -151,17 +153,21 @@ pub(super) fn midi_output_names(unit: &AUAudioUnit) -> Vec<String> {
 }
 
 fn format(bus: &AUAudioUnitBus) -> Result<Retained<AVAudioFormat>, AuError> {
+    // SAFETY: `format` takes no arguments and returns an AVAudioFormat or nil.
     let format: Option<Retained<AVAudioFormat>> = unsafe { msg_send![bus, format] };
     format.ok_or(AuError::AudioBusMetadata)
 }
 
 fn layout(format: &AVAudioFormat, requested: Option<Layout>) -> Option<Layout> {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     match unsafe { format.channelLayout() } {
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         Some(layout) => match unsafe { layout.layoutTag() } {
             // DiscreteInOrder explicitly preserves lane order, without assigning speakers.
             // Preserve the caller's negotiated labels; never infer them from channel count.
             tag if tag & 0xffff_0000 == DISCRETE_IN_ORDER => requested.filter(|layout| {
                 layout.channels() == (tag & 0xffff) as usize
+                    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                     && layout.channels() == unsafe { format.channelCount() } as usize
             }),
             tag => Layout::ALL
@@ -169,6 +175,7 @@ fn layout(format: &AVAudioFormat, requested: Option<Layout>) -> Option<Layout> {
                 .find(|&layout| self::tag(layout).is_ok_and(|candidate| candidate == tag)),
         },
         // AVAudioFormat explicitly permits omitted layouts for mono and stereo only.
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         None => match unsafe { format.channelCount() } {
             1 => Some(Layout::Mono),
             2 => Some(Layout::Stereo),
@@ -178,6 +185,7 @@ fn layout(format: &AVAudioFormat, requested: Option<Layout>) -> Option<Layout> {
 }
 
 fn arrays(unit: &AUAudioUnit) -> [(AudioDirection, Retained<AUAudioUnitBusArray>); 2] {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     unsafe {
         [
             (AudioDirection::Input, unit.inputBusses()),
@@ -192,14 +200,18 @@ pub(super) fn buses(
 ) -> Result<Vec<AudioBusInfo>, AuError> {
     let mut result = Vec::new();
     for (direction, array) in arrays(unit) {
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         let count = unsafe { array.count() };
         if count > plughost_core::MAX_AUDIO_BUSES {
             return Err(AuError::AudioBusMetadata);
         }
         for index in 0..count {
+            // SAFETY: a Retained keeps the array alive, and `index` is below its count.
             let bus = unsafe { array.objectAtIndexedSubscript(index) };
             let format = format(&bus)?;
+            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             let channels = unsafe { format.channelCount() };
+            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             if unsafe { bus.index() } != index
                 || channels as usize > plughost_core::MAX_AUDIO_CHANNELS
             {
@@ -210,6 +222,7 @@ pub(super) fn buses(
                 let mut audio_bus_info = AudioBusInfo::new(
                     index as u64,
                     index as u32,
+                    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                     unsafe { bus.name() }
                         .map(|name| super::text(&name))
                         .unwrap_or_default(),
@@ -235,7 +248,9 @@ pub(super) fn buses(
                             .map(|bus| bus.layout)
                     }),
                 );
+                // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                 audio_bus_info.active = Some(unsafe { bus.isEnabled() });
+                // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                 audio_bus_info.f32 = if unsafe { format.isStandard() } {
                     Support::Supported
                 } else {
@@ -359,11 +374,13 @@ pub(super) fn validate_configuration(
         .into_iter()
         .zip([&config.inputs, &config.outputs])
     {
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         let count = unsafe { array.count() };
         if requested.iter().any(|bus| bus.id >= count as u64) {
             return Err(AuError::AudioConfiguration);
         }
     }
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     if let Some(capabilities) = unsafe { unit.channelCapabilities() } {
         if capabilities.count() % 2 != 0 {
             return Err(AuError::AudioBusMetadata);
@@ -409,6 +426,7 @@ pub(super) fn validate_configuration(
 
 /// Whether the unit's type makes audio input optional.
 fn input_optional(unit: &AUAudioUnit) -> bool {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     let kind = unsafe { unit.componentDescription() }.componentType;
     [
         kAudioUnitType_MusicDevice,
@@ -441,11 +459,14 @@ pub(super) fn configure(
         .zip(&mut sides)
     {
         let mut offset = 0;
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         for index in 0..unsafe { array.count() } {
             let request = requested.iter().find(|bus| bus.id == index as u64);
             let active = request.is_some_and(|request| request.active);
+            // SAFETY: a Retained keeps the array alive, and `index` is below its count.
             let bus = unsafe { array.objectAtIndexedSubscript(index) };
             if let Some(request) = request.filter(|request| request.active) {
+                // SAFETY: the allocation is fresh, and the layout a live object.
                 let format = unsafe {
                     AVAudioFormat::initStandardFormatWithSampleRate_channelLayout(
                         AVAudioFormat::alloc(),
@@ -454,17 +475,24 @@ pub(super) fn configure(
                     )
                 };
                 let set: Result<(), Retained<NSError>> =
+                    // SAFETY: the bus and format are live, and `setFormat:error:` returns its error
+                    // through objc2's out-parameter.
                     unsafe { msg_send![&*bus, setFormat: &*format, error: _] };
                 set.map_err(|error| AuError::LayoutRefused(request.layout, describe(&error)))?;
                 let actual = self::format(&bus)?;
                 // A unit that took the format as discrete lanes keeps them in portable order.
+                // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                 let order = unsafe { actual.channelLayout() }
                     .filter(|native| {
+                        // SAFETY: a Retained keeps the object alive, and the getter takes no
+                        // arguments.
                         tag(request.layout).ok() == Some(unsafe { native.layoutTag() })
                     })
                     .and_then(|_| native_order(request.layout));
                 if layout(&actual, Some(request.layout)) != Some(request.layout)
+                    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                     || unsafe { actual.sampleRate() } != config.sample_rate
+                    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                     || !unsafe { actual.isStandard() }
                 {
                     return Err(AuError::AudioConfiguration);
@@ -479,9 +507,13 @@ pub(super) fn configure(
             } else {
                 // Units may refuse to allocate while any bus, enabled or not, has another rate.
                 let current = self::format(&bus)?;
+                // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                 if unsafe { current.sampleRate() } != config.sample_rate {
+                    // SAFETY: the format's stream description is valid while the format lives.
                     let mut description = unsafe { *current.streamDescription().as_ptr() };
                     description.mSampleRate = config.sample_rate;
+                    // SAFETY: the allocation is fresh, `description` a local, and the layout live
+                    // or none.
                     let format = unsafe {
                         AVAudioFormat::initWithStreamDescription_channelLayout(
                             AVAudioFormat::alloc(),
@@ -491,11 +523,15 @@ pub(super) fn configure(
                     }
                     .ok_or(AuError::AudioConfiguration)?;
                     let set: Result<(), Retained<NSError>> =
+                        // SAFETY: the bus and format are live, and `setFormat:error:` returns its
+                        // error through objc2's out-parameter.
                         unsafe { msg_send![&*bus, setFormat: &*format, error: _] };
                     set.map_err(|error| AuError::RateRefused(describe(&error)))?;
                 }
             }
+            // SAFETY: a Retained keeps the object alive, and the call takes plain values.
             unsafe { bus.setEnabled(active) };
+            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             if unsafe { bus.isEnabled() } != active {
                 return Err(AuError::AudioConfiguration);
             }
@@ -511,6 +547,7 @@ mod tests {
 
     #[test]
     fn discrete_order_retains_only_explicit_matching_channel_labels() {
+        // SAFETY: the allocation is fresh, and the layout a live object.
         let format = |tag| unsafe {
             AVAudioFormat::initStandardFormatWithSampleRate_channelLayout(
                 AVAudioFormat::alloc(),
@@ -540,6 +577,7 @@ mod tests {
         use objc2_core_audio_types::{AudioChannelDescription, AudioChannelLayout};
         let specifier = (&raw const tag).cast();
         let mut size = 0u32;
+        // SAFETY: `specifier` points to the local tag, and `size` is a local.
         let status = unsafe {
             AudioFormatGetPropertyInfo(
                 kAudioFormatProperty_ChannelLayoutForTag,
@@ -552,6 +590,7 @@ mod tests {
         // u64 storage keeps the layout aligned.
         let mut storage = vec![0u64; (size as usize).div_ceil(size_of::<u64>())];
         let layout = storage.as_mut_ptr().cast::<AudioChannelLayout>();
+        // SAFETY: `layout` points to `size` bytes of aligned local storage.
         let status = unsafe {
             AudioFormatGetProperty(
                 kAudioFormatProperty_ChannelLayoutForTag,
@@ -562,6 +601,8 @@ mod tests {
             )
         };
         assert_eq!(status, 0, "{tag:#x}");
+        // SAFETY: the system wrote a layout of `mNumberChannelDescriptions` descriptions into the
+        // storage.
         let descriptions: &[AudioChannelDescription] = unsafe {
             std::slice::from_raw_parts(
                 (*layout).mChannelDescriptions.as_ptr(),

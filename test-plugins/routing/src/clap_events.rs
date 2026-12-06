@@ -110,6 +110,8 @@ pub(super) fn route(input: &InputEvents, output: &mut OutputEvents, frames: u32)
                     malformed(output, sysex.header().time());
                     continue;
                 }
+                // SAFETY: `bytes` is the host's buffer, valid until the host copies the output
+                // event.
                 let mut echo = unsafe { MidiSysExEvent::new(sysex.header().time(), 0, bytes) };
                 if bytes == crate::OVERSIZED && FAULTS.load(std::sync::atomic::Ordering::Relaxed) {
                     // SAFETY: a size past the buffer is the fault; a host that compares it with

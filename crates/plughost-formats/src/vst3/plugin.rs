@@ -248,6 +248,7 @@ impl Plugin {
 
     /// The controller's value of `id`, clamped, or `None` when it has no normalized form.
     fn controller_value(&self, id: ParamID) -> Option<f64> {
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         let value = unsafe { self.controller.getParamNormalized(id) };
         crate::parameter_values::normalized(value, 0.0, 1.0)
     }
@@ -268,6 +269,8 @@ impl Plugin {
         if !self.handler.can_edit(id) {
             return Err(Vst3Error::Input(plughost_core::InputError::EventCapacity));
         }
+        // SAFETY: a ComPtr keeps the controller alive, the handler is this host's own, and both
+        // calls take plain values.
         unsafe {
             self.controller.setParamNormalized(id, value);
             if self.handler.performEdit(id, value) != kResultOk {
@@ -297,6 +300,7 @@ impl Plugin {
     fn sync_controller(&self) {
         let parameters = Arc::clone(&self.parameters.borrow());
         parameters.take_controller_values(|id, value, from_processor| {
+            // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
             unsafe { self.controller.setParamNormalized(id, value) };
             if from_processor && plughost_core::internal::validate_normalized(value).is_ok() {
                 self.handler.events.record(ParameterEvent::Value {
@@ -316,6 +320,8 @@ impl Plugin {
         let component = MemoryStream::from_bytes(&[], kind);
         self.deliver_edits()?;
         let instance = lock(&self.engine).handle()?;
+        // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
+        // across the call.
         let result = unsafe { instance.component.getState(stream_ptr(&component)) };
         if component.exceeded() {
             return Err(Vst3Error::StateTooLarge);
@@ -327,6 +333,8 @@ impl Plugin {
         let component = component.take_bytes();
         let controller =
             MemoryStream::bounded(kind, plughost_core::MAX_STATE_BYTES - component.len());
+        // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
+        // across the call.
         let result = unsafe { self.controller.getState(stream_ptr(&controller)) };
         if controller.exceeded() {
             return Err(Vst3Error::StateTooLarge);
@@ -365,6 +373,8 @@ impl Plugin {
             let result = {
                 let instance = engine.instance()?;
                 instance.handler.take_pending();
+                // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own,
+                // alive across the call.
                 unsafe { instance.component.setState(stream_ptr(&component)) }
             };
             if let Some(prepared) = &mut engine.prepared {
@@ -378,11 +388,15 @@ impl Plugin {
         // A controller that is also the component still takes the component state here, as other
         // hosts do; some keep their controller-side values only through this call.
         component.rewind();
+        // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
+        // across the call.
         controller_result(unsafe { self.controller.setComponentState(stream_ptr(&component)) })?;
         // An empty controller state is not passed on, as before 0.2.0: some controllers that
         // write nothing refuse to read nothing.
         if let Some(controller) = state.controller().filter(|state| !state.is_empty()) {
             let stream = MemoryStream::from_bytes(controller, kind);
+            // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
+            // across the call.
             controller_result(unsafe { self.controller.setState(stream_ptr(&stream)) })?;
         }
         self.seed_held_values();
@@ -429,6 +443,7 @@ impl Plugin {
         resize: ResizeRequest,
     ) -> Result<(u32, u32), Vst3Error> {
         self.close_editor();
+        // SAFETY: the caller guarantees `parent` as `Editor::attach` requires.
         let (editor, size) = unsafe { Editor::attach(&self.controller, parent, resize)? };
         self.editor = Some(editor);
         Ok(size)

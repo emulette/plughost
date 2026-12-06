@@ -235,6 +235,7 @@ mod pipe {
                     )
                 };
                 if started == 0 {
+                    // SAFETY: GetLastError reads only the thread's last error.
                     match unsafe { GetLastError() } {
                         ERROR_IO_PENDING => {}
                         ERROR_BROKEN_PIPE => return Ok(Some(0)),
@@ -255,6 +256,7 @@ mod pipe {
                 self.pending_write = None;
                 return Ok(Some(count as usize));
             }
+            // SAFETY: GetLastError reads only the thread's last error.
             match unsafe { GetLastError() } {
                 // A zero timeout reports an unfinished operation as incomplete instead.
                 WAIT_TIMEOUT | ERROR_IO_INCOMPLETE => Ok(None),
@@ -281,6 +283,7 @@ mod pipe {
             let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
             overlapped.hEvent = self.read_event.as_raw_handle();
             if start(handle, &mut overlapped) == 0 {
+                // SAFETY: GetLastError reads only the thread's last error.
                 match unsafe { GetLastError() } {
                     ERROR_IO_PENDING => {}
                     ERROR_BROKEN_PIPE => return Ok(Some(0)),
@@ -296,13 +299,17 @@ mod pipe {
                 return Ok(Some(count as usize));
             }
             // A zero timeout reports an unfinished operation as incomplete instead.
+            // SAFETY: GetLastError reads only the thread's last error.
             match unsafe { GetLastError() } {
                 WAIT_TIMEOUT | ERROR_IO_INCOMPLETE => {
                     // SAFETY: as above; the final result is read before `overlapped` is dropped.
                     unsafe { CancelIoEx(handle, &overlapped) };
+                    // SAFETY: as above; waiting for the cancelled operation to finish before
+                    // `overlapped` drops.
                     if unsafe { GetOverlappedResult(handle, &overlapped, &mut count, 1) } != 0 {
                         return Ok(Some(count as usize));
                     }
+                    // SAFETY: GetLastError reads only the thread's last error.
                     match unsafe { GetLastError() } {
                         ERROR_OPERATION_ABORTED => Ok(None),
                         ERROR_BROKEN_PIPE => Ok(Some(0)),

@@ -44,11 +44,11 @@ fn register() {
     builder.register();
 }
 
-unsafe extern "C-unwind" fn interface_version(_: *mut NSObject, _: Sel) -> u32 {
+extern "C-unwind" fn interface_version(_: *mut NSObject, _: Sel) -> u32 {
     0
 }
 
-unsafe extern "C-unwind" fn view(_: *mut NSObject, _: Sel, _: AudioUnit, _: NSSize) -> *mut NSView {
+extern "C-unwind" fn view(_: *mut NSObject, _: Sel, _: AudioUnit, _: NSSize) -> *mut NSView {
     let Some(mtm) = MainThreadMarker::new() else {
         return std::ptr::null_mut();
     };

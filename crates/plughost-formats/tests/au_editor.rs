@@ -109,10 +109,12 @@ mod unit {
             error: *mut *mut NSError,
         ) -> Option<Retained<Self>> {
             let this = this.set_ivars(Ivars::default());
+            // SAFETY: forwards the arguments AudioToolbox passed to the superclass's initializer.
             let this: Option<Retained<Self>> = unsafe {
                 msg_send![super(this), initWithComponentDescription: description, options: options, error: error]
             };
             let this = this?;
+            // SAFETY: the allocation is fresh.
             let format = unsafe {
                 AVAudioFormat::initStandardFormatWithSampleRate_channels(
                     AVAudioFormat::alloc(),
@@ -121,11 +123,15 @@ mod unit {
                 )
             }?;
             let bus = || -> Option<Retained<AUAudioUnitBus>> {
+                // SAFETY: the allocation is fresh, `format` is live, and the error returns through
+                // objc2's out-parameter.
                 let bus: Result<Retained<AUAudioUnitBus>, Retained<NSError>> = unsafe {
                     msg_send![AUAudioUnitBus::alloc(), initWithFormat: &*format, error: _]
                 };
                 bus.ok()
             };
+            // SAFETY: the allocation is fresh, `this` is the initialized unit, and the buses are
+            // live.
             let array = |kind, bus: Retained<AUAudioUnitBus>| unsafe {
                 AUAudioUnitBusArray::initWithAudioUnit_busType_busses(
                     AUAudioUnitBusArray::alloc(),
@@ -149,6 +155,7 @@ mod unit {
     /// Registers the unit once and returns its class ID.
     fn class_id() -> String {
         static REGISTER: Once = Once::new();
+        // SAFETY: the class is an AUAudioUnit subclass, and the description and name are values.
         REGISTER.call_once(|| unsafe {
             AUAudioUnit::registerSubclass_asComponentDescription_name_version(
                 ViewUnit::class(),
@@ -189,6 +196,7 @@ mod unit {
         let parent = NSView::new(mtm);
         let requests = Rc::new(RefCell::new(Vec::new()));
         let record = Rc::clone(&requests);
+        // SAFETY: `parent` is a live NSView that outlives the editor, and this is the main thread.
         let view = unsafe {
             plugin.open_editor(
                 Retained::as_ptr(&parent).cast_mut().cast(),

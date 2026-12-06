@@ -25,7 +25,7 @@ fn bundle() -> PathBuf {
 
 #[test]
 fn the_bundle_unit_is_made_in_place_of_another_registered_with_its_class_id() {
-    unsafe extern "C-unwind" fn nothing(
+    extern "C-unwind" fn nothing(
         _: NonNull<AudioComponentDescription>,
     ) -> *mut AudioComponentPlugInInterface {
         std::ptr::null_mut()

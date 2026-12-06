@@ -22,12 +22,13 @@ impl Plugin {
             .any(|info| info.flags.automatable)
             .into();
         let queried = self.queried()?;
-        let factory_presets = self
-            .controller
-            .cast::<IUnitInfo>()
-            .map_or(Support::Unsupported, |units| {
-                count_support(unsafe { units.getProgramListCount() })
-            });
+        let factory_presets =
+            self.controller
+                .cast::<IUnitInfo>()
+                .map_or(Support::Unsupported, |units| {
+                    // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
+                    count_support(unsafe { units.getProgramListCount() })
+                });
         Ok({
             let mut capabilities = Capabilities::default();
             capabilities.embedded_editor = if self.editor.is_some() {

@@ -22,6 +22,8 @@ pub(super) struct Memory {
 // SAFETY: the mapping stays valid until `Memory` drops, whichever thread drops it. Both processes
 // access it only through atomics and through copies of ranges the slot protocol hands over.
 unsafe impl Send for Memory {}
+// SAFETY: as for Send: shared references reach the mapping only through atomics and handed-over
+// copies.
 unsafe impl Sync for Memory {}
 
 impl Memory {

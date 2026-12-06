@@ -254,9 +254,9 @@ fn follow(sounding: &mut Sounding, event: &Event, delivered: Option<&EventData>)
     let Ok(port) = usize::try_from(event.busIndex) else {
         return;
     };
-    // SAFETY: the union field read matches the event type the plugin declared.
     match u32::from(event.r#type) {
         NOTE_ON => {
+            // SAFETY: the plugin declared this event a note on, so this union field is the one set.
             let id = unsafe { event.__field0.noteOn.noteId };
             if let Some(EventData::NoteOn(note)) = delivered
                 && id != -1
@@ -266,6 +266,8 @@ fn follow(sounding: &mut Sounding, event: &Event, delivered: Option<&EventData>)
             }
         }
         NOTE_OFF => {
+            // SAFETY: the plugin declared this event a note off, so this union field is the one
+            // set.
             let off = unsafe { event.__field0.noteOff };
             if off.noteId != -1 {
                 sounding.remove(&off.noteId);
@@ -295,6 +297,8 @@ impl IEventListTrait for OutputEventList {
             return kInvalidArgument;
         }
         let mut output = lock(&self.output);
+        // SAFETY: `event` is not null, checked above, and points to the Event the plugin passes for
+        // the call.
         let event = unsafe { &*event };
         let Ok(offset) = usize::try_from(event.sampleOffset) else {
             output.unconvertible += 1;

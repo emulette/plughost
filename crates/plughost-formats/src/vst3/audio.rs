@@ -69,6 +69,7 @@ pub(crate) struct Queried {
 impl Instance {
     /// Whether the processor processes samples of `size`.
     fn precision(&self, size: i32) -> Support {
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         match unsafe { self.processor.canProcessSampleSize(size) } {
             result if result == kResultOk => Support::Supported,
             result if result == kResultFalse => Support::Unsupported,
@@ -80,6 +81,7 @@ impl Instance {
     /// process.
     pub(crate) fn queried(&self) -> Result<Queried, Vst3Error> {
         let notes = |direction| {
+            // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
             let count = unsafe {
                 self.component
                     .getBusCount(MediaTypes_::kEvent as i32, direction)
@@ -105,6 +107,7 @@ impl Instance {
         let f64 = self.precision(SymbolicSampleSizes_::kSample64 as i32);
         let mut buses = Vec::new();
         for dir in [AudioDirection::Input, AudioDirection::Output] {
+            // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
             let count = unsafe {
                 self.component
                     .getBusCount(MediaTypes_::kAudio as i32, direction(dir))
@@ -113,8 +116,10 @@ impl Instance {
                 return Err(Vst3Error::AudioBusMetadata);
             }
             for index in 0..count {
+                // SAFETY: BusInfo is plain C data the component fills in.
                 let mut info: BusInfo = unsafe { std::mem::zeroed() };
                 let mut speakers = SpeakerArr::kEmpty;
+                // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
                 if unsafe {
                     self.component.getBusInfo(
                         MediaTypes_::kAudio as i32,
@@ -123,6 +128,8 @@ impl Instance {
                         &mut info,
                     )
                 } != kResultOk
+                    // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are
+                    // locals.
                     || unsafe {
                         self.processor
                             .getBusArrangement(direction(dir), index, &mut speakers)
@@ -212,6 +219,7 @@ impl Instance {
             }
             for bus in native {
                 let mut speakers = SpeakerArr::kEmpty;
+                // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
                 if unsafe {
                     self.processor.getBusArrangement(
                         direction(dir),
@@ -236,6 +244,8 @@ impl Instance {
         let [inputs, outputs] = &mut arrangements;
         // kResultFalse means the plugin adapted or kept its arrangements; either way the host reads
         // them back, and only a mismatch with the request is a refusal.
+        // SAFETY: a ComPtr keeps the interface alive, and each arrangement pointer is a local array
+        // of the length passed.
         unsafe {
             self.processor.setBusArrangements(
                 inputs.as_mut_ptr(),
@@ -250,6 +260,7 @@ impl Instance {
                 .filter(|request| request.layout != Layout::None)
             {
                 let mut actual = SpeakerArr::kEmpty;
+                // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
                 if unsafe {
                     self.processor
                         .getBusArrangement(direction(dir), request.id as i32, &mut actual)
@@ -280,6 +291,7 @@ impl Instance {
                     plugin_channels: bus.channels as usize,
                 });
             }
+            // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
             let result = unsafe {
                 self.component.activateBus(
                     MediaTypes_::kAudio as i32,

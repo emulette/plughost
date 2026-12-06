@@ -10,9 +10,12 @@ impl Class for Factory {
 
 impl IPluginFactoryTrait for Factory {
     unsafe fn getFactoryInfo(&self, info: *mut PFactoryInfo) -> tresult {
+        // SAFETY: the host passes a valid PFactoryInfo to fill.
         let info = unsafe { &mut *info };
         let mut name = [0; 128];
         if let Some(host) = &*lock(&self.host) {
+            // SAFETY: `host` is the live host application and `name` is the String128 `getName`
+            // writes.
             unsafe { host.getName(&mut name) };
         }
         let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
@@ -31,6 +34,7 @@ impl IPluginFactoryTrait for Factory {
         if !(0..2).contains(&index) {
             return kInvalidArgument;
         }
+        // SAFETY: the host passes a valid PClassInfo to fill.
         let info = unsafe { &mut *info };
         info.cid = if index == 0 { CID } else { CONTROLLER_CID };
         info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
@@ -52,6 +56,7 @@ impl IPluginFactoryTrait for Factory {
         iid: FIDString,
         obj: *mut *mut c_void,
     ) -> tresult {
+        // SAFETY: the host passes a 16-byte class ID.
         let instance = match unsafe { *(cid as *const TUID) } {
             CID => ComWrapper::new(Routing::new()).to_com_ptr::<FUnknown>(),
             CONTROLLER_CID => {
@@ -63,6 +68,8 @@ impl IPluginFactoryTrait for Factory {
             return kResultFalse;
         };
         let ptr = instance.as_ptr();
+        // SAFETY: `ptr` is the live instance just made, and the host passes a valid IID and out
+        // pointer.
         unsafe { ((*(*ptr).vtbl).queryInterface)(ptr, iid as *mut TUID, obj) }
     }
 }
@@ -72,6 +79,7 @@ impl IPluginFactory2Trait for Factory {
         if !(0..2).contains(&index) {
             return kInvalidArgument;
         }
+        // SAFETY: the host passes a valid PClassInfo2 to fill.
         let info = unsafe { &mut *info };
         info.cid = if index == 0 { CID } else { CONTROLLER_CID };
         info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
@@ -99,6 +107,8 @@ impl IPluginFactory3Trait for Factory {
     }
 
     unsafe fn setHostContext(&self, context: *mut FUnknown) -> tresult {
+        // SAFETY: the host passes its context, or null, which gives `None`; the cast keeps it
+        // alive.
         *lock(&self.host) = unsafe { ComRef::from_raw(context) }
             .and_then(|context| context.cast::<IHostApplication>());
         kResultOk

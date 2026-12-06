@@ -73,11 +73,13 @@ pub fn test_display() -> u32 {
     std::env::var("PLUGHOST_TEST_DISPLAY")
         .ok()
         .and_then(|display| display.parse().ok())
+        // SAFETY: CGMainDisplayID takes no argument.
         .unwrap_or_else(|| unsafe { CGMainDisplayID() })
 }
 
 /// The display's top-left corner in the window server's global points.
 pub fn display_origin(display: u32) -> (f64, f64) {
+    // SAFETY: CGDisplayBounds takes a display ID by value.
     let bounds = unsafe { CGDisplayBounds(display) };
     (bounds.origin.x, bounds.origin.y)
 }
@@ -105,6 +107,7 @@ fn number(info: &Info, key: &'static str) -> Option<f64> {
 /// The windows the window server lists for process `pid`, including hidden ones.
 pub fn windows(pid: u32) -> Vec<Window> {
     // kCGWindowListOptionAll, relative to no window.
+    // SAFETY: the window list is a new array the caller owns, released below.
     let Some(list) = NonNull::new(unsafe { CGWindowListCopyWindowInfo(0, 0) }.cast_mut()) else {
         return Vec::new();
     };
@@ -156,6 +159,7 @@ pub fn on_screen_numbers(pid: u32) -> Vec<f64> {
 /// The owner and number of each window on screen, front to back.
 fn on_screen() -> Vec<(u32, f64)> {
     // kCGWindowListOptionOnScreenOnly, relative to no window: front to back.
+    // SAFETY: the window list is a new array the caller owns, released below.
     let Some(list) = NonNull::new(unsafe { CGWindowListCopyWindowInfo(1, 0) }.cast_mut()) else {
         return Vec::new();
     };

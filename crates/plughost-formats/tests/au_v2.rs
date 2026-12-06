@@ -149,7 +149,10 @@ struct Instance {
     state: Mutex<State>,
 }
 
-fn state<'a>(this: NonNull<c_void>) -> MutexGuard<'a, State> {
+/// # Safety
+///
+/// `this` must be an instance [`factory`] made that has not been closed.
+unsafe fn state<'a>(this: NonNull<c_void>) -> MutexGuard<'a, State> {
     // SAFETY: every method receives the instance the factory created.
     unsafe { this.cast::<Instance>().as_ref() }
         .state
@@ -173,6 +176,9 @@ fn stereo(sample_rate: f64) -> AudioStreamBasicDescription {
     }
 }
 
+/// # Safety
+///
+/// `description` is the description of the registered component AudioToolbox instantiates.
 unsafe extern "C-unwind" fn factory(
     description: NonNull<AudioComponentDescription>,
 ) -> *mut AudioComponentPlugInInterface {
@@ -205,17 +211,27 @@ unsafe extern "C-unwind" fn factory(
     Box::into_raw(instance).cast()
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn open(this: NonNull<c_void>, unit: AudioComponentInstance) -> OsStatus {
-    state(this).unit = unit;
+    // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
+    unsafe { state(this) }.unit = unit;
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn close(this: NonNull<c_void>) -> OsStatus {
+    // SAFETY: `this` is the box the factory made, which AudioToolbox closes once.
     drop(unsafe { Box::from_raw(this.cast::<Instance>().as_ptr()) });
     0
 }
 
-unsafe extern "C-unwind" fn lookup(selector: i16) -> AudioComponentMethod {
+extern "C-unwind" fn lookup(selector: i16) -> AudioComponentMethod {
     let method: *const c_void = match selector {
         0x0001 => initialize as *const c_void,
         0x0002 => no_op as *const c_void,
@@ -238,12 +254,17 @@ unsafe extern "C-unwind" fn lookup(selector: i16) -> AudioComponentMethod {
     unsafe { std::mem::transmute::<*const c_void, AudioComponentMethod>(method) }
 }
 
-unsafe extern "C-unwind" fn no_op(_: NonNull<c_void>) -> OsStatus {
+extern "C-unwind" fn no_op(_: NonNull<c_void>) -> OsStatus {
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn initialize(this: NonNull<c_void>) -> OsStatus {
-    let state = state(this);
+    // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
+    let state = unsafe { state(this) };
     let rate = state.formats[0].mSampleRate;
     if state
         .formats
@@ -255,7 +276,7 @@ unsafe extern "C-unwind" fn initialize(this: NonNull<c_void>) -> OsStatus {
     0
 }
 
-unsafe extern "C-unwind" fn reset(_: NonNull<c_void>, _: AudioUnitScope, _: u32) -> OsStatus {
+extern "C-unwind" fn reset(_: NonNull<c_void>, _: AudioUnitScope, _: u32) -> OsStatus {
     // The product is zero only when the thread flushes subnormal results.
     let product = std::hint::black_box(f32::MIN_POSITIVE / 2.0) * std::hint::black_box(1.0f32);
     RESETS_FLUSHED.lock().unwrap().push(product == 0.0);
@@ -286,6 +307,10 @@ fn property_size(
     })
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn get_property_info(
     this: NonNull<c_void>,
     id: AudioUnitPropertyID,
@@ -294,7 +319,8 @@ unsafe extern "C-unwind" fn get_property_info(
     size: *mut u32,
     writable: *mut u8,
 ) -> OsStatus {
-    let Some(bytes) = property_size(&state(this), id, scope, element) else {
+    // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
+    let Some(bytes) = property_size(&*unsafe { state(this) }, id, scope, element) else {
         return kAudioUnitErr_InvalidProperty;
     };
     // SAFETY: the caller passes null or valid outputs.
@@ -339,6 +365,8 @@ fn parameter_info(state: &State, id: u32) -> AudioUnitParameterInfo {
 ///
 /// `data` must be writable for `*size` bytes.
 unsafe fn put<T>(data: *mut c_void, size: *mut u32, value: T) -> OsStatus {
+    // SAFETY: the caller guarantees `data` is writable for `*size` bytes, and `size` is the
+    // caller's.
     unsafe {
         if (*size as usize) < size_of::<T>() {
             return kAudioUnitErr_InvalidProperty;
@@ -358,6 +386,10 @@ fn names_array(names: &[&str]) -> *const CFArray {
         .cast()
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn get_property(
     this: NonNull<c_void>,
     id: AudioUnitPropertyID,
@@ -366,7 +398,8 @@ unsafe extern "C-unwind" fn get_property(
     data: *mut c_void,
     size: *mut u32,
 ) -> OsStatus {
-    let state = state(this);
+    // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
+    let state = unsafe { state(this) };
     if property_size(&state, id, scope, element).is_none() {
         return kAudioUnitErr_InvalidProperty;
     }
@@ -422,6 +455,10 @@ unsafe extern "C-unwind" fn get_property(
     }
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn set_property(
     this: NonNull<c_void>,
     id: AudioUnitPropertyID,
@@ -430,7 +467,8 @@ unsafe extern "C-unwind" fn set_property(
     data: *const c_void,
     size: u32,
 ) -> OsStatus {
-    let mut state = state(this);
+    // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
+    let mut state = unsafe { state(this) };
     let size = size as usize;
     // SAFETY: the caller passes `size` readable bytes.
     unsafe {
@@ -475,13 +513,18 @@ unsafe extern "C-unwind" fn set_property(
     }
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn add_listener(
     this: NonNull<c_void>,
     property: AudioUnitPropertyID,
     proc: AudioUnitPropertyListenerProc,
     user_data: *mut c_void,
 ) -> OsStatus {
-    state(this).listeners.push(Listener {
+    // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
+    unsafe { state(this) }.listeners.push(Listener {
         property,
         proc,
         user_data,
@@ -493,24 +536,34 @@ fn same_proc(a: AudioUnitPropertyListenerProc, b: AudioUnitPropertyListenerProc)
     a.map(|proc| proc as usize) == b.map(|proc| proc as usize)
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn remove_listener(
     this: NonNull<c_void>,
     property: AudioUnitPropertyID,
     proc: AudioUnitPropertyListenerProc,
 ) -> OsStatus {
-    state(this)
+    // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
+    unsafe { state(this) }
         .listeners
         .retain(|listener| listener.property != property || !same_proc(listener.proc, proc));
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn remove_listener_with_user_data(
     this: NonNull<c_void>,
     property: AudioUnitPropertyID,
     proc: AudioUnitPropertyListenerProc,
     user_data: *mut c_void,
 ) -> OsStatus {
-    state(this).listeners.retain(|listener| {
+    // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
+    unsafe { state(this) }.listeners.retain(|listener| {
         listener.property != property
             || !same_proc(listener.proc, proc)
             || listener.user_data != user_data
@@ -518,6 +571,10 @@ unsafe extern "C-unwind" fn remove_listener_with_user_data(
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn get_parameter(
     this: NonNull<c_void>,
     id: u32,
@@ -525,7 +582,8 @@ unsafe extern "C-unwind" fn get_parameter(
     _: u32,
     value: *mut f32,
 ) -> OsStatus {
-    match state(this).values.get(id as usize) {
+    // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
+    match unsafe { state(this) }.values.get(id as usize) {
         Some(&current) if scope == kAudioUnitScope_Global => {
             // SAFETY: the caller passes a valid output.
             unsafe { *value = current };
@@ -535,6 +593,10 @@ unsafe extern "C-unwind" fn get_parameter(
     }
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn set_parameter(
     this: NonNull<c_void>,
     id: u32,
@@ -543,7 +605,8 @@ unsafe extern "C-unwind" fn set_parameter(
     value: f32,
     _: u32,
 ) -> OsStatus {
-    let mut state = state(this);
+    // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
+    let mut state = unsafe { state(this) };
     if scope != kAudioUnitScope_Global || id as usize >= state.values.len() {
         return kAudioUnitErr_InvalidParameter;
     }
@@ -566,6 +629,7 @@ unsafe extern "C-unwind" fn set_parameter(
     drop(state);
     for (proc, user_data) in listeners {
         if let (Some(proc), Some(user_data)) = (proc, NonNull::new(user_data)) {
+            // SAFETY: the listener registered this proc with this user data, and the unit is open.
             unsafe {
                 proc(
                     user_data,
@@ -591,6 +655,10 @@ struct ScheduledEvent {
 }
 const IMMEDIATE: u32 = 1;
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn schedule_parameters(
     _: NonNull<c_void>,
     events: *const ScheduledEvent,
@@ -608,6 +676,10 @@ unsafe extern "C-unwind" fn schedule_parameters(
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn midi_event(
     this: NonNull<c_void>,
     status: u32,
@@ -621,20 +693,31 @@ unsafe extern "C-unwind" fn midi_event(
         3
     };
     let bytes = [status as u8, data1 as u8, data2 as u8];
-    state(this)
+    // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
+    unsafe { state(this) }
         .received
         .push((offset, bytes[..length].to_vec()));
     0
 }
 
 /// v2 units receive system exclusive messages without a time; this one sends them at the start.
+///
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and `data`
+/// holds `length` readable bytes.
 unsafe extern "C-unwind" fn sysex(this: NonNull<c_void>, data: *const u8, length: u32) -> OsStatus {
     // SAFETY: the caller passes `length` readable bytes.
     let bytes = unsafe { std::slice::from_raw_parts(data, length as usize) }.to_vec();
-    state(this).received.push((0, bytes));
+    // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
+    unsafe { state(this) }.received.push((0, bytes));
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn render(
     this: NonNull<c_void>,
     _: *mut AudioUnitRenderActionFlags,
@@ -643,7 +726,8 @@ unsafe extern "C-unwind" fn render(
     frames: u32,
     data: *mut AudioBufferList,
 ) -> OsStatus {
-    let mut state = state(this);
+    // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
+    let mut state = unsafe { state(this) };
     if state.values[STEPS as usize] == TIMED {
         // SAFETY: the caller passes a valid time stamp.
         RENDER_TIMES
@@ -672,9 +756,13 @@ unsafe extern "C-unwind" fn render(
     };
     for (index, buffer) in buffers.iter_mut().enumerate() {
         if buffer.mData.is_null() {
+            // SAFETY: the output is stereo, so the index is below two, and the scratch holds two
+            // channels of `frames`.
             buffer.mData = unsafe { scratch.add(index * frames) }.cast();
         }
         buffer.mDataByteSize = (frames * size_of::<f32>()) as u32;
+        // SAFETY: each buffer holds `frames` samples: the host's for the render call, or the
+        // scratch.
         unsafe { std::ptr::write_bytes(buffer.mData.cast::<f32>(), 0, frames) };
     }
     let received = std::mem::take(&mut state.received);
@@ -697,6 +785,7 @@ unsafe extern "C-unwind" fn render(
                 data,
             },
         };
+        // SAFETY: the host registered this callback with this user data, and `list` is a local.
         unsafe { callback(user_data, time, 0, &list) };
     }
     0
@@ -711,6 +800,7 @@ fn registered(subtype: [u8; 4]) -> String {
             (LIMITED, "plughost: v2 limited"),
             (AUXILIARY, "plughost: v2 auxiliary"),
         ] {
+            // SAFETY: the description and name are values, and `factory` has the factory signature.
             unsafe {
                 AudioComponentRegister(
                     NonNull::from(&AudioComponentDescription {

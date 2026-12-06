@@ -20,12 +20,14 @@ use support::{delay_variant, fixture, prepare, spawn};
 
 fn class_name(hwnd: windows_sys::Win32::Foundation::HWND) -> String {
     let mut name = [0u16; 128];
+    // SAFETY: `name` has room for the length passed.
     let length = unsafe { GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32) };
     String::from_utf16_lossy(&name[..length.max(0) as usize])
 }
 
 /// Whether the synth's floating editor window exists, and if so whether it is visible.
 fn editor_window(pid: u32) -> Option<bool> {
+    // SAFETY: window queries take a handle by value and fail on a stale one; outputs are locals.
     window(pid, "PlughostTestSynthEditor").map(|hwnd| unsafe { IsWindowVisible(hwnd) } != 0)
 }
 
@@ -35,10 +37,17 @@ fn window(pid: u32, class: &str) -> Option<HWND> {
         class: &'a str,
         found: HWND,
     }
+    /// Records `hwnd` in the search `data` points to if it is the window sought.
+    ///
+    /// # Safety
+    ///
+    /// `data` points to the live `Search` that [`EnumWindows`] was given.
     unsafe extern "system" fn visit(hwnd: HWND, data: isize) -> i32 {
         // SAFETY: EnumWindows calls synchronously with this function's live Search.
         let search = unsafe { &mut *(data as *mut Search<'_>) };
         let mut pid = 0;
+        // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
+        // locals.
         unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
         if pid == search.pid && class_name(hwnd) == search.class {
             search.found = hwnd;
@@ -52,6 +61,7 @@ fn window(pid: u32, class: &str) -> Option<HWND> {
         class,
         found: std::ptr::null_mut(),
     };
+    // SAFETY: `visit` matches WNDENUMPROC and `search` outlives the synchronous enumeration.
     unsafe { EnumWindows(Some(visit), std::ptr::from_mut(&mut search) as isize) };
     (!search.found.is_null()).then_some(search.found)
 }
@@ -148,12 +158,19 @@ fn frame(window: HWND) -> ((i32, i32, i32, i32), bool, bool, bool) {
         length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
         ..Default::default()
     };
+    // SAFETY: window queries take a handle by value and fail on a stale one; outputs are locals.
     assert_ne!(unsafe { GetWindowPlacement(window, &mut placement) }, 0);
     let place = placement.rcNormalPosition;
     (
         (place.left, place.top, place.right, place.bottom),
+        // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
+        // locals.
         unsafe { IsWindowVisible(window) } != 0,
+        // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
+        // locals.
         unsafe { IsIconic(window) } != 0,
+        // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
+        // locals.
         !unsafe { GetWindow(window, GW_CHILD) }.is_null(),
     )
 }
@@ -194,6 +211,7 @@ fn an_editor_keeps_its_window_when_its_instance_is_replaced() {
     };
     // The user moved the window.
     assert_ne!(
+        // SAFETY: a window call taking the handle by value, with no pointer.
         unsafe {
             SetWindowPos(
                 editor,
@@ -211,8 +229,10 @@ fn an_editor_keeps_its_window_when_its_instance_is_replaced() {
     assert!(shown.1 && !shown.2 && shown.3, "{shown:?}");
     assert_eq!(replace(&mut chain), [(Some(editor), shown); 2]);
     // The user minimized it and went on in another window.
+    // SAFETY: a window call taking the handle by value, with no pointer.
     unsafe { ShowWindowAsync(editor, SW_MINIMIZE) };
     let deadline = Instant::now() + Duration::from_secs(5);
+    // SAFETY: window queries take a handle by value and fail on a stale one; outputs are locals.
     while unsafe { IsIconic(editor) } == 0 || unsafe { GetForegroundWindow() } == editor {
         assert!(
             Instant::now() < deadline,
@@ -223,6 +243,7 @@ fn an_editor_keeps_its_window_when_its_instance_is_replaced() {
     }
     let minimized = frame(editor);
     assert_eq!(replace(&mut chain), [(Some(editor), minimized); 2]);
+    // SAFETY: GetForegroundWindow takes no argument.
     assert_ne!(unsafe { GetForegroundWindow() }, editor);
     chain.close_editor(0).unwrap();
 }
@@ -233,11 +254,14 @@ fn unfocused_editor_leaves_the_foreground_window() {
     let _serial = support::editor_test();
     let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
     let pid = chain.helper_monitor().process_id();
+    // SAFETY: GetForegroundWindow takes no argument.
     let foreground = unsafe { GetForegroundWindow() };
     chain.open_editor_without_focus(0).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let editor = loop {
         if let Some(window) = window(pid, "PlughostEditorWindow")
+            // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
+            // locals.
             && unsafe { IsWindowVisible(window) } != 0
         {
             break window;
@@ -246,7 +270,9 @@ fn unfocused_editor_leaves_the_foreground_window() {
         std::thread::sleep(Duration::from_millis(20));
     };
     std::thread::sleep(Duration::from_millis(300));
+    // SAFETY: GetForegroundWindow takes no argument.
     assert_ne!(unsafe { GetForegroundWindow() }, editor);
+    // SAFETY: GetForegroundWindow takes no argument.
     assert_eq!(unsafe { GetForegroundWindow() }, foreground);
     assert_eq!(
         chain.editor_window(0).unwrap(),
@@ -272,9 +298,14 @@ fn an_activated_editor_window_gives_the_editor_keyboard_focus() {
     let (window, focus) = loop {
         chain.editor_open(0).unwrap();
         if let Some(window) = window(pid, "PlughostEditorWindow") {
+            // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
+            // locals.
             let thread = unsafe { GetWindowThreadProcessId(window, std::ptr::null_mut()) };
+            // SAFETY: GUITHREADINFO is plain C data, for which all zeros is a valid value.
             let mut info: GUITHREADINFO = unsafe { std::mem::zeroed() };
             info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+            // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
+            // locals.
             let found = unsafe { GetGUIThreadInfo(thread, &mut info) } != 0;
             if found && info.hwndActive == window && !info.hwndFocus.is_null() {
                 break (window, info.hwndFocus);
@@ -288,6 +319,7 @@ fn an_activated_editor_window_gives_the_editor_keyboard_focus() {
     };
     // Keys reach the plugin's view inside the window, not the host's frame around it.
     assert_ne!(focus, window);
+    // SAFETY: window queries take a handle by value and fail on a stale one; outputs are locals.
     assert_eq!(unsafe { GetAncestor(focus, GA_ROOT) }, window);
     chain.close_editor(0).unwrap();
 }
@@ -307,6 +339,8 @@ fn a_window_the_system_widens_past_the_editor_is_not_offered_to_it() {
     let width = loop {
         if let Some(window) = window(pid, "PlughostEditorWindow") {
             let mut rect = RECT::default();
+            // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
+            // locals.
             if unsafe { GetClientRect(window, &mut rect) } != 0 && rect.right > 0 {
                 break rect.right - rect.left;
             }
@@ -364,6 +398,8 @@ fn a_size_the_window_cannot_take_returns_the_editor_to_the_size_it_had() {
     let (window, size) = loop {
         if let Some(window) = window(pid, "PlughostEditorWindow") {
             let mut rect = RECT::default();
+            // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
+            // locals.
             if unsafe { GetClientRect(window, &mut rect) } != 0 && rect.right > 0 {
                 break (window, rect);
             }
@@ -385,6 +421,7 @@ fn a_size_the_window_cannot_take_returns_the_editor_to_the_size_it_had() {
     }
     // The window refused the size and kept its own; the editor got back only the size it had.
     let mut rect = RECT::default();
+    // SAFETY: window queries take a handle by value and fail on a stale one; outputs are locals.
     assert_ne!(unsafe { GetClientRect(window, &mut rect) }, 0);
     assert_eq!(
         (rect.right - rect.left, rect.bottom - rect.top),
@@ -439,6 +476,7 @@ fn editor_edits_survive_a_crash_and_recovery_reopens_it() {
     let snapshot = snapshot.unwrap();
     // The helper dies with the editor open, the way a crashing plugin takes it down.
     let pid = chain.helper_monitor().process_id();
+    // SAFETY: the process handle is checked and closed once; the calls take only it and a PID.
     unsafe {
         use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::System::Threading::{

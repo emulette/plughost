@@ -61,6 +61,7 @@ mod platform {
 
     // SAFETY: signaling a run loop source and waking a run loop are thread-safe.
     unsafe impl Send for Waker {}
+    // SAFETY: as for Send: shared references only signal the source and wake the run loop.
     unsafe impl Sync for Waker {}
 
     static WAKER: std::sync::OnceLock<Waker> = std::sync::OnceLock::new();
@@ -84,7 +85,7 @@ mod platform {
     /// the helper handles a request, as an Audio Unit's wait for its listeners or its
     /// instantiation does, is a wait, not a loop nested in the helper's: no events are taken
     /// in it, so no one can act in it, as a plugin's dialog, menu or panel lets one.
-    unsafe extern "C-unwind" fn counted(
+    extern "C-unwind" fn counted(
         _observer: *mut CFRunLoopObserver,
         activity: CFRunLoopActivity,
         _info: *mut std::ffi::c_void,
@@ -94,6 +95,7 @@ mod platform {
                 && INTERACTIVE.get() == 0
                 && CFRunLoop::main()
                     .and_then(|main| main.current_mode())
+                    // SAFETY: the run loop mode is a constant CoreFoundation defines.
                     .is_some_and(|mode| Some(&*mode) == unsafe { kCFRunLoopDefaultMode });
             RUNS.with_borrow_mut(|runs| runs.push(wait));
             if !wait {
@@ -142,7 +144,7 @@ mod platform {
         result
     }
 
-    unsafe extern "C-unwind" fn woken(_info: *mut std::ffi::c_void) {}
+    extern "C-unwind" fn woken(_info: *mut std::ffi::c_void) {}
 
     impl Waker {
         fn new(_mtm: MainThreadMarker) -> Waker {
@@ -162,6 +164,7 @@ mod platform {
             let source = unsafe { CFRunLoopSource::new(None, 0, &mut context) }
                 .expect(crate::errors::RUN_LOOP_SOURCE);
             let run_loop = CFRunLoop::main().expect(crate::errors::MAIN_RUN_LOOP);
+            // SAFETY: the run loop mode is a constant CoreFoundation defines.
             run_loop.add_source(Some(&source), unsafe { kCFRunLoopDefaultMode });
             // SAFETY: the callout matches the observer's signature and takes no context.
             let observer = unsafe {
@@ -175,6 +178,7 @@ mod platform {
                 )
             }
             .expect(crate::errors::RUN_LOOP_OBSERVER);
+            // SAFETY: the run loop mode is a constant CoreFoundation defines.
             run_loop.add_observer(Some(&observer), unsafe { kCFRunLoopCommonModes });
             Waker { source, run_loop }
         }
@@ -230,6 +234,7 @@ mod platform {
     /// comes, then handles the events that are ready. Run loop sources, timers and the main
     /// queue run while the helper waits for requests, not only when it pumps.
     pub fn wait(timeout: std::time::Duration) {
+        // SAFETY: runs the main run loop on the main thread in a constant mode.
         outer(|| unsafe {
             CFRunLoop::run_in_mode(kCFRunLoopDefaultMode, timeout.as_secs_f64(), true)
         });
@@ -253,12 +258,14 @@ mod platform {
         // SAFETY: AppKit's application pointer is inspected only on the main thread. A scan
         // does not need an application unless a plugin created one or an interactive retry did.
         if unsafe { APPLICATION.is_null() } {
+            // SAFETY: runs the main run loop on the main thread in a constant mode.
             outer(|| unsafe { CFRunLoop::run_in_mode(kCFRunLoopDefaultMode, 0.0, true) });
             return;
         }
         let app = application(mtm);
         let now = NSDate::now();
         loop {
+            // SAFETY: `app` is the main thread's application and `now` a live date.
             let event = outer(|| unsafe {
                 app.nextEventMatchingMask_untilDate_inMode_dequeue(
                     NSEventMask::Any,
@@ -293,6 +300,7 @@ mod platform {
 
     impl Drop for Runtime {
         fn drop(&mut self) {
+            // SAFETY: balances the CoInitializeEx that made this value, on the same thread.
             unsafe { CoUninitialize() };
         }
     }
@@ -302,8 +310,11 @@ mod platform {
             SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode,
         };
         // A crashed plugin must exit so the host can report it, rather than wait in a system dialog.
+        // SAFETY: SetErrorMode takes plain flags.
         unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX) };
         // Plugin editors use COM services (including WIC and drag/drop) on the owning thread.
+        // SAFETY: initializes COM on this thread with no reserved pointer; `Runtime` uninitializes
+        // it.
         let result = unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
         if result < 0 {
             return Err(std::io::Error::other(format!(
@@ -329,6 +340,7 @@ mod platform {
     pub fn pump() {
         // SAFETY: MSG is plain C data PeekMessageW fills in.
         let mut message: MSG = unsafe { std::mem::zeroed() };
+        // SAFETY: `message` is a local MSG the calls fill and read on this thread.
         unsafe {
             while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
                 TranslateMessage(&message);

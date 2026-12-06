@@ -52,6 +52,8 @@ mod platform {
         if session.is_null() {
             return false;
         }
+        // SAFETY: `session` is the non-null dictionary the copy call gave this function, released
+        // once.
         unsafe { CFRelease(session) };
         let mut count = 0;
         // SAFETY: with no room for displays, the call only counts them.
@@ -62,11 +64,14 @@ mod platform {
     /// The height of the main display, against whose top Core Graphics measures global points
     /// down and AppKit's screen points are measured up from the bottom.
     pub fn main_height() -> f64 {
+        // SAFETY: CGDisplayBounds takes a display ID by value, here the main display's.
         unsafe { CGDisplayBounds(CGMainDisplayID()) }.size.height
     }
 
     /// Whether `region` lies within its display, which exists.
     pub fn region_fits(region: &Region) -> bool {
+        // SAFETY: CGDisplayBounds takes a display ID by value; an unknown one gives an empty
+        // rectangle.
         let bounds = unsafe { CGDisplayBounds(region.display) };
         bounds.size.width > 0.0
             && Rect::new(0.0, 0.0, bounds.size.width, bounds.size.height).contains(&region.rect)
@@ -75,6 +80,8 @@ mod platform {
     /// The region's top-left corner in Core Graphics global points, or `None` when no display has
     /// its identifier.
     fn region_origin(region: &Region) -> Option<NSPoint> {
+        // SAFETY: CGDisplayBounds takes a display ID by value; an unknown one gives an empty
+        // rectangle.
         let bounds = unsafe { CGDisplayBounds(region.display) };
         (bounds.size.width > 0.0).then(|| {
             NSPoint::new(
@@ -172,6 +179,8 @@ mod platform {
     /// The region's display, in points from the region's top-left corner, or `None` when no
     /// display has its identifier.
     pub fn display_in_region(region: &Region) -> Option<Rect> {
+        // SAFETY: CGDisplayBounds takes a display ID by value; an unknown one gives an empty
+        // rectangle.
         let bounds = unsafe { CGDisplayBounds(region.display) };
         (bounds.size.width > 0.0).then(|| {
             Rect::new(
@@ -374,6 +383,7 @@ mod platform {
         ) -> Result<EditorWindow, Failure> {
             let mtm = MainThreadMarker::new()
                 .ok_or_else(|| Failure::new(FailureKind::Host, NOT_MAIN_THREAD))?;
+            // SAFETY: a window made on the main thread from a fresh allocation.
             let window = unsafe {
                 NSWindow::initWithContentRect_styleMask_backing_defer(
                     NSWindow::alloc(mtm),
@@ -383,6 +393,8 @@ mod platform {
                     false,
                 )
             };
+            // SAFETY: the window is kept in this value until it drops, so AppKit must not release
+            // it.
             unsafe { window.setReleasedWhenClosed(false) };
             window.setTitle(&NSString::from_str(&plugin.info().name));
             let closed = Rc::new(Cell::new(false));
@@ -582,6 +594,8 @@ mod platform {
 
     impl Drop for EditorWindow {
         fn drop(&mut self) {
+            // SAFETY: the observer was added to the default center by this value and is removed
+            // once.
             unsafe {
                 NSNotificationCenter::defaultCenter().removeObserver((*self.observer).as_ref())
             };

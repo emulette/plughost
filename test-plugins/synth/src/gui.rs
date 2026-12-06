@@ -140,6 +140,7 @@ pub mod window {
 
     impl Window {
         pub fn new() -> Option<Window> {
+            // SAFETY: a null module name asks for the current executable's handle.
             let instance = unsafe { GetModuleHandleW(null()) };
             let class = WNDCLASSW {
                 lpfnWndProc: Some(DefWindowProcW),
@@ -148,7 +149,9 @@ pub mod window {
                 ..Default::default()
             };
             // A class registered by an earlier instance stays registered.
+            // SAFETY: `class` names a static class name and a valid window procedure.
             unsafe { RegisterClassW(&class) };
+            // SAFETY: the class is registered above and every pointer is a static string or null.
             let hwnd = unsafe {
                 CreateWindowExW(
                     0,
@@ -169,17 +172,20 @@ pub mod window {
         }
 
         pub fn set_visible(&self, visible: bool) {
+            // SAFETY: `self.0` is the window this value created and owns.
             unsafe { ShowWindow(self.0, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE }) };
         }
 
         pub fn set_title(&self, title: &str) {
             let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
+            // SAFETY: `self.0` is the window this value owns and `title` is NUL-terminated.
             unsafe { SetWindowTextW(self.0, title.as_ptr()) };
         }
     }
 
     impl Drop for Window {
         fn drop(&mut self) {
+            // SAFETY: `self.0` is the window this value owns, destroyed once.
             unsafe { DestroyWindow(self.0) };
         }
     }
@@ -200,6 +206,7 @@ pub mod window {
         pub fn new() -> Option<Window> {
             let mtm = MainThreadMarker::new()?;
             let size = NSSize::new(f64::from(super::SIZE.width), f64::from(super::SIZE.height));
+            // SAFETY: a titled window made on the main thread from a fresh allocation.
             let window = unsafe {
                 NSWindow::initWithContentRect_styleMask_backing_defer(
                     NSWindow::alloc(mtm),
@@ -209,6 +216,8 @@ pub mod window {
                     false,
                 )
             };
+            // SAFETY: the window is kept in this value until it drops, so AppKit must not release
+            // it.
             unsafe { window.setReleasedWhenClosed(false) };
             Some(Window(window))
         }

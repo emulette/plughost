@@ -31,6 +31,7 @@ pub fn decode(bytes: &[u8]) -> Result<Retained<State>, AuError> {
         return Err(AuError::Input(plughost_core::InputError::StateSize));
     }
     let data = NSData::with_bytes(bytes);
+    // SAFETY: `data` is a live NSData, and a null format pointer is allowed.
     let object = unsafe {
         NSPropertyListSerialization::propertyListWithData_options_format_error(
             &data,

@@ -535,8 +535,10 @@ impl Plugin {
             return Ok(EditorView::Floating);
         }
         #[cfg(target_os = "macos")]
+        // SAFETY: the caller guarantees `parent` is a live NSView that outlives the editor.
         let window = unsafe { Window::from_cocoa_nsview(parent) };
         #[cfg(target_os = "windows")]
+        // SAFETY: the caller guarantees `parent` is a live HWND that outlives the editor.
         let window = unsafe { Window::from_win32_hwnd(parent) };
         // The window takes the editor's size before the editor attaches, as a VST3 view's does:
         // an editor placed at the top of a smaller parent stays below the window's top.
@@ -546,6 +548,7 @@ impl Plugin {
         {
             resize(size.width, size.height);
         }
+        // SAFETY: the window wraps the caller's parent view, which outlives the editor.
         let attached = unsafe { gui.set_parent(&handle, window) };
         if let Err(error) = attached {
             gui.destroy(&handle);

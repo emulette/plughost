@@ -51,6 +51,8 @@ struct Connection {
 
 fn create<I: Interface>(module: &Module, cid: &TUID) -> Option<ComPtr<I>> {
     let mut object: *mut c_void = std::ptr::null_mut();
+    // SAFETY: the factory lives as long as `module`, the IDs are 16-byte TUIDs, and `object` is a
+    // local.
     let result = unsafe {
         module.factory().createInstance(
             cid.as_ptr() as FIDString,
@@ -88,6 +90,8 @@ impl Instance {
             .map_or(std::ptr::null_mut(), |h| h.as_ptr() as *mut FUnknown);
         let component: ComPtr<IComponent> =
             create(module, cid).ok_or(Vst3Error::CreateComponent)?;
+        // SAFETY: a ComPtr keeps the component alive, and `context` is null or the live host
+        // application object.
         let result = unsafe { component.initialize(context) };
         if result != kResultOk {
             return Err(Vst3Error::InitializeComponent(result));
@@ -95,6 +99,8 @@ impl Instance {
         let processor = match component.cast::<IAudioProcessor>() {
             Some(processor) => processor,
             None => {
+                // SAFETY: the component was initialized above and is terminated once, before it is
+                // released.
                 unsafe { component.terminate() };
                 return Err(Vst3Error::NoAudioProcessor);
             }
@@ -105,6 +111,8 @@ impl Instance {
             None => match create_controller(module, &component, context) {
                 Ok(controller) => (controller, true),
                 Err(error) => {
+                    // SAFETY: the component was initialized above and is terminated once, before it
+                    // is released.
                     unsafe { component.terminate() };
                     return Err(error);
                 }
@@ -117,6 +125,8 @@ impl Instance {
                 let controller_point = controller.cast::<IConnectionPoint>()?;
                 let to_controller = ConnectionProxy::new(controller_point.clone());
                 let to_component = ConnectionProxy::new(component_point.clone());
+                // SAFETY: ComPtrs keep both points alive, and each proxy lives in the connection
+                // until the drop disconnects it.
                 unsafe {
                     component_point.connect(ConnectionProxy::ptr(&to_controller));
                     controller_point.connect(ConnectionProxy::ptr(&to_component));
@@ -140,12 +150,16 @@ impl Instance {
             connection,
         };
         let stream = MemoryStream::new();
+        // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
+        // across the call.
         let saved = unsafe { instance.component.getState(stream_ptr(&stream)) };
         if stream.exceeded() {
             return Err(Vst3Error::StateTooLarge);
         }
         if saved == kResultOk {
             stream.rewind();
+            // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
+            // across the call.
             unsafe { instance.controller.setComponentState(stream_ptr(&stream)) };
         }
 
@@ -153,6 +167,8 @@ impl Instance {
             .handler
             .as_com_ref::<IComponentHandler>()
             .map_or(std::ptr::null_mut(), |h| h.as_ptr());
+        // SAFETY: a ComPtr keeps the controller alive, and the handler is null or this instance's
+        // own, which it keeps until the drop clears it.
         unsafe { instance.controller.setComponentHandler(handler_ptr) };
         Ok(instance)
     }
@@ -178,6 +194,7 @@ pub(crate) fn midi_assignments(
     }) {
         {
             let mut id: ParamID = 0;
+            // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
             let assigned = unsafe {
                 mapping.getMidiControllerAssignment(bus as i32, channel, number, &mut id)
             };
@@ -210,11 +227,14 @@ fn create_controller(
     context: *mut FUnknown,
 ) -> Result<ComPtr<IEditController>, Vst3Error> {
     let mut controller_cid: TUID = [0; 16];
+    // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
     if unsafe { component.getControllerClassId(&mut controller_cid) } != kResultOk {
         return Err(Vst3Error::NoControllerClass);
     }
     let controller: ComPtr<IEditController> =
         create(module, &controller_cid).ok_or(Vst3Error::CreateController)?;
+    // SAFETY: a ComPtr keeps the controller alive, and `context` is null or the live host
+    // application object.
     let result = unsafe { controller.initialize(context) };
     if result != kResultOk {
         return Err(Vst3Error::InitializeController(result));
@@ -224,6 +244,8 @@ fn create_controller(
 
 impl Drop for Instance {
     fn drop(&mut self) {
+        // SAFETY: ComPtrs keep every interface alive; the drop undoes the handler, connections and
+        // initialization once, in reverse order.
         unsafe {
             self.controller.setComponentHandler(std::ptr::null_mut());
             if let Some(connection) = &self.connection {

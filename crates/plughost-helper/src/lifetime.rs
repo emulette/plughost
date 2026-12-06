@@ -32,12 +32,15 @@ pub fn watch_parent(parent: u32) -> io::Result<()> {
     use windows_sys::Win32::System::Threading::{
         INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
     };
+    // SAFETY: OpenProcess takes plain values; a null result is checked below.
     let raw = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, parent) };
     if raw.is_null() {
         return Err(io::Error::last_os_error());
     }
+    // SAFETY: `raw` is the new non-null process handle, owned by nothing else.
     let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
     std::thread::spawn(move || {
+        // SAFETY: `handle` is owned by the thread and outlives the wait.
         unsafe { WaitForSingleObject(handle.as_raw_handle(), INFINITE) };
         disconnected();
     });

@@ -147,9 +147,11 @@ impl IComponentTrait for Synth {
         index: int32,
         out: *mut BusInfo,
     ) -> tresult {
+        // SAFETY: `getBusCount` reads no pointer.
         if !(0..unsafe { self.getBusCount(media, direction) }).contains(&index) {
             return kInvalidArgument;
         }
+        // SAFETY: the host passes a valid BusInfo to fill; `index` is checked above.
         let out = unsafe { &mut *out };
         out.mediaType = media;
         out.direction = direction;
@@ -209,6 +211,7 @@ impl IAudioProcessorTrait for Synth {
         outputs: *mut SpeakerArrangement,
         num_outputs: int32,
     ) -> tresult {
+        // SAFETY: one output arrangement is passed, as checked before the read.
         if num_inputs == 0 && num_outputs == 1 && unsafe { *outputs } == SpeakerArr::kStereo {
             kResultOk
         } else {
@@ -224,6 +227,7 @@ impl IAudioProcessorTrait for Synth {
         if direction != BusDirections_::kOutput as i32 || index != 0 {
             return kInvalidArgument;
         }
+        // SAFETY: the host passes a valid arrangement to fill for output bus 0.
         unsafe { *arrangement = SpeakerArr::kStereo };
         kResultOk
     }
@@ -238,6 +242,7 @@ impl IAudioProcessorTrait for Synth {
         0
     }
     unsafe fn setupProcessing(&self, setup: *mut ProcessSetup) -> tresult {
+        // SAFETY: the host passes valid setup data for the duration of the call.
         *lock(&self.sample_rate) = unsafe { (*setup).sampleRate };
         kResultOk
     }
@@ -245,13 +250,18 @@ impl IAudioProcessorTrait for Synth {
         kResultOk
     }
     unsafe fn process(&self, data: *mut ProcessData) -> tresult {
+        // SAFETY: the host passes valid process data for the duration of the call.
         let data = unsafe { &*data };
         let frames = data.numSamples as usize;
         let mut events = Vec::new();
+        // SAFETY: the host passes the event list, or null, for the duration of `process`.
         if let Some(input) = unsafe { ComRef::from_raw(data.inputEvents) } {
+            // SAFETY: `input` is a live event list for this call.
             for index in 0..unsafe { input.getEventCount() } {
                 // SAFETY: Event is plain C data the host fills in.
                 let mut event: Event = unsafe { std::mem::zeroed() };
+                // SAFETY: `input` is live, the index is below its count, and `event` is a local to
+                // fill.
                 if unsafe { input.getEvent(index, &mut event) } == kResultOk {
                     events.push(event);
                 }
@@ -273,9 +283,13 @@ impl IAudioProcessorTrait for Synth {
         if frames == 0 || data.numOutputs < 1 {
             return kResultOk;
         }
+        // SAFETY: at least one output bus, checked above.
         let output = unsafe { &mut *data.outputs };
+        // SAFETY: `canProcessSampleSize` accepts only 32-bit samples, so the bus holds 32-bit
+        // pointers.
         let pointers = unsafe { output.__field0.channelBuffers32 };
         for channel in 0..output.numChannels as usize {
+            // SAFETY: the bus holds `numChannels` channel pointers, each to `frames` samples.
             let samples = unsafe { std::slice::from_raw_parts_mut(*pointers.add(channel), frames) };
             samples.copy_from_slice(&rendered);
         }
@@ -350,9 +364,11 @@ impl INoteExpressionControllerTrait for Synth {
         index: int32,
         info: *mut NoteExpressionTypeInfo,
     ) -> tresult {
+        // SAFETY: `getNoteExpressionCount` reads no pointer.
         if index >= unsafe { self.getNoteExpressionCount(bus, channel) } || index < 0 {
             return kInvalidArgument;
         }
+        // SAFETY: the host passes a valid NoteExpressionTypeInfo to fill; `index` is checked above.
         let info = unsafe { &mut *info };
         info.typeId = kTuningTypeID;
         copy_wide("Tuning", &mut info.title);
@@ -399,6 +415,7 @@ impl Class for Factory {
 
 impl IPluginFactoryTrait for Factory {
     unsafe fn getFactoryInfo(&self, info: *mut PFactoryInfo) -> tresult {
+        // SAFETY: the host passes a valid PFactoryInfo to fill.
         let info = unsafe { &mut *info };
         copy_c("plughost", &mut info.vendor);
         copy_c("", &mut info.url);
@@ -413,6 +430,7 @@ impl IPluginFactoryTrait for Factory {
         if index != 0 {
             return kInvalidArgument;
         }
+        // SAFETY: the host passes a valid PClassInfo to fill.
         let info = unsafe { &mut *info };
         info.cid = CID;
         info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
@@ -426,6 +444,7 @@ impl IPluginFactoryTrait for Factory {
         iid: FIDString,
         obj: *mut *mut c_void,
     ) -> tresult {
+        // SAFETY: the host passes a 16-byte class ID.
         if unsafe { *(cid as *const TUID) } != CID {
             return kInvalidArgument;
         }
@@ -437,6 +456,8 @@ impl IPluginFactoryTrait for Factory {
             return kResultFalse;
         };
         let ptr = instance.as_ptr();
+        // SAFETY: `ptr` is the live instance just made, and the host passes a valid IID and out
+        // pointer.
         unsafe { ((*(*ptr).vtbl).queryInterface)(ptr, iid as *mut TUID, obj) }
     }
 }
@@ -446,6 +467,7 @@ impl IPluginFactory2Trait for Factory {
         if index != 0 {
             return kInvalidArgument;
         }
+        // SAFETY: the host passes a valid PClassInfo2 to fill.
         let info = unsafe { &mut *info };
         info.cid = CID;
         info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;

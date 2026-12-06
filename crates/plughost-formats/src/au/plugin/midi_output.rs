@@ -148,6 +148,8 @@ impl Output {
                 0
             },
         );
+        // SAFETY: the block lives in the returned Output, which the plugin keeps while the unit can
+        // call it.
         unsafe { unit.setMIDIOutputEventBlock(RcBlock::as_ptr(&block)) };
         Ok(Output {
             collected,

@@ -117,6 +117,8 @@ define_class!(
         fn become_first_responder(&self) -> bool {
             self.ivars().focus.fetch_max(FOCUSED, Ordering::Relaxed);
             // Dispatch after NSWindow has finished installing its first responder.
+            // SAFETY: the view implements `deliverTestKey`, which takes no argument and returns
+            // nothing.
             unsafe {
                 let _: () = msg_send![self, performSelector: sel!(deliverTestKey),
                     withObject: None::<&NSObject>, afterDelay: 0.0f64];
@@ -186,6 +188,7 @@ define_class!(
                 return;
             };
             let frame = window.frame();
+            // SAFETY: a borderless window made on the main thread from a fresh allocation.
             let popup = unsafe {
                 NSWindow::initWithContentRect_styleMask_backing_defer(
                     NSWindow::alloc(self.mtm()),
@@ -195,6 +198,7 @@ define_class!(
                     false,
                 )
             };
+            // SAFETY: the window is kept in an ivar until it closes, so AppKit must not release it.
             unsafe { popup.setReleasedWhenClosed(false) };
             popup.setFrameTopLeftPoint(NSPoint::new(
                 frame.origin.x + POPUP.origin.x,
@@ -214,6 +218,7 @@ define_class!(
                 return;
             };
             let frame = window.frame();
+            // SAFETY: a borderless window made on the main thread from a fresh allocation.
             let behind = unsafe {
                 NSWindow::initWithContentRect_styleMask_backing_defer(
                     NSWindow::alloc(self.mtm()),
@@ -223,6 +228,7 @@ define_class!(
                     false,
                 )
             };
+            // SAFETY: the window is kept in an ivar until it closes, so AppKit must not release it.
             unsafe { behind.setReleasedWhenClosed(false) };
             behind.setFrameTopLeftPoint(NSPoint::new(
                 frame.origin.x + BEHIND.origin.x,
@@ -241,6 +247,7 @@ define_class!(
             let Some(screen) = self.window().and_then(|window| window.screen()) else {
                 return;
             };
+            // SAFETY: a borderless window made on the main thread from a fresh allocation.
             let cover = unsafe {
                 NSWindow::initWithContentRect_styleMask_backing_defer(
                     NSWindow::alloc(self.mtm()),
@@ -250,6 +257,7 @@ define_class!(
                     false,
                 )
             };
+            // SAFETY: the window is kept in an ivar until it closes, so AppKit must not release it.
             unsafe { cover.setReleasedWhenClosed(false) };
             cover.orderFrontRegardless();
             if let Some(old) = self.ivars().cover.replace(Some(cover)) {
@@ -274,6 +282,7 @@ define_class!(
                 NSBackingStoreType::Buffered,
                 false,
             );
+            // SAFETY: the panel is kept in an ivar until it closes, so AppKit must not release it.
             unsafe { panel.setReleasedWhenClosed(false) };
             panel.setFloatingPanel(true);
             panel.setFrameTopLeftPoint(NSPoint::new(
@@ -300,6 +309,7 @@ define_class!(
             text.setString(&NSString::from_str("abc"));
             INPUT.text_length.store(3, Ordering::Relaxed);
             let changed = block2::RcBlock::new(|notification: std::ptr::NonNull<objc2_foundation::NSNotification>| {
+                // SAFETY: the notification center passes a valid notification for the block's call.
                 let notification = unsafe { notification.as_ref() };
                 if let Some(text) = notification
                     .object()
@@ -310,6 +320,7 @@ define_class!(
                         .store(text.string().length() as i64, Ordering::Relaxed);
                 }
             });
+            // SAFETY: the block and the text view outlive the observer, which is never removed.
             let observer = unsafe {
                 objc2_foundation::NSNotificationCenter::defaultCenter()
                     .addObserverForName_object_queue_usingBlock(
@@ -327,6 +338,7 @@ define_class!(
         /// Runs a titled dialog modally, as a plugin's About box does, until it ends itself.
         #[unsafe(method(runModal))]
         fn run_modal(&self) {
+            // SAFETY: a titled window made on the main thread from a fresh allocation.
             let dialog = unsafe {
                 NSWindow::initWithContentRect_styleMask_backing_defer(
                     NSWindow::alloc(self.mtm()),
@@ -336,8 +348,12 @@ define_class!(
                     false,
                 )
             };
+            // SAFETY: the dialog is closed and dropped by this function, so AppKit must not release
+            // it.
             unsafe { dialog.setReleasedWhenClosed(false) };
             let app = NSApplication::sharedApplication(self.mtm());
+            // SAFETY: `stopModal` takes no argument and returns nothing; the modes are an array of
+            // strings.
             unsafe {
                 let _: () = msg_send![&app, performSelector: sel!(stopModal),
                     withObject: None::<&NSObject>, afterDelay: MODAL,
@@ -357,6 +373,8 @@ define_class!(
                 FRAMES.fetch_add(1, Ordering::Relaxed);
                 if crate::variant::variant() == crate::variant::Variant::Repaint {
                     FIRST_PAINT.get_or_init(Instant::now);
+                    // SAFETY: the view implements `paint`, which takes no argument and returns
+                    // nothing.
                     let _: () = unsafe { msg_send![self, paint] };
                 }
             }
@@ -502,11 +520,13 @@ define_class!(
 
         #[unsafe(method(hideDisplayCursor))]
         fn hide_display_cursor(&self) {
+            // SAFETY: the display ID is the main display's, which CoreGraphics returns.
             unsafe { CGDisplayHideCursor(CGMainDisplayID()) };
         }
 
         #[unsafe(method(showDisplayCursor))]
         fn show_display_cursor(&self) {
+            // SAFETY: the display ID is the main display's, which CoreGraphics returns.
             unsafe { CGDisplayShowCursor(CGMainDisplayID()) };
         }
 
@@ -691,6 +711,8 @@ impl FocusView {
     ) {
         let mtm = self.mtm();
         let item = |title: &str, tag: isize| {
+            // SAFETY: a menu item made on the main thread from a fresh allocation, with the view's
+            // action.
             let item = unsafe {
                 objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
                     objc2_app_kit::NSMenuItem::alloc(mtm),
@@ -699,6 +721,7 @@ impl FocusView {
                     &NSString::new(),
                 )
             };
+            // SAFETY: the menu lives no longer than the view that is its target.
             unsafe { item.setTarget(Some(self)) };
             item.setTag(tag);
             item
@@ -728,6 +751,7 @@ impl FocusView {
         more.setSubmenu(Some(&submenu));
         menu.addItem(&more);
         let save = item("Save", 5);
+        // SAFETY: the view implements `runSavePanel`.
         unsafe { save.setAction(Some(sel!(runSavePanel))) };
         menu.addItem(&save);
         (menu, more)
@@ -736,6 +760,7 @@ impl FocusView {
     /// Runs a dialog modally until a click in it and then a key, as a plugin's dialog that a key
     /// opens and that takes typing does.
     fn run_closable_modal(&self) {
+        // SAFETY: a titled window made on the main thread from a fresh allocation.
         let dialog = unsafe {
             NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(self.mtm()),
@@ -745,8 +770,10 @@ impl FocusView {
                 false,
             )
         };
+        // SAFETY: the dialog is closed and dropped by this function, so AppKit must not release it.
         unsafe { dialog.setReleasedWhenClosed(false) };
         let view = CloseView::alloc(self.mtm()).set_ivars(());
+        // SAFETY: `init` is NSView's initializer, called once on the fresh allocation.
         let view: Retained<CloseView> = unsafe { msg_send![super(view), init] };
         dialog.setContentView(Some(&view));
         dialog.makeFirstResponder(Some(&view));
@@ -1044,6 +1071,7 @@ impl Editor {
             31 => sel!(openCover),
             _ => return,
         };
+        // SAFETY: the view implements every selector matched above, each without an argument.
         unsafe {
             let _: () = msg_send![&self.0, performSelector: action,
                 withObject: None::<&NSObject>, afterDelay: 0.0f64];
@@ -1066,6 +1094,7 @@ impl Drop for Editor {
             cover.close();
         }
         if let Some(link) = self.0.ivars().display_link.take() {
+            // SAFETY: `link` is the display link the view made; `invalidate` takes no argument.
             unsafe {
                 let _: () = msg_send![&link, invalidate];
             }
@@ -1149,6 +1178,7 @@ impl PluginGuiImpl for MainThread<'_> {
         let parent = window
             .as_cocoa_nsview()
             .ok_or(PluginError::Message(errors::GUI_PARENT))?;
+        // SAFETY: the host passes its NSView, and the CLAP GUI calls run on the main thread.
         let editor = unsafe { open(parent, self.focus()) }
             .ok_or(PluginError::Message(errors::GUI_PARENT))?;
         *self.editor().borrow_mut() = Some(editor);
@@ -1175,6 +1205,7 @@ impl PluginGuiImpl for MainThread<'_> {
 /// `parent` must be a valid `NSView`; call on the main thread.
 unsafe fn open(parent: *mut c_void, focus: Arc<AtomicU32>) -> Option<Editor> {
     let mtm = MainThreadMarker::new()?;
+    // SAFETY: the caller passes a valid NSView or null, which gives `None`.
     let parent = unsafe { parent.cast::<NSView>().as_ref() }?;
     let view = FocusView::alloc(mtm).set_ivars(Ivars {
         focus,
@@ -1191,8 +1222,10 @@ unsafe fn open(parent: *mut c_void, focus: Arc<AtomicU32>) -> Option<Editor> {
         NSPoint::new(0.0, parent.bounds().size.height - f64::from(SIZE.height)),
         NSSize::new(f64::from(SIZE.width), f64::from(SIZE.height)),
     );
+    // SAFETY: `initWithFrame:` is NSView's initializer, called once on the fresh allocation.
     let view: Retained<FocusView> = unsafe { msg_send![super(view), initWithFrame: frame] };
     // As JUCE's, FabFilter's and VSTGUI's views track the mouse over them.
+    // SAFETY: a tracking area made on the main thread from a fresh allocation, owned by the view.
     let area = unsafe {
         NSTrackingArea::initWithRect_options_owner_userInfo(
             NSTrackingArea::alloc(),
@@ -1209,6 +1242,9 @@ unsafe fn open(parent: *mut c_void, focus: Arc<AtomicU32>) -> Option<Editor> {
     view.addTrackingArea(&area);
     parent.addSubview(&view);
     // The view's display link, as a view that animates has, in the run loop's common modes.
+    // SAFETY: the view implements `frameDue:`, and the link is added to the main run loop on the
+    // main
+    // thread.
     unsafe {
         let link: Retained<NSObject> =
             msg_send![&view, displayLinkWithTarget: &*view, selector: sel!(frameDue:)];
@@ -1217,6 +1253,7 @@ unsafe fn open(parent: *mut c_void, focus: Arc<AtomicU32>) -> Option<Editor> {
         view.ivars().display_link.replace(Some(link));
     }
     // Once the host has shown its window.
+    // SAFETY: the view implements `dragWindow`, which takes no argument.
     unsafe {
         let _: () = msg_send![&view, performSelector: sel!(dragWindow),
             withObject: None::<&NSObject>, afterDelay: 0.3f64];

@@ -62,6 +62,7 @@ struct Wake {
 
 // SAFETY: signaling a run loop source and waking a run loop are thread-safe.
 unsafe impl Send for Wake {}
+// SAFETY: as for Send: shared references only signal the source and wake the run loop.
 unsafe impl Sync for Wake {}
 
 static WAKE: OnceLock<Wake> = OnceLock::new();
@@ -99,7 +100,7 @@ enum Posted {
     Direct(Retained<NSWindow>),
 }
 
-unsafe extern "C-unwind" fn drained(_info: *mut std::ffi::c_void) {
+extern "C-unwind" fn drained(_info: *mut std::ffi::c_void) {
     drain();
 }
 
@@ -223,6 +224,7 @@ pub fn install(mtm: MainThreadMarker) {
         let source = unsafe { CFRunLoopSource::new(None, 0, &mut context) }
             .expect(crate::errors::RUN_LOOP_SOURCE);
         let run_loop = CFRunLoop::main().expect(crate::errors::MAIN_RUN_LOOP);
+        // SAFETY: the run loop mode is a constant CoreFoundation defines.
         run_loop.add_source(Some(&source), unsafe { kCFRunLoopCommonModes });
         Wake { source, run_loop }
     });
@@ -732,13 +734,14 @@ fn arm(after: f64) -> bool {
     let (Some(timer), Some(main)) = (timer, CFRunLoop::main()) else {
         return false;
     };
+    // SAFETY: the run loop mode is a constant CoreFoundation defines.
     main.add_timer(Some(&timer), unsafe { kCFRunLoopCommonModes });
     true
 }
 
 /// A command that comes while host code waits in a request runs after the wait, as one acting
 /// on the machine could not act before it either.
-unsafe extern "C-unwind" fn delivered(_timer: *mut CFRunLoopTimer, _info: *mut std::ffi::c_void) {
+extern "C-unwind" fn delivered(_timer: *mut CFRunLoopTimer, _info: *mut std::ffi::c_void) {
     if crate::events::in_wait() && arm(AFTER_WAIT) {
         return;
     }

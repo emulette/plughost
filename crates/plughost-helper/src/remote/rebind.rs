@@ -208,17 +208,28 @@ extern "C" fn added(header: *const MachHeader64, slide: isize) {
 }
 
 /// The load commands of `header`.
+///
+/// # Safety
+///
+/// `header` is the Mach-O header of a loaded image, which stays mapped while the iterator is used.
 unsafe fn commands(header: *const MachHeader64) -> impl Iterator<Item = *const LoadCommand> {
-    // SAFETY: the commands follow the header, each `cmdsize` bytes long.
+    // SAFETY: the caller passes a loaded image's header.
     let count = unsafe { (*header).ncmds };
+    // SAFETY: the commands follow the header.
     let mut command = unsafe { header.add(1) }.cast::<LoadCommand>();
     (0..count).map(move |_| {
         let current = command;
+        // SAFETY: each of the `ncmds` commands is `cmdsize` bytes long, the next following it.
         command = unsafe { command.byte_add((*current).cmdsize as usize) };
         current
     })
 }
 
+/// Rebinds the symbols the image `header` imports that the remote editor replaces.
+///
+/// # Safety
+///
+/// `header` is the Mach-O header of a loaded image and `slide` the slide it was loaded at.
 unsafe fn rebind_image(header: *const MachHeader64, slide: isize) {
     // SAFETY: the header is a loaded image's; its commands and the tables they locate are mapped.
     unsafe {
@@ -296,6 +307,13 @@ pub fn take_unbound() -> bool {
     UNBOUND.swap(false, Ordering::Relaxed)
 }
 
+/// Points the section's symbol pointers to replaced functions at their replacements, making a
+/// `read_only` section writable first.
+///
+/// # Safety
+///
+/// `section` is a symbol pointer section of a loaded image at `slide`, and `tables` that image's
+/// symbol, string and indirect symbol tables.
 unsafe fn rebind_section(section: &Section64, slide: isize, tables: &Tables, read_only: bool) {
     let pointers = (slide as usize + section.addr as usize) as *mut *mut c_void;
     let count = section.size as usize / size_of::<*mut c_void>();

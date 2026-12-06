@@ -13,6 +13,7 @@ const EVENT: i32 = MediaTypes_::kEvent as i32;
 
 impl Instance {
     fn event_count(&self, dir: AudioDirection) -> u64 {
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         u64::try_from(unsafe { self.component.getBusCount(EVENT, direction(dir)) }).unwrap_or(0)
     }
 
@@ -34,6 +35,7 @@ impl Instance {
         let Some(controller) = self.controller.cast::<INoteExpressionController>() else {
             return Support::Unsupported;
         };
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         Support::from(unsafe { controller.getNoteExpressionCount(bus as i32, 0) } > 0)
     }
 
@@ -65,6 +67,7 @@ impl Instance {
             for index in 0..self.event_count(dir) {
                 // SAFETY: BusInfo is plain C data the component fills in.
                 let mut info: BusInfo = unsafe { std::mem::zeroed() };
+                // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
                 let result = unsafe {
                     self.component
                         .getBusInfo(EVENT, direction(dir), index as i32, &mut info)
@@ -122,6 +125,7 @@ impl Instance {
             }
             for index in 0..count {
                 let active = requested.contains(&index);
+                // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
                 unsafe {
                     self.component.activateBus(
                         EVENT,

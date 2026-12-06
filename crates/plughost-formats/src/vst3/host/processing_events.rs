@@ -111,6 +111,8 @@ impl IParamValueQueueTrait for ParamValueQueue {
             .partition_point(|point| point.queue < self.slot);
         match points.values.get(start + index as usize) {
             Some(point) if point.queue == self.slot => {
+                // SAFETY: `offset` and `value` are not null, checked above, and point to the
+                // caller's results.
                 unsafe {
                     *offset = point.offset;
                     *value = point.value;
@@ -134,6 +136,7 @@ impl IParamValueQueueTrait for ParamValueQueue {
         if latest_only && at > start {
             points.values[start] = points.point(self.slot, offset, value);
             if !index.is_null() {
+                // SAFETY: `index` is not null, checked here, and points to the caller's result.
                 unsafe { *index = 0 };
             }
             return kResultOk;
@@ -152,6 +155,7 @@ impl IParamValueQueueTrait for ParamValueQueue {
             points.values.insert(at, point);
         }
         if !index.is_null() {
+            // SAFETY: `index` is not null, checked here, and points to the caller's result.
             unsafe {
                 *index = (at - start) as i32;
             }
@@ -291,6 +295,7 @@ impl ParameterChanges {
         let mut points = lock(&self.points);
         if points.latest_only {
             drop(points);
+            // SAFETY: a null index pointer is allowed and nothing else is read.
             unsafe { self.queues[slot].addPoint(offset, value, std::ptr::null_mut()) };
             return;
         }
@@ -347,10 +352,12 @@ impl IParameterChangesTrait for ParameterChanges {
         if id.is_null() {
             return std::ptr::null_mut();
         }
+        // SAFETY: `id` is not null, checked above, and points to the caller's parameter ID.
         let Some(slot) = self.slot(unsafe { *id }) else {
             return std::ptr::null_mut();
         };
         if !index.is_null() {
+            // SAFETY: `index` is not null, checked here, and points to the caller's result.
             unsafe {
                 *index = slot as i32;
             }
@@ -387,6 +394,7 @@ impl EventList {
         self.limit
     }
     pub fn push(&self, mut event: Event) {
+        // SAFETY: `event` is a local, valid for the call.
         unsafe {
             self.addEvent(&mut event);
         }
@@ -405,6 +413,7 @@ impl IEventListTrait for EventList {
         let _audit = plughost_core::audit::callback();
         match lock(&self.events).get(index as usize) {
             Some(value) if !event.is_null() => {
+                // SAFETY: `event` is not null, checked here, and points to the caller's Event.
                 unsafe {
                     *event = *value;
                 }
@@ -422,6 +431,7 @@ impl IEventListTrait for EventList {
         if events.len() == self.limit {
             return kResultFalse;
         }
+        // SAFETY: `event` is not null, checked above, and points to the caller's Event.
         events.push(unsafe { *event });
         kResultOk
     }

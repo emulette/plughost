@@ -70,15 +70,20 @@ impl IPlugViewTrait for TestView {
         kResultFalse
     }
     unsafe fn getSize(&self, size: *mut ViewRect) -> tresult {
+        // SAFETY: the editor passes a ViewRect it owns.
         unsafe { *size = rect(self.size.get()) };
         kResultOk
     }
     unsafe fn onSize(&self, new_size: *mut ViewRect) -> tresult {
+        // SAFETY: the editor passes a ViewRect it owns.
         let size = dimensions(unsafe { &*new_size });
         self.size.set(size);
         self.told.borrow_mut().push(size);
         if let Some(ask) = self.ask.take() {
+            // SAFETY: the fixture's frame outlives the view, which holds a pointer to it.
             let frame = unsafe { ComRef::<IPlugFrame>::from_raw(self.frame.get()) }.unwrap();
+            // SAFETY: the frame and view are the fixture's, alive for the call, and the rect is a
+            // temporary.
             unsafe { frame.resizeView(self.this.get(), &mut rect(ask)) };
         }
         kResultOk
@@ -129,6 +134,7 @@ impl Fixture {
         });
         let pointer = view.as_com_ref::<IPlugView>().unwrap().as_ptr();
         view.this.set(pointer);
+        // SAFETY: the frame lives in the fixture with the view.
         unsafe { view.setFrame(frame.as_com_ref::<IPlugFrame>().unwrap().as_ptr()) };
         Fixture {
             editor: Editor {
@@ -141,7 +147,10 @@ impl Fixture {
     }
 
     fn ask(&self, size: (u32, u32)) -> tresult {
+        // SAFETY: the fixture's frame outlives the view, which holds a pointer to it.
         let frame = unsafe { ComRef::<IPlugFrame>::from_raw(self.view.frame.get()) }.unwrap();
+        // SAFETY: the frame and view are the fixture's, alive for the call, and the rect is a
+        // temporary.
         unsafe { frame.resizeView(self.view.this.get(), &mut rect(size)) }
     }
 }
@@ -165,6 +174,7 @@ fn the_window_has_the_views_size_before_the_view_attaches() {
         true
     });
 
+    // SAFETY: the test view never reads `parent`, so a null parent is valid for it.
     let (_editor, size) = unsafe {
         Editor::attach_view(
             view.to_com_ptr::<IPlugView>().unwrap(),
@@ -208,7 +218,10 @@ fn a_view_asking_again_while_its_window_resizes_is_refused() {
     // A view that follows its parent's frame asks for a size while the window resizes.
     let fixture = Fixture::new(move |_, _| {
         if let Some((frame, view)) = pointers.take() {
+            // SAFETY: the frame and view pointers are the fixture's, alive while it resizes.
             let frame = unsafe { ComRef::<IPlugFrame>::from_raw(frame) }.unwrap();
+            // SAFETY: the frame and view are the fixture's, alive for the call, and the rect is a
+            // temporary.
             answer.set(Some(unsafe {
                 frame.resizeView(view, &mut rect((400, 200)))
             }));
@@ -224,7 +237,9 @@ fn a_view_asking_again_while_its_window_resizes_is_refused() {
 #[test]
 fn a_view_asking_without_a_size_is_refused() {
     let fixture = Fixture::new(|_, _| {});
+    // SAFETY: the fixture's frame outlives the view, which holds a pointer to it.
     let frame = unsafe { ComRef::<IPlugFrame>::from_raw(fixture.view.frame.get()) }.unwrap();
+    // SAFETY: the frame and view are the fixture's, and a null size is refused before it is read.
     let result = unsafe { frame.resizeView(fixture.view.this.get(), std::ptr::null_mut()) };
     assert_eq!(result, kInvalidArgument);
     assert!(fixture.window.borrow().is_empty());

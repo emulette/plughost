@@ -32,9 +32,11 @@ impl ParameterCache {
     pub fn read(controller: &ComPtr<IEditController>) -> ParameterCache {
         let mut infos = Vec::new();
         let mut units = Vec::new();
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         for index in 0..unsafe { controller.getParameterCount() } {
             // SAFETY: ParameterInfo is plain C data the controller fills in.
             let mut info = unsafe { std::mem::zeroed() };
+            // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
             if unsafe { controller.getParameterInfo(index, &mut info) } == kResultOk {
                 infos.push(super::plugin::parameter_info(&info));
                 units.push(info.unitId);

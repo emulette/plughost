@@ -13,6 +13,7 @@ impl Plugin {
         let plain_at_zero = self.parameter_to_plain(id, 0.0)?;
         let plain_at_one = self.parameter_to_plain(id, 1.0)?;
         let unit = self.shared_unit()?;
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         let groups = (unsafe { unit.parameterTree() }).and_then(|tree| group_path(&tree, id));
         Ok({
             let mut parameter_details = plughost_core::ParameterDetails::new(
@@ -21,6 +22,7 @@ impl Plugin {
                 plain_at_one,
             );
             parameter_details.groups = groups;
+            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             parameter_details.native_unit = Some(unsafe { parameter.unit() }.0);
             parameter_details
         })
@@ -28,7 +30,9 @@ impl Plugin {
 
     fn parameter(&self, id: u64) -> Result<Retained<AUParameter>, AuError> {
         let unit = self.shared_unit()?;
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         (unsafe { unit.parameterTree() })
+            // SAFETY: a Retained keeps the object alive, and the call takes plain values.
             .and_then(|tree| unsafe { tree.parameterWithAddress(id) })
             .ok_or(AuError::Input(InputError::UnknownParameter { id }))
     }
@@ -36,6 +40,7 @@ impl Plugin {
     pub(crate) fn parameter_to_plain(&self, id: u64, value: f64) -> Result<f64, AuError> {
         let parameter = self.parameter(id)?;
         validate_normalized(value).map_err(AuError::Input)?;
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         let (min, max) = unsafe {
             (
                 f64::from(parameter.minValue()),
@@ -56,6 +61,7 @@ impl Plugin {
 
     pub(crate) fn parameter_to_normalized(&self, id: u64, plain: f64) -> Result<f64, AuError> {
         let parameter = self.parameter(id)?;
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         let (min, max) = unsafe {
             (
                 f64::from(parameter.minValue()),
@@ -79,6 +85,7 @@ impl Plugin {
     /// past an end by rounding.
     pub(crate) fn reported_normalized(&self, id: u64, plain: f64) -> Option<f64> {
         let parameter = self.parameter(id).ok()?;
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         let (min, max) = unsafe { (parameter.minValue(), parameter.maxValue()) };
         crate::parameter_values::reported(plain, f64::from(min), f64::from(max))
     }
@@ -88,6 +95,8 @@ impl Plugin {
         // AUv2 bridges can return nil when no native formatter is provided, despite
         // the nonnull SDK annotation. Preserve unsupported conversion as an error.
         let text: Option<Retained<NSString>> =
+            // SAFETY: the parameter is live, `stringFromValue:` takes a pointer to a float, here a
+            // local, and returns an NSString or nil.
             unsafe { msg_send![&*self.parameter(id)?, stringFromValue: &plain] };
         let text = super::text(&*text.ok_or(AuError::ParameterConversion)?);
         if text.len() > PARAMETER_TEXT_BYTES {
@@ -99,6 +108,7 @@ impl Plugin {
     /// AU's parser returns a value without a separate success flag; interpretation is native.
     pub(crate) fn parameter_from_text(&self, id: u64, text: &str) -> Result<f64, AuError> {
         validate_parameter_text(text).map_err(AuError::Input)?;
+        // SAFETY: the parameter is live, and `valueFromString:` takes a live NSString.
         let plain = unsafe {
             self.parameter(id)?
                 .valueFromString(&NSString::from_str(text))
@@ -114,10 +124,12 @@ fn group_path(
     group: &objc2_audio_toolbox::AUParameterGroup,
     id: u64,
 ) -> Option<Vec<plughost_core::ParameterGroup>> {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     let children = unsafe { group.children() };
     for index in 0..children.count() {
         let node = children.objectAtIndex(index);
         if let Some(parameter) = node.downcast_ref::<AUParameter>()
+            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             && unsafe { parameter.address() } == id
         {
             return Some(Vec::new());
@@ -128,7 +140,9 @@ fn group_path(
             path.insert(
                 0,
                 plughost_core::ParameterGroup::new(
+                    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                     super::text(&*unsafe { child.keyPath() }),
+                    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                     super::text(&*unsafe { child.displayName() }),
                     None,
                 ),

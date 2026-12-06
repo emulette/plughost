@@ -15,6 +15,8 @@ fn sidechain_and_noncontiguous_outputs_keep_native_bus_identity() {
             let mut key = vec![0.0f32; frames as usize];
             let mut key_buffers = BufferList::new(1);
             key_buffers.point_at(&mut [&mut key], None);
+            // SAFETY: the host's pull block is live for the render call, and the arguments are the
+            // ones the host passed or locals.
             let status = unsafe {
                 (*pull).call((
                     flags,
@@ -28,7 +30,10 @@ fn sidechain_and_noncontiguous_outputs_keep_native_bus_identity() {
                 return status;
             }
             if output_bus == 3 {
+                // SAFETY: the host passes a valid buffer list for the render call.
                 let buffers = unsafe { buffers_of(output.as_ptr()) };
+                // SAFETY: the host's output buffer for this bus holds `frames` samples, and `key`
+                // as many.
                 unsafe {
                     std::ptr::copy_nonoverlapping(
                         key.as_ptr(),
@@ -41,11 +46,15 @@ fn sidechain_and_noncontiguous_outputs_keep_native_bus_identity() {
             if output_bus != 0 {
                 return kAudioUnitErr_NoConnection;
             }
+            // SAFETY: the host's pull block is live for the render call, and the arguments are the
+            // ones the host passed or locals.
             let status = unsafe { (*pull).call((flags, time, frames, 0, output)) };
             if status != 0 {
                 return status;
             }
+            // SAFETY: the host passes a valid buffer list for the render call.
             for buffer in unsafe { buffers_of(output.as_ptr()) } {
+                // SAFETY: after a successful pull, the buffer points to at least this many samples.
                 let samples = unsafe {
                     std::slice::from_raw_parts_mut(buffer.mData.cast::<f32>(), frames as usize)
                 };
@@ -114,10 +123,13 @@ fn repeated_partial_pulls_and_replaced_outputs_always_read_original_input() {
               output: NonNull<AudioBufferList>,
               pull: *mut DynBlock<PullInput>| {
             // The native caller can copy the block while rendering, but releases it before return.
+            // SAFETY: the host passes a live pull block, which the copy retains.
             let pull = unsafe { RcBlock::copy(pull) }.unwrap();
             if frames > 1 {
+                // SAFETY: the host passes a valid timestamp.
                 let mut partial_time = unsafe { *time.as_ref() };
                 partial_time.mSampleTime += 1.0;
+                // SAFETY: the host passes a valid buffer list for the render call.
                 unsafe { buffers_of(output.as_ptr())[0].mData = std::ptr::null_mut() };
                 let status = pull.call((
                     flags,
@@ -129,19 +141,24 @@ fn repeated_partial_pulls_and_replaced_outputs_always_read_original_input() {
                 if status != 0 {
                     return status;
                 }
+                // SAFETY: the host passes a valid buffer list for the render call.
                 let buffer = &unsafe { buffers_of(output.as_ptr()) }[0];
+                // SAFETY: after a successful pull, the buffer points to at least this many samples.
                 unsafe {
                     std::slice::from_raw_parts_mut(buffer.mData.cast::<f32>(), frames as usize - 1)
                         .fill(99.0);
                 }
             }
             // Return host-provided input scratch as native output, then modify it in place.
+            // SAFETY: the host passes a valid buffer list for the render call.
             unsafe { buffers_of(output.as_ptr())[0].mData = std::ptr::null_mut() };
             let status = pull.call((flags, time, frames, 2, output));
             if status != 0 {
                 return status;
             }
+            // SAFETY: the host passes a valid buffer list for the render call.
             let buffer = &unsafe { buffers_of(output.as_ptr()) }[0];
+            // SAFETY: after a successful pull, the buffer points to at least this many samples.
             for sample in unsafe {
                 std::slice::from_raw_parts_mut(buffer.mData.cast::<f32>(), frames as usize)
             } {
@@ -210,6 +227,8 @@ fn invalid_pulls_and_render_failures_leave_the_storage_reusable() {
             observed.set(call + 1);
             if call == 0 {
                 for (count, bus) in [(frames + 1, 2), (frames, -1), (frames, 1)] {
+                    // SAFETY: the host's pull block is live for the render call, and the arguments
+                    // are the ones the host passed or locals.
                     let status = unsafe { (*pull).call((flags, time, count, bus, output)) };
                     if status != kAudioUnitErr_NoConnection {
                         return -99;
@@ -219,6 +238,8 @@ fn invalid_pulls_and_render_failures_leave_the_storage_reusable() {
                 let mut wrong = BufferList::new(2);
                 let (mut left, mut right) = ([0.0; 4], [0.0; 4]);
                 wrong.point_at(&mut [&mut left, &mut right], None);
+                // SAFETY: the host's pull block is live for the render call, and the arguments are
+                // the ones the host passed or locals.
                 let status = unsafe {
                     (*pull).call((
                         flags,
@@ -231,36 +252,48 @@ fn invalid_pulls_and_render_failures_leave_the_storage_reusable() {
                 if status != kAudioUnitErr_NoConnection {
                     return -99;
                 }
+                // SAFETY: the host passes a valid buffer list for the render call.
                 unsafe { buffers_of(output.as_ptr())[0].mNumberChannels = 2 };
+                // SAFETY: the host's pull block is live for the render call, and the arguments are
+                // the ones the host passed or locals.
                 if unsafe { (*pull).call((flags, time, frames, 2, output)) }
                     != kAudioUnitErr_NoConnection
                 {
                     return -99;
                 }
+                // SAFETY: the host passes a valid buffer list for the render call.
                 unsafe {
                     buffers_of(output.as_ptr())[0].mNumberChannels = 1;
                     buffers_of(output.as_ptr())[0].mDataByteSize = 1;
                 }
+                // SAFETY: the host's pull block is live for the render call, and the arguments are
+                // the ones the host passed or locals.
                 if unsafe { (*pull).call((flags, time, frames, 2, output)) }
                     != kAudioUnitErr_NoConnection
                 {
                     return -99;
                 }
+                // SAFETY: the host passes a valid buffer list for the render call.
                 unsafe { (*output.as_ptr()).mNumberBuffers = 0 };
                 return -77;
             }
             if call == 1 {
+                // SAFETY: the host passes a valid buffer list for the render call.
                 unsafe { (*output.as_ptr()).mNumberBuffers = 0 };
                 return 0;
             }
             if call == 2 {
+                // SAFETY: the host passes a valid buffer list for the render call.
                 unsafe { buffers_of(output.as_ptr())[0].mDataByteSize = 1 };
                 return 0;
             }
             if call == 3 {
+                // SAFETY: the host passes a valid buffer list for the render call.
                 unsafe { buffers_of(output.as_ptr())[0].mData = std::ptr::null_mut() };
                 return 0;
             }
+            // SAFETY: the host's pull block is live for the render call, and the arguments are the
+            // ones the host passed or locals.
             unsafe { (*pull).call((flags, time, frames, 2, output)) }
         },
     );
@@ -311,7 +344,10 @@ fn pulls_receive_the_block_input_whatever_their_timestamp() {
               output: NonNull<AudioBufferList>,
               pull: *mut DynBlock<PullInput>| {
             // A unit that keeps its own sample time instead of passing the render timestamp on.
+            // SAFETY: AudioTimeStamp is plain C data.
             let mut own: AudioTimeStamp = unsafe { std::mem::zeroed() };
+            // SAFETY: the host's pull block is live for the render call, and the arguments are the
+            // ones the host passed or locals.
             unsafe { (*pull).call((flags, NonNull::from(&mut own), frames, 0, output)) }
         },
     );
@@ -355,7 +391,9 @@ fn instruments_receive_no_pull_block() {
             if !pull.is_null() {
                 return -99;
             }
+            // SAFETY: the host passes a valid buffer list for the render call.
             let buffer = &unsafe { buffers_of(output.as_ptr()) }[0];
+            // SAFETY: the host's output buffer holds `frames` samples.
             unsafe {
                 std::slice::from_raw_parts_mut(buffer.mData.cast::<f32>(), frames as usize)
                     .fill(0.25);
@@ -390,11 +428,15 @@ fn native_channel_order_maps_each_portable_channel_both_ways() {
               _bus: NSInteger,
               output: NonNull<AudioBufferList>,
               pull: *mut DynBlock<PullInput>| {
+            // SAFETY: the host's pull block is live for the render call, and the arguments are the
+            // ones the host passed or locals.
             let status = unsafe { (*pull).call((flags, time, frames, 0, output)) };
             if status != 0 {
                 return status;
             }
+            // SAFETY: the host passes a valid buffer list for the render call.
             for (native, buffer) in unsafe { buffers_of(output.as_ptr()) }.iter().enumerate() {
+                // SAFETY: after a successful pull, the buffer points to at least this many samples.
                 for sample in unsafe {
                     std::slice::from_raw_parts_mut(buffer.mData.cast::<f32>(), frames as usize)
                 } {

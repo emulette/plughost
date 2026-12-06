@@ -7,6 +7,7 @@ impl IUnitInfoTrait for Delay {
         2
     }
     unsafe fn getUnitInfo(&self, index: i32, info: *mut UnitInfo) -> tresult {
+        // SAFETY: the host passes a UnitInfo to fill, or null, which gives `None`.
         let Some(info) = (unsafe { info.as_mut() }) else {
             return kInvalidArgument;
         };
@@ -30,6 +31,7 @@ impl IUnitInfoTrait for Delay {
         1
     }
     unsafe fn getProgramListInfo(&self, index: i32, info: *mut ProgramListInfo) -> tresult {
+        // SAFETY: the host passes a ProgramListInfo to fill, or null, which gives `None`.
         let Some(info) = (unsafe { info.as_mut() }) else {
             return kInvalidArgument;
         };
@@ -42,6 +44,7 @@ impl IUnitInfoTrait for Delay {
         kResultOk
     }
     unsafe fn getProgramName(&self, list: i32, index: i32, name: *mut String128) -> tresult {
+        // SAFETY: the host passes a String128 to fill, or null, which gives `None`.
         let Some(name) = (unsafe { name.as_mut() }) else {
             return kInvalidArgument;
         };

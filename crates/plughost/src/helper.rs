@@ -377,6 +377,7 @@ impl Helper {
         ) {
             // Windows may deny this if the application itself is not in the foreground.
             // The editor still opens; an interactive caller can grant permission on a later try.
+            // SAFETY: a process ID only; the call reads no memory of ours.
             unsafe {
                 windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
                     self.child.id(),

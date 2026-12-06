@@ -110,8 +110,13 @@ struct Instance {
     state: Mutex<State>,
 }
 
-pub(crate) fn state<'a>(this: NonNull<c_void>) -> MutexGuard<'a, State> {
-    // SAFETY: every method receives the instance the factory created.
+/// Locks the state of the instance `this`.
+///
+/// # Safety
+///
+/// `this` is an instance [`new`] made that has not been closed.
+pub(crate) unsafe fn state<'a>(this: NonNull<c_void>) -> MutexGuard<'a, State> {
+    // SAFETY: the caller passes a live instance `new` made.
     unsafe { this.cast::<Instance>().as_ref() }
         .state
         .lock()
@@ -171,18 +176,27 @@ pub(crate) fn new(
     Box::into_raw(instance).cast()
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn open(this: NonNull<c_void>, unit: AudioComponentInstance) -> OsStatus {
-    state(this).unit = unit;
+    // SAFETY: the component manager passes the instance `new` made.
+    unsafe { state(this) }.unit = unit;
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn close(this: NonNull<c_void>) -> OsStatus {
     // SAFETY: the instance came from `Box::into_raw` in `new`, and Close is its last call.
     drop(unsafe { Box::from_raw(this.cast::<Instance>().as_ptr()) });
     0
 }
 
-unsafe extern "C-unwind" fn lookup(selector: i16) -> AudioComponentMethod {
+extern "C-unwind" fn lookup(selector: i16) -> AudioComponentMethod {
     let method: *const c_void = match selector {
         0x0001 => initialize as *const c_void,
         0x0002 => uninitialize as *const c_void,
@@ -215,8 +229,13 @@ impl State {
     }
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn initialize(this: NonNull<c_void>) -> OsStatus {
-    let mut state = state(this);
+    // SAFETY: the component manager passes the instance `new` made.
+    let mut state = unsafe { state(this) };
     if state.input.mSampleRate != state.output.mSampleRate {
         return kAudioUnitErr_FormatNotSupported;
     }
@@ -226,19 +245,33 @@ unsafe extern "C-unwind" fn initialize(this: NonNull<c_void>) -> OsStatus {
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn uninitialize(this: NonNull<c_void>) -> OsStatus {
-    state(this).initialized = false;
+    // SAFETY: the component manager passes the instance `new` made.
+    unsafe { state(this) }.initialized = false;
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn reset(this: NonNull<c_void>, _: AudioUnitScope, _: u32) -> OsStatus {
-    let mut state = state(this);
+    // SAFETY: the component manager passes the instance `new` made.
+    let mut state = unsafe { state(this) };
     for ring in &mut state.delay {
         ring.fill(0.0);
     }
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn get_parameter(
     this: NonNull<c_void>,
     id: u32,
@@ -246,7 +279,8 @@ unsafe extern "C-unwind" fn get_parameter(
     _: u32,
     value: *mut f32,
 ) -> OsStatus {
-    let state = state(this);
+    // SAFETY: the component manager passes the instance `new` made.
+    let state = unsafe { state(this) };
     let current = match id {
         GAIN => state.gain,
         LATENCY => state.latency,
@@ -321,6 +355,10 @@ pub(crate) fn notify(state: MutexGuard<'_, State>, property: AudioUnitPropertyID
     }
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn set_parameter(
     this: NonNull<c_void>,
     id: u32,
@@ -332,7 +370,8 @@ unsafe extern "C-unwind" fn set_parameter(
     if scope != kAudioUnitScope_Global {
         return kAudioUnitErr_InvalidParameter;
     }
-    apply(state(this), id, value)
+    // SAFETY: the component manager passes the instance `new` made.
+    apply(unsafe { state(this) }, id, value)
 }
 
 /// AudioUnitParameterEvent. An immediate event's values are its buffer offset and value; a ramp's
@@ -348,6 +387,10 @@ struct ScheduledEvent {
 const IMMEDIATE: u32 = 1;
 const RAMP: u32 = 2;
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn schedule_parameters(
     this: NonNull<c_void>,
     events: *const ScheduledEvent,
@@ -361,7 +404,8 @@ unsafe extern "C-unwind" fn schedule_parameters(
             _ => continue,
         };
         if event.scope == kAudioUnitScope_Global {
-            let status = apply(state(this), event.parameter, value);
+            // SAFETY: the component manager passes the instance `new` made.
+            let status = apply(unsafe { state(this) }, event.parameter, value);
             if status != 0 {
                 return status;
             }
@@ -370,13 +414,18 @@ unsafe extern "C-unwind" fn schedule_parameters(
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn add_listener(
     this: NonNull<c_void>,
     property: AudioUnitPropertyID,
     proc: AudioUnitPropertyListenerProc,
     user_data: *mut c_void,
 ) -> OsStatus {
-    state(this).listeners.push(Listener {
+    // SAFETY: the component manager passes the instance `new` made.
+    unsafe { state(this) }.listeners.push(Listener {
         property,
         proc,
         user_data,
@@ -388,24 +437,34 @@ fn same_proc(a: AudioUnitPropertyListenerProc, b: AudioUnitPropertyListenerProc)
     a.map(|proc| proc as usize) == b.map(|proc| proc as usize)
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn remove_listener(
     this: NonNull<c_void>,
     property: AudioUnitPropertyID,
     proc: AudioUnitPropertyListenerProc,
 ) -> OsStatus {
-    state(this)
+    // SAFETY: the component manager passes the instance `new` made.
+    unsafe { state(this) }
         .listeners
         .retain(|listener| listener.property != property || !same_proc(listener.proc, proc));
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn remove_listener_with_user_data(
     this: NonNull<c_void>,
     property: AudioUnitPropertyID,
     proc: AudioUnitPropertyListenerProc,
     user_data: *mut c_void,
 ) -> OsStatus {
-    state(this).listeners.retain(|listener| {
+    // SAFETY: the component manager passes the instance `new` made.
+    unsafe { state(this) }.listeners.retain(|listener| {
         listener.property != property
             || !same_proc(listener.proc, proc)
             || listener.user_data != user_data
@@ -413,6 +472,10 @@ unsafe extern "C-unwind" fn remove_listener_with_user_data(
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn add_render_notify(
     this: NonNull<c_void>,
     proc: Option<InputProc>,
@@ -421,19 +484,25 @@ unsafe extern "C-unwind" fn add_render_notify(
     let Some(proc) = proc else {
         return kAudioUnitErr_InvalidParameter;
     };
-    state(this)
+    // SAFETY: the component manager passes the instance `new` made.
+    unsafe { state(this) }
         .render_notifies
         .push(RenderNotify { proc, ref_con });
     0
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn remove_render_notify(
     this: NonNull<c_void>,
     proc: Option<InputProc>,
     ref_con: *mut c_void,
 ) -> OsStatus {
     let proc = proc.map(|proc| proc as usize);
-    state(this)
+    // SAFETY: the component manager passes the instance `new` made.
+    unsafe { state(this) }
         .render_notifies
         .retain(|notify| Some(notify.proc as usize) != proc || notify.ref_con != ref_con);
     0
@@ -460,6 +529,10 @@ unsafe fn notify_render(
     }
 }
 
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn render(
     this: NonNull<c_void>,
     _: *mut AudioUnitRenderActionFlags,
@@ -468,7 +541,8 @@ unsafe extern "C-unwind" fn render(
     frames: u32,
     data: *mut AudioBufferList,
 ) -> OsStatus {
-    let guard = state(this);
+    // SAFETY: the component manager passes the instance `new` made.
+    let guard = unsafe { state(this) };
     // Cloning no notifications, as plughost registers none, allocates nothing.
     let notifies = guard.render_notifies.clone();
     drop(guard);
@@ -497,7 +571,8 @@ unsafe fn process(
     frames: u32,
     data: *mut AudioBufferList,
 ) -> OsStatus {
-    let mut guard = state(this);
+    // SAFETY: the component manager passes the instance `new` made.
+    let mut guard = unsafe { state(this) };
     if !guard.initialized {
         guard.last_render_error = kAudioUnitErr_Uninitialized;
         return kAudioUnitErr_Uninitialized;
@@ -558,7 +633,8 @@ unsafe fn process(
             }
         }
     };
-    let mut state = state(this);
+    // SAFETY: the component manager passes the instance `new` made.
+    let mut state = unsafe { state(this) };
     if status != 0 {
         state.last_render_error = status;
         return status;

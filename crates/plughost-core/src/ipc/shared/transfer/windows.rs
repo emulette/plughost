@@ -112,8 +112,8 @@ impl Receiver {
             // SAFETY: as above.
             .map(|&token| unsafe { take(token) })
             .collect::<io::Result<_>>()?;
-        // SAFETY: as above.
         let doorbell = Doorbell {
+            // SAFETY: as above.
             event: unsafe { take(*event) }?,
         };
         // SAFETY: the parent duplicated its ring's handles for `descriptor`, in order.

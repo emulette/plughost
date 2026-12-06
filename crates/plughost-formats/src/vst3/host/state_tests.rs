@@ -7,6 +7,7 @@ fn state_stream_refuses_overflow_before_copying() {
     let stream = owner.as_com_ref::<IBStream>().unwrap();
     let mut bytes = [0x5A; 16];
     let mut written = -1;
+    // SAFETY: the buffers are locals of the lengths passed, and the counts are locals.
     unsafe {
         assert_eq!(
             stream.write(bytes.as_mut_ptr().cast(), 16, &mut written),
@@ -37,6 +38,7 @@ fn state_stream_bounds_sparse_seeks_and_handles_read_past_end_without_copying() 
     let stream = owner.as_com_ref::<IBStream>().unwrap();
     let mut byte = 0x5Au8;
     let mut read = -1;
+    // SAFETY: a null result pointer is allowed.
     unsafe {
         assert_eq!(
             stream.seek(8, kIBSeekSet as i32, std::ptr::null_mut()),
@@ -69,6 +71,7 @@ fn state_stream_moves_large_payloads_within_budget() {
     for byte in 0..128u8 {
         let mut chunk = [byte; 65536];
         let mut written = 0;
+        // SAFETY: the buffers are locals of the lengths passed, and the counts are locals.
         unsafe {
             assert_eq!(
                 stream.write(chunk.as_mut_ptr().cast(), chunk.len() as i32, &mut written),
@@ -84,6 +87,7 @@ fn state_stream_moves_large_payloads_within_budget() {
     }
     let controller = MemoryStream::bounded(StateKind::Project, (8 << 20) - component.len());
     let mut byte = 0u8;
+    // SAFETY: `byte` is a local one byte long, and a null count is allowed.
     unsafe {
         assert_eq!(
             controller.write((&mut byte as *mut u8).cast(), 1, std::ptr::null_mut()),

@@ -7,6 +7,7 @@ use vst3::Steinberg::Vst::{
 fn supported(host: &ComWrapper<HostApplication>, iid: &[u8; 16]) -> tresult {
     let support = host.as_com_ref::<IPlugInterfaceSupport>().unwrap();
     let iid: TUID = iid.map(|byte| byte as _);
+    // SAFETY: `iid` is a local.
     unsafe { support.isPlugInterfaceSupported(&iid) }
 }
 

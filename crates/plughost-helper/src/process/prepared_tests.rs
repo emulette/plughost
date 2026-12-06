@@ -477,18 +477,22 @@ mod allocation {
     unsafe impl GlobalAlloc for Allocator {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
             count(0);
+            // SAFETY: the caller's GlobalAlloc contract is forwarded unchanged.
             unsafe { System.alloc(layout) }
         }
         unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
             count(0);
+            // SAFETY: the caller's GlobalAlloc contract is forwarded unchanged.
             unsafe { System.alloc_zeroed(layout) }
         }
         unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
             count(2);
+            // SAFETY: the caller's GlobalAlloc contract is forwarded unchanged.
             unsafe { System.dealloc(pointer, layout) }
         }
         unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
             count(1);
+            // SAFETY: the caller's GlobalAlloc contract is forwarded unchanged.
             unsafe { System.realloc(pointer, layout, size) }
         }
     }

@@ -16,6 +16,7 @@ fn support(unit: &AUAudioUnit, kind: PluginKind) -> Support {
     };
     let mut bytes = 0;
     let mut writable = 0;
+    // SAFETY: the bridge's AudioUnit lives as long as the bridge, and the outputs are locals.
     let status = unsafe {
         AudioUnitGetPropertyInfo(
             bridge.audioUnit(),
@@ -35,6 +36,7 @@ impl Plugin {
         let support = support(&unit, self.info.kind);
         Ok(BypassState::new(
             support,
+            // SAFETY: a Retained keeps the unit alive, and the call takes plain values.
             (support != Support::Unsupported).then(|| unsafe { unit.shouldBypassEffect() }),
         ))
     }
@@ -45,7 +47,9 @@ impl Plugin {
         if support(&unit, self.info.kind) == Support::Unsupported {
             return Err(AuError::BypassUnsupported);
         }
+        // SAFETY: a Retained keeps the unit alive, and the call takes plain values.
         unsafe { unit.setShouldBypassEffect(enabled) };
+        // SAFETY: a Retained keeps the unit alive, and the call takes plain values.
         if unsafe { unit.shouldBypassEffect() } != enabled {
             return Err(AuError::BypassUnsupported);
         }

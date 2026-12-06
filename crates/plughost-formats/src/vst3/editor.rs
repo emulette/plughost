@@ -35,8 +35,11 @@ impl Editor {
         parent: *mut c_void,
         resize: ResizeRequest,
     ) -> Result<(Editor, (u32, u32)), Vst3Error> {
+        // SAFETY: a ComPtr keeps the controller alive, and createView returns an owned reference or
+        // null.
         let view = unsafe { ComPtr::from_raw(controller.createView(ViewType::kEditor)) }
             .ok_or(Vst3Error::NoEditor)?;
+        // SAFETY: the caller guarantees `parent` as this function requires.
         unsafe { Editor::attach_view(view, parent, resize) }
     }
 
@@ -50,6 +53,7 @@ impl Editor {
         parent: *mut c_void,
         resize: ResizeRequest,
     ) -> Result<(Editor, (u32, u32)), Vst3Error> {
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         if unsafe { view.isPlatformTypeSupported(PLATFORM) } != kResultOk {
             return Err(Vst3Error::NoEditor);
         }
@@ -68,9 +72,14 @@ impl Editor {
         let frame_ptr = frame
             .as_com_ref::<IPlugFrame>()
             .map_or(std::ptr::null_mut(), |f| f.as_ptr());
+        // SAFETY: a ComPtr keeps the view alive, and the frame is null or this editor's own, which
+        // it keeps until the drop clears it.
         unsafe { view.setFrame(frame_ptr) };
+        // SAFETY: a ComPtr keeps the view alive, and the caller guarantees `parent` is a live
+        // native view of the platform type.
         let result = unsafe { view.attached(parent, PLATFORM) };
         if result != kResultOk {
+            // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
             unsafe { view.setFrame(std::ptr::null_mut()) };
             return Err(Vst3Error::EditorAttach(result));
         }
@@ -88,6 +97,7 @@ impl Editor {
     }
 
     pub fn can_resize(&self) -> bool {
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         unsafe { self.view.canResize() == kResultOk }
     }
 
@@ -95,6 +105,7 @@ impl Editor {
     pub fn set_scale(&self, scale: f64) -> Option<(u32, u32)> {
         use vst3::Steinberg::{IPlugViewContentScaleSupport, IPlugViewContentScaleSupportTrait};
         let scaling = self.view.cast::<IPlugViewContentScaleSupport>()?;
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         (unsafe { scaling.setContentScaleFactor(scale as f32) } == kResultOk).then(|| self.sized())
     }
 
@@ -109,9 +120,11 @@ impl Editor {
             right: width as i32,
             bottom: height as i32,
         };
+        // SAFETY: a ComPtr keeps the view alive, and `rect` is a local.
         unsafe { self.view.checkSizeConstraint(&mut rect) };
         let adjusted = dimensions(&rect);
         let window = self._frame.window.get();
+        // SAFETY: a ComPtr keeps the view alive, and `rect` is a local.
         if adjusted != self.size() && unsafe { self.view.onSize(&mut rect) } != kResultOk {
             return self.sized();
         }
@@ -133,6 +146,8 @@ impl Editor {
 
 impl Drop for Editor {
     fn drop(&mut self) {
+        // SAFETY: a ComPtr keeps the view alive; it is detached once, and its frame cleared, before
+        // it is released.
         unsafe {
             self.view.removed();
             self.view.setFrame(std::ptr::null_mut());
@@ -143,6 +158,7 @@ impl Drop for Editor {
 fn view_size(view: &ComRef<'_, IPlugView>) -> (u32, u32) {
     // SAFETY: ViewRect is plain C data the view fills in.
     let mut rect: ViewRect = unsafe { std::mem::zeroed() };
+    // SAFETY: the view reference is live for the call, and `rect` is a local.
     unsafe { view.getSize(&mut rect) };
     dimensions(&rect)
 }
@@ -177,6 +193,8 @@ impl IPlugFrameTrait for PlugFrame {
     /// Resizes the window unless it has the size, then the view if it does not have the size
     /// yet. The view is told only a size the window got.
     unsafe fn resizeView(&self, view: *mut IPlugView, newSize: *mut ViewRect) -> tresult {
+        // SAFETY: the view calls with a pointer to itself, valid for the call, or null, which is
+        // refused.
         let Some(view) = (unsafe { ComRef::from_raw(view) }) else {
             return kInvalidArgument;
         };
@@ -186,6 +204,7 @@ impl IPlugFrameTrait for PlugFrame {
         if self.resizing.get() {
             return kResultFalse;
         }
+        // SAFETY: `newSize` is not null, checked above, and points to the ViewRect the view passes.
         let mut rect = unsafe { *newSize };
         let size = dimensions(&rect);
         if self.window.get() != Some(size) {
@@ -198,6 +217,7 @@ impl IPlugFrameTrait for PlugFrame {
             self.window.set(Some(size));
         }
         if view_size(&view) != size {
+            // SAFETY: the view is live for the call, and `rect` is a local.
             unsafe { view.onSize(&mut rect) };
         }
         kResultOk

@@ -106,6 +106,7 @@ fn known_folder(folder: &windows_sys::core::GUID) -> io::Result<PathBuf> {
 
     let mut raw = std::ptr::null_mut();
     // DONT_VERIFY discovers configured roots even when no presets were installed there.
+    // SAFETY: `folder` is a known folder ID and `raw` receives a string the shell allocates.
     let result = unsafe {
         SHGetKnownFolderPath(
             folder,
@@ -115,18 +116,22 @@ fn known_folder(folder: &windows_sys::core::GUID) -> io::Result<PathBuf> {
         )
     };
     if result < 0 {
+        // SAFETY: the shell may allocate even on failure; freeing null is allowed.
         unsafe { CoTaskMemFree(raw.cast()) };
         return Err(errors::known_folder_error(result));
     }
     let mut length = 0;
+    // SAFETY: on success `raw` is a NUL-terminated wide string.
     unsafe {
         while *raw.add(length) != 0 {
             length += 1;
         }
     }
+    // SAFETY: the loop above found `length` units before the terminator.
     let path = PathBuf::from(OsString::from_wide(unsafe {
         std::slice::from_raw_parts(raw, length)
     }));
+    // SAFETY: `raw` is the shell's string, freed once and not used after.
     unsafe { CoTaskMemFree(raw.cast()) };
     Ok(path)
 }

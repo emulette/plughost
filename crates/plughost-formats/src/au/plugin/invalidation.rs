@@ -48,6 +48,7 @@ impl Observation {
 impl Drop for Observation {
     fn drop(&mut self) {
         // The callback owns its Arc even if a concurrent notification is already in flight.
+        // SAFETY: `token` is the observer this observation added to `center`, removed once.
         unsafe { self.center.removeObserver((*self.token).as_ref()) };
     }
 }
@@ -62,11 +63,13 @@ mod tests {
         lock(&plugin.engine).unit.as_ref().unwrap().clone()
     }
     fn post(unit: &AUAudioUnit) {
+        // SAFETY: the notification name is a static CFString, toll-free bridged to NSString.
         let name = unsafe {
             &*(kAudioComponentInstanceInvalidationNotification
                 as *const objc2_core_foundation::CFString)
                 .cast::<NSString>()
         };
+        // SAFETY: `name` is a static string, and `unit` a live unit.
         unsafe {
             NSNotificationCenter::defaultCenter().postNotificationName_object(name, Some(unit))
         };

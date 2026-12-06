@@ -312,10 +312,14 @@ impl Plugin {
                 Support::Unknown
             };
             capabilities.bus_discovery = Support::Supported;
+            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             capabilities.note_input = (!unsafe { unit.scheduleMIDIEventBlock() }.is_null()).into();
+            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             capabilities.note_output = (!unsafe { unit.MIDIOutputNames() }.is_empty()).into();
             capabilities.sample_accurate_automation =
+                // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                 (!unsafe { unit.scheduleParameterBlock() }.is_null()).into();
+            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             capabilities.factory_presets = unsafe { unit.factoryPresets() }
                 .is_some_and(|presets| !presets.is_empty())
                 .into();
@@ -399,13 +403,16 @@ impl Plugin {
     /// Sets a parameter's normalized value; the Audio Unit passes it to its render thread.
     pub(crate) fn set_parameter(&mut self, id: u64, value: f64) -> Result<(), AuError> {
         let unit = self.shared_unit()?;
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         let parameter = (unsafe { unit.parameterTree() })
+            // SAFETY: a Retained keeps the object alive, and the call takes plain values.
             .and_then(|tree| unsafe { tree.parameterWithAddress(id) })
             .ok_or(AuError::Input(
                 plughost_core::InputError::UnknownParameter { id },
             ))?;
         let info = parameter_info(&parameter);
         info.validate_edit(value).map_err(AuError::Input)?;
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         let (min, max) = unsafe { (parameter.minValue(), parameter.maxValue()) };
         let plain = plain(min, max, &info, value).ok_or(AuError::ParameterResult)?;
         // For a v2 unit, set the parameter the way v2 hosts do and notify listeners, which is how
@@ -415,6 +422,7 @@ impl Plugin {
             unit.downcast_ref::<AUAudioUnitV2Bridge>(),
             u32::try_from(id),
         ) {
+            // SAFETY: a Retained keeps the bridge alive, and its AudioUnit with it.
             let audio_unit = unsafe { bridge.audioUnit() };
             let mut target = AudioUnitParameter {
                 mAudioUnit: audio_unit,
@@ -422,6 +430,7 @@ impl Plugin {
                 mScope: kAudioUnitScope_Global,
                 mElement: 0,
             };
+            // SAFETY: `audio_unit` is the bridge's live unit, and the call takes plain values.
             let status = unsafe {
                 AudioUnitSetParameter(
                     audio_unit,
@@ -436,6 +445,8 @@ impl Plugin {
                 return Err(AuError::SetParameter(status));
             }
             let notified = plughost_core::ipc::shared::clock::now();
+            // SAFETY: `target` is a local naming the live unit; null listener and object mean every
+            // listener.
             unsafe {
                 AUParameterListenerNotify(
                     std::ptr::null_mut(),
@@ -455,6 +466,7 @@ impl Plugin {
                 .observation
                 .as_ref()
                 .map_or(std::ptr::null_mut(), events::Observation::token);
+            // SAFETY: the parameter is live, and `token` is null or the live observer's token.
             unsafe { parameter.setValue_originator(plain, token) };
         }
         self.edited = true;
@@ -512,6 +524,7 @@ impl Plugin {
         {
             let _audit = plughost_core::audit::plugin();
             let _floats = crate::float_mode::FlushToZero::enter();
+            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             unsafe { unit.reset() };
         }
         if let Some(prepared) = &engine.prepared {
@@ -542,12 +555,16 @@ fn instantiate(description: AudioComponentDescription) -> Result<Retained<AUAudi
     let slot: Slot<Handoff<Result<Retained<AUAudioUnit>, Option<NativeError>>>> = Slot::new();
     let fill = slot.clone();
     let completion = RcBlock::new(move |unit: *mut AUAudioUnit, error: *mut NSError| {
+        // SAFETY: the completion handler gets a unit or null, which it retains.
         let result = match unsafe { Retained::retain(unit) } {
             Some(unit) => Ok(unit),
+            // SAFETY: a non-null error is a live NSError for the call.
             None => Err(unsafe { error.as_ref() }.map(describe)),
         };
         fill.fill(Handoff(result));
     });
+    // SAFETY: the completion block captures only Send state, and AudioToolbox retains it while it
+    // needs it.
     unsafe {
         AUAudioUnit::instantiateWithComponentDescription_options_completionHandler(
             description,
@@ -559,9 +576,11 @@ fn instantiate(description: AudioComponentDescription) -> Result<Retained<AUAudi
 }
 
 fn all_parameters(unit: &AUAudioUnit) -> Vec<Retained<AUParameter>> {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     let Some(tree) = (unsafe { unit.parameterTree() }) else {
         return Vec::new();
     };
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     let parameters = unsafe { tree.allParameters() };
     (0..parameters.count())
         .map(|i| parameters.objectAtIndex(i))
@@ -572,6 +591,7 @@ fn all_parameters(unit: &AUAudioUnit) -> Vec<Retained<AUParameter>> {
 fn ranges(unit: &AUAudioUnit) -> HashMap<u64, (f32, f32, ParameterInfo)> {
     all_parameters(unit)
         .iter()
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         .map(|p| unsafe { (p.address(), (p.minValue(), p.maxValue(), parameter_info(p))) })
         .collect()
 }
@@ -581,12 +601,14 @@ fn ranges(unit: &AUAudioUnit) -> HashMap<u64, (f32, f32, ParameterInfo)> {
 /// with edits asynchronously, and a tree it rebuilds after allocation can hold values from before
 /// them.
 fn plain_value(unit: &AUAudioUnit, parameter: &AUParameter) -> Option<f32> {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     let address = unsafe { parameter.address() };
     if let (Some(bridge), Ok(id)) = (
         unit.downcast_ref::<AUAudioUnitV2Bridge>(),
         u32::try_from(address),
     ) {
         let mut value = 0.0;
+        // SAFETY: the bridge's AudioUnit lives as long as the bridge, and `value` is a local.
         let status = unsafe {
             AudioUnitGetParameter(
                 bridge.audioUnit(),
@@ -598,6 +620,7 @@ fn plain_value(unit: &AUAudioUnit, parameter: &AUParameter) -> Option<f32> {
         };
         return (status == 0).then_some(value);
     }
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     Some(unsafe { parameter.value() })
 }
 
@@ -619,20 +642,27 @@ fn plain(min: f32, max: f32, info: &ParameterInfo, value: f64) -> Option<f32> {
 /// `plain` normalized over the parameter's range and clamped to it, or `None` when either is not
 /// finite.
 fn normalized(parameter: &AUParameter, plain: f32) -> Option<f64> {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     let (min, max) = unsafe { (parameter.minValue(), parameter.maxValue()) };
     crate::parameter_values::normalized(f64::from(plain), f64::from(min), f64::from(max))
 }
 
 fn parameter_info(parameter: &AUParameter) -> ParameterInfo {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     let (min, max) = unsafe { (parameter.minValue(), parameter.maxValue()) };
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     let options = unsafe { parameter.flags() };
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     let unit = unsafe { parameter.unit() };
     let discrete =
         unit == AudioUnitParameterUnit::Indexed || unit == AudioUnitParameterUnit::Boolean;
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     let title = text(&*unsafe { parameter.displayName() });
     // AUParameter does not expose a default; never substitute the current value.
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     let mut info = ParameterInfo::new(unsafe { parameter.address() }, title.clone());
     info.short_title = title.chars().take(8).collect();
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     info.units = unsafe { parameter.unitName() }
         .map(|name| text(&name))
         .unwrap_or_default();
@@ -646,6 +676,7 @@ fn parameter_info(parameter: &AUParameter) -> ParameterInfo {
     info.flags.automatable =
         writable && !options.contains(AudioUnitParameterOptions::Flag_NonRealTime);
     info.flags.read_only = !writable;
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     info.flags.list = unsafe { parameter.valueStrings() }.is_some();
     info
 }
@@ -697,6 +728,8 @@ impl Engine {
             .instance_method(objc2::sel!(maximumFramesToRender))
             .is_some_and(|method| method.return_type().to_bytes() == b"Q");
         // A unit may lower the maximum it is given; blocks above it would fail or overrun.
+        // SAFETY: the selectors' argument and return widths match the class's, checked above, and
+        // the unit is live.
         let accepted = unsafe {
             if wide_setter {
                 let () = msg_send![unit, setMaximumFramesToRender: config.max_block_size as u64];
@@ -776,12 +809,14 @@ impl Engine {
                 Bool::YES
             },
         );
+        // SAFETY: the unit copies the blocks it is given.
         unsafe {
             unit.setMusicalContextBlock(RcBlock::as_ptr(&context));
             unit.setTransportStateBlock(RcBlock::as_ptr(&transport));
         }
         // Units read the output block when they allocate render resources.
         let midi_output = if audio_config.events.outputs.is_empty() {
+            // SAFETY: the unit takes a null block to mean none.
             unsafe { unit.setMIDIOutputEventBlock(std::ptr::null_mut()) };
             None
         } else {
@@ -801,6 +836,7 @@ impl Engine {
             Some(restored) => Some((restored.state.clone(), restored.purpose)),
             None => None,
         };
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         unsafe {
             unit.allocateRenderResourcesAndReturnError()
                 .map_err(|error| AuError::Allocate(describe(&error)))?;
@@ -821,6 +857,7 @@ impl Engine {
         };
         // An allocated unit refuses the format changes of the next preparation.
         let (Some(render), Some(schedule)) = (render, schedule) else {
+            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             unsafe { unit.deallocateRenderResources() };
             return Err(AuError::RenderBlocks);
         };
@@ -850,6 +887,7 @@ impl Engine {
 
     fn unprepare(&mut self) {
         if let (Some(_), Ok(unit)) = (self.prepared.take(), self.unit()) {
+            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             unsafe { unit.deallocateRenderResources() };
         }
     }
@@ -1088,10 +1126,12 @@ impl Processor {
 }
 
 fn read_latency(unit: &AUAudioUnit, sample_rate: f64) -> u32 {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     (unsafe { unit.latency() } * sample_rate).round() as u32
 }
 
 fn read_tail(unit: &AUAudioUnit, sample_rate: f64) -> Tail {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     let seconds = unsafe { unit.tailTime() };
     if !seconds.is_finite() || seconds > MAX_TAIL_SECONDS {
         Tail::Infinite
@@ -1108,6 +1148,7 @@ fn current_state(
 }
 
 fn snapshot(unit: &AUAudioUnit, purpose: plughost_core::StatePurpose) -> Option<Retained<State>> {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     unsafe {
         match purpose {
             plughost_core::StatePurpose::Project => unit.fullStateForDocument(),
@@ -1142,6 +1183,7 @@ impl Restored {
 }
 
 fn apply_state(unit: &AUAudioUnit, state: &State, purpose: plughost_core::StatePurpose) {
+    // SAFETY: a Retained keeps the unit alive, and `state` is a live dictionary.
     unsafe {
         match purpose {
             plughost_core::StatePurpose::Project => unit.setFullStateForDocument(Some(state)),

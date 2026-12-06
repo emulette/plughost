@@ -105,6 +105,7 @@ fn within(menu: &NSMenu, open: &NSMenu) -> bool {
         if &*menu == open {
             return true;
         }
+        // SAFETY: an AppKit getter on a live menu, called on the main thread.
         parent = unsafe { menu.supermenu() };
     }
     false

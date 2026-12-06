@@ -18,8 +18,11 @@ impl Plugin {
         // Counts are bounded like the listing, so a bogus count cannot stall the owning thread.
         let bound = |count: i32| 0..count.min(MAX_FACTORY_PRESETS as i32);
         let mut unit_lists = Vec::new();
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         for unit_index in bound(unsafe { units.getUnitCount() }) {
+            // SAFETY: UnitInfo is plain C data the plugin fills in.
             let mut unit: UnitInfo = unsafe { std::mem::zeroed() };
+            // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
             if unsafe { units.getUnitInfo(unit_index, &mut unit) } == kResultOk
                 && unit.programListId != -1
                 && !unit_lists.contains(&(unit.id, unit.programListId))
@@ -29,8 +32,11 @@ impl Plugin {
         }
         let mut presets = Vec::new();
         let mut lists = Vec::new();
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         for list_index in bound(unsafe { units.getProgramListCount() }) {
+            // SAFETY: ProgramListInfo is plain C data the plugin fills in.
             let mut list: ProgramListInfo = unsafe { std::mem::zeroed() };
+            // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
             if unsafe { units.getProgramListInfo(list_index, &mut list) } != kResultOk
                 || list.id == -1
                 || lists.contains(&list.id)
@@ -40,6 +46,7 @@ impl Plugin {
             lists.push(list.id);
             for program_index in bound(list.programCount) {
                 let mut name = [0; 128];
+                // SAFETY: a ComPtr keeps the interface alive, and `name` is a local String128.
                 if unsafe { units.getProgramName(list.id, program_index, &mut name) } != kResultOk {
                     continue;
                 }
@@ -105,10 +112,12 @@ impl Plugin {
         }
         let id = parameters.native_id(index);
         self.handler.take_pending();
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         let result = unsafe { self.controller.setParamNormalized(id, value) };
         if result != kResultOk {
             return Err(Vst3Error::FactoryPresetSelect(result));
         }
+        // SAFETY: the handler is this host's own, and the call takes plain values.
         if unsafe { self.handler.performEdit(id, value) } != kResultOk {
             return Err(Vst3Error::Input(plughost_core::InputError::EventCapacity));
         }

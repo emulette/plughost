@@ -69,7 +69,7 @@ pub fn running_within(within: Duration) -> bool {
     fired != 0 && now().saturating_sub(fired) <= within.as_millis() as u64
 }
 
-unsafe extern "C-unwind" fn fired(_timer: *mut CFRunLoopTimer, _info: *mut std::ffi::c_void) {
+extern "C-unwind" fn fired(_timer: *mut CFRunLoopTimer, _info: *mut std::ffi::c_void) {
     FIRED.store(now().max(1), Ordering::Relaxed);
     check();
 }
@@ -91,6 +91,7 @@ fn start_timer() {
             }
             .expect(crate::errors::RUN_LOOP_TIMER);
             if let Some(main) = CFRunLoop::main() {
+                // SAFETY: the run loop mode is a constant CoreFoundation defines.
                 main.add_timer(Some(&created), unsafe { kCFRunLoopCommonModes });
             }
             created

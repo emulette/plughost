@@ -83,6 +83,7 @@ impl IPlugInterfaceSupportTrait for HostApplication {
         if iid.is_null() {
             return kInvalidArgument;
         }
+        // SAFETY: `iid` is not null, checked above, and points to the TUID the plugin passes.
         let iid = unsafe { *iid }.map(|b| b as u8);
         if calls_interface(&iid) {
             kResultOk
@@ -94,6 +95,8 @@ impl IPlugInterfaceSupportTrait for HostApplication {
 
 impl IHostApplicationTrait for HostApplication {
     unsafe fn getName(&self, name: *mut String128) -> tresult {
+        // SAFETY: the VST3 API's contract for the call: `name` points to a String128 the caller
+        // owns.
         copy_wide(&self.name, unsafe { &mut *name });
         kResultOk
     }
@@ -104,6 +107,7 @@ impl IHostApplicationTrait for HostApplication {
         iid: *mut TUID,
         obj: *mut *mut c_void,
     ) -> tresult {
+        // SAFETY: the VST3 API's contract for the call: `cid` and `iid` point to TUIDs.
         let (cid, iid) = unsafe { ((*cid).map(|b| b as u8), (*iid).map(|b| b as u8)) };
         let created = if cid == IMessage::IID && iid == IMessage::IID {
             ComWrapper::new(Message::default())
@@ -116,6 +120,7 @@ impl IHostApplicationTrait for HostApplication {
         } else {
             None
         };
+        // SAFETY: the VST3 API's contract for the call: `obj` points to the caller's result slot.
         unsafe { *obj = created.unwrap_or(std::ptr::null_mut()) };
         if created.is_some() {
             kResultOk
@@ -151,6 +156,7 @@ impl IMessageTrait for Message {
     }
 
     unsafe fn setMessageID(&self, id: FIDString) {
+        // SAFETY: `id` is not null, checked here, and the caller passes a NUL-terminated string.
         let id = (!id.is_null()).then(|| unsafe { CStr::from_ptr(id) }.to_owned());
         *lock(&self.id) = id;
     }
@@ -180,10 +186,15 @@ impl Class for AttributeList {
 }
 
 impl AttributeList {
-    fn set(&self, id: AttrID, value: Attribute) -> tresult {
+    /// # Safety
+    ///
+    /// A non-null `id` must be a NUL-terminated string.
+    unsafe fn set(&self, id: AttrID, value: Attribute) -> tresult {
         if id.is_null() {
             return kInvalidArgument;
         }
+        // SAFETY: the caller of this function guarantees a non-null `id` is a NUL-terminated
+        // string.
         let key = unsafe { CStr::from_ptr(id) }.to_owned();
         lock(&self.values).insert(key, value);
         kResultOk
@@ -192,15 +203,18 @@ impl AttributeList {
 
 impl IAttributeListTrait for AttributeList {
     unsafe fn setInt(&self, id: AttrID, value: int64) -> tresult {
-        self.set(id, Attribute::Int(value))
+        // SAFETY: the caller passes a NUL-terminated `id` or null, as the VST3 API requires.
+        unsafe { self.set(id, Attribute::Int(value)) }
     }
 
     unsafe fn getInt(&self, id: AttrID, value: *mut int64) -> tresult {
         if id.is_null() || value.is_null() {
             return kInvalidArgument;
         }
+        // SAFETY: `id` is not null, checked above, and the caller passes a NUL-terminated string.
         match lock(&self.values).get(unsafe { CStr::from_ptr(id) }) {
             Some(Attribute::Int(v)) => {
+                // SAFETY: `value` is not null, checked above, and points to the caller's int64.
                 unsafe { *value = *v };
                 kResultOk
             }
@@ -209,15 +223,18 @@ impl IAttributeListTrait for AttributeList {
     }
 
     unsafe fn setFloat(&self, id: AttrID, value: f64) -> tresult {
-        self.set(id, Attribute::Float(value))
+        // SAFETY: the caller passes a NUL-terminated `id` or null, as the VST3 API requires.
+        unsafe { self.set(id, Attribute::Float(value)) }
     }
 
     unsafe fn getFloat(&self, id: AttrID, value: *mut f64) -> tresult {
         if id.is_null() || value.is_null() {
             return kInvalidArgument;
         }
+        // SAFETY: `id` is not null, checked above, and the caller passes a NUL-terminated string.
         match lock(&self.values).get(unsafe { CStr::from_ptr(id) }) {
             Some(Attribute::Float(v)) => {
+                // SAFETY: `value` is not null, checked above, and points to the caller's double.
                 unsafe { *value = *v };
                 kResultOk
             }
@@ -231,19 +248,23 @@ impl IAttributeListTrait for AttributeList {
         }
         let mut chars = Vec::new();
         let mut cursor = string;
+        // SAFETY: `string` is not null, checked above, and the caller passes a NUL-terminated
+        // string.
         unsafe {
             while *cursor != 0 {
                 chars.push(*cursor);
                 cursor = cursor.add(1);
             }
         }
-        self.set(id, Attribute::String(chars))
+        // SAFETY: `id` is not null, checked above, and the caller passes a NUL-terminated string.
+        unsafe { self.set(id, Attribute::String(chars)) }
     }
 
     unsafe fn getString(&self, id: AttrID, string: *mut TChar, size_in_bytes: u32) -> tresult {
         if id.is_null() || string.is_null() {
             return kInvalidArgument;
         }
+        // SAFETY: `id` is not null, checked above, and the caller passes a NUL-terminated string.
         match lock(&self.values).get(unsafe { CStr::from_ptr(id) }) {
             Some(Attribute::String(chars)) => {
                 let capacity = size_in_bytes as usize / size_of::<TChar>();
@@ -251,6 +272,8 @@ impl IAttributeListTrait for AttributeList {
                     return kResultFalse;
                 }
                 let len = chars.len().min(capacity - 1);
+                // SAFETY: `string` is not null, checked above, and holds `size_in_bytes`; at most
+                // `capacity - 1` characters and the NUL are written.
                 unsafe {
                     std::ptr::copy_nonoverlapping(chars.as_ptr(), string, len);
                     *string.add(len) = 0;
@@ -268,9 +291,12 @@ impl IAttributeListTrait for AttributeList {
         let bytes = if size_in_bytes == 0 {
             &[]
         } else {
+            // SAFETY: `data` is not null, checked above, and the caller passes `size_in_bytes`
+            // readable bytes.
             unsafe { std::slice::from_raw_parts(data as *const u8, size_in_bytes as usize) }
         };
-        self.set(id, Attribute::Binary(bytes.to_vec()))
+        // SAFETY: `id` is not null, checked above, and the caller passes a NUL-terminated string.
+        unsafe { self.set(id, Attribute::Binary(bytes.to_vec())) }
     }
 
     unsafe fn getBinary(
@@ -282,9 +308,12 @@ impl IAttributeListTrait for AttributeList {
         if id.is_null() || data.is_null() || size_in_bytes.is_null() {
             return kInvalidArgument;
         }
+        // SAFETY: `id` is not null, checked above, and the caller passes a NUL-terminated string.
         match lock(&self.values).get(unsafe { CStr::from_ptr(id) }) {
             Some(Attribute::Binary(bytes)) => {
                 // The pointer stays valid while the attribute is not replaced, as in the SDK.
+                // SAFETY: `data` and `size_in_bytes` are not null, checked above, and point to the
+                // caller's results.
                 unsafe {
                     *data = bytes.as_ptr() as *const c_void;
                     *size_in_bytes = bytes.len() as u32;
@@ -349,12 +378,14 @@ impl MemoryStream {
     fn with_bytes(bytes: &[u8], kind: StateKind, limit: usize) -> ComWrapper<MemoryStream> {
         let attributes = ComWrapper::new(AttributeList::default());
         if kind == StateKind::Project {
+            // SAFETY: `kProject` is a static NUL-terminated string the SDK defines.
             let project: Vec<TChar> = unsafe { CStr::from_ptr(StateType::kProject) }
                 .to_bytes()
                 .iter()
                 .map(|&b| TChar::from(b))
                 .collect();
-            attributes.set(PresetAttributes::kStateType, Attribute::String(project));
+            // SAFETY: `kStateType` is a static NUL-terminated string the SDK defines.
+            unsafe { attributes.set(PresetAttributes::kStateType, Attribute::String(project)) };
         }
         ComWrapper::new(MemoryStream {
             inner: Mutex::new((bytes.to_vec(), 0)),
@@ -403,6 +434,7 @@ impl IBStreamTrait for MemoryStream {
         num_bytes_read: *mut int32,
     ) -> tresult {
         if !num_bytes_read.is_null() {
+            // SAFETY: `num_bytes_read` is not null, checked here, and points to the caller's count.
             unsafe { *num_bytes_read = 0 };
         }
         if num_bytes < 0 || (buffer.is_null() && num_bytes != 0) {
@@ -412,6 +444,8 @@ impl IBStreamTrait for MemoryStream {
         let (data, pos) = &mut *inner;
         let available = data.len().saturating_sub(*pos);
         let count = (num_bytes as usize).min(available);
+        // SAFETY: `buffer` holds `num_bytes` bytes the caller passes, and `count` bytes are left
+        // from `pos`; `num_bytes_read` is checked for null.
         unsafe {
             // A seek beyond current data may be legal. Even zero-length pointer arithmetic past
             // the allocation is invalid, so only form pointers when bytes will actually copy.
@@ -433,6 +467,8 @@ impl IBStreamTrait for MemoryStream {
         num_bytes_written: *mut int32,
     ) -> tresult {
         if !num_bytes_written.is_null() {
+            // SAFETY: `num_bytes_written` is not null, checked here, and points to the caller's
+            // count.
             unsafe { *num_bytes_written = 0 };
         }
         if num_bytes < 0 || (buffer.is_null() && num_bytes != 0) {
@@ -448,6 +484,8 @@ impl IBStreamTrait for MemoryStream {
         if count == 0 {
             return kResultOk;
         }
+        // SAFETY: `buffer` is not null, checked above, and the caller passes `num_bytes` readable
+        // bytes.
         let bytes = unsafe { std::slice::from_raw_parts(buffer as *const u8, count) };
         if data.len() < *pos + count {
             if *pos + count > data.capacity() && data.capacity() > self.limit / 2 {
@@ -458,6 +496,8 @@ impl IBStreamTrait for MemoryStream {
         data[*pos..*pos + count].copy_from_slice(bytes);
         *pos += count;
         if !num_bytes_written.is_null() {
+            // SAFETY: `num_bytes_written` is not null, checked here, and points to the caller's
+            // count.
             unsafe { *num_bytes_written = count as int32 };
         }
         kResultOk
@@ -484,6 +524,7 @@ impl IBStreamTrait for MemoryStream {
         }
         inner.1 = target as usize;
         if !result.is_null() {
+            // SAFETY: `result` is not null, checked here, and points to the caller's position.
             unsafe { *result = target };
         }
         kResultOk
@@ -493,6 +534,7 @@ impl IBStreamTrait for MemoryStream {
         if pos.is_null() {
             return kInvalidArgument;
         }
+        // SAFETY: `pos` is not null, checked above, and points to the caller's position.
         unsafe { *pos = lock(&self.inner).1 as int64 };
         kResultOk
     }
@@ -715,7 +757,10 @@ impl IComponentHandler2Trait for ComponentHandler {
     unsafe fn requestOpenEditor(&self, name: FIDString) -> tresult {
         let _audit = plughost_core::audit::callback();
         let editor = name.is_null()
+            // SAFETY: `name` is not null, checked here, and the caller passes a NUL-terminated
+            // string.
             || unsafe { CStr::from_ptr(name) }
+                // SAFETY: `kEditor` is a static NUL-terminated string the SDK defines.
                 == unsafe { CStr::from_ptr(vst3::Steinberg::Vst::ViewType::kEditor) };
         if !editor {
             return kResultFalse;
@@ -767,6 +812,8 @@ impl IConnectionPointTrait for ConnectionProxy {
     }
 
     unsafe fn notify(&self, message: *mut IMessage) -> tresult {
+        // SAFETY: a ComPtr keeps the destination alive, and the message is the caller's, valid for
+        // the call.
         unsafe { self.destination.notify(message) }
     }
 }

@@ -239,9 +239,16 @@ define_class!(
     #[ivars = Arc<Shared>]
     struct Output;
 
+    // SAFETY: Output is an NSObject subclass and adds nothing that breaks NSObject's protocol.
     unsafe impl NSObjectProtocol for Output {}
 
+    // SAFETY: the delegate method below has the signature the protocol declares.
     unsafe impl SCStreamDelegate for Output {
+        /// Hands the reason the stream stopped to the application.
+        ///
+        /// # Safety
+        ///
+        /// ScreenCaptureKit calls it with live objects, as the protocol declares.
         #[unsafe(method(stream:didStopWithError:))]
         unsafe fn did_stop(&self, _stream: &SCStream, error: &NSError) {
             let shared = self.ivars();
@@ -256,7 +263,13 @@ define_class!(
         }
     }
 
+    // SAFETY: the output method below has the signature the protocol declares.
     unsafe impl SCStreamOutput for Output {
+        /// Hands a complete frame to the application.
+        ///
+        /// # Safety
+        ///
+        /// ScreenCaptureKit calls it with live objects, as the protocol declares.
         #[unsafe(method(stream:didOutputSampleBuffer:ofType:))]
         unsafe fn did_output(
             &self,
@@ -268,13 +281,15 @@ define_class!(
             if kind != SCStreamOutputType::Screen
                 || shared.paused.load(Ordering::Acquire)
                 || shared.ended.load(Ordering::Acquire)
-                || unsafe { status(buffer) } != Some(COMPLETE)
+                || status(buffer) != Some(COMPLETE)
             {
                 return;
             }
+            // SAFETY: `buffer` is the live sample buffer ScreenCaptureKit passes for this call.
             let Some(pixels) = (unsafe { buffer.image_buffer() }) else {
                 return;
             };
+            // SAFETY: `buffer` is the live sample buffer ScreenCaptureKit passes for this call.
             let time = unsafe { buffer.presentation_time_stamp().seconds() };
             let frame = Frame {
                 buffer: pixels,
@@ -289,12 +304,14 @@ define_class!(
 impl Output {
     fn new(shared: Arc<Shared>) -> Retained<Output> {
         let this = Output::alloc().set_ivars(shared);
+        // SAFETY: `init` is NSObject's initializer, called once on the fresh allocation.
         unsafe { msg_send![super(this), init] }
     }
 }
 
 /// The frame status ScreenCaptureKit attaches to a sample buffer.
-unsafe fn status(buffer: &CMSampleBuffer) -> Option<isize> {
+fn status(buffer: &CMSampleBuffer) -> Option<isize> {
+    // SAFETY: `buffer` is a live sample buffer; the array, if any, is retained for the caller.
     let attachments = unsafe { buffer.sample_attachments_array(false) }?;
     // SAFETY: CFArray and CFDictionary are toll-free bridged to their Foundation counterparts,
     // and the attachments map strings to numbers.
@@ -304,6 +321,7 @@ unsafe fn status(buffer: &CMSampleBuffer) -> Option<isize> {
     let first = attachments.firstObject()?;
     Some(
         first
+            // SAFETY: the frame info key is a constant string ScreenCaptureKit defines.
             .objectForKey(unsafe { SCStreamFrameInfoStatus })?
             .integerValue(),
     )
@@ -319,6 +337,8 @@ fn shareable_content() -> Result<Content, CaptureError> {
     let (send, receive) = mpsc::channel();
     let handler = RcBlock::new(
         move |content: *mut SCShareableContent, error: *mut NSError| {
+            // SAFETY: ScreenCaptureKit passes each argument as a live object or null, which gives
+            // `None`.
             let result = match (unsafe { content.as_ref() }, unsafe { error.as_ref() }) {
                 (Some(content), _) => Ok(Content(content.retain())),
                 (None, Some(error)) => Err(failed(error)),
@@ -327,6 +347,7 @@ fn shareable_content() -> Result<Content, CaptureError> {
             let _ = send.send(result);
         },
     );
+    // SAFETY: `handler` is a block of the type the call expects; ScreenCaptureKit copies it.
     unsafe {
         SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
             true, true, &handler,
@@ -345,22 +366,30 @@ fn filter(
     display: u32,
     helper: u32,
 ) -> Result<(Retained<SCContentFilter>, Vec<u32>, Rect), CaptureError> {
+    // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
     let displays = unsafe { content.displays() };
     let display = displays
         .iter()
+        // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
         .find(|candidate| unsafe { candidate.displayID() } == display)
         .ok_or(CaptureError::NoDisplay)?;
+    // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
     let frame = unsafe { display.frame() };
     let bounds = Rect::new(0.0, 0.0, frame.size.width, frame.size.height);
+    // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
     let applications = unsafe { content.applications() };
     let application = applications
         .iter()
+        // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
         .find(|application| unsafe { application.processID() } as u32 == helper)
         .ok_or(CaptureError::NoHelper)?;
+    // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
     let bundle = unsafe { application.bundleIdentifier() };
+    // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
     let others: Vec<Retained<SCWindow>> = unsafe { content.windows() }
         .iter()
         .filter(|window| {
+            // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
             unsafe { window.owningApplication() }.is_some_and(|owner| unsafe {
                 owner.processID() as u32 != helper && owner.bundleIdentifier() == bundle
             })
@@ -368,8 +397,11 @@ fn filter(
         .collect();
     let excepted = others
         .iter()
+        // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
         .map(|window| unsafe { window.windowID() })
         .collect();
+    // SAFETY: a filter made from a fresh allocation and live display, application and window
+    // objects.
     let filter = unsafe {
         SCContentFilter::initWithDisplay_includingApplications_exceptingWindows(
             SCContentFilter::alloc(),
@@ -392,6 +424,7 @@ struct Watched {
 
 // SAFETY: ScreenCaptureKit's stream is used from any thread.
 unsafe impl Send for Watched {}
+// SAFETY: as for Send: the stream's methods may be called from any thread.
 unsafe impl Sync for Watched {}
 
 static WATCHED: Mutex<Vec<Weak<Watched>>> = Mutex::new(Vec::new());
@@ -436,6 +469,7 @@ fn refresh() {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         if *current != excepted {
+            // SAFETY: `filter` is a live filter; a null handler asks for no completion.
             unsafe {
                 watched
                     .stream
@@ -452,6 +486,7 @@ fn completed(
 ) -> Result<(), CaptureError> {
     let (send, receive) = mpsc::channel();
     let handler = RcBlock::new(move |error: *mut NSError| {
+        // SAFETY: ScreenCaptureKit passes the error as a live object or null, which gives `None`.
         let _ = send.send(unsafe { error.as_ref() }.map(failed));
     });
     start(&handler);
@@ -467,7 +502,9 @@ fn configuration(
     scale: f64,
     options: &CaptureOptions,
 ) -> Retained<SCStreamConfiguration> {
+    // SAFETY: SCStreamConfiguration's initializer takes no argument.
     let config = unsafe { SCStreamConfiguration::new() };
+    // SAFETY: setters of a live configuration, given plain values.
     unsafe {
         config.setSourceRect(CGRect::new(
             CGPoint::new(rect.x, rect.y),
@@ -524,6 +561,7 @@ fn start(
     on_frame: impl Fn(Frame) + Send + Sync + 'static,
     on_stop: impl Fn(StopReason) + Send + Sync + 'static,
 ) -> Result<Started, CaptureError> {
+    // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
     let scale = f64::from(unsafe { filter.pointPixelScale() });
     let shared = Arc::new(Shared {
         on_frame: Box::new(on_frame),
@@ -534,6 +572,9 @@ fn start(
     });
     let output = Output::new(Arc::clone(&shared));
     let config = configuration(rect, scale, options);
+    // SAFETY: a stream made from a fresh allocation, a live filter and configuration, and an output
+    // that
+    // outlives it.
     let stream = unsafe {
         SCStream::initWithFilter_configuration_delegate(
             SCStream::alloc(),
@@ -543,6 +584,9 @@ fn start(
         )
     };
     let queue = DispatchQueue::new("plughost.capture", None);
+    // SAFETY: `output` outlives the stream, which the capture stops before dropping it, and `queue`
+    // is
+    // a live serial queue.
     unsafe {
         stream.addStreamOutput_type_sampleHandlerQueue_error(
             ProtocolObject::from_ref(&*output),
@@ -551,6 +595,7 @@ fn start(
         )
     }
     .map_err(|error| failed(&error))?;
+    // SAFETY: `handler` is a block of the type the call expects; ScreenCaptureKit copies it.
     completed(|handler| unsafe { stream.startCaptureWithCompletionHandler(Some(handler)) })?;
     Ok(Started {
         stream,
@@ -563,6 +608,7 @@ fn start(
 // SAFETY: ScreenCaptureKit's stream is used from any thread; the callbacks run on the
 // capture's own queue.
 unsafe impl Send for Capture {}
+// SAFETY: as for Send: the stream's methods may be called from any thread.
 unsafe impl Sync for Capture {}
 
 impl fmt::Debug for Capture {
@@ -632,13 +678,18 @@ impl Capture {
         // A window's filter needs the process's connection to the window server, which an
         // application has and a command-line tool makes on its first use of it; without it,
         // the process aborts.
+        // SAFETY: CGMainDisplayID takes no argument.
         let _ = unsafe { CGMainDisplayID() };
         let Content(content) = shareable_content()?;
+        // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
         let found = unsafe { content.windows() }
             .iter()
+            // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
             .find(|candidate| unsafe { candidate.windowID() } == window)
             .ok_or(CaptureError::NoWindow)?;
+        // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
         let frame = unsafe { found.frame() };
+        // SAFETY: a filter made from a fresh allocation and a live window.
         let filter = unsafe {
             SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &found)
         };
@@ -672,6 +723,8 @@ impl Capture {
             return Err(CaptureError::Region);
         }
         let config = configuration(&region.rect, self.shared.scale, &self.options);
+        // SAFETY: `config` is a live configuration and `handler` a block of the type the call
+        // expects.
         completed(|handler| unsafe {
             self.stream
                 .updateConfiguration_completionHandler(&config, Some(handler))
@@ -694,6 +747,7 @@ impl Capture {
 impl Drop for Capture {
     fn drop(&mut self) {
         self.shared.ended.store(true, Ordering::Release);
+        // SAFETY: `handler` is a block of the type the call expects; ScreenCaptureKit copies it.
         let _ = completed(|handler| unsafe {
             self.stream.stopCaptureWithCompletionHandler(Some(handler))
         });

@@ -87,6 +87,7 @@ impl Buffers {
                 if count as usize > frames {
                     return kAudioUnitErr_NoConnection;
                 }
+                // SAFETY: the unit passes a valid AudioBufferList for the pull.
                 let buffers = unsafe { buffers_of(list.as_ptr()) };
                 if buffers.len() != input_bus.channels.len()
                     || buffers.iter().any(|buffer| buffer.mNumberChannels != 1)
@@ -108,6 +109,8 @@ impl Buffers {
                     if buffer.mData.is_null() {
                         buffer.mData = sources[index].cast();
                     }
+                    // SAFETY: `count` fits both the source channel and the buffer, whose size is
+                    // checked above.
                     unsafe { std::ptr::copy(source, buffer.mData.cast::<f32>(), count as usize) };
                     buffer.mDataByteSize = bytes;
                 }
@@ -157,9 +160,12 @@ fn render_output(
     pull: *mut DynBlock<PullInput>,
 ) -> Result<(), AuError> {
     let mut flags = AudioUnitRenderActionFlags::empty();
+    // SAFETY: AudioTimeStamp is plain C data.
     let mut time: AudioTimeStamp = unsafe { std::mem::zeroed() };
     time.mSampleTime = position;
     time.mFlags = AudioTimeStampFlags::SampleTimeValid;
+    // SAFETY: `render` is the unit's live render block; every pointer it takes is a local or the
+    // list, sized for this bus.
     let status = unsafe {
         let _audit = plughost_core::audit::plugin();
         let _floats = crate::float_mode::FlushToZero::enter();
@@ -178,6 +184,7 @@ fn render_output(
     let bytes = frames
         .checked_mul(size_of::<f32>())
         .ok_or(AuError::RenderOutput)?;
+    // SAFETY: the list is this bus's own, aligned and initialized.
     if unsafe { (*list.as_mut_ptr()).mNumberBuffers } as usize != channels.len() {
         return Err(AuError::RenderOutput);
     }
@@ -191,6 +198,8 @@ fn render_output(
         }
         let rendered = buffer.mData.cast::<f32>();
         if rendered != channel.as_mut_ptr() {
+            // SAFETY: the unit's buffer holds `frames` samples, checked above, and so does the
+            // channel.
             unsafe { std::ptr::copy(rendered, channel.as_mut_ptr(), frames) };
         }
     }

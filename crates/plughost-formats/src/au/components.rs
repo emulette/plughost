@@ -33,7 +33,8 @@ pub fn components() -> Vec<PluginInfo> {
             if component.is_null() {
                 break;
             }
-            if let Some(info) = info(component) {
+            // SAFETY: AudioComponentFindNext returned this component, not null, checked above.
+            if let Some(info) = unsafe { info(component) } {
                 found.push(info);
             }
         }
@@ -53,22 +54,30 @@ pub(crate) fn component(description: AudioComponentDescription) -> Option<Plugin
     if component.is_null() {
         None
     } else {
-        info(component)
+        // SAFETY: AudioComponentFindNext returned this component, not null, checked above.
+        unsafe { info(component) }
     }
 }
 
-fn info(component: AudioComponent) -> Option<PluginInfo> {
+/// # Safety
+///
+/// `component` must be a registered Audio Unit component.
+unsafe fn info(component: AudioComponent) -> Option<PluginInfo> {
     let mut description = description(0, 0, 0);
+    // SAFETY: `component` is a registered component, as this function requires, and `description` a
+    // local.
     if unsafe { AudioComponentGetDescription(component, NonNull::from(&mut description)) } != 0 {
         return None;
     }
     let mut name: *const CFString = std::ptr::null();
+    // SAFETY: `component` is a registered component, and `name` a local.
     unsafe { AudioComponentCopyName(component, NonNull::from(&mut name)) };
     let full_name = NonNull::new(name.cast_mut())
         // SAFETY: AudioComponentCopyName returns a +1 reference.
         .map(|name| unsafe { objc2_core_foundation::CFRetained::from_raw(name) }.to_string())
         .unwrap_or_default();
     let mut version = 0u32;
+    // SAFETY: `component` is a registered component, and `version` a local.
     unsafe { AudioComponentGetVersion(component, NonNull::from(&mut version)) };
     let v3 = AudioComponentFlags(description.componentFlags)
         .contains(AudioComponentFlags::IsV3AudioUnit);
@@ -158,7 +167,7 @@ mod tests {
         };
         use std::sync::atomic::{AtomicUsize, Ordering};
         static INSTANTIATIONS: AtomicUsize = AtomicUsize::new(0);
-        unsafe extern "C-unwind" fn factory(
+        extern "C-unwind" fn factory(
             _: NonNull<AudioComponentDescription>,
         ) -> *mut AudioComponentPlugInInterface {
             INSTANTIATIONS.fetch_add(1, Ordering::Relaxed);
@@ -175,6 +184,8 @@ mod tests {
                 .iter()
                 .any(|info| info.id.class_id().as_str() == id)
         );
+        // SAFETY: `desc` is a local, the name a live CFString, and `factory` has the factory
+        // signature.
         let component = unsafe {
             AudioComponentRegister(
                 NonNull::from(&mut desc),

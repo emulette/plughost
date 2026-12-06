@@ -24,8 +24,10 @@ fn main() {
     }
     assert!(objc2::MainThreadMarker::new().is_some());
     let _runtime = events::init(false).unwrap();
+    // SAFETY: `NSApp` is a pointer-sized AppKit global, read on the main thread.
     assert!(unsafe { APPLICATION.is_null() });
     events::with_pool(events::pump);
+    // SAFETY: `NSApp` is a pointer-sized AppKit global, read on the main thread.
     assert!(unsafe { APPLICATION.is_null() });
     // Waiting for a request keeps it lazy too, and a request that arrives wakes the wait.
     let woken = |what: &str| {
@@ -38,10 +40,12 @@ fn main() {
         );
     };
     woken("without an application");
+    // SAFETY: `NSApp` is a pointer-sized AppKit global, read on the main thread.
     assert!(unsafe { APPLICATION.is_null() });
     // An interactive retry initializes the application and returns foreground activation
     // when no plugin window remains. Host initialization can then be repeated safely.
     events::activate();
+    // SAFETY: `NSApp` is a pointer-sized AppKit global, read on the main thread.
     assert!(!unsafe { APPLICATION.is_null() });
     events::pump();
     let _host = events::init(true).unwrap();
@@ -49,6 +53,7 @@ fn main() {
     woken("with an application");
     // A run of the run loop the helper's own loop did not start is nested; the helper's own
     // wait for a request is not.
+    // SAFETY: runs the main thread's run loop, from the main thread, with a constant mode.
     let run = || unsafe {
         CFRunLoop::run_in_mode(kCFRunLoopDefaultMode, 0.2, true);
     };
@@ -73,11 +78,12 @@ fn depth_seen(mut run: impl FnMut()) -> (u32, bool) {
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     static SEEN: AtomicU32 = AtomicU32::new(u32::MAX);
     static IN_WAIT: AtomicBool = AtomicBool::new(false);
-    unsafe extern "C-unwind" fn fired(_timer: *mut CFRunLoopTimer, _info: *mut std::ffi::c_void) {
+    extern "C-unwind" fn fired(_timer: *mut CFRunLoopTimer, _info: *mut std::ffi::c_void) {
         IN_WAIT.store(events::in_wait(), Ordering::Relaxed);
         SEEN.store(events::nested_depth(), Ordering::Relaxed);
     }
     SEEN.store(u32::MAX, Ordering::Relaxed);
+    // SAFETY: the callback reads no arguments and the context is null.
     let timer = unsafe {
         CFRunLoopTimer::new(
             None,
@@ -92,6 +98,7 @@ fn depth_seen(mut run: impl FnMut()) -> (u32, bool) {
     .unwrap();
     CFRunLoop::main()
         .unwrap()
+        // SAFETY: `kCFRunLoopDefaultMode` is an immutable CoreFoundation constant.
         .add_timer(Some(&timer), unsafe { kCFRunLoopDefaultMode });
     let started = std::time::Instant::now();
     while SEEN.load(Ordering::Relaxed) == u32::MAX {
