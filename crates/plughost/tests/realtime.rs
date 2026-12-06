@@ -478,8 +478,19 @@ fn the_completion_times_count_the_quanta_the_callback_missed() {
         }
         serve(&mut endpoint, &sine(index));
     }
-    thread::sleep(2 * SLOW_FOR);
-    let status = chain.realtime_status().unwrap();
+    // The helper finishes the slow call the callback missed after the callbacks stop.
+    let started_waiting = Instant::now();
+    let status = loop {
+        let status = chain.realtime_status().unwrap();
+        if status.longest_completion >= SLOW_FOR && status.completions > status.processed {
+            break status;
+        }
+        assert!(
+            started_waiting.elapsed() < Duration::from_secs(10),
+            "{status:?}"
+        );
+        thread::sleep(PACE);
+    };
     assert!(status.missed > 0 && status.late > 0, "{status:?}");
     // The longest completion is one the callback missed: the endpoint never read it, and the
     // helper timed it all the same.
