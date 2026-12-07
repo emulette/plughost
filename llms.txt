@@ -1,48 +1,70 @@
 # plughost
 
-> Rust library for offline and realtime VST3, Audio Unit, and CLAP hosting. Applications
-> control plugin chains through isolated helper processes and supply their own audio and
-> timeline.
+> Rust library and `plughost` command for hosting VST3, Audio Unit and CLAP plugins, offline and
+> in realtime, on aarch64-apple-darwin (macOS 15+) and x86_64-pc-windows-msvc. Plugins run in
+> helper processes the application starts; the application supplies the audio and the timeline.
 
-This index describes plughost 0.2.11 (Rust 1.92 or newer). The typed API documentation holds the
-complete contracts; this file covers what spans several types.
+This file describes plughost 0.2.11 (Rust 1.92 or newer). Types and functions are documented on
+docs.rs; this file covers behaviour that spans several types.
 
-## Entry points
+## Start
 
-- [Installation and stereo render example](README.md)
-- [Application API](https://docs.rs/plughost/0.2.11/plughost/)
-- [Shared types and render API](https://docs.rs/plughost-core/0.2.11/plughost_core/)
-- [In-process formats](https://docs.rs/plughost-formats/0.2.11/plughost_formats/)
-- [Helper runtime](https://docs.rs/plughost-helper/0.2.11/plughost_helper/)
-- [Remote editor capture (macOS)](https://docs.rs/plughost-capture/0.2.11/plughost_capture/)
-- [The `plughost` command](crates/plughost-cli/README.md)
-- [Changes](CHANGELOG.md)
+- Dependencies: `plughost = { version = "=0.2.11", features = ["file"] }` and
+  `plughost-helper = "=0.2.11"`.
+- The simplest app is its own helper: its `main` returns `plughost_helper::run()` when
+  `plughost_helper::started_as_helper()` is true, and passes `std::env::current_exe()` as the
+  helper path.
+- Call flow: `Scanner::new(helper, cache)` -> `inspect`, `retry` or `scan` -> `plugins()` ->
+  `Chain::spawn` -> `main_bus_config` -> `prepare_audio` -> `render` or `file::render_wav`, or
+  `realtime_endpoint` + `start_realtime` for realtime.
+- Command line: `cargo install --locked plughost-cli`, then `plughost check|run|render <target>`,
+  where the target is a `.vst3`, `.clap` or `.component` bundle or `au:<class ID>`. Apple's
+  AUDelay is `au:6175667864656C796170706C` on every Mac.
+
+## Docs
+
+- [README](https://github.com/emulette/plughost/blob/v0.2.11/README.md): features, quick start, realtime, shipping an app
+- [plughost](https://docs.rs/plughost/0.2.11/plughost/): application API
+- [plughost-core](https://docs.rs/plughost-core/0.2.11/plughost_core/): shared types and the offline renderer
+- [plughost-formats](https://docs.rs/plughost-formats/0.2.11/plughost_formats/): in-process formats
+- [plughost-helper](https://docs.rs/plughost-helper/0.2.11/plughost_helper/): helper runtime
+- [plughost-capture](https://docs.rs/plughost-capture/0.2.11/plughost_capture/): remote editor capture (macOS)
+- [The plughost command](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost-cli/README.md): check, run and render options
+- [Changelog](https://github.com/emulette/plughost/blob/v0.2.11/CHANGELOG.md)
+
+## Examples
+
+Run with `cargo run -p plughost --example <name> -- <arguments>` from a checkout; each file lists
+its arguments, starting with the helper executable.
+
+- [scan.rs](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost/examples/scan.rs): discover and scan plugins
+- [render.rs](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost/examples/render.rs): offline batch render with recovery from a crash or hang
+- [realtime.rs](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost/examples/realtime.rs): realtime playback on the default output device, recovery included
+- [editor.rs](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost/examples/editor.rs): open a plugin's native editor
 
 ## Deployment
 
-- The application depends on `plughost = "=0.2.11"`. A separate executable depends on
-  `plughost-helper = "=0.2.11"` and its `main` returns `plughost_helper::run()`. Pass that
-  executable's path to `Scanner::new` and `Chain::spawn`; the library starts it with its
-  arguments and handshake. An executable can be its own helper by calling `run()` when
-  `plughost_helper::started_as_helper()` is true, as the `plughost` command does.
 - Application and helper versions must match. A protocol mismatch fails the handshake with
   `Error::ProtocolVersion`.
 - Targets: `aarch64-apple-darwin` (macOS 15+) and `x86_64-pc-windows-msvc`. Audio Units are
   macOS-only. Helper and plugin share one architecture; there is no bridging.
-- On macOS the helper is a background `LSUIElement` application with Hardened Runtime and the
+- A signed macOS app ships a separate helper executable whose `main` returns
+  `plughost_helper::run()`: a background `LSUIElement` application with Hardened Runtime and the
   `disable-library-validation` and `allow-unsigned-executable-memory` entitlements. Pass the
-  executable inside `Contents/MacOS`. See [package-app.sh](scripts/macos/package-app.sh) for a
-  local, ad-hoc signed example.
+  executable inside `Contents/MacOS`. See the
+  [plughost-helper README](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost-helper/README.md)
+  and [package-app.sh](https://github.com/emulette/plughost/blob/v0.2.11/scripts/macos/package-app.sh).
 
 ## Model
 
-- **Isolation.** Each `Chain` and each scan runs its plugins in its own helper process. Helpers run
-  in a macOS process group or a Windows kill-on-close job, and end when the application exits. A
+- **Crashes and recovery.** Each `Chain` and each scan runs its plugins in its own helper
+  process. Helpers run in a macOS process group or a Windows kill-on-close job, and end when the application exits. A
   crash, timeout, protocol error or cancellation ends the helper; later calls return
   `Error::Crashed` until the application recovers the chain with `recover` or
   `recover_realtime` from a `snapshot()`. `HelperMonitor` observes the process without IPC.
 - **Timeouts.** `Timeouts` bounds loading, control and block processing separately (300, 60 and
-  10 seconds by default). A timeout bounds how long the helper goes without answering, so loading
+  10 seconds by default), and how long a menu that a remote editor's plugin opens stays open without
+  a choice (60 seconds). A timeout bounds how long the helper goes without answering, so loading
   a chain renews it per plugin. Scan stall timeouts are set on `Scanner`.
 - **Threads.** Chain methods block until the helper answers; call them from control code.
   `RealtimeEndpoint::process_audio_*` is the only call meant for an audio callback: it never
@@ -71,10 +93,17 @@ complete contracts; this file covers what spans several types.
 - **Compatibility.** Types marked `#[non_exhaustive]` need a wildcard arm or their
   constructors; output-only structs are read, not built.
 - **In-process formats.** `plughost-formats` loads native code into the calling process, so its
-  loaders are `unsafe fn`. Use `plughost` for crash isolation.
+  loaders are `unsafe fn`. Use `plughost` to run plugins in a helper process.
 
-## Development
+## Not supported
 
-Examples: `cargo run -p plughost --example scan|render|realtime|editor -- <arguments>`; each
-source file lists its arguments. The [README development section](README.md#development) covers
-fixture and helper builds, tests and package verification.
+- Linux, Intel Macs and Rosetta.
+- VST2 and LV2.
+- Python: use Pedalboard or DawDreamer.
+- Writing plugins: use a plugin framework such as plugframe or nih-plug.
+
+## Optional
+
+- [CONTRIBUTING.md](https://github.com/emulette/plughost/blob/v0.2.11/CONTRIBUTING.md): building, testing, fixtures and fuzzing
+- [Benchmark guide](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost/benches/README.md)
+- [REAPER compare script](https://github.com/emulette/plughost/blob/v0.2.11/scripts/reaper/render-midi.lua): renders a MIDI file through an instrument in REAPER to compare with `plughost render`

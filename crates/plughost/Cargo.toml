@@ -1,6 +1,6 @@
 [package]
 name = "plughost"
-description = "Load and run VST3, Audio Unit, and CLAP plugins from Rust, isolated in helper processes"
+description = "Host VST3, Audio Unit and CLAP plugins from Rust, offline and in realtime"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

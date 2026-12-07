@@ -1,4 +1,4 @@
-//! Load and run VST3, Audio Unit, and CLAP plugins from Rust, isolated in helper processes.
+//! Host VST3, Audio Unit and CLAP plugins from Rust, offline and in realtime.
 //!
 //! Plugin code never runs in the application's process. A [`Scanner`] finds installed plugins,
 //! running one short-lived helper per bundle; a [`Chain`] loads plugins into one helper and

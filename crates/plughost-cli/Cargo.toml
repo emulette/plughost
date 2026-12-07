@@ -1,6 +1,6 @@
 [package]
 name = "plughost-cli"
-description = "Command-line tool that checks, plays, and renders with VST3, CLAP, and Audio Unit plugins in isolated helper processes"
+description = "Check, play and render VST3, CLAP and Audio Unit plugins from a terminal"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

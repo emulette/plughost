@@ -1,31 +1,193 @@
 # plughost
 
-plughost loads VST3, Audio Unit, and CLAP plugins for offline and realtime audio processing in
-Rust.
-Each plugin chain runs in a helper process, isolating plugin crashes and hangs from the application.
-The `plughost` command checks, plays, and renders with plugin bundles the same way; see
-[Command line](#command-line).
+[![crates.io](https://img.shields.io/crates/v/plughost.svg)](https://crates.io/crates/plughost)
+[![docs.rs](https://img.shields.io/docsrs/plughost)](https://docs.rs/plughost)
+[![CI](https://github.com/emulette/plughost/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/emulette/plughost/actions/workflows/ci.yml)
+[![License](https://img.shields.io/crates/l/plughost.svg)](https://github.com/emulette/plughost#license)
 
-## Installation
+Host VST3, Audio Unit and CLAP plugins from Rust. Render audio through them offline, or play them
+live from your own audio callback, on macOS (Apple Silicon) and Windows.
 
-plughost 0.2.11 requires Rust 1.92 or newer. Supported platforms are macOS 15 or newer on Apple
-Silicon (`aarch64-apple-darwin`) and Windows x64 (`x86_64-pc-windows-msvc`).
+The `plughost` command does the same from a terminal: check a plugin, play it with its editor
+open, or render a file through it.
 
-Add the application library to your application's `Cargo.toml`:
+[API docs](https://docs.rs/plughost/0.2.11/plughost/) ·
+[Examples](https://github.com/emulette/plughost/tree/v0.2.11/crates/plughost/examples) ·
+[Command line](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost-cli/README.md) ·
+[Changelog](https://github.com/emulette/plughost/blob/v0.2.11/CHANGELOG.md) ·
+[llms.txt](https://raw.githubusercontent.com/emulette/plughost/v0.2.11/llms.txt)
+
+## Features
+
+- VST3 and CLAP on macOS and Windows; Audio Units on macOS, including `.component` bundles that
+  are not installed.
+- Offline rendering with the plugin's latency removed and its tail kept. With the `file` feature,
+  render a WAV file into another WAV file, or play a Standard MIDI File through an instrument.
+- Realtime playback from your own audio callback. The call you make there never waits, locks or
+  allocates.
+- A plugin that crashes or hangs returns an error instead of taking your app down, because plugins
+  run in a helper process. Restart the chain from its last saved state, even while realtime audio
+  keeps playing.
+- Instruments: notes with IDs, per-note expression, MIDI 1.0 and SysEx.
+- Sidechains, multiple output buses, channel layouts up to 7.1.4 and 9.1.6, and ambisonics up to
+  fourth order.
+- Parameters, automation, transport, plugin state, presets and native plugin editors.
+- A plugin scanner that reads metadata without loading plugin code, and caches what it finds.
+
+## Supported platforms
+
+|            | macOS 15+ (Apple Silicon) | Windows x64 |
+|------------|---------------------------|-------------|
+| VST3       | yes                       | yes         |
+| CLAP       | yes                       | yes         |
+| Audio Unit | yes                       | no          |
+
+Not supported: Linux, Intel Macs and Rosetta, plugins built for another architecture, VST2 and
+LV2. plughost has no audio device I/O of its own: your app's audio callback drives realtime
+playback. plughost is 0.x, so minor releases can change the API.
+
+## Try it from a terminal
+
+```sh
+cargo install --locked plughost-cli
+```
+
+This installs the `plughost` command. It needs Rust 1.92 or newer; there are no prebuilt binaries
+yet. Apple's AUDelay comes with macOS, so these work on any Mac:
+
+```sh
+plughost check  au:6175667864656C796170706C
+plughost render au:6175667864656C796170706C in.wav out.wav
+plughost run    au:6175667864656C796170706C --input in.wav
+```
+
+Any `.vst3`, `.clap` or `.component` bundle works in place of `au:<class ID>`, for example
+`plughost check "C:\Program Files\Common Files\VST3\MyPlugin.vst3"`. `check` tests processing
+at six sample rates, latency, state, reset, bypass, parameters and the editor, and exits 0 when
+everything passed, 1 when something failed and 2 when it could not run, so it fits in CI; `--json`
+prints the report. `run` plays the plugin through the default output device with its editor open
+and saves the plugin's state when you press Enter; `render --state <file>` renders with that
+state. `render` also plays a `.mid` file through an instrument. The
+[command's README](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost-cli/README.md) lists every option.
+
+## Use it from Rust
 
 ```toml
 [dependencies]
-plughost = "=0.2.11"
+plughost = { version = "=0.2.11", features = ["file"] }
+plughost-helper = "=0.2.11"
 ```
 
-Your application also ships a separate helper executable. In that executable's package:
+Render a WAV file through a plugin:
+
+```rust
+use std::path::Path;
+use std::process::ExitCode;
+
+use plughost::file::{WavOptions, render_wav};
+use plughost::{Chain, Layout, Scanner, SpawnOptions};
+
+fn main() -> ExitCode {
+    // The same executable runs as the helper process that loads the plugin.
+    if plughost_helper::started_as_helper() {
+        return plughost_helper::run();
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let [plugin, input, output] = args.as_slice() else {
+        eprintln!("usage: app <plugin bundle> <in.wav> <out.wav>");
+        return ExitCode::from(2);
+    };
+    match render(Path::new(plugin), Path::new(input), Path::new(output)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn render(bundle: &Path, input: &Path, output: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let helper = std::env::current_exe()?;
+    let scanner = Scanner::new(&helper, &std::env::temp_dir().join("plughost-cache.json"));
+    let scanned = scanner.inspect(bundle)?;
+    let (plugin, _info) = scanned.plugins().into_iter().next().ok_or("no plugin in the bundle")?;
+
+    let mut chain = Chain::spawn(&helper, &[plugin.into()], &SpawnOptions::default())?;
+    let config = chain.main_bus_config(48_000.0, 512, Layout::Stereo, &[Layout::Stereo])?;
+    chain.prepare_audio(&config)?;
+    render_wav(&mut chain, input, output, &WavOptions::default())?;
+    Ok(())
+}
+```
+
+The app and its helper must be built from the same plughost version, which is why the
+dependencies are pinned with `=`. For instruments, automation, block-by-block processing and
+recovery after a crash, see the [API docs](https://docs.rs/plughost/0.2.11/plughost/) and the
+[examples](https://github.com/emulette/plughost/tree/v0.2.11/crates/plughost/examples): `scan`, `render`, `realtime` and `editor`. From a
+checkout, run one with `cargo run -p plughost --example <name> -- <arguments>`; each file lists
+its arguments.
+
+## Realtime
+
+Your audio callback never blocks on the plugin. If the helper is late, the callback plays silence,
+or the dry input for an effect. If the helper crashes or hangs, your control thread restarts it
+from a snapshot with `recover_realtime` while the stream keeps running.
+
+```rust
+use plughost::{
+    BlockContext, Chain, Error, Events, Layout, ProcessMode, RealtimeConfig, RealtimeEndpoint,
+};
+
+const QUANTUM: usize = 128;
+
+/// Prepares a stereo effect chain and starts realtime playback. Returns the endpoint for the
+/// audio callback and the latency in frames: the chain's latency plus one quantum.
+fn start(chain: &mut Chain, sample_rate: f64) -> Result<(RealtimeEndpoint, u32), Error> {
+    let mut config =
+        chain.main_bus_config(sample_rate, QUANTUM, Layout::Stereo, &[Layout::Stereo])?;
+    config.mode = ProcessMode::Realtime;
+    chain.prepare_audio(&config)?;
+    let endpoint = chain.realtime_endpoint(&RealtimeConfig::new(QUANTUM))?;
+    let latency = chain.start_realtime()?;
+    Ok((endpoint, latency))
+}
+
+/// Called from the audio callback. `events` and `produced` come from `Events::for_block()`,
+/// made before the stream starts.
+fn process(
+    endpoint: &mut RealtimeEndpoint,
+    input: [&[f32]; 2],
+    [left, right]: [&mut [f32]; 2],
+    events: &Events,
+    produced: &mut Events,
+) {
+    let context = BlockContext::new(QUANTUM);
+    let mut output = [&mut *left, &mut *right];
+    if endpoint
+        .process_audio_f32(&context, &input, &mut output, &[], events, produced)
+        .is_err()
+    {
+        left.fill(0.0);
+        right.fill(0.0);
+    }
+}
+```
+
+[examples/realtime.rs](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost/examples/realtime.rs) runs the whole cycle on the
+default output device, recovery included.
+
+## Shipping an app
+
+The example above uses its own executable as the helper. A signed and notarized macOS app ships
+the helper as a separate executable instead, so that only the helper carries the entitlements
+plugins need. Its package depends on `plughost-helper`:
 
 ```toml
 [dependencies]
 plughost-helper = "=0.2.11"
 ```
 
-Its `main.rs` is:
+and its `main.rs` is:
 
 ```rust
 fn main() -> std::process::ExitCode {
@@ -33,219 +195,34 @@ fn main() -> std::process::ExitCode {
 }
 ```
 
-Build the application and helper with matching plughost versions. Pass the helper's executable
-path to `Scanner` and `Chain`; the application library starts and manages the process.
-On macOS, package the helper as a background `LSUIElement` application with Hardened Runtime and
-`disable-library-validation` / `allow-unsigned-executable-memory` entitlements. The repository's
-[packaging script](https://github.com/emulette/plughost/blob/v0.2.11/scripts/macos/package-app.sh) and
-[entitlements](https://github.com/emulette/plughost/blob/v0.2.11/scripts/macos/helper.entitlements)
-provide a local, ad-hoc signed example. Distribution signing and notarization belong to the
-shipping application; the script does not perform them. An executable that is not signed with
-Hardened Runtime can also be its own helper, as the `plughost` command is: its `main` calls
-`plughost_helper::run()` when `plughost_helper::started_as_helper()` is true. A signed and
-notarized application keeps the helper separate, so only the helper carries the entitlements.
-
-## Usage
-
-Given a `PluginRef` from `Catalog::plugins()`, render stereo effect input through a fresh chain:
-
-```rust
-use std::path::Path;
-use plughost::{Chain, Events, Layout, PluginRef, RenderOptions, SpawnOptions, render};
-
-fn render_effect(
-    helper: &Path,
-    plugin: PluginRef,
-    left: &[f32],
-    right: &[f32],
-) -> Result<Vec<Vec<f32>>, plughost::Error> {
-    let mut chain = Chain::spawn(helper, &[plugin.into()], &SpawnOptions::default())?;
-    let config = chain.main_bus_config(48_000.0, 512, Layout::Stereo, &[Layout::Stereo])?;
-    chain.prepare_audio(&config)?;
-    let output = render(
-        &mut chain,
-        &[left, right],
-        left.len(),
-        &Events::new(),
-        &RenderOptions::default(),
-    )?;
-    Ok(output.channels)
-}
-```
-
-Input channels must have equal lengths and already use the configured sample rate. Rendering
-removes reported latency and appends a bounded tail. For instruments, explicit buses, automation,
-streaming, state, and recovery, see the [API documentation](https://docs.rs/plughost/0.2.11/plughost/)
-and the [llms.txt reference](https://github.com/emulette/plughost/blob/v0.2.11/llms.txt).
-The [render example](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost/examples/render.rs)
-is a complete offline batch: it finds a plugin class, renders several jobs, and recovers the
-chain from a state snapshot when the plugin crashes or hangs.
-
-With the `file` feature (`plughost = { version = "=0.2.11", features = ["file"] }`),
-`plughost::file::render_wav` renders a WAV file through a prepared chain into another WAV file,
-a block at a time: the input is converted to the chain's sample rate and its channels fed to the
-chain's input as `WavOptions::channels` says, and the output, aligned and with its tail, is
-converted back to the input's rate or another and written as 8-, 16-, 24- or 32-bit integers or
-32-bit floats. `render_midi` plays a Standard MIDI File of type 0 or 1 through a chain, such as
-an instrument, into a WAV file: every track's channel messages and complete system exclusive
-messages reach the chain's event input at the samples of the file's tempo map, with a playing
-transport that carries its tempo, time signature and position. `read_wav` reads a file at any rate, and `wav_info` reads a file's header.
-
-## Realtime processing
-
-An audio callback drives a prepared chain through a realtime endpoint. Each callback hands its
-quantum to the helper through shared memory and plays the chain's output for the quantum it
-submitted `latency` callbacks before, without waiting for the helper, locking, or allocating:
-
-```rust
-use plughost::{Chain, Error, RealtimeConfig, RealtimeEndpoint};
-
-/// Starts 128-frame callbacks, each played one quantum later. Returns the endpoint for the audio
-/// callback and the whole latency in frames: the chain's latency plus 128.
-fn start(chain: &mut Chain) -> Result<(RealtimeEndpoint, u32), Error> {
-    let endpoint = chain.realtime_endpoint(&RealtimeConfig::new(128))?;
-    let latency = chain.start_realtime()?;
-    Ok((endpoint, latency))
-}
-
-// In the audio callback, with 128-frame stereo buffers and `events` and `produced` made with
-// `Events::for_block()` before the stream starts:
-// endpoint.process_audio_f32(&BlockContext::new(128), &[&left_in, &right_in],
-//     &mut [&mut left_out, &mut right_out], &[], &events, &mut produced)?;
-```
-
-When the helper's output is late, the callback plays silence, or the delayed input for effects.
-The control thread watches `realtime_status`, calls `resync_realtime` after a resynchronization,
-and recovers a crashed or hung helper with `recover_realtime` from a `snapshot`, without stopping
-the callback. The
-[realtime example](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost/examples/realtime.rs)
-shows the whole cycle with the default output device.
-
-## Capabilities and limits
-
-- VST3 and CLAP on both supported platforms; Audio Units on macOS, installed or from a
-  `.component` bundle that is not installed.
-- Block timing, caller transport, automation, parameters, state, and presets.
-- Notes with IDs, per-note expression, MIDI 1.0, and system exclusive input and output on
-  multiple event ports, routed between slots.
-- Bus configuration, sidechains, multiple output buses, and explicit mono/stereo adaptation.
-- Channel layouts from mono to 7.1.4 and 9.1.6, and first- to fourth-order ambisonics, each in
-  one channel order across formats; 9.1.6 is not available to CLAP plugins.
-- Native plugin editors, latency/tail aware rendering, streaming, and render cancellation.
-- `f32` processing; `f64` where the format and plugin support it. Audio Units use `f32` only.
-
-There is no audio device I/O: the application's audio callback drives realtime processing.
-Resampling is limited to the `file` feature's WAV files.
-Intel Macs, Rosetta, Linux, and cross-architecture plugin bridging are not supported.
-Metadata discovery avoids loading plugin code; native scanning and processing can display plugin
-license dialogs. Scans run serially unless explicitly configured otherwise. The application owns
-scan directories, allow/block policy, cancellation, and recovery decisions. See the
-[scanning contract](https://github.com/emulette/plughost/blob/v0.2.11/llms.txt)
-for discovery, native inspection, retry, progress, and cache behavior.
-Query plugin capabilities before relying on optional native behavior.
-
-## Command line
-
-```sh
-cargo install --locked plughost-cli
-plughost check <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--json]
-plughost run <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> [--input file.wav]
-plughost render <bundle.vst3 | bundle.clap | bundle.component | au:<class ID>> <in.wav | song.mid> <out.wav>
-```
-
-`plughost check` runs each class of the target through its format's API in a helper: processing
-at six sample rates, latency, project and preset state, reset, host bypass, and automatable
-parameters. A crash or hang fails only its item. It exits 0 when every item passed, 1 when one
-failed, and 2 when it could not run; `--json` prints the report, whose schema is not stable yet.
-`plughost run` plays the plugin through the default output device with its editor open. When
-Enter or `--seconds` ends the run, it saves the plugin's state, if any, to a file the next run
-restores. `plughost render` renders a mono or stereo WAV file through the plugin into another,
-at the plugin's sample rate and back, aligned and with the plugin's tail, or plays a `.mid` or
-`.midi` file through an instrument into a WAV file; `--state` restores a state file first. The
-[REAPER script](https://github.com/emulette/plughost/blob/v0.2.11/scripts/reaper/render-midi.lua)
-renders a MIDI file through an instrument in REAPER with the same tracks, channels, tempo map and
-format, to compare the two renders; its tail lasts a set time, and REAPER starts the instrument
-from its default preset.
-A `.component` bundle need not be installed. The command is its own helper. See the
-[crate README](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost-cli/README.md)
-for every option.
+Pass the helper's path to `Scanner::new` and `Chain::spawn`, and build it from the same plughost
+version as the app. The [plughost-helper README](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost-helper/README.md) explains
+how to package it on macOS.
 
 ## Crates
 
-| Crate | Role |
+Most apps need only `plughost`, plus `plughost-helper` for the helper.
+
+| Crate | What it is |
 |---|---|
-| `plughost` | Application API: scanning, helper management, chains, editors, state, rendering |
-| `plughost-core` | Shared types and render rules |
-| `plughost-formats` | In-process hosting; `vst3`, `au`, and `clap` features are enabled by default |
-| `plughost-helper` | Helper process body; applications supply the executable |
-| `plughost-capture` | macOS: reads the display region of a remote editor with only its helper's windows |
-| `plughost-cli` | The `plughost` command: checks, plays, and renders with plugin bundles |
+| [plughost](https://crates.io/crates/plughost) | The library: scanning, chains, rendering, realtime, editors, state |
+| [plughost-helper](https://crates.io/crates/plughost-helper) | The helper process that loads the plugins |
+| [plughost-cli](https://crates.io/crates/plughost-cli) | The `plughost` command |
+| [plughost-core](https://crates.io/crates/plughost-core) | Types shared by plughost and its helper, and the offline renderer |
+| [plughost-formats](https://crates.io/crates/plughost-formats) | VST3, Audio Unit and CLAP hosting inside your own process |
+| [plughost-capture](https://crates.io/crates/plughost-capture) | macOS: capture a plugin editor's window, for example to stream it to a remote user |
 
-Most applications depend on `plughost` and use `plughost-helper` in a separate executable.
-`plughost-formats` executes plugin code in the caller's process and requires native lifecycle
-calls and an OS event loop on the appropriate thread. Its feature selection applies to direct
-users of that crate; `plughost-helper` builds with all three format features.
+## Alternatives
 
-docs.rs documents each library crate for `aarch64-apple-darwin` (the default) and `x86_64-pc-windows-msvc`,
-except `plughost-capture`, which is empty outside macOS and is documented for `aarch64-apple-darwin`
-alone.
+- From Python: [Pedalboard](https://github.com/spotify/pedalboard) or [DawDreamer](https://github.com/DBraun/DawDreamer).
+- A low-level CLAP host in Rust: [clack](https://github.com/prokopyl/clack).
+- Testing plugins only: [pluginval](https://github.com/Tracktion/pluginval) and [clap-validator](https://github.com/free-audio/clap-validator).
+- Writing plugins in Rust: [nih-plug](https://github.com/robbert-vdh/nih-plug) or [plugframe](https://github.com/emulette/plugframe).
 
-## Development
+## Contributing
 
-These commands require a repository checkout; build scripts and test plugins are not included
-in the published crate packages. Use the toolchain in `rust-toolchain.toml` with rustfmt and Clippy.
-macOS test assets require full Xcode and CMake. Select Xcode with `DEVELOPER_DIR` if the system's
-active developer directory points to Command Line Tools. Windows requires the x64 MSVC Rust
-toolchain, Visual Studio C++ build tools, Windows SDK, CMake, and PowerShell 7. Dependency checks
-use `cargo-deny`.
-
-On macOS:
-
-```sh
-scripts/build-test-plugins.sh
-scripts/macos/auval-test-au.sh
-scripts/build-helper.sh
-cargo test --workspace --locked -- --include-ignored
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
-cargo deny --locked --all-features check licenses bans sources
-```
-
-`scripts/verify-macos.sh` runs these commands in order. On Windows,
-`pwsh -NoProfile -File scripts/verify-windows.ps1` runs the same commands without the Audio Unit
-check. Both asset scripts use the same pinned VST3 SDK archive, or an existing complete SDK
-supplied through `VST3_SDK_DIR`.
-Tests use repository fixtures and Apple system Audio Units, include native editor windows and
-intentional crashes/hangs, and require a desktop session. They do not bulk-load commercial plugins.
-
-With [clap-validator](https://github.com/free-audio/clap-validator) installed, independently validate
-both the routing effect and the synth (without filtering validator tests):
-
-```sh
-clap-validator validate -j 1 target/test-plugins/plughost-test-routing.clap target/test-plugins/plughost-test-synth.clap
-```
-
-The delay, preset and `routing-faults` fixtures intentionally expose failure modes, including restart
-loops, hangs and invalid output events; their expected failures are checked by the native host tests.
-
-The [benchmark guide](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost/benches/README.md)
-covers the offline, soak, Pedalboard comparison and realtime gate benchmarks.
-
-Check the distributable crates with Python 3.9 or later after building the native fixtures:
-
-```sh
-python3 scripts/package-consumer.py
-```
-
-Use `python` on Windows. The script replaces `target/package-consumer`, runs `cargo package`, then
-builds a clean application, helper, and `plughost` command from the extracted crates. It scans and
-renders both routing fixtures and checks state restoration and exact output samples, then runs
-`plughost check` on the delay fixtures (and on macOS the Audio Unit test bundle). `--allow-dirty`
-permits local work before committing.
-
-Parser corpus tests run with the normal test suite. For bounded AddressSanitizer fuzz sessions,
-install `cargo-fuzz` and run `python3 fuzz/run.py --seconds 60` with a nightly toolchain.
+Build and test instructions are in [CONTRIBUTING.md](https://github.com/emulette/plughost/blob/v0.2.11/CONTRIBUTING.md). When you report a
+problem with a plugin, attach the output of `plughost check <bundle> --json`.
 
 ## License
 
@@ -257,11 +234,9 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 this project by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without
 any additional terms or conditions.
 
-Applications distributing the helper must include the applicable third-party copyright and license
-notices with their distribution. This includes the MIT-licensed
-[VST3 SDK headers](https://github.com/steinbergmedia/vst3sdk/blob/master/LICENSE.txt) used by `vst3`
-and [CLAP headers](https://github.com/free-audio/clap/blob/main/LICENSE) used by `clap-sys`, alongside
-the licenses for the statically linked Rust dependencies. Use the notices from the dependency
-versions shipped in the application.
+Apps that ship the helper must include the notices of the MIT-licensed
+[VST3 SDK headers](https://github.com/steinbergmedia/vst3sdk/blob/master/LICENSE.txt) and
+[CLAP headers](https://github.com/free-audio/clap/blob/main/LICENSE), and of the Rust dependencies
+linked into it.
 
 VST is a registered trademark of Steinberg Media Technologies GmbH.
