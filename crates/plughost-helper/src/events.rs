@@ -296,7 +296,7 @@ mod platform {
     use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_NOREMOVE,
-        PM_QS_SENDMESSAGE, PM_REMOVE, PeekMessageW, QS_SENDMESSAGE, TranslateMessage,
+        PM_QS_SENDMESSAGE, PM_REMOVE, PeekMessageW, QS_SENDMESSAGE, TranslateMessage, WM_PAINT,
     };
 
     pub struct Runtime;
@@ -339,7 +339,10 @@ mod platform {
         work()
     }
 
-    /// Dispatches the messages waiting for this thread, without waiting.
+    /// Dispatches the messages waiting for this thread, without waiting. Windows hands out
+    /// `WM_PAINT` only once no other message waits, and again for as long as a window has a part
+    /// to paint; one dispatched ends the pump, so a window that is made to paint again as it paints
+    /// cannot keep the thread from its requests. It paints again at the next pump.
     pub fn pump() {
         // SAFETY: MSG is plain C data PeekMessageW fills in.
         let mut message: MSG = unsafe { std::mem::zeroed() };
@@ -348,6 +351,9 @@ mod platform {
             while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
+                if message.message == WM_PAINT {
+                    break;
+                }
             }
         }
     }
@@ -399,14 +405,84 @@ pub use platform::{raise, signal, wait_sent};
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::thread;
 
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, HWND_MESSAGE, SendMessageW, WM_NULL,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_MESSAGE, RegisterClassW, SendMessageW,
+        WM_NULL, WM_PAINT, WNDCLASSW, WS_POPUP, WS_VISIBLE,
     };
 
-    use super::{raise, signal, wait_sent};
+    use super::{pump, raise, signal, wait_sent};
+
+    /// The paints of the window that is made to paint again as it paints.
+    static PAINTS: AtomicU32 = AtomicU32::new(0);
+
+    /// Paints, then makes the whole window to be painted again, as an editor that draws each
+    /// frame on its paint does.
+    unsafe extern "system" fn paint_again(
+        window: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if message != WM_PAINT {
+            // SAFETY: the arguments are those Windows gave this window procedure.
+            return unsafe { DefWindowProcW(window, message, wparam, lparam) };
+        }
+        let mut paint = PAINTSTRUCT::default();
+        // SAFETY: `window` is the window being painted; `paint` is a local the calls fill and read.
+        unsafe {
+            BeginPaint(window, &mut paint);
+            EndPaint(window, &paint);
+            InvalidateRect(window, std::ptr::null(), 0);
+        }
+        PAINTS.fetch_add(1, Ordering::Relaxed);
+        0
+    }
+
+    #[test]
+    #[ignore = "opens a window"]
+    fn a_window_made_to_paint_again_as_it_paints_lets_the_pump_return() {
+        let name: Vec<u16> = "plughost-paint-again".encode_utf16().chain([0]).collect();
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(paint_again),
+            lpszClassName: name.as_ptr(),
+            ..WNDCLASSW::default()
+        };
+        // SAFETY: the class's name outlives the class's windows, all made and destroyed here.
+        assert_ne!(unsafe { RegisterClassW(&class) }, 0);
+        // SAFETY: a window of the class just registered, on this thread.
+        let window = unsafe {
+            CreateWindowExW(
+                0,
+                name.as_ptr(),
+                std::ptr::null(),
+                WS_POPUP | WS_VISIBLE,
+                0,
+                0,
+                100,
+                100,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        assert!(!window.is_null());
+        pump();
+        assert_eq!(PAINTS.load(Ordering::Relaxed), 1);
+        pump();
+        assert_eq!(
+            PAINTS.load(Ordering::Relaxed),
+            2,
+            "it paints again at the next pump"
+        );
+        // SAFETY: this thread created the window.
+        unsafe { DestroyWindow(window) };
+    }
 
     #[test]
     fn a_wait_handles_what_another_thread_sends_until_it_is_signaled() {

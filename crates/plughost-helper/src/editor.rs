@@ -574,6 +574,7 @@ mod platform {
             if self.floating || self.hidden || !plugin.editor_can_resize() {
                 return None;
             }
+            let (width, height) = self.within_screen(width, height);
             let accepted = plugin.resize_editor(width, height)?;
             set_content_size(
                 &self.window,
@@ -585,6 +586,21 @@ mod platform {
             // window got.
             self.follow(plugin);
             Some(self.size.get())
+        }
+
+        /// `width` by `height` points, made no larger than the content of a window filling the
+        /// visible part of the window's screen. AppKit and the window server change the size of
+        /// a window past its screen after it is set, and the editor would then be offered a size
+        /// it was not asked for.
+        fn within_screen(&self, width: u32, height: u32) -> (u32, u32) {
+            let Some(screen) = self.window.screen() else {
+                return (width, height);
+            };
+            let room = self
+                .window
+                .contentRectForFrameRect(screen.visibleFrame())
+                .size;
+            (width.min(room.width as u32), height.min(room.height as u32))
         }
 
         pub fn close(self, plugin: &mut dyn HostedPlugin) {

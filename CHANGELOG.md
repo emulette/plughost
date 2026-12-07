@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 Every release that changes the internal helper protocol needs the helper rebuilt and shipped with
 the application; mismatched versions fail the handshake with `Error::ProtocolVersion`.
 
+## [Unreleased]
+
+### Fixed
+
+- On macOS, `Chain::resize_editor` offers the editor no more than the window's screen shows, so the window keeps the size the editor took. A larger size was taken and then changed by the system, and the editor reported a size other than the one returned; `plughost check` failed its `editor` item on a screen smaller than the editor's largest size.
+- On Windows, the helper answers requests while an editor window is made to paint again as it paints. It dispatched paint messages for as long as the window had a part to paint and stopped responding; `plughost check` failed its `editor` item with VST3 editors that do so after reopening.
+
 ## [0.2.11] - 2026-12-07
 
 ### Added

@@ -82,6 +82,27 @@ fn an_editor_size_of_zero_or_past_i32_is_refused_and_the_editor_keeps_its_own() 
 
 #[test]
 #[ignore = "needs helper and delay fixtures and a desktop session"]
+fn a_size_past_the_screen_gives_the_editor_the_size_its_window_keeps() {
+    let _serial = support::editor_test();
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "resizable", 0x27)]);
+    chain.open_editor_without_focus(0).unwrap();
+    // The editor drags its window 60 points past its 240 by 120 size once open.
+    wait(
+        &mut chain,
+        |chain| chain.editor_size(0).unwrap() == Some((300, 180)),
+        "the editor never dragged its window",
+    );
+    let taken = chain.resize_editor(0, 8192, 8192).unwrap().unwrap();
+    assert!(taken.0 < 8192 && taken.1 < 8192, "took {taken:?}");
+    // The window fits its screen, so AppKit and the window server leave its size; the editor is
+    // not offered another size later.
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(chain.editor_size(0).unwrap(), Some(taken));
+    chain.close_editor(0).unwrap();
+}
+
+#[test]
+#[ignore = "needs helper and delay fixtures and a desktop session"]
 fn an_opened_editor_window_gives_the_editor_keyboard_focus() {
     let _serial = support::editor_test();
     // The editor variant reports 1 once its view is its window's first responder, and 2 once a
