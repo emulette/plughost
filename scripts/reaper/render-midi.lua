@@ -3,8 +3,11 @@
 --
 -- Run it from REAPER's Actions list (Actions > Show action list > New action > Load ReaScript).
 -- It asks for the MIDI file, the instrument as REAPER's FX browser names it (for example
--- "VST3: plughost test synth"), the WAV file to write, the sample rate and the tail. It opens the
--- file in a new project tab, which it leaves open, and overwrites the WAV file.
+-- "VST3: plughost test synth"), the WAV file to write, the sample rate and the tail. It imports the
+-- file into a new project tab, which it leaves open, and overwrites the WAV file. REAPER does not
+-- open a MIDI file as a project, so it imports it as media: where REAPER asks how, import the
+-- file's tempo map to the project, and keep its tracks in one multichannel item or expand them to
+-- new tracks.
 --
 -- Like plughost, it plays every track of the file through one instance of the instrument, on the
 -- tracks' own channels, with the file's tempo map, from the start to the end of the last track,
@@ -13,9 +16,10 @@
 -- compare the two over the song and as much tail as both have. REAPER writes the WAV file with
 -- its default WAV settings, 24-bit integers, as plughost does by default; give plughost the same
 -- rate with `--sample-rate`. The message at the end names the instrument REAPER loaded, the tempo
--- at the start and the song's length, to check against the file and plughost's render. REAPER
--- loads a default preset the instrument has saved in REAPER, where plughost starts from the
--- plugin's own initial state unless `--state` gives one.
+-- at the start, the project's tempo and time signature markers, which are none where REAPER did
+-- not import the tempo map, and the song's length, to check against the file and plughost's
+-- render. REAPER loads a default preset the instrument has saved in REAPER, where plughost starts
+-- from the plugin's own initial state unless `--state` gives one.
 
 local TITLE = "Render a MIDI file through an instrument"
 -- File: Render project, using the most recent render settings, auto-close render dialog.
@@ -55,18 +59,19 @@ local function ask()
 end
 
 local function render(job)
-  -- Opening the file as a project gives each of its tracks a REAPER track and the project its
-  -- tempo map. In a new tab, a file REAPER does not open leaves the tab empty, and no other
-  -- project is changed.
+  -- Imported at the start of an empty project in a new tab, the file's tracks, on their own
+  -- channels, are the project's tracks and no other project is changed. A file REAPER does not
+  -- import leaves the tab empty.
   reaper.Main_OnCommand(NEW_TAB, 0)
-  reaper.Main_openProject("noprompt:" .. job.midi)
+  reaper.SetEditCurPos(0, false, false)
+  reaper.InsertMedia(job.midi, 1)
   local tracks = reaper.CountTracks(0)
   local items = 0
   for index = 0, tracks - 1 do
     items = items + reaper.CountTrackMediaItems(reaper.GetTrack(0, index))
   end
   if items == 0 then
-    fail("REAPER opened no MIDI items from " .. job.midi)
+    fail("REAPER imported no MIDI items from " .. job.midi)
     return
   end
   if reaper.TrackFX_GetCount(reaper.GetMasterTrack(0)) > 0 then
@@ -133,10 +138,11 @@ local function render(job)
   local _, _, tempo = reaper.TimeMap_GetTimeSigAtTime(0, 0)
   reaper.ShowMessageBox(
     string.format(
-      "Wrote %s\nthrough %s\nat %.6g quarter notes a minute from the start, for %.6f seconds before the tail",
+      "Wrote %s\nthrough %s\nat %.6g quarter notes a minute from the start, with %d tempo and time signature markers, for %.6f seconds before the tail",
       written,
       loaded,
       tempo,
+      reaper.CountTempoTimeSigMarkers(0),
       reaper.GetProjectLength(0)
     ),
     TITLE,
