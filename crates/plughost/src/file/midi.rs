@@ -47,6 +47,11 @@ pub(super) struct Song {
 impl Song {
     /// Reads the Standard MIDI File `bytes` at `rate` samples a second.
     pub fn read(bytes: &[u8], rate: u32) -> Result<Song, FileError> {
+        // midly reads an SMPTE division's frame rate by negating its byte as an `i8`, which
+        // overflows for -128 and panics where overflow checks are on.
+        if division_byte(bytes) == Some(0x80) {
+            return Err(MidiProblem::FrameRate.into());
+        }
         let smf = Smf::parse(bytes).map_err(|error| FileError::Midi(Box::new(error)))?;
         if smf.header.format == Format::Sequential {
             return Err(MidiProblem::Sequential.into());
@@ -94,10 +99,12 @@ impl Song {
             };
             events.push((clock.sample(*tick)?, message));
         }
-        let frames = clock
-            .sample(end)?
-            .max(events.last().map_or(0, |(sample, _)| sample + 1));
-        let transport = transport(&timed, &clock)?;
+        let after_last = match events.last() {
+            Some((sample, _)) => sample.checked_add(1).ok_or(MidiProblem::Length)?,
+            None => 0,
+        };
+        let frames = clock.sample(end)?.max(after_last);
+        let transport = transport(&timed, &clock, end)?;
         Ok(Song {
             events,
             transport,
@@ -106,12 +113,83 @@ impl Song {
     }
 }
 
+/// The first byte of the division in the header midly reads from `bytes`, found as midly finds
+/// it: in the first chunk of a Standard MIDI File, or in the first header chunk of an RMID file's
+/// data chunk. `None` where midly reads no division.
+fn division_byte(bytes: &[u8]) -> Option<u8> {
+    let mut chunks = if bytes.starts_with(b"RIFF") {
+        let (_, riff) = riff_chunks(bytes).next()?;
+        let rmid = riff.strip_prefix(b"RMID")?;
+        riff_chunks(rmid).find(|(id, _)| *id == b"data")?.1
+    } else if bytes.starts_with(b"MThd") {
+        bytes
+    } else {
+        return None;
+    };
+    loop {
+        let (id, rest) = chunks.split_first_chunk::<4>()?;
+        let (length, rest) = rest.split_first_chunk::<4>()?;
+        let length = usize::try_from(u32::from_be_bytes(*length)).ok()?;
+        // A chunk that runs past the end holds the rest.
+        let (data, rest) = rest.split_at(length.min(rest.len()));
+        match id {
+            b"MThd" => return data.get(4..6).map(|division| division[0]),
+            b"MTrk" => return None,
+            _ => chunks = rest,
+        }
+    }
+}
+
+/// The chunks of a RIFF list, as midly reads them: an id, a little-endian length and its data,
+/// padded to an even length; a chunk that runs past the end holds the rest.
+fn riff_chunks(mut bytes: &[u8]) -> impl Iterator<Item = (&[u8; 4], &[u8])> {
+    std::iter::from_fn(move || {
+        let (id, rest) = bytes.split_first_chunk::<4>()?;
+        let (length, rest) = rest.split_first_chunk::<4>()?;
+        let length = usize::try_from(u32::from_le_bytes(*length)).ok()?;
+        let (data, rest) = rest.split_at(length.min(rest.len()));
+        bytes = if length % 2 == 1 {
+            rest.get(1..).unwrap_or(rest)
+        } else {
+            rest
+        };
+        Some((id, data))
+    })
+}
+
+/// Quarter notes from the start that a transport holds: [`Transport::validate`] refuses a
+/// position of 2^32 or more.
+const MAX_QUARTERS: f64 = 4_294_967_296.0;
+
+/// The bar of `meter` that holds `quarters`, counted on from `bar`, which starts at or before it.
+fn bar_holding(
+    bar: BarPosition,
+    meter: TimeSignature,
+    quarters: f64,
+) -> Result<BarPosition, MidiProblem> {
+    if quarters >= MAX_QUARTERS {
+        return Err(MidiProblem::Length);
+    }
+    let length = f64::from(meter.numerator) * 4.0 / f64::from(meter.denominator);
+    let bars = ((quarters - bar.start + ON_BAR_LINE) / length).floor();
+    let number = f64::from(bar.number) + bars;
+    if number > f64::from(i32::MAX) {
+        return Err(MidiProblem::Length);
+    }
+    Ok(BarPosition::new(
+        (bar.start + bars * length).min(quarters),
+        number as i32,
+    ))
+}
+
 /// The transport at the start and at each tempo or time signature change: playing, at the
 /// change's sample and quarter note, in the bar that holds it. A time signature change starts a
-/// bar; bars count from 0. Changes that fall on one sample give the last of them.
+/// bar; bars count from 0. Changes that fall on one sample give the last of them. The song's
+/// blocks carry the transport on to the song's `end` tick, which a transport must hold too.
 fn transport(
     timed: &[(u64, TrackEventKind<'_>)],
     clock: &Clock,
+    end: u64,
 ) -> Result<Vec<(u64, Transport)>, FileError> {
     let mut points: Vec<u64> = timed
         .iter()
@@ -133,14 +211,7 @@ fn transport(
     let mut changes: Vec<(u64, Transport)> = Vec::with_capacity(points.len());
     for point in points {
         let quarters = clock.quarters(point);
-        let length = f64::from(meter.numerator) * 4.0 / f64::from(meter.denominator);
-        let bars = ((quarters - bar.start + ON_BAR_LINE) / length).floor();
-        let number = f64::from(bar.number) + bars;
-        if number > f64::from(i32::MAX) {
-            return Err(MidiProblem::Length.into());
-        }
-        bar.start = (bar.start + bars * length).min(quarters);
-        bar.number = number as i32;
+        bar = bar_holding(bar, meter, quarters)?;
         let mut new_meter = false;
         while let Some((_, kind)) = metas.next_if(|(tick, _)| *tick <= point) {
             match *kind {
@@ -174,6 +245,7 @@ fn transport(
         }
         changes.push((sample, snapshot));
     }
+    bar_holding(bar, meter, clock.quarters(end))?;
     Ok(changes)
 }
 

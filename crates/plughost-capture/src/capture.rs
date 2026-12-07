@@ -147,7 +147,7 @@ pub enum CaptureError {
     /// The region is not within its display, a capture would move to another display, or a
     /// window's capture was given a region.
     Region,
-    /// No window on screen has the window ID.
+    /// No window on screen has the window ID, or the window is on no display.
     NoWindow,
     /// ScreenCaptureKit failed with this error.
     Failed {

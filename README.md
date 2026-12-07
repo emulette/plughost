@@ -87,9 +87,9 @@ a block at a time: the input is converted to the chain's sample rate and its cha
 chain's input as `WavOptions::channels` says, and the output, aligned and with its tail, is
 converted back to the input's rate or another and written as 8-, 16-, 24- or 32-bit integers or
 32-bit floats. `render_midi` plays a Standard MIDI File of type 0 or 1 through a chain, such as
-an instrument, into a WAV file: every track's messages reach the chain's event input at the
-samples of the file's tempo map, with a playing transport that carries its tempo, time signature
-and position. `read_wav` reads a file at any rate, and `wav_info` reads a file's header.
+an instrument, into a WAV file: every track's channel messages and complete system exclusive
+messages reach the chain's event input at the samples of the file's tempo map, with a playing
+transport that carries its tempo, time signature and position. `read_wav` reads a file at any rate, and `wav_info` reads a file's header.
 
 ## Realtime processing
 
@@ -163,7 +163,9 @@ restores. `plughost render` renders a mono or stereo WAV file through the plugin
 at the plugin's sample rate and back, aligned and with the plugin's tail, or plays a `.mid` or
 `.midi` file through an instrument into a WAV file; `--state` restores a state file first. The
 [REAPER script](https://github.com/emulette/plughost/blob/v0.2.10/scripts/reaper/render-midi.lua)
-renders a MIDI file through an instrument in REAPER the same way, to compare the two renders.
+renders a MIDI file through an instrument in REAPER with the same tracks, channels, tempo map and
+format, to compare the two renders; its tail lasts a set time, and REAPER starts the instrument
+from its default preset.
 A `.component` bundle need not be installed. The command is its own helper. See the
 [crate README](https://github.com/emulette/plughost/blob/v0.2.10/crates/plughost-cli/README.md)
 for every option.

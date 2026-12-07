@@ -70,8 +70,11 @@ pub fn render(
         .is_some_and(|extension| {
             extension.eq_ignore_ascii_case("mid") || extension.eq_ignore_ascii_case("midi")
         });
-    // A WAV input's rate and channels; a MIDI file has neither.
+    // A WAV input's rate and channels; a MIDI file has neither, and is read once the plugin is
+    // ready, so one that cannot be opened is reported before the plugin loads.
     let wav = if midi {
+        std::fs::File::open(&arguments.input)
+            .map_err(|error| ToolError::new(INPUT_FILE, &error))?;
         None
     } else {
         let info =

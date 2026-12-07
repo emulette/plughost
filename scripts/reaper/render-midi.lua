@@ -129,12 +129,14 @@ local function render(job)
     return
   end
   local _, loaded = reaper.TrackFX_GetFXName(instrument, 0, "")
+  -- The project's tempo in quarter notes; the divided tempo doubles it in /8 time signatures.
+  local _, _, tempo = reaper.TimeMap_GetTimeSigAtTime(0, 0)
   reaper.ShowMessageBox(
     string.format(
       "Wrote %s\nthrough %s\nat %.6g quarter notes a minute from the start, for %.6f seconds before the tail",
       written,
       loaded,
-      reaper.TimeMap_GetDividedBpmAtTime(0),
+      tempo,
       reaper.GetProjectLength(0)
     ),
     TITLE,

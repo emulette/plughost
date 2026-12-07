@@ -4,7 +4,12 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter};
 use std::path::Path;
 
+use super::errors::OutputLength;
 use super::{FileError, WavFormat};
+
+/// Header bytes a WAV file's 32-bit RIFF size counts with the data: at most those of the
+/// WAVEFORMATEXTENSIBLE header hound writes for more than two channels or 16 bits.
+const HEADER_BYTES: u32 = 60;
 
 fn read_error(error: hound::Error) -> FileError {
     FileError::Read(Box::new(error))
@@ -42,10 +47,10 @@ impl WavFormat {
         }
     }
 
-    /// Whether `frames` of `channels` fit a WAV file's data, whose length is 32 bits.
+    /// Whether `frames` of `channels` fit a WAV file, whose size is counted in 32 bits.
     pub(super) fn holds(self, channels: usize, frames: u64) -> bool {
         let bytes = u128::from(self.spec(1, 1).bits_per_sample / 8);
-        u128::from(frames) * channels as u128 * bytes <= u128::from(u32::MAX)
+        u128::from(frames) * channels as u128 * bytes <= u128::from(u32::MAX - HEADER_BYTES)
     }
 
     /// Full scale of an integer format: the sample value of +1.0.
@@ -130,6 +135,7 @@ impl Reader {
 pub(super) struct Writer<'a> {
     writer: hound::WavWriter<BufWriter<&'a File>>,
     format: WavFormat,
+    channels: usize,
     frames: u64,
 }
 
@@ -140,22 +146,34 @@ impl<'a> Writer<'a> {
         sample_rate: u32,
         format: WavFormat,
     ) -> Result<Writer<'a>, FileError> {
-        let channels =
+        let spec_channels =
             u16::try_from(channels).map_err(|error| FileError::Write(Box::new(error)))?;
-        let writer =
-            hound::WavWriter::new(BufWriter::new(file), format.spec(channels, sample_rate))
-                .map_err(write_error)?;
+        let writer = hound::WavWriter::new(
+            BufWriter::new(file),
+            format.spec(spec_channels, sample_rate),
+        )
+        .map_err(write_error)?;
         Ok(Writer {
             writer,
             format,
+            channels,
             frames: 0,
         })
     }
 
     /// Appends planar audio, one slice per channel, all of one length. Integer formats round to
     /// the nearest step and clip at full scale.
+    ///
+    /// Fails with [`FileError::Write`] for audio past what a WAV file holds, which hound would
+    /// count past its 32-bit sizes.
     pub(super) fn write(&mut self, audio: &[&[f32]]) -> Result<(), FileError> {
         let frames = audio.first().map_or(0, |channel| channel.len());
+        if !self
+            .format
+            .holds(self.channels, self.frames + frames as u64)
+        {
+            return Err(FileError::Write(Box::new(OutputLength)));
+        }
         for frame in 0..frames {
             for channel in audio {
                 let sample = channel[frame];
@@ -178,5 +196,29 @@ impl<'a> Writer<'a> {
     pub(super) fn finalize(self) -> Result<u64, FileError> {
         self.writer.finalize().map_err(write_error)?;
         Ok(self.frames)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_writer_refuses_frames_past_what_a_wav_file_holds() {
+        let file = tempfile::tempfile().unwrap();
+        let mut writer = Writer::new(&file, 2, 48_000, WavFormat::Int16).unwrap();
+        // A WAV file's 32-bit size counts its data and up to 60 bytes of headers.
+        let most = (u64::from(u32::MAX) - 60) / 4;
+        assert!(WavFormat::Int16.holds(2, most));
+        assert!(!WavFormat::Int16.holds(2, most + 1));
+        let frame: [&[f32]; 2] = [&[0.0], &[0.0]];
+        writer.frames = most - 1;
+        writer.write(&frame).unwrap();
+        match writer.write(&frame) {
+            Err(FileError::Write(error)) => {
+                assert!(error.to_string().contains("WAV file"), "{error}");
+            }
+            other => panic!("wrote {other:?}"),
+        }
     }
 }

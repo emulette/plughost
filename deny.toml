@@ -31,8 +31,10 @@ allow = [
     "ISC",
     "MIT",
     "Unicode-3.0",
-    "Unlicense",
     "Zlib",
+]
+exceptions = [
+    { crate = "midly", allow = ["Unlicense"] },
 ]
 
 [sources]

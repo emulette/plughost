@@ -38,7 +38,8 @@ pub const STATE_CHANGED: &str =
     "the restored state changed when saved and restored again, in its parameters and its output";
 pub const INPUT_FILE: &str = "could not read the input file";
 pub const INPUT_CHANNELS: &str = "the input file must be mono or stereo; it has";
-pub const INSTRUMENT_RENDER: &str = "an instrument has no audio input to render a file through";
+pub const INSTRUMENT_RENDER: &str =
+    "an instrument has no audio input to render a WAV file through; give it a .mid or .midi file";
 pub const EFFECT_MIDI: &str = "a MIDI file plays through an instrument, not an effect";
 pub const RENDER: &str = "rendering the file failed";
 #[cfg(target_os = "macos")]

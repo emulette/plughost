@@ -63,10 +63,11 @@ complete contracts; this file covers what spans several types.
   `RenderSession::finish`'s rules. `WavOptions` sets the channel adaptation into the chain's
   input, the output's rate and sample format, and the tail. The output replaces its path only once
   complete. `render_midi` plays a type 0 or 1 Standard MIDI File through a chain, such as an
-  instrument, into a WAV file: every track's channel and system exclusive messages go to event
-  input port 0 at the samples of the file's tempo map, with a playing transport carrying its tempo, time
-  signature and position; `MidiOptions` sets the output's rate and format (24-bit by default) and
-  the tail. `read_wav` reads a file at a rate; `wav_info` reads its header.
+  instrument, into a WAV file: every track's channel messages and complete system exclusive
+  messages go to event input port 0 at the samples of the file's tempo map, with a playing
+  transport carrying its tempo, time signature and position; `MidiOptions` sets the output's rate
+  and format (24-bit by default) and the tail. `read_wav` reads a file at a rate; `wav_info` reads
+  its header.
 - **Compatibility.** Types marked `#[non_exhaustive]` need a wildcard arm or their
   constructors; output-only structs are read, not built.
 - **In-process formats.** `plughost-formats` loads native code into the calling process, so its

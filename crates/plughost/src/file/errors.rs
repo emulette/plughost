@@ -6,6 +6,8 @@ const READ: &str = "could not read the WAV file";
 const FORMAT: &str =
     "the WAV file's samples are not 8-, 16-, 24- or 32-bit integers or 32-bit floats";
 const WRITE: &str = "could not write the WAV file";
+const OUTPUT_LENGTH: &str =
+    "the output is longer than a WAV file holds, whose size is counted in 32 bits";
 const CHANNELS: &str =
     "the file's channels do not fit the chain's input with the channel adaptation: the file has";
 const CHAIN_CHANNELS: &str = "the chain's input";
@@ -17,9 +19,12 @@ const MIDI: &str = "could not read the MIDI file";
 const SEQUENTIAL: &str =
     "the MIDI file is of type 2, a set of separate songs, not one song of tracks played together";
 const DIVISION: &str = "the MIDI file's ticks have no length: its division is zero";
+const FRAME_RATE: &str =
+    "the MIDI file's division gives a frame rate other than 24, 25, 29.97 or 30 frames a second";
 const TEMPO: &str = "the MIDI file sets a tempo of zero microseconds per quarter note";
 const METER: &str = "the MIDI file sets a time signature without beats, or with a note value below a 32768th: its numerator and denominator power are";
-const LENGTH: &str = "the MIDI file lasts longer than a render can count in samples";
+const LENGTH: &str =
+    "the MIDI file lasts longer than a render can count in samples, quarter notes or bars";
 const WAV_LENGTH: &str =
     "the MIDI file lasts longer than a WAV file of the output's channels and format holds";
 
@@ -31,7 +36,7 @@ pub enum FileError {
     Read(Box<dyn std::error::Error + Send + Sync>),
     /// The input's samples are in none of the [`WavFormat`](super::WavFormat)s.
     Format,
-    /// The output could not be written.
+    /// The output could not be written, or grew longer than a WAV file holds.
     Write(Box<dyn std::error::Error + Send + Sync>),
     /// The file's channels do not fit the chain's input channels with the
     /// [`WavOptions::channels`](super::WavOptions::channels) adaptation.
@@ -49,8 +54,8 @@ pub enum FileError {
     /// The chain failed to render.
     Render(Error),
     /// The MIDI file could not be read or played: it is missing, not a Standard MIDI File, of
-    /// type 2, which holds separate songs, damaged in its header, tempos or time signatures, or
-    /// longer than the output file holds.
+    /// type 2, which holds separate songs, damaged in its header, tempos or time signatures,
+    /// longer than the output file holds, or past the quarter notes or bars a transport counts.
     Midi(Box<dyn std::error::Error + Send + Sync>),
 }
 
@@ -90,11 +95,14 @@ pub(super) enum MidiProblem {
     Sequential,
     /// A division of zero ticks per quarter note or per frame.
     Division,
+    /// An SMPTE division of -128 frames a second, which midly cannot read.
+    FrameRate,
     /// A tempo of zero microseconds per quarter note.
     Tempo,
     /// A time signature with no beats, or a note value of 2 to a power above 15.
     Meter { numerator: u8, power: u8 },
-    /// A position past what a `u64` counts in samples, or a bar past what an `i32` counts.
+    /// A position past what a `u64` counts in samples or a transport in quarter notes, or a bar
+    /// past what an `i32` counts.
     Length,
     /// A song longer than a WAV file holds at the output's rate, channels and format.
     WavLength,
@@ -105,6 +113,7 @@ impl fmt::Display for MidiProblem {
         match self {
             MidiProblem::Sequential => f.write_str(SEQUENTIAL),
             MidiProblem::Division => f.write_str(DIVISION),
+            MidiProblem::FrameRate => f.write_str(FRAME_RATE),
             MidiProblem::Tempo => f.write_str(TEMPO),
             MidiProblem::Meter { numerator, power } => write!(f, "{METER} {numerator} and {power}"),
             MidiProblem::Length => f.write_str(LENGTH),
@@ -120,3 +129,15 @@ impl From<MidiProblem> for FileError {
         FileError::Midi(Box::new(problem))
     }
 }
+
+/// Output past what a WAV file holds: its data and headers are counted in 32 bits.
+#[derive(Debug)]
+pub(super) struct OutputLength;
+
+impl fmt::Display for OutputLength {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(OUTPUT_LENGTH)
+    }
+}
+
+impl std::error::Error for OutputLength {}

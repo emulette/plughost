@@ -7,7 +7,8 @@ in one process of the application: capture streams of processes with the same co
 identifier break when one of them ends its stream.
 
 It also reads one window alone, such as a local editor's, whose ID `Chain::editor_window` gives,
-also while other windows cover it.
+also while other windows cover it, through the display that holds most of the window: a part of
+the window past that display's edges is black.
 
 The capturing application needs screen recording permission. The helper does not.
 

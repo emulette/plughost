@@ -206,6 +206,97 @@ fn a_file_that_holds_no_one_song_is_refused() {
     ));
 }
 
+#[test]
+fn a_track_damaged_partway_plays_up_to_the_damage_and_escapes_are_left_out() {
+    let damaged = vec![
+        (0, vec![0x90, 60, 1]),
+        // An escape that carries a whole system exclusive message.
+        (10, vec![0xF7, 0x04, 0xF0, 0x7E, 0x09, 0xF7]),
+        (10, vec![0x90, 62, 1]),
+        // A note on cut off by the end of the chunk.
+        (10, vec![0x90, 64]),
+    ];
+    let whole = vec![(40, vec![0x91, 67, 1]), (0, end())];
+    // At one tick a quarter note, a tick is half a second.
+    let song = Song::read(&smf(1, 1, &[damaged, whole]), 1000).unwrap();
+    assert_eq!(
+        song.events,
+        vec![
+            (0, Message::Midi([0x90, 60, 1])),
+            (10_000, Message::Midi([0x90, 62, 1])),
+            (20_000, Message::Midi([0x91, 67, 1])),
+        ]
+    );
+}
+
+#[test]
+fn a_song_without_length_renders_its_tail() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("song.mid");
+    let output = directory.path().join("song.wav");
+    std::fs::write(&input, smf(1, 96, &[vec![(0, end())], vec![(0, end())]])).unwrap();
+    let mut instrument = impulses();
+    let options = MidiOptions {
+        render: RenderOptions::new(TailPolicy::Reported, 1.0),
+        ..MidiOptions::default()
+    };
+    let rendered = render(&mut instrument, &input, &output, &options).unwrap();
+
+    assert_eq!(rendered.frames, 1000);
+    assert_eq!(hound::WavReader::open(&output).unwrap().duration(), 1000);
+    let first = instrument.transports.first().unwrap();
+    assert_eq!(first.sample_position, 0);
+    assert_eq!(first.tempo, Some(120.0));
+}
+
+/// `smf` wrapped in an RMID file's data chunk.
+fn rmid(smf: &[u8]) -> Vec<u8> {
+    let padded = smf.len() + smf.len() % 2;
+    let mut file = b"RIFF".to_vec();
+    file.extend_from_slice(&(12 + padded as u32).to_le_bytes());
+    file.extend_from_slice(b"RMIDdata");
+    file.extend_from_slice(&(smf.len() as u32).to_le_bytes());
+    file.extend_from_slice(smf);
+    file.resize(8 + 12 + padded, 0);
+    file
+}
+
+#[test]
+fn a_division_of_minus_128_frames_a_second_is_refused() {
+    let file = smf(0, 0x8001, &[vec![(0, end())]]);
+    for file in [rmid(&file), file] {
+        match Song::read(&file, 48_000) {
+            Err(FileError::Midi(error)) => {
+                assert!(error.to_string().contains("frame rate"), "{error}");
+            }
+            other => panic!("read {other:?}"),
+        }
+    }
+    // The same song at 25 frames a second, wrapped, plays.
+    let file = rmid(&smf(
+        0,
+        0xE701,
+        &[vec![(25, vec![0x90, 60, 1]), (0, end())]],
+    ));
+    assert_eq!(Song::read(&file, 1000).unwrap().events[0].0, 1000);
+}
+
+#[test]
+fn a_song_past_the_quarter_notes_or_bars_a_transport_counts_is_refused() {
+    let refused = |file: Vec<u8>| match Song::read(&file, 1000) {
+        Err(FileError::Midi(error)) => error.to_string(),
+        other => panic!("read {other:?}"),
+    };
+    // One tick a quarter note: 2^32 quarter notes of a microsecond, past any change.
+    let mut track = vec![(0, tempo(1))];
+    track.extend((0..16).map(|_| (0x1000_0000 - 1, vec![0xB0, 1, 0])));
+    track.push((16, end()));
+    assert!(refused(smf(0, 1, &[track])).contains("quarter notes"));
+    // Bars of an 8192th of a quarter note: 2^31 of them in 262_144 quarter notes.
+    let track = vec![(0, meter(1, 15)), (262_144, end())];
+    assert!(refused(smf(0, 1, &[track])).contains("bars"));
+}
+
 fn impulses() -> Impulses {
     Impulses {
         latency: 100,

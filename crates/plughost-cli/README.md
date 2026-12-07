@@ -102,14 +102,14 @@ the plugin's tail follows until the output stays below -96 dBFS for a second, fo
 seconds. `--state` restores a state file, as `run` saves, before rendering; a missing file or one
 of another plugin is an error. An instrument has no input to render a WAV file through.
 
-An input ending in `.mid` or `.midi` is a Standard MIDI File of type 0 or 1, which plays through an
-instrument, not an effect, with stereo output at `--sample-rate` (44100 Hz by default). Its tracks
-play together: their channel and system exclusive messages reach the instrument on their own
-channels, each at the sample of its time by the file's tempo map, 120 quarter notes a minute
-until its first tempo. The instrument receives a playing transport with the file's tempo, time
-signature and position. The song lasts until its last track ends, and the tail follows it as
-above. The output is written at `--output-rate` (the plugin's rate by default) in `--format`
-(24-bit integers by default).
+An input ending in `.mid` or `.midi`, in any case, is a Standard MIDI File of type 0 or 1, which
+plays through an instrument, not an effect, with stereo output at `--sample-rate` (44100 Hz by
+default). Its tracks play together: their channel messages and complete system exclusive
+messages reach the instrument on their own channels, each at the sample of its time by the
+file's tempo map, 120 quarter notes a minute until its first tempo. The instrument receives a
+playing transport with the file's tempo, time signature and position. The song lasts until its
+last track ends, and the tail follows it as above. The output is written at `--output-rate` (the
+plugin's rate by default) in `--format` (24-bit integers by default).
 
 The exit code is 0 when the file was written and 2 when the command could not run.
 

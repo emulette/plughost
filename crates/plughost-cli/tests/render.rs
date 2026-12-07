@@ -1,11 +1,44 @@
-//! `plughost render` on the repository's delay test plugin, with the command serving as its own
-//! helper. Build the test plugins with `scripts/build-test-plugins.sh` (`.ps1` on Windows) first.
+//! `plughost render` on the repository's delay and synth test plugins, with the command serving as
+//! its own helper. Build the test plugins with `scripts/build-test-plugins.sh` (`.ps1` on Windows)
+//! first.
 
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 
 fn plugins() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins")
+}
+
+/// Type 0, 96 ticks a quarter note, at the default 120 a minute: a note of velocity 127 on
+/// channel 2 from tick 96, half a second in, to tick 192.
+fn note_file(path: &Path) {
+    let mut file = b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk\0\0\0\x0C".to_vec();
+    file.extend_from_slice(&[
+        0x60, 0x91, 69, 127, 0x60, 0x81, 69, 0, 0x00, 0xFF, 0x2F, 0x00,
+    ]);
+    std::fs::write(path, &file).unwrap();
+}
+
+fn render(plugin: &str, input: &Path, output: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_plughost"))
+        .arg("render")
+        .arg(plugins().join(plugin))
+        .arg(input)
+        .arg(output)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+/// The left channel of a stereo integer WAV file, after checking its spec.
+fn left(path: &Path, spec: hound::WavSpec) -> Vec<i32> {
+    let mut reader = hound::WavReader::open(path).unwrap();
+    assert_eq!(reader.spec(), spec);
+    reader
+        .samples::<i32>()
+        .step_by(2)
+        .map(Result::unwrap)
+        .collect()
 }
 
 #[test]
@@ -85,21 +118,9 @@ fn a_midi_file_plays_through_an_instrument_at_44_1_khz_in_24_bits() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("song.mid");
     let output = directory.path().join("song.wav");
-    // Type 0, 96 ticks a quarter note, at the default 120 a minute: a note of velocity 127 on
-    // channel 2 from tick 96, half a second in, to tick 192.
-    let mut file = b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk\0\0\0\x0C".to_vec();
-    file.extend_from_slice(&[
-        0x60, 0x91, 69, 127, 0x60, 0x81, 69, 0, 0x00, 0xFF, 0x2F, 0x00,
-    ]);
-    std::fs::write(&input, &file).unwrap();
+    note_file(&input);
 
-    let result = Command::new(env!("CARGO_BIN_EXE_plughost"))
-        .arg("render")
-        .arg(plugins().join("plughost-test-synth.clap"))
-        .arg(&input)
-        .arg(&output)
-        .output()
-        .unwrap();
+    let result = render("plughost-test-synth.clap", &input, &output, &[]);
     let stdout = String::from_utf8_lossy(&result.stdout);
     assert!(
         result.status.success(),
@@ -107,25 +128,20 @@ fn a_midi_file_plays_through_an_instrument_at_44_1_khz_in_24_bits() {
         String::from_utf8_lossy(&result.stderr)
     );
     assert!(
-        stdout.contains("Hz to") && stdout.contains("through the plugin at 44100 Hz"),
+        stdout.contains(" frames at 44100 Hz to ")
+            && stdout.contains("through the plugin at 44100 Hz"),
         "{stdout}"
     );
 
-    let mut reader = hound::WavReader::open(&output).unwrap();
-    assert_eq!(
-        reader.spec(),
+    let left = left(
+        &output,
         hound::WavSpec {
             channels: 2,
             sample_rate: 44_100,
             bits_per_sample: 24,
             sample_format: hound::SampleFormat::Int,
-        }
+        },
     );
-    let left: Vec<i32> = reader
-        .samples::<i32>()
-        .step_by(2)
-        .map(Result::unwrap)
-        .collect();
     // The note's first sample is its velocity, full scale.
     assert_eq!(left[22_049], 0);
     assert_eq!(left[22_050], 8_388_607);
@@ -135,24 +151,69 @@ fn a_midi_file_plays_through_an_instrument_at_44_1_khz_in_24_bits() {
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_midi_file_of_any_case_plays_at_the_rate_and_in_the_format_given() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("SONG.MID");
+    let output = directory.path().join("song.wav");
+    note_file(&input);
+
+    let result = render(
+        "plughost-test-synth.clap",
+        &input,
+        &output,
+        &["--sample-rate", "48000", "--format", "int16"],
+    );
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        result.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    // The output is at the plugin's rate unless `--output-rate` says otherwise.
+    let left = left(
+        &output,
+        hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    );
+    assert_eq!(left[24_000], 32_767);
+    assert!(left[..24_000].iter().all(|sample| *sample == 0));
+    assert!(left[48_000..].iter().all(|sample| *sample == 0));
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_midi_file_does_not_play_through_an_effect() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("song.mid");
-    std::fs::write(
+    note_file(&input);
+    let result = render(
+        "plughost-test-delay.clap",
         &input,
-        b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk\0\0\0\x04\0\xFF\x2F\0",
-    )
-    .unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_plughost"))
-        .arg("render")
-        .arg(plugins().join("plughost-test-delay.clap"))
-        .arg(&input)
-        .arg(directory.path().join("song.wav"))
-        .output()
-        .unwrap();
-    assert!(!result.status.success());
+        &directory.path().join("song.wav"),
+        &[],
+    );
+    assert_eq!(result.status.code(), Some(2));
     assert!(
         String::from_utf8_lossy(&result.stderr)
             .contains("a MIDI file plays through an instrument, not an effect")
     );
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_missing_midi_file_is_an_input_error() {
+    let directory = tempfile::tempdir().unwrap();
+    let result = render(
+        "plughost-test-delay.clap",
+        &directory.path().join("missing.mid"),
+        &directory.path().join("song.wav"),
+        &[],
+    );
+    assert_eq!(result.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("could not read the input file"), "{stderr}");
 }

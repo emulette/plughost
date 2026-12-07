@@ -162,7 +162,8 @@ pub fn wav_info(path: &Path) -> Result<WavInfo, FileError> {
 /// the [`WavFormat`]s, [`FileError::Channels`] for channels that do not fit the chain's input,
 /// [`FileError::NoOutput`] for a chain without audio outputs, [`FileError::SampleRate`] for a rate
 /// that cannot be converted, [`FileError::Render`] for the chain's errors and
-/// [`FileError::Write`] for an output that cannot be written.
+/// [`FileError::Write`] for an output that cannot be written or grows longer than a WAV file
+/// holds.
 pub fn render_wav(
     chain: &mut Chain,
     input: &Path,
@@ -180,7 +181,7 @@ pub fn render_wav(
 /// quarter note or in SMPTE frames; a track damaged partway plays up to the damage. Every
 /// track's channel messages and complete system exclusive messages go, in time order and on their
 /// own channels, to the chain's event input port 0; a system exclusive message divided into
-/// packets or with a status byte inside, and the other meta events, are left out. Each message
+/// packets or with a status byte inside, escape events and meta events are left out. Each message
 /// falls on the sample nearest its time, counted exactly from the start by the file's tempos,
 /// which apply to every track, at 120 quarter notes a minute in 4/4 until the first. The
 /// transport plays throughout, and gives each block its sample, quarter note, bar, tempo and
@@ -194,11 +195,15 @@ pub fn render_wav(
 /// # Errors
 ///
 /// [`FileError::Midi`] for an input that cannot be read, is not a Standard MIDI File, is of
-/// type 2, has a damaged header, tempo or time signature, or lasts longer than the output file
-/// holds, [`FileError::NoOutput`] for a chain without audio outputs, [`FileError::SampleRate`]
-/// for a rate that cannot be converted, [`FileError::Render`] for the chain's errors, among them
-/// a chain without an event input and more messages on one sample than a block holds, and
-/// [`FileError::Write`] for an output that cannot be written.
+/// type 2, has a damaged header, tempo or time signature, lasts longer than the output file
+/// holds, or reaches 2^32 quarter notes or more bars than an `i32` counts,
+/// [`FileError::NoOutput`] for a chain without audio outputs, [`FileError::SampleRate`] for a
+/// rate that cannot be converted, [`FileError::Render`] for the chain's errors, among them a chain
+/// without an event input and messages on one sample past
+/// [`MAX_BLOCK_EVENTS`](crate::MAX_BLOCK_EVENTS) or
+/// [`MAX_BLOCK_SYSEX_BYTES`](crate::MAX_BLOCK_SYSEX_BYTES) system exclusive bytes, and
+/// [`FileError::Write`] for an output that cannot be written or that, with its tail, grows longer
+/// than a WAV file holds.
 pub fn render_midi(
     chain: &mut Chain,
     input: &Path,
