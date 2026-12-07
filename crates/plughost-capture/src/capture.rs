@@ -18,8 +18,9 @@ use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_core_video::{CVPixelBuffer, CVPixelBufferGetHeight, CVPixelBufferGetWidth};
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSString};
 use objc2_screen_capture_kit::{
-    SCContentFilter, SCDisplay, SCShareableContent, SCStream, SCStreamConfiguration,
-    SCStreamDelegate, SCStreamFrameInfoStatus, SCStreamOutput, SCStreamOutputType, SCWindow,
+    SCContentFilter, SCDisplay, SCScreenshotManager, SCShareableContent, SCStream,
+    SCStreamConfiguration, SCStreamDelegate, SCStreamFrameInfoStatus, SCStreamOutput,
+    SCStreamOutputType, SCWindow,
 };
 use plughost_core::remote::{Rect, Region};
 
@@ -279,28 +280,37 @@ define_class!(
             kind: SCStreamOutputType,
         ) {
             let shared = self.ivars();
-            if kind != SCStreamOutputType::Screen
-                || shared.paused.load(Ordering::Acquire)
-                || shared.ended.load(Ordering::Acquire)
-                || status(buffer) != Some(COMPLETE)
-            {
+            if kind != SCStreamOutputType::Screen || status(buffer) != Some(COMPLETE) {
                 return;
             }
-            // SAFETY: `buffer` is the live sample buffer ScreenCaptureKit passes for this call.
-            let Some(pixels) = (unsafe { buffer.image_buffer() }) else {
-                return;
-            };
-            // SAFETY: `buffer` is the live sample buffer ScreenCaptureKit passes for this call.
-            let time = unsafe { buffer.presentation_time_stamp().seconds() };
-            let frame = Frame {
-                buffer: pixels,
-                scale: shared.scale,
-                time: Duration::try_from_secs_f64(time).unwrap_or_default(),
-            };
-            calling(shared, || (shared.on_frame)(frame));
+            if let Some(frame) = frame_of(buffer, shared.scale) {
+                hand(shared, frame);
+            }
         }
     }
 );
+
+/// The frame in a sample buffer of ScreenCaptureKit's, at `scale` pixels per point.
+fn frame_of(buffer: &CMSampleBuffer, scale: f64) -> Option<Frame> {
+    // SAFETY: `buffer` is a live sample buffer.
+    let pixels = unsafe { buffer.image_buffer() }?;
+    // SAFETY: `buffer` is a live sample buffer.
+    let time = unsafe { buffer.presentation_time_stamp().seconds() };
+    Some(Frame {
+        buffer: pixels,
+        scale,
+        time: Duration::try_from_secs_f64(time).unwrap_or_default(),
+    })
+}
+
+/// Hands `frame` to the application, unless the capture is paused or being dropped. Runs on the
+/// capture's queue.
+fn hand(shared: &Arc<Shared>, frame: Frame) {
+    if shared.paused.load(Ordering::Acquire) || shared.ended.load(Ordering::Acquire) {
+        return;
+    }
+    calling(shared, || (shared.on_frame)(frame));
+}
 
 impl Output {
     fn new(shared: Arc<Shared>) -> Retained<Output> {
@@ -438,6 +448,9 @@ enum Watch {
         options: CaptureOptions,
         /// The display the filter shows and the window's place on it, as last seen.
         place: Mutex<(u32, Rect)>,
+        /// The capture's callbacks and queue, which a frame taken apart from the stream reaches.
+        shared: Arc<Shared>,
+        queue: DispatchRetained<DispatchQueue>,
     },
 }
 
@@ -507,6 +520,8 @@ fn refresh() {
                 scale,
                 options,
                 place,
+                shared,
+                queue,
             } => {
                 let Some(found) = find_window(&content, *window) else {
                     continue;
@@ -517,29 +532,73 @@ fn refresh() {
                 // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
                 let display_id = unsafe { display.displayID() };
                 let mut current = place.lock().unwrap_or_else(PoisonError::into_inner);
+                if *current == (display_id, rect) {
+                    continue;
+                }
+                let filter = window_filter(&display, &found);
                 if current.0 != display_id {
                     // SAFETY: the filter is a live filter; a null handler asks for no completion.
                     unsafe {
-                        watched.stream.updateContentFilter_completionHandler(
-                            &window_filter(&display, &found),
-                            None,
-                        )
-                    };
-                }
-                if *current != (display_id, rect) {
-                    let config = configuration(&rect, *scale, options);
-                    // SAFETY: `config` is a live configuration; a null handler asks for no
-                    // completion.
-                    unsafe {
                         watched
                             .stream
-                            .updateConfiguration_completionHandler(&config, None)
+                            .updateContentFilter_completionHandler(&filter, None)
                     };
-                    *current = (display_id, rect);
                 }
+                let config = configuration(&rect, *scale, options);
+                // The stream sends a frame only when what it shows changes, which a window that
+                // moved and stays still does not: once the stream shows the new place, a
+                // screenshot of it is the frame there.
+                let shared = Arc::clone(shared);
+                let queue = queue.clone();
+                let taken = (filter, config.clone());
+                let handler = RcBlock::new(move |error: *mut NSError| {
+                    if error.is_null() {
+                        screenshot(&taken.0, &taken.1, &shared, &queue);
+                    }
+                });
+                // SAFETY: `config` is a live configuration and `handler` a block of the type the
+                // call expects; ScreenCaptureKit copies it.
+                unsafe {
+                    watched
+                        .stream
+                        .updateConfiguration_completionHandler(&config, Some(&handler))
+                };
+                *current = (display_id, rect);
             }
         }
     }
+}
+
+/// Takes one frame of what `filter` shows, as `config` sets it out, and hands it to the
+/// application on the capture's `queue`, as a frame of the stream.
+fn screenshot(
+    filter: &SCContentFilter,
+    config: &SCStreamConfiguration,
+    shared: &Arc<Shared>,
+    queue: &DispatchRetained<DispatchQueue>,
+) {
+    let shared = Arc::clone(shared);
+    let queue = queue.clone();
+    let handler = RcBlock::new(move |buffer: *mut CMSampleBuffer, _error: *mut NSError| {
+        // SAFETY: ScreenCaptureKit passes the buffer as a live object or null, which gives
+        // `None`.
+        let Some(frame) =
+            unsafe { buffer.as_ref() }.and_then(|buffer| frame_of(buffer, shared.scale))
+        else {
+            return;
+        };
+        let shared = Arc::clone(&shared);
+        queue.exec_async(move || hand(&shared, frame));
+    });
+    // SAFETY: a live filter and configuration, and a block of the type the call expects, which
+    // ScreenCaptureKit copies.
+    unsafe {
+        SCScreenshotManager::captureSampleBufferWithFilter_configuration_completionHandler(
+            filter,
+            config,
+            Some(&handler),
+        )
+    };
 }
 
 /// The on-screen window with the window ID `window`.
@@ -844,6 +903,8 @@ impl Capture {
                 options: *options,
                 // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
                 place: Mutex::new((unsafe { display.displayID() }, rect)),
+                shared: Arc::clone(&started.shared),
+                queue: started.queue.clone(),
             },
         });
         watch(&watched);
