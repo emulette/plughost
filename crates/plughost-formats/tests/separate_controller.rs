@@ -7,6 +7,14 @@ use plughost_core::{
 };
 use plughost_formats::{BlockProcessor, HostedPlugin};
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
+
+/// Runs this binary's tests one at a time: the fixture's seed probe is one per process, and a
+/// gain point another test's block brings would end the wait one test arms.
+fn serial() -> MutexGuard<'static, ()> {
+    static SERIAL: Mutex<()> = Mutex::new(());
+    SERIAL.lock().unwrap_or_else(|error| error.into_inner())
+}
 
 fn value(plugin: &mut dyn HostedPlugin, id: u64) -> f64 {
     plugin
@@ -21,6 +29,7 @@ fn value(plugin: &mut dyn HostedPlugin, id: u64) -> f64 {
 #[test]
 #[ignore = "needs routing VST3 fixture"]
 fn component_state_and_connection_messages_reach_a_separate_controller() {
+    let _serial = serial();
     let reference = PluginRef::vst3(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/test-plugins/plughost-test-routing.vst3"),
@@ -97,6 +106,7 @@ fn block(processor: &dyn BlockProcessor, changes: &[ParameterChange]) -> [f32; 8
 #[test]
 #[ignore = "needs routing VST3 fixture"]
 fn a_block_that_runs_while_restored_values_are_read_keeps_the_value_it_sent() {
+    let _serial = serial();
     let reference = PluginRef::vst3(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/test-plugins/plughost-test-routing.vst3"),
