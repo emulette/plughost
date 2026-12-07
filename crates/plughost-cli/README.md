@@ -75,8 +75,30 @@ helper stays in the background and takes no focus, so a plugin that waits for an
 dialog fails the scan.
 
 Exit codes: 0 when no item failed (warnings included), 1 when an item failed, 2 when the command
-could not run (no such bundle or class, or no helper). `--json` prints the report; its fields can
-still change (`schema` 2, `stable: false`), but the exit codes are stable.
+could not run (no such bundle or class, or no helper), which prints no report.
+
+`--json` prints the report as one JSON object:
+
+| Field | Value |
+|---|---|
+| `schema` | 2 |
+| `stable` | `true`: the report keeps to the rule below |
+| `target` | The target as given |
+| `scan` | An item for finding the target's classes, named `scan` |
+| `classes` | One object for each class checked, empty when the scan failed |
+| `passed` | `true` when no item failed, as exit code 0 says |
+
+Each class has `id` (its class ID), `format` (`"vst3"`, `"clap"` or `"audio-unit"`), `name`,
+`vendor`, `version`, `kind` (`"effect"` or `"instrument"`) and `items`, in the order they ran. Each
+item has `name` (as in the table above), `sample_rate` (in Hz, on `process` items only), `status`
+(`"passed"`, `"warning"`, `"failed"` or `"skipped"`) and `detail`, a text for people that any
+release may word differently.
+
+Within schema 2 the report only gains fields and items; ignore the ones you do not know. Removing
+or renaming a field or an item, changing a field's type or what a value means, or adding a status
+takes a new schema, and comes only in a release that changes plughost-cli's minor version while it
+is 0.x, and its major version from 1.0 on. Whitespace and the order of fields are not part of the
+format: parse the JSON rather than match its text.
 
 ## run
 

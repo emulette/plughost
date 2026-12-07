@@ -1,5 +1,6 @@
 //! Owns the process and its descendants independently of request/response traffic.
 mod cpu;
+mod memory;
 mod scope;
 
 use std::io;
@@ -56,6 +57,21 @@ impl HelperMonitor {
         cpu::time(self.pid).ok()
     }
 
+    /// The memory the helper process owns now, in bytes: the plugins' and their editors' as well
+    /// as plughost's. On macOS it is the physical footprint, which Activity Monitor shows as
+    /// Memory and which leaves out pages the allocator freed for the OS to take back; a resident
+    /// set size counts those, and can stay tens of MiB above the footprint after chains are
+    /// prepared again and again. On Windows it is the private bytes: the memory the process
+    /// committed for itself, resident or paged out. `None` once its exit is observed, or when the
+    /// OS cannot tell. Compare it with a threshold to restart a helper that a plugin's leak has
+    /// grown.
+    pub fn memory_footprint(&self) -> Option<u64> {
+        if self.exit_status().is_some() {
+            return None;
+        }
+        memory::footprint(self.pid).ok()
+    }
+
     /// None means no exit has been observed yet, not proof that the helper is responsive.
     pub fn exit_status(&self) -> Option<ExitStatus> {
         self.ended
@@ -99,12 +115,23 @@ impl HelperMonitor {
     }
 }
 
-/// Cancels the calls a chain is making on one helper generation, from any thread. Clones cancel
-/// the same generation; a recovered chain has its own canceller, and cancelling after the helper
-/// ended does nothing.
+/// Cancels the calls a chain is making, from any thread. [`Chain::canceller`](crate::Chain::canceller)
+/// gives one for a running chain's helper generation; a recovered chain has its own, and
+/// cancelling after the helper ended does nothing. To cancel a chain while it starts, make one
+/// with [`ChainCanceller::new`] before and give it to the start, in
+/// [`SpawnOptions::canceller`](crate::SpawnOptions::canceller) or to
+/// [`Chain::recover_with_canceller`](crate::Chain::recover_with_canceller) or
+/// [`Chain::recover_realtime_with_canceller`](crate::Chain::recover_realtime_with_canceller): it
+/// then cancels the chain's loading and later calls as well. Clones cancel the same helpers.
 #[derive(Clone)]
 pub struct ChainCanceller {
-    state: Weak<Mutex<State>>,
+    shared: Arc<Mutex<Cancellation>>,
+}
+
+/// The helper generations a canceller ends, and whether it was used.
+struct Cancellation {
+    cancelled: bool,
+    helpers: Vec<Weak<Mutex<State>>>,
 }
 
 impl std::fmt::Debug for ChainCanceller {
@@ -113,19 +140,65 @@ impl std::fmt::Debug for ChainCanceller {
     }
 }
 
+impl Default for ChainCanceller {
+    fn default() -> ChainCanceller {
+        ChainCanceller::new()
+    }
+}
+
+/// Clones of one canceller are equal; separately made cancellers are not.
+impl PartialEq for ChainCanceller {
+    fn eq(&self, other: &ChainCanceller) -> bool {
+        Arc::ptr_eq(&self.shared, &other.shared)
+    }
+}
+
+impl Eq for ChainCanceller {}
+
 impl ChainCanceller {
+    /// A canceller for chains not started yet. Each start given it cancels with it: from the
+    /// helper's start, through loading the plugins and their states, to the chain's later calls.
+    /// Once it has cancelled, a start given it fails with [`Error::Cancelled`](crate::Error::Cancelled)
+    /// without starting a helper, so make a new one for the next start.
+    #[must_use]
+    pub fn new() -> ChainCanceller {
+        ChainCanceller::with_helpers(Vec::new())
+    }
+
+    fn with_helpers(helpers: Vec<Weak<Mutex<State>>>) -> ChainCanceller {
+        ChainCanceller {
+            shared: Arc::new(Mutex::new(Cancellation {
+                cancelled: false,
+                helpers,
+            })),
+        }
+    }
+
     /// Terminates the helper and waits for it to exit, without waiting for the call the chain is
     /// blocked in; call it from application or control code, not from an audio callback. That
     /// call, or else the chain's next call, returns [`Error::Cancelled`](crate::Error::Cancelled);
     /// later calls return [`Error::Crashed`](crate::Error::Crashed) until the application recovers
-    /// the chain.
+    /// the chain. A start given this canceller that is still loading returns
+    /// [`Error::Cancelled`](crate::Error::Cancelled), as does one given it later.
     pub fn cancel(&self) {
-        if let Some(state) = self.state.upgrade() {
+        let helpers = {
+            let mut cancellation = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            cancellation.cancelled = true;
+            std::mem::take(&mut cancellation.helpers)
+        };
+        for state in helpers.iter().filter_map(Weak::upgrade) {
             let _ = state
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .terminate(FailureKind::Cancelled);
         }
+    }
+
+    pub(crate) fn is_cancelled(&self) -> bool {
+        self.shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancelled
     }
 }
 
@@ -227,8 +300,19 @@ impl Process {
         self.monitor.clone()
     }
     pub fn canceller(&self) -> ChainCanceller {
-        ChainCanceller {
-            state: Arc::downgrade(&self.state),
+        ChainCanceller::with_helpers(vec![Arc::downgrade(&self.state)])
+    }
+    /// Has `canceller` end this helper when it cancels, at once if it already has.
+    pub fn cancel_with(&self, canceller: &ChainCanceller) {
+        let mut cancellation = canceller.shared.lock().unwrap_or_else(|e| e.into_inner());
+        if cancellation.cancelled {
+            drop(cancellation);
+            let _ = self.kill(FailureKind::Cancelled);
+        } else {
+            cancellation
+                .helpers
+                .retain(|helper| helper.strong_count() > 0);
+            cancellation.helpers.push(Arc::downgrade(&self.state));
         }
     }
     #[cfg(target_os = "windows")]

@@ -14,6 +14,8 @@ const MALFORMED: [u8; 4] = [0xF0, 0x7D, 0x7C, 0xF7];
 const FRAMES: usize = 32;
 /// The parameter whose range is the whole real line.
 const UNBOUNDED: u64 = 2;
+/// The read-only parameter whose value counts the host's reads of the gain's value.
+const GAIN_READS: u64 = 3;
 
 fn faults() -> Plugin {
     Plugin::new(
@@ -90,4 +92,13 @@ fn a_parameter_whose_range_is_not_finite_has_no_value_to_send_or_show() {
         .find(|(info, _)| info.id == UNBOUNDED)
         .unwrap();
     assert_eq!((info.default_value, value), (None, None));
+}
+
+#[test]
+#[ignore = "needs routing CLAP fixture"]
+fn the_bypass_state_reads_the_bypass_parameter_alone() {
+    let mut plugin = faults();
+    let before = plugin.parameter_details(GAIN_READS).unwrap().value;
+    assert_eq!(plugin.bypass().unwrap().enabled, Some(false));
+    assert_eq!(plugin.parameter_details(GAIN_READS).unwrap().value, before);
 }

@@ -32,6 +32,7 @@ Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destina
 Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destination "$out/plughost-test-routing-fixed-ports.clap"
 Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destination "$out/plughost-test-routing-counts.clap"
 Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destination "$out/plughost-test-routing-strict.vst3"
+Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destination "$out/plughost-test-routing-no-controller.vst3"
 
 $vst3sdk = "$root/.vst3sdk"
 $sdk = $env:VST3_SDK_DIR

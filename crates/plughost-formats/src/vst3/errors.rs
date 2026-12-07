@@ -31,7 +31,6 @@ const CLASS_NOT_FOUND: &str = "the module has no audio module class with ID";
 const CREATE_COMPONENT: &str = "the factory could not create the component";
 const INITIALIZE_COMPONENT: &str = "the component failed to initialize";
 const NO_AUDIO_PROCESSOR: &str = "the component does not implement IAudioProcessor";
-const NO_CONTROLLER_CLASS: &str = "the component names no edit controller class";
 const CREATE_CONTROLLER: &str = "the factory could not create the edit controller";
 const INITIALIZE_CONTROLLER: &str = "the edit controller failed to initialize";
 const SAMPLE_FORMAT_UNSUPPORTED: &str = "the plugin cannot process samples of format";
@@ -88,7 +87,6 @@ pub(crate) enum Vst3Error {
     /// The component failed to initialize. The payload is a native result code.
     InitializeComponent(i32),
     NoAudioProcessor,
-    NoControllerClass,
     CreateController,
     /// The edit controller failed to initialize. The payload is a native result code.
     InitializeController(i32),
@@ -160,7 +158,6 @@ impl fmt::Display for Vst3Error {
                 write!(f, "{INITIALIZE_COMPONENT} (tresult {code})")
             }
             Vst3Error::NoAudioProcessor => f.write_str(NO_AUDIO_PROCESSOR),
-            Vst3Error::NoControllerClass => f.write_str(NO_CONTROLLER_CLASS),
             Vst3Error::CreateController => f.write_str(CREATE_CONTROLLER),
             Vst3Error::InitializeController(code) => {
                 write!(f, "{INITIALIZE_CONTROLLER} (tresult {code})")
@@ -260,7 +257,6 @@ impl Vst3Error {
             | Self::NoFactory
             | Self::CreateComponent
             | Self::InitializeComponent(_)
-            | Self::NoControllerClass
             | Self::CreateController
             | Self::InitializeController(_) => FailureKind::Load,
             Self::EventStorage

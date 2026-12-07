@@ -121,7 +121,11 @@ impl IAudioProcessorTrait for Routing {
         if frames > 0 {
             *lock(&self.gain_points) = points.iter().filter(|(_, id, _)| *id == 0).count();
         }
-        let values = crate::frame_values(initial, frames, points);
+        let reading = seed_probe::block(points.iter().any(|(_, id, _)| *id == 0));
+        let mut values = crate::frame_values(initial, frames, points);
+        if reading {
+            values.fill([seed_probe::READING, 0.0]);
+        }
         // SAFETY: `data` is the host's process data for this call.
         unsafe { self.events(data) };
         if frames == 0 {

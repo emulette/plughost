@@ -39,6 +39,14 @@ impl PluginNotePortsImpl for MainThread<'_> {
             {
                 b"More notes out"
             }
+            (true, 0)
+                if self
+                    .shared
+                    .renamed
+                    .load(std::sync::atomic::Ordering::Relaxed) =>
+            {
+                b"Renamed notes"
+            }
             (true, 0) => b"Notes",
             (true, 1) => b"Octave notes",
             (true, 2) => b"Expressions",

@@ -72,10 +72,34 @@ impl Chain {
     /// Fails with [`Error::NotPrepared`] without an endpoint, and as [`Chain::recover`] and
     /// [`Chain::start_realtime`].
     pub fn recover_realtime(&mut self, slots: &[ChainSlot]) -> Result<Chain, Error> {
+        self.recover_realtime_cancellable(slots, None)
+    }
+
+    /// [`Chain::recover_realtime`], ended by `canceller` when it cancels, as
+    /// [`Chain::recover_with_canceller`] is. A cancelled recovery leaves the endpoint with this
+    /// chain, as any other failure does.
+    ///
+    /// # Errors
+    ///
+    /// As [`Chain::recover_realtime`], and [`Error::Cancelled`] when `canceller` cancels the
+    /// recovery or has cancelled before.
+    pub fn recover_realtime_with_canceller(
+        &mut self,
+        slots: &[ChainSlot],
+        canceller: &crate::ChainCanceller,
+    ) -> Result<Chain, Error> {
+        self.recover_realtime_cancellable(slots, Some(canceller))
+    }
+
+    fn recover_realtime_cancellable(
+        &mut self,
+        slots: &[ChainSlot],
+        canceller: Option<&crate::ChainCanceller>,
+    ) -> Result<Chain, Error> {
         let realtime = self.realtime.as_ref().ok_or(Error::NotPrepared)?;
         realtime.state.suspend();
         let config = realtime.config;
-        let mut chain = self.recover(slots)?;
+        let mut chain = self.recover_cancellable(slots, canceller)?;
         let ring = chain.install_ring(&config)?;
         let mut realtime = self.realtime.take().ok_or(Error::NotPrepared)?;
         let control = std::mem::replace(&mut realtime.control, ring.control());

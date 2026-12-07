@@ -25,6 +25,9 @@ pub struct Events {
 #[derive(Clone, Copy, Debug)]
 struct Record {
     offset: usize,
+    /// How many records came before this one as it was pushed, which keeps the order of events
+    /// at one offset as they are sorted.
+    sequence: usize,
     port: usize,
     data: RecordData,
 }
@@ -128,6 +131,7 @@ impl Events {
             fill(&mut self.sysex[start..]);
             self.records.push(Record {
                 offset,
+                sequence: self.records.len(),
                 port,
                 data: RecordData::SysEx { start, length },
             });
@@ -162,16 +166,18 @@ impl Events {
         };
         self.records.push(Record {
             offset: event.offset,
+            sequence: self.records.len(),
             port: event.port,
             data,
         });
     }
 
-    /// Puts the events in offset order, keeping the order of events at one offset. Events
-    /// already in order are left as they are without allocating.
+    /// Puts the events in offset order, keeping the order of events at one offset, without
+    /// allocating.
     pub fn sort_by_offset(&mut self) {
         if !self.records.is_sorted_by_key(|record| record.offset) {
-            self.records.sort_by_key(|record| record.offset);
+            self.records
+                .sort_unstable_by_key(|record| (record.offset, record.sequence));
         }
     }
 

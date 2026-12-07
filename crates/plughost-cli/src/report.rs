@@ -4,7 +4,10 @@ use std::io::{self, Write};
 
 use serde::Serialize;
 
-/// The JSON report's schema. Version 2 is not stable yet: fields may still change.
+/// The JSON report's schema. Within one schema the report only gains fields and items, which
+/// tools that do not know them ignore. Removing or renaming a field or an item, changing a field's
+/// type or what a value means, or adding a status takes a new schema, in a release of
+/// plughost-cli that Semantic Versioning counts as breaking.
 pub const SCHEMA: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -68,7 +71,7 @@ impl Report {
                 .all(|item| item.status != Status::Failed);
         Report {
             schema: SCHEMA,
-            stable: false,
+            stable: true,
             target,
             scan,
             classes,
@@ -113,4 +116,73 @@ pub fn write_table(report: &Report, out: &mut dyn Write) -> io::Result<()> {
         "result: {}",
         if report.passed { "passed" } else { "FAILED" }
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(name: &'static str, sample_rate: Option<f64>, status: Status) -> Item {
+        Item {
+            name,
+            sample_rate,
+            status,
+            detail: format!("{name} detail"),
+        }
+    }
+
+    #[test]
+    fn the_json_report_keeps_the_shape_of_its_schema() {
+        let class = ClassReport {
+            id: "class".to_owned(),
+            format: "clap",
+            name: "Name".to_owned(),
+            vendor: "Vendor".to_owned(),
+            version: "1.0".to_owned(),
+            kind: "effect",
+            items: vec![
+                item("process", Some(48_000.0), Status::Passed),
+                item("editor", None, Status::Skipped),
+                item("output", None, Status::Warning),
+                item("reset", None, Status::Failed),
+            ],
+        };
+        let report = Report::new(
+            "plugin.clap".to_owned(),
+            item("scan", None, Status::Passed),
+            vec![class],
+        );
+        let mut written = Vec::new();
+        write_json(&report, &mut written).unwrap();
+        let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "schema": 2,
+                "stable": true,
+                "target": "plugin.clap",
+                "scan": {"name": "scan", "status": "passed", "detail": "scan detail"},
+                "classes": [{
+                    "id": "class",
+                    "format": "clap",
+                    "name": "Name",
+                    "vendor": "Vendor",
+                    "version": "1.0",
+                    "kind": "effect",
+                    "items": [
+                        {
+                            "name": "process",
+                            "sample_rate": 48000.0,
+                            "status": "passed",
+                            "detail": "process detail",
+                        },
+                        {"name": "editor", "status": "skipped", "detail": "editor detail"},
+                        {"name": "output", "status": "warning", "detail": "output detail"},
+                        {"name": "reset", "status": "failed", "detail": "reset detail"},
+                    ],
+                }],
+                "passed": false,
+            })
+        );
+    }
 }

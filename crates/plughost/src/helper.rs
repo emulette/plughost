@@ -319,6 +319,11 @@ impl Helper {
         self.child.canceller()
     }
 
+    /// Has `canceller` end this helper when it cancels, at once if it already has.
+    pub fn cancel_with(&self, canceller: &ChainCanceller) {
+        self.child.cancel_with(canceller);
+    }
+
     /// Writes a request within `timeout`. A request not written in time leaves the connection
     /// mid-frame, so the helper is terminated.
     pub fn send(&mut self, request: Request<'_>, timeout: Duration) -> Result<(), Error> {

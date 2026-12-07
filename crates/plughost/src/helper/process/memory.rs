@@ -1,0 +1,44 @@
+//! The memory a process owns, read by its ID from the OS.
+use std::io;
+
+/// The physical footprint of process `pid` in bytes: its dirty private memory, resident or
+/// compressed, without the pages its allocator freed for the OS to reclaim.
+#[cfg(target_os = "macos")]
+pub fn footprint(pid: u32) -> io::Result<u64> {
+    Ok(super::cpu::usage(pid)?.ri_phys_footprint)
+}
+
+/// The private commit of process `pid` in bytes: the memory it allocated for itself, resident or
+/// paged out.
+#[cfg(target_os = "windows")]
+pub fn footprint(pid: u32) -> io::Result<u64> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+    };
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    // SAFETY: opens a handle the function closes before returning.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if process.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the counters are plain integers, for which zero is valid.
+    let mut counters: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    // SAFETY: the handle is open with query rights, and `size` is the size of the counters the
+    // function fills, which begin with a `PROCESS_MEMORY_COUNTERS`.
+    let read = unsafe {
+        GetProcessMemoryInfo(
+            process,
+            (&raw mut counters).cast::<PROCESS_MEMORY_COUNTERS>(),
+            size,
+        )
+    };
+    let error = io::Error::last_os_error();
+    // SAFETY: the handle was opened above and is not used again.
+    unsafe { CloseHandle(process) };
+    if read == 0 {
+        return Err(error);
+    }
+    Ok(counters.PrivateUsage as u64)
+}

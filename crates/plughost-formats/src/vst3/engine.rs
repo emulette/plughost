@@ -647,12 +647,17 @@ impl Prepared {
 
     /// Takes the controller's values, read at `generation`, as the processor's: a first point
     /// after the start of a block then holds them until it instead of ramping from wherever the
-    /// plugin is. `values` follow the cached parameter list.
+    /// plugin is. `values` follow the cached parameter list and were read after the controller
+    /// took the values handed to it: a parameter with a value handed since then, by a block that
+    /// ran while they were read, keeps the newer value that block left.
     pub fn seed_held_values(&mut self, values: &[f64], generation: u32) {
         if values.len() != self.held.len() {
             return;
         }
-        for (held, &value) in self.held.iter_mut().zip(values) {
+        for (index, (held, &value)) in self.held.iter_mut().zip(values).enumerate() {
+            if self.parameters.handed(index) {
+                continue;
+            }
             *held = Held {
                 value,
                 block: -1,

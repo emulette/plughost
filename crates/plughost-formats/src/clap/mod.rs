@@ -3,6 +3,7 @@
 mod entry;
 mod errors;
 mod host;
+mod host_note_ports;
 mod plugin;
 
 pub use entry::Entry;

@@ -10,8 +10,23 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 ## [Unreleased]
 
+### Added
+
+- `ChainCanceller::new`, `SpawnOptions::canceller`, `Chain::recover_with_canceller` and `Chain::recover_realtime_with_canceller`: a canceller made before a chain starts ends its start from another thread, such as a plugin that does not finish loading or restoring its state, with `Error::Cancelled`, and then the chain's calls as `Chain::canceller` does. Once it has cancelled, a start given it fails before starting a helper. `ChainCanceller` implements `Default`, and `PartialEq` and `Eq` by identity, as `SpawnOptions` needs.
+- `HelperMonitor::memory_footprint`: the memory the helper owns, its physical footprint on macOS and its private bytes on Windows, to restart a helper a plugin's leak has grown. A resident set size counts the pages the allocator freed for the OS to take back and, on macOS, stays tens of MiB above it after chains are prepared again and again.
+- VST3 components that name no edit controller, as the VST3 SDK's hosts allow, load and process, without parameters, editor or controller state.
+
+### Changed
+
+- `plughost check --json` is stable: `stable` is `true`, and schema 2 only gains fields and items. A change that removes, renames or retypes a field or an item, or adds a status, takes a new schema in a breaking release. The command's README describes the report.
+- `Events::sort_by_offset` never allocates; it allocated for an unsorted list of more than a few events.
+
 ### Fixed
 
+- A VST3 parameter value a block sent while the plugin was preparing or restoring state is the value held until the next point, instead of the value read before that block.
+- A prepared CLAP plugin's ports renamed with a `NAMES` rescan are reported under their new names.
+- A CLAP plugin calling the host's note ports extension called invalid memory, which could end the helper.
+- Reading a CLAP plugin's bypass reads its bypass parameter alone, not every parameter's value.
 - On macOS, `Chain::resize_editor` offers the editor no more than the window's screen shows, so the window keeps the size the editor took. A larger size was taken and then changed by the system, and the editor reported a size other than the one returned; `plughost check` failed its `editor` item on a screen smaller than the editor's largest size.
 - On Windows, the helper answers requests while an editor window is made to paint again as it paints. It dispatched paint messages for as long as the window had a part to paint and stopped responding; `plughost check` failed its `editor` item with VST3 editors that do so after reopening.
 

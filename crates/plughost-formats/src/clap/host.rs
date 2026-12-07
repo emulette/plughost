@@ -22,7 +22,7 @@ use clack_extensions::gui::{GuiSize, HostGui, HostGuiImpl, PluginGui};
 use clack_extensions::latency::{HostLatency, HostLatencyImpl, PluginLatency};
 use clack_extensions::log::{HostLog, HostLogImpl, LogSeverity};
 use clack_extensions::note_ports::{
-    HostNotePorts, HostNotePortsImpl, NoteDialects, NotePortRescanFlags, PluginNotePorts,
+    HostNotePortsImpl, NoteDialects, NotePortRescanFlags, PluginNotePorts,
 };
 use clack_extensions::params::{
     HostParams, HostParamsImplMainThread, HostParamsImplShared, ParamClearFlags, ParamRescanFlags,
@@ -40,6 +40,8 @@ use clack_extensions::timer::{HostTimer, HostTimerImpl, PluginTimer, TimerId};
 use clack_host::prelude::*;
 use plughost_core::internal::{DiagnosticBuffer, ParameterEventBuffer};
 use plughost_core::{DiagnosticSeverity, ParameterEvent, PluginId};
+
+use super::host_note_ports::HostNotePorts;
 
 thread_local! {
     /// Set while this thread calls into the plugin's audio processor under the engine lock, which
@@ -112,6 +114,10 @@ pub struct Shared {
     pub extensions: OnceLock<Extensions>,
     pub restart_requested: AtomicBool,
     pub audio_ports_reset: AtomicBool,
+    /// The plugin renamed audio ports, which a prepared plugin reads again when asked for them.
+    pub audio_ports_renamed: AtomicBool,
+    /// The plugin renamed note ports, which a prepared plugin reads again when asked for them.
+    pub note_ports_renamed: AtomicBool,
     pub latency_changed: AtomicBool,
     /// The plugin reported a changed tail from its audio thread, which reads it after the block.
     pub tail_changed: AtomicBool,
@@ -146,6 +152,8 @@ impl Shared {
             extensions: OnceLock::new(),
             restart_requested: AtomicBool::new(false),
             audio_ports_reset: AtomicBool::new(false),
+            audio_ports_renamed: AtomicBool::new(false),
+            note_ports_renamed: AtomicBool::new(false),
             latency_changed: AtomicBool::new(false),
             tail_changed: AtomicBool::new(false),
             callback_requested: AtomicBool::new(false),
@@ -465,8 +473,14 @@ impl HostNotePortsImpl for MainThread<'_> {
         NoteDialects::CLAP | NoteDialects::MIDI
     }
 
-    /// Port names are read when needed; only a changed port list needs the plugin prepared again.
+    /// Port names are read again when next needed; only a changed port list needs the plugin
+    /// prepared again.
     fn rescan(&self, flags: NotePortRescanFlags) {
+        if flags.contains(NotePortRescanFlags::NAMES) {
+            self.shared
+                .note_ports_renamed
+                .store(true, Ordering::Relaxed);
+        }
         if flags.contains(NotePortRescanFlags::ALL) {
             self.shared.restart_requested.store(true, Ordering::Relaxed);
         }
@@ -490,9 +504,14 @@ impl HostAudioPortsImpl for MainThread<'_> {
         AudioPortRescanFlags::all().contains(flag)
     }
 
-    /// Port names are read when needed, and a plugin may change them while active. Every other
-    /// change needs the plugin prepared again.
+    /// Port names are read again when next needed, and a plugin may change them while active.
+    /// Every other change needs the plugin prepared again.
     fn rescan(&self, flags: AudioPortRescanFlags) {
+        if flags.contains(AudioPortRescanFlags::NAMES) {
+            self.shared
+                .audio_ports_renamed
+                .store(true, Ordering::Relaxed);
+        }
         if flags.contains(AudioPortRescanFlags::LIST) {
             self.shared.audio_ports_reset.store(true, Ordering::Relaxed);
         }

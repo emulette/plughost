@@ -27,11 +27,58 @@ impl Plugin {
             .and_then(|prepared| prepared.audio_config.clone())
     }
 
+    /// The audio ports; a prepared plugin's are those it was prepared with, under the names it
+    /// gave them since.
     pub(crate) fn audio_buses(&mut self) -> Result<Vec<AudioBusInfo>, ClapError> {
-        if let Some(prepared) = &lock(&self.engine).prepared {
+        let names = if self
+            .shared()
+            .audio_ports_renamed
+            .swap(false, Ordering::Relaxed)
+        {
+            self.audio_port_names()?
+        } else {
+            Vec::new()
+        };
+        if let Some(prepared) = &mut lock(&self.engine).prepared {
+            for bus in &mut prepared.buses {
+                let input = bus.direction == AudioDirection::Input;
+                if let Some((.., name)) = names
+                    .iter()
+                    .find(|(direction, id, _)| (*direction, *id) == (input, bus.id))
+                {
+                    bus.name.clone_from(name);
+                }
+            }
             return Ok(prepared.buses.clone());
         }
         self.read_audio_buses()
+    }
+
+    /// Each audio port's direction (whether it is an input), ID and name.
+    fn audio_port_names(&mut self) -> Result<Vec<(bool, u64, String)>, ClapError> {
+        let Some(extension) = self.shared().extensions().audio_ports else {
+            return Ok(Vec::new());
+        };
+        let handle = self.instance.plugin_handle();
+        let mut buffer = AudioPortInfoBuffer::new();
+        let mut names = Vec::new();
+        for input in [true, false] {
+            let count = extension.count(&handle, input);
+            if count as usize > plughost_core::MAX_AUDIO_BUSES {
+                return Err(ClapError::AudioMetadata);
+            }
+            for index in 0..count {
+                let info = extension
+                    .get(&handle, index, input, &mut buffer)
+                    .ok_or(ClapError::AudioMetadata)?;
+                names.push((
+                    input,
+                    u64::from(info.id.get()),
+                    String::from_utf8_lossy(info.name).into_owned(),
+                ));
+            }
+        }
+        Ok(names)
     }
     fn read_audio_buses(&mut self) -> Result<Vec<AudioBusInfo>, ClapError> {
         if self
@@ -507,11 +554,11 @@ impl Plugin {
         let Some(id) = self.bypass_parameter()? else {
             return Ok(BypassState::new(Support::Unsupported, None));
         };
-        let (_, value) = self
-            .parameters()
-            .into_iter()
-            .find(|(info, _)| info.id == id)
-            .ok_or(ClapError::AudioMetadata)?;
+        let cache = self.parameter_cache();
+        let parameter = cache.get(id).ok_or(ClapError::AudioMetadata)?;
+        let value = self
+            .current_plain(parameter.native)
+            .and_then(|plain| parameter.normalized(plain));
         // A value the plugin does not give leaves the state unknown.
         Ok(BypassState::new(
             Support::Supported,

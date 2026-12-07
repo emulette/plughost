@@ -17,6 +17,8 @@ mod controller;
 mod events;
 #[path = "factory.rs"]
 mod factory;
+#[path = "vst_seed_probe.rs"]
+mod seed_probe;
 const CID: TUID = uid(0x706c7567, 0x686f7374, 0x526f7574, 0x696e6701);
 const CONTROLLER_CID: TUID = uid(0x706c7567, 0x686f7374, 0x526f7574, 0x696e6702);
 const NAME: &str = "plughost test routing";
@@ -121,6 +123,9 @@ impl IPluginBaseTrait for Routing {
 }
 impl IComponentTrait for Routing {
     unsafe fn getControllerClassId(&self, class: *mut TUID) -> tresult {
+        if controller::no_controller() {
+            return kResultFalse;
+        }
         // SAFETY: the host passes a valid TUID to fill.
         unsafe { *class = CONTROLLER_CID };
         kResultOk
@@ -207,7 +212,7 @@ impl IComponentTrait for Routing {
         kResultOk
     }
     unsafe fn setActive(&self, state: TBool) -> tresult {
-        if state == 0 || self.connection.ready() {
+        if state == 0 || controller::no_controller() || self.connection.ready() {
             kResultOk
         } else {
             kResultFalse

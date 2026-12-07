@@ -18,6 +18,7 @@ use vst3::{ComPtr, ComWrapper, Interface};
 use super::errors::Vst3Error;
 use super::host::{ComponentHandler, ConnectionProxy, HostApplication, MemoryStream, stream_ptr};
 use super::module::Module;
+use super::no_controller::NoController;
 use super::parameter_cache::ParameterCache;
 
 /// MIDI channels VST3 controllers can map, and the controller numbers: the 128 MIDI controllers
@@ -109,7 +110,7 @@ impl Instance {
         let (controller, separate_controller) = match component.cast::<IEditController>() {
             Some(controller) => (controller, false),
             None => match create_controller(module, &component, context) {
-                Ok(controller) => (controller, true),
+                Ok(created) => created,
                 Err(error) => {
                     // SAFETY: the component was initialized above and is terminated once, before it
                     // is released.
@@ -221,15 +222,21 @@ pub(crate) fn midi_assignments(
     assignments
 }
 
+/// The component's edit controller, initialized, and whether it is an object of its own. A
+/// component that names no controller class, as the SDK's hosts allow, gets the host's stand-in,
+/// without parameters, state or editor.
 fn create_controller(
     module: &Module,
     component: &ComPtr<IComponent>,
     context: *mut FUnknown,
-) -> Result<ComPtr<IEditController>, Vst3Error> {
+) -> Result<(ComPtr<IEditController>, bool), Vst3Error> {
     let mut controller_cid: TUID = [0; 16];
     // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
     if unsafe { component.getControllerClassId(&mut controller_cid) } != kResultOk {
-        return Err(Vst3Error::NoControllerClass);
+        return ComWrapper::new(NoController)
+            .to_com_ptr::<IEditController>()
+            .map(|controller| (controller, false))
+            .ok_or(Vst3Error::CreateController);
     }
     let controller: ComPtr<IEditController> =
         create(module, &controller_cid).ok_or(Vst3Error::CreateController)?;
@@ -239,7 +246,7 @@ fn create_controller(
     if result != kResultOk {
         return Err(Vst3Error::InitializeController(result));
     }
-    Ok(controller)
+    Ok((controller, true))
 }
 
 impl Drop for Instance {

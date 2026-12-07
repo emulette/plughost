@@ -3,7 +3,7 @@ use clack_extensions::audio_ports::*;
 use clack_extensions::audio_ports_activation::*;
 use clack_extensions::audio_ports_config::*;
 use clack_extensions::configurable_audio_ports::*;
-use clack_extensions::note_ports::PluginNotePorts;
+use clack_extensions::note_ports::{HostNotePorts, NotePortRescanFlags, PluginNotePorts};
 use clack_extensions::params::*;
 use clack_extensions::state::*;
 use clack_extensions::surround::*;
@@ -41,6 +41,11 @@ pub struct Shared {
     active: Mutex<[[bool; 2]; 2]>,
     /// A restored state added the second note output port.
     extra_port: std::sync::atomic::AtomicBool,
+    /// A restored state renamed the main audio ports and the first note input port.
+    renamed: std::sync::atomic::AtomicBool,
+    /// How often the host read the gain's value, which the `routing-faults` bundle reports as
+    /// the value of its `GAIN_READS` parameter.
+    gain_reads: std::sync::atomic::AtomicU64,
 }
 impl Shared {
     fn apply(&self, input: &InputEvents) {
@@ -92,6 +97,8 @@ impl DefaultPluginFactory for Fixture {
             main: Mutex::new(None),
             active: Mutex::new([[true; 2]; 2]),
             extra_port: std::sync::atomic::AtomicBool::new(false),
+            renamed: std::sync::atomic::AtomicBool::new(false),
+            gain_reads: std::sync::atomic::AtomicU64::new(0),
         })
     }
     fn new_main_thread<'a>(
@@ -106,7 +113,7 @@ impl PluginMainThreadParams for MainThread<'_> {
         if COUNTS.load(std::sync::atomic::Ordering::Relaxed) {
             u32::MAX
         } else if FAULTS.load(std::sync::atomic::Ordering::Relaxed) {
-            3
+            4
         } else {
             2
         }
@@ -121,6 +128,17 @@ impl PluginMainThreadParams for MainThread<'_> {
                 module: b"",
                 min_value: f64::NEG_INFINITY,
                 max_value: f64::INFINITY,
+                default_value: 0.0,
+            });
+        } else if index == 3 && FAULTS.load(std::sync::atomic::Ordering::Relaxed) {
+            writer.set(&ParamInfo {
+                id: ClapId::new(GAIN_READS),
+                flags: ParamInfoFlags::IS_READONLY,
+                cookie: Cookie::empty(),
+                name: b"Gain reads",
+                module: b"",
+                min_value: 0.0,
+                max_value: f64::from(u32::MAX),
                 default_value: 0.0,
             });
         } else if index >= 2 && COUNTS.load(std::sync::atomic::Ordering::Relaxed) {
@@ -155,6 +173,18 @@ impl PluginMainThreadParams for MainThread<'_> {
     fn get_value(&self, id: ClapId) -> Option<f64> {
         if id.get() == UNBOUNDED && FAULTS.load(std::sync::atomic::Ordering::Relaxed) {
             return Some(0.0);
+        }
+        if id.get() == GAIN_READS && FAULTS.load(std::sync::atomic::Ordering::Relaxed) {
+            return Some(
+                self.shared
+                    .gain_reads
+                    .load(std::sync::atomic::Ordering::Relaxed) as f64,
+            );
+        }
+        if id.get() == 0 {
+            self.shared
+                .gain_reads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         lock(&self.shared.values).get(id.get() as usize).copied()
     }
@@ -208,6 +238,21 @@ impl PluginStateImpl for MainThread<'_> {
         if let Some(params) = self.host.get_extension::<HostParams>() {
             params.rescan(&self.host, ParamRescanFlags::VALUES);
         }
+        // Port names may change while the plugin is active.
+        let renamed = values[0] == crate::RENAME_GAIN;
+        if self
+            .shared
+            .renamed
+            .swap(renamed, std::sync::atomic::Ordering::Relaxed)
+            != renamed
+        {
+            if let Some(ports) = self.host.get_extension::<HostAudioPorts>() {
+                ports.rescan(&self.host, AudioPortRescanFlags::NAMES);
+            }
+            if let Some(ports) = self.host.get_extension::<HostNotePorts>() {
+                ports.rescan(&self.host, NotePortRescanFlags::NAMES);
+            }
+        }
         Ok(())
     }
 }
@@ -215,6 +260,9 @@ static FAULTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 /// The `routing-faults` bundle's parameter whose range is the whole real line, which has no
 /// normalized form.
 const UNBOUNDED: u32 = 2;
+/// The `routing-faults` bundle's read-only parameter whose value counts the host's reads of the
+/// gain's value.
+const GAIN_READS: u32 = 3;
 /// The `routing-fixed-ports` bundle leaves out audio port activation, so every port stays active.
 static FIXED_PORTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The `routing-counts` bundle reports `u32::MAX` parameters, note outputs that take no dialect

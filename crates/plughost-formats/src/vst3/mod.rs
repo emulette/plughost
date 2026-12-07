@@ -14,6 +14,7 @@ mod host;
 mod input_notes;
 mod instance;
 mod module;
+mod no_controller;
 mod note_expression;
 mod parameter_cache;
 mod plugin;

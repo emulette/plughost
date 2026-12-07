@@ -40,8 +40,33 @@ impl Plugin {
     /// Note ports in both directions, inputs first. Channel messages need the CLAP or a MIDI
     /// dialect; system exclusive messages need the MIDI dialect, note expressions the CLAP dialect,
     /// and MPE the MIDI dialect with MPE.
+    /// A prepared plugin's ports are those it was prepared with, under the names it gave them
+    /// since.
     pub(crate) fn event_ports(&mut self) -> Result<Vec<EventPortInfo>, ClapError> {
-        if let Some(prepared) = &lock(&self.engine).prepared {
+        let mut names = Vec::new();
+        if self
+            .shared()
+            .note_ports_renamed
+            .swap(false, Ordering::Relaxed)
+        {
+            for (input, direction) in [
+                (true, AudioDirection::Input),
+                (false, AudioDirection::Output),
+            ] {
+                for port in self.note_ports(input)? {
+                    names.push((direction, port.id, port.name));
+                }
+            }
+        }
+        if let Some(prepared) = &mut lock(&self.engine).prepared {
+            for port in &mut prepared.event_ports {
+                if let Some((.., name)) = names
+                    .iter()
+                    .find(|(direction, id, _)| (*direction, *id) == (port.direction, port.id))
+                {
+                    port.name.clone_from(name);
+                }
+            }
             return Ok(prepared.event_ports.clone());
         }
         let mut ports = Vec::new();

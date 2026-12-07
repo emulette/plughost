@@ -6,9 +6,9 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use plughost::{
-    Chain, Error, Event, Events, FailureKind, HostIdentity, InputError, Layout, PluginFormat,
-    PluginRef, RenderOptions, ScanAction, ScanOutcome, ScanPolicy, Scanner, Source, TailPolicy,
-    Timeouts, render,
+    Chain, ChainCanceller, ChainSlot, Error, Event, Events, FailureKind, HostIdentity, InputError,
+    Layout, PluginFormat, PluginRef, RenderOptions, ScanAction, ScanOutcome, ScanPolicy, Scanner,
+    Source, SpawnOptions, TailPolicy, Timeouts, render,
 };
 
 mod support;
@@ -402,6 +402,69 @@ fn a_call_held_up_by_a_plugin_is_cancelled_from_another_thread() {
 
 #[test]
 #[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+fn a_start_held_up_by_a_plugin_is_cancelled_with_a_canceller_made_before() {
+    // Without the canceller, loading would wait for this timeout.
+    let timeouts = {
+        let mut timeouts = Timeouts::default();
+        timeouts.load = Duration::from_secs(60);
+        timeouts
+    };
+    // The helper usually loads the plugin by then; a cancel while it starts ends the start too.
+    let cancel_soon = |canceller: ChainCanceller| {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(1));
+            canceller.cancel();
+        })
+    };
+    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
+        let hanging = ChainSlot::from(delay_variant(format, "hang-on-scan", 5));
+        let mut options = SpawnOptions::new(HostIdentity::default(), timeouts);
+        let canceller = ChainCanceller::new();
+        options.canceller = Some(canceller.clone());
+        let started = Instant::now();
+        let cancelling = cancel_soon(canceller);
+        let result = Chain::spawn(&helper(), std::slice::from_ref(&hanging), &options);
+        cancelling.join().unwrap();
+        assert!(
+            matches!(result, Err(Error::Cancelled { .. })),
+            "{format:?}: {result:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(10));
+        // Having cancelled, it cancels the next start before a helper starts.
+        let result = Chain::spawn(&helper(), &[ChainSlot::from(delay(format))], &options);
+        assert!(
+            matches!(result, Err(Error::Cancelled { slot: None })),
+            "{format:?}: {result:?}"
+        );
+
+        // A started chain's calls are cancelled with it too.
+        let canceller = ChainCanceller::new();
+        options.canceller = Some(canceller.clone());
+        let mut chain =
+            Chain::spawn(&helper(), &[ChainSlot::from(delay(format))], &options).unwrap();
+        canceller.cancel();
+        assert!(matches!(chain.parameters(0), Err(Error::Cancelled { .. })));
+        assert_eq!(
+            chain.helper_monitor().end_reason(),
+            Some(FailureKind::Cancelled)
+        );
+
+        // Recovery takes one, and leaves the chain it recovers as it was.
+        let mut chain = spawn(&[delay(format)]);
+        let canceller = ChainCanceller::new();
+        let cancelling = cancel_soon(canceller.clone());
+        let result = chain.recover_with_canceller(std::slice::from_ref(&hanging), &canceller);
+        cancelling.join().unwrap();
+        assert!(
+            matches!(result, Err(Error::Cancelled { .. })),
+            "{format:?}: {result:?}"
+        );
+        assert!(!chain.parameters(0).unwrap().is_empty());
+    }
+}
+
+#[test]
+#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
 fn the_monitor_reports_the_cpu_time_the_helper_used_until_it_exits() {
     let mut chain = spawn(&[delay(PluginFormat::Clap)]);
     prepare(&mut chain);
@@ -418,6 +481,20 @@ fn the_monitor_reports_the_cpu_time_the_helper_used_until_it_exits() {
     drop(chain);
     assert!(monitor.wait_for_exit(Duration::from_secs(5)).is_some());
     assert_eq!(monitor.cpu_time(), None);
+}
+
+#[test]
+#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+fn the_monitor_reports_the_memory_the_helper_owns_until_it_exits() {
+    let mut chain = spawn(&[delay(PluginFormat::Clap)]);
+    prepare(&mut chain);
+    let monitor = chain.helper_monitor();
+    let footprint = monitor.memory_footprint().unwrap();
+    // The helper's own code and the plugin's buffers take more than a MiB, and less than a GiB.
+    assert!((1 << 20..1 << 30).contains(&footprint), "{footprint}");
+    drop(chain);
+    assert!(monitor.wait_for_exit(Duration::from_secs(5)).is_some());
+    assert_eq!(monitor.memory_footprint(), None);
 }
 
 #[test]

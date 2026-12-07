@@ -5,6 +5,16 @@ use std::time::Duration;
 /// The user and system CPU time process `pid` has used so far.
 #[cfg(target_os = "macos")]
 pub fn time(pid: u32) -> io::Result<Duration> {
+    let info = usage(pid)?;
+    // The times are in Mach absolute time units, which are not nanoseconds on Apple Silicon.
+    Ok(plughost_core::ipc::shared::clock::duration(
+        info.ri_user_time + info.ri_system_time,
+    ))
+}
+
+/// The resource usage the OS keeps for process `pid`.
+#[cfg(target_os = "macos")]
+pub fn usage(pid: u32) -> io::Result<libc::rusage_info_v2> {
     let pid = i32::try_from(pid).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
     let mut info = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
     // SAFETY: the buffer is a `rusage_info_v2`, the flavor asked for.
@@ -19,11 +29,7 @@ pub fn time(pid: u32) -> io::Result<Duration> {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: the call succeeded and filled the buffer.
-    let info = unsafe { info.assume_init() };
-    // The times are in Mach absolute time units, which are not nanoseconds on Apple Silicon.
-    Ok(plughost_core::ipc::shared::clock::duration(
-        info.ri_user_time + info.ri_system_time,
-    ))
+    Ok(unsafe { info.assume_init() })
 }
 
 /// The user and system CPU time process `pid` has used so far.

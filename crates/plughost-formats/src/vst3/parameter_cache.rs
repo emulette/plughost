@@ -95,6 +95,11 @@ impl ParameterCache {
         self.dirty.store(true, Ordering::Release);
     }
 
+    /// Whether the processor stored a value at `index` that the controller has not taken yet.
+    pub fn handed(&self, index: usize) -> bool {
+        self.pending[index].load(Ordering::Acquire) != 0
+    }
+
     /// Takes the values stored since the last call, with whether each came from the processor.
     /// Call on the thread that owns the controller.
     pub fn take_controller_values(&self, mut deliver: impl FnMut(ParamID, f64, bool)) {

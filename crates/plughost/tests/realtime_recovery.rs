@@ -7,8 +7,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use plughost::{
-    BlockContext, Chain, Error, Events, FallbackReason, InputError, PluginFormat, PluginRef,
-    RealtimeConfig, RealtimeEndpoint, RealtimeOutput, RealtimeStatus, Timeouts,
+    BlockContext, Chain, ChainCanceller, Error, Events, FallbackReason, InputError, PluginFormat,
+    PluginRef, RealtimeConfig, RealtimeEndpoint, RealtimeOutput, RealtimeStatus, Timeouts,
 };
 
 mod support;
@@ -351,6 +351,37 @@ fn a_failed_recovery_leaves_the_endpoint_with_its_chain() {
     let mut recovered = chain.recover_realtime(&snapshot.slots).unwrap();
     assert_eq!(callback(&mut endpoint, 6).0, PRIMING);
     assert_eq!(callback(&mut endpoint, 7).0, RealtimeOutput::Processed);
+    recovered.stop_realtime().unwrap();
+}
+
+#[test]
+#[ignore = "needs helper and the delay fixture (.ps1 or .sh build scripts)"]
+fn a_cancelled_recovery_leaves_the_endpoint_with_its_chain() {
+    let mut chain = prepared_delay(PluginFormat::Clap);
+    let snapshot = chain.snapshot().unwrap();
+    let mut endpoint = chain
+        .realtime_endpoint(&RealtimeConfig::new(QUANTUM))
+        .unwrap();
+    chain.start_realtime().unwrap();
+    for index in 0..3 {
+        callback(&mut endpoint, index);
+    }
+    let canceller = ChainCanceller::new();
+    canceller.cancel();
+    assert!(matches!(
+        chain.recover_realtime_with_canceller(&snapshot.slots, &canceller),
+        Err(Error::Cancelled { slot: None })
+    ));
+    // The endpoint plays its fallback with its chain, as after any failed recovery.
+    assert_eq!(callback(&mut endpoint, 3).0, RESYNC);
+    assert!(chain.realtime_status().unwrap().resync);
+
+    let mut recovered = chain
+        .recover_realtime_with_canceller(&snapshot.slots, &ChainCanceller::new())
+        .unwrap();
+    assert_eq!(chain.realtime_status(), None);
+    assert_eq!(callback(&mut endpoint, 4).0, PRIMING);
+    assert_eq!(callback(&mut endpoint, 5).0, RealtimeOutput::Processed);
     recovered.stop_realtime().unwrap();
 }
 

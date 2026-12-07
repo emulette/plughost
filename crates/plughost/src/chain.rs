@@ -129,6 +129,11 @@ pub struct SpawnOptions {
     /// application has accessibility access, the machine's own mouse does not reach its windows;
     /// without it a warning diagnostic says so. Recovered chains keep it.
     pub remote: bool,
+    /// A canceller made with [`ChainCanceller::new`](crate::ChainCanceller::new) that ends the
+    /// start from another thread, such as a plugin that does not finish loading or restoring its
+    /// state, and then the chain's calls as its [`Chain::canceller`] does. `None` leaves the start
+    /// bounded by the load timeout alone. Recovered chains do not keep it.
+    pub canceller: Option<crate::ChainCanceller>,
 }
 
 impl SpawnOptions {
@@ -139,6 +144,7 @@ impl SpawnOptions {
             host,
             timeouts,
             remote: false,
+            canceller: None,
         }
     }
 }
@@ -207,6 +213,7 @@ impl Chain {
             &options.host,
             options.timeouts,
             options.remote,
+            options.canceller.as_ref(),
         )
     }
 
@@ -227,12 +234,38 @@ impl Chain {
     ///
     /// As [`Chain::spawn`], and as [`Chain::prepare_audio`] when this chain is prepared.
     pub fn recover(&self, slots: &[ChainSlot]) -> Result<Chain, Error> {
+        self.recover_cancellable(slots, None)
+    }
+
+    /// [`Chain::recover`], ended by `canceller` when it cancels: while the new helper starts,
+    /// loads the slots and prepares them, and in the recovered chain's later calls. Make it with
+    /// [`ChainCanceller::new`](crate::ChainCanceller::new); this chain's own canceller ends only
+    /// this chain's helper.
+    ///
+    /// # Errors
+    ///
+    /// As [`Chain::recover`], and [`Error::Cancelled`] when `canceller` cancels the recovery or
+    /// has cancelled before.
+    pub fn recover_with_canceller(
+        &self,
+        slots: &[ChainSlot],
+        canceller: &crate::ChainCanceller,
+    ) -> Result<Chain, Error> {
+        self.recover_cancellable(slots, Some(canceller))
+    }
+
+    fn recover_cancellable(
+        &self,
+        slots: &[ChainSlot],
+        canceller: Option<&crate::ChainCanceller>,
+    ) -> Result<Chain, Error> {
         let mut chain = start(
             &self.helper_path,
             slots,
             &self.identity,
             self.timeouts,
             self.remote,
+            canceller,
         )?;
         if let Some(config) = &self.config {
             chain.prepare_audio(config)?;
@@ -259,9 +292,10 @@ impl Chain {
 
     /// Ends a call this chain is blocked in from another thread, such as a plugin that does not
     /// return from restoring state, loading a preset, opening its editor, preparing again or
-    /// processing, by terminating this helper. Loading in [`Chain::spawn`] and recovery is bounded
-    /// by the load timeout instead: the chain and its canceller exist only once it is done. The
-    /// handle stays attached to this helper after recovery or Chain drop.
+    /// processing, by terminating this helper. The chain and this canceller exist only once
+    /// [`Chain::spawn`] or recovery is done: to end those, give them a canceller made before (see
+    /// [`SpawnOptions::canceller`] and [`Chain::recover_with_canceller`]). The handle stays
+    /// attached to this helper after recovery or Chain drop.
     pub fn canceller(&self) -> crate::ChainCanceller {
         self.helper.canceller()
     }
@@ -846,6 +880,7 @@ fn start(
     host: &HostIdentity,
     timeouts: Timeouts,
     remote: bool,
+    canceller: Option<&crate::ChainCanceller>,
 ) -> Result<Chain, Error> {
     if remote && !cfg!(target_os = "macos") {
         return Err(Error::Operation {
@@ -868,7 +903,15 @@ fn start(
     let plugins: Vec<PluginRef> = slots.iter().map(|spec| spec.plugin.clone()).collect();
     let plugins = plugins.as_slice();
     let mode = if remote { Mode::Remote } else { Mode::Host };
-    let mut process = Helper::spawn(helper, mode)?;
+    let mut process = match canceller {
+        Some(canceller) => {
+            let process = Helper::spawn_controlled(helper, mode, &|| canceller.is_cancelled())?
+                .ok_or(Error::Cancelled { slot: None })?;
+            process.cancel_with(canceller);
+            process
+        }
+        None => Helper::spawn(helper, mode)?,
+    };
     let infos = match process.load(host, plugins, timeouts.load)? {
         Response::Loaded(infos) if infos.len() == plugins.len() => infos,
         _ => return Err(Error::Protocol),

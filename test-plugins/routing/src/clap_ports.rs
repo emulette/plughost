@@ -20,6 +20,7 @@ const ACN_SN3D: AmbisonicConfig =
 fn port(
     config: u32,
     main: Option<&Main>,
+    renamed: bool,
     index: u32,
     input: bool,
     writer: &mut AudioPortInfoWriter,
@@ -48,7 +49,9 @@ fn port(
     };
     writer.set(&AudioPortInfo {
         id: ClapId::new(if input { 21 - index } else { 31 - index }),
-        name: if index == 0 {
+        name: if index == 0 && renamed {
+            b"Renamed main"
+        } else if index == 0 {
             b"Main"
         } else if input {
             b"External key"
@@ -75,6 +78,9 @@ impl PluginAudioPortsImpl for MainThread<'_> {
         port(
             *lock(&self.shared.configuration),
             main.as_ref(),
+            self.shared
+                .renamed
+                .load(std::sync::atomic::Ordering::Relaxed),
             index,
             input,
             writer,
@@ -132,7 +138,7 @@ impl PluginAudioPortsConfigInfoImpl for MainThread<'_> {
         Some(ClapId::new(*lock(&self.shared.configuration)))
     }
     fn get(&self, id: ClapId, index: u32, input: bool, writer: &mut AudioPortInfoWriter) {
-        port(id.get(), None, index, input, writer);
+        port(id.get(), None, false, index, input, writer);
     }
 }
 impl PluginAudioPortsActivationImpl for MainThread<'_> {

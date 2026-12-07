@@ -48,7 +48,7 @@ fn working_plugins_pass_every_item() {
         let (code, report) = report(bundle);
         assert_eq!(code, 0, "{bundle}: {report:#}");
         assert_eq!(report["schema"], 2);
-        assert_eq!(report["stable"], false);
+        assert_eq!(report["stable"], true);
         assert_eq!(report["passed"], true);
         assert_eq!(statuses(&report, "process").len(), 6);
     }

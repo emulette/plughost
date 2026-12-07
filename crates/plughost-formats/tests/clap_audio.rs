@@ -404,3 +404,40 @@ fn counts_past_the_hosts_bounds_are_neither_followed_nor_stored() {
         FailureKind::Host
     );
 }
+#[test]
+#[ignore = "needs native routing fixture"]
+fn ports_a_prepared_plugin_renames_are_reported_under_their_new_names() {
+    let mut plugin = plugin();
+    plugin
+        .prepare_audio(&config(SampleFormat::F32, Layout::Stereo, 101))
+        .unwrap();
+    let name = |buses: &[AudioBusInfo], id| {
+        buses
+            .iter()
+            .find(|bus| bus.id == id)
+            .map(|bus| bus.name.clone())
+    };
+    let note_input = |plugin: &mut Plugin| {
+        plugin
+            .event_ports()
+            .unwrap()
+            .into_iter()
+            .find(|port| port.direction == AudioDirection::Input && port.index == 0)
+            .map(|port| port.name)
+    };
+    assert_eq!(
+        name(&plugin.audio_buses().unwrap(), 21).as_deref(),
+        Some("Main")
+    );
+    assert_eq!(note_input(&mut plugin).as_deref(), Some("Notes"));
+    // The fixture renames its main ports and first note input as it takes a state whose gain is
+    // 0.625, and tells the host.
+    plugin.set_parameter(0, 0.625).unwrap();
+    let state = plugin.save_state(StatePurpose::Project).unwrap();
+    plugin.restore_state(&state, StatePurpose::Project).unwrap();
+    let buses = plugin.audio_buses().unwrap();
+    assert_eq!(name(&buses, 21).as_deref(), Some("Renamed main"));
+    assert_eq!(name(&buses, 31).as_deref(), Some("Renamed main"));
+    assert_eq!(name(&buses, 20).as_deref(), Some("External key"));
+    assert_eq!(note_input(&mut plugin).as_deref(), Some("Renamed notes"));
+}

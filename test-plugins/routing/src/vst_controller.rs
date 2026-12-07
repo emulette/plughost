@@ -28,15 +28,25 @@ impl Controller {
     }
 }
 
-/// Whether this copy of the fixture is the `routing-strict` bundle, by the module it was loaded
-/// from.
-fn strict() -> bool {
-    static STRICT: OnceLock<bool> = OnceLock::new();
-    *STRICT.get_or_init(|| {
+/// The name of the module this copy of the fixture was loaded from, without its extension.
+fn module_stem() -> &'static str {
+    static STEM: OnceLock<String> = OnceLock::new();
+    STEM.get_or_init(|| {
         std::path::Path::new(&module_path())
             .file_stem()
-            .is_some_and(|stem| stem == "plughost-test-routing-strict")
+            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
     })
+}
+
+/// Whether this copy of the fixture is the `routing-strict` bundle.
+fn strict() -> bool {
+    module_stem() == "plughost-test-routing-strict"
+}
+
+/// Whether this copy of the fixture is the `routing-no-controller` bundle, whose component names
+/// no controller class and activates without a connection.
+pub(super) fn no_controller() -> bool {
+    module_stem() == "plughost-test-routing-no-controller"
 }
 
 #[cfg(target_os = "macos")]
@@ -46,7 +56,7 @@ fn module_path() -> String {
     unsafe {
         let mut info = std::mem::zeroed::<libc::Dl_info>();
         assert_ne!(
-            libc::dladdr(strict as *const std::ffi::c_void, &mut info),
+            libc::dladdr(module_stem as *const std::ffi::c_void, &mut info),
             0,
             "{}",
             crate::errors::MODULE_PATH
@@ -69,7 +79,7 @@ fn module_path() -> String {
         let mut module = std::ptr::null_mut();
         let found = GetModuleHandleExW(
             GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            strict as *const u16,
+            module_stem as *const u16,
             &mut module,
         );
         assert_ne!(found, 0, "{}", crate::errors::MODULE_PATH);
@@ -95,7 +105,9 @@ impl IEditControllerTrait for Controller {
             return kResultFalse;
         }
         // SAFETY: the host passes a valid stream, or null, for the duration of the call.
-        unsafe { load_values(&self.values, state) }
+        let result = unsafe { load_values(&self.values, state) };
+        seed_probe::arm(lock(&self.values)[0]);
+        result
     }
     unsafe fn setState(&self, state: *mut IBStream) -> tresult {
         // SAFETY: the host passes a valid stream, or null, for the duration of the call.
@@ -178,6 +190,9 @@ impl IEditControllerTrait for Controller {
         }
         if id == BYPASS_WRITES {
             return f64::from(self.bypass_writes.load(Ordering::Relaxed)) / 100.0;
+        }
+        if id == 0 {
+            seed_probe::reading();
         }
         lock(&self.values)
             .get(id as usize)

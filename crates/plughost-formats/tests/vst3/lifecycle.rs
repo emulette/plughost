@@ -103,3 +103,43 @@ fn midi_assignment_queries_allow_the_processing_thread_to_advance() {
     worker.join().unwrap();
     assert_eq!(plugin.parameter_value(10), Some(1.0));
 }
+
+#[test]
+#[ignore = "needs routing test plugin"]
+fn a_component_that_names_no_controller_loads_processes_and_keeps_its_state() {
+    let _serial = serial();
+    let mut plugin = plugin("plughost-test-routing-no-controller");
+    assert!(plugin.parameters().is_empty());
+    plugin
+        .prepare(&ProcessConfig::new(
+            48_000.0,
+            512,
+            SampleFormat::F32,
+            Layout::Stereo,
+            Layout::Stereo,
+        ))
+        .unwrap();
+    let input = [0.5f32; 4];
+    let (mut left, mut right) = ([0.0f32; 4], [0.0f32; 4]);
+    plugin
+        .processor()
+        .process_audio_f32(
+            &plughost_core::BlockContext::new(4),
+            &[&input, &input],
+            &mut [&mut left, &mut right],
+            &[],
+            &Events::new(),
+            &mut Events::for_block(),
+        )
+        .unwrap();
+    // The fixture's gain starts at 1.
+    assert_eq!(left, input);
+    let state = plugin
+        .save_state(plughost_core::StatePurpose::Project)
+        .unwrap();
+    assert_eq!(&state.component()[..8], &1.0f64.to_le_bytes());
+    assert_eq!(state.controller(), None);
+    plugin
+        .restore_state(&state, plughost_core::StatePurpose::Project)
+        .unwrap();
+}

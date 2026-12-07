@@ -1,26 +1,30 @@
 //! Independent routing fixture: auxiliary buses precede main buses in VST3; CLAP requires main
 //! buses first. Main buses take portable CLAP and VST3 layouts, on the CLAP side through port
-//! configurations or configurable ports. Three
-//! event inputs feed one event output: notes from input port `p` of the first two leave
-//! transposed up by 12 × (p + 1) semitones with controller `KEY_CONTROLLER` carrying the input
-//! key, system exclusive messages are echoed, `FLOOD` makes the fixture exceed any block's
-//! event budget, and `OVERSIZED` is echoed declaring 4 GiB of bytes. A note off on `LATE_KEY`
-//! leaves at the block's length, past its last frame, and the CLAP side also reports the note's
-//! end. On the CLAP side, `MALFORMED` makes the fixture send a note on and a parameter value whose
-//! headers give only the header's size, `FAIL` fails the block that brings it before the fixture
-//! takes its edits, and a third parameter's range is the whole real line. CLAP enables these
+//! configurations or configurable ports. Three event inputs feed one event output: notes from
+//! input port `p` of the first two leave transposed up by 12 × (p + 1) semitones with controller
+//! `KEY_CONTROLLER` carrying the input key, system exclusive messages are echoed, `FLOOD` makes
+//! the fixture exceed any block's event budget, and `OVERSIZED` is echoed declaring 4 GiB of
+//! bytes. A note off on `LATE_KEY` leaves at the block's length, past its last frame, and the
+//! CLAP side also reports the note's end. On the CLAP side, `MALFORMED` makes the fixture send a
+//! note on and a parameter value whose headers give only the header's size, `FAIL` fails the
+//! block that brings it before the fixture takes its edits, and a third parameter's range is the
+//! whole real line, and a fourth counts the host's reads of the gain's value. CLAP enables these
 //! faults only in the `routing-faults` bundle, where restoring a state whose gain is `PORTS_GAIN`
-//! also adds a second note output port, as a plugin whose ports depend on its state does; the
-//! `routing-fixed-ports` bundle has no CLAP audio port activation, and the `routing-counts` bundle
-//! reports `u32::MAX` CLAP parameters, note outputs and audio port configurations. Notes and their
-//! expressions on `EXPRESSION_PORT`
-//! leave unchanged: CLAP note and note expression events, and VST3 notes, poly pressure and note
-//! expression values.
+//! also adds a second note output port, as a plugin whose ports depend on its state does. In
+//! every CLAP bundle, restoring a state whose gain is `RENAME_GAIN` renames the main audio ports
+//! and the first note input, as a plugin may while active. The `routing-fixed-ports` bundle has
+//! no CLAP audio port activation, and the `routing-counts` bundle reports `u32::MAX` CLAP
+//! parameters, note outputs and audio port configurations. Notes and their expressions on
+//! `EXPRESSION_PORT` leave unchanged: CLAP note and note expression events, and VST3 notes, poly
+//! pressure and note expression values.
 //! The VST3 processor and controller are separate COM objects. Preparation requires a two-way
 //! connection handshake; the controller reads the processor's gain-point counter through messages.
 //! The `routing-strict` VST3 bundle's controller takes every `setParamNormalized` value but
 //! answers `kResultFalse`, as some commercial plugins do, and counts the writes to its bypass
-//! parameter in a read-only parameter.
+//! parameter in a read-only parameter. The `routing-no-controller` VST3 bundle's component names
+//! no controller class and activates unconnected. Restoring a VST3 state whose gain is 0.375
+//! makes the controller's next read of the gain wait for a block that brings a gain point; blocks
+//! without one output -1 meanwhile.
 mod clap;
 mod errors;
 mod vst;
@@ -35,6 +39,7 @@ const FAIL: [u8; 4] = [0xF0, 0x7D, 0x7B, 0xF7];
 const EVENT_INPUTS: u32 = 3;
 const EXPRESSION_PORT: usize = 2;
 const PORTS_GAIN: f64 = 0.125;
+const RENAME_GAIN: f64 = 0.625;
 
 fn transpose(port: usize, key: u8) -> u8 {
     (usize::from(key) + 12 * (port + 1)).min(127) as u8
