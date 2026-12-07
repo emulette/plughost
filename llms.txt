@@ -4,24 +4,24 @@
 > control plugin chains through isolated helper processes and supply their own audio and
 > timeline.
 
-This index describes plughost 0.2.10 (Rust 1.92 or newer). The typed API documentation holds the
+This index describes plughost 0.2.11 (Rust 1.92 or newer). The typed API documentation holds the
 complete contracts; this file covers what spans several types.
 
 ## Entry points
 
 - [Installation and stereo render example](README.md)
-- [Application API](https://docs.rs/plughost/0.2.10/plughost/)
-- [Shared types and render API](https://docs.rs/plughost-core/0.2.10/plughost_core/)
-- [In-process formats](https://docs.rs/plughost-formats/0.2.10/plughost_formats/)
-- [Helper runtime](https://docs.rs/plughost-helper/0.2.10/plughost_helper/)
-- [Remote editor capture (macOS)](https://docs.rs/plughost-capture/0.2.10/plughost_capture/)
+- [Application API](https://docs.rs/plughost/0.2.11/plughost/)
+- [Shared types and render API](https://docs.rs/plughost-core/0.2.11/plughost_core/)
+- [In-process formats](https://docs.rs/plughost-formats/0.2.11/plughost_formats/)
+- [Helper runtime](https://docs.rs/plughost-helper/0.2.11/plughost_helper/)
+- [Remote editor capture (macOS)](https://docs.rs/plughost-capture/0.2.11/plughost_capture/)
 - [The `plughost` command](crates/plughost-cli/README.md)
 - [Changes](CHANGELOG.md)
 
 ## Deployment
 
-- The application depends on `plughost = "=0.2.10"`. A separate executable depends on
-  `plughost-helper = "=0.2.10"` and its `main` returns `plughost_helper::run()`. Pass that
+- The application depends on `plughost = "=0.2.11"`. A separate executable depends on
+  `plughost-helper = "=0.2.11"` and its `main` returns `plughost_helper::run()`. Pass that
   executable's path to `Scanner::new` and `Chain::spawn`; the library starts it with its
   arguments and handshake. An executable can be its own helper by calling `run()` when
   `plughost_helper::started_as_helper()` is true, as the `plughost` command does.

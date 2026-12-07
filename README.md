@@ -8,21 +8,21 @@ The `plughost` command checks, plays, and renders with plugin bundles the same w
 
 ## Installation
 
-plughost 0.2.10 requires Rust 1.92 or newer. Supported platforms are macOS 15 or newer on Apple
+plughost 0.2.11 requires Rust 1.92 or newer. Supported platforms are macOS 15 or newer on Apple
 Silicon (`aarch64-apple-darwin`) and Windows x64 (`x86_64-pc-windows-msvc`).
 
 Add the application library to your application's `Cargo.toml`:
 
 ```toml
 [dependencies]
-plughost = "=0.2.10"
+plughost = "=0.2.11"
 ```
 
 Your application also ships a separate helper executable. In that executable's package:
 
 ```toml
 [dependencies]
-plughost-helper = "=0.2.10"
+plughost-helper = "=0.2.11"
 ```
 
 Its `main.rs` is:
@@ -37,8 +37,8 @@ Build the application and helper with matching plughost versions. Pass the helpe
 path to `Scanner` and `Chain`; the application library starts and manages the process.
 On macOS, package the helper as a background `LSUIElement` application with Hardened Runtime and
 `disable-library-validation` / `allow-unsigned-executable-memory` entitlements. The repository's
-[packaging script](https://github.com/emulette/plughost/blob/v0.2.10/scripts/macos/package-app.sh) and
-[entitlements](https://github.com/emulette/plughost/blob/v0.2.10/scripts/macos/helper.entitlements)
+[packaging script](https://github.com/emulette/plughost/blob/v0.2.11/scripts/macos/package-app.sh) and
+[entitlements](https://github.com/emulette/plughost/blob/v0.2.11/scripts/macos/helper.entitlements)
 provide a local, ad-hoc signed example. Distribution signing and notarization belong to the
 shipping application; the script does not perform them. An executable that is not signed with
 Hardened Runtime can also be its own helper, as the `plughost` command is: its `main` calls
@@ -75,13 +75,13 @@ fn render_effect(
 
 Input channels must have equal lengths and already use the configured sample rate. Rendering
 removes reported latency and appends a bounded tail. For instruments, explicit buses, automation,
-streaming, state, and recovery, see the [API documentation](https://docs.rs/plughost/0.2.10/plughost/)
-and the [llms.txt reference](https://github.com/emulette/plughost/blob/v0.2.10/llms.txt).
-The [render example](https://github.com/emulette/plughost/blob/v0.2.10/crates/plughost/examples/render.rs)
+streaming, state, and recovery, see the [API documentation](https://docs.rs/plughost/0.2.11/plughost/)
+and the [llms.txt reference](https://github.com/emulette/plughost/blob/v0.2.11/llms.txt).
+The [render example](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost/examples/render.rs)
 is a complete offline batch: it finds a plugin class, renders several jobs, and recovers the
 chain from a state snapshot when the plugin crashes or hangs.
 
-With the `file` feature (`plughost = { version = "=0.2.10", features = ["file"] }`),
+With the `file` feature (`plughost = { version = "=0.2.11", features = ["file"] }`),
 `plughost::file::render_wav` renders a WAV file through a prepared chain into another WAV file,
 a block at a time: the input is converted to the chain's sample rate and its channels fed to the
 chain's input as `WavOptions::channels` says, and the output, aligned and with its tail, is
@@ -118,7 +118,7 @@ When the helper's output is late, the callback plays silence, or the delayed inp
 The control thread watches `realtime_status`, calls `resync_realtime` after a resynchronization,
 and recovers a crashed or hung helper with `recover_realtime` from a `snapshot`, without stopping
 the callback. The
-[realtime example](https://github.com/emulette/plughost/blob/v0.2.10/crates/plughost/examples/realtime.rs)
+[realtime example](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost/examples/realtime.rs)
 shows the whole cycle with the default output device.
 
 ## Capabilities and limits
@@ -140,7 +140,7 @@ Intel Macs, Rosetta, Linux, and cross-architecture plugin bridging are not suppo
 Metadata discovery avoids loading plugin code; native scanning and processing can display plugin
 license dialogs. Scans run serially unless explicitly configured otherwise. The application owns
 scan directories, allow/block policy, cancellation, and recovery decisions. See the
-[scanning contract](https://github.com/emulette/plughost/blob/v0.2.10/llms.txt)
+[scanning contract](https://github.com/emulette/plughost/blob/v0.2.11/llms.txt)
 for discovery, native inspection, retry, progress, and cache behavior.
 Query plugin capabilities before relying on optional native behavior.
 
@@ -162,12 +162,12 @@ Enter or `--seconds` ends the run, it saves the plugin's state, if any, to a fil
 restores. `plughost render` renders a mono or stereo WAV file through the plugin into another,
 at the plugin's sample rate and back, aligned and with the plugin's tail, or plays a `.mid` or
 `.midi` file through an instrument into a WAV file; `--state` restores a state file first. The
-[REAPER script](https://github.com/emulette/plughost/blob/v0.2.10/scripts/reaper/render-midi.lua)
+[REAPER script](https://github.com/emulette/plughost/blob/v0.2.11/scripts/reaper/render-midi.lua)
 renders a MIDI file through an instrument in REAPER with the same tracks, channels, tempo map and
 format, to compare the two renders; its tail lasts a set time, and REAPER starts the instrument
 from its default preset.
 A `.component` bundle need not be installed. The command is its own helper. See the
-[crate README](https://github.com/emulette/plughost/blob/v0.2.10/crates/plughost-cli/README.md)
+[crate README](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost-cli/README.md)
 for every option.
 
 ## Crates
@@ -229,7 +229,7 @@ clap-validator validate -j 1 target/test-plugins/plughost-test-routing.clap targ
 The delay, preset and `routing-faults` fixtures intentionally expose failure modes, including restart
 loops, hangs and invalid output events; their expected failures are checked by the native host tests.
 
-The [benchmark guide](https://github.com/emulette/plughost/blob/v0.2.10/crates/plughost/benches/README.md)
+The [benchmark guide](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost/benches/README.md)
 covers the offline, soak, Pedalboard comparison and realtime gate benchmarks.
 
 Check the distributable crates with Python 3.9 or later after building the native fixtures:
@@ -249,8 +249,8 @@ install `cargo-fuzz` and run `python3 fuzz/run.py --seconds 60` with a nightly t
 
 ## License
 
-Licensed under either the [Apache License, Version 2.0](https://github.com/emulette/plughost/blob/v0.2.10/LICENSE-APACHE)
-or the [MIT license](https://github.com/emulette/plughost/blob/v0.2.10/LICENSE-MIT), at your option.
+Licensed under either the [Apache License, Version 2.0](https://github.com/emulette/plughost/blob/v0.2.11/LICENSE-APACHE)
+or the [MIT license](https://github.com/emulette/plughost/blob/v0.2.11/LICENSE-MIT), at your option.
 Both license texts are included in each published crate.
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
