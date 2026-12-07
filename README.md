@@ -11,11 +11,11 @@ live from your own audio callback, on macOS (Apple Silicon) and Windows.
 The `plughost` command does the same from a terminal: check a plugin, play it with its editor
 open, or render a file through it.
 
-[API docs](https://docs.rs/plughost/0.2.11/plughost/) ·
-[Examples](https://github.com/emulette/plughost/tree/v0.2.11/crates/plughost/examples) ·
-[Command line](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost-cli/README.md) ·
-[Changelog](https://github.com/emulette/plughost/blob/v0.2.11/CHANGELOG.md) ·
-[llms.txt](https://raw.githubusercontent.com/emulette/plughost/v0.2.11/llms.txt)
+[API docs](https://docs.rs/plughost/0.2.12/plughost/) ·
+[Examples](https://github.com/emulette/plughost/tree/v0.2.12/crates/plughost/examples) ·
+[Command line](https://github.com/emulette/plughost/blob/v0.2.12/crates/plughost-cli/README.md) ·
+[Changelog](https://github.com/emulette/plughost/blob/v0.2.12/CHANGELOG.md) ·
+[llms.txt](https://raw.githubusercontent.com/emulette/plughost/v0.2.12/llms.txt)
 
 ## Features
 
@@ -68,14 +68,14 @@ everything passed, 1 when something failed and 2 when it could not run, so it fi
 prints the report. `run` plays the plugin through the default output device with its editor open
 and saves the plugin's state when you press Enter; `render --state <file>` renders with that
 state. `render` also plays a `.mid` file through an instrument. The
-[command's README](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost-cli/README.md) lists every option.
+[command's README](https://github.com/emulette/plughost/blob/v0.2.12/crates/plughost-cli/README.md) lists every option.
 
 ## Use it from Rust
 
 ```toml
 [dependencies]
-plughost = { version = "=0.2.11", features = ["file"] }
-plughost-helper = "=0.2.11"
+plughost = { version = "=0.2.12", features = ["file"] }
+plughost-helper = "=0.2.12"
 ```
 
 Render a WAV file through a plugin:
@@ -122,8 +122,8 @@ fn render(bundle: &Path, input: &Path, output: &Path) -> Result<(), Box<dyn std:
 
 The app and its helper must be built from the same plughost version, which is why the
 dependencies are pinned with `=`. For instruments, automation, block-by-block processing and
-recovery after a crash, see the [API docs](https://docs.rs/plughost/0.2.11/plughost/) and the
-[examples](https://github.com/emulette/plughost/tree/v0.2.11/crates/plughost/examples): `scan`, `render`, `realtime` and `editor`. From a
+recovery after a crash, see the [API docs](https://docs.rs/plughost/0.2.12/plughost/) and the
+[examples](https://github.com/emulette/plughost/tree/v0.2.12/crates/plughost/examples): `scan`, `render`, `realtime` and `editor`. From a
 checkout, run one with `cargo run -p plughost --example <name> -- <arguments>`; each file lists
 its arguments.
 
@@ -173,7 +173,7 @@ fn process(
 }
 ```
 
-[examples/realtime.rs](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost/examples/realtime.rs) runs the whole cycle on the
+[examples/realtime.rs](https://github.com/emulette/plughost/blob/v0.2.12/crates/plughost/examples/realtime.rs) runs the whole cycle on the
 default output device, recovery included.
 
 ## Shipping an app
@@ -184,7 +184,7 @@ plugins need. Its package depends on `plughost-helper`:
 
 ```toml
 [dependencies]
-plughost-helper = "=0.2.11"
+plughost-helper = "=0.2.12"
 ```
 
 and its `main.rs` is:
@@ -196,7 +196,7 @@ fn main() -> std::process::ExitCode {
 ```
 
 Pass the helper's path to `Scanner::new` and `Chain::spawn`, and build it from the same plughost
-version as the app. The [plughost-helper README](https://github.com/emulette/plughost/blob/v0.2.11/crates/plughost-helper/README.md) explains
+version as the app. The [plughost-helper README](https://github.com/emulette/plughost/blob/v0.2.12/crates/plughost-helper/README.md) explains
 how to package it on macOS.
 
 ## Crates
@@ -221,13 +221,13 @@ Most apps need only `plughost`, plus `plughost-helper` for the helper.
 
 ## Contributing
 
-Build and test instructions are in [CONTRIBUTING.md](https://github.com/emulette/plughost/blob/v0.2.11/CONTRIBUTING.md). When you report a
+Build and test instructions are in [CONTRIBUTING.md](https://github.com/emulette/plughost/blob/v0.2.12/CONTRIBUTING.md). When you report a
 problem with a plugin, attach the output of `plughost check <bundle> --json`.
 
 ## License
 
-Licensed under either the [Apache License, Version 2.0](https://github.com/emulette/plughost/blob/v0.2.11/LICENSE-APACHE)
-or the [MIT license](https://github.com/emulette/plughost/blob/v0.2.11/LICENSE-MIT), at your option.
+Licensed under either the [Apache License, Version 2.0](https://github.com/emulette/plughost/blob/v0.2.12/LICENSE-APACHE)
+or the [MIT license](https://github.com/emulette/plughost/blob/v0.2.12/LICENSE-MIT), at your option.
 Both license texts are included in each published crate.
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
