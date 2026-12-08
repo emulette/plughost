@@ -587,7 +587,8 @@ impl Sender {
             .layer(middleware::from_fn_with_state(self.clone(), authorize))
     }
 
-    /// The signaling endpoint, answering the configured viewer origins across origins.
+    /// The signaling endpoint, `POST /rtc`, answering the configured viewer origins across origins. A viewer posts to
+    /// it at the URL the application serves it under.
     pub fn signaling(&self) -> Router {
         Router::new()
             .route("/rtc", post(offer))

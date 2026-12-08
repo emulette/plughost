@@ -16,7 +16,11 @@ export type RemoteConnectionState = "connecting" | "open" | "closed";
 
 /** What a viewer joins a session with: a fresh token for each connection, which admits one offer. */
 export interface RemoteJoin {
-  /** The origin of the signaling endpoint the offer goes to. */
+  /**
+   * The URL of the signaling endpoint the offer goes to: the sender's `/rtc`
+   * where the application serves it, such as `https://example.com/remote/rtc`
+   * behind a proxy that serves the sender under `/remote`.
+   */
   signalingUrl: string;
   token: string;
   iceServers: RTCIceServer[];
@@ -120,8 +124,7 @@ export class RemoteConnection {
     });
     // Closed while it gathered: the server is not asked for a connection no one takes.
     if (this.closed) return;
-    const url = new URL("/rtc", signalingUrl);
-    const response = await fetch(url, {
+    const response = await fetch(signalingUrl, {
       method: "POST",
       headers: {
         authorization: `Bearer ${token}`,
