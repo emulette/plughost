@@ -514,7 +514,7 @@ function windowHeader(remote, pluginWindow, region) {
   const header = h("div", {
     className: `header-strip ${pluginWindow.kind}`,
     style: { left: `${strip.left}px`, top: `${strip.top}px`, width: `${strip.width}px`, height: `${strip.height}px` },
-    // The picture keeps the focus, so keys still go to the plugin.
+    // The keys keep the focus, so they still go to the plugin.
     onmousedown: (event) => event.preventDefault(),
   });
   const place = (at) => {

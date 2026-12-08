@@ -43,8 +43,11 @@ const unsubscribe = session.subscribe(() => draw(session.getState()));
 
 - `signalingUrl` is the full URL the application serves the sender's signaling endpoint at.
 - `iceTransportPolicy: "relay"` connects only through TURN, to test a relay.
-- Give the `<video>` element `tabindex="0"`, `muted`, `playsinline` and `autoplay`. It takes the
-  focus when pressed, and every key goes to the plugin while it has the focus.
+- Give the `<video>` element `tabindex="0"`, `muted`, `playsinline` and `autoplay`. The package
+  places a hidden `<textarea>` right after it, which takes the focus when the picture is pressed or
+  focused; while it has the focus, every key goes to the plugin except those an input method
+  composes with. The `<video>` itself does not keep the focus, so style a focused picture by the
+  textarea that follows it, `video:has(+ textarea:focus)`, rather than with `video:focus`.
 - The picture is the region 1:1 in CSS pixels: size the element to `state.region`.
 
 `getState()` gives a new object after each change, so React applications can use it with
@@ -72,9 +75,10 @@ const unsubscribe = session.subscribe(() => draw(session.getState()));
   pixels. When the plugin hides its cursor during a drag, the drag goes on
   under Pointer Lock.
 - Keys go by their macOS virtual key code, taken from `KeyboardEvent.code`, with the characters
-  the key gives. A key AppKit has no code for sends its text instead. While an input method, such
-  as Korean or Japanese, composes text, its keys go without characters, and the composed text is
-  not sent.
+  the key gives. A key AppKit has no code for sends its text instead. Keys an input method, such
+  as Korean or Japanese, composes with are left to it, and the text it composes goes to the plugin
+  as typed text, as does text that comes in without a key, from an emoji picker, dictation or a
+  paste from the browser's menu. Pressing the picture during a composition commits it first.
 - On a Mac, the browser applies Option to `key`, so the characters a letter or digit gives
   ignoring modifiers, with Option held, are those a US layout places there.
 - `state.cursor` is the plugin's cursor as CSS, for the page to set on the video.

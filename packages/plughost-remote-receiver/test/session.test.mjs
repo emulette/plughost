@@ -76,7 +76,50 @@ function browser() {
     offers.push({ url, authorization: init.headers.authorization });
     return { ok: true, json: async () => ({ type: "answer", sdp: "v=0" }) };
   };
-  globalThis.document = { pointerLockElement: null, exitPointerLock() {} };
+  /** An element that keeps its listeners, for the key sink the input puts after the picture. */
+  class Element {
+    listeners = new Map();
+    style = {};
+    value = "";
+    focused = 0;
+    removed = false;
+    setAttribute() {}
+    getAttribute() {
+      return null;
+    }
+    addEventListener(type, handler) {
+      this.listeners.set(type, handler);
+    }
+    removeEventListener(type) {
+      this.listeners.delete(type);
+    }
+    focus() {
+      this.focused += 1;
+    }
+    blur() {
+      this.fire("blur");
+    }
+    remove() {
+      this.removed = true;
+    }
+    /** The browser fires `type` with `fields` at the element; whether the default action was prevented. */
+    fire(type, fields = {}) {
+      let prevented = false;
+      this.listeners.get(type)?.({ ...fields, preventDefault: () => (prevented = true), stopPropagation() {} });
+      return prevented;
+    }
+  }
+  const sinks = [];
+  globalThis.document = {
+    pointerLockElement: null,
+    activeElement: null,
+    exitPointerLock() {},
+    createElement() {
+      const element = new Element();
+      sinks.push(element);
+      return element;
+    },
+  };
   globalThis.requestAnimationFrame = () => 0;
   globalThis.cancelAnimationFrame = () => {};
   const video = {
@@ -85,9 +128,12 @@ function browser() {
     videoHeight: 0,
     addEventListener() {},
     removeEventListener() {},
+    getAttribute: () => null,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+    after() {},
     play: async () => {},
   };
-  return { peers, offers, video };
+  return { peers, offers, video, sinks };
 }
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
@@ -205,6 +251,82 @@ test("panels wait their turn and the first is answered first", async () => {
   assert.equal(session.getState().panel.panel, 2);
   peer.tell({ t: "panel-finished", panel: 2 });
   assert.equal(session.getState().panel, null);
+});
+
+test("keys an input method composes with are left to it, and the composed text goes as typed text", async () => {
+  const page = browser();
+  open(page);
+  await settled();
+  const [peer] = page.peers;
+  peer.become("connected");
+  const [sink] = page.sinks;
+
+  const composing = { key: "Process", code: "KeyG", keyCode: 229, isComposing: false, repeat: false };
+  assert.equal(sink.fire("keydown", composing), false);
+  assert.equal(sink.fire("keydown", { ...composing, isComposing: true }), false);
+  sink.value = "한";
+  sink.fire("compositionend", { data: "한" });
+  const typed = { key: "a", code: "KeyA", keyCode: 65, isComposing: false, repeat: false };
+  assert.equal(sink.fire("keydown", typed), true);
+
+  assert.deepEqual(
+    peer.sent.filter((message) => message.t === "text" || message.t === "key").map((message) => [message.t, message.text ?? message.chars]),
+    [
+      ["text", "한"],
+      ["key", "a"],
+    ],
+  );
+  assert.equal(sink.value, "");
+});
+
+test("the plugin hears the modifiers change and the keys it holds come up while an input method composes", async () => {
+  const page = browser();
+  open(page);
+  await settled();
+  const [peer] = page.peers;
+  peer.become("connected");
+  const [sink] = page.sinks;
+  const key = (key, code, fields = {}) => ({ key, code, keyCode: 0, isComposing: false, repeat: false, shiftKey: false, ...fields });
+
+  sink.fire("keydown", key("Shift", "ShiftLeft", { shiftKey: true }));
+  sink.fire("keydown", key("ArrowLeft", "ArrowLeft"));
+  sink.fire("compositionstart");
+  assert.equal(sink.fire("keyup", key("Shift", "ShiftLeft", { keyCode: 229, isComposing: true })), false);
+  assert.equal(sink.fire("keyup", key("ArrowLeft", "ArrowLeft", { keyCode: 229, isComposing: true })), false);
+  sink.fire("keydown", key("ArrowRight", "ArrowRight", { keyCode: 229, isComposing: true }));
+  sink.fire("keyup", key("ArrowRight", "ArrowRight", { keyCode: 229, isComposing: true }));
+
+  assert.deepEqual(
+    peer.sent.filter((message) => message.t === "mods" || message.t === "key").map((message) => [message.t, message.code ?? null, message.down ?? null, message.mods]),
+    [
+      ["mods", null, null, 1],
+      ["key", 123, true, 0],
+      ["mods", null, null, 0],
+      ["key", 123, false, 0],
+    ],
+  );
+});
+
+test("text that comes in without a composition goes as typed text", async () => {
+  const page = browser();
+  open(page);
+  await settled();
+  const [peer] = page.peers;
+  peer.become("connected");
+  const [sink] = page.sinks;
+
+  sink.value = "🎹";
+  sink.fire("input", { isComposing: false });
+  sink.value = "하";
+  sink.fire("input", { isComposing: true });
+  sink.fire("compositionend", { data: "한" });
+  sink.fire("input", { isComposing: false });
+
+  assert.deepEqual(
+    peer.sent.filter((message) => message.t === "text").map((message) => message.text),
+    ["🎹", "한"],
+  );
+  assert.equal(sink.value, "");
 });
 
 test("a lost connection asks whether the session runs and ends it when the server no longer has it", async () => {

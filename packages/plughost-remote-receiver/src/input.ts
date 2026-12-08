@@ -168,6 +168,9 @@ const DOM_DELTA_PAGE = 2;
 
 const MODIFIER_KEYS = ["Shift", "Control", "Alt", "Meta", "CapsLock"];
 
+/** `KeyboardEvent.keyCode` of a key an input method handles, as browsers report it. */
+const COMPOSING_KEY_CODE = 229;
+
 function isMac(): boolean {
   return typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent);
 }
@@ -318,7 +321,10 @@ export interface RemoteInput {
  * Turns the picture's pointer, wheel and key events into input in region
  * points. Moves go out once per animation frame; while the plugin hides the
  * cursor during a drag (an endless knob), the drag goes on as relative
- * motion under pointer lock.
+ * motion under pointer lock. Keys go through a hidden textarea placed after
+ * the picture, which takes the focus when the picture is pressed or focused:
+ * a browser composes text with an input method only in an editable element,
+ * and the composed text goes to the plugin as typed text.
  */
 export function attachInput(
   surface: HTMLElement,
@@ -327,7 +333,41 @@ export function attachInput(
   return new SurfaceInput(surface, host);
 }
 
+/** Whether a key belongs to the input method composing text, which the browser must be left to handle. */
+function composingKey(event: KeyboardEvent): boolean {
+  return event.isComposing || event.keyCode === COMPOSING_KEY_CODE;
+}
+
+/** The hidden element the keys go through, there to give the browser's input method an editable target. */
+function keySink(surface: HTMLElement): HTMLTextAreaElement {
+  const sink = document.createElement("textarea");
+  // It holds the focus in the picture's place, so it goes by the picture's name.
+  const label = surface.getAttribute("aria-label");
+  if (label !== null) sink.setAttribute("aria-label", label);
+  sink.setAttribute("autocomplete", "off");
+  sink.setAttribute("autocapitalize", "off");
+  sink.spellcheck = false;
+  sink.tabIndex = -1;
+  Object.assign(sink.style, {
+    position: "fixed",
+    width: "1px",
+    height: "1px",
+    padding: "0",
+    border: "0",
+    opacity: "0",
+    resize: "none",
+    overflow: "hidden",
+    pointerEvents: "none",
+  });
+  return sink;
+}
+
 class SurfaceInput implements RemoteInput {
+  private readonly sink: HTMLTextAreaElement;
+  /** Keys the plugin was told are down, whose release it must hear even if an input method takes it. */
+  private readonly downKeys = new Set<string>();
+  private composing = false;
+  private refocusing = false;
   private pressed = false;
   private button: PointerButton = "left";
   private move: { x: number; y: number; mods: number } | null = null;
@@ -341,16 +381,20 @@ class SurfaceInput implements RemoteInput {
     private readonly surface: HTMLElement,
     private readonly host: RemoteInputHost,
   ) {
-    const on = <K extends keyof HTMLElementEventMap>(
-      type: K,
-      handler: (event: HTMLElementEventMap[K]) => void,
-      options?: AddEventListenerOptions,
-    ) => {
-      surface.addEventListener(type, handler, options);
-      this.removers.push(() =>
-        surface.removeEventListener(type, handler, options),
-      );
-    };
+    this.sink = keySink(surface);
+    const listen =
+      (target: HTMLElement) =>
+      <K extends keyof HTMLElementEventMap>(
+        type: K,
+        handler: (event: HTMLElementEventMap[K]) => void,
+        options?: AddEventListenerOptions,
+      ) => {
+        target.addEventListener(type, handler, options);
+        this.removers.push(() =>
+          target.removeEventListener(type, handler, options),
+        );
+      };
+    const on = listen(surface);
     on("pointerdown", (event) => this.down(event));
     on("pointermove", (event) => this.moved(event));
     on("pointerup", (event) => this.up(event));
@@ -361,9 +405,26 @@ class SurfaceInput implements RemoteInput {
     });
     on("contextmenu", (event) => event.preventDefault());
     on("wheel", (event) => this.wheel(event), { passive: false });
-    on("keydown", (event) => this.key(event, true));
-    on("keyup", (event) => this.key(event, false));
-    on("blur", () => this.host.send({ t: "release" }));
+    on("focus", () => this.focusKeys(null));
+    const { sink } = this;
+    const onSink = listen(sink);
+    onSink("keydown", (event) => this.key(event, true));
+    onSink("keyup", (event) => this.key(event, false));
+    onSink("compositionstart", () => {
+      this.composing = true;
+    });
+    onSink("compositionend", (event) => this.composed(event));
+    // Text that comes in without a composition: an emoji picker, dictation, a paste from the menu.
+    onSink("input", (event) => {
+      if (!(event as InputEvent).isComposing) this.typed(sink.value);
+    });
+    onSink("blur", () => {
+      if (this.refocusing) return;
+      this.downKeys.clear();
+      this.host.send({ t: "release" });
+    });
+    surface.after(sink);
+    if (document.activeElement === surface) this.focusKeys(null);
     const tick = () => {
       this.flush();
       this.frame = requestAnimationFrame(tick);
@@ -374,6 +435,10 @@ class SurfaceInput implements RemoteInput {
   detach(): void {
     cancelAnimationFrame(this.frame);
     for (const remove of this.removers) remove();
+    // The picture takes the focus back, for the input attached to it next.
+    if (document.activeElement === this.sink)
+      this.surface.focus({ preventScroll: true });
+    this.sink.remove();
     if (document.pointerLockElement === this.surface)
       document.exitPointerLock();
   }
@@ -414,9 +479,30 @@ class SurfaceInput implements RemoteInput {
     }
   }
 
+  /**
+   * Gives the key sink the focus, at `at` in the page, where an input method
+   * shows its candidates; for none, where it last was, or the picture's corner.
+   */
+  private focusKeys(at: { x: number; y: number } | null): void {
+    const { style } = this.sink;
+    if (at !== null || style.left === "") {
+      const corner = this.surface.getBoundingClientRect();
+      const place = at ?? { x: corner.left, y: corner.top };
+      style.left = `${place.x}px`;
+      style.top = `${place.y}px`;
+    }
+    this.sink.focus({ preventScroll: true });
+  }
+
   private down(event: PointerEvent): void {
     event.preventDefault();
-    this.surface.focus();
+    if (this.composing) {
+      // Leaving the sink makes the browser commit the composition, so its text goes before the press.
+      this.refocusing = true;
+      this.sink.blur();
+      this.refocusing = false;
+    }
+    this.focusKeys({ x: event.clientX, y: event.clientY });
     if (this.host.dismissMenu()) return;
     const button = pointerButton(event.button);
     if (button === null) return;
@@ -489,12 +575,38 @@ class SurfaceInput implements RemoteInput {
   }
 
   private key(event: KeyboardEvent, down: boolean): void {
-    // Every key belongs to the plugin while the picture has focus, Escape included.
-    event.preventDefault();
-    event.stopPropagation();
-    if (down && event.key === "Escape" && this.host.dismissMenu()) return;
+    if (composingKey(event)) {
+      // A key the input method composes with is its own, and the composed text
+      // goes when it ends; the plugin still hears the modifiers change and the
+      // release of a key it was told is down, or they would stay held for it.
+      const released = !down && this.downKeys.has(event.code);
+      if (!MODIFIER_KEYS.includes(event.key) && !released) return;
+    } else {
+      // Every other key belongs to the plugin while the keys have focus, Escape included.
+      event.preventDefault();
+      event.stopPropagation();
+      if (down && event.key === "Escape" && this.host.dismissMenu()) return;
+    }
     const message = keyMessage(event, down, () => this.nextSeq());
-    if (message) this.host.send(message);
+    if (message === null) return;
+    if (message.t === "key") {
+      if (down) this.downKeys.add(event.code);
+      else this.downKeys.delete(event.code);
+    }
+    this.host.send(message);
+  }
+
+  private composed(event: CompositionEvent): void {
+    this.composing = false;
+    this.sink.value = "";
+    if (event.data) {
+      this.host.send({ t: "text", seq: this.nextSeq(), text: event.data });
+    }
+  }
+
+  private typed(text: string): void {
+    this.sink.value = "";
+    if (text) this.host.send({ t: "text", seq: this.nextSeq(), text });
   }
 
   /** A drag the plugin hides the cursor for goes on under pointer lock. */
