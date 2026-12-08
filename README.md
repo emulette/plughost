@@ -199,6 +199,17 @@ Pass the helper's path to `Scanner::new` and `Chain::spawn`, and build it from t
 version as the app. The [plughost-helper README](https://github.com/emulette/plughost/blob/v0.2.12/crates/plughost-helper/README.md) explains
 how to package it on macOS.
 
+## Remote editing
+
+On macOS, `plughost-remote-sender` lets a person work a chain's plugin editors from a browser:
+it shows each session on a display of its own, streams the editors' picture and the preview's
+sound over WebRTC, and takes the viewer's pointer and keyboard. The npm package
+`plughost-remote-receiver` is the browser side. The
+[sender's README](https://github.com/emulette/plughost/blob/v0.2.12/crates/plughost-remote-sender/README.md) is the
+guide, from preparing the Mac to the management API, and the
+[remote editor example](https://github.com/emulette/plughost/blob/v0.2.12/examples/remote-editor/README.md) starts
+with one command from a checkout.
+
 ## Crates
 
 Most apps need only `plughost`, plus `plughost-helper` for the helper.

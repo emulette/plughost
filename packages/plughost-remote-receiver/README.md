@@ -1,25 +1,132 @@
 # plughost-remote-receiver
 
 Works a [plughost](https://crates.io/crates/plughost) remote editor session in the browser, from
-the server that `plughost-remote-sender` runs: it connects over WebRTC, shows the editor's
-picture as a `MediaStream`, plays the preview's sound through an AudioWorklet, turns the viewer's
-pointer and keyboard into input for the editor, and keeps the session's state (windows, menus,
-panels, transport, idle time) for the application's interface to draw. It depends on no UI
-framework; React applications subscribe to the session with `useSyncExternalStore`.
+the server that [`plughost-remote-sender`](https://crates.io/crates/plughost-remote-sender) runs:
+it connects over WebRTC, shows the editor's picture as a `MediaStream`, plays the preview's sound
+through an AudioWorklet, turns the viewer's pointer and keyboard into input for the editor, and
+keeps the session's state (windows, menus, panels, transport, idle time) for the application's
+interface to draw. It depends on no UI framework; its one peer dependency is
+[zod](https://zod.dev).
 
-The AudioWorklet loads only on secure pages (HTTPS or localhost). The package loads it with
+The [sender's README](https://github.com/emulette/plughost/blob/v0.2.12/crates/plughost-remote-sender/README.md)
+describes the whole system: how a session runs, preparing the Mac, the
+management API and the network. The
+[remote editor example](https://github.com/emulette/plughost/blob/v0.2.12/examples/remote-editor/README.md)
+uses this package from a plain page.
+
+## Joining a session
+
+The application's server opens the session through the sender's management API. Its page then
+creates the session with a `<video>` element and two callbacks:
+
+```js
+import { createRemoteSession } from "plughost-remote-receiver";
+
+const session = createRemoteSession({
+  video: document.querySelector("video"),
+  // A fresh token for each connection, from the application's server, which asks the sender's
+  // POST /sessions/{id}/token with its management key.
+  getToken: async () => {
+    const { token, iceServers } = await myServer.token(sessionId);
+    return {
+      signalingUrl: "https://example.com/remote/rtc",
+      token,
+      iceServers,
+      iceTransportPolicy: "all",
+    };
+  },
+  // Whether the session still runs, asked while the connection is lost.
+  checkSession: () => myServer.sessionRuns(sessionId),
+});
+const unsubscribe = session.subscribe(() => draw(session.getState()));
+```
+
+- `signalingUrl` is the full URL the application serves the sender's signaling endpoint at.
+- `iceTransportPolicy: "relay"` connects only through TURN, to test a relay.
+- Give the `<video>` element `tabindex="0"`, `muted`, `playsinline` and `autoplay`. It takes the
+  focus when pressed, and every key goes to the plugin while it has the focus.
+- The picture is the region 1:1 in CSS pixels: size the element to `state.region`.
+
+`getState()` gives a new object after each change, so React applications can use it with
+`useSyncExternalStore(session.subscribe, session.getState)`.
+
+## Connection
+
+- `state.connection` is `connecting`, `open` or `closed`.
+- When the connection drops, or no token comes, while the session may still run, `state.lost` is
+  set and `checkSession` is called every ten seconds. When it answers false, `state.ended` is set
+  with no reason.
+- `reconnect()` connects again with a fresh token from `getToken`. The page decides when, for
+  example with a button while `lost` is set. Each token admits one offer. The sound stops with
+  the old connection; start it again from a person's gesture.
+- When the server ends the session, `state.ended.reason` tells why: `IDLE`, `CLOSED`,
+  `SERVER_STOPPED` or `SESSION_FAILED`.
+- The package and the sender come from the same plughost release. A sender whose `hello` tells
+  another `PROTOCOL_VERSION` is left, with `state.otherProtocol` set, until `reconnect()`.
+- `close()` ends this viewer's connection; the application's server closes the session.
+
+## Input
+
+- Pointer presses, moves, drags and the wheel over the picture go to the plugin. A press counts as
+  a double or triple click when it follows the last with the same button within 500 ms and 4
+  pixels. When the plugin hides its cursor during a drag, the drag goes on
+  under Pointer Lock.
+- Keys go by their macOS virtual key code, taken from `KeyboardEvent.code`, with the characters
+  the key gives. A key AppKit has no code for sends its text instead. While an input method, such
+  as Korean or Japanese, composes text, its keys go without characters, and the composed text is
+  not sent.
+- On a Mac, the browser applies Option to `key`, so the characters a letter or digit gives
+  ignoring modifiers, with Option held, are those a US layout places there.
+- `state.cursor` is the plugin's cursor as CSS, for the page to set on the video.
+
+## Sound
+
+Browsers start sound only after a person's gesture, and give audio worklets only to secure pages
+(HTTPS or localhost). Call `play()` or `startAudio()` from a click or key handler. Each returns
+false when the browser gives no sound. `state.audioOn` tells whether the sound runs.
+
+The package loads its worklet with
 `new URL("./preview-player.worklet.js", import.meta.url)`, which webpack, Next.js and Vite
-resolve. Webpack and Next.js emit the worklet as a file; a Vite production build inlines it as a
+resolve. Webpack and Next.js emit the worklet as a file. A Vite production build inlines it as a
 `data:` URL, which a Content Security Policy must allow in `script-src` unless
 `build.assetsInlineLimit` keeps it a file.
+
+Under a nonce-based policy with `'strict-dynamic'`, such as
+`script-src 'self' 'nonce-…' 'strict-dynamic'`, Chrome loads the worklet when the package was
+loaded from a nonced script. A policy with only a nonce, without `'strict-dynamic'` or the
+worklet's origin, blocks it.
+
+## Drawing the session
+
+The session's state holds what the page draws over or beside the picture:
+
+- `windows`: the plugin's dialogs and popups, front to back. `headerStrip` and `headerCovered`
+  place a title bar the page draws for each. `createWindowDrag` moves one, sending at most one
+  move every 50 ms and the last one when dropped. `moveWindow` and `closeWindow` act directly.
+- `menu` and `menuWindows`: a menu the plugin opened, which the page draws itself.
+  `menuPlacement` places it and the covers over the plugin's own menu windows. `chooseMenu(path)`
+  answers with the item's path, and `dismissMenu()` closes it without a choice, as Escape does.
+- `panel`: an open or save panel, with the folder's name and its entries' names. Answer it with
+  `answerPanel(names)`, or `answerPanel(null)` to cancel. Panels after it wait.
+- `transport`: the preview's position, length, file and switches. `play`, `stop`, `seek`, `loop`,
+  `bypass` and `file(index)` drive it.
+- `nested` and `chainChangeable`: while the plugin shows its own dialog, menu or panel, the
+  application should not change the chain.
+- `idleEndsAt`: when this viewer expects the server to end the session, from its own input and
+  transport and the idle limit. The server's clock also restarts on other viewers' input and on
+  the management API's changes, such as the application's own controls make; call `acted()` for
+  those so `idleEndsAt` follows. `acted()` sends nothing.
+- `note`: the latest thing a person should see, such as an editor closing, the display going
+  away, or the plugin asking to open a URL. Each kind is an enum value, so the application picks
+  its own wording.
+
+## Contract
 
 The wire's contract is a pair of JSON Schemas made from the sender's Rust types, shipped in
 `schema/`: `remote-management.json` for the management API's requests and answers, which an
 application's server can make its client's types from, and `remote-viewer.json` for the messages
-on the `control` channel. Both import as `plughost-remote-receiver/schema/<name>.json`. The package's types and its check of each server message come from
-them; a message the contract does not hold is dropped. The package and `plughost-remote-sender`
-come from the same plughost release: a sender whose `hello` tells another `PROTOCOL_VERSION`, or
-none, is left, and the session's state says so in `otherProtocol`. `npm run generate` makes the types
-again after the schemas change.
+on the `control` channel. Both import as `plughost-remote-receiver/schema/<name>.json`. The
+package's types and its check of each server message come from them; a message the contract does
+not hold is dropped. `npm run generate` makes the types again after the schemas change.
 
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

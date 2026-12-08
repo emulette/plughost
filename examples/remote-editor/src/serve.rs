@@ -178,7 +178,7 @@ fn shown(listen: SocketAddr) -> String {
 }
 
 /// Serves until the server fails or Ctrl-C, meanwhile ending the sessions no one did anything in for the idle limit,
-/// and at the end every session, so no helper outlives the example.
+/// and at the end every session, which tells its viewers the example stopped.
 async fn serve(
     listener: tokio::net::TcpListener,
     tls: Option<tokio_native_tls::TlsAcceptor>,

@@ -30,6 +30,8 @@ docs.rs; this file covers behaviour that spans several types.
 - [plughost-helper](https://docs.rs/plughost-helper/0.2.12/plughost_helper/): helper runtime
 - [plughost-capture](https://docs.rs/plughost-capture/0.2.12/plughost_capture/): remote editor capture (macOS)
 - [plughost-remote-sender](https://docs.rs/plughost-remote-sender/0.2.12/plughost_remote_sender/): remote editor sessions in a browser over WebRTC (macOS)
+- [Remote editing guide](https://github.com/emulette/plughost/blob/v0.2.12/crates/plughost-remote-sender/README.md): how a remote editor session runs, preparing the Mac, session displays, the management API, network and troubleshooting
+- [plughost-remote-receiver](https://github.com/emulette/plughost/blob/v0.2.12/packages/plughost-remote-receiver/README.md): the browser side, on npm
 - [The plughost command](https://github.com/emulette/plughost/blob/v0.2.12/crates/plughost-cli/README.md): check, run and render options
 - [Changelog](https://github.com/emulette/plughost/blob/v0.2.12/CHANGELOG.md)
 
@@ -42,6 +44,7 @@ its arguments, starting with the helper executable.
 - [render.rs](https://github.com/emulette/plughost/blob/v0.2.12/crates/plughost/examples/render.rs): offline batch render with recovery from a crash or hang
 - [realtime.rs](https://github.com/emulette/plughost/blob/v0.2.12/crates/plughost/examples/realtime.rs): realtime playback on the default output device, recovery included
 - [editor.rs](https://github.com/emulette/plughost/blob/v0.2.12/crates/plughost/examples/editor.rs): open a plugin's native editor
+- [remote-editor](https://github.com/emulette/plughost/blob/v0.2.12/examples/remote-editor/README.md): work plugin editors from a browser with the remote sender and receiver; `examples/remote-editor/run.sh` (macOS)
 
 ## Deployment
 
