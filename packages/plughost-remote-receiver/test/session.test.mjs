@@ -11,6 +11,7 @@ function browser() {
     readyState = "open";
     sent = [];
     onmessage = null;
+    onclose = null;
     constructor(label) {
       this.label = label;
     }
@@ -59,6 +60,12 @@ function browser() {
     become(state) {
       this.connectionState = state;
       this.onconnectionstatechange();
+    }
+    /** The server closes its side of the control channel. */
+    hangUp() {
+      const control = this.channels.get("control");
+      control.readyState = "closed";
+      control.onclose();
     }
     get sent() {
       return this.channels.get("control").sent;
@@ -228,6 +235,30 @@ test("a lost connection asks whether the session runs and ends it when the serve
   await settled();
 
   assert.deepEqual(session.getState().ended, { reason: null });
+  assert.equal(session.getState().lost, false);
+});
+
+test("the server closing the control channel is a lost connection at once, after its end no loss", async () => {
+  const page = browser();
+  const session = open(page);
+  await settled();
+  const [peer] = page.peers;
+  peer.become("connected");
+  peer.hangUp();
+  await settled();
+
+  assert.equal(session.getState().connection, "closed");
+  assert.equal(session.getState().lost, true);
+
+  session.reconnect();
+  await settled();
+  const second = page.peers[1];
+  second.become("connected");
+  second.tell({ t: "ended", reason: "CLOSED" });
+  second.hangUp();
+  await settled();
+
+  assert.deepEqual(session.getState().ended, { reason: "CLOSED" });
   assert.equal(session.getState().lost, false);
 });
 

@@ -150,15 +150,16 @@ const KEY_CHARACTERS: Readonly<Record<string, string>> = {
   Tab: "\t",
   Escape: "\u001b",
   Backspace: "\u007f",
-  ArrowUp: "",
-  ArrowDown: "",
-  ArrowLeft: "",
-  ArrowRight: "",
-  Delete: "",
-  Home: "",
-  End: "",
-  PageUp: "",
-  PageDown: "",
+  // NSUpArrowFunctionKey and the other navigation keys' characters.
+  ArrowUp: "\uf700",
+  ArrowDown: "\uf701",
+  ArrowLeft: "\uf702",
+  ArrowRight: "\uf703",
+  Delete: "\uf728",
+  Home: "\uf729",
+  End: "\uf72b",
+  PageUp: "\uf72c",
+  PageDown: "\uf72d",
 };
 
 /** `WheelEvent.deltaMode` values, which exist only where `WheelEvent` does. */

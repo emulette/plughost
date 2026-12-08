@@ -110,6 +110,25 @@ test("function keys carry the characters AppKit gives them", () => {
   assert.equal(sent({ key: "ContextMenu", code: "ContextMenu" }).chars, "");
 });
 
+test("arrow and navigation keys carry the characters AppKit gives them", () => {
+  const characters = {
+    ArrowUp: "\uf700",
+    ArrowDown: "\uf701",
+    ArrowLeft: "\uf702",
+    ArrowRight: "\uf703",
+    Delete: "\uf728",
+    Home: "\uf729",
+    End: "\uf72b",
+    PageUp: "\uf72c",
+    PageDown: "\uf72d",
+  };
+  for (const [code, expected] of Object.entries(characters)) {
+    const message = sent({ key: code, code });
+    assert.equal(message.chars, expected, code);
+    assert.equal(message.bare, expected, code);
+  }
+});
+
 test("a connection that lost its path for a while is not closed", () => {
   assert.equal(connectionState("disconnected"), null);
   assert.equal(connectionState("connecting"), null);

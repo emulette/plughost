@@ -105,6 +105,10 @@ export class RemoteConnection {
       const state = connectionState(this.pc.connectionState);
       if (state) events.state(state);
     };
+    // The sender closing its side closes the channel at once; ICE would tell it only on failing, about 30 s later.
+    this.control.onclose = () => {
+      if (!this.closed) events.state("closed");
+    };
     void this.negotiate(join.signalingUrl, join.token).catch(() => {
       if (!this.closed) events.state("closed");
     });
