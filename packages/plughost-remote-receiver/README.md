@@ -49,6 +49,8 @@ const unsubscribe = session.subscribe(() => draw(session.getState()));
   it (see the keys below). The `<video>` itself does not keep the focus, so style a focused picture by the
   textarea that follows it, `video:has(+ textarea:focus)`, rather than with `video:focus`.
 - The picture is the region 1:1 in CSS pixels: size the element to `state.region`.
+- While the input is attached, the element's `touch-action` is `none`, so a touch drag on it goes
+  to the plugin rather than scrolling or zooming the page. Its own value comes back on `close()`.
 
 `getState()` gives a new object after each change, so React applications can use it with
 `useSyncExternalStore(session.subscribe, session.getState)`.
@@ -56,6 +58,10 @@ const unsubscribe = session.subscribe(() => draw(session.getState()));
 ## Connection
 
 - `state.connection` is `connecting`, `open` or `closed`.
+- Each connection starts with the server's `hello` and its whole state; a `hello` replaces the
+  windows, menus, panels and depth the viewer held. The server sends them again when this viewer
+  fell behind.
+- An offer that has no answer within 15 seconds loses the connection.
 - When the connection drops, or no token comes, while the session may still run, `state.lost` is
   set and `checkSession` is called every ten seconds. When it answers false, `state.ended` is set
   with no reason.
@@ -73,14 +79,21 @@ const unsubscribe = session.subscribe(() => draw(session.getState()));
 - Pointer presses, moves, drags and the wheel over the picture go to the plugin. A press counts as
   a double or triple click when it follows the last with the same button within 500 ms and 4
   pixels. When the plugin hides its cursor during a drag, the drag goes on
-  under Pointer Lock.
+  under Pointer Lock, or in absolute moves where the browser refuses it. A press the browser
+  cancels, for a gesture or an alert, comes up where the pointer last was.
 - Keys go by their macOS virtual key code, taken from `KeyboardEvent.code`, with the characters
   the key gives. Keys an input method, such as Korean or Japanese, composes with, keys without a
   code (a phone keyboard's letters) and Backspace over text written so are left to the textarea:
   what it gains goes to the plugin as typed text and what it loses as Backspace, so a keyboard that
   joins a letter to the one before it, as an iPhone's Korean keyboard does, types the syllable.
   Text that comes in without a key, from an emoji picker, dictation or a paste from the browser's
-  menu, goes the same way. Pressing the picture during a composition commits it first.
+  menu, goes the same way. Pressing the picture during a composition commits it first. A key
+  without a code that has a macOS key code by its `key`, such as a phone keyboard's Backspace or
+  Enter, goes as that key while the textarea holds no text.
+- AltGr only picks the character a key types: the plugin hears no Command, Control or Option with
+  it.
+- A Mac browser fires no `keyup` for a key released while Command is down, so the plugin hears
+  every key it holds come up when Command does.
 - On a Mac, the browser applies Option to `key`, so the characters a letter or digit gives
   ignoring modifiers, with Option held, are those a US layout places there.
 - `state.cursor` is the plugin's cursor as CSS, for the page to set on the video.
@@ -117,9 +130,11 @@ The session's state holds what the page draws over or beside the picture:
 - `transport`: the preview's position, length, file and switches. `play`, `stop`, `seek`, `loop`,
   `bypass` and `file(index)` drive it.
 - `nested` and `chainChangeable`: while the plugin shows its own dialog, menu or panel, the
-  application should not change the chain.
-- `idleEndsAt`: when this viewer expects the server to end the session, from its own input and
-  transport and the idle limit. The server's clock also restarts on other viewers' input and on
+  application should not change the chain. `chainChangeable` is also false until the open
+  connection's `hello` came.
+- `idleEndsAt`: when this viewer expects the server to end the session, from the time the server
+  gave in its `hello`, this viewer's own input and transport since, and the idle limit. The
+  viewer's own input moves it at most once a second. The server's clock also restarts on other viewers' input and on
   the management API's changes, such as the application's own controls make; call `acted()` for
   those so `idleEndsAt` follows. `acted()` sends nothing.
 - `note`: the latest thing a person should see, such as an editor closing, the display going

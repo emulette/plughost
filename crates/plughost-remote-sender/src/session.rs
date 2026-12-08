@@ -33,7 +33,7 @@ use crate::preview::{Playback, PreviewAudio, SharedPlayback, Timing};
 use crate::protocol::{self, Ending, FromViewer, Passed};
 use crate::video::encoder::{Encoded, Encoder, Totals};
 use crate::wire::{ChainTold, PanelTold, ToViewer, WarningCode};
-use crate::worker::{self, Reply, Request, Saved, Worker};
+use crate::worker::{self, Reply, Request, SavedChain, Worker};
 
 /// How long the window server may take to list the editor's window for capture.
 const LISTING: Duration = Duration::from_secs(5);
@@ -49,7 +49,7 @@ const END_GRACE: Duration = Duration::from_secs(30);
 
 /// What viewers receive.
 #[derive(Clone)]
-pub enum Out {
+pub(crate) enum Out {
     /// A notice or a state change, as JSON for the `control` channel.
     Text(Arc<String>),
     Video(Arc<Encoded>),
@@ -93,7 +93,7 @@ impl Latest {
 }
 
 /// A plugin to load into a slot of a chain.
-pub struct Slot {
+pub(crate) struct Slot {
     pub id: PluginId,
     pub plugin: PluginRef,
     /// Its vendor and name.
@@ -106,7 +106,9 @@ pub struct Slot {
 
 /// A plugin of a session's chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Plugin {
+    /// Its identifier, as the sender's plugin list gives it.
     pub id: PluginId,
     /// Its vendor and name.
     pub title: String,
@@ -115,7 +117,7 @@ pub struct Plugin {
 }
 
 impl Plugin {
-    pub fn of(slot: &Slot) -> Self {
+    pub(crate) fn of(slot: &Slot) -> Self {
         Self {
             id: slot.id.clone(),
             title: slot.title.clone(),
@@ -126,6 +128,7 @@ impl Plugin {
 
 /// A session's chain as it stands.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct View {
     /// The plugins, in slot order.
     pub plugins: Vec<Plugin>,
@@ -161,15 +164,20 @@ impl View {
     }
 
     /// The `chain` message that tells viewers the chain or the shown editor changed.
-    pub fn message(&self) -> ToViewer {
+    pub(crate) fn message(&self) -> ToViewer {
         ToViewer::Chain { chain: self.told() }
     }
 }
 
-pub struct Session {
+/// A running plugin editor session, which any number of viewers may join. [`RemoteSender::close`] ends it.
+///
+/// [`RemoteSender::close`]: crate::RemoteSender::close
+pub struct RemoteSession {
+    /// The session's number, which the management API and the viewers' tokens name it by.
     pub id: u64,
     /// The session display the session's region is in.
     pub display: u32,
+    /// When it started.
     pub started: Instant,
     view: Arc<Mutex<View>>,
     /// What the preview plays and how.
@@ -197,10 +205,12 @@ pub struct Session {
     helper: Mutex<Option<HelperMonitor>>,
     /// Ends the chain's helper when it does not exit in time.
     canceller: ChainCanceller,
+    /// Set once the session has ended, before its viewers are told.
+    ended: AtomicBool,
 }
 
 /// What a session needs from the sender.
-pub struct Setup {
+pub(crate) struct Setup {
     pub id: u64,
     pub helper: PathBuf,
     pub host: HostIdentity,
@@ -219,13 +229,13 @@ pub struct Setup {
     pub app: Arc<dyn App>,
 }
 
-pub fn send_text(out: &broadcast::Sender<Out>, message: &ToViewer) {
+pub(crate) fn send_text(out: &broadcast::Sender<Out>, message: &ToViewer) {
     // No viewer is connected when the send fails; one that joins gets the state it needs from `welcome`.
     let _ = out.send(Out::Text(Arc::new(message.to_text())));
 }
 
 /// Logs what went wrong in a session that runs on and warns its viewers of it.
-pub fn warn(out: &broadcast::Sender<Out>, code: WarningCode, detail: &str) {
+pub(crate) fn warn(out: &broadcast::Sender<Out>, code: WarningCode, detail: &str) {
     tracing::warn!(?code, "{detail}");
     send_text(out, &protocol::warning(code, detail));
 }
@@ -323,7 +333,7 @@ fn start_capture(
     }
 }
 
-impl Session {
+impl RemoteSession {
     /// Starts the session; blocks while the chain loads and the editor of its first plugin opens.
     ///
     /// # Errors
@@ -331,7 +341,7 @@ impl Session {
     /// Fails when the helper or a plugin refuses the chain, its region or its editor, when the capture
     /// does not start or the window server does not list the editor's window in time, when the panel
     /// folder cannot be made, or when a thread does not start.
-    pub fn start(setup: Setup) -> Result<Arc<Self>, SessionError> {
+    pub(crate) fn start(setup: Setup) -> Result<Arc<Self>, SessionError> {
         let mut options = SpawnOptions::new(setup.host.clone(), setup.timeouts);
         options.remote = true;
         let slots: Vec<ChainSlot> = setup.chain.iter().map(worker::chain_slot).collect();
@@ -479,6 +489,7 @@ impl Session {
             requests: Mutex::new(Some(requests)),
             helper: Mutex::new(Some(helper)),
             canceller,
+            ended: AtomicBool::new(false),
         });
         let worker = Worker {
             session: setup.id,
@@ -505,31 +516,49 @@ impl Session {
     }
 
     /// Ends the session: the helper, the capture and the preview stop, and every viewer's connection closes. Viewers
-    /// still connected hold the session until their connections have closed.
-    pub fn end(&self, ending: &Ending) {
+    /// still connected hold the session until their connections have closed. `exited` runs once the helper has
+    /// exited, or was ended for not exiting in time.
+    pub(crate) fn end(&self, ending: &Ending, exited: impl FnOnce() + Send + 'static) {
+        self.ended.store(true, Ordering::Release);
         locks::lock(&self.requests).take();
-        if let Some(helper) = locks::lock(&self.helper).take() {
-            let canceller = self.canceller.clone();
-            let id = self.id;
-            let watched = thread::Builder::new()
-                .name(format!("chain-{id}-end"))
-                .spawn(move || {
-                    if helper.wait_for_exit(END_GRACE).is_none() {
-                        tracing::warn!(session = id, "{}", errors::HELPER_NOT_EXITED);
-                        canceller.cancel();
+        match locks::lock(&self.helper).take() {
+            Some(helper) => {
+                let canceller = self.canceller.clone();
+                let id = self.id;
+                let exited = Arc::new(Mutex::new(Some(exited)));
+                let watching = Arc::clone(&exited);
+                let watched = thread::Builder::new()
+                    .name(format!("chain-{id}-end"))
+                    .spawn(move || {
+                        if helper.wait_for_exit(END_GRACE).is_none() {
+                            tracing::warn!(session = id, "{}", errors::HELPER_NOT_EXITED);
+                            canceller.cancel();
+                        }
+                        if let Some(exited) = locks::lock(&watching).take() {
+                            exited();
+                        }
+                    });
+                if let Err(error) = watched {
+                    tracing::warn!(session = id, %error, "{}", errors::NO_END_THREAD);
+                    if let Some(exited) = locks::lock(&exited).take() {
+                        exited();
                     }
-                });
-            if let Err(error) = watched {
-                tracing::warn!(session = id, %error, "{}", errors::NO_END_THREAD);
+                }
             }
+            None => exited(),
         }
         send_text(&self.out, &protocol::ended(ending));
         // No viewer is connected when the send fails.
         let _ = self.out.send(Out::Ended);
     }
 
+    /// Whether the session has ended.
+    pub(crate) fn has_ended(&self) -> bool {
+        self.ended.load(Ordering::Acquire)
+    }
+
     /// How the session is to end at `now`, if it is: with its helper's lost connection, or idle.
-    pub fn ending(&self, now: Instant) -> Option<Ending> {
+    pub(crate) fn ending(&self, now: Instant) -> Option<Ending> {
         ending(
             locks::lock(&self.failure).clone(),
             *locks::lock(&self.last_input),
@@ -574,7 +603,7 @@ impl Session {
     /// as many plugins as it may, [`ChangeError::Layout`] when a plugin refuses the layout the chain
     /// then needs (the change is undone), and [`ChangeError::Plugin`] when the helper or a plugin
     /// fails, a slot past the chain's end included.
-    pub async fn insert(&self, slot: usize, plugin: Slot) -> Result<View, ChangeError> {
+    pub(crate) async fn insert(&self, slot: usize, plugin: Slot) -> Result<View, ChangeError> {
         self.touch();
         self.ask(|reply| Request::Insert {
             slot,
@@ -591,7 +620,7 @@ impl Session {
     /// Fails with [`ChangeError::Ended`] when the session has ended, [`ChangeError::NoSlot`] for a slot the chain
     /// does not have, [`ChangeError::Layout`] when a plugin refuses the layout the chain then needs
     /// (the change is undone), and [`ChangeError::Plugin`] when the helper or a plugin fails.
-    pub async fn replace(&self, slot: usize, plugin: Slot) -> Result<View, ChangeError> {
+    pub(crate) async fn replace(&self, slot: usize, plugin: Slot) -> Result<View, ChangeError> {
         self.touch();
         self.ask(|reply| Request::Replace {
             slot,
@@ -608,7 +637,7 @@ impl Session {
     /// Fails with [`ChangeError::Ended`] when the session has ended, [`ChangeError::NoSlot`] for a slot the chain
     /// does not have, [`ChangeError::Layout`] when a plugin refuses the layout the chain then needs
     /// (the change is undone), and [`ChangeError::Plugin`] when the helper or a plugin fails.
-    pub async fn remove(&self, slot: usize) -> Result<View, ChangeError> {
+    pub(crate) async fn remove(&self, slot: usize) -> Result<View, ChangeError> {
         self.touch();
         self.ask(|reply| Request::Remove { slot, reply }).await
     }
@@ -620,7 +649,7 @@ impl Session {
     /// Fails with [`ChangeError::Ended`] when the session has ended, [`ChangeError::NoSlot`] for a slot the chain
     /// does not have, [`ChangeError::Layout`] when a plugin refuses the layout the chain then needs
     /// (the change is undone), and [`ChangeError::Plugin`] when the helper or a plugin fails.
-    pub async fn move_slot(&self, from: usize, to: usize) -> Result<View, ChangeError> {
+    pub(crate) async fn move_slot(&self, from: usize, to: usize) -> Result<View, ChangeError> {
         self.touch();
         self.ask(|reply| Request::Move { from, to, reply }).await
     }
@@ -631,7 +660,7 @@ impl Session {
     ///
     /// Fails with [`ChangeError::Ended`] when the session has ended, and [`ChangeError::Plugin`] when
     /// the helper does not show the editor, for a slot the chain does not have too.
-    pub async fn show(&self, slot: usize) -> Result<View, ChangeError> {
+    pub(crate) async fn show(&self, slot: usize) -> Result<View, ChangeError> {
         self.touch();
         self.ask(|reply| Request::Show { slot, reply }).await
     }
@@ -643,7 +672,7 @@ impl Session {
     /// Fails with [`ChangeError::Ended`] when the session has ended, [`ChangeError::NoSlot`] for a slot the chain
     /// does not have, [`ChangeError::Layout`] when a plugin refuses the layout the chain then needs
     /// (the change is undone), and [`ChangeError::Plugin`] when the helper or a plugin fails.
-    pub async fn stereo_from(&self, slot: Option<usize>) -> Result<View, ChangeError> {
+    pub(crate) async fn stereo_from(&self, slot: Option<usize>) -> Result<View, ChangeError> {
         self.touch();
         self.ask(|reply| Request::StereoFrom { slot, reply }).await
     }
@@ -654,7 +683,7 @@ impl Session {
     ///
     /// Fails with [`ChangeError::Ended`] when the session has ended, [`ChangeError::NoSlot`] for a slot the chain
     /// does not have, and [`ChangeError::Plugin`] when the helper or the plugin fails.
-    pub async fn bypass(&self, slot: usize, bypass: bool) -> Result<View, ChangeError> {
+    pub(crate) async fn bypass(&self, slot: usize, bypass: bool) -> Result<View, ChangeError> {
         self.touch();
         self.ask(|reply| Request::Bypass {
             slot,
@@ -709,19 +738,20 @@ impl Session {
         send_text(&self.out, &message);
     }
 
-    /// Every slot's state, in slot order, with the editors' edits in them.
+    /// Every slot's state, in slot order, with the editors' edits in them, and the stereo start, as the chain stood
+    /// when it was saved.
     ///
     /// # Errors
     ///
     /// Fails with [`ChangeError::Ended`] when the session has ended, and with [`ChangeError::Plugin`] when a
     /// plugin does not give its state.
-    pub async fn save(&self) -> Result<Vec<Saved>, ChangeError> {
+    pub(crate) async fn save(&self) -> Result<SavedChain, ChangeError> {
         self.touch();
         self.ask(|reply| Request::Save { reply }).await
     }
 
     /// What every viewer of the session receives from now on.
-    pub fn subscribe(&self) -> broadcast::Receiver<Out> {
+    pub(crate) fn subscribe(&self) -> broadcast::Receiver<Out> {
         self.out.subscribe()
     }
 
@@ -730,14 +760,23 @@ impl Session {
         *locks::lock(&self.region)
     }
 
-    /// What a viewer gets when it joins: the session, then the current state.
-    pub fn welcome(&self) -> Vec<ToViewer> {
+    /// What a viewer gets when it joins, or again when it fell behind and lost messages: the session, then the
+    /// current state. The `hello` tells the viewer the state that follows replaces what it holds.
+    pub(crate) fn welcome(&self) -> Vec<ToViewer> {
         let region = self.region();
         let scale = locks::lock(&self.encoder)
             .as_ref()
             .map_or(1.0, |encoder| encoder.width() as f64 / region.width);
+        let idle = Instant::now().saturating_duration_since(*locks::lock(&self.last_input));
         let mut messages = vec![
-            hello(self.id, &self.view(), region, scale, self.idle_limit),
+            hello(
+                self.id,
+                &self.view(),
+                region,
+                scale,
+                self.idle_limit,
+                self.idle_limit.saturating_sub(idle),
+            ),
             locks::lock(&self.playback).message(),
         ];
         let latest = locks::lock(&self.latest);
@@ -755,17 +794,14 @@ impl Session {
         messages
     }
 
-    /// The folder the waiting panel `panel` listed, or none when no such panel waits.
-    fn panel_folder(&self, panel: u64) -> Option<PathBuf> {
-        locks::lock(&self.latest)
-            .panels
-            .get(&panel)
-            .map(|panel| panel.path.clone())
+    /// The waiting panel `panel` as the viewers were told it, or none when no such panel waits.
+    fn waiting_panel(&self, panel: u64) -> Option<PanelTold> {
+        locks::lock(&self.latest).panels.get(&panel).cloned()
     }
 
     /// Applies a viewer's `control` message to the session. A ping returns the pong to answer it with. Anything but
     /// a ping or a request for a key frame is something a person did, which keeps the session from ending as idle.
-    pub fn apply(self: &Arc<Self>, text: &str) -> Option<String> {
+    pub(crate) fn apply(self: &Arc<Self>, text: &str) -> Option<String> {
         let message: FromViewer = serde_json::from_str(text).ok()?;
         match message {
             FromViewer::Ping { c } => return Some(ToViewer::Pong { c }.to_text()),
@@ -790,7 +826,7 @@ impl Session {
                 self.touch();
                 let seq = message.seq();
                 let editor = locks::lock(&self.view).editor;
-                let command = message.command(editor, |panel| self.panel_folder(panel))?;
+                let command = message.command(editor, |panel| self.waiting_panel(panel))?;
                 if let Some(seq) = seq {
                     self.input.store(seq, Ordering::Relaxed);
                 }
@@ -803,14 +839,14 @@ impl Session {
     }
 
     /// Encodes the picture again as a key frame, for a viewer that has just joined or lost frames.
-    pub fn key_frame(&self) {
+    pub(crate) fn key_frame(&self) {
         if let Some(encoder) = locks::lock(&self.encoder).as_ref() {
             encoder.key_frame();
         }
     }
 
     /// The encoder's totals, as the `stats` message viewers show.
-    pub fn stats(&self) -> ToViewer {
+    pub(crate) fn stats(&self) -> ToViewer {
         let totals: Totals = locks::lock(&self.encoder)
             .as_ref()
             .map(Encoder::totals)
@@ -820,8 +856,16 @@ impl Session {
 }
 
 /// The `hello` a joining viewer gets first: the session, its chain, its region, how many encoded pixels a region point
-/// takes, and how long the session lives without anything a person did.
-fn hello(session: u64, view: &View, region: Rect, scale: f64, idle_limit: Duration) -> ToViewer {
+/// takes, how long the session lives without anything a person did, and how long of that is left now.
+fn hello(
+    session: u64,
+    view: &View,
+    region: Rect,
+    scale: f64,
+    idle_limit: Duration,
+    idle_left: Duration,
+) -> ToViewer {
+    let millis = |duration: Duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
     ToViewer::Hello {
         protocol: crate::wire::PROTOCOL,
         session,
@@ -829,7 +873,8 @@ fn hello(session: u64, view: &View, region: Rect, scale: f64, idle_limit: Durati
         width: region.width,
         height: region.height,
         scale,
-        idle_limit_ms: u64::try_from(idle_limit.as_millis()).unwrap_or(u64::MAX),
+        idle_limit_ms: millis(idle_limit),
+        idle_left_ms: millis(idle_left),
     }
 }
 
@@ -920,6 +965,7 @@ mod tests {
             Rect::new(0.0, 0.0, 1280.0, 720.0),
             2.0,
             LIMIT,
+            Duration::from_secs(60),
         ));
 
         contract::assert_matches(&contract::viewer("serverMessage"), &told);
@@ -927,6 +973,7 @@ mod tests {
         assert_eq!(told["session"], json!(3));
         assert_eq!(told["scale"], json!(2.0));
         assert_eq!(told["idleLimitMs"], json!(300_000));
+        assert_eq!(told["idleLeftMs"], json!(60_000));
     }
 
     #[test]

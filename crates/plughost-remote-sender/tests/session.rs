@@ -11,8 +11,8 @@ use axum::Router;
 use bytes::BytesMut;
 use plughost::{HostIdentity, PluginFormat, PluginId, PluginRef, PluginState};
 use plughost_remote_sender::{
-    App, Ending, ListedPlugin, OpenedPreview, PreviewAudio, Problem, ProblemKind, SenderConfig,
-    Session,
+    App, Ending, ListedPlugin, OpenedPreview, PreviewAudio, Problem, ProblemKind, RemoteSession,
+    SenderConfig,
 };
 use rtc::interceptor::Registry;
 use rtc::peer_connection::configuration::RTCConfigurationBuilder;
@@ -67,20 +67,12 @@ impl App for Stored {
         let tone: Vec<f32> = (0..48_000)
             .map(|frame| (frame as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.25)
             .collect();
-        Ok(OpenedPreview {
-            audio: PreviewAudio {
-                id: "tone".to_owned(),
-                rate: 48_000,
-                channels: vec![tone.clone(), tone],
-                end: 48_000,
-                mono_output: false,
-            },
-            files: 1,
-            state: Box::new(()),
-        })
+        let audio = PreviewAudio::new("tone".to_owned(), 48_000, vec![tone.clone(), tone], 48_000)
+            .expect("preview audio");
+        Ok(OpenedPreview::new(audio, 1, Box::new(())))
     }
 
-    async fn choose_file(&self, _session: Arc<Session>, _index: usize) -> Result<(), String> {
+    async fn choose_file(&self, _session: Arc<RemoteSession>, _index: usize) -> Result<(), String> {
         Ok(())
     }
 
@@ -298,8 +290,9 @@ async fn a_viewer_sees_hears_and_works_a_session_the_application_opened_and_stor
     );
     config.bind = Some(IpAddr::from(LOOPBACK));
     let app = Arc::new(Stored::default());
-    let sender = plughost_remote_sender::Sender::new(config, Arc::clone(&app) as Arc<dyn App>)
-        .expect("a sender on a session display");
+    let sender =
+        plughost_remote_sender::RemoteSender::new(config, Arc::clone(&app) as Arc<dyn App>)
+            .expect("a sender on a session display");
     let listener = tokio::net::TcpListener::bind((IpAddr::from(LOOPBACK), 0))
         .await
         .expect("a port");

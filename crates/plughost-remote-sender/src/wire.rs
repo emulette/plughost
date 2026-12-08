@@ -18,8 +18,9 @@ pub const PROTOCOL: u32 = 1;
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "t", rename_all = "kebab-case")]
 pub enum ToViewer {
-    /// What a joining viewer gets first: the session, its chain, its region, how many encoded pixels a region point
-    /// takes, and how long the session lives without anything a person did.
+    /// What a joining viewer gets first, and one that fell behind gets again: the session, its chain, its region, how
+    /// many encoded pixels a region point takes, and how long the session lives without anything a person did. The
+    /// state that follows it replaces what the viewer held.
     #[serde(rename_all = "camelCase")]
     Hello {
         /// The protocol version the sender speaks: the version of the messages and audio blocks it sends and reads.
@@ -36,6 +37,10 @@ pub enum ToViewer {
         scale: f64,
         /// How long, in milliseconds, the session lives without anything a person did.
         idle_limit_ms: u64,
+        /// How long, in milliseconds, of the idle limit is left now: the session ends this long from now unless a
+        /// person does something in it. Anything a viewer or the management API did counts, so it may be less than
+        /// the limit when the viewer joins.
+        idle_left_ms: u64,
     },
     /// The chain or the shown editor changed.
     Chain {

@@ -26,6 +26,7 @@ use plughost::{BlockContext, Events, RealtimeEndpoint};
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
 use rubato::{Fft, FixedSync, Indexing, Resampler};
 
+use crate::errors::ChangeError;
 use crate::locks;
 use crate::wire::{ToViewer, TransportTold};
 
@@ -49,18 +50,52 @@ pub fn quantum(rate: u32) -> usize {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreviewAudio {
     /// What the file is to the application, which viewers are told.
-    pub id: String,
-    pub rate: u32,
-    /// One or two channels: the file, then any room for the plugins' tail.
-    pub channels: Vec<Vec<f32>>,
+    pub(crate) id: String,
+    pub(crate) rate: u32,
+    /// The file, then any room for the plugins' tail, each channel as long.
+    pub(crate) channels: Vec<Vec<f32>>,
     /// The frames of the file itself.
-    pub end: usize,
+    pub(crate) end: usize,
     /// Whether two channels out are heard averaged to one.
-    pub mono_output: bool,
+    pub(crate) mono_output: bool,
 }
 
 impl PreviewAudio {
-    /// The frames the preview plays of it.
+    /// The file `id` at `rate` frames a second, whose first `end` frames are the file itself and the rest room for
+    /// the plugins' tail. `id` is what the file is to the application, which viewers are told. The chain is prepared
+    /// for its channels: one or two, which a session refuses others of when it plays the file.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ChangeError::Audio`] when there is no channel, the channels are of different lengths, `rate` is
+    /// 0, or `end` is past the channels' end.
+    pub fn new(
+        id: String,
+        rate: u32,
+        channels: Vec<Vec<f32>>,
+        end: usize,
+    ) -> Result<Self, ChangeError> {
+        let length = channels.first().map(Vec::len).ok_or(ChangeError::Audio)?;
+        if rate == 0 || end > length || channels.iter().any(|channel| channel.len() != length) {
+            return Err(ChangeError::Audio);
+        }
+        Ok(Self {
+            id,
+            rate,
+            channels,
+            end,
+            mono_output: false,
+        })
+    }
+
+    /// The same audio, with two channels out heard averaged to one when `mono_output` is set.
+    #[must_use]
+    pub fn with_mono_output(mut self, mono_output: bool) -> Self {
+        self.mono_output = mono_output;
+        self
+    }
+
+    /// The frames the preview plays of it: the file and the room for the tail.
     pub fn length(&self) -> usize {
         self.channels.first().map_or(0, Vec::len)
     }
@@ -464,7 +499,7 @@ impl Player {
         let mut next = Instant::now();
         while !stop.load(Ordering::Relaxed) {
             // The chain's thread sets the latency before it clears the ask.
-            let done = asked && !self.timing.reset_wanted.load(Ordering::Relaxed);
+            let done = asked && !self.timing.reset_wanted.load(Ordering::Acquire);
             if done {
                 asked = false;
             }
@@ -569,13 +604,11 @@ mod tests {
     fn audio_as(frames: usize, padding: usize, mono_output: bool) -> Arc<PreviewAudio> {
         let mut samples: Vec<f32> = (0..frames).map(|frame| frame as f32).collect();
         samples.resize(frames + padding, 0.0);
-        Arc::new(PreviewAudio {
-            id: "a".to_owned(),
-            rate: 100,
-            channels: vec![samples],
-            end: frames,
-            mono_output,
-        })
+        Arc::new(
+            PreviewAudio::new("a".to_owned(), 100, vec![samples], frames)
+                .expect("preview audio")
+                .with_mono_output(mono_output),
+        )
     }
 
     fn quanta(playback: &mut Playback, latency: usize) -> Vec<(Vec<f32>, bool)> {

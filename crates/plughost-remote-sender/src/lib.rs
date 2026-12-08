@@ -7,6 +7,8 @@
 //! It takes a poisoned lock's contents and never ends the process. macOS only; on other platforms the crate is
 //! empty.
 
+#![warn(missing_docs)]
+
 #[cfg(target_os = "macos")]
 mod api;
 #[cfg(target_os = "macos")]
@@ -51,7 +53,7 @@ pub use app::{App, OpenedPreview, PanelAsk, Problem, ProblemKind};
 #[cfg(target_os = "macos")]
 pub use config::{IceProvider, ListedPlugin, SenderConfig, TurnKey};
 #[cfg(target_os = "macos")]
-pub use errors::{ChangeError, SenderError};
+pub use errors::{ChangeError, Refusal, SenderError};
 #[cfg(target_os = "macos")]
 pub use ice::IceServer;
 #[cfg(target_os = "macos")]
@@ -59,10 +61,10 @@ pub use preview::PreviewAudio;
 #[cfg(target_os = "macos")]
 pub use protocol::Ending;
 #[cfg(target_os = "macos")]
-pub use remote_sender::Sender;
+pub use remote_sender::{DisplayUse, Permissions, RemoteSender};
 #[cfg(target_os = "macos")]
 pub use router::{chain, change_problem, no_session};
 #[cfg(target_os = "macos")]
-pub use session::{Session, View};
+pub use session::{Plugin, RemoteSession, View};
 #[cfg(target_os = "macos")]
 pub use video::{DisplayError, VirtualDisplay};

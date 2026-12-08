@@ -301,15 +301,18 @@
           "description": "A session display, its size in points, and the session that holds it.",
           "properties": {
             "height": {
+              "description": "Its height in points.",
               "format": "double",
               "type": "number"
             },
             "id": {
+              "description": "The display's identifier, as `SenderConfig::displays` names it.",
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
             },
             "session": {
+              "description": "The session that holds it, also while that session's helper exits after the session ended.",
               "format": "uint64",
               "minimum": 0,
               "type": [
@@ -318,6 +321,7 @@
               ]
             },
             "width": {
+              "description": "Its width in points.",
               "format": "double",
               "type": "number"
             }
@@ -721,9 +725,11 @@
       "description": "Whether macOS lets the sender capture the screen and keep the machine's own mouse and keyboard from the editors.",
       "properties": {
         "accessibility": {
+          "description": "Accessibility: without it the Mac's own mouse and keyboard still reach the editors.",
           "type": "boolean"
         },
         "screenRecording": {
+          "description": "Screen Recording: without it no session sends a picture.",
           "type": "boolean"
         }
       },
@@ -740,9 +746,11 @@
           "description": "A plugin sessions may load, as the management API lists it.",
           "properties": {
             "name": {
+              "description": "Its name.",
               "type": "string"
             },
             "plugin": {
+              "description": "Its identifier, which open and insert requests name it by.",
               "properties": {
                 "class_id": {
                   "type": "string"

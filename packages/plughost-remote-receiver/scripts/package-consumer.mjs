@@ -4,6 +4,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { SCRIPT_ERROR_MESSAGES } from "./scripts.errors.mjs";
+
 const root = new URL("../", import.meta.url);
 const output = new URL("target/package-consumer/", root);
 const consumer = new URL("consumer/", output);
@@ -35,10 +37,10 @@ const [packed] = JSON.parse(
 );
 const files = packed.files.map((file) => file.path);
 for (const file of shipped) {
-  if (!files.includes(file)) throw new Error(`the package does not ship ${file}`);
+  if (!files.includes(file)) throw new Error(SCRIPT_ERROR_MESSAGES.fileNotShipped(file));
 }
 const stray = files.filter((file) => /^(src|test|scripts)\//.test(file));
-if (stray.length > 0) throw new Error(`the package ships ${stray.join(", ")}`);
+if (stray.length > 0) throw new Error(SCRIPT_ERROR_MESSAGES.strayFiles(stray));
 
 // The zod the package was tested with, not the newest the peer range takes.
 const lock = JSON.parse(readFileSync(new URL("package-lock.json", root), "utf8"));

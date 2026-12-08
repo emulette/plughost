@@ -10,8 +10,9 @@
 
 use std::time::Duration;
 
-use axum::extract::{Path, Request, State};
+use axum::extract::{FromRequest, FromRequestParts, Path, Request, State};
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
+use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -20,6 +21,7 @@ use axum::{Json, Router};
 use plughost::remote::Rect;
 use plughost::{FailureKind, Layout, PluginId};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tower_http::cors::CorsLayer;
@@ -32,18 +34,47 @@ use crate::app::{Problem, ProblemKind};
 use crate::connection::Description;
 use crate::errors::{self, ChangeError, OpenError, SignalError};
 use crate::protocol::Ending;
-use crate::remote_sender::Sender;
-use crate::session::{Session, Slot, View};
+use crate::remote_sender::RemoteSender;
+use crate::session::{RemoteSession, Slot, View};
 
 /// What a missing state or plugin answers when a session opens.
 const ABSENT_AT_OPEN: StatusCode = StatusCode::NOT_FOUND;
 /// What it answers on a session's paths, where 404 means the session has ended.
 const ABSENT_IN_SESSION: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
 
-type Shared = State<Sender>;
+type Shared = State<RemoteSender>;
 
 fn problem(status: StatusCode, message: &str) -> Response {
     (status, Json(ProblemBody::new(message))).into_response()
+}
+
+/// A JSON body, refused as a problem: 400 for JSON that does not parse, 415 without `Content-Type:
+/// application/json`, 422 for a missing, unknown or mistyped field.
+struct Body<T>(T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
+    type Rejection = Response;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        Json::<T>::from_request(request, state)
+            .await
+            .map(|Json(body)| Self(body))
+            .map_err(|refused| problem(refused.status(), &refused.body_text()))
+    }
+}
+
+/// A path's numbers, refused as a problem: 400 for one that is not a number.
+struct Numbers<T>(T);
+
+impl<T: DeserializeOwned + Send, S: Send + Sync> FromRequestParts<S> for Numbers<T> {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        Path::<T>::from_request_parts(parts, state)
+            .await
+            .map(|Path(numbers)| Self(numbers))
+            .map_err(|refused| problem(refused.status(), &refused.body_text()))
+    }
 }
 
 /// The answer to a session that did not start: the problem, with the code the application tells it by.
@@ -257,6 +288,7 @@ pub fn change_problem(session: u64, error: &ChangeError) -> Response {
         ChangeError::Channels(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ChangeError::NoSlot => StatusCode::BAD_REQUEST,
         ChangeError::Thread(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        ChangeError::Audio => StatusCode::UNPROCESSABLE_ENTITY,
         ChangeError::Plugin(error) if error.kind() == FailureKind::InvalidInput => {
             StatusCode::BAD_REQUEST
         }
@@ -308,7 +340,11 @@ fn not_ready(error: &SlotError, absent: StatusCode) -> Response {
 }
 
 /// The plugin to load into a slot, in the state the application keeps where `plugin.state` says, off when `bypass`.
-async fn slot(sender: &Sender, plugin: &ChainPlugin, bypass: bool) -> Result<Slot, SlotError> {
+async fn slot(
+    sender: &RemoteSender,
+    plugin: &ChainPlugin,
+    bypass: bool,
+) -> Result<Slot, SlotError> {
     let listed = sender
         .config()
         .plugins
@@ -337,7 +373,7 @@ async fn slot(sender: &Sender, plugin: &ChainPlugin, bypass: bool) -> Result<Slo
 /// Opens a session: loads the chain and opens the application's preview, stopped. A chain a plugin refuses to be
 /// prepared with for the preview's first file opens without the preview, with what it refused in the answer. The
 /// answer also tells how long the session lives without anything a person did.
-async fn open_session(State(sender): Shared, Json(open): Json<OpenSession>) -> Response {
+async fn open_session(State(sender): Shared, Body(open): Body<OpenSession>) -> Response {
     let stereo_from = open.chain.stereo_from;
     if let Err(error) = sender.fits(open.chain.slots.len(), stereo_from) {
         return not_opened(&error);
@@ -361,7 +397,7 @@ async fn open_session(State(sender): Shared, Json(open): Json<OpenSession>) -> R
 
 /// The answer to an opened session: its chain, its number, the size of its region, and how long it lives without
 /// anything a person did.
-fn opened(session: &Session, sender: &Sender) -> OpenedBody {
+fn opened(session: &RemoteSession, sender: &RemoteSender) -> OpenedBody {
     opened_body(
         session.id,
         &session.view(),
@@ -394,7 +430,7 @@ async fn list_sessions(State(sender): Shared) -> Json<SessionsBody> {
     })
 }
 
-async fn close_session(State(sender): Shared, Path(id): Path<u64>) -> Response {
+async fn close_session(State(sender): Shared, Numbers(id): Numbers<u64>) -> Response {
     if sender.close(id, &Ending::Closed) {
         StatusCode::NO_CONTENT.into_response()
     } else {
@@ -418,8 +454,8 @@ pub fn no_session() -> Response {
 /// Loads a plugin, on, into a new slot and shows its editor.
 async fn insert_slot(
     State(sender): Shared,
-    Path(id): Path<u64>,
-    Json(insert): Json<InsertSlot>,
+    Numbers(id): Numbers<u64>,
+    Body(insert): Body<InsertSlot>,
 ) -> Response {
     let Some(session) = sender.session(id) else {
         return no_session();
@@ -433,8 +469,8 @@ async fn insert_slot(
 /// Loads a plugin, on, in place of a slot's and shows its editor.
 async fn replace_slot(
     State(sender): Shared,
-    Path((id, index)): Path<(u64, usize)>,
-    Json(plugin): Json<ChainPlugin>,
+    Numbers((id, index)): Numbers<(u64, usize)>,
+    Body(plugin): Body<ChainPlugin>,
 ) -> Response {
     let Some(session) = sender.session(id) else {
         return no_session();
@@ -445,7 +481,10 @@ async fn replace_slot(
     }
 }
 
-async fn remove_slot(State(sender): Shared, Path((id, index)): Path<(u64, usize)>) -> Response {
+async fn remove_slot(
+    State(sender): Shared,
+    Numbers((id, index)): Numbers<(u64, usize)>,
+) -> Response {
     match sender.session(id) {
         Some(session) => changed(id, session.remove(index).await),
         None => no_session(),
@@ -454,8 +493,8 @@ async fn remove_slot(State(sender): Shared, Path((id, index)): Path<(u64, usize)
 
 async fn move_slot(
     State(sender): Shared,
-    Path((id, index)): Path<(u64, usize)>,
-    Json(moved): Json<MoveSlot>,
+    Numbers((id, index)): Numbers<(u64, usize)>,
+    Body(moved): Body<MoveSlot>,
 ) -> Response {
     match sender.session(id) {
         Some(session) => changed(id, session.move_slot(index, moved.to).await),
@@ -466,8 +505,8 @@ async fn move_slot(
 /// Shows another slot's editor in place of the one shown.
 async fn show_editor(
     State(sender): Shared,
-    Path(id): Path<u64>,
-    Json(show): Json<ShowEditor>,
+    Numbers(id): Numbers<u64>,
+    Body(show): Body<ShowEditor>,
 ) -> Response {
     match sender.session(id) {
         Some(session) => changed(id, session.show(show.slot).await),
@@ -478,8 +517,8 @@ async fn show_editor(
 /// Makes a slot the stereo start, or leaves the chain without one.
 async fn set_stereo_from(
     State(sender): Shared,
-    Path(id): Path<u64>,
-    Json(stereo_from): Json<SetStereoFrom>,
+    Numbers(id): Numbers<u64>,
+    Body(stereo_from): Body<SetStereoFrom>,
 ) -> Response {
     match sender.session(id) {
         Some(session) => changed(id, session.stereo_from(stereo_from.slot).await),
@@ -490,8 +529,8 @@ async fn set_stereo_from(
 /// Turns a slot's plugin off or on.
 async fn set_bypass(
     State(sender): Shared,
-    Path((id, index)): Path<(u64, usize)>,
-    Json(bypass): Json<SetBypass>,
+    Numbers((id, index)): Numbers<(u64, usize)>,
+    Body(bypass): Body<SetBypass>,
 ) -> Response {
     match sender.session(id) {
         Some(session) => changed(id, session.bypass(index, bypass.bypass).await),
@@ -500,12 +539,13 @@ async fn set_bypass(
 }
 
 /// Saves every slot's state and has the application keep each where the confirmation says. Every state is saved
-/// before any is kept, so a plugin that cannot save keeps nothing. Answers with each state's plugin, size, SHA-256
-/// and whether its slot is off, and the stereo start: the chain as it was heard.
+/// before any is kept, so a plugin that cannot save keeps nothing; a state the application does not keep ends the
+/// confirmation there, and those kept before it stay kept. Answers with each state's plugin, size, SHA-256 and
+/// whether its slot is off, and the stereo start: the chain as it was heard.
 async fn confirm(
     State(sender): Shared,
-    Path(id): Path<u64>,
-    Json(confirm): Json<Confirm>,
+    Numbers(id): Numbers<u64>,
+    Body(confirm): Body<Confirm>,
 ) -> Response {
     let Some(session) = sender.session(id) else {
         return no_session();
@@ -514,12 +554,11 @@ async fn confirm(
         Ok(saved) => saved,
         Err(error) => return change_problem(id, &error),
     };
-    if saved.len() != confirm.states.len() {
+    if saved.states.len() != confirm.states.len() {
         return problem(StatusCode::BAD_REQUEST, errors::STATES_COUNT);
     }
-    let view = session.view();
-    let mut stored = Vec::with_capacity(saved.len());
-    for ((state, reference), plugin) in saved.iter().zip(&confirm.states).zip(&view.plugins) {
+    let mut stored = Vec::with_capacity(saved.states.len());
+    for (state, reference) in saved.states.iter().zip(&confirm.states) {
         if let Err(failed) = sender.app().store_state(reference, &state.state).await {
             tracing::warn!(session = id, error = %failed, "a state was not stored");
             return app_problem(&failed, ABSENT_IN_SESSION);
@@ -528,19 +567,19 @@ async fn confirm(
             plugin: state.plugin.clone(),
             bytes: state.state.len(),
             sha256: hex::encode(Sha256::digest(&state.state)),
-            bypass: plugin.bypass,
+            bypass: state.bypass,
         });
     }
     tracing::info!(session = id, states = stored.len(), "session confirmed");
     Json(ConfirmedBody {
         states: stored,
-        stereo_from: view.stereo_from,
+        stereo_from: saved.stereo_from,
     })
     .into_response()
 }
 
 /// A token for one viewer of the session, with the ICE servers the viewer connects through.
-async fn issue_token(State(sender): Shared, Path(id): Path<u64>) -> Response {
+async fn issue_token(State(sender): Shared, Numbers(id): Numbers<u64>) -> Response {
     match sender.issue_token(id).await {
         Ok(admission) => Json(admission).into_response(),
         Err(error) => not_signaled(&error),
@@ -551,7 +590,7 @@ async fn issue_token(State(sender): Shared, Path(id): Path<u64>) -> Response {
 async fn offer(
     State(sender): Shared,
     headers: HeaderMap,
-    Json(offer): Json<Description>,
+    Body(offer): Body<Description>,
 ) -> Response {
     let Some(token) = bearer(&headers) else {
         return not_signaled(&SignalError::BadToken);
@@ -562,7 +601,7 @@ async fn offer(
     }
 }
 
-impl Sender {
+impl RemoteSender {
     /// The management API, with `app_routes`, the application's own paths, behind the same management key.
     pub fn management(&self, app_routes: Router) -> Router {
         Router::new()

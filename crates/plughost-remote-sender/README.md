@@ -65,13 +65,13 @@ A session goes like this:
   path, so a build signed another way asks again.
 - One capturing process. When several processes of the same signature capture and one of them
   ends, the others' captures break.
-- `Sender::watch_displays` runs on the main thread, which it keeps running AppKit's run loop.
+- `RemoteSender::watch_displays` runs on the main thread, which it keeps running AppKit's run loop.
 - Under launchd, set `ProcessType` to `Interactive`. With any other type macOS coalesces timers,
   and the preview, which runs every 10 ms, falls behind.
 - List the plugins from a scan cache (`plughost::Scanner`). Scanning loads each plugin, and one
   without a license may show a window to answer, so scan only plugins that are new or changed.
 
-`Sender::preflight` (and `GET /permissions`) tells whether macOS gives the first two permissions,
+`RemoteSender::preflight` (and `GET /permissions`) tells whether macOS gives the first two permissions,
 without asking for them.
 
 ## Session displays
@@ -112,11 +112,11 @@ sender does not use.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use plughost_remote_sender::{Sender, SenderConfig};
+use plughost_remote_sender::{RemoteSender, SenderConfig};
 use tokio::signal::unix::{SignalKind, signal};
 
 let config = SenderConfig::new(helper, host, management_key, plugins, panel_folder);
-let sender = Sender::new(config, Arc::new(MyApp::new()))?;
+let sender = RemoteSender::new(config, Arc::new(MyApp::new()))?;
 // The application's own paths sit behind the same management key.
 let routes = sender.management(my_routes).merge(sender.signaling());
 
@@ -136,7 +136,7 @@ let server = std::thread::spawn({
                 _ = tokio::signal::ctrl_c() => Ok(()),
                 _ = terminate.recv() => Ok(()),
             };
-            sender.close_all();
+            sender.close_all().await;
             served
         });
         stopped.store(true, Ordering::Relaxed);
@@ -149,22 +149,26 @@ sender.watch_displays(|| stopped.load(Ordering::Relaxed))?;
 
 - `SenderConfig::new` takes the helper executable, the host identity plugins see, the management
   key, the plugins sessions may load and the panel folder; every other field has the value the
-  sender runs with by default.
+  sender runs with by default. `RemoteSender::new` refuses an empty management key, and a
+  `viewer_origins` entry of `*`.
 - `App` is the application's side:
   - `load_state` gives the state a reference names;
   - `store_state` keeps one;
   - `open_preview` gives a session's first preview file from what the open request carried besides
-    the chain;
-  - `choose_file` plays another file through `Session::listen`;
+    the chain, as `OpenedPreview::new` makes it from a `PreviewAudio::new`, which refuses audio
+    without a channel, with channels of unequal length, at no rate, or that ends past its samples;
+  - `choose_file` plays another file through `RemoteSession::listen`;
   - `ended` (optional) is told when a session ends, and why, as an `Ending`;
   - `panel_folder` (optional) places or refuses a plugin's file panel.
 
   State references are JSON values the application defines. The sender passes them through.
-- `Sender::sweep` ends idle sessions and those whose helper failed; run it for as long as the
+- `RemoteSender::sweep` ends idle sessions and those whose helper failed; run it for as long as the
   sender serves. `close_all` ends every session when the application stops: viewers and
-  `App::ended` are told the sender stopped, and each helper quits cleanly.
+  `App::ended` are told the sender stopped, and each helper quits cleanly. It waits up to two
+  seconds for the viewers' connections to close, and a session that finishes starting afterwards
+  ends at once. A session's display is free for the next one only once its helper has quit.
 - The application's own routes on a session can answer as the sender's do, with `chain`,
-  `change_problem` and `no_session`. `Sender::session`, `sessions`, `displays`, `preflight` and
+  `change_problem` and `no_session`. `RemoteSender::session`, `sessions`, `displays`, `preflight` and
   `close` reach the sender directly.
 
 ## Management API
@@ -204,14 +208,14 @@ an optional `code`, and for a refused layout the slot and its main input and out
   service did not answer, or `/rtc` could not answer the offer;
 - 500: the sender failed.
 
-A body that is not what a path takes is refused before the sender reads it, in plain text: 400
-for JSON that does not parse or a path number that is not one, 415 without
+A body that is not what a path takes is refused before the sender reads it, with the same JSON:
+400 for JSON that does not parse or a path number that is not one, 415 without
 `Content-Type: application/json`, and 422 for a missing, unknown or mistyped field. The
 application's `Problem` takes the status of its `ProblemKind`.
 
 ## Signaling and network
 
-`Sender::signaling` serves `POST /rtc`. The receiver posts its offer there, with its candidates
+`RemoteSender::signaling` serves `POST /rtc`. The receiver posts its offer there, with its candidates
 gathered and the session token as its bearer token, and gets the answer with the sender's
 candidates; nothing trickles. Nest it under any prefix and give the receiver the full URL, such as
 `https://example.com/remote/rtc`. Pages on
@@ -238,7 +242,8 @@ receiver can force TURN with `iceTransportPolicy: "relay"`, to test a relay.
 - A session token admits one offer, within `token_valid` (ten minutes by default). Issue one for
   each connection; the receiver asks for a new one when it reconnects.
 - File panels list folders on the sender. The viewer sees the folder's name and its entries'
-  names, never a path, and answers with names. By default a save panel, and an open panel that
+  names, never a path, and answers with names: an open panel takes only names it listed, and only
+  one unless it takes several. By default a save panel, and an open panel that
   names no folder, lists `SenderConfig::panel_folder`, but an open panel lists the folder its
   plugin names, wherever it is on the Mac. `App::panel_folder` can place a panel elsewhere or
   refuse it.

@@ -1,13 +1,20 @@
 //! Rewrites the sequence parameter sets of an `avcC` record to say that no frame is reordered. VideoToolbox writes no
-//! VUI, and a decoder that finds no `max_num_reorder_frames` (Chromium's, for one) holds back as many frames as the
-//! level's picture buffer takes before it shows one: about five at the editors' sizes.
+//! bitstream restriction, and a decoder that finds no `max_num_reorder_frames` (Chromium's, for one) holds back as many
+//! frames as the level's picture buffer takes before it shows one: about five at the editors' sizes. A VUI the encoder
+//! wrote, as for a picture tagged with its colours, keeps its fields and gets the restriction.
+
+use std::sync::Once;
 
 use crate::video::errors;
 
 /// The `avcC` record with each SPS saying that no frame is reordered. A record or an SPS this cannot read stays as it
-/// is.
+/// is, and is logged once, since the viewers' decoders then hold frames back.
 pub(crate) fn without_reordering(record: &[u8]) -> Vec<u8> {
-    rewritten(record).unwrap_or_else(|| record.to_vec())
+    rewritten(record).unwrap_or_else(|| {
+        static LOGGED: Once = Once::new();
+        LOGGED.call_once(|| tracing::warn!("{}", errors::SPS_NOT_REWRITTEN));
+        record.to_vec()
+    })
 }
 
 /// `avcC`: 5 header bytes, the SPS count in the low 5 bits of the sixth, each SPS behind a 16-bit length, then the
@@ -19,7 +26,7 @@ fn rewritten(record: &[u8]) -> Option<Vec<u8>> {
     for _ in 0..count {
         let length = usize::from(u16::from_be_bytes([*record.get(at)?, *record.get(at + 1)?]));
         let sps = record.get(at + 2..at + 2 + length)?;
-        let sps = sps_without_reordering(sps).unwrap_or_else(|| sps.to_vec());
+        let sps = sps_without_reordering(sps)?;
         out.extend_from_slice(&u16::try_from(sps.len()).ok()?.to_be_bytes());
         out.extend_from_slice(&sps);
         at += 2 + length;
@@ -28,20 +35,11 @@ fn rewritten(record: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// An SPS NAL unit with a VUI that holds only `bitstream_restriction`, when it has no VUI yet.
+/// An SPS NAL unit whose VUI says that no frame is reordered: the VUI it has with `bitstream_restriction` in place of
+/// any it had, or one that holds only that.
 fn sps_without_reordering(nal: &[u8]) -> Option<Vec<u8>> {
     let header = *nal.first()?;
-    // Emulation prevention bytes go out while reading and back in after writing.
-    let mut payload = Vec::with_capacity(nal.len());
-    let mut zeros = 0;
-    for &byte in &nal[1..] {
-        if zeros >= 2 && byte == 3 {
-            zeros = 0;
-            continue;
-        }
-        zeros = if byte == 0 { zeros + 1 } else { 0 };
-        payload.push(byte);
-    }
+    let payload = rbsp(&nal[1..]);
     let mut reader = BitReader {
         data: &payload,
         at: 0,
@@ -86,14 +84,16 @@ fn sps_without_reordering(nal: &[u8]) -> Option<Vec<u8>> {
         }
     }
     let vui_flag = reader.at;
-    if reader.bits(1)? == 1 {
-        return None;
-    }
-
-    let mut writer = BitWriter::new_with_bits(&payload, vui_flag);
-    writer.put(1, 1);
-    // No aspect ratio, overscan, video signal, chroma location, timing, HRD or picture structure.
-    writer.put(0, 8);
+    let mut writer = if reader.bits(1)? == 1 {
+        skip_vui_before_restriction(&mut reader)?;
+        BitWriter::new_with_bits(&payload, reader.at)
+    } else {
+        let mut writer = BitWriter::new_with_bits(&payload, vui_flag);
+        writer.put(1, 1);
+        // No aspect ratio, overscan, video signal, chroma location, timing, HRD or picture structure.
+        writer.put(0, 8);
+        writer
+    };
     // bitstream_restriction: motion vectors may cross picture edges, no byte or bit limits, the default motion vector
     // range, nothing reordered, a buffer of the reference frames.
     writer.put(1, 1);
@@ -105,8 +105,30 @@ fn sps_without_reordering(nal: &[u8]) -> Option<Vec<u8>> {
     writer.put(1, 1);
 
     let mut out = vec![header];
+    out.extend(escaped(&writer.out));
+    Some(out)
+}
+
+/// A NAL unit's payload without its emulation prevention bytes.
+fn rbsp(payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(payload.len());
     let mut zeros = 0;
-    for byte in writer.out {
+    for &byte in payload {
+        if zeros >= 2 && byte == 3 {
+            zeros = 0;
+            continue;
+        }
+        zeros = if byte == 0 { zeros + 1 } else { 0 };
+        out.push(byte);
+    }
+    out
+}
+
+/// An RBSP as a NAL unit's payload, with emulation prevention bytes where two zeros come before a byte of 3 or less.
+fn escaped(rbsp: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(rbsp.len() + rbsp.len() / 64);
+    let mut zeros = 0;
+    for &byte in rbsp {
         if zeros >= 2 && byte <= 3 {
             out.push(3);
             zeros = 0;
@@ -114,7 +136,67 @@ fn sps_without_reordering(nal: &[u8]) -> Option<Vec<u8>> {
         zeros = if byte == 0 { zeros + 1 } else { 0 };
         out.push(byte);
     }
-    Some(out)
+    out
+}
+
+/// Reads a VUI up to its `bitstream_restriction_flag`.
+fn skip_vui_before_restriction(reader: &mut BitReader<'_>) -> Option<()> {
+    // aspect_ratio_info: an Extended_SAR's width and height follow 255.
+    if reader.bits(1)? == 1 && reader.bits(8)? == 255 {
+        reader.bits(32)?;
+    }
+    // overscan_info
+    if reader.bits(1)? == 1 {
+        reader.bits(1)?;
+    }
+    // video_signal_type: format and range, then any colour primaries, transfer and matrix.
+    if reader.bits(1)? == 1 {
+        reader.bits(4)?;
+        if reader.bits(1)? == 1 {
+            reader.bits(24)?;
+        }
+    }
+    // chroma_loc_info
+    if reader.bits(1)? == 1 {
+        reader.ue()?;
+        reader.ue()?;
+    }
+    // timing_info: units in a tick, time scale, fixed frame rate.
+    if reader.bits(1)? == 1 {
+        reader.bits(32)?;
+        reader.bits(32)?;
+        reader.bits(1)?;
+    }
+    let nal_hrd = reader.bits(1)? == 1;
+    if nal_hrd {
+        skip_hrd(reader)?;
+    }
+    let vcl_hrd = reader.bits(1)? == 1;
+    if vcl_hrd {
+        skip_hrd(reader)?;
+    }
+    if nal_hrd || vcl_hrd {
+        // low_delay_hrd_flag
+        reader.bits(1)?;
+    }
+    // pic_struct_present_flag
+    reader.bits(1)?;
+    Some(())
+}
+
+/// Reads `hrd_parameters`.
+fn skip_hrd(reader: &mut BitReader<'_>) -> Option<()> {
+    let cpb_count = reader.ue()?.checked_add(1)?;
+    // bit_rate_scale, cpb_size_scale
+    reader.bits(8)?;
+    for _ in 0..cpb_count {
+        reader.ue()?;
+        reader.ue()?;
+        reader.bits(1)?;
+    }
+    // The four lengths of the delays and offset.
+    reader.bits(20)?;
+    Some(())
 }
 
 /// Reads the big-endian bits of an RBSP.
@@ -252,6 +334,108 @@ mod tests {
             reader.ue()?;
         }
         Some((reader.ue()?, reader.ue()?))
+    }
+
+    /// Reads the fields of an SPS like `sps`'s before its VUI flag.
+    fn before_vui(reader: &mut BitReader<'_>) -> Option<()> {
+        reader.bits(24)?;
+        for _ in 0..4 {
+            reader.ue()?;
+        }
+        reader.bits(1)?;
+        reader.ue()?;
+        reader.ue()?;
+        reader.bits(3)?;
+        Some(())
+    }
+
+    /// A Constrained Baseline SPS whose VUI holds the colours the encoder writes for a tagged picture (BT.709, limited
+    /// range) and timing, and no bitstream restriction.
+    fn sps_with_colours() -> Vec<u8> {
+        let without = sps();
+        let mut reader = BitReader {
+            data: &without[1..],
+            at: 0,
+        };
+        before_vui(&mut reader).expect("the fields before the VUI flag");
+        let mut writer = BitWriter::new_with_bits(&without[1..], reader.at);
+        writer.put(1, 1);
+        // No aspect ratio or overscan; video signal: unspecified format, limited range, BT.709 colours.
+        writer.put(0, 2);
+        writer.put(1, 1);
+        writer.put(5, 3);
+        writer.put(0, 1);
+        writer.put(1, 1);
+        for value in [1, 1, 1] {
+            writer.put(value, 8);
+        }
+        // No chroma location; timing at 60 fields a second, not fixed.
+        writer.put(0, 1);
+        writer.put(1, 1);
+        writer.put(1, 32);
+        writer.put(120, 32);
+        writer.put(0, 1);
+        // No HRD, no picture structure, no bitstream restriction, the stop bit.
+        writer.put(0, 4);
+        writer.put(1, 1);
+        let mut nal = vec![0x67];
+        nal.extend(escaped(&writer.out));
+        nal
+    }
+
+    /// `max_num_reorder_frames` and `max_dec_frame_buffering` of an SPS like `sps`'s with a VUI, if it has them.
+    fn restriction_after_vui(nal: &[u8]) -> Option<(u32, u32)> {
+        let payload = rbsp(&nal[1..]);
+        let mut reader = BitReader {
+            data: &payload,
+            at: 0,
+        };
+        before_vui(&mut reader)?;
+        if reader.bits(1)? == 0 {
+            return None;
+        }
+        skip_vui_before_restriction(&mut reader)?;
+        if reader.bits(1)? == 0 {
+            return None;
+        }
+        reader.bits(1)?;
+        for _ in 0..4 {
+            reader.ue()?;
+        }
+        Some((reader.ue()?, reader.ue()?))
+    }
+
+    #[test]
+    fn an_sps_with_a_vui_keeps_its_fields_and_gains_a_restriction_that_reorders_no_frame() {
+        let colours = sps_with_colours();
+        let rewritten = sps_without_reordering(&colours).expect("the SPS is read");
+
+        assert_eq!(restriction_after_vui(&colours), None);
+        assert_eq!(restriction_after_vui(&rewritten), Some((0, 1)));
+        let fields = |nal: &[u8]| {
+            let payload = rbsp(&nal[1..]);
+            let mut reader = BitReader {
+                data: &payload,
+                at: 0,
+            };
+            before_vui(&mut reader).expect("the fields before the VUI flag");
+            reader.bits(1).expect("the VUI flag");
+            let start = reader.at;
+            skip_vui_before_restriction(&mut reader).expect("the VUI");
+            let end = reader.at;
+            let mut bits = BitReader {
+                data: &payload,
+                at: start,
+            };
+            (start..end)
+                .map(|_| bits.bit().expect("a bit"))
+                .collect::<Vec<u32>>()
+        };
+        assert_eq!(
+            fields(&rewritten),
+            fields(&colours),
+            "the colours and timing stay"
+        );
     }
 
     #[test]

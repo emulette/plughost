@@ -5,14 +5,15 @@
 //! anything a person did; the management API's calls that change a session count, reading it and its tokens do not.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use axum::http::HeaderValue;
 use plughost::remote::Rect;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use tokio::task::JoinHandle;
 
 use crate::app::{App, OpenedPreview};
 use crate::config::SenderConfig;
@@ -21,21 +22,25 @@ use crate::errors::{self, OpenError, SenderError, SignalError};
 use crate::ice::{Ice, IceServer};
 use crate::locks;
 use crate::protocol::Ending;
-use crate::session::{Session, Setup, Slot};
+use crate::session::{RemoteSession, Setup, Slot};
 use crate::tokens::Tokens;
 use crate::video::displays::{self, Display};
 use crate::video::permissions;
 
 /// How often ended and idle sessions are looked for.
 const IDLE_SWEEP: Duration = Duration::from_secs(5);
+/// How long [`RemoteSender::close_all`] waits for the viewers' connections to send that their sessions ended and to
+/// close.
+const CONNECTIONS_CLOSING: Duration = Duration::from_secs(2);
 
 /// The session displays there now, the sessions, and the display each holds. A display is taken before its session
-/// starts, so two opens never share one. A display taken out while held stays held until its session ends, so one put
-/// back in under the same identifier goes to no other session meanwhile.
+/// starts, so two opens never share one, and stays held until its ended session's helper has exited, so the next
+/// session's editor never shares the display with the windows of one that is ending. A display taken out while held
+/// stays held too, so one put back in under the same identifier goes to no other session meanwhile.
 struct Sessions {
     displays: Vec<Display>,
     held: BTreeMap<u32, u64>,
-    running: BTreeMap<u64, Arc<Session>>,
+    running: BTreeMap<u64, Arc<RemoteSession>>,
 }
 
 impl Sessions {
@@ -63,10 +68,15 @@ impl Sessions {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[cfg_attr(test, schemars(rename = "DisplayInfo"))]
+#[non_exhaustive]
 pub struct DisplayUse {
+    /// The display's identifier, as `SenderConfig::displays` names it.
     pub id: u32,
+    /// Its width in points.
     pub width: f64,
+    /// Its height in points.
     pub height: f64,
+    /// The session that holds it, also while that session's helper exits after the session ended.
     pub session: Option<u64>,
 }
 
@@ -74,8 +84,11 @@ pub struct DisplayUse {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct Permissions {
+    /// Screen Recording: without it no session sends a picture.
     pub screen_recording: bool,
+    /// Accessibility: without it the Mac's own mouse and keyboard still reach the editors.
     pub accessibility: bool,
 }
 
@@ -83,7 +96,7 @@ pub struct Permissions {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
-pub struct Admission {
+pub(crate) struct Admission {
     pub token: String,
     pub ice_servers: Vec<IceServer>,
 }
@@ -98,11 +111,15 @@ struct Inner {
     ice: Ice,
     sessions: Mutex<Sessions>,
     next_session: AtomicU64,
+    /// Set by [`RemoteSender::close_all`]: a session that finishes starting afterwards ends at once.
+    stopping: AtomicBool,
+    /// The viewers' connections, which send their sessions until either ends.
+    connections: Mutex<Vec<JoinHandle<()>>>,
 }
 
 /// The remote editor sender. Cloning it gives another handle on the same sender.
 #[derive(Clone)]
-pub struct Sender {
+pub struct RemoteSender {
     inner: Arc<Inner>,
 }
 
@@ -115,26 +132,24 @@ fn chosen(there: &[Display], wanted: &[u32]) -> Vec<Display> {
         .collect()
 }
 
-impl Sender {
+impl RemoteSender {
     /// A sender on the session displays there now; at least one must be.
     ///
     /// # Errors
     ///
-    /// Fails when the displays cannot be read, when no session display is there or none of those the
-    /// configuration names, when a viewer origin is not a header value, or when the system gives no
-    /// random key for the tokens.
+    /// Fails when the management key is empty, when the displays cannot be read, when no session display is
+    /// there or none of those the configuration names, when a viewer origin is `*` or not a header value,
+    /// or when the system gives no random key for the tokens.
     pub fn new(config: SenderConfig, app: Arc<dyn App>) -> Result<Self, SenderError> {
+        if config.management_key.is_empty() {
+            return Err(SenderError::NoManagementKey);
+        }
         let there = displays::session_displays().map_err(SenderError::Displays)?;
         let displays = chosen(&there, &config.displays);
         if displays.is_empty() {
             return Err(SenderError::NoDisplays);
         }
-        let mut origins = Vec::with_capacity(config.viewer_origins.len());
-        for origin in &config.viewer_origins {
-            let header = HeaderValue::from_str(origin)
-                .map_err(|_| SenderError::ViewerOrigin(origin.clone()))?;
-            origins.push(header);
-        }
+        let origins = viewer_origins(&config.viewer_origins)?;
         let ice = Ice::new(&config.ice)?;
         Ok(Self {
             inner: Arc::new(Inner {
@@ -144,12 +159,15 @@ impl Sender {
                 ice,
                 sessions: Mutex::new(Sessions::new(displays)),
                 next_session: AtomicU64::new(1),
+                stopping: AtomicBool::new(false),
+                connections: Mutex::new(Vec::new()),
                 config,
                 app,
             }),
         })
     }
 
+    /// What the sender was made with.
     pub fn config(&self) -> &SenderConfig {
         &self.inner.config
     }
@@ -179,7 +197,8 @@ impl Sender {
         let wanted = &self.inner.config.displays;
         displays::watch(
             &listed,
-            |there| locks::lock(&self.inner.sessions).displays = chosen(there, wanted),
+            |there| chosen(there, wanted),
+            |used| locks::lock(&self.inner.sessions).displays = used.to_vec(),
             stop,
         )
         .map_err(SenderError::Displays)
@@ -208,12 +227,13 @@ impl Sender {
         }
     }
 
-    pub fn session(&self, id: u64) -> Option<Arc<Session>> {
+    /// The running session `id`, if there is one.
+    pub fn session(&self, id: u64) -> Option<Arc<RemoteSession>> {
         locks::lock(&self.inner.sessions).running.get(&id).cloned()
     }
 
     /// The sessions running, by number.
-    pub fn sessions(&self) -> Vec<Arc<Session>> {
+    pub fn sessions(&self) -> Vec<Arc<RemoteSession>> {
         locks::lock(&self.inner.sessions)
             .running
             .values()
@@ -221,30 +241,41 @@ impl Sender {
             .collect()
     }
 
-    /// Ends the session and frees its display. The one way a session ends, for whatever `ending`; the application is
-    /// told. Whether the session was running.
+    /// Ends the session, for whatever `ending`, and frees its display once its helper has exited. The one way a
+    /// session ends; the application is told. Whether the session was running.
     pub fn close(&self, id: u64, ending: &Ending) -> bool {
-        let closed = {
-            let mut sessions = locks::lock(&self.inner.sessions);
-            let closed = sessions.running.remove(&id);
-            if let Some(session) = &closed {
-                sessions.held.remove(&session.display);
-            }
-            closed
-        };
+        let closed = locks::lock(&self.inner.sessions).running.remove(&id);
         match closed {
             Some(session) => {
-                session.end(ending);
-                tracing::info!(session = id, reason = ?ending.reason(), "session closed");
-                self.inner.app.ended(id, ending);
+                self.end(&session, ending);
                 true
             }
             None => false,
         }
     }
 
-    /// Ends every session, as when the sender stops.
-    pub fn close_all(&self) {
+    /// Ends a session no longer in the table, tells the application, and frees its display once its helper exited.
+    fn end(&self, session: &RemoteSession, ending: &Ending) {
+        let inner: Weak<Inner> = Arc::downgrade(&self.inner);
+        let display = session.display;
+        let id = session.id;
+        session.end(ending, move || {
+            if let Some(inner) = inner.upgrade() {
+                let mut sessions = locks::lock(&inner.sessions);
+                if sessions.held.get(&display) == Some(&id) {
+                    sessions.held.remove(&display);
+                }
+            }
+        });
+        tracing::info!(session = id, reason = ?ending.reason(), "session closed");
+        self.inner.app.ended(id, ending);
+    }
+
+    /// Ends every session, as when the sender stops: those still starting end as they finish. Waits a moment for the
+    /// viewers' connections to tell their viewers the sender stopped and to close, so call it before the runtime
+    /// stops.
+    pub async fn close_all(&self) {
+        self.inner.stopping.store(true, Ordering::Relaxed);
         let running: Vec<u64> = locks::lock(&self.inner.sessions)
             .running
             .keys()
@@ -252,6 +283,13 @@ impl Sender {
             .collect();
         for id in running {
             self.close(id, &Ending::ServerStopped);
+        }
+        let connections = std::mem::take(&mut *locks::lock(&self.inner.connections));
+        let deadline = tokio::time::Instant::now() + CONNECTIONS_CLOSING;
+        for connection in connections {
+            if tokio::time::timeout_at(deadline, connection).await.is_err() {
+                break;
+            }
         }
     }
 
@@ -282,7 +320,7 @@ impl Sender {
     ///
     /// Fails when the chain holds no plugin or more than the configuration allows, or when the stereo
     /// start names no slot of the chain.
-    pub fn fits(&self, slots: usize, stereo_from: Option<usize>) -> Result<(), OpenError> {
+    pub(crate) fn fits(&self, slots: usize, stereo_from: Option<usize>) -> Result<(), OpenError> {
         if !(1..=self.inner.config.most_plugins).contains(&slots) {
             return Err(OpenError::ChainSize);
         }
@@ -298,14 +336,14 @@ impl Sender {
     ///
     /// # Errors
     ///
-    /// Fails as [`Sender::fits`] does, when no session display is there or every one holds a session,
+    /// Fails as [`RemoteSender::fits`] does, when no session display is there or every one holds a session,
     /// and when the session does not start or its start ends before it finishes.
-    pub async fn open(
+    pub(crate) async fn open(
         &self,
         chain: Vec<Slot>,
         stereo_from: Option<usize>,
         preview: OpenedPreview,
-    ) -> Result<Arc<Session>, OpenError> {
+    ) -> Result<Arc<RemoteSession>, OpenError> {
         self.fits(chain.len(), stereo_from)?;
         let config = &self.inner.config;
         let id = self.inner.next_session.fetch_add(1, Ordering::Relaxed);
@@ -339,9 +377,14 @@ impl Sender {
         // display freed: never a display held by no session.
         let starting = self.clone();
         let opening = tokio::spawn(async move {
-            let started = tokio::task::spawn_blocking(move || Session::start(setup)).await;
+            let started = tokio::task::spawn_blocking(move || RemoteSession::start(setup)).await;
             let mut sessions = locks::lock(&starting.inner.sessions);
             match started {
+                Ok(Ok(session)) if starting.inner.stopping.load(Ordering::Relaxed) => {
+                    drop(sessions);
+                    starting.end(&session, &Ending::ServerStopped);
+                    Err(OpenError::Stopped)
+                }
                 Ok(Ok(session)) => {
                     sessions.running.insert(id, Arc::clone(&session));
                     Ok(session)
@@ -386,7 +429,7 @@ impl Sender {
     /// # Errors
     ///
     /// Fails when no session has the ID, or when the TURN service does not give ICE servers.
-    pub async fn issue_token(&self, id: u64) -> Result<Admission, SignalError> {
+    pub(crate) async fn issue_token(&self, id: u64) -> Result<Admission, SignalError> {
         if self.session(id).is_none() {
             return Err(SignalError::NoSession);
         }
@@ -406,7 +449,7 @@ impl Sender {
     /// Fails when the token is not one this sender issued, still valid and not offered with before, when its session
     /// has ended, when `offer` is not an offer, or when the WebRTC connection cannot answer it. Any offer uses its
     /// token up.
-    pub async fn answer(
+    pub(crate) async fn answer(
         &self,
         token: &str,
         offer: &Description,
@@ -418,12 +461,36 @@ impl Sender {
         if offer.kind != DescriptionKind::Offer {
             return Err(SignalError::NotOffer);
         }
+        // Subscribed before the answer is made, which may take seconds, so a session that ends meanwhile still tells
+        // the connection; one that ended before admits no viewer.
+        let events = session.subscribe();
+        if session.has_ended() {
+            return Err(SignalError::NoSession);
+        }
         let ice_servers = admitted.ice_servers;
         let address = self.inner.config.bind.unwrap_or_else(connection::local_ip);
-        connection::answer(session, offer, ice_servers, address)
+        let (answer, connection) = connection::answer(session, events, offer, ice_servers, address)
             .await
-            .map_err(SignalError::Rtc)
+            .map_err(SignalError::Rtc)?;
+        let mut connections = locks::lock(&self.inner.connections);
+        connections.retain(|running| !running.is_finished());
+        connections.push(connection);
+        Ok(answer)
     }
+}
+
+/// The viewer origins as the header values the signaling endpoint answers with. `*` is not an origin: the
+/// endpoint answers named origins only.
+fn viewer_origins(origins: &[String]) -> Result<Vec<HeaderValue>, SenderError> {
+    origins
+        .iter()
+        .map(|origin| {
+            if origin == "*" {
+                return Err(SenderError::ViewerOrigin(origin.clone()));
+            }
+            HeaderValue::from_str(origin).map_err(|_| SenderError::ViewerOrigin(origin.clone()))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -467,6 +534,15 @@ mod tests {
 
         assert_eq!(sessions.take(2), Some(display(3)));
         assert_eq!(sessions.take(3), None);
+    }
+
+    #[test]
+    fn a_wildcard_is_no_viewer_origin() {
+        assert!(viewer_origins(&["https://viewer.example".to_owned()]).is_ok());
+        assert!(matches!(
+            viewer_origins(&["*".to_owned()]),
+            Err(SenderError::ViewerOrigin(origin)) if origin == "*"
+        ));
     }
 
     #[test]

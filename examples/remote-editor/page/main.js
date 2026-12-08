@@ -8,6 +8,8 @@ import {
   menuPlacement,
 } from "plughost-remote-receiver";
 
+import { PAGE_ERRORS } from "./page.errors.js";
+
 const $ = (id) => document.getElementById(id);
 
 /** An element with attributes, properties starting with `on`, and children. */
@@ -39,7 +41,7 @@ async function api(method, path, body) {
   const response = await fetch(path, init);
   if (!response.ok) {
     const problem = await response.json().catch(() => null);
-    throw new Error(problem?.error ?? `${method} ${path}: ${response.status}`);
+    throw new Error(problem?.error ?? PAGE_ERRORS.refused(method, path, response.status));
   }
   const type = response.headers.get("Content-Type") ?? "";
   if (type.includes("json")) return response.json();
@@ -197,10 +199,14 @@ async function download(chain, name) {
 }
 
 async function upload(files) {
-  for (const file of files) {
-    await api("PUT", `/example/files/${encodeURIComponent(file.name)}`, file);
+  try {
+    for (const file of files) {
+      await api("PUT", `/example/files/${encodeURIComponent(file.name)}`, file);
+    }
+  } finally {
+    // The files that went before a refusal are listed too.
+    await refresh();
   }
-  await refresh();
   say(`Uploaded ${files.length} file${files.length === 1 ? "" : "s"}`);
 }
 
@@ -456,7 +462,12 @@ const clock = (value) => `${Math.floor(value / 60)}:${String(Math.floor(value % 
 const transportBar = (() => {
   const call = (work) => () => page.session && work(page.session.remote, page.session.remote.getState().transport);
   let seeking = false;
-  const play = h("button", { onclick: call((remote, t) => (t.playing ? remote.stop() : remote.play())) });
+  const play = h("button", {
+    onclick: call(async (remote, t) => {
+      if (t.playing) remote.stop();
+      else if (!(await remote.play())) say(PAGE_ERRORS.noSound, true);
+    }),
+  });
   const position = h("input", {
     type: "range",
     min: 0,

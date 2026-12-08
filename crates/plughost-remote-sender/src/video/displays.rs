@@ -80,11 +80,13 @@ struct Seen {
     mode: Option<CFRetained<CGDisplayMode>>,
 }
 
-/// Watches the session displays until `stop` says to end, starting from `displays`, the ones listed last. Each time a
-/// display comes or goes, `changed` gets the ones there now; each is told at the size it had when first seen, the size
-/// its mode is set back to. Call it on the main thread, which it keeps running AppKit's run loop.
+/// Watches the session displays `used` keeps until `stop` says to end, starting from `displays`, the ones listed
+/// last. Each time a display comes or goes, `changed` gets the ones there now; each is told at the size it had when
+/// first seen, the size its mode is set back to. A display `used` leaves out is neither told nor kept at its mode.
+/// Call it on the main thread, which it keeps running AppKit's run loop.
 pub fn watch(
     displays: &[Display],
+    used: impl Fn(&[Display]) -> Vec<Display>,
     changed: impl Fn(&[Display]),
     stop: impl Fn() -> bool,
 ) -> Result<(), DisplayError> {
@@ -98,7 +100,7 @@ pub fn watch(
         ));
         match session_displays() {
             Ok(listed) => {
-                let now = remember(&mut seen, &listed);
+                let now = remember(&mut seen, &used(&listed));
                 if now != there {
                     let displays: Vec<Display> = now.iter().map(|id| seen[id].display).collect();
                     tracing::info!(?displays, "the session displays changed");
@@ -117,13 +119,17 @@ pub fn watch(
     Ok(())
 }
 
-/// Adds the displays not seen before to `seen` with their modes now, and gives every listed display's identifier.
+/// Adds the displays not seen before, or seen before without a mode, to `seen` with their modes now, and gives every
+/// listed display's identifier. A display still coming up may give no mode yet.
 fn remember(seen: &mut BTreeMap<u32, Seen>, listed: &[Display]) -> Vec<u32> {
     for display in listed {
-        seen.entry(display.id).or_insert_with(|| Seen {
+        let entry = seen.entry(display.id).or_insert_with(|| Seen {
             display: *display,
-            mode: CGDisplayCopyDisplayMode(display.id),
+            mode: None,
         });
+        if entry.mode.is_none() {
+            entry.mode = CGDisplayCopyDisplayMode(display.id);
+        }
     }
     listed.iter().map(|display| display.id).collect()
 }

@@ -30,6 +30,9 @@ const PING_MS = 2000;
 /** How often a lost connection checks whether the server still has the session. */
 const LOST_CHECK_MS = 10_000;
 
+/** How seldom the viewer's own actions alone move `idleEndsAt` and tell listeners. */
+const ACTION_NOTICE_MS = 1000;
+
 /** A menu the plugin opened, drawn by the viewer. */
 export interface RemoteMenu {
   menu: number;
@@ -75,7 +78,7 @@ export interface RemoteState {
   transport: TransportMessage | null;
   /** How deep the plugin is in its own dialogs, menus or panels. */
   nested: number;
-  /** Whether the chain may change: not while the plugin is nested. */
+  /** Whether the chain may change: once the open connection's `hello` came, and not while the plugin is nested. */
   chainChangeable: boolean;
   /** When the server ends the session unless a person acts first (ms since the epoch); unknown before `hello`. */
   idleEndsAt: number | null;
@@ -156,7 +159,7 @@ export function createRemoteSession(
     rttMs: null,
     transport: null,
     nested: 0,
-    chainChangeable: true,
+    chainChangeable: false,
     idleEndsAt: null,
     menu: null,
     menuWindows: [],
@@ -169,6 +172,9 @@ export function createRemoteSession(
   let cursorHidden = false;
   let idleLimitMs: number | null = null;
   let lastActionAt = Date.now();
+  let actionNoticedAt = 0;
+  // The open connection's server said hello: the state it sends since is the whole of it.
+  let welcomed = false;
   let tokenFailed = false;
   let closed = false;
   let connection: RemoteConnection | null = null;
@@ -181,7 +187,8 @@ export function createRemoteSession(
 
   const update = (change: Partial<RemoteState>): void => {
     const next = { ...state, ...change };
-    next.chainChangeable = next.nested === 0;
+    next.chainChangeable =
+      welcomed && next.nested === 0 && next.connection === "open";
     next.panel = panels[0] ?? null;
     next.idleEndsAt = idleLimitMs === null ? null : lastActionAt + idleLimitMs;
     next.lost =
@@ -220,6 +227,8 @@ export function createRemoteSession(
 
   const noteAction = (): void => {
     lastActionAt = Date.now();
+    if (lastActionAt - actionNoticedAt < ACTION_NOTICE_MS) return;
+    actionNoticedAt = lastActionAt;
     update({});
   };
 
@@ -247,8 +256,21 @@ export function createRemoteSession(
   const onText = (message: ServerMessage): void => {
     switch (message.t) {
       case "hello":
+        // A hello starts the server's whole state again: what follows replaces what was held.
+        welcomed = true;
         idleLimitMs = message.idleLimitMs;
-        update({ region: { width: message.width, height: message.height } });
+        lastActionAt = Date.now() + message.idleLeftMs - message.idleLimitMs;
+        panels = [];
+        cursorHidden = false;
+        update({
+          region: { width: message.width, height: message.height },
+          nested: 0,
+          menu: null,
+          menuWindows: [],
+          windows: [],
+          cursor: "default",
+        });
+        input?.updateLock();
         break;
       case "region":
         update({ region: { width: message.width, height: message.height } });
@@ -355,6 +377,7 @@ export function createRemoteSession(
 
   /** Ends the connection there is, if any, and what goes with it. */
   const disconnect = (): void => {
+    welcomed = false;
     if (pinging !== null) clearInterval(pinging);
     pinging = null;
     input?.detach();

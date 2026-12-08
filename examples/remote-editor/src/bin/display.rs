@@ -35,5 +35,6 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(target_os = "macos"))]
 fn main() -> Result<(), &'static str> {
-    Err("the virtual display runs on macOS")
+    const MACOS_ONLY: &str = "the virtual display runs on macOS";
+    Err(MACOS_ONLY)
 }

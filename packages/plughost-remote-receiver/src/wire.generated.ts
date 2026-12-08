@@ -65,6 +65,12 @@ export type ServerMessage =
        */
       height: number;
       /**
+       * How long, in milliseconds, of the idle limit is left now: the session ends this long from now unless a
+       * person does something in it. Anything a viewer or the management API did counts, so it may be less than
+       * the limit when the viewer joins.
+       */
+      idleLeftMs: number;
+      /**
        * How long, in milliseconds, the session lives without anything a person did.
        */
       idleLimitMs: number;
@@ -679,9 +685,21 @@ export interface ConfirmResponse {
  * A session display, its size in points, and the session that holds it.
  */
 export interface DisplayInfo {
+  /**
+   * Its height in points.
+   */
   height: number;
+  /**
+   * The display's identifier, as `SenderConfig::displays` names it.
+   */
   id: number;
+  /**
+   * The session that holds it, also while that session's helper exits after the session ended.
+   */
   session: number | null;
+  /**
+   * Its width in points.
+   */
   width: number;
 }
 /**
@@ -785,14 +803,26 @@ export interface OpenResponse {
  * Whether macOS lets the sender capture the screen and keep the machine's own mouse and keyboard from the editors.
  */
 export interface PermissionsResponse {
+  /**
+   * Accessibility: without it the Mac's own mouse and keyboard still reach the editors.
+   */
   accessibility: boolean;
+  /**
+   * Screen Recording: without it no session sends a picture.
+   */
   screenRecording: boolean;
 }
 /**
  * A plugin sessions may load, as the management API lists it.
  */
 export interface ListedPlugin {
+  /**
+   * Its name.
+   */
   name: string;
+  /**
+   * Its identifier, which open and insert requests name it by.
+   */
   plugin: {
     class_id: string;
     format: "vst3" | "audio-unit" | "clap";

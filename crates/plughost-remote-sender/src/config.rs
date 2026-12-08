@@ -27,8 +27,10 @@ const MAX_FPS: f64 = 60.0;
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ListedPlugin {
+    /// Its identifier, which open and insert requests name it by.
     #[cfg_attr(test, schemars(schema_with = "crate::schema::plugin_id"))]
     pub plugin: PluginId,
+    /// Its name.
     pub name: String,
     /// Empty when the plugin names none.
     pub vendor: String,
@@ -102,7 +104,9 @@ impl fmt::Debug for IceProvider {
     }
 }
 
-#[derive(Debug, Clone)]
+/// What a sender is made with. Its `Debug` leaves the management key out.
+#[derive(Clone)]
+#[non_exhaustive]
 pub struct SenderConfig {
     /// The plughost helper executable.
     pub helper: PathBuf,
@@ -112,12 +116,18 @@ pub struct SenderConfig {
     pub management_key: String,
     /// The plugins sessions may load.
     pub plugins: Vec<ListedPlugin>,
+    /// How long the helper and the plugins have for each step; plughost's defaults by default.
     pub timeouts: Timeouts,
+    /// The most plugins a session's chain holds: 5 by default.
     pub most_plugins: usize,
+    /// How long a session lives without anything a person did: 5 minutes by default.
     pub idle_limit: Duration,
-    /// How long a session token admits its one offer.
+    /// How long a session token admits its one offer: 10 minutes by default.
     pub token_valid: Duration,
+    /// The average bit rate of a session's video, in bits a second: 8 Mbit/s by default.
     pub bit_rate: i32,
+    /// The most frames a second a session's capture hands over: 60 by default. It hands one over only when the
+    /// picture changed.
     pub max_fps: f64,
     /// The folder save panels, and open panels that name no folder, list unless the application places them.
     pub panel_folder: PathBuf,
@@ -132,7 +142,31 @@ pub struct SenderConfig {
     pub displays: Vec<u32>,
 }
 
+impl fmt::Debug for SenderConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SenderConfig")
+            .field("helper", &self.helper)
+            .field("host", &self.host)
+            .field("plugins", &self.plugins)
+            .field("timeouts", &self.timeouts)
+            .field("most_plugins", &self.most_plugins)
+            .field("idle_limit", &self.idle_limit)
+            .field("token_valid", &self.token_valid)
+            .field("bit_rate", &self.bit_rate)
+            .field("max_fps", &self.max_fps)
+            .field("panel_folder", &self.panel_folder)
+            .field("viewer_origins", &self.viewer_origins)
+            .field("ice", &self.ice)
+            .field("bind", &self.bind)
+            .field("displays", &self.displays)
+            .finish_non_exhaustive()
+    }
+}
+
 impl SenderConfig {
+    /// A configuration with what only the application knows: the helper executable, how the sender names itself to
+    /// plugins, the management API's key, the plugins sessions may load, and the folder file panels list. Every other
+    /// field takes its default.
     pub fn new(
         helper: PathBuf,
         host: HostIdentity,
@@ -163,6 +197,22 @@ impl SenderConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_configurations_debug_leaves_the_management_key_out() {
+        let config = SenderConfig::new(
+            PathBuf::from("/helper"),
+            HostIdentity::new("Host", "Vendor", "1.0"),
+            "management-secret".to_owned(),
+            Vec::new(),
+            PathBuf::from("/panels"),
+        );
+
+        let shown = format!("{config:?}");
+
+        assert!(!shown.contains("management-secret"), "{shown}");
+        assert!(shown.contains("/panels"), "{shown}");
+    }
 
     #[test]
     fn a_providers_debug_leaves_its_secrets_out() {

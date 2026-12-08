@@ -32,7 +32,15 @@ fn digest(token: &str) -> [u8; 32] {
 
 struct Admission {
     admitted: Admitted,
-    until: Instant,
+    issued: Instant,
+    valid: Duration,
+}
+
+impl Admission {
+    /// Whether the token still admits at `now`. Any `valid`, however long, is kept without overflow.
+    fn holds(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.issued) < self.valid
+    }
 }
 
 /// What a token admits to: a session, through the ICE servers its viewer was given, which the sender's peer takes too.
@@ -59,7 +67,7 @@ impl Tokens {
         let mut issued = locks::lock(&self.issued);
         issued
             .admissions
-            .retain(|_, admission| admission.until > now);
+            .retain(|_, admission| admission.holds(now));
         issued.count += 1;
         let mut mac = Hmac::<Sha256>::new_from_slice(&self.secret).expect(errors::HMAC_KEY);
         mac.update(&issued.count.to_le_bytes());
@@ -71,7 +79,8 @@ impl Tokens {
                     session,
                     ice_servers,
                 },
-                until: now + valid,
+                issued: now,
+                valid,
             },
         );
         token
@@ -82,7 +91,9 @@ impl Tokens {
         let admission = locks::lock(&self.issued)
             .admissions
             .remove(&digest(token))?;
-        (admission.until > Instant::now()).then_some(admission.admitted)
+        admission
+            .holds(Instant::now())
+            .then_some(admission.admitted)
     }
 }
 
@@ -131,5 +142,15 @@ mod tests {
         assert_eq!(tokens.take(&expired), None);
         assert_eq!(tokens.take(&elsewhere), None);
         assert_eq!(tokens.take(""), None);
+    }
+
+    #[test]
+    fn a_token_valid_for_as_long_as_a_duration_holds_admits_and_others_are_issued_after_it() {
+        let tokens = tokens();
+        let lasting = tokens.issue(42, Duration::MAX, Vec::new());
+        let next = tokens.issue(43, Duration::MAX, Vec::new());
+
+        assert_eq!(tokens.take(&lasting), admitted(42));
+        assert_eq!(tokens.take(&next), admitted(43));
     }
 }

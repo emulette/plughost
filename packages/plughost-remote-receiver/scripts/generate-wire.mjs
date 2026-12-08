@@ -5,6 +5,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { compile } from "json-schema-to-typescript";
 
+import { SCRIPT_ERROR_MESSAGES } from "./scripts.errors.mjs";
+
 const root = new URL("../", import.meta.url);
 const ROOT_NAME = "Wire";
 const HEADER = "// Written by scripts/generate-wire.mjs from schema/*.json. Do not edit.\n";
@@ -46,7 +48,7 @@ function anyAsUnknown(schema) {
 /** Adds `schema` as definition `name`, which another document may hold only as the same schema. */
 function define(defs, name, schema) {
   if (name in defs && !isDeepStrictEqual(defs[name], schema)) {
-    throw new Error(`the schemas hold two definitions named ${name}`);
+    throw new Error(SCRIPT_ERROR_MESSAGES.twoDefinitions(name));
   }
   defs[name] = schema;
 }
@@ -74,7 +76,7 @@ const withoutRoot = types
   .replace(`export interface ${ROOT_NAME} {\n  [k: string]: unknown;\n}\n`, "")
   .replace(/\n \*\n \* This interface was referenced by `Wire`'s JSON-Schema\n \* via the `definition` "\w+"\./g, "")
   .replace(/\/\*\*\n \* This interface was referenced by `Wire`'s JSON-Schema\n \* via the `definition` "\w+"\.\n \*\/\n/g, "");
-if (withoutRoot.includes(ROOT_NAME)) throw new Error(`the types still name ${ROOT_NAME}`);
+if (withoutRoot.includes(ROOT_NAME)) throw new Error(SCRIPT_ERROR_MESSAGES.rootStillNamed(ROOT_NAME));
 
 writeFileSync(new URL("src/wire.generated.ts", root), `${HEADER}\n${withoutRoot}`);
 writeFileSync(

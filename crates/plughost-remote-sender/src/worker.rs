@@ -39,10 +39,17 @@ const MENU_ROOM_BELOW: f64 = 280.0;
 /// How often the thread looks whether the preview wants a reset or the region should grow.
 const POLL: Duration = Duration::from_millis(10);
 
-/// A plugin's saved state, as plughost persists it.
+/// A plugin's saved state, as plughost persists it, and whether its slot was off.
 pub struct Saved {
     pub plugin: PluginId,
     pub state: Vec<u8>,
+    pub bypass: bool,
+}
+
+/// Every slot's saved state, in slot order, and the stereo start, as the chain stood when it was saved.
+pub struct SavedChain {
+    pub states: Vec<Saved>,
+    pub stereo_from: Option<usize>,
 }
 
 /// What the chain's thread is asked to do. Each answers with the chain as it then stands.
@@ -91,7 +98,7 @@ pub enum Request {
     },
     /// Saves every slot's state, in slot order.
     Save {
-        reply: Reply<Vec<Saved>>,
+        reply: Reply<SavedChain>,
     },
 }
 
@@ -243,14 +250,23 @@ pub fn start_preview(
         }),
         transport: Box::new(move |message| session::send_text(&transport, &message)),
     };
-    let preview = Preview::start(
+    let preview = match Preview::start(
         endpoint,
         prepared,
         Arc::clone(playback),
         Arc::clone(timing),
         sinks,
-    )
-    .map_err(ChangeError::Thread)?;
+    ) {
+        Ok(preview) => preview,
+        Err(error) => {
+            // The endpoint went with the preview that did not start; the chain stops running it, so changes can
+            // prepare it again.
+            if let Err(stopped) = chain.stop_realtime() {
+                tracing::warn!(error = %stopped, "the chain did not stop its realtime endpoint");
+            }
+            return Err(ChangeError::Thread(error));
+        }
+    };
     Ok((preview, (rate, layout)))
 }
 
@@ -474,7 +490,9 @@ impl Worker {
         let undo = match make(self) {
             Ok(undo) => undo,
             Err(error) => {
+                // Preparing again reattaches the open editors, which may close the shown one.
                 self.start_again();
+                self.show_warned(before.shown);
                 return Err(error);
             }
         };
@@ -482,22 +500,23 @@ impl Worker {
             Ok(()) => Ok(()),
             Err(refused @ ChangeError::Layout(..)) => {
                 tracing::info!(session = self.session, error = %refused, "a change was refused");
-                if let Err(error) = self.undo(undo) {
-                    session::warn(
+                // A change not undone stays in the chain, and the view and references keep telling it as it is.
+                match self.undo(undo) {
+                    Ok(()) => {
+                        *locks::lock(&self.view) = before;
+                        self.references = references;
+                        if !Arc::ptr_eq(&locks::lock(&self.playback).audio, &playing) {
+                            locks::lock(&self.playback).replace(playing, index, files);
+                        }
+                    }
+                    Err(error) => session::warn(
                         &self.out,
                         WarningCode::NotUndone,
                         &format!("{}: {error}", errors::NOT_UNDONE),
-                    );
-                }
-                *locks::lock(&self.view) = before.clone();
-                self.references = references;
-                if !Arc::ptr_eq(&locks::lock(&self.playback).audio, &playing) {
-                    locks::lock(&self.playback).replace(playing, index, files);
+                    ),
                 }
                 self.start_again();
-                if let Err(error) = self.show(before.shown) {
-                    session::warn(&self.out, WarningCode::EditorNotShown, &error.to_string());
-                }
+                self.show_again_warned();
                 Err(refused)
             }
             Err(error) => {
@@ -576,7 +595,7 @@ impl Worker {
                 .map(|from| if from >= slot { from + 1 } else { from });
             Ok(Undo::Remove(slot))
         })?;
-        self.show(slot)?;
+        self.show_warned(slot);
         Ok(self.told())
     }
 
@@ -592,19 +611,19 @@ impl Worker {
                 plugin: Box::new(replaced),
             })
         })?;
-        self.show(slot)?;
+        self.show_warned(slot);
         Ok(self.told())
     }
 
     fn remove(&mut self, slot: usize) -> Result<View, ChangeError> {
         let removed = self.as_it_is(slot)?;
-        let shown = locks::lock(&self.view).shown;
         self.change(|worker| {
             worker.chain.remove_slot(slot)?;
             worker.references.remove(slot);
             let mut view = locks::lock(&worker.view);
             view.plugins.remove(slot);
-            if slot < view.shown {
+            // The removed plugin's editor closed with it: the plugin now in its place, or the last, is to be shown.
+            if slot < view.shown || view.shown == view.plugins.len() {
                 view.shown -= 1;
             }
             view.stereo_from = match view.stereo_from {
@@ -618,13 +637,7 @@ impl Worker {
                 plugin: Box::new(removed),
             })
         })?;
-        // The removed plugin's editor closed with it: the plugin now in its place, or the last, is shown.
-        if slot == shown {
-            let last = locks::lock(&self.view).plugins.len() - 1;
-            self.show(slot.min(last))?;
-        } else {
-            self.show_again()?;
-        }
+        self.show_again_warned();
         Ok(self.told())
     }
 
@@ -641,7 +654,7 @@ impl Worker {
             view.stereo_from = view.stereo_from.map(|start| shifted(start, from, to));
             Ok(Undo::Move { from: to, to: from })
         })?;
-        self.show_again()?;
+        self.show_again_warned();
         Ok(self.told())
     }
 
@@ -662,7 +675,7 @@ impl Worker {
             locks::lock(&worker.view).stereo_from = slot;
             Ok(Undo::Nothing)
         })?;
-        self.show_again()?;
+        self.show_again_warned();
         Ok(self.told())
     }
 
@@ -696,14 +709,23 @@ impl Worker {
             locks::lock(&worker.playback).replace(audio, index, files);
             Ok(Undo::Nothing)
         })?;
-        self.show_again()?;
+        self.show_again_warned();
         Ok(self.told())
     }
 
-    /// Shows the shown slot's editor again, opening it if preparing again left it closed.
-    fn show_again(&mut self) -> Result<(), ChangeError> {
+    /// Shows the shown slot's editor again, opening it if preparing again or a removal left it closed, after a change
+    /// that stands whether or not the editor opens: the viewers are warned when it does not.
+    fn show_again_warned(&mut self) {
         let shown = locks::lock(&self.view).shown;
-        self.show(shown)
+        self.show_warned(shown);
+    }
+
+    /// Shows the slot's editor after a change that stands whether or not it opens, warning the viewers when it does
+    /// not.
+    fn show_warned(&mut self, slot: usize) {
+        if let Err(error) = self.show(slot) {
+            session::warn(&self.out, WarningCode::EditorNotShown, &error.to_string());
+        }
     }
 
     /// Shows the slot's editor, opening it if it is not open, and makes room for it in the region.
@@ -732,21 +754,21 @@ impl Worker {
         view
     }
 
-    fn save(&mut self) -> Result<Vec<Saved>, ChangeError> {
-        let plugins: Vec<PluginId> = locks::lock(&self.view)
-            .plugins
-            .iter()
-            .map(|plugin| plugin.id.clone())
-            .collect();
-        let mut saved = Vec::with_capacity(plugins.len());
-        for (slot, plugin) in plugins.into_iter().enumerate() {
+    fn save(&mut self) -> Result<SavedChain, ChangeError> {
+        let view = locks::lock(&self.view).clone();
+        let mut states = Vec::with_capacity(view.plugins.len());
+        for (slot, plugin) in view.plugins.into_iter().enumerate() {
             let state: PluginState = self.chain.save_state(slot, StatePurpose::Project)?;
-            saved.push(Saved {
-                plugin,
+            states.push(Saved {
+                plugin: plugin.id,
                 state: state.to_bytes(),
+                bypass: plugin.bypass,
             });
         }
-        Ok(saved)
+        Ok(SavedChain {
+            states,
+            stereo_from: view.stereo_from,
+        })
     }
 
     /// Grows the region to `to`, so windows that lie outside it come into the capture, and tells the viewers its new
@@ -880,13 +902,10 @@ mod tests {
 
         fn loaded(samples: Vec<f32>, rate: u32) -> Arc<PreviewAudio> {
             let frames = samples.len();
-            Arc::new(PreviewAudio {
-                id: "tone".to_owned(),
-                rate,
-                channels: vec![samples],
-                end: frames,
-                mono_output: false,
-            })
+            Arc::new(
+                PreviewAudio::new("tone".to_owned(), rate, vec![samples], frames)
+                    .expect("preview audio"),
+            )
         }
 
         /// The limiter's render of `samples` at `rate`, as a batch renders a file: offline, aligned to its input.

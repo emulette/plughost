@@ -2,7 +2,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use clap::Parser;
+use clap::{ArgGroup, Parser};
 use plughost_remote_sender::{IceProvider, IceServer, TurnKey};
 
 /// How long a TURN credential made from a shared secret lasts.
@@ -12,15 +12,15 @@ const TURN_CREDENTIAL_VALID: Duration = Duration::from_secs(3600);
 /// plughost-remote-receiver: it has no sign-in and no limit on uploads or downloads, so do not run
 /// it where others can reach it.
 #[derive(Debug, Parser)]
-#[command(version)]
+#[command(version, group(ArgGroup::new("turn").args(["turn_url", "cloudflare_key_id"])))]
 pub struct Args {
     /// The folder of the example's WAV files, saved chains, renders and plugin scan cache; by
     /// default target/remote-example in this repository.
     #[arg(long)]
     pub folder: Option<PathBuf>,
 
-    /// The address the page and the API are served at; another than localhost needs --cert and
-    /// --key, as browsers give audio worklets only to secure pages.
+    /// The address the page and the API are served at; another than a loopback address needs
+    /// --cert and --key, as browsers give audio worklets only to secure pages.
     #[arg(long, default_value = "127.0.0.1:8480")]
     pub listen: SocketAddr,
 
@@ -66,7 +66,11 @@ pub struct Args {
     pub bind: Option<IpAddr>,
 
     /// A STUN server given to both sides, such as stun:stun.l.google.com:19302.
-    #[arg(long = "ice-server", conflicts_with_all = ["turn_url", "cloudflare_key_id"])]
+    #[arg(
+        long = "ice-server",
+        conflicts_with = "turn",
+        value_parser = stun_url
+    )]
     pub ice_servers: Vec<String>,
 
     /// A TURN server URL whose credentials are made from --turn-secret, as coturn's
@@ -90,9 +94,19 @@ pub struct Args {
     #[arg(long, requires = "cloudflare_key_id")]
     pub cloudflare_token: Option<String>,
 
-    /// Has the page connect only through TURN, to try the relay.
-    #[arg(long)]
+    /// Has the page connect only through TURN, to try the relay; needs --turn-url or
+    /// --cloudflare-key-id.
+    #[arg(long, requires = "turn")]
     pub relay: bool,
+}
+
+/// A STUN server's URL: a TURN server needs credentials, which --turn-url and --cloudflare-key-id make.
+fn stun_url(url: &str) -> Result<String, &'static str> {
+    if url.starts_with("stun:") || url.starts_with("stuns:") {
+        Ok(url.to_owned())
+    } else {
+        Err(crate::errors::STUN_ONLY)
+    }
 }
 
 impl Args {

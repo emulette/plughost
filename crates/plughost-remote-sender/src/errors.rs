@@ -41,7 +41,8 @@ pub(crate) const BAD_OFFER: &str = "the offer is not a session description of an
 
 pub(crate) const NO_DISPLAYS: &str =
     "no display for plugin editor sessions: connect one besides the built-in and the main display";
-const VIEWER_ORIGIN: &str = "a viewer origin is not a header value";
+const NO_MANAGEMENT_KEY: &str = "the management key is empty";
+const VIEWER_ORIGIN: &str = "a viewer origin is `*` or not a header value";
 const RANDOM: &str = "the system gave no random bytes";
 const HTTP_CLIENT: &str = "the HTTP client for Cloudflare's TURN service could not be made";
 
@@ -61,21 +62,31 @@ const SESSION_ENDED: &str = "the session has ended";
 const CHAIN_FULL: &str = "the chain already holds as many plugins as the sender allows";
 const LAYOUT_REFUSED: &str = "a plugin refused the channels it was to be prepared with";
 const CHANNELS: &str = "plugins take one or two channels, and the preview is in";
+const PREVIEW_AUDIO: &str =
+    "the preview's audio has no channel, channels of different lengths or no sample rate";
 
-/// Why a sender was not made.
+/// Why a sender was not made, or did not watch its displays.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum SenderError {
+    /// The management key is empty.
+    NoManagementKey,
+    /// The displays could not be read or watched.
     Displays(DisplayError),
     /// No session display is there, or none of those the configuration names.
     NoDisplays,
+    /// A viewer origin is `*` or not a header value.
     ViewerOrigin(String),
+    /// The system gave no random bytes for the tokens' key.
     Random,
+    /// The HTTP client for Cloudflare's TURN service could not be made.
     HttpClient(reqwest::Error),
 }
 
 impl fmt::Display for SenderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NoManagementKey => f.write_str(NO_MANAGEMENT_KEY),
             Self::Displays(error) => error.fmt(f),
             Self::NoDisplays => f.write_str(NO_DISPLAYS),
             Self::ViewerOrigin(origin) => write!(f, "{VIEWER_ORIGIN}: {origin}"),
@@ -85,11 +96,19 @@ impl fmt::Display for SenderError {
     }
 }
 
-impl std::error::Error for SenderError {}
+impl std::error::Error for SenderError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Displays(error) => Some(error),
+            Self::HttpClient(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 /// Why a session did not start.
 #[derive(Debug)]
-pub enum SessionError {
+pub(crate) enum SessionError {
     /// The helper or a plugin refused: the chain, its region, its editor or its remote session.
     Plugin(plughost::Error),
     Capture(CaptureError),
@@ -121,7 +140,7 @@ impl From<plughost::Error> for SessionError {
 
 /// Why a session did not open.
 #[derive(Debug)]
-pub enum OpenError {
+pub(crate) enum OpenError {
     /// The chain holds no plugin or more than the sender allows.
     ChainSize,
     /// The stereo start names no slot of the chain.
@@ -150,8 +169,9 @@ impl fmt::Display for OpenError {
 
 impl std::error::Error for OpenError {}
 
-/// Why a session's chain was not changed or saved.
+/// Why a session's chain was not changed or saved, or its preview did not play a file.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ChangeError {
     /// The session ended before the request was answered.
     Ended,
@@ -165,14 +185,22 @@ pub enum ChangeError {
     NoSlot,
     /// The preview thread did not start.
     Thread(io::Error),
+    /// The preview's audio is not sound the preview plays: no channel, channels of different lengths, or no sample
+    /// rate.
+    Audio,
+    /// The helper or a plugin failed.
     Plugin(plughost::Error),
 }
 
 /// The plugin at chain position `slot` refused to be prepared taking `input` and giving `output`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Refusal {
+    /// The plugin's chain position.
     pub slot: usize,
+    /// The layout it was to take.
     pub input: Layout,
+    /// The layout it was to give.
     pub output: Layout,
 }
 
@@ -189,12 +217,21 @@ impl fmt::Display for ChangeError {
             Self::Channels(channels) => write!(f, "{CHANNELS} {channels}"),
             Self::NoSlot => f.write_str(NO_SLOT),
             Self::Thread(error) => write!(f, "{THREAD}: {error}"),
+            Self::Audio => f.write_str(PREVIEW_AUDIO),
             Self::Plugin(error) => error.fmt(f),
         }
     }
 }
 
-impl std::error::Error for ChangeError {}
+impl std::error::Error for ChangeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Layout(_, error) | Self::Plugin(error) => Some(error),
+            Self::Thread(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 impl From<plughost::Error> for ChangeError {
     fn from(error: plughost::Error) -> Self {
@@ -204,7 +241,7 @@ impl From<plughost::Error> for ChangeError {
 
 /// Why Cloudflare's TURN credentials were not had.
 #[derive(Debug)]
-pub enum TurnError {
+pub(crate) enum TurnError {
     Unreachable(reqwest::Error),
     Refused(reqwest::StatusCode),
     Answer(reqwest::Error),
@@ -224,7 +261,7 @@ impl std::error::Error for TurnError {}
 
 /// Why a viewer was not given a token, or its offer was not answered.
 #[derive(Debug)]
-pub enum SignalError {
+pub(crate) enum SignalError {
     /// The token is missing, expired, used or from another sender.
     BadToken,
     NoSession,
@@ -250,7 +287,7 @@ impl std::error::Error for SignalError {}
 
 /// Why a viewer's offer was not answered.
 #[derive(Debug)]
-pub enum RtcError {
+pub(crate) enum RtcError {
     Stack(webrtc::error::Error),
     Random,
     NoAnswer,

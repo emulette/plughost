@@ -7,6 +7,7 @@
       ],
       "editor": 7,
       "height": 720.0,
+      "idleLeftMs": 240000,
       "idleLimitMs": 300000,
       "plugins": [
         "Vendor Plugin"

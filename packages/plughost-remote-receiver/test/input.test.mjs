@@ -148,3 +148,22 @@ test("clicks close together in time and place with one button count up", () => {
   assert.equal(countClick(third, { at: 1900, x: 15, y: 10, button: "left" }).n, 1);
   assert.equal(countClick(third, { at: 1900, x: 10, y: 10, button: "right" }).n, 1);
 });
+
+test("AltGr picks the character it types, and the plugin hears no Command or Option with it", () => {
+  const message = sent({
+    key: "@",
+    code: "KeyQ",
+    ctrlKey: true,
+    altKey: true,
+    getModifierState: (modifier) => modifier === "AltGraph",
+  });
+  assert.equal(message.mods, 0);
+  assert.equal(message.chars, "@");
+  assert.equal(keyMessage(key({ key: "AltGraph", code: "AltRight", ctrlKey: true, altKey: true }), true, () => 1).t, "mods");
+});
+
+test("a key without a code that AppKit knows by name has its key code", () => {
+  assert.equal(sent({ key: "Backspace", code: "" }).code, 51);
+  assert.equal(sent({ key: "Enter", code: "" }).chars, "\r");
+  assert.deepEqual(sent({ key: "a", code: "" }), { t: "text", seq: 1, text: "a" });
+});

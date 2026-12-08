@@ -12,8 +12,13 @@ const BACKSPACE_KEY_CODE = 51;
 /** The character AppKit gives for Backspace. */
 const BACKSPACE_CHARACTERS = "\u007f";
 
-/** Splits text into the characters a reader sees, which Backspace deletes one at a time. */
-const graphemes = new Intl.Segmenter();
+/** Splits text into the characters a reader sees, which Backspace deletes one at a time; made when first needed, so a browser without one can still load the module. */
+let graphemes: Intl.Segmenter | null = null;
+
+function segmenter(): Intl.Segmenter {
+  graphemes ??= new Intl.Segmenter();
+  return graphemes;
+}
 
 /** macOS virtual key codes by `KeyboardEvent.code`. */
 const KEY_CODES: Readonly<Record<string, number>> = {
@@ -175,7 +180,7 @@ const KEY_CHARACTERS: Readonly<Record<string, string>> = {
 const DOM_DELTA_LINE = 1;
 const DOM_DELTA_PAGE = 2;
 
-const MODIFIER_KEYS = ["Shift", "Control", "Alt", "Meta", "CapsLock"];
+const MODIFIER_KEYS = ["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock"];
 
 /** `KeyboardEvent.keyCode` of a key an input method handles, as browsers report it. */
 const COMPOSING_KEY_CODE = 229;
@@ -187,6 +192,8 @@ function isMac(): boolean {
 function modifiers(event: MouseEvent | KeyboardEvent): number {
   let bits = 0;
   if (event.shiftKey) bits |= SHIFT;
+  // AltGr reports Control and Alt too, but only picks the character it types.
+  if (event.getModifierState?.("AltGraph")) return bits;
   if (event.altKey) bits |= OPTION;
   // Ctrl elsewhere does what Command does on a Mac.
   if (isMac() ? event.metaKey : event.ctrlKey) bits |= COMMAND;
@@ -241,6 +248,17 @@ function bareCharacters(event: KeyboardEvent, chars: string): string {
 }
 
 /**
+ * The `KEY_CODES` name of the key: its `code`, or for a key without one (a
+ * phone keyboard's Backspace or Enter) its `key`; none for a key AppKit has no
+ * code for.
+ */
+function keyName(event: KeyboardEvent): string | undefined {
+  if (KEY_CODES[event.code] !== undefined) return event.code;
+  if (event.code === "" && KEY_CODES[event.key] !== undefined) return event.key;
+  return undefined;
+}
+
+/**
  * The message a key going `down` or up sends, numbered by `seq`: the
  * modifiers alone, a key AppKit knows by its virtual key code, or the text of
  * one it does not. None for a key without either.
@@ -253,14 +271,15 @@ export function keyMessage(
   if (MODIFIER_KEYS.includes(event.key)) {
     return { t: "mods", seq: seq(), mods: modifiers(event) };
   }
-  const code = KEY_CODES[event.code];
-  if (code === undefined) {
+  const name = keyName(event);
+  const code = name === undefined ? undefined : KEY_CODES[name];
+  if (name === undefined || code === undefined) {
     return down && event.key.length === 1
       ? { t: "text", seq: seq(), text: event.key }
       : null;
   }
   const chars =
-    KEY_CHARACTERS[event.code] ?? (event.key.length === 1 ? event.key : "");
+    KEY_CHARACTERS[name] ?? (event.key.length === 1 ? event.key : "");
   return {
     t: "key",
     seq: seq(),
@@ -376,14 +395,17 @@ function keySink(surface: HTMLElement): HTMLTextAreaElement {
 
 class SurfaceInput implements RemoteInput {
   private readonly sink: HTMLTextAreaElement;
-  /** Keys the plugin was told are down, whose release it must hear even if an input method takes it. */
-  private readonly downKeys = new Set<string>();
+  /** Keys the plugin was told are down, by name, whose release it must hear even if an input method takes it. */
+  private readonly downKeys = new Map<string, Extract<ViewerMessage, { t: "key" }>>();
   private composing = false;
   /** The sink's text the plugin was sent; an edit of it goes out as Backspace and text. */
   private typedText = "";
   private refocusing = false;
   private pressed = false;
   private button: PointerButton = "left";
+  /** Where the pointer last was in region points, for a press the browser cancels. */
+  private at = { x: 0, y: 0 };
+  private readonly touchAction: string;
   private move: { x: number; y: number; mods: number } | null = null;
   private motion = { dx: 0, dy: 0, mods: 0, any: false };
   private click: RemoteClick | null = null;
@@ -396,6 +418,9 @@ class SurfaceInput implements RemoteInput {
     private readonly host: RemoteInputHost,
   ) {
     this.sink = keySink(surface);
+    // A touch drag is the plugin's, not the page's scroll or zoom, which would cancel it.
+    this.touchAction = surface.style.touchAction;
+    surface.style.touchAction = "none";
     const listen =
       (target: HTMLElement) =>
       <K extends keyof HTMLElementEventMap>(
@@ -412,6 +437,9 @@ class SurfaceInput implements RemoteInput {
     on("pointerdown", (event) => this.down(event));
     on("pointermove", (event) => this.moved(event));
     on("pointerup", (event) => this.up(event));
+    // The browser took the press away (a gesture, an alert): the plugin hears it released where the pointer last was.
+    on("pointercancel", () => this.cancelled());
+    on("lostpointercapture", () => this.cancelled());
     on("pointerleave", () => {
       if (!this.pressed && document.pointerLockElement !== surface) {
         this.move = { x: -100, y: -100, mods: 0 };
@@ -457,6 +485,7 @@ class SurfaceInput implements RemoteInput {
     if (document.activeElement === this.sink)
       this.surface.focus({ preventScroll: true });
     this.sink.remove();
+    this.surface.style.touchAction = this.touchAction;
     if (document.pointerLockElement === this.surface)
       document.exitPointerLock();
   }
@@ -531,6 +560,7 @@ class SurfaceInput implements RemoteInput {
     this.pressed = true;
     this.button = button;
     const { x, y } = this.point(event);
+    this.at = { x, y };
     this.click = countClick(this.click, {
       at: event.timeStamp,
       x: event.clientX,
@@ -559,24 +589,32 @@ class SurfaceInput implements RemoteInput {
         any: true,
       };
     } else {
-      this.move = { ...this.point(event), mods: modifiers(event) };
+      this.at = this.point(event);
+      this.move = { ...this.at, mods: modifiers(event) };
     }
   }
 
   private up(event: PointerEvent): void {
+    this.release(this.point(event), modifiers(event));
+  }
+
+  private cancelled(): void {
+    this.release(this.at, 0);
+  }
+
+  private release(at: { x: number; y: number }, mods: number): void {
     if (!this.pressed) return;
     this.flush();
     this.pressed = false;
-    const { x, y } = this.point(event);
     this.host.send({
       t: "pointer",
       seq: this.nextSeq(),
       kind: "up",
       button: this.button,
-      x,
-      y,
+      x: at.x,
+      y: at.y,
       clicks: this.click?.n ?? 0,
-      mods: modifiers(event),
+      mods,
     });
     this.updateLock();
   }
@@ -599,7 +637,8 @@ class SurfaceInput implements RemoteInput {
       // A key the input method composes with is its own, and the composed text
       // goes when it ends; the plugin still hears the modifiers change and the
       // release of a key it was told is down, or they would stay held for it.
-      const released = !down && this.downKeys.has(event.code);
+      const name = keyName(event);
+      const released = !down && name !== undefined && this.downKeys.has(name);
       if (!MODIFIER_KEYS.includes(event.key) && !released) return;
     } else if (this.sinkTakes(event)) {
       return;
@@ -612,15 +651,28 @@ class SurfaceInput implements RemoteInput {
     const message = keyMessage(event, down, () => this.nextSeq());
     if (message === null) return;
     if (message.t === "key") {
+      const name = keyName(event) ?? event.code;
       if (down) {
-        this.downKeys.add(event.code);
+        this.downKeys.set(name, message);
         // The key may move the plugin's caret away from the typed text.
         this.forgetTyped();
-      } else if (!this.downKeys.delete(event.code)) {
+      } else if (!this.downKeys.delete(name)) {
         return;
       }
     }
+    // A Mac browser fires no keyup for a key released while Command is down, so Command's release releases them.
+    if (message.t === "mods" && !down && event.key === "Meta" && isMac()) {
+      this.releaseKeys(message.mods);
+    }
     this.host.send(message);
+  }
+
+  /** Tells the plugin every key it was told is down came up. */
+  private releaseKeys(mods: number): void {
+    for (const held of this.downKeys.values()) {
+      this.host.send({ ...held, seq: this.nextSeq(), down: false, repeat: false, mods });
+    }
+    this.downKeys.clear();
   }
 
   /**
@@ -631,14 +683,14 @@ class SurfaceInput implements RemoteInput {
    */
   private sinkTakes(event: KeyboardEvent): boolean {
     if (MODIFIER_KEYS.includes(event.key)) return false;
-    if (KEY_CODES[event.code] === undefined) return true;
+    if (keyName(event) === undefined) return true;
     return event.code === "Backspace" && this.typedText !== "";
   }
 
   /** Sends the plugin the sink's edit of the typed text: Backspace for each character gone from its end, then the new ones. */
   private sendEdit(): void {
-    const before = Array.from(graphemes.segment(this.typedText), (part) => part.segment);
-    const after = Array.from(graphemes.segment(this.sink.value), (part) => part.segment);
+    const before = Array.from(segmenter().segment(this.typedText), (part) => part.segment);
+    const after = Array.from(segmenter().segment(this.sink.value), (part) => part.segment);
     let kept = 0;
     while (kept < before.length && kept < after.length && before[kept] === after[kept]) {
       kept += 1;
@@ -673,7 +725,8 @@ class SurfaceInput implements RemoteInput {
     const hidden = this.host.cursorHidden();
     const locked = document.pointerLockElement === this.surface;
     if (hidden && this.pressed && !locked) {
-      void this.surface.requestPointerLock();
+      // A browser that refuses the lock leaves the drag in absolute moves.
+      Promise.resolve(this.surface.requestPointerLock()).catch(() => undefined);
     } else if ((!hidden || !this.pressed) && locked) {
       document.exitPointerLock();
     }

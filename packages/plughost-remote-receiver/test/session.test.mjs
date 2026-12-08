@@ -73,7 +73,7 @@ function browser() {
   }
   globalThis.RTCPeerConnection = Peer;
   globalThis.fetch = async (url, init) => {
-    offers.push({ url, authorization: init.headers.authorization });
+    offers.push({ url, authorization: init.headers.authorization, signal: init.signal });
     return { ok: true, json: async () => ({ type: "answer", sdp: "v=0" }) };
   };
   /** An element that keeps its listeners, for the key sink the input puts after the picture. */
@@ -126,8 +126,20 @@ function browser() {
     srcObject: null,
     videoWidth: 0,
     videoHeight: 0,
-    addEventListener() {},
-    removeEventListener() {},
+    style: { touchAction: "auto" },
+    listeners: new Map(),
+    addEventListener(type, handler) {
+      this.listeners.set(type, handler);
+    },
+    removeEventListener(type) {
+      this.listeners.delete(type);
+    },
+    /** The browser fires `type` with `fields` at the picture. */
+    fire(type, fields = {}) {
+      this.listeners.get(type)?.({ timeStamp: 0, preventDefault() {}, ...fields });
+    },
+    setPointerCapture() {},
+    focus() {},
     getAttribute: () => null,
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
     after() {},
@@ -151,6 +163,7 @@ const hello = {
   height: 720,
   scale: 1,
   idleLimitMs: 300000,
+  idleLeftMs: 300000,
 };
 
 let opened = [];
@@ -179,7 +192,7 @@ test("a viewer offers with a fresh token at the signaling URL and takes the serv
   const session = open(page);
   await settled();
 
-  assert.deepEqual(page.offers, [
+  assert.deepEqual(page.offers.map(({ url, authorization }) => ({ url, authorization })), [
     { url: "https://example.com/remote/rtc", authorization: "Bearer token-1" },
   ]);
   const [peer] = page.peers;
@@ -419,9 +432,138 @@ test("reconnecting takes a fresh token and drops what the earlier connection sti
     ["Bearer token-1", "Bearer token-2"],
   );
   assert.equal(session.getState().nested, 0);
+  assert.equal(session.getState().chainChangeable, false);
+  page.peers[1].become("connected");
+  page.peers[1].tell(hello);
   assert.equal(session.getState().chainChangeable, true);
   page.peers[1].tell({ t: "nested", depth: 1 });
   assert.equal(session.getState().chainChangeable, false);
+});
+
+test("a hello replaces the state the viewer held and tells how long the session has before it idles out", async () => {
+  const page = browser();
+  const session = open(page);
+  await settled();
+  const [peer] = page.peers;
+  peer.become("connected");
+  assert.equal(session.getState().chainChangeable, false);
+  peer.tell({
+    t: "windows",
+    windows: [{ id: 2, kind: "dialog", x: 10, y: 20, w: 300, h: 200, outside: false, closable: true }],
+  });
+  peer.tell({ t: "nested", depth: 1 });
+  peer.tell({
+    t: "panel",
+    panel: 1,
+    kind: "open",
+    name: "",
+    types: [],
+    multiple: false,
+    directories: false,
+    message: "",
+    folder: "Samples",
+    files: [],
+  });
+
+  const before = Date.now();
+  peer.tell({ ...hello, idleLeftMs: 60000 });
+  const after = Date.now();
+
+  const state = session.getState();
+  assert.deepEqual(state.windows, []);
+  assert.equal(state.nested, 0);
+  assert.equal(state.panel, null);
+  assert.equal(state.chainChangeable, true);
+  assert.ok(state.idleEndsAt >= before + 60000 && state.idleEndsAt <= after + 60000);
+});
+
+test("closing the viewer ends the offer still waiting for its answer", async () => {
+  const page = browser();
+  const session = open(page);
+  await settled();
+
+  session.close();
+
+  assert.equal(page.offers[0].signal.aborted, true);
+});
+
+test("a press the browser cancels comes up where the pointer last was, and a touch drag is not the page's", async () => {
+  const page = browser();
+  const session = open(page);
+  await settled();
+  const [peer] = page.peers;
+  peer.become("connected");
+  peer.tell(hello);
+  const { video } = page;
+  assert.equal(video.style.touchAction, "none");
+
+  video.fire("pointerdown", { button: 0, pointerId: 1, clientX: 100, clientY: 50 });
+  video.fire("pointermove", { clientX: 200, clientY: 100 });
+  video.fire("pointercancel");
+  video.fire("lostpointercapture");
+
+  const pointers = peer.sent.filter((message) => message.t === "pointer" && message.kind !== "move");
+  assert.deepEqual(
+    pointers.map(({ kind, x, y }) => [kind, x, y]),
+    [
+      ["down", 100, 50],
+      ["up", 200, 100],
+    ],
+  );
+  session.close();
+  assert.equal(video.style.touchAction, "auto");
+});
+
+test("a key without a code that AppKit knows by name goes as that key", async () => {
+  const page = browser();
+  open(page);
+  await settled();
+  const [peer] = page.peers;
+  peer.become("connected");
+  const [sink] = page.sinks;
+
+  assert.equal(sink.fire("keydown", { key: "Backspace", code: "", keyCode: 8, isComposing: false, repeat: false }), true);
+  sink.fire("keyup", { key: "Backspace", code: "", keyCode: 8, isComposing: false, repeat: false });
+  assert.equal(sink.fire("keydown", { key: "Enter", code: "", keyCode: 13, isComposing: false, repeat: false }), true);
+
+  assert.deepEqual(
+    peer.sent.filter((message) => message.t === "key").map((message) => `${message.code}${message.down ? "↓" : "↑"}`),
+    ["51↓", "51↑", "36↓"],
+  );
+});
+
+test("on a Mac, Command's release releases the keys pressed with it, whose own release the browser never tells", async () => {
+  const real = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    value: { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" },
+    configurable: true,
+  });
+  try {
+    const page = browser();
+    open(page);
+    await settled();
+    const [peer] = page.peers;
+    peer.become("connected");
+    const [sink] = page.sinks;
+    const key = (key, code, fields = {}) => ({ key, code, keyCode: 0, isComposing: false, repeat: false, metaKey: true, ...fields });
+
+    sink.fire("keydown", key("Meta", "MetaLeft"));
+    sink.fire("keydown", key("z", "KeyZ"));
+    sink.fire("keyup", key("Meta", "MetaLeft", { metaKey: false }));
+    sink.fire("keyup", key("z", "KeyZ", { metaKey: false }));
+
+    assert.deepEqual(
+      peer.sent.filter((message) => message.t === "mods" || message.t === "key").map((message) => [message.t, message.code ?? null, message.down ?? null, message.mods]),
+      [
+        ["mods", null, null, 8],
+        ["key", 6, true, 8],
+        ["key", 6, false, 0],
+        ["mods", null, null, 0],
+      ],
+    );
+  } finally {
+    Object.defineProperty(globalThis, "navigator", real);
+  }
 });
 
 test("no token is a lost connection, and a sender of another protocol is no loss", async () => {

@@ -176,12 +176,14 @@ impl FromViewer {
         }
     }
 
-    /// The remote command for an input or a menu or panel answer. `panel_folder` gives the folder a waiting panel
-    /// listed, which its answer names entries in: a viewer never names a path on this Mac.
+    /// The remote command for an input or a menu or panel answer. `waiting` gives a waiting panel as the viewers were
+    /// told it, with the folder it listed, which its answer names entries in: a viewer never names a path on this
+    /// Mac. An open panel's answer takes only entries it listed, and one of them unless it takes several; a save
+    /// panel's takes the name the person wrote.
     pub fn command(
         self,
         editor: EditorId,
-        panel_folder: impl Fn(u64) -> Option<PathBuf>,
+        waiting: impl Fn(u64) -> Option<PanelTold>,
     ) -> Option<Command> {
         let modifiers = Modifiers::from_bits_truncate;
         Some(match self {
@@ -269,12 +271,17 @@ impl FromViewer {
             }
             Self::WindowClose { window } => Command::CloseWindow(WindowClose::new(editor, window)),
             Self::PanelAnswer { panel, names } => {
-                let folder = panel_folder(panel)?;
+                let told = waiting(panel)?;
+                let most = if told.multiple { usize::MAX } else { 1 };
                 let paths = names.map(|names| {
                     names
                         .iter()
-                        .filter(|name| is_entry_name(name))
-                        .map(|name| folder.join(name))
+                        .filter(|name| {
+                            is_entry_name(name)
+                                && (told.kind == PanelKindTold::Save || told.files.contains(name))
+                        })
+                        .take(most)
+                        .map(|name| told.path.join(name))
                         .collect::<Vec<PathBuf>>()
                 });
                 Command::AnswerPanel(PanelAnswer::new(PanelId(panel), paths))
@@ -519,7 +526,7 @@ mod tests {
         .expect("a viewer message");
 
         let command = message.command(EditorId(1), |panel| {
-            (panel == 3).then(|| PathBuf::from("/Library/Presets"))
+            (panel == 3).then(|| waiting(PanelKindTold::Save, false, &[]))
         });
 
         assert_eq!(
@@ -529,6 +536,53 @@ mod tests {
                 Some(vec![PathBuf::from("/Library/Presets/a.vstpreset")]),
             )))
         );
+    }
+
+    /// A panel of `kind` waiting in `/Library/Presets`, which listed `files`.
+    fn waiting(kind: PanelKindTold, multiple: bool, files: &[&str]) -> PanelTold {
+        PanelTold {
+            panel: 3,
+            kind,
+            name: String::new(),
+            types: Vec::new(),
+            multiple,
+            directories: false,
+            message: String::new(),
+            folder: "Presets".to_owned(),
+            files: files.iter().map(|&file| file.to_owned()).collect(),
+            path: PathBuf::from("/Library/Presets"),
+        }
+    }
+
+    #[test]
+    fn an_open_panels_answer_names_only_entries_it_listed_and_one_unless_it_takes_several() {
+        let answer = |multiple: bool| {
+            let message: FromViewer = serde_json::from_str(
+                r#"{"t":"panel-answer","panel":3,"names":[".ssh","b.vstpreset","a.vstpreset"]}"#,
+            )
+            .expect("a viewer message");
+            message.command(EditorId(1), |_| {
+                Some(waiting(
+                    PanelKindTold::Open,
+                    multiple,
+                    &["a.vstpreset", "b.vstpreset"],
+                ))
+            })
+        };
+        let paths = |names: &[&str]| {
+            Some(Command::AnswerPanel(PanelAnswer::new(
+                PanelId(3),
+                Some(
+                    names
+                        .iter()
+                        .map(|name| Path::new("/Library/Presets").join(name))
+                        .collect(),
+                ),
+            )))
+        };
+
+        assert_eq!(answer(false), paths(&["b.vstpreset"]));
+        assert_eq!(answer(true), paths(&["b.vstpreset", "a.vstpreset"]));
     }
 
     fn open_panel(directory: Option<&str>) -> Notice {

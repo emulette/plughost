@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use plughost::PluginState;
-use plughost_remote_sender::{App, OpenedPreview, PreviewAudio, Problem, ProblemKind, Session};
+use plughost_remote_sender::{
+    App, OpenedPreview, PreviewAudio, Problem, ProblemKind, RemoteSession,
+};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -102,13 +104,8 @@ pub fn preview_audio(path: &Path, id: String) -> Result<PreviewAudio, String> {
             planar
         })
         .collect();
-    Ok(PreviewAudio {
-        id,
-        rate: spec.sample_rate,
-        channels: planar,
-        end,
-        mono_output: false,
-    })
+    PreviewAudio::new(id, spec.sample_rate, planar, end)
+        .map_err(|error| told(errors::NOT_READ, &error))
 }
 
 /// The WAV files in `files_folder`, starting at `first`, and `first` as the preview plays it.
@@ -171,14 +168,14 @@ impl App for FolderApp {
                 .map_err(|error| {
                     Problem::new(ProblemKind::Internal, told(errors::NOT_READ, &error))
                 })??;
-        Ok(OpenedPreview {
+        Ok(OpenedPreview::new(
             audio,
-            files: files.len(),
-            state: Box::new(Previewed { files }),
-        })
+            files.len(),
+            Box::new(Previewed { files }),
+        ))
     }
 
-    async fn choose_file(&self, session: Arc<Session>, index: usize) -> Result<(), String> {
+    async fn choose_file(&self, session: Arc<RemoteSession>, index: usize) -> Result<(), String> {
         let previewed = session
             .app_state::<Previewed>()
             .ok_or_else(|| errors::NO_FILE.to_owned())?;

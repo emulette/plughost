@@ -8,11 +8,12 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
+use std::time::Duration;
 
 use axum::Router;
 use clap::Parser;
 use plughost::HostIdentity;
-use plughost_remote_sender::{Sender, SenderConfig, VirtualDisplay};
+use plughost_remote_sender::{RemoteSender, SenderConfig, VirtualDisplay};
 
 use crate::app::FolderApp;
 use crate::args::Args;
@@ -34,6 +35,9 @@ fn host() -> HostIdentity {
         env!("CARGO_PKG_VERSION"),
     )
 }
+
+/// How long the blocking work still running at the end, such as a render, is waited for.
+const BLOCKING_WORK_ENDING: Duration = Duration::from_secs(2);
 
 /// A management key no one guesses, which the page is given.
 fn management_key() -> Result<String, ExampleError> {
@@ -78,6 +82,22 @@ fn run(args: &Args) -> Result<(), ExampleError> {
     } else {
         None
     };
+    // The certificate and the address fail before the plugin scan, which may take minutes.
+    let tls = match (&args.cert, &args.key) {
+        (Some(cert), Some(key)) => Some(tls::acceptor(cert, key)?),
+        _ => None,
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(ExampleError::Runtime)?;
+    let listen = args.listen;
+    if tls.is_none() && !listen.ip().is_loopback() {
+        return Err(ExampleError::NotSecure(listen.to_string()));
+    }
+    let listener = runtime
+        .block_on(tokio::net::TcpListener::bind(listen))
+        .map_err(|error| ExampleError::Listen(listen.to_string(), error))?;
     let mut plugin_folders = args.plugin_folders.clone();
     plugin_folders.push(repository.join("target/remote-example-plugins"));
     let plugins = catalog::plugins(
@@ -103,7 +123,7 @@ fn run(args: &Args) -> Result<(), ExampleError> {
     if let Some(display) = &virtual_display {
         config.displays.push(display.id());
     }
-    let sender = Sender::new(
+    let sender = RemoteSender::new(
         config,
         Arc::new(FolderApp {
             folder: folder.clone(),
@@ -121,24 +141,12 @@ fn run(args: &Args) -> Result<(), ExampleError> {
         receiver: receiver.join("dist"),
         zod: receiver.join("node_modules/zod"),
     });
-    let tls = match (&args.cert, &args.key) {
-        (Some(cert), Some(key)) => Some(tls::acceptor(cert, key)?),
-        _ => None,
-    };
     let mut routes = routes::page(Arc::clone(&example))
         .merge(sender.management(routes::api(example)))
         .merge(sender.signaling());
     if tls.is_none() {
         routes = routes.layer(axum::middleware::from_fn(routes::named_locally));
     }
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .map_err(ExampleError::Runtime)?;
-    let listen = args.listen;
-    let listener = runtime
-        .block_on(tokio::net::TcpListener::bind(listen))
-        .map_err(|error| ExampleError::Listen(listen.to_string(), error))?;
     let scheme = if tls.is_some() { "https" } else { "http" };
     tracing::info!("open {scheme}://{} in a browser", shown(listen));
 
@@ -151,6 +159,8 @@ fn run(args: &Args) -> Result<(), ExampleError> {
                 let sender = sender.clone();
                 move || {
                     let served = runtime.block_on(serve(listener, tls, routes, sender));
+                    // A render still running would otherwise hold the example open after Ctrl-C.
+                    runtime.shutdown_timeout(BLOCKING_WORK_ENDING);
                     stopped.store(true, Ordering::Relaxed);
                     served
                 }
@@ -183,7 +193,7 @@ async fn serve(
     listener: tokio::net::TcpListener,
     tls: Option<tokio_rustls::TlsAcceptor>,
     routes: Router,
-    sender: Sender,
+    sender: RemoteSender,
 ) -> std::io::Result<()> {
     let sweeping = sender.clone();
     let sweep = tokio::spawn(async move { sweeping.sweep().await });
@@ -197,7 +207,7 @@ async fn serve(
         _ = tokio::signal::ctrl_c() => Ok(()),
     };
     sweep.abort();
-    sender.close_all();
+    sender.close_all().await;
     tracing::info!("stopped");
     served
 }

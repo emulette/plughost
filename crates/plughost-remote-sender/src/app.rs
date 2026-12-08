@@ -11,10 +11,11 @@ use serde_json::{Map, Value};
 
 use crate::preview::PreviewAudio;
 use crate::protocol::Ending;
-use crate::session::Session;
+use crate::session::RemoteSession;
 
 /// How a request the application could not answer is told: the management API answers with the status it gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ProblemKind {
     /// What the request names is not there. When a session opens this answers 404; on a session's paths, where 404
     /// means the session ended, 422.
@@ -34,11 +35,14 @@ pub enum ProblemKind {
 /// Why the application could not answer, with the message the answer carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
+    /// What kind of problem it is, which gives the answer's status.
     pub kind: ProblemKind,
+    /// What the answer says.
     pub message: String,
 }
 
 impl Problem {
+    /// A problem of `kind` whose answer says `message`.
     pub fn new(kind: ProblemKind, message: String) -> Self {
         Self { kind, message }
     }
@@ -53,11 +57,27 @@ impl fmt::Display for Problem {
 impl std::error::Error for Problem {}
 
 /// What a session's preview starts with: the first file it plays, how many files it may play, and what the
-/// application keeps about them for the session, which [`Session::app_state`] gives back.
+/// application keeps about them for the session, which [`RemoteSession::app_state`] gives back.
+#[non_exhaustive]
 pub struct OpenedPreview {
+    /// The first file the preview plays.
     pub audio: PreviewAudio,
+    /// How many files the preview may play; the viewer chooses among them by number.
     pub files: usize,
+    /// What the application keeps about the files.
     pub state: Box<dyn Any + Send + Sync>,
+}
+
+impl OpenedPreview {
+    /// A preview that plays `audio` first, of `files` it may play, with `state` kept for the application.
+    #[must_use]
+    pub fn new(audio: PreviewAudio, files: usize, state: Box<dyn Any + Send + Sync>) -> Self {
+        Self {
+            audio,
+            files,
+            state,
+        }
+    }
 }
 
 /// A file panel a plugin asks for, which the application places in a folder.
@@ -97,8 +117,8 @@ pub trait App: Send + Sync + 'static {
     async fn open_preview(&self, request: &Map<String, Value>) -> Result<OpenedPreview, Problem>;
 
     /// Plays the file `index` of what the session previews, as its viewer chose it: the application reads it and
-    /// gives it to [`Session::listen`]. What went wrong is warned to the viewers.
-    async fn choose_file(&self, session: Arc<Session>, index: usize) -> Result<(), String>;
+    /// gives it to [`RemoteSession::listen`]. What went wrong is warned to the viewers.
+    async fn choose_file(&self, session: Arc<RemoteSession>, index: usize) -> Result<(), String>;
 
     /// The session `session` ended, for `ending`.
     fn ended(&self, _session: u64, _ending: &Ending) {}
@@ -142,7 +162,11 @@ mod tests {
             unreachable!("not asked")
         }
 
-        async fn choose_file(&self, _session: Arc<Session>, _index: usize) -> Result<(), String> {
+        async fn choose_file(
+            &self,
+            _session: Arc<RemoteSession>,
+            _index: usize,
+        ) -> Result<(), String> {
             unreachable!("not asked")
         }
     }

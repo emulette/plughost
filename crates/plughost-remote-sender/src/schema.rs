@@ -236,6 +236,7 @@ fn every_server_message() -> Vec<ToViewer> {
             height: 720.0,
             scale: 2.0,
             idle_limit_ms: 300_000,
+            idle_left_ms: 240_000,
         },
         ToViewer::Chain {
             chain: ChainTold {

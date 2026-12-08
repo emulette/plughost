@@ -10,6 +10,9 @@ import { RECEIVER_ERROR_MESSAGES } from "./receiver.errors.js";
 /** How long the browser gathers its candidates before it offers; the server does the same. */
 const GATHERING_MS = 4000;
 
+/** How long the offer waits for the server's answer, which gathers for `GATHERING_MS` itself, before the connection is lost. */
+const SIGNALING_MS = 15_000;
+
 const AnswerSchema = z.object({ type: z.literal("answer"), sdp: z.string() });
 
 export type RemoteConnectionState = "connecting" | "open" | "closed";
@@ -63,6 +66,8 @@ export class RemoteConnection {
   private readonly control: RTCDataChannel;
   private wantAudio = false;
   private closed = false;
+  /** Ends the offer still waiting for its answer. */
+  private readonly signaling = new AbortController();
 
   constructor(
     join: RemoteJoin,
@@ -128,17 +133,24 @@ export class RemoteConnection {
     });
     // Closed while it gathered: the server is not asked for a connection no one takes.
     if (this.closed) return;
-    const response = await fetch(signalingUrl, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(this.pc.localDescription),
-    });
-    if (!response.ok)
-      throw new Error(RECEIVER_ERROR_MESSAGES.OFFER_REFUSED);
-    const answer = AnswerSchema.parse(await response.json());
+    const timeout = setTimeout(() => this.signaling.abort(), SIGNALING_MS);
+    let answer: z.infer<typeof AnswerSchema>;
+    try {
+      const response = await fetch(signalingUrl, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(this.pc.localDescription),
+        signal: this.signaling.signal,
+      });
+      if (!response.ok)
+        throw new Error(RECEIVER_ERROR_MESSAGES.OFFER_REFUSED);
+      answer = AnswerSchema.parse(await response.json());
+    } finally {
+      clearTimeout(timeout);
+    }
     if (this.closed) return;
     await this.pc.setRemoteDescription(answer);
   }
@@ -174,6 +186,7 @@ export class RemoteConnection {
 
   close(): void {
     this.closed = true;
+    this.signaling.abort();
     this.pc.close();
   }
 }

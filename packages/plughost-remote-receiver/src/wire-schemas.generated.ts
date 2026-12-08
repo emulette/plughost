@@ -272,7 +272,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
   "description": "A message to a viewer.",
   "oneOf": [
     {
-      "description": "What a joining viewer gets first: the session, its chain, its region, how many encoded pixels a region point\ntakes, and how long the session lives without anything a person did.",
+      "description": "What a joining viewer gets first, and one that fell behind gets again: the session, its chain, its region, how\nmany encoded pixels a region point takes, and how long the session lives without anything a person did. The\nstate that follows it replaces what the viewer held.",
       "properties": {
         "audio": {
           "description": "Whether the preview runs.",
@@ -295,6 +295,12 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "description": "The region's height, in points.",
           "format": "double",
           "type": "number"
+        },
+        "idleLeftMs": {
+          "description": "How long, in milliseconds, of the idle limit is left now: the session ends this long from now unless a\nperson does something in it. Anything a viewer or the management API did counts, so it may be less than\nthe limit when the viewer joins.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         },
         "idleLimitMs": {
           "description": "How long, in milliseconds, the session lives without anything a person did.",
@@ -364,7 +370,8 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
         "width",
         "height",
         "scale",
-        "idleLimitMs"
+        "idleLimitMs",
+        "idleLeftMs"
       ],
       "type": "object"
     },

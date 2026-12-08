@@ -10,6 +10,8 @@ const NO_VIRTUAL_DISPLAY: &str = "the virtual display could not be made";
 const NOT_LISTED: &str = "the virtual display did not become active with a mode in time";
 
 pub(crate) const BYTE_PUSHED: &str = "a byte is pushed before a bit is set in it";
+pub(crate) const SPS_NOT_REWRITTEN: &str = "an SPS of the stream was not read, so it does not say that no frame is \
+     reordered: viewers' decoders may hold frames back";
 
 /// Why an encoder could not be made, with VideoToolbox's status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

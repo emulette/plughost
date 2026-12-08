@@ -54,7 +54,8 @@ pass `--listen 0.0.0.0:8480 --cert cert.pem --key key.pem` with a certificate th
 and its PEM private key (as [mkcert](https://github.com/FiloSottile/mkcert) makes them). Outside one
 network, give the connections a TURN server: `--turn-url` with `--turn-secret` (coturn's
 `use-auth-secret`), or `--cloudflare-key-id` with `--cloudflare-token`. `--relay` has the page
-connect only through TURN, to try it.
+connect only through TURN, to try it. Without `--cert` and `--key` the example listens only on a
+loopback address, and `--ice-server` takes only STUN servers.
 
 ## The folder
 

@@ -14,6 +14,8 @@ const SERVER_ENDED: &str = "the server ended";
 const SERVER_PANICKED: &str = "the server panicked";
 const SCAN_CACHE: &str = "the plugin scan cache could not be removed";
 const RANDOM: &str = "the system gave no random management key";
+const NOT_SECURE: &str =
+    "over HTTP the example listens only on a loopback address; give --cert and --key to listen on";
 
 pub const NOT_LOCAL_NAME: &str = "over HTTP the example answers only to localhost and IP addresses; give it a certificate for another name";
 pub const NOT_A_NAME: &str = "a name may not be empty, start with a dot or hold a slash";
@@ -33,6 +35,7 @@ pub const BAD_CHAIN: &str = "the saved chain is damaged";
 pub const UNLISTED_PLUGIN: &str = "a plugin of the saved chain is not listed";
 pub const RENDER_CHANNELS: &str = "files of one or two channels are rendered";
 pub const RENDER_STOPPED: &str = "the render stopped";
+pub const STUN_ONLY: &str = "--ice-server takes a STUN URL (stun: or stuns:); give a TURN server with --turn-url or --cloudflare-key-id";
 
 /// Why the example did not start or stopped.
 #[derive(Debug)]
@@ -43,6 +46,7 @@ pub enum ExampleError {
     TlsPem(rustls::pki_types::pem::Error),
     TlsConfig(rustls::Error),
     Listen(String, io::Error),
+    NotSecure(String),
     Runtime(io::Error),
     ServerThread(io::Error),
     ServerEnded(io::Error),
@@ -63,6 +67,7 @@ impl fmt::Display for ExampleError {
             Self::TlsPem(error) => write!(f, "{TLS_PEM}: {error}"),
             Self::TlsConfig(error) => write!(f, "{TLS_CONFIG}: {error}"),
             Self::Listen(address, error) => write!(f, "{LISTEN} {address}: {error}"),
+            Self::NotSecure(address) => write!(f, "{NOT_SECURE} {address}"),
             Self::Runtime(error) => write!(f, "{RUNTIME}: {error}"),
             Self::ServerThread(error) => write!(f, "{SERVER_THREAD}: {error}"),
             Self::ServerEnded(error) => write!(f, "{SERVER_ENDED}: {error}"),

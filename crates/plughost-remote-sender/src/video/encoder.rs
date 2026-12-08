@@ -283,8 +283,13 @@ impl Encoder {
 
 impl Drop for Encoder {
     fn drop(&mut self) {
-        // SAFETY: the session is valid; invalidating it ends its callbacks before `shared` is freed.
-        unsafe { self.session.invalidate() };
+        // SAFETY: the session is valid. Completing every frame first runs the output callback for each frame still in
+        // flight, which frees its box, and returns once they have run, so no callback reads `shared` after it is
+        // freed.
+        unsafe {
+            self.session.complete_frames(kCMTimeInvalid);
+            self.session.invalidate();
+        }
     }
 }
 

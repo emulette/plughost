@@ -28,7 +28,9 @@ use rtc::rtp_transceiver::rtp_sender::{
     RTCRtpHeaderExtensionCapability, RtpCodecKind,
 };
 use serde::{Deserialize, Serialize};
+use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::task::JoinHandle;
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
 use webrtc::media_stream::track_local::TrackLocal;
 use webrtc::media_stream::track_local::static_rtp::TrackLocalStaticRTP;
@@ -41,7 +43,7 @@ use webrtc::runtime::{self, Receiver, Sender};
 
 use crate::errors::RtcError;
 use crate::ice::IceServer;
-use crate::session::{Out, Session};
+use crate::session::{Out, RemoteSession};
 use crate::video::encoder::Encoded;
 use crate::wire::ToViewer;
 
@@ -63,6 +65,9 @@ const STATS_EVERY: Duration = Duration::from_secs(1);
 const START_CODE: [u8; 4] = [0, 0, 0, 1];
 /// An address the default route leads to; nothing is sent to it.
 const ROUTE_PROBE: &str = "1.1.1.1:80";
+/// The most preview sound, in bytes, the `audio` channel may hold unsent before a block is dropped: 100 ms of 16-bit
+/// stereo at 48 kHz. Late sound is useless, and a path slower than the sound would otherwise queue it without end.
+const AUDIO_QUEUED_MOST: usize = 48_000 * 2 * 2 / 10;
 
 fn h264() -> RTCRtpCodec {
     RTCRtpCodec {
@@ -78,7 +83,7 @@ fn h264() -> RTCRtpCodec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
-pub enum DescriptionKind {
+pub(crate) enum DescriptionKind {
     Offer,
     Answer,
 }
@@ -86,7 +91,7 @@ pub enum DescriptionKind {
 /// A session description as a viewer offers it and is answered: its kind and its SDP.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Description {
+pub(crate) struct Description {
     #[serde(rename = "type")]
     pub kind: DescriptionKind,
     pub sdp: String,
@@ -119,7 +124,10 @@ impl PeerConnectionEventHandler for Handler {
     }
 
     async fn on_data_channel(&self, channel: Arc<dyn DataChannel>) {
-        let _ = self.channels.try_send(channel);
+        // Channels past the few a viewer opens are not the connection's, but unread they would stall it.
+        if self.channels.try_send(Arc::clone(&channel)).is_err() {
+            drain(channel);
+        }
     }
 
     async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
@@ -151,13 +159,15 @@ fn media_engine() -> Result<MediaEngine, RtcError> {
     Ok(engine)
 }
 
-/// Answers the viewer's offer with this side's candidates at `address`, and starts sending the session to it.
-pub async fn answer(
-    session: Arc<Session>,
+/// Answers the viewer's offer with this side's candidates at `address`, and starts sending the session to it from
+/// `events`, the session's messages since before the answer. The task sends until the viewer or the session ends.
+pub(crate) async fn answer(
+    session: Arc<RemoteSession>,
+    events: broadcast::Receiver<Out>,
     offer: &Description,
     ice: Vec<IceServer>,
     address: IpAddr,
-) -> Result<Description, RtcError> {
+) -> Result<(Description, JoinHandle<()>), RtcError> {
     let answered = answered(offer, ice, address).await?;
     let connection = Connection {
         session,
@@ -166,8 +176,8 @@ pub async fn answer(
         sender: answered.sender,
         ssrc: answered.ssrc,
     };
-    tokio::spawn(connection.run(answered.channel_events, answered.end));
-    Ok(answered.answer)
+    let running = tokio::spawn(connection.run(events, answered.channel_events, answered.end));
+    Ok((answered.answer, running))
 }
 
 /// A peer that answered a viewer's offer and sends nothing yet.
@@ -285,11 +295,11 @@ fn annex_b(encoded: &Encoded) -> Option<Bytes> {
     Some(out.freeze())
 }
 
-/// Reads one data channel's events for as long as it is open. The stack hands each channel's events over one at a
-/// time and waits until they are taken, so a channel nobody reads, or a reader that waits on a send of its own,
-/// stalls the whole connection: video, input and all. Messages on `control` are input and requests; replies go out
-/// from a task of their own.
-fn listen(session: Arc<Session>, channel: Arc<dyn DataChannel>) {
+/// Reads the `control` channel's events for as long as it is open: input and requests, whose replies go out from a
+/// task of their own. The stack hands each channel's events over one at a time and waits until they are taken, so a
+/// channel nobody reads, or a reader that waits on a send of its own, stalls the whole connection: video, input and
+/// all.
+fn listen(session: Arc<RemoteSession>, channel: Arc<dyn DataChannel>) {
     tokio::spawn(async move {
         while let Some(event) = channel.poll().await {
             if let DataChannelEvent::OnMessage(message) = event
@@ -306,9 +316,15 @@ fn listen(session: Arc<Session>, channel: Arc<dyn DataChannel>) {
     });
 }
 
+/// Reads and drops a channel's events for as long as it is open: `audio` only goes to the viewer, and a channel of
+/// another label carries nothing the sender reads, but either stalls the connection unread.
+fn drain(channel: Arc<dyn DataChannel>) {
+    tokio::spawn(async move { while channel.poll().await.is_some() {} });
+}
+
 /// One viewer's connection to a session.
 struct Connection {
-    session: Arc<Session>,
+    session: Arc<RemoteSession>,
     peer: Arc<dyn PeerConnection>,
     track: Arc<TrackLocalStaticRTP>,
     sender: Arc<dyn RtpSender>,
@@ -336,8 +352,12 @@ impl Sending {
 
 impl Connection {
     /// Sends the session to the viewer until either ends.
-    async fn run(self, mut channel_events: Receiver<Arc<dyn DataChannel>>, mut end: Receiver<()>) {
-        let mut events = self.session.subscribe();
+    async fn run(
+        self,
+        mut events: broadcast::Receiver<Out>,
+        mut channel_events: Receiver<Arc<dyn DataChannel>>,
+        mut end: Receiver<()>,
+    ) {
         let mut sending = Sending {
             control: None,
             audio: None,
@@ -353,9 +373,10 @@ impl Connection {
                 event = events.recv() => match event {
                     Ok(Out::Text(text)) => sending.text(&text).await,
                     Ok(Out::Audio(block)) => {
-                        if let Some(audio) = &sending.audio {
-                            // Late sound is useless: a full channel drops the block.
-                            let _ = audio.try_send(BytesMut::from(&block[..])).await;
+                        if let Some(audio) = &sending.audio
+                            && audio.outstanding_bytes().await.unwrap_or(0) < AUDIO_QUEUED_MOST
+                        {
+                            let _ = audio.send(BytesMut::from(&block[..])).await;
                         }
                     }
                     Ok(Out::Video(encoded)) => {
@@ -363,8 +384,16 @@ impl Connection {
                             self.send_frame(&encoded, &mut sending).await;
                         }
                     }
-                    // A viewer that fell behind lost frames: a key frame lets it decode again.
-                    Err(RecvError::Lagged(_)) => self.session.key_frame(),
+                    // A viewer that fell behind lost messages and frames: the session's state again replaces what
+                    // it holds, and a key frame lets it decode again.
+                    Err(RecvError::Lagged(_)) => {
+                        if sending.control.is_some() {
+                            for message in self.session.welcome() {
+                                sending.text(&message.to_text()).await;
+                            }
+                        }
+                        self.session.key_frame();
+                    }
                     Ok(Out::Ended) | Err(RecvError::Closed) => break,
                 },
                 _ = stats.tick() => sending.text(&self.session.stats().to_text()).await,
@@ -394,10 +423,10 @@ impl Connection {
                 self.session.key_frame();
             }
             Ok("audio") => {
-                listen(Arc::clone(&self.session), Arc::clone(&channel));
+                drain(Arc::clone(&channel));
                 sending.audio = Some(channel);
             }
-            _ => {}
+            _ => drain(channel),
         }
     }
 

@@ -2,9 +2,11 @@
 // repository's cargo-deny policy does not allow, so the Rust and npm sides keep one policy.
 import { readFileSync } from "node:fs";
 
+import { SCRIPT_ERROR_MESSAGES } from "./scripts.errors.mjs";
+
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const allowList = /^allow = \[([^\]]*)\]/m.exec(read("../../../deny.toml"))?.[1];
-if (allowList === undefined) throw new Error("deny.toml has no license allow list");
+if (allowList === undefined) throw new Error(SCRIPT_ERROR_MESSAGES.noLicenseAllowList);
 const allowed = new Set([...allowList.matchAll(/"([^"]+)"/g)].map((match) => match[1]));
 // argparse, which the type generator's YAML reader takes, is under the Python Software
 // Foundation's license: permissive, keeping its notice, and used only to build.
@@ -23,5 +25,5 @@ for (const [path, entry] of Object.entries(lock.packages)) {
     .some((choice) => choice.split(" AND ").every((id) => takes(id.trim())));
   if (!met) refused.push(`${name}@${entry.version}: ${license || "no license"}`);
 }
-if (refused.length > 0) throw new Error(`licenses not allowed:\n${refused.join("\n")}`);
+if (refused.length > 0) throw new Error(SCRIPT_ERROR_MESSAGES.licensesRefused(refused));
 process.stdout.write(`${Object.keys(lock.packages).length - 1} packages are under allowed licenses\n`);
