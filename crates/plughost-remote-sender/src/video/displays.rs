@@ -41,8 +41,8 @@ pub struct Display {
     pub height: f64,
 }
 
-/// The displays plugin editor sessions show on, in the order macOS lists them.
-pub fn session_displays() -> Result<Vec<Display>, DisplayError> {
+/// The active displays' identifiers, in the order macOS lists them.
+fn active() -> Result<Vec<u32>, DisplayError> {
     let mut ids = [0u32; MOST_DISPLAYS as usize];
     let mut count = 0u32;
     // SAFETY: the list has room for `MOST_DISPLAYS` identifiers and `count` is a valid place for their number.
@@ -50,9 +50,18 @@ pub fn session_displays() -> Result<Vec<Display>, DisplayError> {
     if error != CGError::Success {
         return Err(DisplayError::List(error.0));
     }
-    Ok(ids[..count as usize]
-        .iter()
-        .copied()
+    Ok(ids[..count as usize].to_vec())
+}
+
+/// Whether the display `id` is active.
+pub fn is_active(id: u32) -> Result<bool, DisplayError> {
+    Ok(active()?.contains(&id))
+}
+
+/// The displays plugin editor sessions show on, in the order macOS lists them.
+pub fn session_displays() -> Result<Vec<Display>, DisplayError> {
+    Ok(active()?
+        .into_iter()
         .filter(|&id| !CGDisplayIsBuiltin(id) && !CGDisplayIsMain(id))
         .map(|id| {
             let bounds = CGDisplayBounds(id);

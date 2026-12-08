@@ -127,7 +127,8 @@ pub struct SenderConfig {
     pub ice: IceProvider,
     /// The address this side's host candidate takes; none takes the one the default route leaves by.
     pub bind: Option<IpAddr>,
-    /// The session displays to use, by identifier; empty uses every one.
+    /// The session displays to use, by identifier, such as a [`VirtualDisplay`](crate::VirtualDisplay)'s; empty uses
+    /// every one.
     pub displays: Vec<u32>,
 }
 

@@ -2706,6 +2706,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "bytes",
+ "dispatch2",
  "getrandom 0.4.3",
  "hex",
  "hmac 0.13.0",

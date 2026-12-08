@@ -62,3 +62,5 @@ pub use remote_sender::Sender;
 pub use router::{chain, change_problem, no_session};
 #[cfg(target_os = "macos")]
 pub use session::{Session, View};
+#[cfg(target_os = "macos")]
+pub use video::{DisplayError, VirtualDisplay};
