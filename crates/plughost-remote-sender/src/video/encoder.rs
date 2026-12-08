@@ -16,7 +16,7 @@ use objc2_core_media::{
     kCMSampleAttachmentKey_NotSync, kCMTimeInvalid,
 };
 use objc2_core_video::CVImageBuffer;
-use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
+use objc2_foundation::{NSDictionary, NSNumber, NSString};
 use objc2_video_toolbox::{
     VTCompressionSession, VTEncodeInfoFlags, VTSession, VTSessionSetProperty,
     kVTCompressionPropertyKey_AllowFrameReordering, kVTCompressionPropertyKey_AverageBitRate,
@@ -340,23 +340,23 @@ fn sample_bytes(sample: &CMSampleBuffer) -> Option<Vec<u8>> {
     (status == 0).then_some(data)
 }
 
-/// A frame is a key frame unless its first attachment says `NotSync`.
+/// A frame is a key frame unless its first attachment says `NotSync`. CoreMedia's dictionaries are read through
+/// CoreFoundation's types: objc2 encodes those as pointers, and its debug-build check of a Foundation call refuses
+/// them as the object `objectForKey:` returns.
 fn is_key(sample: &CMSampleBuffer) -> bool {
     // SAFETY: the sample buffer is valid for the callback it was passed to.
     let Some(attachments) = (unsafe { sample.sample_attachments_array(false) }) else {
         return true;
     };
-    // SAFETY: CFArray and CFDictionary are toll-free bridged to their Foundation counterparts, and the attachments
-    // are dictionaries keyed by strings.
-    let attachments: &NSArray<NSDictionary<NSString, CFType>> = unsafe {
-        &*std::ptr::from_ref::<CFArray>(&attachments)
-            .cast::<NSArray<NSDictionary<NSString, CFType>>>()
+    // SAFETY: the attachments are dictionaries keyed by strings.
+    let attachments = unsafe {
+        CFRetained::cast_unchecked::<CFArray<CFDictionary<CFString, CFType>>>(attachments)
     };
     // SAFETY: the key is a constant CoreMedia defines for the life of the process.
-    let not_sync = as_ns(unsafe { kCMSampleAttachmentKey_NotSync });
+    let not_sync = unsafe { kCMSampleAttachmentKey_NotSync };
     attachments
-        .firstObject()
-        .is_none_or(|first| first.objectForKey(not_sync).is_none())
+        .get(0)
+        .is_none_or(|first| !first.contains_key(not_sync))
 }
 
 /// The `avcC` record (profile, level, SPS and PPS) of the sample's stream.
@@ -366,9 +366,79 @@ fn avcc(sample: &CMSampleBuffer) -> Option<Vec<u8>> {
     // SAFETY: the key is a constant CoreMedia defines for the life of the process.
     let atoms =
         unsafe { format.extension(kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) }?;
-    // SAFETY: the sample description atoms are a dictionary of data by atom name, toll-free bridged to NSDictionary.
-    let atoms: &NSDictionary<NSString, CFData> =
-        unsafe { &*std::ptr::from_ref(&*atoms).cast::<NSDictionary<NSString, CFData>>() };
-    let record = atoms.objectForKey(&NSString::from_str("avcC"))?;
+    // SAFETY: the sample description atoms are a dictionary keyed by atom name; each value is data, or an array of
+    // data for several atoms of one name, so it is taken as a CFType and checked.
+    let atoms = unsafe { CFRetained::cast_unchecked::<CFDictionary<CFString, CFType>>(atoms) };
+    let record = atoms
+        .get(&CFString::from_static_str("avcC"))?
+        .downcast::<CFData>()
+        .ok()?;
     Some(sps::without_reordering(&record.to_vec()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use objc2_core_video::{CVPixelBufferCreate, kCVPixelFormatType_32BGRA, kCVReturnSuccess};
+
+    use super::*;
+
+    const WIDTH: usize = 640;
+    const HEIGHT: usize = 360;
+    const OUTPUT: Duration = Duration::from_secs(5);
+
+    fn image() -> CFRetained<CVImageBuffer> {
+        let mut buffer = std::ptr::null_mut();
+        // SAFETY: `buffer` is a valid place for the pixel buffer the call makes, retained once.
+        let made = unsafe {
+            CVPixelBufferCreate(
+                None,
+                WIDTH,
+                HEIGHT,
+                kCVPixelFormatType_32BGRA,
+                None,
+                NonNull::from(&mut buffer),
+            )
+        };
+        assert_eq!(made, kCVReturnSuccess, "a pixel buffer");
+        let buffer = NonNull::new(buffer).expect("a pixel buffer");
+        // SAFETY: the call returned the buffer retained once, and this takes that reference.
+        unsafe { CFRetained::from_raw(buffer) }
+    }
+
+    #[test]
+    fn key_frames_carry_the_streams_avcc_record_and_other_frames_do_not() {
+        let (sent, encoded) = mpsc::channel();
+        let encoder = Encoder::try_new(
+            WIDTH,
+            HEIGHT,
+            1_000_000,
+            Box::new(move |frame| drop(sent.send(frame))),
+        )
+        .expect("a hardware H.264 encoder");
+        let image = image();
+        let next = || {
+            encoder.submit(&image);
+            encoded.recv_timeout(OUTPUT).expect("an encoded frame")
+        };
+        let first = next();
+        let second = next();
+        encoder.force_key.store(true, Ordering::Relaxed);
+        let forced = next();
+        let record = first.avcc.expect("the first frame's avcC record");
+        assert_eq!(record[0], 1, "an avcC record starts with its version, 1");
+        assert!(record[5] & 0x1f >= 1, "the record holds an SPS");
+        assert_eq!(record[8] & 0x1f, 7, "its first NAL unit is an SPS");
+        assert!(
+            second.avcc.is_none(),
+            "a frame after the key frame is no key frame"
+        );
+        assert_eq!(
+            forced.avcc,
+            Some(record),
+            "a forced key frame carries the same record"
+        );
+        assert!(!first.data.is_empty() && !second.data.is_empty());
+    }
 }
