@@ -826,7 +826,9 @@ mod tests {
 
     /// The preview through real plugins in the helper, with Apple's AUPeakLimiter, which every Mac has and which has
     /// latency. They need the helper built by `scripts/build-helper.sh`, so they are ignored unless asked for
-    /// (`cargo test -p plughost-remote-sender -- --include-ignored`).
+    /// (`cargo test -p plughost-remote-sender -- --include-ignored`). The ones that play a file play it through a
+    /// realtime endpoint that is one quantum ahead, as a session does: a machine too loaded to keep up misses
+    /// quanta and changes what they hear, so they run with the realtime gate on real hardware, not in CI.
     mod real_chain {
         use std::path::PathBuf;
         use std::time::Instant;
@@ -1072,7 +1074,7 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "spawns the plugin helper"]
+        #[ignore = "plays through a realtime endpoint; run with the realtime gate on real hardware"]
         fn a_file_previewed_sounds_as_its_render() {
             let samples = tone(48_000);
             let expected = rendered(&samples, 48_000);
@@ -1087,7 +1089,7 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "spawns the plugin helper"]
+        #[ignore = "plays through a realtime endpoint; run with the realtime gate on real hardware"]
         fn a_file_at_another_rate_is_previewed_at_its_rate_and_heard_at_48_khz() {
             let samples = tone(44_100);
             let expected = resampled(rendered(&samples, 44_100), 44_100, 48_000);
@@ -1100,7 +1102,7 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "spawns the plugin helper"]
+        #[ignore = "plays through a realtime endpoint; run with the realtime gate on real hardware"]
         fn the_whole_chain_bypassed_is_the_file_itself() {
             let samples = tone(48_000);
 
@@ -1112,7 +1114,7 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "spawns the plugin helper"]
+        #[ignore = "plays through a realtime endpoint; run with the realtime gate on real hardware"]
         fn bypassing_the_chain_while_it_plays_keeps_the_place_in_the_file() {
             let samples = tone(48_000);
             let expected = rendered(&samples, 48_000);

@@ -55,6 +55,14 @@ p99.9 exceed `--callback-limit`, or a callback exceeds its quantum.
 and `--rate-change` inject faults that the control thread recovers from, and `--reconfigure`
 replaces the plugin under the running endpoint; these runs also fail when a recovery fails.
 
+The remote sender's preview plays a file through a realtime endpoint one quantum ahead, as a
+session does. Its tests compare what plays with an offline render, so they run here too, on the
+same hardware, and not in CI:
+
+```sh
+cargo test -p plughost-remote-sender --locked -- --ignored real_chain
+```
+
 ## Realtime audit
 
 `scripts/build-helper.sh --audit` (Windows: `build-helper.ps1 -Audit`) builds a helper that
