@@ -68,3 +68,39 @@ jobs:
           RTSAN_ENABLE: 1
       - name: Render with a clean app and helper built from cargo package artifacts
         run: ${{ matrix.python }} scripts/package-consumer.py
+
+  # The browser package needs no native toolchain; Linux runs it.
+  receiver:
+    name: Receiver package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/plughost-remote-receiver
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: packages/plughost-remote-receiver/package-lock.json
+      - name: Install the locked development dependencies
+        run: npm ci
+      # The worklet ships as written, outside the TypeScript build.
+      - name: Type check
+        run: |
+          npm run typecheck
+          node --check src/preview-player.worklet.js
+      # The sender's tests hold the schemas to its types; the types and checks come from the schemas.
+      - name: Require the generated types to match the schemas
+        run: |
+          npm run generate
+          git diff --exit-code -- src
+      - name: Test
+        run: npm test
+      - name: Check dependency licenses against deny.toml
+        run: node scripts/check-licenses.mjs
+      - name: Use the packed package from a clean project
+        run: node scripts/package-consumer.mjs

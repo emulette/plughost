@@ -48,6 +48,18 @@ jobs:
           fi
           printf 'releasing version %s\n' "$declared"
 
+      - name: Require the tag to match the receiver package's version
+        env:
+          RELEASE_REF: ${{ github.ref }}
+        run: |
+          tagged="${RELEASE_REF#refs/tags/v}"
+          declared="$(jq -r .version packages/plughost-remote-receiver/package.json)"
+          if [ "$tagged" != "$declared" ]; then
+            printf '::error::tag v%s does not match the receiver package version %s\n' \
+              "$tagged" "$declared"
+            exit 1
+          fi
+
       # The GitHub release notes are this section, so an undated or missing entry fails here
       # instead of after the crates are already on the registry.
       - name: Require a dated changelog entry for the version
@@ -121,10 +133,53 @@ jobs:
             printf '::endgroup::\n'
           done
 
+  # After the crates, so a release whose crates fail leaves npm untouched. The environment holds the
+  # reviewer, as for the crates.
+  #
+  # Re-run safe: skipped when npm already serves this version. npm's Trusted Publishing exchanges
+  # this job's OIDC identity for the upload, and the package's provenance names this run.
+  publish-npm:
+    name: Publish the receiver to npm
+    needs: publish-crates-io
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: packages/plughost-remote-receiver
+    steps:
+      - name: Check out exact release revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # No install scripts run in the job that holds the publishing identity.
+      - name: Install the locked development dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Publish with provenance
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          if [ "$(npm view "plughost-remote-receiver@$version" version 2>/dev/null)" = "$version" ]; then
+            printf 'plughost-remote-receiver %s is already on npm; skipping\n' "$version"
+            exit 0
+          fi
+          npm publish --provenance --access public
+
   # A GitHub release can be edited or deleted, unlike a registry upload, so it needs no reviewer.
   github-release:
     name: Publish the GitHub release
-    needs: publish-crates-io
+    needs: publish-npm
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

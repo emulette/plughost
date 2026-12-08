@@ -33,6 +33,17 @@ jobs:
       - name: Check the workspace against today's advisories
         run: cargo deny --locked --all-features check advisories
 
+      # Rust advisories do not hide npm's.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ !cancelled() }}
+        with:
+          node-version: 24
+
+      - name: Check the receiver package against today's npm advisories
+        if: ${{ !cancelled() }}
+        working-directory: packages/plughost-remote-receiver
+        run: npm audit
+
   stable:
     name: Latest stable Rust on ${{ matrix.os }}
     strategy:
