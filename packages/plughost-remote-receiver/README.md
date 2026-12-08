@@ -17,7 +17,9 @@ The wire's contract is a pair of JSON Schemas made from the sender's Rust types,
 `schema/`: `remote-management.json` for the management API's requests and answers, which an
 application's server can make its client's types from, and `remote-viewer.json` for the messages
 on the `control` channel. The package's types and its check of each server message come from
-them; a message the contract does not hold is dropped. `npm run generate` makes the types again
-after the schemas change.
+them; a message the contract does not hold is dropped. The package and `plughost-remote-sender`
+come from the same plughost release: a sender whose `hello` tells another `PROTOCOL_VERSION`, or
+none, is left, and the session's state says so in `otherProtocol`. `npm run generate` makes the types
+again after the schemas change.
 
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

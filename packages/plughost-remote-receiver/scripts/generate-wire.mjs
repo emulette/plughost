@@ -9,9 +9,9 @@ const root = new URL("../", import.meta.url);
 const ROOT_NAME = "Wire";
 const HEADER = "// Written by scripts/generate-wire.mjs from schema/*.json. Do not edit.\n";
 
-/** The schemas of a kept document, by name. */
-function schemas(file) {
-  return JSON.parse(readFileSync(new URL(`schema/${file}`, root), "utf8")).schemas;
+/** A kept document. */
+function read(file) {
+  return JSON.parse(readFileSync(new URL(`schema/${file}`, root), "utf8"));
 }
 
 /** `chainResponse` as `ChainResponse`. */
@@ -51,9 +51,10 @@ function define(defs, name, schema) {
   defs[name] = schema;
 }
 
-const viewer = schemas("remote-viewer.json");
+const viewerDocument = read("remote-viewer.json");
+const viewer = viewerDocument.schemas;
 const defs = {};
-for (const document of [viewer, schemas("remote-management.json")]) {
+for (const document of [viewer, read("remote-management.json").schemas]) {
   for (const [name, schema] of Object.entries(document)) {
     const { $defs = {}, $schema, ...own } = schema;
     for (const [defName, def] of Object.entries($defs)) define(defs, defName, def);
@@ -80,6 +81,9 @@ writeFileSync(
   new URL("src/wire-schemas.generated.ts", root),
   `${HEADER}
 import type { z } from "zod";
+
+/** The version of the messages this receiver reads and sends, which the sender's \`hello\` tells. */
+export const PROTOCOL_VERSION = ${viewerDocument.protocol};
 
 /** The JSON Schema of what the sender sends a viewer. */
 export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = ${JSON.stringify(viewer.serverMessage, null, 2)};

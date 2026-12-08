@@ -13,7 +13,9 @@ recording and accessibility permissions, and each session a display of its own.
 ## Wire
 
 A viewer offers once with its candidates gathered and gets an answer with the sender's; nothing
-trickles. The connection carries:
+trickles. The sender and `plughost-remote-receiver` come from the same plughost release: the
+first message, `hello`, tells the wire's protocol version, and a receiver of another version
+closes the connection. The connection carries:
 
 - `control`, a reliable data channel the viewer opens: JSON text messages both ways, a `t` field
   naming each kind. The JSON Schemas of these messages and of the management API ship with the

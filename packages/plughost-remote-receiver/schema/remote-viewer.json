@@ -1,4 +1,5 @@
 {
+  "protocol": 1,
   "schemas": {
     "serverMessage": {
       "$defs": {
@@ -303,6 +304,12 @@
               },
               "type": "array"
             },
+            "protocol": {
+              "description": "The protocol version the sender speaks: the version of the messages and audio blocks it sends and reads.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
             "scale": {
               "description": "Encoded pixels per region point.",
               "format": "double",
@@ -341,6 +348,7 @@
           },
           "required": [
             "t",
+            "protocol",
             "session",
             "plugins",
             "bypass",

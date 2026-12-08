@@ -54,10 +54,20 @@ export type RemoteNote =
 
 export interface RemoteState {
   connection: RemoteConnectionState;
-  /** The connection closed, or no token came for it, while the session may still run; checked until it is known. */
+  /**
+   * The connection closed, or no token came for it, while the session may
+   * still run; checked until it is known. Not while `ended` or
+   * `otherProtocol` is set.
+   */
   lost: boolean;
   /** The session ended: with the server's reason, or none when the server was found no longer to have it. */
   ended: { reason: EndReason | null } | null;
+  /**
+   * The sender speaks another protocol version than this receiver's
+   * `PROTOCOL_VERSION`, `server`, or none: the connection closed and is not
+   * made again until `reconnect`. The two come from the same plughost release.
+   */
+  otherProtocol: { server: number | null } | null;
   region: RemoteSize | null;
   /** The plugin's cursor as CSS. */
   cursor: string;
@@ -140,6 +150,7 @@ export function createRemoteSession(
     connection: "connecting",
     lost: false,
     ended: null,
+    otherProtocol: null,
     region: null,
     cursor: "default",
     rttMs: null,
@@ -174,7 +185,9 @@ export function createRemoteSession(
     next.panel = panels[0] ?? null;
     next.idleEndsAt = idleLimitMs === null ? null : lastActionAt + idleLimitMs;
     next.lost =
-      next.ended === null && (next.connection === "closed" || tokenFailed);
+      next.ended === null &&
+      next.otherProtocol === null &&
+      (next.connection === "closed" || tokenFailed);
     state = next;
     watchLost();
     for (const listener of listeners) listener();
@@ -363,6 +376,7 @@ export function createRemoteSession(
     // A new connection starts from what the server tells it, not what an earlier one left.
     update({
       connection: "connecting",
+      otherProtocol: null,
       transport: null,
       nested: 0,
       menu: null,
@@ -389,6 +403,15 @@ export function createRemoteSession(
     const opened = new RemoteConnection(token, {
       text: (message) => {
         if (current()) onText(message);
+      },
+      otherProtocol: (server) => {
+        if (!current()) return;
+        disconnect();
+        update({
+          connection: "closed",
+          otherProtocol: { server },
+          audioOn: false,
+        });
       },
       audio: (pcm) => audio?.push(pcm),
       state: (next) => {

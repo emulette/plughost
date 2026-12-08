@@ -136,9 +136,10 @@ pub fn management() -> Value {
     })
 }
 
-/// The schemas of the viewer messages, by direction.
+/// The schemas of the viewer messages, by direction, and the version they are of.
 pub fn viewer() -> Value {
     json!({
+        "protocol": crate::wire::PROTOCOL,
         "schemas": {
             "serverMessage": sent::<ToViewer>(),
             "viewerMessage": taken::<FromViewer>(),
@@ -192,6 +193,14 @@ fn the_receivers_schemas_are_the_ones_the_types_make() {
 }
 
 #[test]
+fn the_receiver_is_released_with_the_sender() {
+    let manifest =
+        std::fs::read_to_string(folder().join("../package.json")).expect("the package manifest");
+    let manifest: Value = serde_json::from_str(&manifest).expect("the package manifest as JSON");
+    assert_eq!(manifest["version"], json!(env!("CARGO_PKG_VERSION")));
+}
+
+#[test]
 fn the_receivers_samples_are_the_ones_the_sender_makes() {
     assert_kept(&folder().join("../test/messages.json"), &samples());
 }
@@ -220,6 +229,7 @@ fn every_server_message() -> Vec<ToViewer> {
     };
     vec![
         ToViewer::Hello {
+            protocol: crate::wire::PROTOCOL,
             session: 3,
             chain: chain.clone(),
             width: 1280.0,

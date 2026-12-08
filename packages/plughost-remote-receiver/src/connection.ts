@@ -26,6 +26,8 @@ export interface RemoteJoin {
 
 export interface RemoteConnectionEvents {
   text(message: ServerMessage): void;
+  /** The sender speaks another protocol version, `protocol`, or none; the connection closes. */
+  otherProtocol(protocol: number | null): void;
   /** One preview block: interleaved 48 kHz stereo 16-bit PCM. */
   audio(pcm: Int16Array): void;
   state(state: RemoteConnectionState): void;
@@ -81,8 +83,12 @@ export class RemoteConnection {
     };
     this.control.onmessage = (event: MessageEvent<unknown>) => {
       if (typeof event.data !== "string") return;
-      const message = parseServerText(event.data);
-      if (message) events.text(message);
+      const read = parseServerText(event.data);
+      if (read.kind === "message") events.text(read.message);
+      else if (read.kind === "otherProtocol") {
+        this.close();
+        events.otherProtocol(read.protocol);
+      }
     };
     audio.onmessage = (event: MessageEvent<unknown>) => {
       if (!this.wantAudio || !(event.data instanceof ArrayBuffer)) return;

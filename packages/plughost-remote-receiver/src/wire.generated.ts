@@ -73,6 +73,10 @@ export type ServerMessage =
        */
       plugins: string[];
       /**
+       * The protocol version the sender speaks: the version of the messages and audio blocks it sends and reads.
+       */
+      protocol: number;
+      /**
        * Encoded pixels per region point.
        */
       scale: number;

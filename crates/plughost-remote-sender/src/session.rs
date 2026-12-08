@@ -810,6 +810,7 @@ impl Session {
 /// takes, and how long the session lives without anything a person did.
 fn hello(session: u64, view: &View, region: Rect, scale: f64, idle_limit: Duration) -> ToViewer {
     ToViewer::Hello {
+        protocol: crate::wire::PROTOCOL,
         session,
         chain: view.told(),
         width: region.width,
@@ -909,6 +910,7 @@ mod tests {
         ));
 
         contract::assert_matches(&contract::viewer("serverMessage"), &told);
+        assert_eq!(told["protocol"], json!(crate::wire::PROTOCOL));
         assert_eq!(told["session"], json!(3));
         assert_eq!(told["scale"], json!(2.0));
         assert_eq!(told["idleLimitMs"], json!(300_000));

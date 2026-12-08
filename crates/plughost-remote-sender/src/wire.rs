@@ -7,6 +7,12 @@ use serde::Serialize;
 
 use crate::errors;
 
+/// The version of what the sender and a viewer send each other on the `control` and `audio` channels, which `hello`
+/// tells: a viewer of another version leaves. It changes with any change either side of the version before could not
+/// read. Every version keeps `hello` the first message, with its `t` and a top-level `protocol`, which a viewer reads
+/// before the rest. A change to signaling fails before `hello` and is not told by it.
+pub const PROTOCOL: u32 = 1;
+
 /// A message to a viewer.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -16,6 +22,8 @@ pub enum ToViewer {
     /// takes, and how long the session lives without anything a person did.
     #[serde(rename_all = "camelCase")]
     Hello {
+        /// The protocol version the sender speaks: the version of the messages and audio blocks it sends and reads.
+        protocol: u32,
         /// The session's number.
         session: u64,
         #[serde(flatten)]

@@ -2,6 +2,9 @@
 
 import type { z } from "zod";
 
+/** The version of the messages this receiver reads and sends, which the sender's `hello` tells. */
+export const PROTOCOL_VERSION = 1;
+
 /** The JSON Schema of what the sender sends a viewer. */
 export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
   "$defs": {
@@ -306,6 +309,12 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           },
           "type": "array"
         },
+        "protocol": {
+          "description": "The protocol version the sender speaks: the version of the messages and audio blocks it sends and reads.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "scale": {
           "description": "Encoded pixels per region point.",
           "format": "double",
@@ -344,6 +353,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       },
       "required": [
         "t",
+        "protocol",
         "session",
         "plugins",
         "bypass",
