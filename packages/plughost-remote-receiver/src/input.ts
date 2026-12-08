@@ -1,4 +1,4 @@
-import type { ViewerMessage } from "./wire.js";
+import type { PointerButton, ViewerMessage, WheelStep } from "./wire.js";
 
 /** plughost `remote::Modifiers` bits. */
 const SHIFT = 1;
@@ -18,6 +18,7 @@ const KEY_CODES: Readonly<Record<string, number>> = {
   KeyX: 7,
   KeyC: 8,
   KeyV: 9,
+  IntlBackslash: 10,
   KeyB: 11,
   KeyQ: 12,
   KeyW: 13,
@@ -60,12 +61,18 @@ const KEY_CODES: Readonly<Record<string, number>> = {
   Backquote: 50,
   Backspace: 51,
   Escape: 53,
+  F17: 64,
   NumpadDecimal: 65,
   NumpadMultiply: 67,
   NumpadAdd: 69,
+  // A Mac keyboard's keypad Clear arrives as NumLock.
+  NumLock: 71,
   NumpadDivide: 75,
   NumpadEnter: 76,
   NumpadSubtract: 78,
+  F18: 79,
+  F19: 80,
+  NumpadEqual: 81,
   Numpad0: 82,
   Numpad1: 83,
   Numpad2: 84,
@@ -74,13 +81,38 @@ const KEY_CODES: Readonly<Record<string, number>> = {
   Numpad5: 87,
   Numpad6: 88,
   Numpad7: 89,
+  F20: 90,
   Numpad8: 91,
   Numpad9: 92,
+  IntlYen: 93,
+  IntlRo: 94,
+  F5: 96,
+  F6: 97,
+  F7: 98,
+  F3: 99,
+  F8: 100,
+  F9: 101,
+  Lang2: 102,
+  F11: 103,
+  Lang1: 104,
+  F13: 105,
+  F16: 106,
+  F14: 107,
+  F10: 109,
+  ContextMenu: 110,
+  F12: 111,
+  F15: 113,
+  Help: 114,
+  // Help sits where other keyboards have Insert.
+  Insert: 114,
   Home: 115,
   PageUp: 116,
   Delete: 117,
+  F4: 118,
   End: 119,
+  F2: 120,
   PageDown: 121,
+  F1: 122,
   ArrowLeft: 123,
   ArrowRight: 124,
   ArrowDown: 125,
@@ -89,6 +121,30 @@ const KEY_CODES: Readonly<Record<string, number>> = {
 
 /** What AppKit reports as the characters of keys that type none. */
 const KEY_CHARACTERS: Readonly<Record<string, string>> = {
+  // NSF1FunctionKey and on: plugins such as JUCE's read function keys by them.
+  F1: "\uf704",
+  F2: "\uf705",
+  F3: "\uf706",
+  F4: "\uf707",
+  F5: "\uf708",
+  F6: "\uf709",
+  F7: "\uf70a",
+  F8: "\uf70b",
+  F9: "\uf70c",
+  F10: "\uf70d",
+  F11: "\uf70e",
+  F12: "\uf70f",
+  F13: "\uf710",
+  F14: "\uf711",
+  F15: "\uf712",
+  F16: "\uf713",
+  F17: "\uf714",
+  F18: "\uf715",
+  F19: "\uf716",
+  F20: "\uf717",
+  Help: "\uf746",
+  Insert: "\uf746",
+  NumLock: "\uf739",
   Enter: "\r",
   NumpadEnter: "\u0003",
   Tab: "\t",
@@ -104,6 +160,10 @@ const KEY_CHARACTERS: Readonly<Record<string, string>> = {
   PageUp: "",
   PageDown: "",
 };
+
+/** `WheelEvent.deltaMode` values, which exist only where `WheelEvent` does. */
+const DOM_DELTA_LINE = 1;
+const DOM_DELTA_PAGE = 2;
 
 const MODIFIER_KEYS = ["Shift", "Control", "Alt", "Meta", "CapsLock"];
 
@@ -150,6 +210,24 @@ export function countClick(
 }
 
 /**
+ * The key's characters as AppKit's `charactersIgnoringModifiers` reports
+ * them: with Shift but without the other modifiers. A browser on a Mac applies
+ * Option to `key`, so a letter or digit with Option is read from where it is,
+ * as a US layout places it; no browser tells the layout's own character.
+ */
+function bareCharacters(event: KeyboardEvent, chars: string): string {
+  if (!event.altKey || !isMac()) return chars;
+  if (/^Key[A-Z]$/.test(event.code)) {
+    const letter = event.code.slice("Key".length);
+    return event.shiftKey ? letter : letter.toLowerCase();
+  }
+  if (/^Digit[0-9]$/.test(event.code) && !event.shiftKey) {
+    return event.code.slice("Digit".length);
+  }
+  return chars;
+}
+
+/**
  * The message a key going `down` or up sends, numbered by `seq`: the
  * modifiers alone, a key AppKit knows by its virtual key code, or the text of
  * one it does not. None for a key without either.
@@ -176,10 +254,46 @@ export function keyMessage(
     down,
     code,
     chars,
-    bare: chars,
+    bare: bareCharacters(event, chars),
     repeat: event.repeat,
     mods: modifiers(event),
   };
+}
+
+/** The button `MouseEvent.button` numbers; none for the back and forward buttons. */
+export function pointerButton(button: number): PointerButton | null {
+  switch (button) {
+    case 0:
+      return "left";
+    case 1:
+      return "middle";
+    case 2:
+      return "right";
+    default:
+      return null;
+  }
+}
+
+/**
+ * A wheel event's deltas as the sender takes them, in lines or points. A page
+ * is the region's size: the picture shows the whole region.
+ */
+export function wheelDelta(
+  event: Pick<WheelEvent, "deltaX" | "deltaY" | "deltaMode">,
+  region: { width: number; height: number },
+): { dx: number; dy: number; unit: WheelStep } {
+  switch (event.deltaMode) {
+    case DOM_DELTA_LINE:
+      return { dx: event.deltaX, dy: event.deltaY, unit: "line" };
+    case DOM_DELTA_PAGE:
+      return {
+        dx: event.deltaX * region.width,
+        dy: event.deltaY * region.height,
+        unit: "point",
+      };
+    default:
+      return { dx: event.deltaX, dy: event.deltaY, unit: "point" };
+  }
 }
 
 export interface RemoteInputHost {
@@ -214,7 +328,7 @@ export function attachInput(
 
 class SurfaceInput implements RemoteInput {
   private pressed = false;
-  private button: "left" | "right" = "left";
+  private button: PointerButton = "left";
   private move: { x: number; y: number; mods: number } | null = null;
   private motion = { dx: 0, dy: 0, mods: 0, any: false };
   private click: RemoteClick | null = null;
@@ -303,10 +417,12 @@ class SurfaceInput implements RemoteInput {
     event.preventDefault();
     this.surface.focus();
     if (this.host.dismissMenu()) return;
+    const button = pointerButton(event.button);
+    if (button === null) return;
     this.surface.setPointerCapture(event.pointerId);
     this.flush();
     this.pressed = true;
-    this.button = event.button === 2 ? "right" : "left";
+    this.button = button;
     const { x, y } = this.point(event);
     this.click = countClick(this.click, {
       at: event.timeStamp,
@@ -366,9 +482,7 @@ class SurfaceInput implements RemoteInput {
       seq: this.nextSeq(),
       x,
       y,
-      dx: event.deltaX,
-      dy: event.deltaY,
-      unit: event.deltaMode === 1 ? "line" : "point",
+      ...wheelDelta(event, this.host.region()),
       mods: modifiers(event),
     });
   }

@@ -34,6 +34,19 @@ export interface RemoteConnectionEvents {
 }
 
 /**
+ * What a peer connection's state says of the connection, or none when it
+ * says nothing new: `disconnected` is ICE losing its path for a while, which
+ * it finds again by itself or turns `failed`.
+ */
+export function connectionState(
+  state: RTCPeerConnectionState,
+): RemoteConnectionState | null {
+  if (state === "connected") return "open";
+  if (state === "failed" || state === "closed") return "closed";
+  return null;
+}
+
+/**
  * The viewer's one WebRTC connection to a plug-in editor session. ICE takes the
  * server's office address when it can and falls back to TURN. The picture is
  * an RTP track; input and notices go on the ordered `control` channel, and
@@ -79,15 +92,8 @@ export class RemoteConnection {
       events.audio(new Int16Array(event.data.slice(1)));
     };
     this.pc.onconnectionstatechange = () => {
-      const state = this.pc.connectionState;
-      if (state === "connected") events.state("open");
-      else if (
-        state === "failed" ||
-        state === "closed" ||
-        state === "disconnected"
-      ) {
-        events.state("closed");
-      }
+      const state = connectionState(this.pc.connectionState);
+      if (state) events.state(state);
     };
     void this.negotiate(join.signalingUrl, join.token).catch(() => {
       if (!this.closed) events.state("closed");
