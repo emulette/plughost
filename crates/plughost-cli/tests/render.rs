@@ -264,6 +264,40 @@ fn a_six_channel_file_renders_through_a_plugin_in_5_1() {
     assert!(peaks.iter().all(|peak| *peak > 8_000), "{peaks:?}");
 }
 
+/// The channel mask of a WAVEFORMATEXTENSIBLE file as hound writes it: its `fmt ` chunk first.
+fn channel_mask(path: &Path) -> u32 {
+    let header = std::fs::read(path).unwrap();
+    assert_eq!(&header[12..16], b"fmt ");
+    assert_eq!(u16::from_le_bytes([header[20], header[21]]), 0xfffe);
+    u32::from_le_bytes(header[40..44].try_into().unwrap())
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_quad_render_names_its_back_speakers() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("in.wav");
+    let output = directory.path().join("out.wav");
+    multichannel_file(&input, 4);
+
+    let result = render(
+        "plughost-test-routing.clap",
+        &input,
+        &output,
+        &["--layout", "quad"],
+    );
+    assert!(
+        result.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    // Front left and right, back left and right; hound alone writes front center and LFE for the
+    // last two.
+    assert_eq!(channel_mask(&input), 0xf);
+    assert_eq!(channel_mask(&output), 0x33);
+}
+
 #[test]
 fn a_file_the_layout_does_not_take_is_refused_before_the_plugin_loads() {
     let directory = tempfile::tempdir().unwrap();

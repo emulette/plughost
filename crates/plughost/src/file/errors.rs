@@ -11,7 +11,9 @@ const OUTPUT_LENGTH: &str =
 const CHANNELS: &str =
     "the file's channels do not fit the chain's input with the channel adaptation: the file has";
 const CHAIN_CHANNELS: &str = "the chain's input";
+const CHAIN_OUTPUT: &str = "the chain's output";
 const NO_OUTPUT: &str = "the chain has no audio output channels to write";
+const OUTPUT_LAYOUT: &str = "the output layout's channels are not the chain's output channels:";
 const SAMPLE_RATE: &str =
     "the sample rate cannot be converted: it must be a whole number of hertz above zero, not";
 const RENDER: &str = "rendering failed";
@@ -48,6 +50,15 @@ pub enum FileError {
     },
     /// The chain has no audio output channels, so there is nothing to write.
     NoOutput,
+    /// The output layout, [`WavOptions::layout`](super::WavOptions::layout) or
+    /// [`MidiOptions::layout`](super::MidiOptions::layout), has other than the chain's output
+    /// channels.
+    OutputLayout {
+        /// The layout asked for.
+        layout: crate::Layout,
+        /// The chain's output channels.
+        chain: usize,
+    },
     /// A sample rate the resampler cannot convert from or to: zero, or a chain rate that is not a
     /// whole number of hertz.
     SampleRate(f64),
@@ -69,6 +80,11 @@ impl fmt::Display for FileError {
                 write!(f, "{CHANNELS} {file}, {CHAIN_CHANNELS} {chain}")
             }
             FileError::NoOutput => f.write_str(NO_OUTPUT),
+            FileError::OutputLayout { layout, chain } => write!(
+                f,
+                "{OUTPUT_LAYOUT} {layout} has {}, {CHAIN_OUTPUT} {chain}",
+                layout.channels()
+            ),
             FileError::SampleRate(rate) => write!(f, "{SAMPLE_RATE} {rate}"),
             FileError::Render(_) => f.write_str(RENDER),
             FileError::Midi(_) => f.write_str(MIDI),

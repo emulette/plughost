@@ -404,6 +404,7 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
     if outputs == 0 {
         return Err(FileError::NoOutput);
     }
+    super::output_layout(options.layout, outputs)?;
     let chain_rate = super::whole_rate(processor.sample_rate())?;
     let inputs = processor.input_channels();
     let bytes = std::fs::read(input).map_err(|error| FileError::Midi(Box::new(error)))?;
@@ -416,7 +417,13 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
     let temporary = temporary_beside(output)?;
     let sink = RefCell::new(Sink {
         resample: Resample::new(chain_rate, sample_rate, outputs)?,
-        writer: wav::Writer::new(temporary.as_file(), outputs, sample_rate, options.format)?,
+        writer: wav::Writer::new(
+            temporary.as_file(),
+            outputs,
+            options.layout,
+            sample_rate,
+            options.format,
+        )?,
         failure: None,
     });
 

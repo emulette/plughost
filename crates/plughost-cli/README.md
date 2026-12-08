@@ -145,9 +145,11 @@ plughost render <target> <in.wav | song.mid> <out.wav> [options]
 rendered into another WAV file, which may be the input: it is replaced only once the render is
 complete. The plugin's main input and output take the layout `--layout` names. Without it, a mono
 or stereo file runs the plugin in stereo, a mono file feeding both input channels, and a file of
-more channels runs it in the first layout with as many: `surround51` for six, `surround71` for
-eight. A stereo file also feeds a `mono` plugin, mixed down; any other file whose channels the
-layout does not have is an error. The output file has the layout's channels. The output is
+more channels runs it in the layout whose speakers its channel mask names or, when it names
+none, the first layout with as many channels: `surround51` for six, `surround71` for eight. A
+stereo file also feeds a `mono` plugin, mixed down; any other file whose channels the layout does
+not have is an error. The output file has the layout's channels, and its channel mask names their
+speakers; an ambisonic layout, or one with top middle or wide channels, names none. The output is
 aligned with the input, with the plugin's latency removed, and the tail follows until the output
 stays below -96 dBFS for a second, for at most 30 seconds. Integer formats round to the nearest
 step, without dither, and clip at full scale.

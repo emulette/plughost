@@ -141,6 +141,7 @@ impl std::fmt::Display for Layout {
 /// The main bus layouts of a chain: what its first slot takes and what each slot gives, in slot
 /// order, as `Chain::main_bus_config` takes them.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct ChainLayout {
     /// What the first slot takes.
     pub input: Layout,

@@ -19,7 +19,8 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - `Layout::name` and `Layout::from_name`: a stable name for each layout, its variant's name in lowercase such as `surround51`; `Layout` displays as its name. `Layout::for_channels` gives the first layout with a channel count.
 - `Error::refused_slot`: the slot a configuration was refused for, such as a bus layout its plugin does not take.
 - `Window::closable`: whether a remote editor's window has a close button; closing one without it does nothing.
-- `plughost render --layout` names the plugin's main bus layout, which the output file's channels follow, and `--layout mono` mixes a stereo file down for the plugin; a WAV file of more than two channels renders in the first layout with as many channels unless `--layout` names another.
+- `plughost render --layout` names the plugin's main bus layout, which the output file's channels follow, and `--layout mono` mixes a stereo file down for the plugin; a WAV file of more than two channels renders in the layout its channel mask names, or else the first layout with as many channels, unless `--layout` names another.
+- `WavOptions::layout` and `MidiOptions::layout` name the speakers of the output file's channels, which a WAV file of more than two channels records as its `WAVE_FORMAT_EXTENSIBLE` channel mask; `FileError::OutputLayout` refuses a layout with another channel count than the chain's output. `WavInfo::layout` is the layout a file's channel mask names.
 
 ### Changed
 
@@ -27,6 +28,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 ### Fixed
 
+- `Command::CloseWindow` leaves a remote editor's window without a close button open, as `Window::closable` tells; it closed such a window too.
 - `Command::MoveWindow` keeps a remote editor's window on the region's display. A window moved past its edge showed on another display, such as another session's.
 
 ## [0.2.12] - 2026-12-07

@@ -109,9 +109,10 @@ pub fn render(
         let info =
             wav_info(&arguments.input).map_err(|error| ToolError::new(INPUT_FILE, &error))?;
         let channels = info.channels;
+        // A file of more channels names its layout in its channel mask, if it names one.
         let layout = arguments.layout.or(match channels {
             1 | 2 => Some(Layout::Stereo),
-            other => Layout::for_channels(other),
+            other => info.layout.or(Layout::for_channels(other)),
         });
         let Some(layout) = layout else {
             return Err(ToolError::message(format!("{INPUT_CHANNELS} {channels}")));
@@ -192,11 +193,13 @@ pub fn render(
             options.channels = channels;
             options.sample_rate = arguments.output_rate;
             options.format = format;
+            options.layout = Some(layout);
             render_wav(&mut chain, &arguments.input, &arguments.output, &options)
         }
         None => {
             let mut options = MidiOptions::default();
             options.sample_rate = arguments.output_rate;
+            options.layout = Some(layout);
             if let Some(format) = format {
                 options.format = format;
             }

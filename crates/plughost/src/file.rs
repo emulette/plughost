@@ -22,8 +22,8 @@ use std::path::Path;
 pub use errors::FileError;
 
 use crate::{
-    Chain, ChannelAdaptation, Error, Events, Process, RenderInput, RenderOptions, RenderProgress,
-    RenderSession, RenderStatus,
+    Chain, ChannelAdaptation, Error, Events, Layout, Process, RenderInput, RenderOptions,
+    RenderProgress, RenderSession, RenderStatus,
 };
 use resample::Resample;
 
@@ -62,6 +62,10 @@ pub struct WavOptions {
     pub format: Option<WavFormat>,
     /// The tail rendered after the input; [`RenderOptions::default`] by default.
     pub render: RenderOptions,
+    /// The layout of the chain's output, whose speakers the output's channel mask names; when
+    /// `None`, the default, the first layout with as many channels ([`Layout::for_channels`]). A
+    /// layout whose channels are not all WAV speakers, such as an ambisonic one, names none.
+    pub layout: Option<Layout>,
 }
 
 impl Default for WavOptions {
@@ -71,6 +75,7 @@ impl Default for WavOptions {
             sample_rate: None,
             format: None,
             render: RenderOptions::default(),
+            layout: None,
         }
     }
 }
@@ -86,6 +91,8 @@ pub struct MidiOptions {
     pub format: WavFormat,
     /// The tail rendered after the song; [`RenderOptions::default`] by default.
     pub render: RenderOptions,
+    /// The layout of the chain's output, as [`WavOptions::layout`].
+    pub layout: Option<Layout>,
 }
 
 impl Default for MidiOptions {
@@ -94,6 +101,7 @@ impl Default for MidiOptions {
             sample_rate: None,
             format: WavFormat::Int24,
             render: RenderOptions::default(),
+            layout: None,
         }
     }
 }
@@ -127,6 +135,9 @@ pub struct WavInfo {
     pub format: WavFormat,
     /// Frames in the file.
     pub frames: u64,
+    /// The layout whose speakers the file's channel mask names; `None` for a file without one, as
+    /// mono and stereo files of up to 16 bits are, or whose mask names no layout's speakers.
+    pub layout: Option<Layout>,
 }
 
 /// Reads the header of the WAV file at `path`: what an application chooses the chain's layout
@@ -143,6 +154,7 @@ pub fn wav_info(path: &Path) -> Result<WavInfo, FileError> {
         sample_rate: reader.sample_rate(),
         format: reader.format(),
         frames: reader.frames(),
+        layout: reader.layout(),
     })
 }
 
@@ -160,7 +172,8 @@ pub fn wav_info(path: &Path) -> Result<WavInfo, FileError> {
 ///
 /// [`FileError::Read`] for an input that cannot be read, [`FileError::Format`] for one in none of
 /// the [`WavFormat`]s, [`FileError::Channels`] for channels that do not fit the chain's input,
-/// [`FileError::NoOutput`] for a chain without audio outputs, [`FileError::SampleRate`] for a rate
+/// [`FileError::NoOutput`] for a chain without audio outputs, [`FileError::OutputLayout`] for an
+/// output layout of other than the chain's output channels, [`FileError::SampleRate`] for a rate
 /// that cannot be converted, [`FileError::Render`] for the chain's errors and
 /// [`FileError::Write`] for an output that cannot be written or grows longer than a WAV file
 /// holds.
@@ -197,8 +210,9 @@ pub fn render_wav(
 /// [`FileError::Midi`] for an input that cannot be read, is not a Standard MIDI File, is of
 /// type 2, has a damaged header, tempo or time signature, lasts longer than the output file
 /// holds, or reaches 2^32 quarter notes or more bars than an `i32` counts,
-/// [`FileError::NoOutput`] for a chain without audio outputs, [`FileError::SampleRate`] for a
-/// rate that cannot be converted, [`FileError::Render`] for the chain's errors, among them a chain
+/// [`FileError::NoOutput`] for a chain without audio outputs, [`FileError::OutputLayout`] for an
+/// output layout of other than its output channels, [`FileError::SampleRate`] for a rate that
+/// cannot be converted, [`FileError::Render`] for the chain's errors, among them a chain
 /// without an event input and messages on one sample past
 /// [`MAX_BLOCK_EVENTS`](crate::MAX_BLOCK_EVENTS) or
 /// [`MAX_BLOCK_SYSEX_BYTES`](crate::MAX_BLOCK_SYSEX_BYTES) system exclusive bytes, and
@@ -240,6 +254,17 @@ pub fn read_wav(path: &Path, sample_rate: u32) -> Result<Vec<Vec<f32>>, FileErro
     Ok(audio)
 }
 
+/// Checks that `layout`, if any, has the chain's `outputs` channels.
+fn output_layout(layout: Option<Layout>, outputs: usize) -> Result<(), FileError> {
+    match layout {
+        Some(layout) if layout.channels() != outputs => Err(FileError::OutputLayout {
+            layout,
+            chain: outputs,
+        }),
+        _ => Ok(()),
+    }
+}
+
 /// [`render_wav`] for any processor with plughost's error, which the tests render through
 /// without a helper.
 fn render_with<P: Process<f32, Error = Error>>(
@@ -269,6 +294,7 @@ fn render_with<P: Process<f32, Error = Error>>(
     if outputs == 0 {
         return Err(FileError::NoOutput);
     }
+    output_layout(options.layout, outputs)?;
     let chain_rate = whole_rate(processor.sample_rate())?;
     let sample_rate = options.sample_rate.unwrap_or(reader.sample_rate());
     let format = options.format.unwrap_or(reader.format());
@@ -278,7 +304,13 @@ fn render_with<P: Process<f32, Error = Error>>(
     let temporary = temporary_beside(output)?;
     let sink = RefCell::new(Sink {
         resample: from_chain,
-        writer: wav::Writer::new(temporary.as_file(), outputs, sample_rate, format)?,
+        writer: wav::Writer::new(
+            temporary.as_file(),
+            outputs,
+            options.layout,
+            sample_rate,
+            format,
+        )?,
         failure: None,
     });
 

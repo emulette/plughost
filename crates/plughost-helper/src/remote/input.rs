@@ -22,7 +22,9 @@ use std::sync::{Mutex, OnceLock};
 use objc2::rc::Retained;
 use objc2::runtime::AnyClass;
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
-use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
+use objc2_app_kit::{
+    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSWindow, NSWindowStyleMask,
+};
 use objc2_core_foundation::{
     CFAbsoluteTimeGetCurrent, CFRetained, CFRunLoop, CFRunLoopSource, CFRunLoopSourceContext,
     CFRunLoopTimer, CGPoint, kCFRunLoopCommonModes,
@@ -753,6 +755,8 @@ extern "C-unwind" fn delivered(_timer: *mut CFRunLoopTimer, _info: *mut std::ffi
             if let Some(mtm) = MainThreadMarker::new()
                 && let Some(window) = NSApplication::sharedApplication(mtm)
                     .windowWithWindowNumber(close.window as isize)
+                // AppKit plays the alert sound when asked to close a window without a close button.
+                && window.styleMask().contains(NSWindowStyleMask::Closable)
             {
                 window.performClose(None);
             }
