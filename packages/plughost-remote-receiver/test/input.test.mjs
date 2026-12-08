@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { connectionState } from "../dist/connection.js";
-import { keyMessage, pointerButton, wheelDelta } from "../dist/input.js";
+import { countClick, keyMessage, pointerButton, wheelDelta } from "../dist/input.js";
 
 /** A key event as a browser off a Mac gives it. */
 function key(fields) {
@@ -116,4 +116,16 @@ test("a connection that lost its path for a while is not closed", () => {
   assert.equal(connectionState("connected"), "open");
   assert.equal(connectionState("failed"), "closed");
   assert.equal(connectionState("closed"), "closed");
+});
+
+test("clicks close together in time and place with one button count up", () => {
+  const first = countClick(null, { at: 1000, x: 10, y: 10, button: "left" });
+  const second = countClick(first, { at: 1400, x: 13, y: 7, button: "left" });
+  const third = countClick(second, { at: 1800, x: 10, y: 10, button: "left" });
+
+  assert.deepEqual([first.n, second.n, third.n], [1, 2, 3]);
+  assert.equal(countClick(third, { at: 2300, x: 14, y: 6, button: "left" }).n, 4);
+  assert.equal(countClick(third, { at: 2301, x: 10, y: 10, button: "left" }).n, 1);
+  assert.equal(countClick(third, { at: 1900, x: 15, y: 10, button: "left" }).n, 1);
+  assert.equal(countClick(third, { at: 1900, x: 10, y: 10, button: "right" }).n, 1);
 });

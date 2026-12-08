@@ -1,0 +1,286 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+
+import { createRemoteSession } from "../dist/index.js";
+
+/** The browser the session runs in: its peer connections and the signaling server answering them. */
+function browser() {
+  const peers = [];
+  const offers = [];
+  class Channel {
+    readyState = "open";
+    sent = [];
+    onmessage = null;
+    constructor(label) {
+      this.label = label;
+    }
+    send(text) {
+      this.sent.push(JSON.parse(text));
+    }
+    close() {
+      this.readyState = "closed";
+    }
+  }
+  class Peer {
+    connectionState = "new";
+    iceGatheringState = "complete";
+    localDescription = null;
+    onconnectionstatechange = null;
+    ontrack = null;
+    channels = new Map();
+    closed = false;
+    constructor() {
+      peers.push(this);
+    }
+    createDataChannel(label) {
+      const channel = new Channel(label);
+      this.channels.set(label, channel);
+      return channel;
+    }
+    addTransceiver() {}
+    addEventListener() {}
+    async createOffer() {
+      return { type: "offer", sdp: "v=0" };
+    }
+    async setLocalDescription(description) {
+      this.localDescription = description;
+    }
+    async setRemoteDescription() {}
+    async getStats() {
+      return new Map();
+    }
+    close() {
+      this.closed = true;
+    }
+    /** The server sends `message` on the control channel. */
+    tell(message) {
+      this.channels.get("control").onmessage({ data: JSON.stringify(message) });
+    }
+    become(state) {
+      this.connectionState = state;
+      this.onconnectionstatechange();
+    }
+    get sent() {
+      return this.channels.get("control").sent;
+    }
+  }
+  globalThis.RTCPeerConnection = Peer;
+  globalThis.fetch = async (url, init) => {
+    offers.push({ url, authorization: init.headers.authorization });
+    return { ok: true, json: async () => ({ type: "answer", sdp: "v=0" }) };
+  };
+  globalThis.document = { pointerLockElement: null, exitPointerLock() {} };
+  globalThis.requestAnimationFrame = () => 0;
+  globalThis.cancelAnimationFrame = () => {};
+  const video = {
+    srcObject: null,
+    videoWidth: 0,
+    videoHeight: 0,
+    addEventListener() {},
+    removeEventListener() {},
+    play: async () => {},
+  };
+  return { peers, offers, video };
+}
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+const hello = {
+  t: "hello",
+  protocol: 1,
+  session: 3,
+  editor: 7,
+  plugins: ["Vendor Plugin"],
+  bypass: [false],
+  shown: 0,
+  stereoFrom: null,
+  audio: true,
+  width: 1280,
+  height: 720,
+  scale: 1,
+  idleLimitMs: 300000,
+};
+
+let opened = [];
+afterEach(() => {
+  for (const session of opened) session.close();
+  opened = [];
+});
+
+function open(page, overrides = {}) {
+  let tokens = 0;
+  const session = createRemoteSession({
+    video: page.video,
+    getToken: async () => {
+      tokens += 1;
+      return { signalingUrl: "https://example.com/remote/rtc", token: `token-${tokens}`, iceServers: [] };
+    },
+    checkSession: async () => true,
+    ...overrides,
+  });
+  opened.push(session);
+  return session;
+}
+
+test("a viewer offers with a fresh token at the signaling URL and takes the server's hello", async () => {
+  const page = browser();
+  const session = open(page);
+  await settled();
+
+  assert.deepEqual(page.offers, [
+    { url: "https://example.com/remote/rtc", authorization: "Bearer token-1" },
+  ]);
+  const [peer] = page.peers;
+  peer.become("connected");
+  peer.tell(hello);
+
+  const state = session.getState();
+  assert.equal(state.connection, "open");
+  assert.deepEqual(state.region, { width: 1280, height: 720 });
+  assert.ok(state.idleEndsAt > Date.now());
+  assert.equal(state.lost, false);
+});
+
+test("dialogs keep the frames of the windows in front of them and menus are chosen once", async () => {
+  const page = browser();
+  const session = open(page);
+  await settled();
+  const [peer] = page.peers;
+  peer.tell({
+    t: "windows",
+    windows: [
+      { id: 1, kind: "menu", x: 0, y: 0, w: 100, h: 50, outside: false, closable: false },
+      { id: 2, kind: "dialog", x: 10, y: 20, w: 300, h: 200, outside: false, closable: true },
+      { id: 3, kind: "editor", x: 0, y: 0, w: 800, h: 600, outside: false, closable: false },
+    ],
+  });
+  peer.tell({ t: "menu-opened", menu: 5, items: [], frame: [1, 2, 90, 40] });
+
+  const { windows, menuWindows, menu } = session.getState();
+  assert.deepEqual(windows.map(({ id, front }) => ({ id, front })), [
+    { id: 2, front: [{ x: 0, y: 0, w: 100, h: 50 }] },
+  ]);
+  assert.deepEqual(menuWindows.map(({ id }) => id), [1]);
+  assert.deepEqual(menu.at, { x: 1, y: 2, width: 90 });
+
+  session.chooseMenu([0, 2]);
+  const sent = peer.sent.length;
+  session.chooseMenu([0, 3]);
+
+  assert.equal(session.getState().menu, null);
+  assert.equal(peer.sent.length, sent);
+  assert.deepEqual(peer.sent.at(-1), { t: "menu-choose", menu: 5, path: [0, 2] });
+});
+
+test("panels wait their turn and the first is answered first", async () => {
+  const page = browser();
+  const session = open(page);
+  await settled();
+  const [peer] = page.peers;
+  const panel = (id) => ({
+    t: "panel",
+    panel: id,
+    kind: "open",
+    name: "",
+    types: [],
+    multiple: false,
+    directories: false,
+    message: "",
+    folder: "Samples",
+    files: ["a.wav"],
+  });
+  peer.tell(panel(1));
+  peer.tell(panel(2));
+
+  assert.equal(session.getState().panel.panel, 1);
+  session.answerPanel(["a.wav"]);
+
+  assert.deepEqual(peer.sent.at(-1), { t: "panel-answer", panel: 1, names: ["a.wav"] });
+  assert.equal(session.getState().panel.panel, 2);
+  peer.tell({ t: "panel-finished", panel: 2 });
+  assert.equal(session.getState().panel, null);
+});
+
+test("a lost connection asks whether the session runs and ends it when the server no longer has it", async () => {
+  const page = browser();
+  let running = true;
+  const asked = [];
+  const session = open(page, {
+    checkSession: async () => {
+      asked.push(running);
+      return running;
+    },
+  });
+  await settled();
+  const [peer] = page.peers;
+  peer.become("connected");
+  peer.become("failed");
+  await settled();
+
+  assert.equal(session.getState().connection, "closed");
+  assert.equal(session.getState().lost, true);
+  assert.equal(session.getState().ended, null);
+  assert.deepEqual(asked, [true]);
+
+  running = false;
+  session.reconnect();
+  await settled();
+  page.peers[1].become("failed");
+  await settled();
+
+  assert.deepEqual(session.getState().ended, { reason: null });
+  assert.equal(session.getState().lost, false);
+});
+
+test("reconnecting takes a fresh token and drops what the earlier connection still says", async () => {
+  const page = browser();
+  const session = open(page);
+  await settled();
+  const [first] = page.peers;
+  first.tell({ t: "nested", depth: 1 });
+
+  session.reconnect();
+  await settled();
+  first.tell({ t: "nested", depth: 2 });
+
+  assert.equal(first.closed, true);
+  assert.deepEqual(
+    page.offers.map(({ authorization }) => authorization),
+    ["Bearer token-1", "Bearer token-2"],
+  );
+  assert.equal(session.getState().nested, 0);
+  assert.equal(session.getState().chainChangeable, true);
+  page.peers[1].tell({ t: "nested", depth: 1 });
+  assert.equal(session.getState().chainChangeable, false);
+});
+
+test("no token is a lost connection, and a sender of another protocol is no loss", async () => {
+  const page = browser();
+  const refused = open(page, {
+    getToken: async () => {
+      throw new Error("the application refused");
+    },
+  });
+  await settled();
+
+  assert.equal(refused.getState().lost, true);
+
+  const session = open(page);
+  await settled();
+  page.peers[0].tell({ ...hello, protocol: 99 });
+
+  assert.deepEqual(session.getState().otherProtocol, { server: 99 });
+  assert.equal(session.getState().connection, "closed");
+  assert.equal(session.getState().lost, false);
+  assert.equal(page.peers[0].closed, true);
+});
+
+test("the server's end ends the session without a loss", async () => {
+  const page = browser();
+  const session = open(page);
+  await settled();
+  page.peers[0].tell({ t: "ended", reason: "IDLE" });
+
+  assert.deepEqual(session.getState().ended, { reason: "IDLE" });
+  page.peers[0].become("closed");
+  assert.equal(session.getState().lost, false);
+});

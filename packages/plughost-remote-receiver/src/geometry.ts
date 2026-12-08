@@ -150,7 +150,7 @@ export function createWindowDrag(
 ): RemoteWindowDrag {
   const origin = { x: pluginWindow.x, y: pluginWindow.y };
   let sent = origin;
-  let sentAt = 0;
+  let sentAt = -Infinity;
   const place = (at: RemotePoint): RemotePoint => ({
     x: clamp(
       origin.x + at.x - pointer.x,
