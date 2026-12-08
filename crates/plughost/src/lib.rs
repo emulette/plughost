@@ -20,7 +20,7 @@
 //! With the `file` feature, the `file` module renders WAV files through a chain, converting their
 //! sample rate, and plays Standard MIDI Files through a chain into WAV files.
 //!
-//! The [overview](https://github.com/emulette/plughost/blob/v0.2.12/llms.txt) summarizes the
+//! The [overview](https://github.com/emulette/plughost/blob/v0.3.0/llms.txt) summarizes the
 //! isolation, threading and failure model.
 //!
 //! # Stereo effect rendering

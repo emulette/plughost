@@ -2599,7 +2599,7 @@ dependencies = [
 
 [[package]]
 name = "plughost"
-version = "0.2.12"
+version = "0.3.0"
 dependencies = [
  "cpal",
  "hound",
@@ -2621,7 +2621,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-capture"
-version = "0.2.12"
+version = "0.3.0"
 dependencies = [
  "block2",
  "dispatch2",
@@ -2637,7 +2637,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-cli"
-version = "0.2.12"
+version = "0.3.0"
 dependencies = [
  "clap",
  "cpal",
@@ -2653,7 +2653,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-core"
-version = "0.2.12"
+version = "0.3.0"
 dependencies = [
  "bitflags 2.13.2",
  "interprocess",
@@ -2668,7 +2668,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-formats"
-version = "0.2.12"
+version = "0.3.0"
 dependencies = [
  "block2",
  "clack-extensions",
@@ -2691,7 +2691,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-helper"
-version = "0.2.12"
+version = "0.3.0"
 dependencies = [
  "block2",
  "interprocess",
@@ -2709,7 +2709,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-remote-example"
-version = "0.2.12"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -2731,7 +2731,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-remote-sender"
-version = "0.2.12"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "axum",

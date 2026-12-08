@@ -27,8 +27,8 @@ fn main() -> std::process::ExitCode {
 Package the helper as a background (`LSUIElement`) app signed with Hardened Runtime and the
 `disable-library-validation` and `allow-unsigned-executable-memory` entitlements, and pass the
 executable inside its `Contents/MacOS` to plughost.
-[package-app.sh](https://github.com/emulette/plughost/blob/v0.2.12/scripts/macos/package-app.sh) and
-[helper.entitlements](https://github.com/emulette/plughost/blob/v0.2.12/scripts/macos/helper.entitlements)
+[package-app.sh](https://github.com/emulette/plughost/blob/v0.3.0/scripts/macos/package-app.sh) and
+[helper.entitlements](https://github.com/emulette/plughost/blob/v0.3.0/scripts/macos/helper.entitlements)
 build a local, ad-hoc signed example; signing for distribution and notarization are up to your app.
 
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

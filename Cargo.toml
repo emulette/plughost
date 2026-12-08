@@ -18,7 +18,7 @@ default-members = ["crates/plughost", "crates/plughost-helper", "crates/plughost
 resolver = "3"
 
 [workspace.package]
-version = "0.2.12"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT OR Apache-2.0"
@@ -62,12 +62,12 @@ objc2-core-video = "0.3.2"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDate", "NSGeometry", "NSRunLoop", "NSString", "NSObjCRuntime"] }
 objc2-screen-capture-kit = "0.3.2"
 objc2-video-toolbox = "0.3.2"
-plughost = { path = "crates/plughost", version = "=0.2.12" }
-plughost-capture = { path = "crates/plughost-capture", version = "=0.2.12" }
-plughost-core = { path = "crates/plughost-core", version = "=0.2.12" }
-plughost-formats = { path = "crates/plughost-formats", version = "=0.2.12" }
-plughost-helper = { path = "crates/plughost-helper", version = "=0.2.12" }
-plughost-remote-sender = { path = "crates/plughost-remote-sender", version = "=0.2.12" }
+plughost = { path = "crates/plughost", version = "=0.3.0" }
+plughost-capture = { path = "crates/plughost-capture", version = "=0.3.0" }
+plughost-core = { path = "crates/plughost-core", version = "=0.3.0" }
+plughost-formats = { path = "crates/plughost-formats", version = "=0.3.0" }
+plughost-helper = { path = "crates/plughost-helper", version = "=0.3.0" }
+plughost-remote-sender = { path = "crates/plughost-remote-sender", version = "=0.3.0" }
 plist = { version = "1.10.4", default-features = false }
 postcard = { version = "1.1.3", default-features = false, features = ["use-std"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls", "system-proxy"] }

@@ -17,7 +17,7 @@
 //! process, reset and flush with subnormal numbers flushed to zero (MXCSR FTZ and DAZ on x86-64,
 //! FPCR.FZ on AArch64); the calling thread's mode is restored after each call.
 //!
-//! The [overview](https://github.com/emulette/plughost/blob/v0.2.12/llms.txt) summarizes the
+//! The [overview](https://github.com/emulette/plughost/blob/v0.3.0/llms.txt) summarizes the
 //! isolation, threading and failure model.
 
 #![warn(missing_docs)]
