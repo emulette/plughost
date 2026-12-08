@@ -20,6 +20,8 @@ mod contract;
 #[cfg(target_os = "macos")]
 mod errors;
 #[cfg(target_os = "macos")]
+mod ice;
+#[cfg(target_os = "macos")]
 mod locks;
 #[cfg(target_os = "macos")]
 mod preview;
@@ -36,8 +38,6 @@ mod session;
 #[cfg(target_os = "macos")]
 mod tokens;
 #[cfg(target_os = "macos")]
-mod turn;
-#[cfg(target_os = "macos")]
 mod video;
 #[cfg(target_os = "macos")]
 mod wire;
@@ -49,9 +49,11 @@ pub use api::{ChainBody, RefusedBody, SlotBody};
 #[cfg(target_os = "macos")]
 pub use app::{App, OpenedPreview, PanelAsk, Problem, ProblemKind};
 #[cfg(target_os = "macos")]
-pub use config::{ListedPlugin, SenderConfig, TurnKey};
+pub use config::{IceProvider, ListedPlugin, SenderConfig, TurnKey};
 #[cfg(target_os = "macos")]
 pub use errors::{ChangeError, SenderError};
+#[cfg(target_os = "macos")]
+pub use ice::IceServer;
 #[cfg(target_os = "macos")]
 pub use preview::PreviewAudio;
 #[cfg(target_os = "macos")]

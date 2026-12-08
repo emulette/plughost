@@ -39,6 +39,7 @@ objc2-video-toolbox.workspace = true
 plughost.workspace = true
 plughost-capture.workspace = true
 reqwest.workspace = true
+ring.workspace = true
 rtc.workspace = true
 rubato.workspace = true
 serde.workspace = true

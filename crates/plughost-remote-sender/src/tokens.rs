@@ -11,8 +11,8 @@ use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 
 use crate::errors::{self, SenderError};
+use crate::ice::IceServer;
 use crate::locks;
-use crate::turn::IceServer;
 
 pub struct Tokens {
     secret: [u8; 32],

@@ -1,12 +1,15 @@
 //! What a sender is set up with. [`SenderConfig::new`] takes what only the application knows and gives every other
 //! value the one the sender has always run with; the application changes the fields it needs to.
 
+use std::fmt;
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use plughost::{HostIdentity, PluginId, PluginRef, Timeouts};
 use serde::Serialize;
+
+use crate::ice::IceServer;
 
 /// The most plugins a chain holds.
 const MOST_PLUGINS: usize = 5;
@@ -41,11 +44,62 @@ impl ListedPlugin {
     }
 }
 
-/// A Cloudflare Realtime TURN key.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A Cloudflare Realtime TURN key, whose API token its `Debug` leaves out.
+#[derive(Clone, PartialEq, Eq)]
 pub struct TurnKey {
+    /// The key's ID.
     pub key_id: String,
+    /// The key's API token.
     pub api_token: String,
+}
+
+impl fmt::Debug for TurnKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TurnKey")
+            .field("key_id", &self.key_id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Where a connection's two peers, the viewer's and the sender's, get the ICE servers they connect through, which
+/// the viewer is given with its token. Its `Debug` leaves secrets out.
+#[derive(Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum IceProvider {
+    /// None: the peers connect only where the viewer reaches the sender's address directly.
+    #[default]
+    None,
+    /// These servers for every connection, such as a STUN server.
+    Static(Vec<IceServer>),
+    /// A TURN server at `urls` that shares `secret` with the sender, as coturn's `use-auth-secret` does: each token
+    /// gets credentials made here, without asking the server, that hold for `valid`.
+    SharedSecret {
+        /// The server's `turn:` or `turns:` URLs.
+        urls: Vec<String>,
+        /// The secret the server is configured with.
+        secret: String,
+        /// How long each token's credentials hold: at least the token's own time, since the server refuses a
+        /// connection that asks for a relay after they expire.
+        valid: Duration,
+    },
+    /// Cloudflare Realtime TURN: each token gets STUN and TURN credentials from Cloudflare that hold for an hour.
+    /// Cloudflare is reached through the system's proxy settings and has ten seconds to answer.
+    Cloudflare(TurnKey),
+}
+
+impl fmt::Debug for IceProvider {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::None => f.write_str("None"),
+            Self::Static(servers) => f.debug_tuple("Static").field(servers).finish(),
+            Self::SharedSecret { urls, valid, .. } => f
+                .debug_struct("SharedSecret")
+                .field("urls", urls)
+                .field("valid", valid)
+                .finish_non_exhaustive(),
+            Self::Cloudflare(key) => f.debug_tuple("Cloudflare").field(key).finish(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -69,9 +123,8 @@ pub struct SenderConfig {
     pub panel_folder: PathBuf,
     /// The origins of the pages viewers run in, which the signaling endpoint answers across origins.
     pub viewer_origins: Vec<String>,
-    /// The key that gives a connection's peers Cloudflare's STUN and TURN; without one they get no ICE servers and
-    /// connect only where a viewer reaches this Mac's address directly.
-    pub turn: Option<TurnKey>,
+    /// Where a connection's peers get their ICE servers.
+    pub ice: IceProvider,
     /// The address this side's host candidate takes; none takes the one the default route leaves by.
     pub bind: Option<IpAddr>,
     /// The session displays to use, by identifier; empty uses every one.
@@ -99,9 +152,36 @@ impl SenderConfig {
             max_fps: MAX_FPS,
             panel_folder,
             viewer_origins: Vec::new(),
-            turn: None,
+            ice: IceProvider::None,
             bind: None,
             displays: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_providers_debug_leaves_its_secrets_out() {
+        let shared = IceProvider::SharedSecret {
+            urls: vec!["turn:turn.example:3478".to_owned()],
+            secret: "north-wind".to_owned(),
+            valid: Duration::from_secs(600),
+        };
+        let cloudflare = IceProvider::Cloudflare(TurnKey {
+            key_id: "key-7".to_owned(),
+            api_token: "cf-token".to_owned(),
+        });
+
+        let shown = format!("{shared:?} {cloudflare:?}");
+
+        assert!(!shown.contains("north-wind"), "{shown}");
+        assert!(!shown.contains("cf-token"), "{shown}");
+        assert!(
+            shown.contains("turn.example") && shown.contains("key-7"),
+            "{shown}"
+        );
     }
 }

@@ -18,11 +18,11 @@ use crate::app::{App, OpenedPreview};
 use crate::config::SenderConfig;
 use crate::connection::{self, Description, DescriptionKind};
 use crate::errors::{self, OpenError, SenderError, SignalError};
+use crate::ice::{Ice, IceServer};
 use crate::locks;
 use crate::protocol::Ending;
 use crate::session::{Session, Setup, Slot};
 use crate::tokens::Tokens;
-use crate::turn::{IceServer, Turn};
 use crate::video::displays::{self, Display};
 use crate::video::permissions;
 
@@ -95,7 +95,7 @@ struct Inner {
     management_key: [u8; 32],
     origins: Vec<HeaderValue>,
     tokens: Tokens,
-    turn: Option<Turn>,
+    ice: Ice,
     sessions: Mutex<Sessions>,
     next_session: AtomicU64,
 }
@@ -135,16 +135,13 @@ impl Sender {
                 .map_err(|_| SenderError::ViewerOrigin(origin.clone()))?;
             origins.push(header);
         }
-        let turn = config
-            .turn
-            .as_ref()
-            .map(|key| Turn::new(&key.key_id, &key.api_token));
+        let ice = Ice::new(&config.ice)?;
         Ok(Self {
             inner: Arc::new(Inner {
                 management_key: Sha256::digest(config.management_key.as_bytes()).into(),
                 origins,
                 tokens: Tokens::try_new()?,
-                turn,
+                ice,
                 sessions: Mutex::new(Sessions::new(displays)),
                 next_session: AtomicU64::new(1),
                 config,
@@ -378,12 +375,9 @@ impl Sender {
         Ok(session)
     }
 
-    /// The ICE servers for one connection's two peers: none without a TURN key.
+    /// The ICE servers for one connection's two peers, from the configured provider.
     async fn ice_servers(&self) -> Result<Vec<IceServer>, SignalError> {
-        match &self.inner.turn {
-            Some(turn) => turn.ice_servers().await.map_err(SignalError::Ice),
-            None => Ok(Vec::new()),
-        }
+        self.inner.ice.ice_servers().await.map_err(SignalError::Ice)
     }
 
     /// A token for one viewer of the session, with the ICE servers the viewer connects through. The sender's side of

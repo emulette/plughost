@@ -877,8 +877,17 @@ export interface StereoFromRequest {
  * One ICE server as browsers and the WebRTC stack take it.
  */
 export interface IceServer {
+  /**
+   * The TURN password, empty for a STUN server.
+   */
   credential?: string;
+  /**
+   * The server's `stun:`, `turn:` or `turns:` URLs.
+   */
   urls: string[];
+  /**
+   * The TURN user name, empty for a STUN server.
+   */
   username?: string;
 }
 /**

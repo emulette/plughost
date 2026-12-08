@@ -43,6 +43,7 @@ pub(crate) const NO_DISPLAYS: &str =
     "no display for plugin editor sessions: connect one besides the built-in and the main display";
 const VIEWER_ORIGIN: &str = "a viewer origin is not a header value";
 const RANDOM: &str = "the system gave no random bytes";
+const HTTP_CLIENT: &str = "the HTTP client for Cloudflare's TURN service could not be made";
 
 const CAPTURE_NOT_LISTED: &str =
     "the helper's editor window was not listed for capture within 5 seconds";
@@ -69,6 +70,7 @@ pub enum SenderError {
     NoDisplays,
     ViewerOrigin(String),
     Random,
+    HttpClient(reqwest::Error),
 }
 
 impl fmt::Display for SenderError {
@@ -78,6 +80,7 @@ impl fmt::Display for SenderError {
             Self::NoDisplays => f.write_str(NO_DISPLAYS),
             Self::ViewerOrigin(origin) => write!(f, "{VIEWER_ORIGIN}: {origin}"),
             Self::Random => f.write_str(RANDOM),
+            Self::HttpClient(error) => write!(f, "{HTTP_CLIENT}: {error}"),
         }
     }
 }

@@ -1105,15 +1105,18 @@
           "description": "One ICE server as browsers and the WebRTC stack take it.",
           "properties": {
             "credential": {
+              "description": "The TURN password, empty for a STUN server.",
               "type": "string"
             },
             "urls": {
+              "description": "The server's `stun:`, `turn:` or `turns:` URLs.",
               "items": {
                 "type": "string"
               },
               "type": "array"
             },
             "username": {
+              "description": "The TURN user name, empty for a STUN server.",
               "type": "string"
             }
           },

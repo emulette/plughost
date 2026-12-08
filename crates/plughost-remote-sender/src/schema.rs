@@ -413,8 +413,8 @@ fn every_management_answer_is_one_its_schema_takes() {
 
     use crate::api::{ConfirmedBody, DisplaysBody, PluginsBody, SessionBody, StoredBody};
     use crate::config::ListedPlugin;
+    use crate::ice::IceServer;
     use crate::remote_sender::DisplayUse;
-    use crate::turn::IceServer;
 
     let id = PluginId::new(PluginFormat::Clap, "com.example.plugin");
     let plugins = [ListedPlugin {

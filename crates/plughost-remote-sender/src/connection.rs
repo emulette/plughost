@@ -40,8 +40,8 @@ use webrtc::rtp_transceiver::RtpSender;
 use webrtc::runtime::{self, Receiver, Sender};
 
 use crate::errors::RtcError;
+use crate::ice::IceServer;
 use crate::session::{Out, Session};
-use crate::turn::IceServer;
 use crate::video::encoder::Encoded;
 use crate::wire::ToViewer;
 
