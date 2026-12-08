@@ -33,7 +33,7 @@ pub(crate) const CHAIN_SIZE: &str =
 pub(crate) const NO_SESSION: &str = "no such session";
 pub(crate) const NO_ROOM: &str = "every session display is in use";
 pub(crate) const BAD_TOKEN: &str =
-    "the session token is missing, malformed, expired or for another session";
+    "the session token is missing, expired, used or from another sender";
 pub(crate) const STATES_COUNT: &str = "a confirmation names one place for each plugin of the chain";
 pub(crate) const NO_SLOT: &str = "the chain has no such slot";
 pub(crate) const START_STOPPED: &str = "the session's start ended before it finished";
@@ -222,7 +222,7 @@ impl std::error::Error for TurnError {}
 /// Why a viewer was not given a token, or its offer was not answered.
 #[derive(Debug)]
 pub enum SignalError {
-    /// The token is missing, malformed, expired or for another sender.
+    /// The token is missing, expired, used or from another sender.
     BadToken,
     NoSession,
     /// What the viewer sent is not an offer.

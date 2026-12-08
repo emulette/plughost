@@ -4,14 +4,15 @@
 //!   the plugins sessions may load, the session displays, the permissions macOS gives, sessions, a session's chain
 //!   (its slots, stereo start and slots turned off), shown editor, the confirmation that stores the chain's states,
 //!   and a viewer's session token with its ICE servers. The application adds its own paths, which take the same key.
-//! - The signaling endpoint viewers post their WebRTC offer to with a session token. The viewer's page may be on
-//!   another name, so the endpoint answers the configured origins across origins.
+//! - The signaling endpoint viewers post their WebRTC offer to, with a session token as a bearer token, which admits
+//!   that one offer. The viewer's page may be on another name, so the endpoint answers the configured origins across
+//!   origins.
 
 use std::time::Duration;
 
-use axum::extract::{Path, Query, Request, State};
+use axum::extract::{Path, Request, State};
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
-use axum::http::{Method, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
@@ -74,14 +75,17 @@ impl IntoResponse for Problem {
     }
 }
 
-/// Lets a management request through only with the management key as its bearer token.
-async fn authorize(State(sender): Shared, request: Request, next: Next) -> Response {
-    let admitted = request
-        .headers()
+/// The bearer token a request carries.
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
-        .is_some_and(|key| sender.admits(key));
+}
+
+/// Lets a management request through only with the management key as its bearer token.
+async fn authorize(State(sender): Shared, request: Request, next: Next) -> Response {
+    let admitted = bearer(request.headers()).is_some_and(|key| sender.admits(key));
     if admitted {
         next.run(request).await
     } else {
@@ -543,18 +547,16 @@ async fn issue_token(State(sender): Shared, Path(id): Path<u64>) -> Response {
     }
 }
 
-#[derive(Deserialize)]
-struct Join {
-    token: String,
-}
-
 /// Answers a viewer's offer, made with its candidates gathered, with an answer that holds this side's.
 async fn offer(
     State(sender): Shared,
-    Query(join): Query<Join>,
+    headers: HeaderMap,
     Json(offer): Json<Description>,
 ) -> Response {
-    match sender.answer(&join.token, &offer).await {
+    let Some(token) = bearer(&headers) else {
+        return not_signaled(&SignalError::BadToken);
+    };
+    match sender.answer(token, &offer).await {
         Ok(answer) => Json(answer).into_response(),
         Err(error) => not_signaled(&error),
     }
@@ -589,14 +591,17 @@ impl Sender {
     pub fn signaling(&self) -> Router {
         Router::new()
             .route("/rtc", post(offer))
-            .layer(
-                CorsLayer::new()
-                    .allow_origin(self.origins())
-                    .allow_methods([Method::POST])
-                    .allow_headers([CONTENT_TYPE]),
-            )
+            .layer(signaling_cors(self.origins()))
             .with_state(self.clone())
     }
+}
+
+/// What the signaling endpoint lets `origins` send: a JSON offer with its token as a bearer token.
+fn signaling_cors(origins: Vec<HeaderValue>) -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods([Method::POST])
+        .allow_headers([AUTHORIZATION, CONTENT_TYPE])
 }
 
 #[cfg(test)]
@@ -758,6 +763,44 @@ mod tests {
             (&json!(1280.0), &json!(720.0))
         );
         assert_eq!(told["idleLimitMs"], json!(300_000));
+    }
+
+    #[tokio::test]
+    async fn a_viewer_page_may_send_its_offer_with_a_bearer_token() {
+        const PAGE: &str = "https://viewer.example";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a loopback port");
+        let address = listener.local_addr().expect("its address");
+        let signaling = Router::new()
+            .route("/rtc", post(|| async {}))
+            .layer(signaling_cors(vec![HeaderValue::from_static(PAGE)]));
+        tokio::spawn(async move { axum::serve(listener, signaling).await });
+
+        let preflight = reqwest::Client::new()
+            .request(Method::OPTIONS, format!("http://{address}/rtc"))
+            .header("origin", PAGE)
+            .header("access-control-request-method", "POST")
+            .header(
+                "access-control-request-headers",
+                "authorization,content-type",
+            )
+            .send()
+            .await
+            .expect("an answer");
+
+        let allowed = preflight
+            .headers()
+            .get("access-control-allow-headers")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        assert!(allowed.contains("authorization"), "{allowed}");
+        assert!(allowed.contains("content-type"), "{allowed}");
+        assert_eq!(
+            preflight.headers().get("access-control-allow-origin"),
+            Some(&HeaderValue::from_static(PAGE))
+        );
     }
 
     #[tokio::test]

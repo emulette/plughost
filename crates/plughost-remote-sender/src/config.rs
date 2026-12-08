@@ -12,7 +12,7 @@ use serde::Serialize;
 const MOST_PLUGINS: usize = 5;
 /// How long a session lives without anything a person did.
 const IDLE_LIMIT: Duration = Duration::from_secs(5 * 60);
-/// How long a session token admits a viewer.
+/// How long a session token admits a viewer's offer.
 const TOKEN_VALID: Duration = Duration::from_secs(10 * 60);
 /// The average bit rate of a session's video. At 2 Mbit/s small text blurs.
 const BIT_RATE: i32 = 8_000_000;
@@ -61,6 +61,7 @@ pub struct SenderConfig {
     pub timeouts: Timeouts,
     pub most_plugins: usize,
     pub idle_limit: Duration,
+    /// How long a session token admits its one offer.
     pub token_valid: Duration,
     pub bit_rate: i32,
     pub max_fps: f64,

@@ -4,7 +4,7 @@
 //! Each session display holds one session, which may use all of it. A session ends after its idle limit without
 //! anything a person did; the management API's calls that change a session count, reading it and its tokens do not.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -88,12 +88,6 @@ pub struct Admission {
     pub ice_servers: Vec<IceServer>,
 }
 
-/// The ICE servers given with a token, which its connection's other peer, the sender's, takes too.
-struct Issued {
-    ice_servers: Vec<IceServer>,
-    until: Instant,
-}
-
 struct Inner {
     config: SenderConfig,
     app: Arc<dyn App>,
@@ -102,7 +96,6 @@ struct Inner {
     origins: Vec<HeaderValue>,
     tokens: Tokens,
     turn: Option<Turn>,
-    issued: Mutex<HashMap<String, Issued>>,
     sessions: Mutex<Sessions>,
     next_session: AtomicU64,
 }
@@ -152,7 +145,6 @@ impl Sender {
                 origins,
                 tokens: Tokens::try_new()?,
                 turn,
-                issued: Mutex::new(HashMap::new()),
                 sessions: Mutex::new(Sessions::new(displays)),
                 next_session: AtomicU64::new(1),
                 config,
@@ -405,17 +397,10 @@ impl Sender {
             return Err(SignalError::NoSession);
         }
         let ice_servers = self.ice_servers().await?;
-        let token = self.inner.tokens.issue(id, self.inner.config.token_valid);
-        let now = Instant::now();
-        let mut issued = locks::lock(&self.inner.issued);
-        issued.retain(|_, issued| issued.until > now);
-        issued.insert(
-            token.clone(),
-            Issued {
-                ice_servers: ice_servers.clone(),
-                until: now + self.inner.config.token_valid,
-            },
-        );
+        let token = self
+            .inner
+            .tokens
+            .issue(id, self.inner.config.token_valid, ice_servers.clone());
         Ok(Admission { token, ice_servers })
     }
 
@@ -424,26 +409,22 @@ impl Sender {
     ///
     /// # Errors
     ///
-    /// Fails when the token is not one this sender issued and still valid, when its session has ended,
-    /// when `offer` is not an offer, or when the WebRTC connection cannot answer it.
+    /// Fails when the token is not one this sender issued, still valid and not offered with before, when its session
+    /// has ended, when `offer` is not an offer, or when the WebRTC connection cannot answer it. Any offer uses its
+    /// token up.
     pub async fn answer(
         &self,
         token: &str,
         offer: &Description,
     ) -> Result<Description, SignalError> {
-        let id = self
-            .inner
-            .tokens
-            .check(token)
-            .ok_or(SignalError::BadToken)?;
-        let session = self.session(id).ok_or(SignalError::NoSession)?;
+        let admitted = self.inner.tokens.take(token).ok_or(SignalError::BadToken)?;
+        let session = self
+            .session(admitted.session)
+            .ok_or(SignalError::NoSession)?;
         if offer.kind != DescriptionKind::Offer {
             return Err(SignalError::NotOffer);
         }
-        let ice_servers = locks::lock(&self.inner.issued)
-            .get(token)
-            .map(|issued| issued.ice_servers.clone())
-            .ok_or(SignalError::BadToken)?;
+        let ice_servers = admitted.ice_servers;
         let address = self.inner.config.bind.unwrap_or_else(connection::local_ip);
         connection::answer(session, offer, ice_servers, address)
             .await

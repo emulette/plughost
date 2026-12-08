@@ -1,22 +1,45 @@
 //! Session tokens: what the application hands a viewer so the signaling endpoint admits it to one session without
-//! asking the application. A token is `<session>.<expiry in Unix seconds>.<mac>`, the MAC an HMAC-SHA256 of the first
-//! two in hex, with a secret made when the sender is made and never given out, so tokens do not outlive the sender.
+//! asking the application. Each token admits one offer before it expires. A token is the hex HMAC-SHA256 of a count,
+//! with a secret made when the sender is made and never given out, so no one can guess the next one; the sender keeps
+//! what each admits to, so tokens do not outlive the sender.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use hmac::{Hmac, KeyInit, Mac};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 
 use crate::errors::{self, SenderError};
+use crate::locks;
+use crate::turn::IceServer;
 
 pub struct Tokens {
     secret: [u8; 32],
+    issued: Mutex<Issued>,
 }
 
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
+/// The admissions not taken yet, by their token's SHA-256, so finding one compares digests, not what the viewer sent.
+#[derive(Default)]
+struct Issued {
+    count: u64,
+    admissions: HashMap<[u8; 32], Admission>,
+}
+
+fn digest(token: &str) -> [u8; 32] {
+    Sha256::digest(token.as_bytes()).into()
+}
+
+struct Admission {
+    admitted: Admitted,
+    until: Instant,
+}
+
+/// What a token admits to: a session, through the ICE servers its viewer was given, which the sender's peer takes too.
+#[derive(Debug, PartialEq)]
+pub struct Admitted {
+    pub session: u64,
+    pub ice_servers: Vec<IceServer>,
 }
 
 impl Tokens {
@@ -24,36 +47,42 @@ impl Tokens {
     pub fn try_new() -> Result<Self, SenderError> {
         let mut secret = [0u8; 32];
         getrandom::fill(&mut secret).map_err(|_| SenderError::Random)?;
-        Ok(Self { secret })
+        Ok(Self {
+            secret,
+            issued: Mutex::new(Issued::default()),
+        })
     }
 
-    fn mac(&self, body: &str) -> Hmac<Sha256> {
+    /// A token that admits one offer to `session`, through `ice_servers`, for `valid` from now.
+    pub fn issue(&self, session: u64, valid: Duration, ice_servers: Vec<IceServer>) -> String {
+        let now = Instant::now();
+        let mut issued = locks::lock(&self.issued);
+        issued
+            .admissions
+            .retain(|_, admission| admission.until > now);
+        issued.count += 1;
         let mut mac = Hmac::<Sha256>::new_from_slice(&self.secret).expect(errors::HMAC_KEY);
-        mac.update(body.as_bytes());
-        mac
+        mac.update(&issued.count.to_le_bytes());
+        let token = hex::encode(mac.finalize().into_bytes());
+        issued.admissions.insert(
+            digest(&token),
+            Admission {
+                admitted: Admitted {
+                    session,
+                    ice_servers,
+                },
+                until: now + valid,
+            },
+        );
+        token
     }
 
-    /// A token that admits to `session` for `valid` from now.
-    pub fn issue(&self, session: u64, valid: Duration) -> String {
-        self.issue_until(session, now() + valid.as_secs())
-    }
-
-    fn issue_until(&self, session: u64, expiry: u64) -> String {
-        let body = format!("{session}.{expiry}");
-        let mac = hex::encode(self.mac(&body).finalize().into_bytes());
-        format!("{body}.{mac}")
-    }
-
-    /// The session the token admits to, if it is well formed, current and this sender's.
-    pub fn check(&self, token: &str) -> Option<u64> {
-        let (body, mac) = token.rsplit_once('.')?;
-        let (session, expiry) = body.split_once('.')?;
-        let mac = hex::decode(mac).ok()?;
-        self.mac(body).verify_slice(&mac).ok()?;
-        if expiry.parse::<u64>().ok()? < now() {
-            return None;
-        }
-        session.parse().ok()
+    /// What the token admits to, if this sender issued it, it has not expired and it was not taken before.
+    pub fn take(&self, token: &str) -> Option<Admitted> {
+        let admission = locks::lock(&self.issued)
+            .admissions
+            .remove(&digest(token))?;
+        (admission.until > Instant::now()).then_some(admission.admitted)
     }
 }
 
@@ -61,25 +90,46 @@ impl Tokens {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_token_admits_to_its_session_until_it_expires() {
-        let tokens = Tokens { secret: [7; 32] };
+    const VALID: Duration = Duration::from_secs(600);
 
-        assert_eq!(
-            tokens.check(&tokens.issue(42, Duration::from_secs(600))),
-            Some(42)
-        );
-        assert_eq!(tokens.check(&tokens.issue_until(42, now() - 1)), None);
+    fn tokens() -> Tokens {
+        Tokens::try_new().expect("tokens")
+    }
+
+    fn admitted(session: u64) -> Option<Admitted> {
+        Some(Admitted {
+            session,
+            ice_servers: Vec::new(),
+        })
     }
 
     #[test]
-    fn a_token_changed_or_from_another_server_admits_to_nothing() {
-        let tokens = Tokens { secret: [7; 32] };
-        let token = tokens.issue(42, Duration::from_secs(600));
-        let other_session = token.replacen("42.", "43.", 1);
+    fn a_token_admits_to_its_session_once() {
+        let tokens = tokens();
+        let token = tokens.issue(42, VALID, Vec::new());
 
-        assert_eq!(tokens.check(&other_session), None);
-        assert_eq!(Tokens { secret: [8; 32] }.check(&token), None);
-        assert_eq!(tokens.check("42"), None);
+        assert_eq!(tokens.take(&token), admitted(42));
+        assert_eq!(tokens.take(&token), None);
+    }
+
+    #[test]
+    fn tokens_issued_together_for_one_session_each_admit() {
+        let tokens = tokens();
+        let first = tokens.issue(42, VALID, Vec::new());
+        let second = tokens.issue(42, VALID, Vec::new());
+
+        assert_eq!(tokens.take(&first), admitted(42));
+        assert_eq!(tokens.take(&second), admitted(42));
+    }
+
+    #[test]
+    fn an_expired_token_or_one_from_another_sender_admits_to_nothing() {
+        let tokens = tokens();
+        let expired = tokens.issue(42, Duration::ZERO, Vec::new());
+        let elsewhere = self::tokens().issue(42, VALID, Vec::new());
+
+        assert_eq!(tokens.take(&expired), None);
+        assert_eq!(tokens.take(&elsewhere), None);
+        assert_eq!(tokens.take(""), None);
     }
 }

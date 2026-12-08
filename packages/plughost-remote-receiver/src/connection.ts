@@ -14,7 +14,7 @@ const AnswerSchema = z.object({ type: z.literal("answer"), sdp: z.string() });
 
 export type RemoteConnectionState = "connecting" | "open" | "closed";
 
-/** What a viewer joins a session with: a fresh token for each connection. */
+/** What a viewer joins a session with: a fresh token for each connection, which admits one offer. */
 export interface RemoteJoin {
   /** The origin of the signaling endpoint the offer goes to. */
   signalingUrl: string;
@@ -121,10 +121,12 @@ export class RemoteConnection {
     // Closed while it gathered: the server is not asked for a connection no one takes.
     if (this.closed) return;
     const url = new URL("/rtc", signalingUrl);
-    url.searchParams.set("token", token);
     const response = await fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
       body: JSON.stringify(this.pc.localDescription),
     });
     if (!response.ok)
