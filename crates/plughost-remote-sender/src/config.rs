@@ -22,7 +22,9 @@ const MAX_FPS: f64 = 60.0;
 
 /// A plug-in sessions may load, as the management API lists it.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ListedPlugin {
+    #[cfg_attr(test, schemars(schema_with = "crate::schema::plugin_id"))]
     pub plugin: PluginId,
     pub name: String,
     /// Empty when the plug-in names none.

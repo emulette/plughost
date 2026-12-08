@@ -22,7 +22,6 @@ use plughost::{
     ProcessMode, RealtimeConfig, StatePurpose,
 };
 use plughost_capture::Capture;
-use serde_json::json;
 use tokio::sync::broadcast;
 use tokio::sync::oneshot;
 
@@ -31,8 +30,8 @@ use crate::locks;
 use crate::preview::{
     self, Playback, Prepared, Preview, PreviewAudio, SharedPlayback, Sinks, Timing,
 };
-use crate::protocol::Warning;
 use crate::session::{self, Out, Plugin, Slot, View};
+use crate::wire::{ToViewer, WarningCode};
 
 /// Room right of and below the editor for the menus it opens, in points.
 const MENU_ROOM_RIGHT: f64 = 240.0;
@@ -491,7 +490,7 @@ impl Worker {
                 if let Err(error) = self.undo(undo) {
                     session::warn(
                         &self.out,
-                        Warning::NotUndone,
+                        WarningCode::NotUndone,
                         &format!("{}: {error}", errors::NOT_UNDONE),
                     );
                 }
@@ -502,14 +501,14 @@ impl Worker {
                 }
                 self.start_again();
                 if let Err(error) = self.show(before.shown) {
-                    session::warn(&self.out, Warning::EditorNotShown, &error.to_string());
+                    session::warn(&self.out, WarningCode::EditorNotShown, &error.to_string());
                 }
                 Err(refused)
             }
             Err(error) => {
                 session::warn(
                     &self.out,
-                    Warning::PreviewNotStarted,
+                    WarningCode::PreviewNotStarted,
                     &format!("{}: {error}", errors::PREVIEW_NOT_STARTED),
                 );
                 Ok(())
@@ -522,7 +521,7 @@ impl Worker {
         if let Err(error) = self.start() {
             session::warn(
                 &self.out,
-                Warning::PreviewNotStarted,
+                WarningCode::PreviewNotStarted,
                 &format!("{}: {error}", errors::PREVIEW_NOT_STARTED),
             );
         }
@@ -764,16 +763,19 @@ impl Worker {
         }
         let region = Region::new(self.tile.display, to);
         if let Err(error) = self.capture.set_region(&region) {
-            session::warn(&self.out, Warning::RegionNotGrown, &error.to_string());
+            session::warn(&self.out, WarningCode::RegionNotGrown, &error.to_string());
             return;
         }
         *locks::lock(&self.region) = to;
         session::send_text(
             &self.out,
-            &json!({ "t": "region", "width": to.width, "height": to.height }),
+            &ToViewer::Region {
+                width: to.width,
+                height: to.height,
+            },
         );
         if let Err(error) = self.chain.set_remote_region(region) {
-            session::warn(&self.out, Warning::RegionNotGrown, &error.to_string());
+            session::warn(&self.out, WarningCode::RegionNotGrown, &error.to_string());
         }
     }
 }

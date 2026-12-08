@@ -11,6 +11,7 @@ use crate::video::DisplayError;
 pub(crate) const LOCK_POISONED: &str =
     "a sender lock was poisoned by a panic; the state it guards is used as the panic left it";
 pub(crate) const HMAC_KEY: &str = "HMAC takes a key of any length";
+pub(crate) const WIRE_SERIALIZE: &str = "a message to a viewer always serializes";
 pub(crate) const HELPER_REPORTED: &str = "the plug-in host reported";
 pub(crate) const DIAGNOSTICS_UNREAD: &str = "the plug-in host's reports could not be read";
 pub(crate) const DIAGNOSTICS_DROPPED: &str = "the plug-in host dropped reports it had no room for";

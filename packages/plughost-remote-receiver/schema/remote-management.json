@@ -1,0 +1,1147 @@
+{
+  "schemas": {
+    "answer": {
+      "$defs": {
+        "DescriptionKind": {
+          "description": "What a session description is.",
+          "enum": [
+            "offer",
+            "answer"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A session description as a viewer offers it and is answered: its kind and its SDP.",
+      "properties": {
+        "sdp": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/DescriptionKind"
+        }
+      },
+      "required": [
+        "type",
+        "sdp"
+      ],
+      "title": "Description",
+      "type": "object"
+    },
+    "bypassRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "bypass": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bypass"
+      ],
+      "title": "SetBypass",
+      "type": "object"
+    },
+    "chainResponse": {
+      "$defs": {
+        "ChainSlot": {
+          "description": "A slot of the chain.",
+          "properties": {
+            "bypass": {
+              "description": "Whether it is off.",
+              "type": "boolean"
+            },
+            "input": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LayoutName"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The name of its main input's layout, such as `stereo`; none while the chain is not prepared."
+            },
+            "name": {
+              "description": "Its vendor and name.",
+              "type": "string"
+            },
+            "output": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LayoutName"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The name of its main output's layout; none while the chain is not prepared."
+            },
+            "plugin": {
+              "description": "Its plugin.",
+              "properties": {
+                "class_id": {
+                  "type": "string"
+                },
+                "format": {
+                  "enum": [
+                    "vst3",
+                    "audio-unit",
+                    "clap"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "format",
+                "class_id"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "plugin",
+            "name",
+            "bypass",
+            "input",
+            "output"
+          ],
+          "type": "object"
+        },
+        "LayoutName": {
+          "description": "The name of a layout with channels, such as `stereo` or `surround51`.",
+          "enum": [
+            "mono",
+            "stereo",
+            "surround51",
+            "surround71",
+            "lcr",
+            "quad",
+            "surround50",
+            "surround70",
+            "surround512",
+            "surround514",
+            "surround712",
+            "surround714",
+            "surround916",
+            "ambisonics1",
+            "ambisonics2",
+            "ambisonics3",
+            "ambisonics4"
+          ],
+          "type": "string"
+        },
+        "Refusal": {
+          "description": "The layout a plugin refused, at its slot counted from 0.",
+          "properties": {
+            "input": {
+              "$ref": "#/$defs/LayoutName",
+              "description": "The name of the main input's layout it refused."
+            },
+            "output": {
+              "$ref": "#/$defs/LayoutName",
+              "description": "The name of the main output's layout it refused."
+            },
+            "slot": {
+              "description": "The slot, counted from 0.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "slot",
+            "input",
+            "output"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "The chain as the management API tells it.",
+      "properties": {
+        "audio": {
+          "description": "Whether the preview runs.",
+          "type": "boolean"
+        },
+        "plugins": {
+          "description": "The slots, in order.",
+          "items": {
+            "$ref": "#/$defs/ChainSlot"
+          },
+          "type": "array"
+        },
+        "refused": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Refusal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a plugin refused when the chain could not be prepared for the preview."
+        },
+        "shown": {
+          "description": "The slot whose editor is shown.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stereoFrom": {
+          "description": "The slot whose plugin turns a mono chain stereo.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "plugins",
+        "shown",
+        "audio",
+        "stereoFrom",
+        "refused"
+      ],
+      "title": "ChainBody",
+      "type": "object"
+    },
+    "confirmRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "states": {
+          "description": "Where each slot's state goes, in slot order, as the application names it.",
+          "items": true,
+          "type": "array"
+        }
+      },
+      "required": [
+        "states"
+      ],
+      "title": "Confirm",
+      "type": "object"
+    },
+    "confirmResponse": {
+      "$defs": {
+        "StoredState": {
+          "description": "A state stored: its plugin, size and SHA-256, and whether its slot is off.",
+          "properties": {
+            "bypass": {
+              "type": "boolean"
+            },
+            "bytes": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "plugin": {
+              "properties": {
+                "class_id": {
+                  "type": "string"
+                },
+                "format": {
+                  "enum": [
+                    "vst3",
+                    "audio-unit",
+                    "clap"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "format",
+                "class_id"
+              ],
+              "type": "object"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "plugin",
+            "bytes",
+            "sha256",
+            "bypass"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "The states a confirmation stored, in slot order, and the stereo start: the chain as it was heard.",
+      "properties": {
+        "states": {
+          "items": {
+            "$ref": "#/$defs/StoredState"
+          },
+          "type": "array"
+        },
+        "stereoFrom": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "states",
+        "stereoFrom"
+      ],
+      "title": "ConfirmedBody",
+      "type": "object"
+    },
+    "displaysResponse": {
+      "$defs": {
+        "DisplayInfo": {
+          "description": "A session display, its size in points, and the session that holds it.",
+          "properties": {
+            "height": {
+              "format": "double",
+              "type": "number"
+            },
+            "id": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "width": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "width",
+            "height",
+            "session"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "The session displays and the sessions on them.",
+      "properties": {
+        "displays": {
+          "items": {
+            "$ref": "#/$defs/DisplayInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "displays"
+      ],
+      "title": "DisplaysBody",
+      "type": "object"
+    },
+    "editorRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "slot"
+      ],
+      "title": "ShowEditor",
+      "type": "object"
+    },
+    "insertRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "A plug-in to load into a slot.",
+      "properties": {
+        "plugin": {
+          "properties": {
+            "class_id": {
+              "type": "string"
+            },
+            "format": {
+              "enum": [
+                "vst3",
+                "audio-unit",
+                "clap"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "format",
+            "class_id"
+          ],
+          "type": "object"
+        },
+        "slot": {
+          "description": "Where the plug-in goes; the chain's length appends it.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "description": "Where the state it starts in is, as the application names it; its own initial state without one."
+        }
+      },
+      "required": [
+        "slot",
+        "plugin"
+      ],
+      "title": "InsertSlot",
+      "type": "object"
+    },
+    "moveRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "to": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "to"
+      ],
+      "title": "MoveSlot",
+      "type": "object"
+    },
+    "offer": {
+      "$defs": {
+        "DescriptionKind": {
+          "description": "What a session description is.",
+          "enum": [
+            "offer",
+            "answer"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A session description as a viewer offers it and is answered: its kind and its SDP.",
+      "properties": {
+        "sdp": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/DescriptionKind"
+        }
+      },
+      "required": [
+        "type",
+        "sdp"
+      ],
+      "title": "Description",
+      "type": "object"
+    },
+    "openRequest": {
+      "$defs": {
+        "OpenChain": {
+          "additionalProperties": false,
+          "properties": {
+            "slots": {
+              "description": "The plug-ins the session starts with, in order.",
+              "items": {
+                "$ref": "#/$defs/OpenSlot"
+              },
+              "type": "array"
+            },
+            "stereoFrom": {
+              "description": "The slot whose plug-in turns a mono chain stereo, counted from 0.",
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "slots"
+          ],
+          "type": "object"
+        },
+        "OpenSlot": {
+          "additionalProperties": false,
+          "description": "A slot of the chain a session opens with.",
+          "properties": {
+            "bypass": {
+              "description": "Whether it starts off.",
+              "type": "boolean"
+            },
+            "plugin": {
+              "properties": {
+                "class_id": {
+                  "type": "string"
+                },
+                "format": {
+                  "enum": [
+                    "vst3",
+                    "audio-unit",
+                    "clap"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "format",
+                "class_id"
+              ],
+              "type": "object"
+            },
+            "state": {
+              "description": "Where the state it starts in is, as the application names it; its own initial state without one."
+            }
+          },
+          "required": [
+            "plugin",
+            "bypass"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": true,
+      "properties": {
+        "chain": {
+          "$ref": "#/$defs/OpenChain"
+        }
+      },
+      "required": [
+        "chain"
+      ],
+      "title": "OpenSession",
+      "type": "object"
+    },
+    "openResponse": {
+      "$defs": {
+        "ChainSlot": {
+          "description": "A slot of the chain.",
+          "properties": {
+            "bypass": {
+              "description": "Whether it is off.",
+              "type": "boolean"
+            },
+            "input": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LayoutName"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The name of its main input's layout, such as `stereo`; none while the chain is not prepared."
+            },
+            "name": {
+              "description": "Its vendor and name.",
+              "type": "string"
+            },
+            "output": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LayoutName"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The name of its main output's layout; none while the chain is not prepared."
+            },
+            "plugin": {
+              "description": "Its plugin.",
+              "properties": {
+                "class_id": {
+                  "type": "string"
+                },
+                "format": {
+                  "enum": [
+                    "vst3",
+                    "audio-unit",
+                    "clap"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "format",
+                "class_id"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "plugin",
+            "name",
+            "bypass",
+            "input",
+            "output"
+          ],
+          "type": "object"
+        },
+        "LayoutName": {
+          "description": "The name of a layout with channels, such as `stereo` or `surround51`.",
+          "enum": [
+            "mono",
+            "stereo",
+            "surround51",
+            "surround71",
+            "lcr",
+            "quad",
+            "surround50",
+            "surround70",
+            "surround512",
+            "surround514",
+            "surround712",
+            "surround714",
+            "surround916",
+            "ambisonics1",
+            "ambisonics2",
+            "ambisonics3",
+            "ambisonics4"
+          ],
+          "type": "string"
+        },
+        "Refusal": {
+          "description": "The layout a plugin refused, at its slot counted from 0.",
+          "properties": {
+            "input": {
+              "$ref": "#/$defs/LayoutName",
+              "description": "The name of the main input's layout it refused."
+            },
+            "output": {
+              "$ref": "#/$defs/LayoutName",
+              "description": "The name of the main output's layout it refused."
+            },
+            "slot": {
+              "description": "The slot, counted from 0.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "slot",
+            "input",
+            "output"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A session just opened: its chain, its number, the size of its region, and how long it lives without anything a\nperson did.",
+      "properties": {
+        "audio": {
+          "description": "Whether the preview runs.",
+          "type": "boolean"
+        },
+        "height": {
+          "format": "double",
+          "type": "number"
+        },
+        "idleLimitMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "plugins": {
+          "description": "The slots, in order.",
+          "items": {
+            "$ref": "#/$defs/ChainSlot"
+          },
+          "type": "array"
+        },
+        "refused": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Refusal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a plugin refused when the chain could not be prepared for the preview."
+        },
+        "session": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shown": {
+          "description": "The slot whose editor is shown.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stereoFrom": {
+          "description": "The slot whose plugin turns a mono chain stereo.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "width": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "plugins",
+        "shown",
+        "audio",
+        "stereoFrom",
+        "refused",
+        "session",
+        "width",
+        "height",
+        "idleLimitMs"
+      ],
+      "title": "OpenedBody",
+      "type": "object"
+    },
+    "permissionsResponse": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Whether macOS lets the sender capture the screen and keep the machine's own mouse and keyboard from the editors.",
+      "properties": {
+        "accessibility": {
+          "type": "boolean"
+        },
+        "screenRecording": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "screenRecording",
+        "accessibility"
+      ],
+      "title": "Permissions",
+      "type": "object"
+    },
+    "pluginsResponse": {
+      "$defs": {
+        "ListedPlugin": {
+          "description": "A plug-in sessions may load, as the management API lists it.",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "plugin": {
+              "properties": {
+                "class_id": {
+                  "type": "string"
+                },
+                "format": {
+                  "enum": [
+                    "vst3",
+                    "audio-unit",
+                    "clap"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "format",
+                "class_id"
+              ],
+              "type": "object"
+            },
+            "vendor": {
+              "description": "Empty when the plug-in names none.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "plugin",
+            "name",
+            "vendor"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "The plugins sessions may load.",
+      "properties": {
+        "plugins": {
+          "items": {
+            "$ref": "#/$defs/ListedPlugin"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "plugins"
+      ],
+      "title": "PluginsBody",
+      "type": "object"
+    },
+    "problem": {
+      "$defs": {
+        "LayoutName": {
+          "description": "The name of a layout with channels, such as `stereo` or `surround51`.",
+          "enum": [
+            "mono",
+            "stereo",
+            "surround51",
+            "surround71",
+            "lcr",
+            "quad",
+            "surround50",
+            "surround70",
+            "surround512",
+            "surround514",
+            "surround712",
+            "surround714",
+            "surround916",
+            "ambisonics1",
+            "ambisonics2",
+            "ambisonics3",
+            "ambisonics4"
+          ],
+          "type": "string"
+        },
+        "ProblemCode": {
+          "oneOf": [
+            {
+              "const": "START_FAILED",
+              "description": "The session did not start: the helper, a plugin, the capture or the start itself failed.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "What went wrong, in English for logs; the application words what it shows.",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ProblemCode",
+          "description": "Set when a session did not start."
+        },
+        "error": {
+          "type": "string"
+        },
+        "input": {
+          "$ref": "#/$defs/LayoutName"
+        },
+        "output": {
+          "$ref": "#/$defs/LayoutName"
+        },
+        "slot": {
+          "description": "The slot whose plugin refused a layout, counted from 0, and the main input and output it refused.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "ProblemBody",
+      "type": "object"
+    },
+    "replaceRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "A plug-in to load into a slot.",
+      "properties": {
+        "plugin": {
+          "properties": {
+            "class_id": {
+              "type": "string"
+            },
+            "format": {
+              "enum": [
+                "vst3",
+                "audio-unit",
+                "clap"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "format",
+            "class_id"
+          ],
+          "type": "object"
+        },
+        "state": {
+          "description": "Where the state it starts in is, as the application names it; its own initial state without one."
+        }
+      },
+      "required": [
+        "plugin"
+      ],
+      "title": "ChainPlugin",
+      "type": "object"
+    },
+    "sessionsResponse": {
+      "$defs": {
+        "ChainSlot": {
+          "description": "A slot of the chain.",
+          "properties": {
+            "bypass": {
+              "description": "Whether it is off.",
+              "type": "boolean"
+            },
+            "input": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LayoutName"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The name of its main input's layout, such as `stereo`; none while the chain is not prepared."
+            },
+            "name": {
+              "description": "Its vendor and name.",
+              "type": "string"
+            },
+            "output": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LayoutName"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The name of its main output's layout; none while the chain is not prepared."
+            },
+            "plugin": {
+              "description": "Its plugin.",
+              "properties": {
+                "class_id": {
+                  "type": "string"
+                },
+                "format": {
+                  "enum": [
+                    "vst3",
+                    "audio-unit",
+                    "clap"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "format",
+                "class_id"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "plugin",
+            "name",
+            "bypass",
+            "input",
+            "output"
+          ],
+          "type": "object"
+        },
+        "LayoutName": {
+          "description": "The name of a layout with channels, such as `stereo` or `surround51`.",
+          "enum": [
+            "mono",
+            "stereo",
+            "surround51",
+            "surround71",
+            "lcr",
+            "quad",
+            "surround50",
+            "surround70",
+            "surround512",
+            "surround514",
+            "surround712",
+            "surround714",
+            "surround916",
+            "ambisonics1",
+            "ambisonics2",
+            "ambisonics3",
+            "ambisonics4"
+          ],
+          "type": "string"
+        },
+        "Refusal": {
+          "description": "The layout a plugin refused, at its slot counted from 0.",
+          "properties": {
+            "input": {
+              "$ref": "#/$defs/LayoutName",
+              "description": "The name of the main input's layout it refused."
+            },
+            "output": {
+              "$ref": "#/$defs/LayoutName",
+              "description": "The name of the main output's layout it refused."
+            },
+            "slot": {
+              "description": "The slot, counted from 0.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "slot",
+            "input",
+            "output"
+          ],
+          "type": "object"
+        },
+        "SessionInfo": {
+          "description": "A running session: its chain, its number, and the seconds since it opened.",
+          "properties": {
+            "audio": {
+              "description": "Whether the preview runs.",
+              "type": "boolean"
+            },
+            "plugins": {
+              "description": "The slots, in order.",
+              "items": {
+                "$ref": "#/$defs/ChainSlot"
+              },
+              "type": "array"
+            },
+            "refused": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Refusal"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What a plugin refused when the chain could not be prepared for the preview."
+            },
+            "session": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "shown": {
+              "description": "The slot whose editor is shown.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "stereoFrom": {
+              "description": "The slot whose plugin turns a mono chain stereo.",
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "uptime": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "plugins",
+            "shown",
+            "audio",
+            "stereoFrom",
+            "refused",
+            "session",
+            "uptime"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "The sessions running.",
+      "properties": {
+        "sessions": {
+          "items": {
+            "$ref": "#/$defs/SessionInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "sessions"
+      ],
+      "title": "SessionsBody",
+      "type": "object"
+    },
+    "stereoFromRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "title": "SetStereoFrom",
+      "type": "object"
+    },
+    "tokenResponse": {
+      "$defs": {
+        "IceServer": {
+          "description": "One ICE server as browsers and the WebRTC stack take it.",
+          "properties": {
+            "credential": {
+              "type": "string"
+            },
+            "urls": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "username": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "urls"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A viewer's token for one session, with the ICE servers the viewer connects through.",
+      "properties": {
+        "iceServers": {
+          "items": {
+            "$ref": "#/$defs/IceServer"
+          },
+          "type": "array"
+        },
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "token",
+        "iceServers"
+      ],
+      "title": "Admission",
+      "type": "object"
+    }
+  }
+}

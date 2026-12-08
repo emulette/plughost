@@ -7,6 +7,8 @@
 //! - The signaling endpoint viewers post their WebRTC offer to with a session token. The viewer's page may be on
 //!   another name, so the endpoint answers the configured origins across origins.
 
+use std::time::Duration;
+
 use axum::extract::{Path, Query, Request, State};
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{Method, StatusCode};
@@ -17,10 +19,14 @@ use axum::{Json, Router};
 use plughost::remote::Rect;
 use plughost::{FailureKind, Layout, PluginId};
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tower_http::cors::CorsLayer;
 
+use crate::api::{
+    ChainBody, ConfirmedBody, DisplaysBody, OpenedBody, PluginsBody, ProblemBody, ProblemCode,
+    RefusedBody, SessionBody, SessionsBody, SlotBody, StoredBody,
+};
 use crate::app::{Problem, ProblemKind};
 use crate::connection::Description;
 use crate::errors::{self, ChangeError, OpenError, SignalError};
@@ -28,8 +34,6 @@ use crate::protocol::Ending;
 use crate::remote_sender::Sender;
 use crate::session::{Session, Slot, View};
 
-/// The code of a session open's answer when the session did not start.
-const START_FAILED: &str = "START_FAILED";
 /// What a missing state or plug-in answers when a session opens.
 const ABSENT_AT_OPEN: StatusCode = StatusCode::NOT_FOUND;
 /// What it answers on a session's paths, where 404 means the session has ended.
@@ -38,12 +42,15 @@ const ABSENT_IN_SESSION: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
 type Shared = State<Sender>;
 
 fn problem(status: StatusCode, message: &str) -> Response {
-    (status, Json(json!({ "error": message }))).into_response()
+    (status, Json(ProblemBody::new(message))).into_response()
 }
 
 /// The answer to a session that did not start: the problem, with the code the application tells it by.
 fn not_started(status: StatusCode, message: &str) -> Response {
-    let body = json!({ "error": message, "code": START_FAILED });
+    let body = ProblemBody {
+        code: Some(ProblemCode::StartFailed),
+        ..ProblemBody::new(message)
+    };
     (status, Json(body)).into_response()
 }
 
@@ -82,22 +89,29 @@ async fn authorize(State(sender): Shared, request: Request, next: Next) -> Respo
     }
 }
 
-async fn list_plugins(State(sender): Shared) -> Json<Value> {
-    Json(json!({ "plugins": sender.config().plugins }))
+async fn list_plugins(State(sender): Shared) -> Response {
+    Json(PluginsBody {
+        plugins: &sender.config().plugins,
+    })
+    .into_response()
 }
 
-async fn list_displays(State(sender): Shared) -> Json<Value> {
-    Json(json!({ "displays": sender.displays() }))
+async fn list_displays(State(sender): Shared) -> Json<DisplaysBody> {
+    Json(DisplaysBody {
+        displays: sender.displays(),
+    })
 }
 
-async fn permissions(State(sender): Shared) -> Json<Value> {
-    Json(json!(sender.preflight()))
+async fn permissions(State(sender): Shared) -> Response {
+    Json(sender.preflight()).into_response()
 }
 
 /// A plug-in to load into a slot.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-struct ChainPlugin {
+pub(crate) struct ChainPlugin {
+    #[cfg_attr(test, schemars(schema_with = "crate::schema::plugin_id"))]
     plugin: PluginId,
     /// Where the state it starts in is, as the application names it; its own initial state without one.
     state: Option<Value>,
@@ -105,8 +119,9 @@ struct ChainPlugin {
 
 /// A slot of the chain a session opens with.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-struct OpenSlot {
+pub(crate) struct OpenSlot {
     #[serde(flatten)]
     plugin: ChainPlugin,
     /// Whether it starts off.
@@ -114,8 +129,9 @@ struct OpenSlot {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct OpenChain {
+pub(crate) struct OpenChain {
     /// The plug-ins the session starts with, in order.
     slots: Vec<OpenSlot>,
     /// The slot whose plug-in turns a mono chain stereo, counted from 0.
@@ -123,7 +139,8 @@ struct OpenChain {
 }
 
 #[derive(Deserialize)]
-struct OpenSession {
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub(crate) struct OpenSession {
     chain: OpenChain,
     /// What the application's preview is opened with.
     #[serde(flatten)]
@@ -131,20 +148,23 @@ struct OpenSession {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-struct SetStereoFrom {
+pub(crate) struct SetStereoFrom {
     slot: Option<usize>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-struct SetBypass {
+pub(crate) struct SetBypass {
     bypass: bool,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-struct InsertSlot {
+pub(crate) struct InsertSlot {
     /// Where the plug-in goes; the chain's length appends it.
     slot: usize,
     #[serde(flatten)]
@@ -152,20 +172,23 @@ struct InsertSlot {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-struct MoveSlot {
+pub(crate) struct MoveSlot {
     to: usize,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-struct ShowEditor {
+pub(crate) struct ShowEditor {
     slot: usize,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-struct Confirm {
+pub(crate) struct Confirm {
     /// Where each slot's state goes, in slot order, as the application names it.
     states: Vec<Value>,
 }
@@ -173,8 +196,8 @@ struct Confirm {
 /// The chain as the management API tells it: each slot's plug-in, whether it is off and the main input and output it
 /// is prepared with (none while the chain is not prepared), the shown editor, whether the preview runs, the stereo
 /// start, and what a plug-in refused when the chain could not be prepared for the preview.
-pub fn chain(view: &View) -> Value {
-    let plugins: Vec<Value> = view
+pub fn chain(view: &View) -> ChainBody {
+    let plugins = view
         .plugins
         .iter()
         .enumerate()
@@ -189,29 +212,26 @@ pub fn chain(view: &View) -> Value {
                 .as_ref()
                 .and_then(|layout| layout.outputs.get(slot))
                 .map(|layout| layout.name());
-            json!({
-                "plugin": plugin.id,
-                "name": plugin.title,
-                "bypass": plugin.bypass,
-                "input": input,
-                "output": output,
-            })
+            SlotBody {
+                plugin: plugin.id.clone(),
+                name: plugin.title.clone(),
+                bypass: plugin.bypass,
+                input,
+                output,
+            }
         })
         .collect();
-    let refused = view.refused.map(|refusal| {
-        json!({
-            "slot": refusal.slot,
-            "input": refusal.input.name(),
-            "output": refusal.output.name(),
-        })
-    });
-    json!({
-        "plugins": plugins,
-        "shown": view.shown,
-        "audio": view.audio,
-        "stereoFrom": view.stereo_from,
-        "refused": refused,
-    })
+    ChainBody {
+        plugins,
+        shown: view.shown,
+        audio: view.audio,
+        stereo_from: view.stereo_from,
+        refused: view.refused.map(|refusal| RefusedBody {
+            slot: refusal.slot,
+            input: refusal.input.name(),
+            output: refusal.output.name(),
+        }),
+    }
 }
 
 /// The answer to a chain that was not changed or saved. A refused layout names the slot, counted from 0, and the
@@ -222,12 +242,12 @@ pub fn change_problem(session: u64, error: &ChangeError) -> Response {
         ChangeError::Ended => StatusCode::NOT_FOUND,
         ChangeError::Full => StatusCode::CONFLICT,
         ChangeError::Layout(refusal, _) => {
-            let body = json!({
-                "error": error.to_string(),
-                "slot": refusal.slot,
-                "input": refusal.input.name(),
-                "output": refusal.output.name(),
-            });
+            let body = ProblemBody {
+                slot: Some(refusal.slot),
+                input: Some(refusal.input.name()),
+                output: Some(refusal.output.name()),
+                ..ProblemBody::new(&error.to_string())
+            };
             return (StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response();
         }
         ChangeError::Channels(_) => StatusCode::UNPROCESSABLE_ENTITY,
@@ -337,36 +357,37 @@ async fn open_session(State(sender): Shared, Json(open): Json<OpenSession>) -> R
 
 /// The answer to an opened session: its chain, its number, the size of its region, and how long it lives without
 /// anything a person did.
-fn opened(session: &Session, sender: &Sender) -> Value {
+fn opened(session: &Session, sender: &Sender) -> OpenedBody {
     opened_body(
         session.id,
         &session.view(),
         session.region(),
-        sender.config().idle_limit.as_millis(),
+        sender.config().idle_limit,
     )
 }
 
-fn opened_body(session: u64, view: &View, region: Rect, idle_limit_ms: u128) -> Value {
-    let mut opened = chain(view);
-    opened["session"] = json!(session);
-    opened["width"] = json!(region.width);
-    opened["height"] = json!(region.height);
-    opened["idleLimitMs"] = json!(idle_limit_ms);
-    opened
+fn opened_body(session: u64, view: &View, region: Rect, idle_limit: Duration) -> OpenedBody {
+    OpenedBody {
+        chain: chain(view),
+        session,
+        width: region.width,
+        height: region.height,
+        idle_limit_ms: u64::try_from(idle_limit.as_millis()).unwrap_or(u64::MAX),
+    }
 }
 
-async fn list_sessions(State(sender): Shared) -> Json<Value> {
-    let listed: Vec<Value> = sender
-        .sessions()
-        .iter()
-        .map(|session| {
-            let mut listed = chain(&session.view());
-            listed["session"] = json!(session.id);
-            listed["uptime"] = json!(session.started.elapsed().as_secs());
-            listed
-        })
-        .collect();
-    Json(json!({ "sessions": listed }))
+async fn list_sessions(State(sender): Shared) -> Json<SessionsBody> {
+    Json(SessionsBody {
+        sessions: sender
+            .sessions()
+            .iter()
+            .map(|session| SessionBody {
+                chain: chain(&session.view()),
+                session: session.id,
+                uptime: session.started.elapsed().as_secs(),
+            })
+            .collect(),
+    })
 }
 
 async fn close_session(State(sender): Shared, Path(id): Path<u64>) -> Response {
@@ -499,15 +520,19 @@ async fn confirm(
             tracing::warn!(session = id, error = %failed, "a state was not stored");
             return app_problem(&failed, ABSENT_IN_SESSION);
         }
-        stored.push(json!({
-            "plugin": state.plugin,
-            "bytes": state.state.len(),
-            "sha256": hex::encode(Sha256::digest(&state.state)),
-            "bypass": plugin.bypass,
-        }));
+        stored.push(StoredBody {
+            plugin: state.plugin.clone(),
+            bytes: state.state.len(),
+            sha256: hex::encode(Sha256::digest(&state.state)),
+            bypass: plugin.bypass,
+        });
     }
     tracing::info!(session = id, states = stored.len(), "session confirmed");
-    Json(json!({ "states": stored, "stereoFrom": view.stereo_from })).into_response()
+    Json(ConfirmedBody {
+        states: stored,
+        stereo_from: view.stereo_from,
+    })
+    .into_response()
 }
 
 /// A token for one viewer of the session, with the ICE servers the viewer connects through.
@@ -579,6 +604,8 @@ mod tests {
     use plughost::ChainLayout;
     use plughost::remote::EditorId;
 
+    use serde_json::json;
+
     use super::*;
     use crate::contract;
     use crate::errors::Refusal;
@@ -636,7 +663,7 @@ mod tests {
             refused: None,
         };
 
-        let told = chain(&view);
+        let told = crate::contract::json(&chain(&view));
 
         contract::assert_matches(&contract::management("chainResponse"), &told);
         assert_eq!(told["stereoFrom"], json!(1));
@@ -667,7 +694,7 @@ mod tests {
             refused: None,
         };
 
-        let told = chain(&view);
+        let told = crate::contract::json(&chain(&view));
 
         assert_eq!(
             (&told["plugins"][0]["input"], &told["plugins"][0]["output"]),
@@ -695,7 +722,7 @@ mod tests {
             }),
         };
 
-        let told = chain(&view);
+        let told = crate::contract::json(&chain(&view));
 
         contract::assert_matches(&contract::management("chainResponse"), &told);
         assert_eq!(told["plugins"][0]["input"], Value::Null);
@@ -717,7 +744,12 @@ mod tests {
             refused: None,
         };
 
-        let told = opened_body(3, &view, Rect::new(0.0, 0.0, 1280.0, 720.0), 300_000);
+        let told = crate::contract::json(&opened_body(
+            3,
+            &view,
+            Rect::new(0.0, 0.0, 1280.0, 720.0),
+            Duration::from_secs(300),
+        ));
 
         contract::assert_matches(&contract::management("openResponse"), &told);
         assert_eq!(told["session"], json!(3));
@@ -737,7 +769,7 @@ mod tests {
             .await
             .expect("the body");
         let told: Value = serde_json::from_slice(&body).expect("a JSON body");
-        contract::assert_matches(&contract::management("refusal"), &told);
+        contract::assert_matches(&contract::management("problem"), &told);
         assert_eq!(told["code"], "START_FAILED");
         assert_eq!(told["error"], "the helper did not start");
     }

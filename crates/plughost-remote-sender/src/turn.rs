@@ -17,6 +17,7 @@ pub struct Turn {
 
 /// One ICE server as browsers and the WebRTC stack take it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct IceServer {
     pub urls: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]

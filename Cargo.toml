@@ -73,6 +73,7 @@ rtc = "0.21.3"
 rtsan-standalone = "0.3.0"
 rubato = "5"
 rustix = { version = "1.1.5", features = ["net", "stdio"] }
+schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 serde_with = "3.21.0"

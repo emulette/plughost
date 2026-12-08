@@ -1,0 +1,293 @@
+{
+  "server": [
+    {
+      "audio": true,
+      "bypass": [
+        false
+      ],
+      "editor": 7,
+      "height": 720.0,
+      "idleLimitMs": 300000,
+      "plugins": [
+        "Vendor Plugin"
+      ],
+      "scale": 2.0,
+      "session": 3,
+      "shown": 0,
+      "stereoFrom": null,
+      "t": "hello",
+      "width": 1280.0
+    },
+    {
+      "audio": true,
+      "bypass": [
+        false
+      ],
+      "editor": 7,
+      "plugins": [
+        "Vendor Plugin"
+      ],
+      "shown": 0,
+      "stereoFrom": 0,
+      "t": "chain"
+    },
+    {
+      "height": 800.0,
+      "t": "region",
+      "width": 1300.0
+    },
+    {
+      "t": "windows",
+      "windows": [
+        {
+          "h": 200.0,
+          "id": 42,
+          "kind": "dialog",
+          "outside": false,
+          "w": 300.0,
+          "x": 10.0,
+          "y": 20.0
+        }
+      ]
+    },
+    {
+      "hidden": false,
+      "shape": "pointer",
+      "t": "cursor"
+    },
+    {
+      "hidden": false,
+      "shape": {
+        "height": 16.0,
+        "hot": [
+          1.0,
+          1.0
+        ],
+        "png": "iVBORw0KGgo=",
+        "width": 16.0
+      },
+      "t": "cursor"
+    },
+    {
+      "depth": 1,
+      "t": "nested"
+    },
+    {
+      "frame": null,
+      "items": [
+        {
+          "enabled": true,
+          "index": 0,
+          "separator": false,
+          "state": "on",
+          "submenu": [
+            {
+              "enabled": true,
+              "index": 0,
+              "separator": false,
+              "state": "on",
+              "submenu": [],
+              "title": "Preset"
+            }
+          ],
+          "title": "Preset"
+        }
+      ],
+      "menu": 5,
+      "t": "menu-opened"
+    },
+    {
+      "menu": 5,
+      "t": "menu-closed"
+    },
+    {
+      "directories": false,
+      "directory": "/tmp",
+      "files": [
+        "a.wav"
+      ],
+      "kind": "open",
+      "message": "",
+      "multiple": false,
+      "name": "",
+      "panel": 2,
+      "t": "panel",
+      "types": [
+        "wav"
+      ]
+    },
+    {
+      "panel": 2,
+      "t": "panel-finished"
+    },
+    {
+      "t": "open-url",
+      "url": "https://example.com"
+    },
+    {
+      "names": [
+        "a.wav"
+      ],
+      "t": "reveal"
+    },
+    {
+      "slot": 0,
+      "t": "editor-closed"
+    },
+    {
+      "t": "display-lost"
+    },
+    {
+      "detail": "the display went away",
+      "t": "stopped"
+    },
+    {
+      "detail": "the helper hung up",
+      "reason": "SESSION_FAILED",
+      "t": "ended"
+    },
+    {
+      "code": "FILE_NOT_LOADED",
+      "detail": "no such file",
+      "t": "warning"
+    },
+    {
+      "c": 1.5,
+      "t": "pong"
+    },
+    {
+      "encodeMicros": 800,
+      "input": 12,
+      "t": "frame",
+      "ts": 90000
+    },
+    {
+      "bytes": 4096,
+      "dropped": 0,
+      "encodeMicros": 900,
+      "frames": 30,
+      "t": "stats",
+      "uptime": 1.5
+    },
+    {
+      "bypass": false,
+      "end": 1.5,
+      "file": 0,
+      "files": 1,
+      "id": "file",
+      "length": 2.0,
+      "loop": false,
+      "playing": true,
+      "position": 0.5,
+      "t": "transport"
+    }
+  ],
+  "viewer": [
+    {
+      "button": "middle",
+      "clicks": 1,
+      "kind": "down",
+      "mods": 0,
+      "seq": 1,
+      "t": "pointer",
+      "x": 1.0,
+      "y": 2.0
+    },
+    {
+      "dx": 1.0,
+      "dy": -1.0,
+      "mods": 0,
+      "seq": 2,
+      "t": "motion"
+    },
+    {
+      "dx": 0.0,
+      "dy": 3.0,
+      "mods": 0,
+      "seq": 3,
+      "t": "wheel",
+      "unit": "line",
+      "x": 1.0,
+      "y": 2.0
+    },
+    {
+      "bare": "a",
+      "chars": "a",
+      "code": 0,
+      "down": true,
+      "mods": 0,
+      "repeat": false,
+      "seq": 4,
+      "t": "key"
+    },
+    {
+      "seq": 5,
+      "t": "text",
+      "text": "한"
+    },
+    {
+      "mods": 131072,
+      "seq": 6,
+      "t": "mods"
+    },
+    {
+      "t": "release"
+    },
+    {
+      "menu": 5,
+      "path": [
+        0,
+        1
+      ],
+      "t": "menu-choose"
+    },
+    {
+      "menu": 5,
+      "t": "menu-close"
+    },
+    {
+      "t": "window-move",
+      "window": 42,
+      "x": 10.0,
+      "y": 20.0
+    },
+    {
+      "t": "window-close",
+      "window": 42
+    },
+    {
+      "names": null,
+      "panel": 2,
+      "t": "panel-answer"
+    },
+    {
+      "t": "key-frame"
+    },
+    {
+      "c": 1.5,
+      "t": "ping"
+    },
+    {
+      "t": "play"
+    },
+    {
+      "t": "stop"
+    },
+    {
+      "position": 1.0,
+      "t": "seek"
+    },
+    {
+      "on": true,
+      "t": "loop"
+    },
+    {
+      "on": false,
+      "t": "bypass"
+    },
+    {
+      "index": 1,
+      "t": "file"
+    }
+  ]
+}

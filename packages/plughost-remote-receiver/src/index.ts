@@ -37,18 +37,12 @@ export {
   type RemoteState,
 } from "./session.js";
 export {
-  EndReasonSchema,
   ServerMessageSchema,
   ViewerMessageSchema,
-  WarningCodeSchema,
   countsAsAction,
   parseServerText,
-  type EndReason,
-  type MenuItem,
   type CursorMessage,
   type PanelMessage,
   type TransportMessage,
-  type ServerMessage,
-  type ViewerMessage,
-  type WarningCode,
 } from "./wire.js";
+export type * from "./wire.generated.js";

@@ -51,3 +51,4 @@ webrtc.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 jsonschema.workspace = true
+schemars.workspace = true

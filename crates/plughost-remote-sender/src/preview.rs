@@ -25,9 +25,9 @@ use std::time::{Duration, Instant};
 use plughost::{BlockContext, Events, RealtimeEndpoint};
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
 use rubato::{Fft, FixedSync, Indexing, Resampler};
-use serde_json::{Value, json};
 
 use crate::locks;
+use crate::wire::{ToViewer, TransportTold};
 
 /// The rate the viewer plays at.
 pub const BROWSER_RATE: u32 = 48_000;
@@ -152,20 +152,21 @@ impl Playback {
     }
 
     /// The `transport` message that tells viewers where the preview stands, in seconds of the file.
-    pub fn message(&self) -> Value {
+    pub fn message(&self) -> ToViewer {
         let rate = f64::from(self.audio.rate);
-        json!({
-            "t": "transport",
-            "file": self.index,
-            "id": self.audio.id,
-            "files": self.files,
-            "position": self.heard as f64 / rate,
-            "length": self.audio.length() as f64 / rate,
-            "end": self.audio.end as f64 / rate,
-            "playing": self.playing,
-            "loop": self.looping,
-            "bypass": self.bypass,
-        })
+        ToViewer::Transport {
+            transport: TransportTold {
+                file: self.index,
+                id: self.audio.id.clone(),
+                files: self.files,
+                position: self.heard as f64 / rate,
+                length: self.audio.length() as f64 / rate,
+                end: self.audio.end as f64 / rate,
+                playing: self.playing,
+                looping: self.looping,
+                bypass: self.bypass,
+            },
+        }
     }
 
     /// Fills `input` with the next quantum to hand the chain and moves on, given the endpoint's whole `latency`.
@@ -366,7 +367,7 @@ pub struct Sinks {
     /// Each stretch of 16-bit interleaved stereo at 48 kHz.
     pub audio: Box<dyn Fn(Vec<u8>) + Send>,
     /// The `transport` message, when the preview stopped or looped by itself and every so often while it plays.
-    pub transport: Box<dyn Fn(Value) + Send>,
+    pub transport: Box<dyn Fn(ToViewer) + Send>,
 }
 
 impl Preview {
@@ -543,6 +544,8 @@ impl Player {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::contract;
 
@@ -645,7 +648,7 @@ mod tests {
 
         playback.advance(&mut input, 3);
 
-        assert_eq!(playback.message()["position"], json!(0.01));
+        assert_eq!(contract::json(&playback.message())["position"], json!(0.01));
     }
 
     #[test]
@@ -676,6 +679,9 @@ mod tests {
         let mut playback = Playback::new(audio(8, 4), 0, 2);
         playback.play();
 
-        contract::assert_matches(&contract::viewer("serverMessage"), &playback.message());
+        contract::assert_matches(
+            &contract::viewer("serverMessage"),
+            &contract::json(&playback.message()),
+        );
     }
 }

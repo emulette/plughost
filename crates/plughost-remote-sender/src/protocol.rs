@@ -13,9 +13,14 @@ use plughost::remote::{
     WindowMove,
 };
 use serde::Deserialize;
-use serde_json::{Value, json};
+
+use crate::wire::{
+    CursorTold, EndReason, MenuItemStateTold, MenuItemTold, PanelKindTold, PanelTold, ToViewer,
+    WarningCode, WindowKindTold, WindowTold,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum PointerAction {
     Down,
@@ -24,6 +29,7 @@ pub enum PointerAction {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum PointerButton {
     Left,
@@ -32,6 +38,7 @@ pub enum PointerButton {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum WheelStep {
     Line,
@@ -41,6 +48,7 @@ pub enum WheelStep {
 /// A message from the viewer: input to the shown editor, answers to its menus and panels, and the preview's controls.
 /// Inputs carry a sequence number that the frames encoded after the sender applied it repeat back.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "t", rename_all = "kebab-case")]
 pub enum FromViewer {
     Pointer {
@@ -280,7 +288,7 @@ impl FromViewer {
     }
 }
 
-fn cursor_shape(shape: &CursorShape) -> Value {
+fn cursor_shape(shape: &CursorShape) -> CursorTold {
     let name = match shape {
         CursorShape::IBeam => "text",
         CursorShape::IBeamVertical => "vertical-text",
@@ -299,39 +307,35 @@ fn cursor_shape(shape: &CursorShape) -> Value {
         CursorShape::OperationNotAllowed => "not-allowed",
         CursorShape::ContextualMenu => "context-menu",
         CursorShape::Image(image) => {
-            return json!({
-                "png": STANDARD.encode(&image.png),
-                "width": image.width,
-                "height": image.height,
-                "hot": [image.hot_spot.x, image.hot_spot.y],
-            });
+            return CursorTold::Image {
+                png: STANDARD.encode(&image.png),
+                width: image.width,
+                height: image.height,
+                hot: [image.hot_spot.x, image.hot_spot.y],
+            };
         }
         // The arrow, the disappearing item and every other shape show as the arrow.
         CursorShape::Arrow | CursorShape::DisappearingItem | _ => "default",
     };
-    json!(name)
+    CursorTold::Named(name)
 }
 
-fn menu_items(items: &[MenuItem]) -> Value {
-    let items: Vec<Value> = items
+fn menu_items(items: &[MenuItem]) -> Vec<MenuItemTold> {
+    items
         .iter()
-        .map(|item| {
-            let state = match item.state {
-                MenuItemState::On => "on",
-                MenuItemState::Mixed => "mixed",
-                MenuItemState::Off | _ => "off",
-            };
-            json!({
-                "index": item.index,
-                "title": item.title,
-                "enabled": item.enabled,
-                "state": state,
-                "separator": item.separator,
-                "submenu": menu_items(&item.submenu),
-            })
+        .map(|item| MenuItemTold {
+            index: item.index,
+            title: item.title.clone(),
+            enabled: item.enabled,
+            state: match item.state {
+                MenuItemState::On => MenuItemStateTold::On,
+                MenuItemState::Mixed => MenuItemStateTold::Mixed,
+                MenuItemState::Off | _ => MenuItemStateTold::Off,
+            },
+            separator: item.separator,
+            submenu: menu_items(&item.submenu),
         })
-        .collect();
-    Value::Array(items)
+        .collect()
 }
 
 /// The entries of `folder` a panel may choose from: files, folders and bundles such as `.vst3`, through symbolic
@@ -352,74 +356,77 @@ fn list_folder(folder: &Path) -> Vec<String> {
 
 /// The message for a helper notice, or none for a notice viewers have no use for. A panel lists the folder it asks
 /// in, or `panel_folder` when it names none or saves.
-pub fn notice(notice: &Notice, panel_folder: &Path) -> Option<Value> {
+pub fn notice(notice: &Notice, panel_folder: &Path) -> Option<ToViewer> {
     Some(match notice {
-        Notice::Windows { windows, .. } => {
-            let windows: Vec<Value> = windows
+        Notice::Windows { windows, .. } => ToViewer::Windows {
+            windows: windows
                 .iter()
-                .map(|window| {
-                    let kind = match window.kind {
-                        WindowKind::Editor => "editor",
-                        WindowKind::Menu => "menu",
-                        WindowKind::Dialog => "dialog",
-                        WindowKind::Popup => "popup",
-                        _ => "other",
-                    };
-                    json!({
-                        "id": window.id,
-                        "kind": kind,
-                        "x": window.frame.x,
-                        "y": window.frame.y,
-                        "w": window.frame.width,
-                        "h": window.frame.height,
-                        "outside": window.outside,
-                    })
+                .map(|window| WindowTold {
+                    id: window.id,
+                    kind: match window.kind {
+                        WindowKind::Editor => WindowKindTold::Editor,
+                        WindowKind::Menu => WindowKindTold::Menu,
+                        WindowKind::Dialog => WindowKindTold::Dialog,
+                        WindowKind::Popup => WindowKindTold::Popup,
+                        _ => WindowKindTold::Other,
+                    },
+                    x: window.frame.x,
+                    y: window.frame.y,
+                    w: window.frame.width,
+                    h: window.frame.height,
+                    outside: window.outside,
                 })
-                .collect();
-            json!({ "t": "windows", "windows": windows })
-        }
-        Notice::EditorClosed { slot, .. } => json!({ "t": "editor-closed", "slot": slot }),
-        Notice::Nested { depth, .. } => json!({ "t": "nested", "depth": depth }),
-        Notice::Cursor { shape, hidden, .. } => {
-            json!({ "t": "cursor", "shape": cursor_shape(shape), "hidden": hidden })
-        }
+                .collect(),
+        },
+        Notice::EditorClosed { slot, .. } => ToViewer::EditorClosed { slot: *slot },
+        Notice::Nested { depth, .. } => ToViewer::Nested { depth: *depth },
+        Notice::Cursor { shape, hidden, .. } => ToViewer::Cursor {
+            shape: cursor_shape(shape),
+            hidden: *hidden,
+        },
         Notice::MenuOpened {
             menu, items, frame, ..
-        } => {
-            let frame = frame.map(|frame| json!([frame.x, frame.y, frame.width, frame.height]));
-            json!({ "t": "menu-opened", "menu": menu.0, "items": menu_items(items), "frame": frame })
-        }
-        Notice::MenuClosed { menu, .. } => json!({ "t": "menu-closed", "menu": menu.0 }),
+        } => ToViewer::MenuOpened {
+            menu: menu.0,
+            items: menu_items(items),
+            frame: frame.map(|frame| [frame.x, frame.y, frame.width, frame.height]),
+        },
+        Notice::MenuClosed { menu, .. } => ToViewer::MenuClosed { menu: menu.0 },
         Notice::PanelRequested { panel, request, .. } => {
             let save = request.kind == PanelKind::Save;
             let folder = match &request.directory {
                 Some(directory) if !save => directory.as_path(),
                 _ => panel_folder,
             };
-            json!({
-                "t": "panel",
-                "panel": panel.0,
-                "kind": if save { "save" } else { "open" },
-                "name": request.name,
-                "types": request.types,
-                "multiple": request.multiple,
-                "directories": request.directories,
-                "message": request.message,
-                "directory": folder.to_string_lossy(),
-                "files": list_folder(folder),
-            })
+            ToViewer::Panel {
+                panel: PanelTold {
+                    panel: panel.0,
+                    kind: if save {
+                        PanelKindTold::Save
+                    } else {
+                        PanelKindTold::Open
+                    },
+                    name: request.name.clone(),
+                    types: request.types.clone(),
+                    multiple: request.multiple,
+                    directories: request.directories,
+                    message: request.message.clone(),
+                    directory: folder.to_string_lossy().into_owned(),
+                    files: list_folder(folder),
+                    folder: folder.to_path_buf(),
+                },
+            }
         }
-        Notice::PanelFinished { panel, .. } => json!({ "t": "panel-finished", "panel": panel.0 }),
-        Notice::OpenUrl { url, .. } => json!({ "t": "open-url", "url": url }),
-        Notice::RevealFiles { paths, .. } => {
-            let names: Vec<String> = paths
+        Notice::PanelFinished { panel, .. } => ToViewer::PanelFinished { panel: panel.0 },
+        Notice::OpenUrl { url, .. } => ToViewer::OpenUrl { url: url.clone() },
+        Notice::RevealFiles { paths, .. } => ToViewer::Reveal {
+            names: paths
                 .iter()
                 .filter_map(|path| path.file_name())
                 .map(|name| name.to_string_lossy().into_owned())
-                .collect();
-            json!({ "t": "reveal", "names": names })
-        }
-        Notice::DisplayLost => json!({ "t": "display-lost" }),
+                .collect(),
+        },
+        Notice::DisplayLost => ToViewer::DisplayLost,
         _ => return None,
     })
 }
@@ -438,71 +445,46 @@ pub enum Ending {
 }
 
 impl Ending {
-    /// The code viewers tell the ending by.
-    pub fn code(&self) -> &'static str {
+    /// The reason viewers tell the ending by.
+    pub fn reason(&self) -> EndReason {
         match self {
-            Self::Idle => "IDLE",
-            Self::Closed => "CLOSED",
-            Self::ServerStopped => "SERVER_STOPPED",
-            Self::SessionFailed(_) => "SESSION_FAILED",
-        }
-    }
-}
-
-/// What went wrong in a session that runs on, as its `warning` message tells viewers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Warning {
-    /// A change a plug-in refused was not undone.
-    NotUndone,
-    /// The preview did not start again.
-    PreviewNotStarted,
-    /// No video encoder could be made for the capture.
-    VideoNotStarted,
-    /// The target file a viewer chose could not be played.
-    FileNotLoaded,
-    /// After a refused change, the editor shown before could not be shown again.
-    EditorNotShown,
-    /// The capture's region or the chain's remote region could not grow.
-    RegionNotGrown,
-}
-
-impl Warning {
-    /// The code viewers tell the warning by.
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::NotUndone => "NOT_UNDONE",
-            Self::PreviewNotStarted => "PREVIEW_NOT_STARTED",
-            Self::VideoNotStarted => "VIDEO_NOT_STARTED",
-            Self::FileNotLoaded => "FILE_NOT_LOADED",
-            Self::EditorNotShown => "EDITOR_NOT_SHOWN",
-            Self::RegionNotGrown => "REGION_NOT_GROWN",
+            Self::Idle => EndReason::Idle,
+            Self::Closed => EndReason::Closed,
+            Self::ServerStopped => EndReason::ServerStopped,
+            Self::SessionFailed(_) => EndReason::SessionFailed,
         }
     }
 }
 
 /// The `ended` message, with the error as its `detail` when one ended the session.
-pub fn ended(ending: &Ending) -> Value {
-    match ending {
-        Ending::SessionFailed(error) => {
-            json!({ "t": "ended", "reason": ending.code(), "detail": error })
-        }
-        _ => json!({ "t": "ended", "reason": ending.code() }),
+pub fn ended(ending: &Ending) -> ToViewer {
+    ToViewer::Ended {
+        reason: ending.reason(),
+        detail: match ending {
+            Ending::SessionFailed(error) => Some(error.clone()),
+            Ending::Idle | Ending::Closed | Ending::ServerStopped => None,
+        },
     }
 }
 
 /// The `warning` message, with what went wrong, in English, as its `detail`.
-pub fn warning(warning: Warning, detail: &str) -> Value {
-    json!({ "t": "warning", "code": warning.code(), "detail": detail })
+pub fn warning(code: WarningCode, detail: &str) -> ToViewer {
+    ToViewer::Warning {
+        code,
+        detail: detail.to_owned(),
+    }
 }
 
 /// The `stopped` message: the capture stopped, for the reason in its `detail`.
-pub fn stopped(detail: &str) -> Value {
-    json!({ "t": "stopped", "detail": detail })
+pub fn stopped(detail: &str) -> ToViewer {
+    ToViewer::Stopped {
+        detail: detail.to_owned(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use serde_json::{Value, json};
 
     use super::*;
     use crate::contract;
@@ -574,49 +556,39 @@ mod tests {
             Ending::SessionFailed("the helper hung up".to_owned()),
         ];
 
-        let mut reasons = BTreeSet::new();
         for ending in endings {
-            let message = ended(&ending);
+            let message = contract::json(&ended(&ending));
             contract::assert_matches(&messages, &message);
-            assert_eq!(message["reason"], ending.code());
             let detail = match &ending {
                 Ending::SessionFailed(error) => json!(error),
                 Ending::Idle | Ending::Closed | Ending::ServerStopped => Value::Null,
             };
             assert_eq!(message["detail"], detail, "{message}");
-            reasons.insert(ending.code().to_owned());
         }
-
-        assert_eq!(reasons, contract::codes("endReasons"));
     }
 
     #[test]
     fn every_warning_is_a_warning_message_of_the_contract_with_its_detail() {
         let messages = contract::viewer("serverMessage");
         let warnings = [
-            Warning::NotUndone,
-            Warning::PreviewNotStarted,
-            Warning::VideoNotStarted,
-            Warning::FileNotLoaded,
-            Warning::EditorNotShown,
-            Warning::RegionNotGrown,
+            WarningCode::NotUndone,
+            WarningCode::PreviewNotStarted,
+            WarningCode::VideoNotStarted,
+            WarningCode::FileNotLoaded,
+            WarningCode::EditorNotShown,
+            WarningCode::RegionNotGrown,
         ];
 
-        let mut codes = BTreeSet::new();
         for case in warnings {
-            let message = warning(case, "what went wrong");
+            let message = contract::json(&warning(case, "what went wrong"));
             contract::assert_matches(&messages, &message);
-            assert_eq!(message["code"], case.code());
             assert_eq!(message["detail"], "what went wrong");
-            codes.insert(case.code().to_owned());
         }
-
-        assert_eq!(codes, contract::codes("warningCodes"));
     }
 
     #[test]
     fn a_stopped_capture_is_a_stopped_message_of_the_contract_with_its_detail() {
-        let message = stopped("the display went away");
+        let message = contract::json(&stopped("the display went away"));
 
         contract::assert_matches(&contract::viewer("serverMessage"), &message);
         assert_eq!(message["detail"], "the display went away");

@@ -61,6 +61,8 @@ impl Sessions {
 
 /// A session display, its size in points, and the session that holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(test, schemars(rename = "DisplayInfo"))]
 pub struct DisplayUse {
     pub id: u32,
     pub width: f64,
@@ -70,6 +72,7 @@ pub struct DisplayUse {
 
 /// Whether macOS lets the sender capture the screen and keep the machine's own mouse and keyboard from the editors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Permissions {
     pub screen_recording: bool,
@@ -78,6 +81,7 @@ pub struct Permissions {
 
 /// A viewer's token for one session, with the ICE servers the viewer connects through.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Admission {
     pub token: String,
@@ -242,7 +246,7 @@ impl Sender {
         match closed {
             Some(session) => {
                 session.end(ending);
-                tracing::info!(session = id, reason = ending.code(), "session closed");
+                tracing::info!(session = id, reason = ?ending.reason(), "session closed");
                 self.inner.app.ended(id, ending);
                 true
             }

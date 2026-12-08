@@ -23,7 +23,6 @@ use plughost::{
     Timeouts,
 };
 use plughost_capture::{Capture, CaptureError, CaptureOptions, Frame, StopReason};
-use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use tokio::sync::oneshot;
 
@@ -31,8 +30,9 @@ use crate::app::{App, OpenedPreview};
 use crate::errors::{ChangeError, Refusal, SessionError};
 use crate::locks;
 use crate::preview::{Playback, PreviewAudio, SharedPlayback, Timing};
-use crate::protocol::{self, Ending, FromViewer, Warning};
+use crate::protocol::{self, Ending, FromViewer};
 use crate::video::encoder::{Encoded, Encoder, Totals};
+use crate::wire::{ChainTold, PanelTold, ToViewer, WarningCode};
 use crate::worker::{self, Reply, Request, Saved, Worker};
 
 /// How long the window server may take to list the editor's window for capture.
@@ -58,31 +58,30 @@ pub enum Out {
 /// The latest of each kind of state a viewer that joins needs before the next change.
 #[derive(Default)]
 struct Latest {
-    windows: Option<Value>,
-    cursor: Option<Value>,
-    nested: Option<Value>,
-    menus: BTreeMap<u64, Value>,
-    panels: BTreeMap<u64, Value>,
+    windows: Option<ToViewer>,
+    cursor: Option<ToViewer>,
+    nested: Option<ToViewer>,
+    menus: BTreeMap<u64, ToViewer>,
+    panels: BTreeMap<u64, PanelTold>,
 }
 
 impl Latest {
-    fn remember(&mut self, message: &Value) {
-        let id = |key: &str| message.get(key).and_then(Value::as_u64).unwrap_or(0);
-        match message.get("t").and_then(Value::as_str) {
-            Some("windows") => self.windows = Some(message.clone()),
-            Some("cursor") => self.cursor = Some(message.clone()),
-            Some("nested") => self.nested = Some(message.clone()),
-            Some("menu-opened") => {
-                self.menus.insert(id("menu"), message.clone());
+    fn remember(&mut self, message: &ToViewer) {
+        match message {
+            ToViewer::Windows { .. } => self.windows = Some(message.clone()),
+            ToViewer::Cursor { .. } => self.cursor = Some(message.clone()),
+            ToViewer::Nested { .. } => self.nested = Some(message.clone()),
+            ToViewer::MenuOpened { menu, .. } => {
+                self.menus.insert(*menu, message.clone());
             }
-            Some("menu-closed") => {
-                self.menus.remove(&id("menu"));
+            ToViewer::MenuClosed { menu } => {
+                self.menus.remove(menu);
             }
-            Some("panel") => {
-                self.panels.insert(id("panel"), message.clone());
+            ToViewer::Panel { panel } => {
+                self.panels.insert(panel.panel, panel.clone());
             }
-            Some("panel-finished") => {
-                self.panels.remove(&id("panel"));
+            ToViewer::PanelFinished { panel } => {
+                self.panels.remove(panel);
             }
             _ => {}
         }
@@ -141,28 +140,25 @@ pub struct View {
 }
 
 impl View {
-    fn titles(&self) -> Vec<&str> {
-        self.plugins
-            .iter()
-            .map(|plugin| plugin.title.as_str())
-            .collect()
-    }
-
-    fn bypassed(&self) -> Vec<bool> {
-        self.plugins.iter().map(|plugin| plugin.bypass).collect()
+    /// The chain as viewers are told it.
+    fn told(&self) -> ChainTold {
+        ChainTold {
+            plugins: self
+                .plugins
+                .iter()
+                .map(|plugin| plugin.title.clone())
+                .collect(),
+            bypass: self.plugins.iter().map(|plugin| plugin.bypass).collect(),
+            stereo_from: self.stereo_from,
+            shown: self.shown,
+            editor: self.editor.0,
+            audio: self.audio,
+        }
     }
 
     /// The `chain` message that tells viewers the chain or the shown editor changed.
-    pub fn message(&self) -> Value {
-        json!({
-            "t": "chain",
-            "plugins": self.titles(),
-            "bypass": self.bypassed(),
-            "stereoFrom": self.stereo_from,
-            "shown": self.shown,
-            "editor": self.editor.0,
-            "audio": self.audio,
-        })
+    pub fn message(&self) -> ToViewer {
+        ToViewer::Chain { chain: self.told() }
     }
 }
 
@@ -215,15 +211,15 @@ pub struct Setup {
     pub app: Arc<dyn App>,
 }
 
-pub fn send_text(out: &broadcast::Sender<Out>, value: &Value) {
+pub fn send_text(out: &broadcast::Sender<Out>, message: &ToViewer) {
     // No viewer is connected when the send fails; one that joins gets the state it needs from `welcome`.
-    let _ = out.send(Out::Text(Arc::new(value.to_string())));
+    let _ = out.send(Out::Text(Arc::new(message.to_text())));
 }
 
 /// Logs what went wrong in a session that runs on and warns its viewers of it.
-pub fn warn(out: &broadcast::Sender<Out>, warning: Warning, detail: &str) {
-    tracing::warn!(code = warning.code(), "{detail}");
-    send_text(out, &protocol::warning(warning, detail));
+pub fn warn(out: &broadcast::Sender<Out>, code: WarningCode, detail: &str) {
+    tracing::warn!(?code, "{detail}");
+    send_text(out, &protocol::warning(code, detail));
 }
 
 /// Whether a session whose viewers last gave input at `last_input` has been idle `limit` or longer at `now`.
@@ -413,7 +409,7 @@ impl Session {
                     match created {
                         Ok(created) => *encoder = Some(created),
                         Err(error) => {
-                            warn(&out, Warning::VideoNotStarted, &error.to_string());
+                            warn(&out, WarningCode::VideoNotStarted, &error.to_string());
                             return;
                         }
                     }
@@ -695,7 +691,7 @@ impl Session {
     }
 
     /// What a viewer gets when it joins: the session, then the current state.
-    pub fn welcome(&self) -> Vec<Value> {
+    pub fn welcome(&self) -> Vec<ToViewer> {
         let region = self.region();
         let scale = locks::lock(&self.encoder)
             .as_ref()
@@ -709,7 +705,13 @@ impl Session {
         messages.extend(latest.cursor.clone());
         messages.extend(latest.nested.clone());
         messages.extend(latest.menus.values().cloned());
-        messages.extend(latest.panels.values().cloned());
+        messages.extend(
+            latest
+                .panels
+                .values()
+                .cloned()
+                .map(|panel| ToViewer::Panel { panel }),
+        );
         messages
     }
 
@@ -717,10 +719,8 @@ impl Session {
     fn panel_folder(&self, panel: u64) -> Option<PathBuf> {
         locks::lock(&self.latest)
             .panels
-            .get(&panel)?
-            .get("directory")?
-            .as_str()
-            .map(PathBuf::from)
+            .get(&panel)
+            .map(|panel| panel.folder.clone())
     }
 
     /// Applies a viewer's `control` message to the session. A ping returns the pong to answer it with. Anything but
@@ -728,7 +728,7 @@ impl Session {
     pub fn apply(self: &Arc<Self>, text: &str) -> Option<String> {
         let message: FromViewer = serde_json::from_str(text).ok()?;
         match message {
-            FromViewer::Ping { c } => return Some(json!({ "t": "pong", "c": c }).to_string()),
+            FromViewer::Ping { c } => return Some(ToViewer::Pong { c }.to_text()),
             FromViewer::KeyFrame => self.key_frame(),
             FromViewer::File { index } => {
                 self.touch();
@@ -737,7 +737,7 @@ impl Session {
                     let app = Arc::clone(&session.app);
                     let out = session.out.clone();
                     if let Err(error) = app.choose_file(session, index).await {
-                        warn(&out, Warning::FileNotLoaded, &error);
+                        warn(&out, WarningCode::FileNotLoaded, &error);
                     }
                 });
             }
@@ -770,7 +770,7 @@ impl Session {
     }
 
     /// The encoder's totals, as the `stats` message viewers show.
-    pub fn stats(&self) -> Value {
+    pub fn stats(&self) -> ToViewer {
         let totals: Totals = locks::lock(&self.encoder)
             .as_ref()
             .map(Encoder::totals)
@@ -781,37 +781,32 @@ impl Session {
 
 /// The `hello` a joining viewer gets first: the session, its chain, its region, how many encoded pixels a region point
 /// takes, and how long the session lives without anything a person did.
-fn hello(session: u64, view: &View, region: Rect, scale: f64, idle_limit: Duration) -> Value {
-    json!({
-        "t": "hello",
-        "session": session,
-        "plugins": view.titles(),
-        "bypass": view.bypassed(),
-        "stereoFrom": view.stereo_from,
-        "shown": view.shown,
-        "editor": view.editor.0,
-        "width": region.width,
-        "height": region.height,
-        "scale": scale,
-        "audio": view.audio,
-        "idleLimitMs": idle_limit.as_millis(),
-    })
+fn hello(session: u64, view: &View, region: Rect, scale: f64, idle_limit: Duration) -> ToViewer {
+    ToViewer::Hello {
+        session,
+        chain: view.told(),
+        width: region.width,
+        height: region.height,
+        scale,
+        idle_limit_ms: u64::try_from(idle_limit.as_millis()).unwrap_or(u64::MAX),
+    }
 }
 
 /// The `stats` message: the encoder's totals and how long the session has run.
-fn stats(totals: &Totals, uptime: Duration) -> Value {
-    json!({
-        "t": "stats",
-        "frames": totals.frames,
-        "bytes": totals.bytes,
-        "dropped": totals.dropped,
-        "encodeMicros": totals.encode_micros,
-        "uptime": uptime.as_secs_f64(),
-    })
+fn stats(totals: &Totals, uptime: Duration) -> ToViewer {
+    ToViewer::Stats {
+        frames: totals.frames,
+        bytes: totals.bytes,
+        dropped: totals.dropped,
+        encode_micros: totals.encode_micros,
+        uptime: uptime.as_secs_f64(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::contract;
 
@@ -870,12 +865,21 @@ mod tests {
 
     #[test]
     fn the_chain_message_is_a_server_message_of_the_contract() {
-        contract::assert_matches(&contract::viewer("serverMessage"), &view().message());
+        contract::assert_matches(
+            &contract::viewer("serverMessage"),
+            &contract::json(&view().message()),
+        );
     }
 
     #[test]
     fn the_hello_message_is_a_server_message_of_the_contract() {
-        let told = hello(3, &view(), Rect::new(0.0, 0.0, 1280.0, 720.0), 2.0, LIMIT);
+        let told = contract::json(&hello(
+            3,
+            &view(),
+            Rect::new(0.0, 0.0, 1280.0, 720.0),
+            2.0,
+            LIMIT,
+        ));
 
         contract::assert_matches(&contract::viewer("serverMessage"), &told);
         assert_eq!(told["session"], json!(3));
@@ -892,7 +896,7 @@ mod tests {
             encode_micros: 900,
         };
 
-        let told = stats(&totals, Duration::from_millis(1500));
+        let told = contract::json(&stats(&totals, Duration::from_millis(1500)));
 
         contract::assert_matches(&contract::viewer("serverMessage"), &told);
         assert_eq!(told["uptime"], json!(1.5));

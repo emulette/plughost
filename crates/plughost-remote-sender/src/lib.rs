@@ -8,6 +8,8 @@
 //! empty.
 
 #[cfg(target_os = "macos")]
+mod api;
+#[cfg(target_os = "macos")]
 mod app;
 #[cfg(target_os = "macos")]
 mod config;
@@ -27,6 +29,8 @@ mod protocol;
 mod remote_sender;
 #[cfg(target_os = "macos")]
 mod router;
+#[cfg(all(test, target_os = "macos"))]
+mod schema;
 #[cfg(target_os = "macos")]
 mod session;
 #[cfg(target_os = "macos")]
@@ -36,8 +40,12 @@ mod turn;
 #[cfg(target_os = "macos")]
 mod video;
 #[cfg(target_os = "macos")]
+mod wire;
+#[cfg(target_os = "macos")]
 mod worker;
 
+#[cfg(target_os = "macos")]
+pub use api::{ChainBody, RefusedBody, SlotBody};
 #[cfg(target_os = "macos")]
 pub use app::{App, OpenedPreview, Problem, ProblemKind};
 #[cfg(target_os = "macos")]

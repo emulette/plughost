@@ -13,7 +13,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 ### Added
 
 - `plughost-remote-sender` (macOS): serves remote editor sessions to a browser. Each session shows a chain's editor on a session display of its own and sends its picture as H.264 and the preview's sound over WebRTC; the sender keeps the sessions, their displays and viewer tokens, and gives the management API and the signaling endpoint as an axum `Router`.
-- `plughost-remote-receiver` (npm): works a remote editor session in the browser: the connection, the picture, the preview's sound, the viewer's input and the session's state, without a UI framework.
+- `plughost-remote-receiver` (npm): works a remote editor session in the browser: the connection, the picture, the preview's sound, the viewer's input and the session's state, without a UI framework. It ships the JSON Schemas of the management API and the `control` channel's messages, made from the sender's types, and checks each server message against them.
 - `ChainLayout`: the main bus layouts of a chain, what its first slot takes and what each slot gives, as `Chain::main_bus_config` takes them; `ChainLayout::uniform` for one layout throughout, `ChainLayout::widened` for a chain that changes layout at one slot and keeps the new one, such as mono into stereo, and `ChainLayout::input_of`.
 - `Layout::name` and `Layout::from_name`: a stable name for each layout, its variant's name in lowercase such as `surround51`; `Layout` displays as its name. `Layout::for_channels` gives the first layout with a channel count.
 - `Error::refused_slot`: the slot a configuration was refused for, such as a bus layout its plugin does not take.

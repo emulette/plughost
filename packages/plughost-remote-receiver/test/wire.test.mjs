@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { ViewerMessageSchema, parseServerText } from "../dist/index.js";
+
+const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+const samples = read("./messages.json");
+const { schemas } = read("../schema/remote-viewer.json");
+const kinds = (schema) =>
+  new Set(schema.oneOf.map((message) => message.properties.t.const));
+
+test("every kind of message the sender sends is read as itself", () => {
+  const seen = new Set();
+  for (const sample of samples.server) {
+    assert.deepEqual(parseServerText(JSON.stringify(sample)), sample);
+    seen.add(sample.t);
+  }
+  assert.deepEqual(seen, kinds(schemas.serverMessage));
+});
+
+test("a server message the contract does not hold is dropped", () => {
+  const hello = samples.server.find((sample) => sample.t === "hello");
+  const ended = samples.server.find((sample) => sample.t === "ended");
+  const dropped = [
+    "not json",
+    { t: "unknown" },
+    { ...hello, session: undefined },
+    { ...ended, reason: "SOMETHING_ELSE" },
+  ];
+  for (const message of dropped) {
+    const text = typeof message === "string" ? message : JSON.stringify(message);
+    assert.equal(parseServerText(text), null, text);
+  }
+});
+
+test("every kind of message a viewer sends is one the contract takes", () => {
+  const seen = new Set();
+  for (const sample of samples.viewer) {
+    assert.ok(ViewerMessageSchema.safeParse(sample).success, JSON.stringify(sample));
+    seen.add(sample.t);
+  }
+  assert.deepEqual(seen, kinds(schemas.viewerMessage));
+  assert.equal(ViewerMessageSchema.safeParse({ t: "pointer", seq: 1 }).success, false);
+});

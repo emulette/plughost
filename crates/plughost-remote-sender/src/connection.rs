@@ -28,7 +28,6 @@ use rtc::rtp_transceiver::rtp_sender::{
     RTCRtpHeaderExtensionCapability, RtpCodecKind,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
 use webrtc::media_stream::track_local::TrackLocal;
@@ -44,6 +43,7 @@ use crate::errors::RtcError;
 use crate::session::{Out, Session};
 use crate::turn::IceServer;
 use crate::video::encoder::Encoded;
+use crate::wire::ToViewer;
 
 const PAYLOAD_TYPE: u8 = 102;
 /// Constrained Baseline, level 3.1, one NAL unit or a fragment of one a packet: what the encoder writes.
@@ -74,6 +74,7 @@ fn h264() -> RTCRtpCodec {
 
 /// What a session description is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum DescriptionKind {
     Offer,
@@ -82,6 +83,7 @@ pub enum DescriptionKind {
 
 /// A session description as a viewer offers it and is answered: its kind and its SDP.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Description {
     #[serde(rename = "type")]
     pub kind: DescriptionKind,
@@ -334,7 +336,7 @@ impl Connection {
                     Err(RecvError::Lagged(_)) => self.session.key_frame(),
                     Ok(Out::Ended) | Err(RecvError::Closed) => break,
                 },
-                _ = stats.tick() => sending.text(&self.session.stats().to_string()).await,
+                _ = stats.tick() => sending.text(&self.session.stats().to_text()).await,
                 _ = end.recv() => break,
             }
         }
@@ -348,7 +350,7 @@ impl Connection {
         match channel.label().await.as_deref() {
             Ok("control") => {
                 for message in self.session.welcome() {
-                    let _ = channel.send_text(&message.to_string()).await;
+                    let _ = channel.send_text(&message.to_text()).await;
                 }
                 listen(Arc::clone(&self.session), Arc::clone(&channel));
                 sending.control = Some(channel);
@@ -377,7 +379,7 @@ impl Connection {
         // RTP timestamps wrap.
         let timestamp = ticks as u32;
         let meta = frame_message(timestamp, encoded.input, encoded.took);
-        sending.text(&meta.to_string()).await;
+        sending.text(&meta.to_text()).await;
         let Ok(payloads) = sending.payloader.payload(MTU, &frame) else {
             return;
         };
@@ -411,17 +413,18 @@ impl Connection {
 
 /// The `frame` message sent before a frame's packets: its RTP timestamp, the last input it shows and how long it took
 /// to encode.
-fn frame_message(timestamp: u32, input: u64, took: Duration) -> Value {
-    json!({
-        "t": "frame",
-        "ts": timestamp,
-        "input": input,
-        "encodeMicros": u64::try_from(took.as_micros()).unwrap_or(u64::MAX),
-    })
+fn frame_message(timestamp: u32, input: u64, took: Duration) -> ToViewer {
+    ToViewer::Frame {
+        ts: timestamp,
+        input,
+        encode_micros: u64::try_from(took.as_micros()).unwrap_or(u64::MAX),
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::contract;
 
@@ -463,7 +466,7 @@ mod tests {
 
     #[test]
     fn the_frame_message_is_a_server_message_of_the_contract() {
-        let told = frame_message(90_000, 12, Duration::from_micros(800));
+        let told = contract::json(&frame_message(90_000, 12, Duration::from_micros(800)));
 
         contract::assert_matches(&contract::viewer("serverMessage"), &told);
         assert_eq!(told["encodeMicros"], json!(800));
