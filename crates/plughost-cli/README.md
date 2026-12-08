@@ -141,12 +141,16 @@ behind, and the helper's CPU time as a share of one core, editor drawing include
 plughost render <target> <in.wav | song.mid> <out.wav> [options]
 ```
 
-**WAV through an effect.** A mono or stereo WAV file of 8-, 16-, 24- or 32-bit integers or 32-bit
-floats is rendered into another WAV file, which may be the input: it is replaced only once the
-render is complete. The plugin runs with stereo input and output; a mono file feeds both input
-channels. The output is aligned with the input, with the plugin's latency removed, and the tail
-follows until the output stays below -96 dBFS for a second, for at most 30 seconds. Integer
-formats round to the nearest step, without dither, and clip at full scale.
+**WAV through an effect.** A WAV file of 8-, 16-, 24- or 32-bit integers or 32-bit floats is
+rendered into another WAV file, which may be the input: it is replaced only once the render is
+complete. The plugin's main input and output take the layout `--layout` names. Without it, a mono
+or stereo file runs the plugin in stereo, a mono file feeding both input channels, and a file of
+more channels runs it in the first layout with as many: `surround51` for six, `surround71` for
+eight. A stereo file also feeds a `mono` plugin, mixed down; any other file whose channels the
+layout does not have is an error. The output file has the layout's channels. The output is
+aligned with the input, with the plugin's latency removed, and the tail follows until the output
+stays below -96 dBFS for a second, for at most 30 seconds. Integer formats round to the nearest
+step, without dither, and clip at full scale.
 
 **MIDI through an instrument.** An input ending in `.mid` or `.midi` is a Standard MIDI File of
 type 0 or 1. Its tracks play together: channel messages and complete system exclusive messages
@@ -164,6 +168,7 @@ the instrument from its default preset.
 | `--sample-rate <Hz>` | Rate the plugin runs at | the input's rate; 44100 for MIDI |
 | `--output-rate <Hz>` | Rate of the output file | the input's rate; the plugin's for MIDI |
 | `--format <int8 \| int16 \| int24 \| int32 \| float32>` | Sample format of the output file | the input's; int24 for MIDI |
+| `--layout <name>` | Main bus layout of the plugin: `mono`, `stereo`, `lcr`, `quad`, `surround50`, `surround51`, `surround70`, `surround71`, `surround512`, `surround514`, `surround712`, `surround714`, `surround916`, `ambisonics1` to `ambisonics4` | by the input's channels; stereo for MIDI |
 
 A missing state file, or one of another plugin, is an error. An instrument has no input to render
 a WAV file through. The exit code is 0 when the file was written and 2 when the command could not

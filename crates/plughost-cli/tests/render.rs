@@ -217,3 +217,94 @@ fn a_missing_midi_file_is_an_input_error() {
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(stderr.contains("could not read the input file"), "{stderr}");
 }
+
+/// A 16-bit WAV file of `channels` channels at 48 kHz, a tenth of a second of a half-scale square
+/// wave in every channel.
+fn multichannel_file(path: &Path, channels: u16) {
+    let spec = hound::WavSpec {
+        channels,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(path, spec).unwrap();
+    for frame in 0..4_800 {
+        for _ in 0..channels {
+            writer
+                .write_sample(if frame % 48 < 24 { 16_384_i16 } else { -16_384 })
+                .unwrap();
+        }
+    }
+    writer.finalize().unwrap();
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_six_channel_file_renders_through_a_plugin_in_5_1() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("in.wav");
+    let output = directory.path().join("out.wav");
+    multichannel_file(&input, 6);
+
+    let result = render("plughost-test-routing.clap", &input, &output, &[]);
+    assert!(
+        result.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let mut reader = hound::WavReader::open(&output).unwrap();
+    assert_eq!(reader.spec().channels, 6);
+    assert!(reader.duration() >= 4_800);
+    let mut peaks = [0_i32; 6];
+    for (index, sample) in reader.samples::<i32>().enumerate() {
+        let peak = &mut peaks[index % 6];
+        *peak = (*peak).max(sample.unwrap().abs());
+    }
+    assert!(peaks.iter().all(|peak| *peak > 8_000), "{peaks:?}");
+}
+
+#[test]
+fn a_file_the_layout_does_not_take_is_refused_before_the_plugin_loads() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("in.wav");
+    let output = directory.path().join("out.wav");
+    multichannel_file(&input, 6);
+
+    let result = render(
+        "plughost-test-routing.clap",
+        &input,
+        &output,
+        &["--layout", "stereo"],
+    );
+    assert_eq!(result.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains(
+            "the layout does not take the input file's channels: stereo has 2, the file 6"
+        ),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(!output.exists());
+}
+
+#[test]
+fn a_layout_without_channels_is_not_a_layout_to_render_in() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("in.wav");
+    let output = directory.path().join("out.wav");
+    multichannel_file(&input, 2);
+
+    let result = render(
+        "plughost-test-routing.clap",
+        &input,
+        &output,
+        &["--layout", "none"],
+    );
+    assert_eq!(result.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("not a layout; one of mono, stereo"),
+        "{stderr}"
+    );
+}

@@ -10,8 +10,8 @@ use plughost::file::{MidiOptions, WavFormat, WavOptions, render_midi, render_wav
 use plughost::{Chain, ChannelAdaptation, Layout, PluginKind, RenderStatus, SpawnOptions};
 
 use crate::errors::{
-    CHAIN, EFFECT_MIDI, INPUT_CHANNELS, INPUT_FILE, INSTRUMENT_RENDER, NO_CLASS, NO_STATE_FILE,
-    RENDER, SCAN_FAILED,
+    CHAIN, EFFECT_MIDI, INPUT_CHANNELS, INPUT_FILE, INSTRUMENT_RENDER, LAYOUT_CHANNELS, NO_CLASS,
+    NO_STATE_FILE, RENDER, SCAN_FAILED, UNKNOWN_LAYOUT,
 };
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, state};
@@ -34,8 +34,8 @@ enum Format {
 pub struct Arguments {
     /// A `.vst3`, `.clap`, or `.component` bundle, or `au:<class ID>` for a registered Audio Unit
     target: Target,
-    /// The mono or stereo WAV file to render through an effect, or a `.mid` or `.midi` Standard
-    /// MIDI File to play through an instrument
+    /// The WAV file to render through an effect, or a `.mid` or `.midi` Standard MIDI File to
+    /// play through an instrument
     input: PathBuf,
     /// The WAV file to write, which may be the input
     output: PathBuf,
@@ -56,6 +56,35 @@ pub struct Arguments {
     /// formats round without dither
     #[arg(long, value_enum)]
     format: Option<Format>,
+    /// The plugin's main input and output layout, such as `mono`, `stereo` or `surround51`; by
+    /// default stereo for a mono, stereo or MIDI input, and otherwise the first layout with the
+    /// WAV input's channels
+    #[arg(long, value_name = "NAME", value_parser = layout)]
+    layout: Option<Layout>,
+}
+
+/// A layout with channels, named as [`Layout::name`] gives it.
+fn layout(name: &str) -> Result<Layout, String> {
+    Layout::from_name(name)
+        .filter(|layout| *layout != Layout::None)
+        .ok_or_else(|| {
+            let names: Vec<&str> = Layout::ALL
+                .iter()
+                .filter(|layout| **layout != Layout::None)
+                .map(|layout| layout.name())
+                .collect();
+            format!("{UNKNOWN_LAYOUT} {}", names.join(", "))
+        })
+}
+
+/// How a WAV file of `channels` channels feeds a plugin in `layout`, if it can.
+fn adaptation(channels: usize, layout: Layout) -> Option<ChannelAdaptation> {
+    match (channels, layout.channels()) {
+        (file, plugin) if file == plugin => Some(ChannelAdaptation::Exact),
+        (1, 2) => Some(ChannelAdaptation::MonoToStereo),
+        (2, 1) => Some(ChannelAdaptation::StereoToMono),
+        _ => None,
+    }
 }
 
 pub fn render(
@@ -79,13 +108,26 @@ pub fn render(
     } else {
         let info =
             wav_info(&arguments.input).map_err(|error| ToolError::new(INPUT_FILE, &error))?;
-        let channels = match info.channels {
-            1 => ChannelAdaptation::MonoToStereo,
-            2 => ChannelAdaptation::Exact,
-            other => return Err(ToolError::message(format!("{INPUT_CHANNELS} {other}"))),
+        let channels = info.channels;
+        let layout = arguments.layout.or(match channels {
+            1 | 2 => Some(Layout::Stereo),
+            other => Layout::for_channels(other),
+        });
+        let Some(layout) = layout else {
+            return Err(ToolError::message(format!("{INPUT_CHANNELS} {channels}")));
         };
-        Some((info.sample_rate, channels))
+        let Some(adaptation) = adaptation(channels, layout) else {
+            return Err(ToolError::message(format!(
+                "{LAYOUT_CHANNELS} {layout} has {}, the file {channels}",
+                layout.channels()
+            )));
+        };
+        Some((info.sample_rate, layout, adaptation))
     };
+    let layout = wav.map_or(
+        arguments.layout.unwrap_or(Layout::Stereo),
+        |(_, layout, _)| layout,
+    );
     let discovery = discover(
         helper,
         &arguments.target,
@@ -127,13 +169,13 @@ pub fn render(
     let mut chain = Chain::spawn(helper, &[slot], &SpawnOptions::default()).map_err(chain_error)?;
     let sample_rate = arguments
         .sample_rate
-        .unwrap_or(wav.map_or(MIDI_SAMPLE_RATE, |(rate, _)| rate));
+        .unwrap_or(wav.map_or(MIDI_SAMPLE_RATE, |(rate, _, _)| rate));
     let config = chain
         .main_bus_config(
             f64::from(sample_rate),
             BLOCK,
-            if midi { Layout::None } else { Layout::Stereo },
-            &[Layout::Stereo],
+            if midi { Layout::None } else { layout },
+            &[layout],
         )
         .map_err(chain_error)?;
     chain.prepare_audio(&config).map_err(chain_error)?;
@@ -145,7 +187,7 @@ pub fn render(
         Format::Float32 => WavFormat::Float32,
     });
     let rendered = match wav {
-        Some((_, channels)) => {
+        Some((_, _, channels)) => {
             let mut options = WavOptions::default();
             options.channels = channels;
             options.sample_rate = arguments.output_rate;

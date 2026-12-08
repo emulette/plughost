@@ -33,7 +33,7 @@ mod state;
 mod transport;
 
 pub use capabilities::{Capabilities, CapabilityReport, Support};
-pub use config::{Layout, ProcessConfig, ProcessMode, SampleFormat};
+pub use config::{ChainLayout, Layout, ProcessConfig, ProcessMode, SampleFormat};
 pub use diagnostics::{
     DIAGNOSTIC_CAPACITY, DIAGNOSTIC_MESSAGE_BYTES, Diagnostic, DiagnosticBatch, DiagnosticSeverity,
 };

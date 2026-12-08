@@ -37,7 +37,9 @@ pub const STATE_NOT_RESTORED: &str = "the plugin could not restore the state fil
 pub const STATE_CHANGED: &str =
     "the restored state changed when saved and restored again, in its parameters and its output";
 pub const INPUT_FILE: &str = "could not read the input file";
-pub const INPUT_CHANNELS: &str = "the input file must be mono or stereo; it has";
+pub const INPUT_CHANNELS: &str = "no layout has the input file's channels:";
+pub const LAYOUT_CHANNELS: &str = "the layout does not take the input file's channels:";
+pub const UNKNOWN_LAYOUT: &str = "not a layout; one of";
 pub const INSTRUMENT_RENDER: &str =
     "an instrument has no audio input to render a WAV file through; give it a .mid or .midi file";
 pub const EFFECT_MIDI: &str = "a MIDI file plays through an instrument, not an effect";

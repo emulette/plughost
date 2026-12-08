@@ -197,6 +197,21 @@ impl Error {
         message
     }
 
+    /// The slot a configuration was refused for, when this is such a refusal: the slot's plugin
+    /// refused it, such as a bus layout [`Chain::prepare_audio`](crate::Chain::prepare_audio)
+    /// asked for, or the host cannot give it there, such as host bypass of a layout the slot
+    /// does not pass through. `None` for any other error, including a slot with no main bus for
+    /// the layout, which is [`Error::Input`].
+    pub fn refused_slot(&self) -> Option<usize> {
+        match self {
+            Self::Operation {
+                slot: Some(slot),
+                failure,
+            } if failure.kind == FailureKind::Configuration => Some(*slot),
+            _ => None,
+        }
+    }
+
     /// Common category for local errors and structured helper failures.
     pub fn kind(&self) -> FailureKind {
         match self {
@@ -216,5 +231,29 @@ impl Error {
             Self::Input { .. } | Self::RealtimeRunning => FailureKind::InvalidInput,
             Self::Render(error) => error.kind(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_configuration_failure_of_a_slot_names_the_refusing_slot() {
+        let refusal = Error::Operation {
+            slot: Some(2),
+            failure: Failure::new(FailureKind::Configuration, "no 5.1 input"),
+        };
+        assert_eq!(refusal.refused_slot(), Some(2));
+        let unattributed = Error::Operation {
+            slot: None,
+            failure: Failure::new(FailureKind::Configuration, "no 5.1 input"),
+        };
+        assert_eq!(unattributed.refused_slot(), None);
+        let other = Error::Operation {
+            slot: Some(2),
+            failure: Failure::new(FailureKind::State, "failed"),
+        };
+        assert_eq!(other.refused_slot(), None);
     }
 }

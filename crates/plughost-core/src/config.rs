@@ -90,6 +90,97 @@ impl Layout {
             Layout::Ambisonics4 => 25,
         }
     }
+
+    /// The layout's name: its variant's name in lowercase, such as `mono`, `stereo` or
+    /// `surround51`. [`Layout::from_name`] reads it back; it does not change between releases.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Layout::None => "none",
+            Layout::Mono => "mono",
+            Layout::Stereo => "stereo",
+            Layout::Surround51 => "surround51",
+            Layout::Surround71 => "surround71",
+            Layout::Lcr => "lcr",
+            Layout::Quad => "quad",
+            Layout::Surround50 => "surround50",
+            Layout::Surround70 => "surround70",
+            Layout::Surround512 => "surround512",
+            Layout::Surround514 => "surround514",
+            Layout::Surround712 => "surround712",
+            Layout::Surround714 => "surround714",
+            Layout::Surround916 => "surround916",
+            Layout::Ambisonics1 => "ambisonics1",
+            Layout::Ambisonics2 => "ambisonics2",
+            Layout::Ambisonics3 => "ambisonics3",
+            Layout::Ambisonics4 => "ambisonics4",
+        }
+    }
+
+    /// The layout named `name`, as [`Layout::name`] gives it; `None` for any other text.
+    pub fn from_name(name: &str) -> Option<Layout> {
+        Layout::ALL.into_iter().find(|layout| layout.name() == name)
+    }
+
+    /// The first layout of [`Layout::ALL`] with `channels` channels, for audio that says nothing
+    /// else of its channels: mono for one, stereo for two, [`Layout::Surround51`] for six, and
+    /// for eight [`Layout::Surround71`] rather than [`Layout::Surround512`]. `None` for zero and
+    /// for counts no layout has.
+    pub fn for_channels(channels: usize) -> Option<Layout> {
+        Layout::ALL
+            .into_iter()
+            .find(|layout| *layout != Layout::None && layout.channels() == channels)
+    }
+}
+
+impl std::fmt::Display for Layout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// The main bus layouts of a chain: what its first slot takes and what each slot gives, in slot
+/// order, as `Chain::main_bus_config` takes them.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ChainLayout {
+    /// What the first slot takes.
+    pub input: Layout,
+    /// What each slot gives, one per slot.
+    pub outputs: Vec<Layout>,
+}
+
+impl ChainLayout {
+    /// `slots` slots that each take and give `layout`.
+    pub fn uniform(layout: Layout, slots: usize) -> ChainLayout {
+        ChainLayout {
+            input: layout,
+            outputs: vec![layout; slots],
+        }
+    }
+
+    /// `slots` slots in `input` up to the slot `from`, which takes `input` and gives `output`;
+    /// every slot after it takes and gives `output`. The number of slots comes before the index
+    /// of the slot that changes. For example a mono chain whose slot `from` turns mono into
+    /// stereo. A `from` past the last slot leaves the whole chain in `input`.
+    pub fn widened(input: Layout, slots: usize, from: usize, output: Layout) -> ChainLayout {
+        ChainLayout {
+            input,
+            outputs: (0..slots)
+                .map(|slot| if slot >= from { output } else { input })
+                .collect(),
+        }
+    }
+
+    /// What slot `slot` takes: the chain's input for the first, otherwise what the slot before
+    /// gives. `None` past the last slot.
+    pub fn input_of(&self, slot: usize) -> Option<Layout> {
+        if slot >= self.outputs.len() {
+            return None;
+        }
+        Some(match slot {
+            0 => self.input,
+            _ => self.outputs[slot - 1],
+        })
+    }
 }
 
 /// Floating-point precision of the prepared audio buffers.
