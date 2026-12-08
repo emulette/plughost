@@ -33,6 +33,11 @@ export interface RemoteFrame {
 export interface RemoteWindow extends RemoteFrame {
   id: number;
   kind: "dialog" | "popup";
+  /**
+   * Whether it has a close button: the viewer offers to close it only then,
+   * as `closeWindow` does nothing to a window without one.
+   */
+  closable: boolean;
   /** The frames of the windows in front of it, which hide what they overlap. */
   front: RemoteFrame[];
 }

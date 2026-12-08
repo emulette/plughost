@@ -503,6 +503,10 @@ export interface MenuItem {
  */
 export interface WindowInfo {
   /**
+   * Whether it has a close button, which `window-close` presses; closing a window without one does nothing.
+   */
+  closable: boolean;
+  /**
    * Its height, in points.
    */
   h: number;

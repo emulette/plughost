@@ -16,6 +16,10 @@ pub(crate) const HELPER_REPORTED: &str = "the plugin host reported";
 pub(crate) const DIAGNOSTICS_UNREAD: &str = "the plugin host's reports could not be read";
 pub(crate) const DIAGNOSTICS_DROPPED: &str = "the plugin host dropped reports it had no room for";
 pub(crate) const NOT_RESET: &str = "the plugins were not reset under the preview";
+pub(crate) const HELPER_NOT_EXITED: &str =
+    "the ended session's plugin host did not exit in time and is ended";
+pub(crate) const NO_END_THREAD: &str =
+    "the thread that sees the session's plugin host exit did not start";
 pub(crate) const NOT_UNDONE: &str = "a refused change was not undone";
 pub(crate) const NO_UNDO_STATE: &str =
     "the plugin's state was not saved, so undoing the change loads it as it loads";

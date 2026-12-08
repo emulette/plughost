@@ -185,6 +185,10 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
     "WindowInfo": {
       "description": "A window the plugin has open.",
       "properties": {
+        "closable": {
+          "description": "Whether it has a close button, which `window-close` presses; closing a window without one does nothing.",
+          "type": "boolean"
+        },
         "h": {
           "description": "Its height, in points.",
           "format": "double",
@@ -226,7 +230,8 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
         "y",
         "w",
         "h",
-        "outside"
+        "outside",
+        "closable"
       ],
       "type": "object"
     },

@@ -136,18 +136,23 @@ pub struct Window {
     /// Whether part of the window lies outside the region, where the application does not read
     /// it and may show another session.
     pub outside: bool,
+    /// Whether the window has a close button, which [`WindowClose`] presses. Closing a
+    /// window without one does nothing.
+    pub closable: bool,
 }
 
 impl Window {
-    /// The window `id` of `kind` at `frame`, reaching out of the region when `outside` is set.
+    /// The window `id` of `kind` at `frame`, reaching out of the region when `outside` is set
+    /// and with a close button when `closable` is.
     #[doc(hidden)]
     #[must_use]
-    pub fn new(id: u64, kind: WindowKind, frame: Rect, outside: bool) -> Window {
+    pub fn new(id: u64, kind: WindowKind, frame: Rect, outside: bool, closable: bool) -> Window {
         Window {
             id,
             kind,
             frame,
             outside,
+            closable,
         }
     }
 }
@@ -411,7 +416,9 @@ impl MenuChoice {
 }
 
 /// A window the shown editor's plugin opened, a `Dialog` or a `Popup` as [`Notice::Windows`]
-/// lists it, to move so its top-left corner is at a region point.
+/// lists it, to move so its top-left corner is at a region point, or as near it as the window
+/// stays on the region's display; a window larger than the display keeps its top-left corner on
+/// it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct WindowMove {

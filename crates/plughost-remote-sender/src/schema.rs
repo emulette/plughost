@@ -246,6 +246,7 @@ fn every_server_message() -> Vec<ToViewer> {
                 w: 300.0,
                 h: 200.0,
                 outside: false,
+                closable: true,
             }],
         },
         ToViewer::Cursor {

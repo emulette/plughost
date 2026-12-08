@@ -258,6 +258,7 @@ pub(super) struct WindowDef {
     #[serde_as(as = "RectDef")]
     frame: remote::Rect,
     outside: bool,
+    closable: bool,
 }
 remote!(WindowDef, crate::remote::Window);
 

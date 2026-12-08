@@ -17,7 +17,16 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - `ChainLayout`: the main bus layouts of a chain, what its first slot takes and what each slot gives, as `Chain::main_bus_config` takes them; `ChainLayout::uniform` for one layout throughout, `ChainLayout::widened` for a chain that changes layout at one slot and keeps the new one, such as mono into stereo, and `ChainLayout::input_of`.
 - `Layout::name` and `Layout::from_name`: a stable name for each layout, its variant's name in lowercase such as `surround51`; `Layout` displays as its name. `Layout::for_channels` gives the first layout with a channel count.
 - `Error::refused_slot`: the slot a configuration was refused for, such as a bus layout its plugin does not take.
+- `Window::closable`: whether a remote editor's window has a close button; closing one without it does nothing.
 - `plughost render --layout` names the plugin's main bus layout, which the output file's channels follow; a WAV file of more than two channels renders in the first layout with as many channels unless `--layout` names another.
+
+### Changed
+
+- Helper protocol 52.
+
+### Fixed
+
+- `Command::MoveWindow` keeps a remote editor's window on the region's display. A window moved past its edge showed on another display, such as another session's.
 
 ## [0.2.12] - 2026-12-07
 

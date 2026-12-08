@@ -40,6 +40,7 @@
       "t": "windows",
       "windows": [
         {
+          "closable": true,
           "h": 200.0,
           "id": 42,
           "kind": "dialog",

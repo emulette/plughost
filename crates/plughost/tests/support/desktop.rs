@@ -84,6 +84,13 @@ pub fn display_origin(display: u32) -> (f64, f64) {
     (bounds.origin.x, bounds.origin.y)
 }
 
+/// The display's size in points.
+pub fn display_size(display: u32) -> (f64, f64) {
+    // SAFETY: CGDisplayBounds takes a display ID by value.
+    let bounds = unsafe { CGDisplayBounds(display) };
+    (bounds.size.width, bounds.size.height)
+}
+
 type Info = CFDictionary<CFString, CFType>;
 
 /// A window of the helper: its number, place, size and whether it is on screen.

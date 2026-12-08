@@ -170,6 +170,8 @@ pub struct WindowTold {
     pub h: f64,
     /// Part of the window lies outside the session's region, which is not captured.
     pub outside: bool,
+    /// Whether it has a close button, which `window-close` presses; closing a window without one does nothing.
+    pub closable: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

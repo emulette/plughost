@@ -378,6 +378,7 @@ pub fn notice(notice: &Notice, panel_folder: &Path) -> Option<ToViewer> {
                     w: window.frame.width,
                     h: window.frame.height,
                     outside: window.outside,
+                    closable: window.closable,
                 })
                 .collect(),
         },

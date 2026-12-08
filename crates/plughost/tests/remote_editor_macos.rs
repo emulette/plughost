@@ -20,8 +20,8 @@ use plughost::{
 mod support;
 
 use support::desktop::{
-    CGMainDisplayID, act, cursor, display_origin, frontmost, move_machine_cursor, test_display,
-    value, wait, windows,
+    CGMainDisplayID, act, cursor, display_origin, display_size, frontmost, move_machine_cursor,
+    test_display, value, wait, windows,
 };
 use support::{delay_variant, fixture, helper, spawn};
 
@@ -167,11 +167,15 @@ fn a_remote_editor_opens_in_its_region_and_the_helper_never_activates() {
     // A popup the plugin opens comes first, here past the region's right edge.
     act(&mut chain, 5);
     let popup = (WindowKind::Popup, Rect::new(270.0, 120.0, 60.0, 40.0), true);
-    windows_until(
+    let windows = windows_until(
         &mut session,
         opened.editor,
         &[popup, editor],
         "the popup is not listed in front of the editor",
+    );
+    assert!(
+        !windows[0].closable,
+        "a borderless popup has no close button"
     );
     // A new region moves the editor.
     chain
@@ -931,6 +935,10 @@ fn a_window_the_plugin_opened_is_moved_and_closed_by_command() {
         _ => unreachable!(),
     };
     let (window, own) = (windows[0].id, windows[1].id);
+    assert!(
+        windows[0].closable,
+        "the plugin's window has a close button"
+    );
     // The editor's own window stays where the region puts it; the plugin's window moves.
     sender
         .send(Command::MoveWindow(WindowMove::new(
@@ -956,6 +964,25 @@ fn a_window_the_plugin_opened_is_moved_and_closed_by_command() {
                     && (shown.frame.x, shown.frame.y) == (EDITOR_INSET, EDITOR_INSET)))
         },
         "the plugin's window did not move, or the editor's did",
+    );
+    // A window moved past the display's edge stays on the display, the region's 100 points in.
+    let (width, height) = display_size(test_display());
+    sender
+        .send(Command::MoveWindow(WindowMove::new(
+            editor,
+            window,
+            Point::new(100_000.0, 100_000.0),
+        )))
+        .unwrap();
+    until(
+        &mut session,
+        |notice| {
+            matches!(notice, Notice::Windows { windows, .. }
+                if windows.iter().any(|shown| shown.id == window
+                    && shown.frame.x + shown.frame.width == width - 100.0
+                    && shown.frame.y + shown.frame.height == height - 100.0))
+        },
+        "the plugin's window was not kept on its display",
     );
     // Closing does what the window's close button does.
     sender
@@ -992,10 +1019,17 @@ fn a_plugin_showing_activating_or_running_a_dialog_leaves_the_helper_behind() {
     let sender = session.sender();
     click(&sender, editor, 50.0, 60.0, 1);
     key(&sender, editor, 46, "m");
+    // The dialog has a title bar but no close button, which a viewer must not offer.
+    let (mut running, mut told) = (false, false);
     until(
         &mut session,
-        |notice| *notice == Notice::nested(1),
-        "the dialog did not run",
+        |notice| {
+            running |= *notice == Notice::nested(1);
+            told |= matches!(notice, Notice::Windows { windows, .. }
+                if windows.iter().any(|window| window.kind == WindowKind::Dialog && !window.closable));
+            running && told
+        },
+        "the dialog did not run, or was not told to have no close button",
     );
     behind("runModalForWindow:");
 }

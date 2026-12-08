@@ -19,15 +19,15 @@ use std::time::{Duration, Instant};
 
 use plughost::remote::{self, EditorId, Notice, Rect, Region};
 use plughost::{
-    Chain, ChainLayout, ChainSlot, HostIdentity, PluginId, PluginRef, PluginState, SpawnOptions,
-    Timeouts,
+    Chain, ChainCanceller, ChainLayout, ChainSlot, HelperMonitor, HostIdentity, PluginId,
+    PluginRef, PluginState, SpawnOptions, Timeouts,
 };
 use plughost_capture::{Capture, CaptureError, CaptureOptions, Frame, StopReason};
 use tokio::sync::broadcast;
 use tokio::sync::oneshot;
 
 use crate::app::{App, OpenedPreview};
-use crate::errors::{ChangeError, Refusal, SessionError};
+use crate::errors::{self, ChangeError, Refusal, SessionError};
 use crate::locks;
 use crate::preview::{Playback, PreviewAudio, SharedPlayback, Timing};
 use crate::protocol::{self, Ending, FromViewer};
@@ -42,6 +42,10 @@ const LISTING_RETRY: Duration = Duration::from_millis(100);
 const NOTICE_WAIT: Duration = Duration::from_millis(500);
 /// Messages a viewer may fall behind before it loses some and asks for a key frame.
 const BACKLOG: usize = 512;
+/// How long the chain's helper has, once its session ended, to exit before it is ended: longer than the chain's thread
+/// takes to stop the preview and the capture and to shut the helper down. A change still running when the session
+/// ended, which may take minutes, is cut short then.
+const END_GRACE: Duration = Duration::from_secs(30);
 
 /// What viewers receive.
 #[derive(Clone)]
@@ -189,6 +193,10 @@ pub struct Session {
     failure: Arc<Mutex<Option<String>>>,
     /// What the chain's thread takes its requests from; taken when the session ends, which ends the thread.
     requests: Mutex<Option<mpsc::Sender<Request>>>,
+    /// Watches the chain's helper exit; taken when the session ends.
+    helper: Mutex<Option<HelperMonitor>>,
+    /// Ends the chain's helper when it does not exit in time.
+    canceller: ChainCanceller,
 }
 
 /// What a session needs from the sender.
@@ -435,6 +443,8 @@ impl Session {
 
         let shared_region = Arc::new(Mutex::new(rect));
         let (requests, served) = mpsc::channel::<Request>();
+        let helper = chain.helper_monitor();
+        let canceller = chain.canceller();
         let started = Instant::now();
         let session = Arc::new(Self {
             id: setup.id,
@@ -454,6 +464,8 @@ impl Session {
             latest,
             failure,
             requests: Mutex::new(Some(requests)),
+            helper: Mutex::new(Some(helper)),
+            canceller,
         });
         let worker = Worker {
             session: setup.id,
@@ -483,6 +495,21 @@ impl Session {
     /// still connected hold the session until their connections have closed.
     pub fn end(&self, ending: &Ending) {
         locks::lock(&self.requests).take();
+        if let Some(helper) = locks::lock(&self.helper).take() {
+            let canceller = self.canceller.clone();
+            let id = self.id;
+            let watched = thread::Builder::new()
+                .name(format!("chain-{id}-end"))
+                .spawn(move || {
+                    if helper.wait_for_exit(END_GRACE).is_none() {
+                        tracing::warn!(session = id, "{}", errors::HELPER_NOT_EXITED);
+                        canceller.cancel();
+                    }
+                });
+            if let Err(error) = watched {
+                tracing::warn!(session = id, %error, "{}", errors::NO_END_THREAD);
+            }
+        }
         send_text(&self.out, &protocol::ended(ending));
         // No viewer is connected when the send fails.
         let _ = self.out.send(Out::Ended);

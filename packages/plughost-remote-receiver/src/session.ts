@@ -99,6 +99,7 @@ export interface RemoteSession {
   answerPanel(names: string[] | null): void;
   /** Moves a plugin window so its top-left corner is at `at` in region points. */
   moveWindow(window: number, at: RemotePoint): void;
+  /** Closes a plugin window as its close button does; a window without one stays. */
   closeWindow(window: number): void;
   /** Starts the preview's sound; false when the browser gives none. */
   startAudio(): Promise<boolean>;
@@ -255,10 +256,22 @@ export function createRemoteSession(
           menuWindows: message.windows
             .filter((window) => window.kind === "menu")
             .map(({ id, x, y, w, h }) => ({ id, x, y, w, h })),
-          windows: message.windows.flatMap(({ id, kind, x, y, w, h }, index) =>
-            kind === "dialog" || kind === "popup"
-              ? [{ id, kind, x, y, w, h, front: frames.slice(0, index) }]
-              : [],
+          windows: message.windows.flatMap(
+            ({ id, kind, x, y, w, h, closable }, index) =>
+              kind === "dialog" || kind === "popup"
+                ? [
+                    {
+                      id,
+                      kind,
+                      closable,
+                      x,
+                      y,
+                      w,
+                      h,
+                      front: frames.slice(0, index),
+                    },
+                  ]
+                : [],
           ),
         });
         break;

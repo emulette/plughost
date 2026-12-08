@@ -171,6 +171,7 @@ mod platform {
                     kind,
                     frame,
                     !bounds.contains(&frame),
+                    window.styleMask().contains(NSWindowStyleMask::Closable),
                 )
             })
             .collect()
@@ -219,11 +220,32 @@ mod platform {
             .collect()
     }
 
-    /// Moves the helper's window numbered `id` so its top-left corner is at `at` in `region`.
+    /// Moves the helper's window numbered `id` so its top-left corner is at `at` in `region`, as
+    /// near as the window stays on the region's display: a window off it would show on another
+    /// display, such as another session's.
     pub fn move_in_region(id: u64, region: &Region, at: Point) {
-        if let (Some(window), Some(top_left)) = (numbered(id), screen_point(region, at)) {
+        let Some(window) = numbered(id) else {
+            return;
+        };
+        let Some(display) = display_in_region(region) else {
+            return;
+        };
+        let size = window.frame().size;
+        let at = on_display(&display, at, size.width, size.height);
+        if let Some(top_left) = screen_point(region, at) {
             window.setFrameTopLeftPoint(top_left);
         }
+    }
+
+    /// The top-left corner nearest `at` for a window of `width` and `height` to lie on `display`;
+    /// a window larger than the display keeps its top-left corner on it.
+    fn on_display(display: &Rect, at: Point, width: f64, height: f64) -> Point {
+        let within =
+            |at: f64, start: f64, room: f64, size: f64| at.min(start + room - size).max(start);
+        Point::new(
+            within(at.x, display.x, display.width, width),
+            within(at.y, display.y, display.height, height),
+        )
     }
 
     /// Raises the helper's windows below the floating level to it, over other applications'
@@ -617,6 +639,31 @@ mod platform {
             };
             // The editor has already detached, or never attached; the window can now close.
             self.window.close();
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// A 1920 by 1080 display whose top-left corner is 100 points left of the region's
+        /// and 50 above.
+        fn display() -> Rect {
+            Rect::new(-100.0, -50.0, 1920.0, 1080.0)
+        }
+
+        #[test]
+        fn a_window_moved_off_its_display_stays_on_it() {
+            let at = |x, y| on_display(&display(), Point::new(x, y), 400.0, 300.0);
+            assert_eq!(at(10.0, 20.0), Point::new(10.0, 20.0));
+            assert_eq!(at(-500.0, -500.0), Point::new(-100.0, -50.0));
+            assert_eq!(at(5000.0, 5000.0), Point::new(1420.0, 730.0));
+        }
+
+        #[test]
+        fn a_window_larger_than_its_display_keeps_its_top_left_corner_on_it() {
+            let at = on_display(&display(), Point::new(300.0, 200.0), 2500.0, 1200.0);
+            assert_eq!(at, Point::new(-100.0, -50.0));
         }
     }
 }
