@@ -29,6 +29,7 @@ docs.rs; this file covers behaviour that spans several types.
 - [plughost-formats](https://docs.rs/plughost-formats/0.2.12/plughost_formats/): in-process formats
 - [plughost-helper](https://docs.rs/plughost-helper/0.2.12/plughost_helper/): helper runtime
 - [plughost-capture](https://docs.rs/plughost-capture/0.2.12/plughost_capture/): remote editor capture (macOS)
+- [plughost-remote-sender](https://docs.rs/plughost-remote-sender/0.2.12/plughost_remote_sender/): remote editor sessions in a browser over WebRTC (macOS)
 - [The plughost command](https://github.com/emulette/plughost/blob/v0.2.12/crates/plughost-cli/README.md): check, run and render options
 - [Changelog](https://github.com/emulette/plughost/blob/v0.2.12/CHANGELOG.md)
 

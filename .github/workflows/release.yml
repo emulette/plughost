@@ -97,7 +97,8 @@ jobs:
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
 
       # Each crate requires the exact version of the ones before it, so the order is load bearing.
-      # plughost-capture follows plughost, which its tests require; plughost-cli comes last.
+      # plughost-capture follows plughost, which its tests require; plughost-remote-sender requires
+      # both; plughost-cli comes last.
       # A probe failure leaves the crate unpublished: publishing stays the authoritative act and at
       # worst reproduces the duplicate-version error.
       - name: Publish in dependency order
@@ -106,7 +107,7 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           version="${RELEASE_TAG#v}"
-          for crate in plughost-core plughost-formats plughost-helper plughost plughost-capture plughost-cli; do
+          for crate in plughost-core plughost-formats plughost-helper plughost plughost-capture plughost-remote-sender plughost-cli; do
             if response="$(curl --fail --silent --show-error \
               --header 'User-Agent: plughost-release (https://github.com/emulette/plughost)' \
               "https://crates.io/api/v1/crates/$crate/versions")" &&

@@ -26,7 +26,10 @@ def main() -> None:
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"], cwd=root
     ))
-    libraries = ["plughost-core", "plughost-formats", "plughost-helper", "plughost", "plughost-capture"]
+    libraries = [
+        "plughost-core", "plughost-formats", "plughost-helper", "plughost", "plughost-capture",
+        "plughost-remote-sender",
+    ]
     names = libraries + ["plughost-cli"]
     version = next(p["version"] for p in metadata["packages"] if p["name"] == "plughost")
     # The consumer below builds every crate from these archives. Cargo's own verification would
@@ -53,8 +56,12 @@ def main() -> None:
         f'[workspace]\nmembers = ["app", "helper", "crates/plughost-cli-{version}"]\nresolver = "3"\n'
         f"[patch.crates-io]\n{patches}\n", encoding="utf-8"
     )
-    # The application also builds plughost-capture, which is empty off macOS.
-    members = [("app", ["plughost", "plughost-capture"]), ("helper", ["plughost-helper"])]
+    # The application also builds plughost-capture and plughost-remote-sender, which are empty off
+    # macOS.
+    members = [
+        ("app", ["plughost", "plughost-capture", "plughost-remote-sender"]),
+        ("helper", ["plughost-helper"]),
+    ]
     for name, dependencies in members:
         member = consumer / name
         (member / "src").mkdir(parents=True)
