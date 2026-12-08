@@ -5,10 +5,11 @@
 //! `kAudioUnitProperty_ParameterValueStrings` listeners. Its third parameter is an index from 0 to
 //! 22, whose values the unit records as it receives them.
 //!
-//! Three more registrations of the unit differ in one way each: one lowers a maximum block size
+//! Four more registrations of the unit differ in one way each: one lowers a maximum block size
 //! above `FRAME_LIMIT` to it, one has a second stereo output and fails to initialize while its
-//! outputs have different sample rates, and one reports a tail of `HOUR_TAIL` seconds, the length
-//! plugframe's glue gives an infinite tail.
+//! outputs have different sample rates, one reports a tail of `HOUR_TAIL` seconds, the length
+//! plugframe's glue gives an infinite tail, and one takes two or four output channels, lists
+//! stereo and quad as the layouts it supports, and refuses any other layout, keeping none.
 
 #![cfg(target_os = "macos")]
 
@@ -35,6 +36,13 @@ const ECHO: [u8; 4] = *b"v2ec";
 const LIMITED: [u8; 4] = *b"v2lm";
 const AUXILIARY: [u8; 4] = *b"v2ax";
 const HOUR: [u8; 4] = *b"v2hr";
+const LAYOUTS: [u8; 4] = *b"v2ly";
+
+/// The layouts the `LAYOUTS` registration lists and takes.
+const SUPPORTED_LAYOUTS: [AudioChannelLayoutTag; 2] = [
+    kAudioChannelLayoutTag_Stereo,
+    kAudioChannelLayoutTag_Quadraphonic,
+];
 
 /// The tail the `HOUR` registration reports, in seconds.
 const HOUR_TAIL: f64 = 3600.0;
@@ -45,17 +53,21 @@ use objc2_audio_toolbox::{
     AudioUnitParameterOptions, AudioUnitParameterStringFromValue, AudioUnitParameterUnit,
     AudioUnitPropertyID, AudioUnitPropertyListenerProc, AudioUnitRenderActionFlags, AudioUnitScope,
     kAudioUnitErr_FormatNotSupported, kAudioUnitErr_InvalidElement, kAudioUnitErr_InvalidParameter,
-    kAudioUnitErr_InvalidProperty, kAudioUnitProperty_ElementCount, kAudioUnitProperty_Latency,
-    kAudioUnitProperty_MIDIOutputCallback, kAudioUnitProperty_MIDIOutputCallbackInfo,
-    kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitProperty_ParameterInfo,
-    kAudioUnitProperty_ParameterList, kAudioUnitProperty_ParameterStringFromValue,
-    kAudioUnitProperty_ParameterValueStrings, kAudioUnitProperty_SampleRate,
-    kAudioUnitProperty_StreamFormat, kAudioUnitProperty_SupportedNumChannels,
+    kAudioUnitErr_InvalidProperty, kAudioUnitErr_InvalidPropertyValue,
+    kAudioUnitProperty_AudioChannelLayout, kAudioUnitProperty_ElementCount,
+    kAudioUnitProperty_Latency, kAudioUnitProperty_MIDIOutputCallback,
+    kAudioUnitProperty_MIDIOutputCallbackInfo, kAudioUnitProperty_MaximumFramesPerSlice,
+    kAudioUnitProperty_ParameterInfo, kAudioUnitProperty_ParameterList,
+    kAudioUnitProperty_ParameterStringFromValue, kAudioUnitProperty_ParameterValueStrings,
+    kAudioUnitProperty_SampleRate, kAudioUnitProperty_StreamFormat,
+    kAudioUnitProperty_SupportedChannelLayoutTags, kAudioUnitProperty_SupportedNumChannels,
     kAudioUnitProperty_TailTime, kAudioUnitScope_Global, kAudioUnitScope_Input,
     kAudioUnitScope_Output, kAudioUnitType_MIDIProcessor,
 };
 use objc2_core_audio_types::{
-    AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp, kAudioFormatFlagIsFloat,
+    AudioBufferList, AudioChannelBitmap, AudioChannelDescription, AudioChannelFlags,
+    AudioChannelLayout, AudioChannelLayoutTag, AudioStreamBasicDescription, AudioTimeStamp,
+    kAudioChannelLayoutTag_Quadraphonic, kAudioChannelLayoutTag_Stereo, kAudioFormatFlagIsFloat,
     kAudioFormatFlagIsNonInterleaved, kAudioFormatFlagIsPacked, kAudioFormatLinearPCM,
 };
 use objc2_core_foundation::{CFArray, CFRetained, CFString};
@@ -80,6 +92,8 @@ const PARAMETER_STRING_FROM_VALUE: AudioUnitPropertyID =
 const PARAMETER_VALUE_STRINGS: AudioUnitPropertyID = kAudioUnitProperty_ParameterValueStrings;
 const SAMPLE_RATE: AudioUnitPropertyID = kAudioUnitProperty_SampleRate;
 const STREAM_FORMAT: AudioUnitPropertyID = kAudioUnitProperty_StreamFormat;
+const CHANNEL_LAYOUT: AudioUnitPropertyID = kAudioUnitProperty_AudioChannelLayout;
+const SUPPORTED_LAYOUT_TAGS: AudioUnitPropertyID = kAudioUnitProperty_SupportedChannelLayoutTags;
 const SUPPORTED_NUM_CHANNELS: AudioUnitPropertyID = kAudioUnitProperty_SupportedNumChannels;
 const TAIL_TIME: AudioUnitPropertyID = kAudioUnitProperty_TailTime;
 
@@ -128,6 +142,8 @@ struct State {
     subtype: [u8; 4],
     /// The format of each output.
     formats: Vec<AudioStreamBasicDescription>,
+    /// The layout of the first output, for the `LAYOUTS` registration.
+    layout: Option<AudioChannelLayoutTag>,
     max_frames: u32,
     values: [f32; 3],
     renamed: bool,
@@ -204,6 +220,7 @@ unsafe extern "C-unwind" fn factory(
             unit: std::ptr::null_mut(),
             subtype,
             formats: vec![stereo(48_000.0); outputs],
+            layout: None,
             max_frames: 1156,
             values: [0.0; 3],
             renamed: false,
@@ -298,6 +315,7 @@ fn property_size(
 ) -> Option<usize> {
     let global = scope == kAudioUnitScope_Global;
     let output = scope == kAudioUnitScope_Output && (element as usize) < state.formats.len();
+    let layouts = state.subtype == LAYOUTS && output;
     Some(match id {
         SAMPLE_RATE | LATENCY | TAIL_TIME => size_of::<f64>(),
         PARAMETER_LIST => usize::from(global) * NAMES.len() * size_of::<u32>(),
@@ -305,6 +323,8 @@ fn property_size(
         PARAMETER_VALUE_STRINGS if global && element == MODE => size_of::<*const CFArray>(),
         PARAMETER_STRING_FROM_VALUE => size_of::<AudioUnitParameterStringFromValue>(),
         STREAM_FORMAT if output => size_of::<AudioStreamBasicDescription>(),
+        CHANNEL_LAYOUT if layouts => size_of::<AudioChannelLayout>(),
+        SUPPORTED_LAYOUT_TAGS if layouts => size_of_val(&SUPPORTED_LAYOUTS),
         ELEMENT_COUNT | MAXIMUM_FRAMES_PER_SLICE => size_of::<u32>(),
         SUPPORTED_NUM_CHANNELS => size_of::<AUChannelInfo>(),
         MIDI_OUTPUT_CALLBACK_INFO => size_of::<*const CFArray>(),
@@ -337,7 +357,11 @@ unsafe extern "C-unwind" fn get_property_info(
         if let Some(writable) = writable.as_mut() {
             *writable = u8::from(matches!(
                 id,
-                SAMPLE_RATE | STREAM_FORMAT | MAXIMUM_FRAMES_PER_SLICE | MIDI_OUTPUT_CALLBACK
+                SAMPLE_RATE
+                    | STREAM_FORMAT
+                    | CHANNEL_LAYOUT
+                    | MAXIMUM_FRAMES_PER_SLICE
+                    | MIDI_OUTPUT_CALLBACK
             ));
         }
     }
@@ -438,6 +462,24 @@ unsafe extern "C-unwind" fn get_property(
                 0
             }
             STREAM_FORMAT => put(data, size, state.formats[element as usize]),
+            CHANNEL_LAYOUT => match state.layout {
+                Some(tag) => put(
+                    data,
+                    size,
+                    AudioChannelLayout {
+                        mChannelLayoutTag: tag,
+                        mChannelBitmap: AudioChannelBitmap(0),
+                        mNumberChannelDescriptions: 0,
+                        mChannelDescriptions: [AudioChannelDescription {
+                            mChannelLabel: 0,
+                            mChannelFlags: AudioChannelFlags(0),
+                            mCoordinates: [0.0; 3],
+                        }],
+                    },
+                ),
+                None => kAudioUnitErr_InvalidPropertyValue,
+            },
+            SUPPORTED_LAYOUT_TAGS => put(data, size, SUPPORTED_LAYOUTS),
             ELEMENT_COUNT => put(
                 data,
                 size,
@@ -453,7 +495,7 @@ unsafe extern "C-unwind" fn get_property(
                 size,
                 AUChannelInfo {
                     inChannels: 0,
-                    outChannels: 2,
+                    outChannels: if state.subtype == LAYOUTS { -1 } else { 2 },
                 },
             ),
             MIDI_OUTPUT_CALLBACK_INFO => put(data, size, names_array(&["Out"])),
@@ -494,13 +536,41 @@ unsafe extern "C-unwind" fn set_property(
                     && size == size_of::<AudioStreamBasicDescription>() =>
             {
                 let format = data.cast::<AudioStreamBasicDescription>().read_unaligned();
-                if format != stereo(format.mSampleRate) {
+                let channels = if state.subtype == LAYOUTS {
+                    &[2, 4][..]
+                } else {
+                    &[2]
+                };
+                let expected = AudioStreamBasicDescription {
+                    mChannelsPerFrame: format.mChannelsPerFrame,
+                    ..stereo(format.mSampleRate)
+                };
+                if !channels.contains(&format.mChannelsPerFrame) || format != expected {
                     return kAudioUnitErr_FormatNotSupported;
+                }
+                if format.mChannelsPerFrame != state.formats[element as usize].mChannelsPerFrame {
+                    state.layout = None;
                 }
                 state.formats[element as usize] = format;
                 0
             }
             STREAM_FORMAT => kAudioUnitErr_InvalidElement,
+            CHANNEL_LAYOUT
+                if state.subtype == LAYOUTS
+                    && scope == kAudioUnitScope_Output
+                    && element == 0
+                    && size >= size_of::<AudioChannelLayoutTag>() =>
+            {
+                // Like AUBase, the unit takes only the tags it lists, of its channel count.
+                let tag = data.cast::<AudioChannelLayoutTag>().read_unaligned();
+                if !SUPPORTED_LAYOUTS.contains(&tag)
+                    || tag & 0xffff != state.formats[0].mChannelsPerFrame
+                {
+                    return kAudioUnitErr_InvalidPropertyValue;
+                }
+                state.layout = Some(tag);
+                0
+            }
             MAXIMUM_FRAMES_PER_SLICE if size == size_of::<u32>() => {
                 let frames = data.cast::<u32>().read_unaligned();
                 state.max_frames = if state.subtype == LIMITED {
@@ -807,6 +877,7 @@ fn registered(subtype: [u8; 4]) -> String {
             (LIMITED, "plughost: v2 limited"),
             (AUXILIARY, "plughost: v2 auxiliary"),
             (HOUR, "plughost: v2 hour tail"),
+            (LAYOUTS, "plughost: v2 layouts"),
         ] {
             // SAFETY: the description and name are values, and `factory` has the factory signature.
             unsafe {
@@ -843,11 +914,21 @@ fn class_id() -> String {
     registered(ECHO)
 }
 
-/// Prepares the registration with `subtype` with its first output active.
+/// Prepares the registration with `subtype` with its first output active and stereo.
 fn prepare(
     subtype: [u8; 4],
     sample_rate: f64,
     max_frames: usize,
+) -> Result<Plugin, plughost_formats::Error> {
+    prepare_output(subtype, sample_rate, max_frames, Layout::Stereo)
+}
+
+/// Prepares the registration with `subtype` with its first output active in `layout`.
+fn prepare_output(
+    subtype: [u8; 4],
+    sample_rate: f64,
+    max_frames: usize,
+    layout: Layout,
 ) -> Result<Plugin, plughost_formats::Error> {
     // SAFETY: the tests load only the repository's fixtures and Apple's own units.
     let mut plugin = unsafe { Plugin::new(&registered(subtype)) }.unwrap();
@@ -863,7 +944,7 @@ fn prepare(
             max_frames,
             SampleFormat::F32,
             Vec::new(),
-            vec![AudioBusConfig::new(output.id, Layout::Stereo, true)],
+            vec![AudioBusConfig::new(output.id, layout, true)],
         )
         .with_events(EventConfig::new(vec![0], vec![0])),
     )?;
@@ -1083,6 +1164,25 @@ fn an_inactive_output_runs_at_the_prepared_sample_rate() {
         2
     );
     prepare(AUXILIARY, 44_100.0, 512).unwrap();
+}
+
+#[test]
+fn a_v2_unit_takes_the_layouts_it_lists() {
+    prepare_output(LAYOUTS, 48_000.0, 512, Layout::Stereo).unwrap();
+    prepare_output(LAYOUTS, 48_000.0, 512, Layout::Quad).unwrap();
+}
+
+#[test]
+fn a_layout_a_v2_unit_refuses_fails_to_prepare() {
+    // Four channels the unit takes, in a layout it does not.
+    let error = prepare_output(LAYOUTS, 48_000.0, 512, Layout::Ambisonics1)
+        .err()
+        .unwrap();
+    assert_eq!(error.kind(), plughost_core::FailureKind::Configuration);
+    assert_eq!(
+        error.native_code(),
+        Some(kAudioUnitErr_InvalidPropertyValue)
+    );
 }
 
 #[test]

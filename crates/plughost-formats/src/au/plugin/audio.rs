@@ -5,11 +5,15 @@ use std::ptr::NonNull;
 use objc2::rc::Retained;
 use objc2::{AnyThread, msg_send};
 use objc2_audio_toolbox::{
-    AUAudioUnit, AUAudioUnitBus, AUAudioUnitBusArray, kAudioUnitType_Generator,
-    kAudioUnitType_MIDIProcessor, kAudioUnitType_MusicDevice, kAudioUnitType_MusicEffect,
+    AUAudioUnit, AUAudioUnitBus, AUAudioUnitBusArray, AUAudioUnitV2Bridge, AudioUnitScope,
+    AudioUnitSetProperty, kAudioUnitErr_InvalidProperty as INVALID_PROPERTY,
+    kAudioUnitProperty_AudioChannelLayout, kAudioUnitScope_Input, kAudioUnitScope_Output,
+    kAudioUnitType_Generator, kAudioUnitType_MIDIProcessor, kAudioUnitType_MusicDevice,
+    kAudioUnitType_MusicEffect,
 };
 use objc2_avf_audio::{AVAudioChannelLayout, AVAudioFormat};
 use objc2_core_audio_types::{
+    AudioChannelBitmap, AudioChannelDescription, AudioChannelFlags, AudioChannelLayout,
     kAudioChannelLayoutTag_Atmos_5_1_2 as SURROUND_512,
     kAudioChannelLayoutTag_Atmos_5_1_4 as SURROUND_514,
     kAudioChannelLayoutTag_Atmos_7_1_2 as SURROUND_712,
@@ -23,7 +27,7 @@ use objc2_core_audio_types::{
     kAudioChannelLayoutTag_WAVE_5_1_A as SURROUND_51,
     kAudioChannelLayoutTag_WAVE_7_1 as SURROUND_71,
 };
-use objc2_foundation::NSError;
+use objc2_foundation::{NSError, NSOSStatusErrorDomain};
 use plughost_core::{
     AudioBusConfig, AudioBusInfo, AudioBusRole, AudioConfig, AudioConfiguration, AudioDirection,
     Layout, ProcessConfig, Support,
@@ -342,6 +346,48 @@ fn tag(layout: Layout) -> Result<u32, AuError> {
     }
 }
 
+/// Gives `layout` to element `element` of `scope` of the bridge's version 2 unit, as the bridge
+/// did, for the unit's own answer. A unit without the layout property takes channel counts alone.
+fn take_layout(
+    bridge: &AUAudioUnitV2Bridge,
+    scope: AudioUnitScope,
+    element: u32,
+    layout: Layout,
+) -> Result<(), AuError> {
+    let channel_layout = AudioChannelLayout {
+        mChannelLayoutTag: tag(layout)?,
+        mChannelBitmap: AudioChannelBitmap(0),
+        mNumberChannelDescriptions: 0,
+        mChannelDescriptions: [AudioChannelDescription {
+            mChannelLabel: 0,
+            mChannelFlags: AudioChannelFlags(0),
+            mCoordinates: [0.0; 3],
+        }],
+    };
+    // SAFETY: the bridge's AudioUnit lives as long as the bridge, and the layout is a local of
+    // the size given.
+    let status = unsafe {
+        AudioUnitSetProperty(
+            bridge.audioUnit(),
+            kAudioUnitProperty_AudioChannelLayout,
+            scope,
+            element,
+            (&raw const channel_layout).cast(),
+            size_of::<AudioChannelLayout>() as u32,
+        )
+    };
+    match status {
+        0 | INVALID_PROPERTY => Ok(()),
+        status => {
+            // SAFETY: the domain is the system's constant, and the error takes plain values.
+            let error = unsafe {
+                NSError::errorWithDomain_code_userInfo(NSOSStatusErrorDomain, status as isize, None)
+            };
+            Err(AuError::LayoutRefused(layout, describe(&error)))
+        }
+    }
+}
+
 /// The portable channel of each channel of the layout's tag, for tags whose speaker order differs
 /// from the portable order.
 fn native_order(layout: Layout) -> Option<&'static [usize]> {
@@ -453,7 +499,7 @@ pub(super) fn configure(
     config: &AudioConfig,
 ) -> Result<(Vec<BusBuffer>, Vec<BusBuffer>), AuError> {
     let mut sides = [Vec::new(), Vec::new()];
-    for (((_, array), requested), buffers) in arrays(unit)
+    for (((direction, array), requested), buffers) in arrays(unit)
         .into_iter()
         .zip([&config.inputs, &config.outputs])
         .zip(&mut sides)
@@ -479,6 +525,17 @@ pub(super) fn configure(
                     // through objc2's out-parameter.
                     unsafe { msg_send![&*bus, setFormat: &*format, error: _] };
                 set.map_err(|error| AuError::LayoutRefused(request.layout, describe(&error)))?;
+                // The v2 bridge takes a layout its unit refuses as the bus's format all the same,
+                // and reads it back as taken. Mono and stereo need no layout.
+                if request.layout.channels() > 2
+                    && let Some(bridge) = unit.downcast_ref::<AUAudioUnitV2Bridge>()
+                {
+                    let scope = match direction {
+                        AudioDirection::Input => kAudioUnitScope_Input,
+                        _ => kAudioUnitScope_Output,
+                    };
+                    take_layout(bridge, scope, index as u32, request.layout)?;
+                }
                 let actual = self::format(&bus)?;
                 // A unit that took the format as discrete lanes keeps them in portable order.
                 // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.

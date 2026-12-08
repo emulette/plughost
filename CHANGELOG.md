@@ -30,6 +30,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 - `Command::CloseWindow` leaves a remote editor's window without a close button open, as `Window::closable` tells; it closed such a window too.
 - `Command::MoveWindow` keeps a remote editor's window on the region's display. A window moved past its edge showed on another display, such as another session's.
+- A version 2 AU that refuses a bus layout of more than two channels fails `prepare` with its error, `FailureKind::Configuration`, such as ambisonics on a unit that takes quad. It prepared, and the unit read the channels in a layout of its own.
 
 ## [0.2.12] - 2026-12-07
 
