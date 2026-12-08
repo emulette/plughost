@@ -45,8 +45,10 @@ use crate::turn::IceServer;
 use crate::video::encoder::Encoded;
 use crate::wire::ToViewer;
 
+/// The payload type the codec is registered at; the answer takes the number the viewer's offer gives the format.
 const PAYLOAD_TYPE: u8 = 102;
-/// Constrained Baseline, level 3.1, one NAL unit or a fragment of one a packet: what the encoder writes.
+/// Constrained Baseline, one NAL unit or a fragment of one a packet: what the encoder writes. The level, 3.1 here, is
+/// what browsers offer for the profile; the stream's SPS carries the level VideoToolbox picks.
 const H264_FORMAT: &str = "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f";
 const CLOCK_RATE: u32 = 90_000;
 /// Tells the receiver how long it may hold frames before showing them; 0 and 0 show each frame as soon as it is
@@ -156,6 +158,35 @@ pub async fn answer(
     ice: Vec<IceServer>,
     address: IpAddr,
 ) -> Result<Description, RtcError> {
+    let answered = answered(offer, ice, address).await?;
+    let connection = Connection {
+        session,
+        peer: answered.peer,
+        track: answered.track,
+        sender: answered.sender,
+        ssrc: answered.ssrc,
+    };
+    tokio::spawn(connection.run(answered.channel_events, answered.end));
+    Ok(answered.answer)
+}
+
+/// A peer that answered a viewer's offer and sends nothing yet.
+struct Answered {
+    peer: Arc<dyn PeerConnection>,
+    track: Arc<TrackLocalStaticRTP>,
+    sender: Arc<dyn RtpSender>,
+    ssrc: u32,
+    channel_events: Receiver<Arc<dyn DataChannel>>,
+    end: Receiver<()>,
+    answer: Description,
+}
+
+/// A peer answering the viewer's offer with this side's candidates at `address` and one H.264 picture track.
+async fn answered(
+    offer: &Description,
+    ice: Vec<IceServer>,
+    address: IpAddr,
+) -> Result<Answered, RtcError> {
     let offer = RTCSessionDescription::offer(offer.sdp.clone())?;
     let mut engine = media_engine()?;
     let registry =
@@ -212,17 +243,17 @@ pub async fn answer(
     // An answer made when the wait runs out carries the candidates gathered until then.
     let _ = tokio::time::timeout(GATHERING, gathering.recv()).await;
     let local = peer.local_description().await.ok_or(RtcError::NoAnswer)?;
-    let connection = Connection {
-        session,
+    Ok(Answered {
         peer,
         track,
         sender,
         ssrc,
-    };
-    tokio::spawn(connection.run(channel_events, end));
-    Ok(Description {
-        kind: DescriptionKind::Answer,
-        sdp: local.sdp,
+        channel_events,
+        end,
+        answer: Description {
+            kind: DescriptionKind::Answer,
+            sdp: local.sdp,
+        },
     })
 }
 
@@ -435,6 +466,119 @@ mod tests {
             input: 0,
             took: Duration::ZERO,
         }
+    }
+
+    /// An offer as Chrome's receiver makes it: data channels, and a video track it only receives in VP8 or one of
+    /// several H.264 formats, each with its retransmission format, numbered as Chrome numbers them.
+    fn browser_offer() -> Description {
+        let media = "c=IN IP4 0.0.0.0\r\n\
+            a=ice-ufrag:abcd\r\n\
+            a=ice-pwd:abcdefghijklmnopqrstuvwx\r\n\
+            a=ice-options:trickle\r\n\
+            a=fingerprint:sha-256 AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB\r\n\
+            a=setup:actpass\r\n";
+        let h264 = [
+            (
+                102,
+                103,
+                "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f",
+            ),
+            (
+                104,
+                105,
+                "level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42001f",
+            ),
+            (
+                106,
+                107,
+                "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
+            ),
+            (
+                108,
+                109,
+                "level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42e01f",
+            ),
+            (
+                127,
+                125,
+                "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d001f",
+            ),
+            (
+                112,
+                113,
+                "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=64001f",
+            ),
+        ];
+        let formats: Vec<String> = h264
+            .iter()
+            .flat_map(|(format, rtx, _)| [format.to_string(), rtx.to_string()])
+            .collect();
+        let codecs: String = h264
+            .iter()
+            .map(|(format, rtx, fmtp)| {
+                format!(
+                    "a=rtpmap:{format} H264/90000\r\n\
+                    a=rtcp-fb:{format} nack\r\n\
+                    a=fmtp:{format} {fmtp}\r\n\
+                    a=rtpmap:{rtx} rtx/90000\r\n\
+                    a=fmtp:{rtx} apt={format}\r\n"
+                )
+            })
+            .collect();
+        let sdp = format!(
+            "v=0\r\n\
+            o=- 4611731400430051336 2 IN IP4 127.0.0.1\r\n\
+            s=-\r\n\
+            t=0 0\r\n\
+            a=group:BUNDLE 0 1\r\n\
+            a=msid-semantic: WMS\r\n\
+            m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n\
+            {media}\
+            a=mid:0\r\n\
+            a=sctp-port:5000\r\n\
+            a=max-message-size:262144\r\n\
+            m=video 9 UDP/TLS/RTP/SAVPF 96 97 {formats}\r\n\
+            {media}\
+            a=rtcp:9 IN IP4 0.0.0.0\r\n\
+            a=mid:1\r\n\
+            a=extmap:5 {PLAYOUT_DELAY}\r\n\
+            a=recvonly\r\n\
+            a=rtcp-mux\r\n\
+            a=rtcp-rsize\r\n\
+            a=rtpmap:96 VP8/90000\r\n\
+            a=rtcp-fb:96 nack\r\n\
+            a=rtpmap:97 rtx/90000\r\n\
+            a=fmtp:97 apt=96\r\n\
+            {codecs}",
+            formats = formats.join(" "),
+        );
+        Description {
+            kind: DescriptionKind::Offer,
+            sdp,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_picture_goes_as_the_offers_constrained_baseline_shown_as_soon_as_it_is_decoded() {
+        let answered = answered(&browser_offer(), Vec::new(), IpAddr::from([127, 0, 0, 1]))
+            .await
+            .expect("an answer");
+        let sdp = answered.answer.sdp;
+        let _ = answered.peer.close().await;
+
+        let video = sdp.split("m=video").nth(1).expect("a video section");
+        assert!(video.starts_with(" 9 UDP/TLS/RTP/SAVPF 106\r\n"), "{video}");
+        assert!(video.contains("a=rtpmap:106 H264/90000\r\n"), "{video}");
+        assert!(
+            video.contains(&format!("a=fmtp:106 {H264_FORMAT}\r\n")),
+            "{video}"
+        );
+        assert!(
+            video.contains(&format!("a=extmap:5 {PLAYOUT_DELAY}\r\n")),
+            "{video}"
+        );
+        assert!(video.contains("a=sendonly\r\n"), "{video}");
+        assert!(video.contains("a=msid:plughost editor\r\n"), "{video}");
     }
 
     #[test]

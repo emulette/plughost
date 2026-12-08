@@ -31,6 +31,8 @@ use crate::wire::{ToViewer, TransportTold};
 
 /// The rate the viewer plays at.
 pub const BROWSER_RATE: u32 = 48_000;
+/// The first byte of a preview block on the `audio` channel.
+const AUDIO_BLOCK: u8 = 2;
 /// Quanta a second.
 const QUANTA_PER_SECOND: u32 = 100;
 /// How many quanta the thread may fall behind before it starts its pace again from now.
@@ -299,6 +301,16 @@ impl ToBrowser {
         }
         Ok(pcm)
     }
+}
+
+/// A message on the `audio` channel: its kind, then the preview's sound as `pcm` holds it, 16-bit little-endian
+/// interleaved stereo at 48 kHz. The channel is unordered and never retransmits, and blocks carry no sequence
+/// number: a viewer plays them as they come.
+pub fn audio_block(pcm: &[u8]) -> Vec<u8> {
+    let mut block = Vec::with_capacity(pcm.len() + 1);
+    block.push(AUDIO_BLOCK);
+    block.extend_from_slice(pcm);
+    block
 }
 
 /// The first `frames` frames of two channels as 16-bit little-endian interleaved samples.
@@ -577,6 +589,32 @@ mod tests {
             }
         }
         handed
+    }
+
+    #[test]
+    fn the_viewer_gets_blocks_of_16_bit_little_endian_interleaved_stereo() {
+        let mut browser = ToBrowser::new(BROWSER_RATE, 2).expect("no resampler");
+        let pcm = browser
+            .pcm(&[vec![0.5, -1.0], vec![-0.5, 2.0]])
+            .expect("the sound");
+
+        let samples = [16_383_i16, -16_383, -32_767, 32_767];
+        let mut expected = vec![2];
+        expected.extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
+        assert_eq!(audio_block(&pcm), expected);
+    }
+
+    #[test]
+    fn sound_at_another_rate_reaches_the_viewer_at_48_khz() {
+        let mut browser = ToBrowser::new(44_100, 441).expect("a resampler");
+        let mut frames = 0;
+        for _ in 0..100 {
+            let pcm = browser
+                .pcm(&[vec![0.25; 441], vec![-0.25; 441]])
+                .expect("the sound");
+            frames += pcm.len() / 4;
+        }
+        assert_eq!(frames, 48_000);
     }
 
     #[test]

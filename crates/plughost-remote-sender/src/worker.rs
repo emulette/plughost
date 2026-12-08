@@ -38,8 +38,6 @@ const MENU_ROOM_RIGHT: f64 = 240.0;
 const MENU_ROOM_BELOW: f64 = 280.0;
 /// How often the thread looks whether the preview wants a reset or the region should grow.
 const POLL: Duration = Duration::from_millis(10);
-/// The first byte of a preview block on the `audio` channel.
-const AUDIO: u8 = 2;
 
 /// A plug-in's saved state, as plughost persists it.
 pub struct Saved {
@@ -240,11 +238,8 @@ pub fn start_preview(
     let transport = out.clone();
     let sinks = Sinks {
         audio: Box::new(move |pcm| {
-            let mut block = Vec::with_capacity(pcm.len() + 1);
-            block.push(AUDIO);
-            block.extend_from_slice(&pcm);
             // No viewer is connected when the send fails.
-            let _ = audio.send(Out::Audio(Arc::new(block)));
+            let _ = audio.send(Out::Audio(Arc::new(preview::audio_block(&pcm))));
         }),
         transport: Box::new(move |message| session::send_text(&transport, &message)),
     };
