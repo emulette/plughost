@@ -451,8 +451,10 @@ pub fn notice(
     }))
 }
 
-/// Why a session ended, as its `ended` message tells viewers.
+/// Why a session ended, as its `ended` message tells viewers and [`App::ended`](crate::App::ended) tells the
+/// application.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Ending {
     /// No one did anything in the session for its idle limit.
     Idle,
@@ -466,7 +468,7 @@ pub enum Ending {
 
 impl Ending {
     /// The reason viewers tell the ending by.
-    pub fn reason(&self) -> EndReason {
+    pub(crate) fn reason(&self) -> EndReason {
         match self {
             Self::Idle => EndReason::Idle,
             Self::Closed => EndReason::Closed,

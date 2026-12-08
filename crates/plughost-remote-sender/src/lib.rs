@@ -57,6 +57,8 @@ pub use ice::IceServer;
 #[cfg(target_os = "macos")]
 pub use preview::PreviewAudio;
 #[cfg(target_os = "macos")]
+pub use protocol::Ending;
+#[cfg(target_os = "macos")]
 pub use remote_sender::Sender;
 #[cfg(target_os = "macos")]
 pub use router::{chain, change_problem, no_session};

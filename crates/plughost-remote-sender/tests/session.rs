@@ -11,7 +11,8 @@ use axum::Router;
 use bytes::BytesMut;
 use plughost::{HostIdentity, PluginFormat, PluginId, PluginRef, PluginState};
 use plughost_remote_sender::{
-    App, ListedPlugin, OpenedPreview, PreviewAudio, Problem, ProblemKind, SenderConfig, Session,
+    App, Ending, ListedPlugin, OpenedPreview, PreviewAudio, Problem, ProblemKind, SenderConfig,
+    Session,
 };
 use rtc::interceptor::Registry;
 use rtc::peer_connection::configuration::RTCConfigurationBuilder;
@@ -41,9 +42,12 @@ fn target() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")
 }
 
-/// The application: it keeps the states it is given and previews a second of a tone.
+/// The application: it keeps the states it is given and the sessions' endings, and previews a second of a tone.
 #[derive(Default)]
-struct Stored(Mutex<Vec<(Value, Vec<u8>)>>);
+struct Stored {
+    states: Mutex<Vec<(Value, Vec<u8>)>>,
+    endings: Mutex<Vec<(u64, Ending)>>,
+}
 
 #[async_trait::async_trait]
 impl App for Stored {
@@ -52,7 +56,7 @@ impl App for Stored {
     }
 
     async fn store_state(&self, reference: &Value, state: &[u8]) -> Result<(), Problem> {
-        self.0
+        self.states
             .lock()
             .expect("the states")
             .push((reference.clone(), state.to_vec()));
@@ -78,6 +82,13 @@ impl App for Stored {
 
     async fn choose_file(&self, _session: Arc<Session>, _index: usize) -> Result<(), String> {
         Ok(())
+    }
+
+    fn ended(&self, session: u64, ending: &Ending) {
+        self.endings
+            .lock()
+            .expect("the endings")
+            .push((session, ending.clone()));
     }
 }
 
@@ -379,7 +390,7 @@ async fn a_viewer_sees_hears_and_works_a_session_the_application_opened_and_stor
     .json()
     .await
     .expect("JSON");
-    let stored = app.0.lock().expect("the states").clone();
+    let stored = app.states.lock().expect("the states").clone();
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].0, json!({ "key": "editor" }));
     assert_eq!(confirmed["states"][0]["bytes"], stored[0].1.len());
@@ -394,6 +405,10 @@ async fn a_viewer_sees_hears_and_works_a_session_the_application_opened_and_stor
     })
     .await;
     assert_eq!(ended["reason"], "CLOSED");
+    assert_eq!(
+        *app.endings.lock().expect("the endings"),
+        [(session, Ending::Closed)]
+    );
     let sessions: Value = management(http.get(format!("{base}/sessions")))
         .await
         .expect("the sessions")
