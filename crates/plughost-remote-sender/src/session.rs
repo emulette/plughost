@@ -1,0 +1,900 @@
+//! One plug-in editor session: a remote chain of plug-ins, the editor of one of them in a region of its display, the
+//! region's capture encoded to H.264, the preview the application supplies played through the chain, and the helper's
+//! notices.
+//! Everything a viewer gets goes out on one broadcast channel, so any number of viewers see the same session. The
+//! chain lives on a thread of its own, which changes it and saves its states when asked; ending the session ends
+//! that thread, and with it the helper, the capture and the preview, and tells every viewer's connection to close.
+//!
+//! A session ends after its idle limit without anything a person did: input to the editors and the preview's controls
+//! from a viewer, and the management API's changes to the session. Playing on, looping included, does not count.
+
+use std::any::Any;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use plughost::remote::{self, EditorId, Notice, Rect, Region};
+use plughost::{
+    Chain, ChainLayout, ChainSlot, HostIdentity, PluginId, PluginRef, PluginState, SpawnOptions,
+    Timeouts,
+};
+use plughost_capture::{Capture, CaptureError, CaptureOptions, Frame, StopReason};
+use serde_json::{Value, json};
+use tokio::sync::broadcast;
+use tokio::sync::oneshot;
+
+use crate::app::{App, OpenedPreview};
+use crate::errors::{ChangeError, Refusal, SessionError};
+use crate::locks;
+use crate::preview::{Playback, PreviewAudio, SharedPlayback, Timing};
+use crate::protocol::{self, Ending, FromViewer, Warning};
+use crate::video::encoder::{Encoded, Encoder, Totals};
+use crate::worker::{self, Reply, Request, Saved, Worker};
+
+/// How long the window server may take to list the editor's window for capture.
+const LISTING: Duration = Duration::from_secs(5);
+const LISTING_RETRY: Duration = Duration::from_millis(100);
+/// How long the notices' thread waits for a notice before it looks again.
+const NOTICE_WAIT: Duration = Duration::from_millis(500);
+/// Messages a viewer may fall behind before it loses some and asks for a key frame.
+const BACKLOG: usize = 512;
+
+/// What viewers receive.
+#[derive(Clone)]
+pub enum Out {
+    /// A notice or a state change, as JSON for the `control` channel.
+    Text(Arc<String>),
+    Video(Arc<Encoded>),
+    /// A preview block for the `audio` channel: its kind byte, then 16-bit interleaved stereo at 48 kHz.
+    Audio(Arc<Vec<u8>>),
+    /// The session ended; nothing follows.
+    Ended,
+}
+
+/// The latest of each kind of state a viewer that joins needs before the next change.
+#[derive(Default)]
+struct Latest {
+    windows: Option<Value>,
+    cursor: Option<Value>,
+    nested: Option<Value>,
+    menus: BTreeMap<u64, Value>,
+    panels: BTreeMap<u64, Value>,
+}
+
+impl Latest {
+    fn remember(&mut self, message: &Value) {
+        let id = |key: &str| message.get(key).and_then(Value::as_u64).unwrap_or(0);
+        match message.get("t").and_then(Value::as_str) {
+            Some("windows") => self.windows = Some(message.clone()),
+            Some("cursor") => self.cursor = Some(message.clone()),
+            Some("nested") => self.nested = Some(message.clone()),
+            Some("menu-opened") => {
+                self.menus.insert(id("menu"), message.clone());
+            }
+            Some("menu-closed") => {
+                self.menus.remove(&id("menu"));
+            }
+            Some("panel") => {
+                self.panels.insert(id("panel"), message.clone());
+            }
+            Some("panel-finished") => {
+                self.panels.remove(&id("panel"));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A plug-in to load into a slot of a chain.
+pub struct Slot {
+    pub id: PluginId,
+    pub plugin: PluginRef,
+    /// Its vendor and name.
+    pub title: String,
+    /// The state it starts in; its own initial state without one.
+    pub state: Option<PluginState>,
+    /// Whether it starts off.
+    pub bypass: bool,
+}
+
+/// A plug-in of a session's chain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plugin {
+    pub id: PluginId,
+    /// Its vendor and name.
+    pub title: String,
+    /// Whether it is off: the host bypass passes its input on.
+    pub bypass: bool,
+}
+
+impl Plugin {
+    pub fn of(slot: &Slot) -> Self {
+        Self {
+            id: slot.id.clone(),
+            title: slot.title.clone(),
+            bypass: slot.bypass,
+        }
+    }
+}
+
+/// A session's chain as it stands.
+#[derive(Debug, Clone)]
+pub struct View {
+    /// The plug-ins, in slot order.
+    pub plugins: Vec<Plugin>,
+    /// The slot whose editor is shown.
+    pub shown: usize,
+    /// The shown editor, which a viewer's input goes to.
+    pub editor: EditorId,
+    /// Whether the preview runs.
+    pub audio: bool,
+    /// The slot whose plug-in turns a mono chain stereo.
+    pub stereo_from: Option<usize>,
+    /// The layout the chain is prepared with for the preview; none while it is not prepared.
+    pub layout: Option<ChainLayout>,
+    /// What a plug-in refused when the chain could not be prepared for the preview.
+    pub refused: Option<Refusal>,
+}
+
+impl View {
+    fn titles(&self) -> Vec<&str> {
+        self.plugins
+            .iter()
+            .map(|plugin| plugin.title.as_str())
+            .collect()
+    }
+
+    fn bypassed(&self) -> Vec<bool> {
+        self.plugins.iter().map(|plugin| plugin.bypass).collect()
+    }
+
+    /// The `chain` message that tells viewers the chain or the shown editor changed.
+    pub fn message(&self) -> Value {
+        json!({
+            "t": "chain",
+            "plugins": self.titles(),
+            "bypass": self.bypassed(),
+            "stereoFrom": self.stereo_from,
+            "shown": self.shown,
+            "editor": self.editor.0,
+            "audio": self.audio,
+        })
+    }
+}
+
+pub struct Session {
+    pub id: u64,
+    /// The session display the session's region is in.
+    pub display: u32,
+    pub started: Instant,
+    view: Arc<Mutex<View>>,
+    /// What the preview plays and how.
+    playback: SharedPlayback,
+    /// What the application keeps about the session's preview.
+    app_state: Box<dyn Any + Send + Sync>,
+    app: Arc<dyn App>,
+    idle_limit: Duration,
+    /// The region, in points from the display's top-left corner. It grows when a window lies outside it or a larger
+    /// editor is shown.
+    region: Arc<Mutex<Rect>>,
+    sender: remote::Sender,
+    out: broadcast::Sender<Out>,
+    /// The last input applied, which frames encoded after it carry.
+    input: Arc<AtomicU64>,
+    /// When a viewer last gave input, or the session started.
+    last_input: Mutex<Instant>,
+    encoder: Arc<Mutex<Option<Encoder>>>,
+    latest: Arc<Mutex<Latest>>,
+    /// Why the helper's connection was lost, once it was; the sender then ends the session.
+    failure: Arc<Mutex<Option<String>>>,
+    /// What the chain's thread takes its requests from; taken when the session ends, which ends the thread.
+    requests: Mutex<Option<mpsc::Sender<Request>>>,
+}
+
+/// What a session needs from the sender.
+pub struct Setup {
+    pub id: u64,
+    pub helper: PathBuf,
+    pub host: HostIdentity,
+    pub timeouts: Timeouts,
+    pub display: u32,
+    /// The whole display, in points from its top-left corner.
+    pub tile_rect: Rect,
+    pub chain: Vec<Slot>,
+    pub stereo_from: Option<usize>,
+    pub preview: OpenedPreview,
+    pub panel_folder: PathBuf,
+    pub bit_rate: i32,
+    pub max_fps: f64,
+    pub most_plugins: usize,
+    pub idle_limit: Duration,
+    pub app: Arc<dyn App>,
+}
+
+pub fn send_text(out: &broadcast::Sender<Out>, value: &Value) {
+    // No viewer is connected when the send fails; one that joins gets the state it needs from `welcome`.
+    let _ = out.send(Out::Text(Arc::new(value.to_string())));
+}
+
+/// Logs what went wrong in a session that runs on and warns its viewers of it.
+pub fn warn(out: &broadcast::Sender<Out>, warning: Warning, detail: &str) {
+    tracing::warn!(code = warning.code(), "{detail}");
+    send_text(out, &protocol::warning(warning, detail));
+}
+
+/// Whether a session whose viewers last gave input at `last_input` has been idle `limit` or longer at `now`.
+fn is_idle(last_input: Instant, now: Instant, limit: Duration) -> bool {
+    now.saturating_duration_since(last_input) >= limit
+}
+
+/// How a session ends at `now`: a lost helper connection ends it whatever its viewers did, else being idle `limit`.
+fn ending(
+    failure: Option<String>,
+    last_input: Instant,
+    now: Instant,
+    limit: Duration,
+) -> Option<Ending> {
+    match failure {
+        Some(error) => Some(Ending::SessionFailed(error)),
+        None => is_idle(last_input, now, limit).then_some(Ending::Idle),
+    }
+}
+
+/// Passes the helper's notices on to the viewers until the remote session ends, then keeps why it ended in `failure`
+/// for the sender, which ends the session.
+fn pass_notices(
+    mut remote: remote::Session,
+    out: &broadcast::Sender<Out>,
+    latest: &Mutex<Latest>,
+    grow: &AtomicBool,
+    panel_folder: &Path,
+    failure: &Mutex<Option<String>>,
+) {
+    loop {
+        match remote.recv(NOTICE_WAIT) {
+            Ok(Some(notice)) => {
+                if let Notice::Windows { windows, .. } = &notice
+                    && windows.iter().any(|window| window.outside)
+                {
+                    grow.store(true, Ordering::Relaxed);
+                }
+                let Some(message) = protocol::notice(&notice, panel_folder) else {
+                    continue;
+                };
+                locks::lock(latest).remember(&message);
+                send_text(out, &message);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                *locks::lock(failure) = Some(error.to_string());
+                return;
+            }
+        }
+    }
+}
+
+/// Starts capturing the region, trying again while the window server has not listed the editor's window yet.
+fn start_capture(
+    region: &Region,
+    helper_process: u32,
+    max_fps: f64,
+    on_frame: impl Fn(Frame) + Send + Sync + 'static,
+    on_stop: impl Fn(StopReason) + Send + Sync + 'static,
+) -> Result<Capture, SessionError> {
+    let mut options = CaptureOptions::default();
+    options.max_fps = max_fps;
+    let on_frame = Arc::new(on_frame);
+    let on_stop = Arc::new(on_stop);
+    let started = Instant::now();
+    loop {
+        let on_frame = Arc::clone(&on_frame);
+        let on_stop = Arc::clone(&on_stop);
+        let capture = Capture::start(
+            region,
+            helper_process,
+            &options,
+            move |frame| on_frame(frame),
+            move |reason| on_stop(reason),
+        );
+        match capture {
+            Ok(capture) => return Ok(capture),
+            Err(CaptureError::NoHelper) if started.elapsed() < LISTING => {
+                thread::sleep(LISTING_RETRY);
+            }
+            Err(CaptureError::NoHelper) => return Err(SessionError::NotListed),
+            Err(error) => return Err(SessionError::Capture(error)),
+        }
+    }
+}
+
+impl Session {
+    /// Starts the session; blocks while the chain loads and the editor of its first plug-in opens.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the helper or a plug-in refuses the chain, its region or its editor, when the capture
+    /// does not start or the window server does not list the editor's window in time, when the panel
+    /// folder cannot be made, or when a thread does not start.
+    pub fn start(setup: Setup) -> Result<Arc<Self>, SessionError> {
+        let mut options = SpawnOptions::new(setup.host.clone(), setup.timeouts);
+        options.remote = true;
+        let slots: Vec<ChainSlot> = setup.chain.iter().map(worker::chain_slot).collect();
+        let mut chain = Chain::spawn(&setup.helper, &slots, &options)?;
+        let tile = Region::new(setup.display, setup.tile_rect);
+        chain.set_remote_region(tile)?;
+        let opened = chain.open_remote_editor(0)?;
+        let rect = worker::editor_region(setup.tile_rect, opened.width, opened.height);
+        let region = Region::new(setup.display, rect);
+        chain.set_remote_region(region)?;
+
+        let (out, _) = broadcast::channel(BACKLOG);
+        let view = Arc::new(Mutex::new(View {
+            plugins: setup.chain.iter().map(Plugin::of).collect(),
+            shown: 0,
+            editor: opened.editor,
+            audio: false,
+            stereo_from: setup.stereo_from,
+            layout: None,
+            refused: None,
+        }));
+        let OpenedPreview {
+            audio,
+            files,
+            state: app_state,
+        } = setup.preview;
+        let playback: SharedPlayback =
+            Arc::new(Mutex::new(Playback::new(Arc::new(audio), 0, files)));
+        let timing = Arc::new(Timing::default());
+        let (preview, prepared) =
+            match worker::start_preview(&mut chain, &view, &playback, &timing, &out) {
+                Ok((preview, prepared)) => (Some(preview), Some(prepared)),
+                Err(error) => {
+                    // The session opens without the preview, so the chain can be changed until a plug-in takes it.
+                    tracing::warn!(session = setup.id, %error, "the session has no preview");
+                    let mut view = locks::lock(&view);
+                    if let ChangeError::Layout(refusal, _) = &error {
+                        view.refused = Some(*refusal);
+                    }
+                    (None, None)
+                }
+            };
+        {
+            let mut view = locks::lock(&view);
+            view.audio = preview.is_some();
+            view.layout = prepared.as_ref().map(|(_, layout)| layout.clone());
+        }
+
+        let remote = chain.remote_session()?;
+        let sender = remote.sender();
+        let latest = Arc::new(Mutex::new(Latest::default()));
+        // Set when a window lies outside the region; the chain's thread grows it to the tile.
+        let grow = Arc::new(AtomicBool::new(false));
+        let failure = Arc::new(Mutex::new(None));
+        std::fs::create_dir_all(&setup.panel_folder).map_err(SessionError::PanelFolder)?;
+        {
+            let out = out.clone();
+            let latest = Arc::clone(&latest);
+            let grow = Arc::clone(&grow);
+            let failure = Arc::clone(&failure);
+            let panel_folder = setup.panel_folder.clone();
+            thread::Builder::new()
+                .name(format!("notices-{}", setup.id))
+                .spawn(move || pass_notices(remote, &out, &latest, &grow, &panel_folder, &failure))
+                .map_err(SessionError::Thread)?;
+        }
+
+        let input = Arc::new(AtomicU64::new(0));
+        let encoder: Arc<Mutex<Option<Encoder>>> = Arc::new(Mutex::new(None));
+        let bit_rate = setup.bit_rate;
+        let on_frame = {
+            let encoder = Arc::clone(&encoder);
+            let input = Arc::clone(&input);
+            let out = out.clone();
+            move |frame: Frame| {
+                let mut encoder = locks::lock(&encoder);
+                let fits = encoder.as_ref().is_some_and(|encoder| {
+                    encoder.width() == frame.width() && encoder.height() == frame.height()
+                });
+                if !fits {
+                    let sink = out.clone();
+                    let created = Encoder::try_new(
+                        frame.width(),
+                        frame.height(),
+                        bit_rate,
+                        Box::new(move |encoded| {
+                            // No viewer is connected when the send fails.
+                            let _ = sink.send(Out::Video(Arc::new(encoded)));
+                        }),
+                    );
+                    match created {
+                        Ok(created) => *encoder = Some(created),
+                        Err(error) => {
+                            warn(&out, Warning::VideoNotStarted, &error.to_string());
+                            return;
+                        }
+                    }
+                }
+                if let Some(encoder) = encoder.as_ref() {
+                    encoder.encode(&frame, input.load(Ordering::Relaxed));
+                }
+            }
+        };
+        let on_stop = {
+            let out = out.clone();
+            move |reason: StopReason| {
+                send_text(&out, &protocol::stopped(&reason.to_string()));
+            }
+        };
+        let capture = start_capture(
+            &region,
+            chain.helper_monitor().process_id(),
+            setup.max_fps,
+            on_frame,
+            on_stop,
+        )?;
+
+        let shared_region = Arc::new(Mutex::new(rect));
+        let (requests, served) = mpsc::channel::<Request>();
+        let started = Instant::now();
+        let session = Arc::new(Self {
+            id: setup.id,
+            display: setup.display,
+            started,
+            view: Arc::clone(&view),
+            playback: Arc::clone(&playback),
+            app_state,
+            app: setup.app,
+            idle_limit: setup.idle_limit,
+            region: Arc::clone(&shared_region),
+            sender,
+            out: out.clone(),
+            input,
+            last_input: Mutex::new(started),
+            encoder,
+            latest,
+            failure,
+            requests: Mutex::new(Some(requests)),
+        });
+        let worker = Worker {
+            session: setup.id,
+            chain,
+            capture,
+            preview,
+            playback,
+            timing,
+            out,
+            region: shared_region,
+            tile,
+            view,
+            references: setup.chain.iter().map(|slot| slot.plugin.clone()).collect(),
+            prepared,
+            reset_failed: false,
+            grow,
+            most_plugins: setup.most_plugins,
+        };
+        thread::Builder::new()
+            .name(format!("chain-{}", setup.id))
+            .spawn(move || worker.run(&served))
+            .map_err(SessionError::Thread)?;
+        Ok(session)
+    }
+
+    /// Ends the session: the helper, the capture and the preview stop, and every viewer's connection closes. Viewers
+    /// still connected hold the session until their connections have closed.
+    pub fn end(&self, ending: &Ending) {
+        locks::lock(&self.requests).take();
+        send_text(&self.out, &protocol::ended(ending));
+        // No viewer is connected when the send fails.
+        let _ = self.out.send(Out::Ended);
+    }
+
+    /// How the session is to end at `now`, if it is: with its helper's lost connection, or idle.
+    pub fn ending(&self, now: Instant) -> Option<Ending> {
+        ending(
+            locks::lock(&self.failure).clone(),
+            *locks::lock(&self.last_input),
+            now,
+            self.idle_limit,
+        )
+    }
+
+    /// What the application kept about the session's preview when it opened, as the type it kept.
+    pub fn app_state<T: 'static>(&self) -> Option<&T> {
+        self.app_state.downcast_ref()
+    }
+
+    /// Counts something a person did, which keeps the session from ending as idle.
+    pub fn touch(&self) {
+        *locks::lock(&self.last_input) = Instant::now();
+    }
+
+    /// The chain as it stands.
+    pub fn view(&self) -> View {
+        locks::lock(&self.view).clone()
+    }
+
+    /// Asks the chain's thread for something and waits for its answer.
+    async fn ask<T>(&self, request: impl FnOnce(Reply<T>) -> Request) -> Result<T, ChangeError> {
+        let (reply, answer) = oneshot::channel();
+        {
+            let requests = locks::lock(&self.requests);
+            let requests = requests.as_ref().ok_or(ChangeError::Ended)?;
+            requests
+                .send(request(reply))
+                .map_err(|_| ChangeError::Ended)?;
+        }
+        answer.await.map_err(|_| ChangeError::Ended)?
+    }
+
+    /// Loads `plugin` into a new slot at `slot` and shows its editor.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ChangeError::Ended`] when the session has ended, [`ChangeError::Full`] when the chain holds
+    /// as many plugins as it may, [`ChangeError::Layout`] when a plugin refuses the layout the chain
+    /// then needs (the change is undone), and [`ChangeError::Plugin`] when the helper or a plugin
+    /// fails, a slot past the chain's end included.
+    pub async fn insert(&self, slot: usize, plugin: Slot) -> Result<View, ChangeError> {
+        self.touch();
+        self.ask(|reply| Request::Insert {
+            slot,
+            plugin,
+            reply,
+        })
+        .await
+    }
+
+    /// Loads `plugin` in place of the slot's plug-in and shows its editor.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ChangeError::Ended`] when the session has ended, [`ChangeError::NoSlot`] for a slot the chain
+    /// does not have, [`ChangeError::Layout`] when a plugin refuses the layout the chain then needs
+    /// (the change is undone), and [`ChangeError::Plugin`] when the helper or a plugin fails.
+    pub async fn replace(&self, slot: usize, plugin: Slot) -> Result<View, ChangeError> {
+        self.touch();
+        self.ask(|reply| Request::Replace {
+            slot,
+            plugin,
+            reply,
+        })
+        .await
+    }
+
+    /// Removes the slot and its plug-in; the last one stays.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ChangeError::Ended`] when the session has ended, [`ChangeError::NoSlot`] for a slot the chain
+    /// does not have, [`ChangeError::Layout`] when a plugin refuses the layout the chain then needs
+    /// (the change is undone), and [`ChangeError::Plugin`] when the helper or a plugin fails.
+    pub async fn remove(&self, slot: usize) -> Result<View, ChangeError> {
+        self.touch();
+        self.ask(|reply| Request::Remove { slot, reply }).await
+    }
+
+    /// Moves the slot's plug-in to `to`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ChangeError::Ended`] when the session has ended, [`ChangeError::NoSlot`] for a slot the chain
+    /// does not have, [`ChangeError::Layout`] when a plugin refuses the layout the chain then needs
+    /// (the change is undone), and [`ChangeError::Plugin`] when the helper or a plugin fails.
+    pub async fn move_slot(&self, from: usize, to: usize) -> Result<View, ChangeError> {
+        self.touch();
+        self.ask(|reply| Request::Move { from, to, reply }).await
+    }
+
+    /// Shows the editor of the slot's plug-in in place of the one shown.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ChangeError::Ended`] when the session has ended, and [`ChangeError::Plugin`] when
+    /// the helper does not show the editor, for a slot the chain does not have too.
+    pub async fn show(&self, slot: usize) -> Result<View, ChangeError> {
+        self.touch();
+        self.ask(|reply| Request::Show { slot, reply }).await
+    }
+
+    /// Makes the slot the stereo start, or leaves the chain without one.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ChangeError::Ended`] when the session has ended, [`ChangeError::NoSlot`] for a slot the chain
+    /// does not have, [`ChangeError::Layout`] when a plugin refuses the layout the chain then needs
+    /// (the change is undone), and [`ChangeError::Plugin`] when the helper or a plugin fails.
+    pub async fn stereo_from(&self, slot: Option<usize>) -> Result<View, ChangeError> {
+        self.touch();
+        self.ask(|reply| Request::StereoFrom { slot, reply }).await
+    }
+
+    /// Turns the slot's plug-in off or on.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ChangeError::Ended`] when the session has ended, [`ChangeError::NoSlot`] for a slot the chain
+    /// does not have, and [`ChangeError::Plugin`] when the helper or the plugin fails.
+    pub async fn bypass(&self, slot: usize, bypass: bool) -> Result<View, ChangeError> {
+        self.touch();
+        self.ask(|reply| Request::Bypass {
+            slot,
+            bypass,
+            reply,
+        })
+        .await
+    }
+
+    /// Plays `audio`, the file `index` of `files` the preview may play, from its start.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ChangeError::Ended`] when the session has ended, [`ChangeError::Channels`] for audio of other
+    /// than one or two channels, [`ChangeError::Layout`] when a plugin refuses the layout the audio
+    /// needs (the file playing before plays on), [`ChangeError::Thread`] when the preview thread does
+    /// not start, and [`ChangeError::Plugin`] when the helper or a plugin fails.
+    pub async fn listen(
+        &self,
+        audio: PreviewAudio,
+        index: usize,
+        files: usize,
+    ) -> Result<View, ChangeError> {
+        let view = self
+            .ask(|reply| Request::Listen {
+                audio: Arc::new(audio),
+                index,
+                files,
+                reply,
+            })
+            .await?;
+        self.tell_transport();
+        Ok(view)
+    }
+
+    /// Notes that the file playing is now the file `index` of `files` the preview may play; it plays on.
+    pub fn moved(&self, index: usize, files: usize) {
+        locks::lock(&self.playback).moved(index, files);
+        self.tell_transport();
+    }
+
+    /// Applies a viewer's control of the preview and tells every viewer where it then stands.
+    fn transport(&self, control: impl FnOnce(&mut Playback)) {
+        self.touch();
+        control(&mut locks::lock(&self.playback));
+        self.tell_transport();
+    }
+
+    /// Tells the viewers where the preview stands.
+    fn tell_transport(&self) {
+        let message = locks::lock(&self.playback).message();
+        send_text(&self.out, &message);
+    }
+
+    /// Every slot's state, in slot order, with the editors' edits in them.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ChangeError::Ended`] when the session has ended, and with [`ChangeError::Plugin`] when a
+    /// plugin does not give its state.
+    pub async fn save(&self) -> Result<Vec<Saved>, ChangeError> {
+        self.touch();
+        self.ask(|reply| Request::Save { reply }).await
+    }
+
+    /// What every viewer of the session receives from now on.
+    pub fn subscribe(&self) -> broadcast::Receiver<Out> {
+        self.out.subscribe()
+    }
+
+    /// The region, in points from the display's top-left corner.
+    pub fn region(&self) -> Rect {
+        *locks::lock(&self.region)
+    }
+
+    /// What a viewer gets when it joins: the session, then the current state.
+    pub fn welcome(&self) -> Vec<Value> {
+        let region = self.region();
+        let scale = locks::lock(&self.encoder)
+            .as_ref()
+            .map_or(1.0, |encoder| encoder.width() as f64 / region.width);
+        let mut messages = vec![
+            hello(self.id, &self.view(), region, scale, self.idle_limit),
+            locks::lock(&self.playback).message(),
+        ];
+        let latest = locks::lock(&self.latest);
+        messages.extend(latest.windows.clone());
+        messages.extend(latest.cursor.clone());
+        messages.extend(latest.nested.clone());
+        messages.extend(latest.menus.values().cloned());
+        messages.extend(latest.panels.values().cloned());
+        messages
+    }
+
+    /// The folder the waiting panel `panel` listed, or none when no such panel waits.
+    fn panel_folder(&self, panel: u64) -> Option<PathBuf> {
+        locks::lock(&self.latest)
+            .panels
+            .get(&panel)?
+            .get("directory")?
+            .as_str()
+            .map(PathBuf::from)
+    }
+
+    /// Applies a viewer's `control` message to the session. A ping returns the pong to answer it with. Anything but
+    /// a ping or a request for a key frame is something a person did, which keeps the session from ending as idle.
+    pub fn apply(self: &Arc<Self>, text: &str) -> Option<String> {
+        let message: FromViewer = serde_json::from_str(text).ok()?;
+        match message {
+            FromViewer::Ping { c } => return Some(json!({ "t": "pong", "c": c }).to_string()),
+            FromViewer::KeyFrame => self.key_frame(),
+            FromViewer::File { index } => {
+                self.touch();
+                let session = Arc::clone(self);
+                tokio::spawn(async move {
+                    let app = Arc::clone(&session.app);
+                    let out = session.out.clone();
+                    if let Err(error) = app.choose_file(session, index).await {
+                        warn(&out, Warning::FileNotLoaded, &error);
+                    }
+                });
+            }
+            FromViewer::Play => self.transport(Playback::play),
+            FromViewer::Stop => self.transport(Playback::stop),
+            FromViewer::Seek { position } => self.transport(|playback| playback.seek(position)),
+            FromViewer::Loop { on } => self.transport(|playback| playback.set_loop(on)),
+            FromViewer::Bypass { on } => self.transport(|playback| playback.set_bypass(on)),
+            message => {
+                self.touch();
+                let seq = message.seq();
+                let editor = locks::lock(&self.view).editor;
+                let command = message.command(editor, |panel| self.panel_folder(panel))?;
+                if let Some(seq) = seq {
+                    self.input.store(seq, Ordering::Relaxed);
+                }
+                if let Err(error) = self.sender.send(command) {
+                    tracing::debug!(session = self.id, %error, "a viewer's input was not taken");
+                }
+            }
+        }
+        None
+    }
+
+    /// Encodes the picture again as a key frame, for a viewer that has just joined or lost frames.
+    pub fn key_frame(&self) {
+        if let Some(encoder) = locks::lock(&self.encoder).as_ref() {
+            encoder.key_frame();
+        }
+    }
+
+    /// The encoder's totals, as the `stats` message viewers show.
+    pub fn stats(&self) -> Value {
+        let totals: Totals = locks::lock(&self.encoder)
+            .as_ref()
+            .map(Encoder::totals)
+            .unwrap_or_default();
+        stats(&totals, self.started.elapsed())
+    }
+}
+
+/// The `hello` a joining viewer gets first: the session, its chain, its region, how many encoded pixels a region point
+/// takes, and how long the session lives without anything a person did.
+fn hello(session: u64, view: &View, region: Rect, scale: f64, idle_limit: Duration) -> Value {
+    json!({
+        "t": "hello",
+        "session": session,
+        "plugins": view.titles(),
+        "bypass": view.bypassed(),
+        "stereoFrom": view.stereo_from,
+        "shown": view.shown,
+        "editor": view.editor.0,
+        "width": region.width,
+        "height": region.height,
+        "scale": scale,
+        "audio": view.audio,
+        "idleLimitMs": idle_limit.as_millis(),
+    })
+}
+
+/// The `stats` message: the encoder's totals and how long the session has run.
+fn stats(totals: &Totals, uptime: Duration) -> Value {
+    json!({
+        "t": "stats",
+        "frames": totals.frames,
+        "bytes": totals.bytes,
+        "dropped": totals.dropped,
+        "encodeMicros": totals.encode_micros,
+        "uptime": uptime.as_secs_f64(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::contract;
+
+    const LIMIT: Duration = Duration::from_secs(300);
+
+    #[test]
+    fn a_session_is_idle_once_its_limit_passes_without_input() {
+        let last_input = Instant::now();
+
+        assert!(!is_idle(
+            last_input,
+            last_input + Duration::from_secs(299),
+            LIMIT
+        ));
+        assert!(is_idle(last_input, last_input + LIMIT, LIMIT));
+    }
+
+    #[test]
+    fn a_session_whose_helper_hung_up_ends_as_failed_before_it_is_idle() {
+        let last_input = Instant::now();
+
+        assert_eq!(ending(None, last_input, last_input, LIMIT), None);
+        assert_eq!(
+            ending(
+                Some("the helper hung up".to_owned()),
+                last_input,
+                last_input,
+                LIMIT
+            ),
+            Some(Ending::SessionFailed("the helper hung up".to_owned()))
+        );
+        assert_eq!(
+            ending(None, last_input, last_input + LIMIT, LIMIT),
+            Some(Ending::Idle)
+        );
+    }
+
+    fn view() -> View {
+        View {
+            plugins: vec![Plugin {
+                id: serde_json::from_value(
+                    json!({ "format": "vst3", "class_id": "0123456789ABCDEF0123456789ABCDEF" }),
+                )
+                .expect("a plug-in ID"),
+                title: "FabFilter Pro-Q 4".to_owned(),
+                bypass: false,
+            }],
+            shown: 0,
+            editor: EditorId(7),
+            audio: true,
+            stereo_from: None,
+            layout: None,
+            refused: None,
+        }
+    }
+
+    #[test]
+    fn the_chain_message_is_a_server_message_of_the_contract() {
+        contract::assert_matches(&contract::viewer("serverMessage"), &view().message());
+    }
+
+    #[test]
+    fn the_hello_message_is_a_server_message_of_the_contract() {
+        let told = hello(3, &view(), Rect::new(0.0, 0.0, 1280.0, 720.0), 2.0, LIMIT);
+
+        contract::assert_matches(&contract::viewer("serverMessage"), &told);
+        assert_eq!(told["session"], json!(3));
+        assert_eq!(told["scale"], json!(2.0));
+        assert_eq!(told["idleLimitMs"], json!(300_000));
+    }
+
+    #[test]
+    fn the_stats_message_is_a_server_message_of_the_contract() {
+        let totals = Totals {
+            frames: 30,
+            bytes: 4096,
+            dropped: 1,
+            encode_micros: 900,
+        };
+
+        let told = stats(&totals, Duration::from_millis(1500));
+
+        contract::assert_matches(&contract::viewer("serverMessage"), &told);
+        assert_eq!(told["uptime"], json!(1.5));
+    }
+}

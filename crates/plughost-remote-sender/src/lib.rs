@@ -1,0 +1,54 @@
+//! The remote editor sender: plug-in editor sessions a browser works from afar. Each session shows a chain's editor
+//! in a region of a session display of its own, sends the region's picture as H.264 and the preview's sound over
+//! WebRTC, and takes the viewer's input. The sender keeps the sessions, their displays and tokens, and serves the
+//! management API and the signaling endpoint; the application it runs in gives it the plug-ins, reads and writes the
+//! plug-ins' states, and supplies the audio the preview plays.
+//!
+//! It takes a poisoned lock's contents and never ends the process. macOS only; on other platforms the crate is
+//! empty.
+
+#[cfg(target_os = "macos")]
+mod app;
+#[cfg(target_os = "macos")]
+mod config;
+#[cfg(target_os = "macos")]
+mod connection;
+#[cfg(all(test, target_os = "macos"))]
+mod contract;
+#[cfg(target_os = "macos")]
+mod errors;
+#[cfg(target_os = "macos")]
+mod locks;
+#[cfg(target_os = "macos")]
+mod preview;
+#[cfg(target_os = "macos")]
+mod protocol;
+#[cfg(target_os = "macos")]
+mod remote_sender;
+#[cfg(target_os = "macos")]
+mod router;
+#[cfg(target_os = "macos")]
+mod session;
+#[cfg(target_os = "macos")]
+mod tokens;
+#[cfg(target_os = "macos")]
+mod turn;
+#[cfg(target_os = "macos")]
+mod video;
+#[cfg(target_os = "macos")]
+mod worker;
+
+#[cfg(target_os = "macos")]
+pub use app::{App, OpenedPreview, Problem, ProblemKind};
+#[cfg(target_os = "macos")]
+pub use config::{ListedPlugin, SenderConfig, TurnKey};
+#[cfg(target_os = "macos")]
+pub use errors::{ChangeError, SenderError};
+#[cfg(target_os = "macos")]
+pub use preview::PreviewAudio;
+#[cfg(target_os = "macos")]
+pub use remote_sender::Sender;
+#[cfg(target_os = "macos")]
+pub use router::{chain, change_problem, no_session};
+#[cfg(target_os = "macos")]
+pub use session::{Session, View};

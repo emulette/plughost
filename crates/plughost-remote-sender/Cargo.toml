@@ -1,0 +1,53 @@
+[package]
+name = "plughost-remote-sender"
+description = "Serves plughost remote editor sessions to a browser: the editor's picture as H.264 and the preview's sound over WebRTC, the viewer's input, and the management API"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+repository.workspace = true
+documentation = "https://docs.rs/plughost-remote-sender"
+publish = true
+include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+keywords = ["audio", "plugin", "remote", "webrtc"]
+categories = ["multimedia::video", "web-programming::http-server"]
+
+[package.metadata.docs.rs]
+default-target = "aarch64-apple-darwin"
+targets = ["aarch64-apple-darwin"]
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+async-trait.workspace = true
+axum.workspace = true
+base64.workspace = true
+bytes.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+hmac.workspace = true
+objc2.workspace = true
+objc2-app-kit = { workspace = true, features = ["NSApplication", "NSResponder"] }
+objc2-core-foundation.workspace = true
+objc2-core-graphics = { workspace = true, features = ["libc", "CGWindow", "CGDirectDisplay", "CGDisplayConfiguration", "CGError"] }
+objc2-core-media.workspace = true
+objc2-core-video.workspace = true
+objc2-foundation = { workspace = true, features = ["NSArray", "NSDate", "NSDictionary", "NSObject", "NSRunLoop", "NSValue"] }
+objc2-video-toolbox.workspace = true
+plughost.workspace = true
+plughost-capture.workspace = true
+reqwest.workspace = true
+rtc.workspace = true
+rubato.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+webrtc.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+jsonschema.workspace = true

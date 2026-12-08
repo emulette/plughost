@@ -1,0 +1,158 @@
+import { z } from "zod";
+import {
+  parseServerText,
+  AUDIO_BLOCK,
+  type ViewerMessage,
+  type ServerMessage,
+} from "./wire.js";
+import { RECEIVER_ERROR_MESSAGES } from "./receiver.errors.js";
+
+/** How long the browser gathers its candidates before it offers; the server does the same. */
+const GATHERING_MS = 4000;
+
+const AnswerSchema = z.object({ type: z.literal("answer"), sdp: z.string() });
+
+export type RemoteConnectionState = "connecting" | "open" | "closed";
+
+/** What a viewer joins a session with: a fresh token for each connection. */
+export interface RemoteJoin {
+  /** The origin of the signaling endpoint the offer goes to. */
+  signalingUrl: string;
+  token: string;
+  iceServers: RTCIceServer[];
+  /** `relay` connects only through TURN; `all`, the default, tries the server's address first. */
+  iceTransportPolicy?: RTCIceTransportPolicy;
+}
+
+export interface RemoteConnectionEvents {
+  text(message: ServerMessage): void;
+  /** One preview block: interleaved 48 kHz stereo 16-bit PCM. */
+  audio(pcm: Int16Array): void;
+  state(state: RemoteConnectionState): void;
+  /** The editor's picture, for a `<video>` element. */
+  stream(stream: MediaStream): void;
+}
+
+/**
+ * The viewer's one WebRTC connection to a plug-in editor session. ICE takes the
+ * server's office address when it can and falls back to TURN. The picture is
+ * an RTP track; input and notices go on the ordered `control` channel, and
+ * the preview sound on the unordered `audio` channel that never retransmits.
+ */
+export class RemoteConnection {
+  private readonly pc: RTCPeerConnection;
+  private readonly control: RTCDataChannel;
+  private wantAudio = false;
+  private closed = false;
+
+  constructor(
+    join: RemoteJoin,
+    private readonly events: RemoteConnectionEvents,
+  ) {
+    events.state("connecting");
+    this.pc = new RTCPeerConnection({
+      iceServers: join.iceServers,
+      iceTransportPolicy: join.iceTransportPolicy ?? "all",
+    });
+    this.control = this.pc.createDataChannel("control");
+    const audio = this.pc.createDataChannel("audio", {
+      ordered: false,
+      maxRetransmits: 0,
+    });
+    audio.binaryType = "arraybuffer";
+    this.pc.addTransceiver("video", { direction: "recvonly" });
+    this.pc.ontrack = (event) => {
+      // Each frame shows as soon as it can be decoded.
+      event.receiver.jitterBufferTarget = 0;
+      events.stream(event.streams[0] ?? new MediaStream([event.track]));
+    };
+    this.control.onmessage = (event: MessageEvent<unknown>) => {
+      if (typeof event.data !== "string") return;
+      const message = parseServerText(event.data);
+      if (message) events.text(message);
+    };
+    audio.onmessage = (event: MessageEvent<unknown>) => {
+      if (!this.wantAudio || !(event.data instanceof ArrayBuffer)) return;
+      if (new DataView(event.data).getUint8(0) !== AUDIO_BLOCK) {
+        return;
+      }
+      events.audio(new Int16Array(event.data.slice(1)));
+    };
+    this.pc.onconnectionstatechange = () => {
+      const state = this.pc.connectionState;
+      if (state === "connected") events.state("open");
+      else if (
+        state === "failed" ||
+        state === "closed" ||
+        state === "disconnected"
+      ) {
+        events.state("closed");
+      }
+    };
+    void this.negotiate(join.signalingUrl, join.token).catch(() => {
+      if (!this.closed) events.state("closed");
+    });
+  }
+
+  private async negotiate(signalingUrl: string, token: string): Promise<void> {
+    await this.pc.setLocalDescription(await this.pc.createOffer());
+    await new Promise<void>((resolve) => {
+      if (this.pc.iceGatheringState === "complete") {
+        resolve();
+        return;
+      }
+      this.pc.addEventListener("icegatheringstatechange", () => {
+        if (this.pc.iceGatheringState === "complete") resolve();
+      });
+      setTimeout(resolve, GATHERING_MS);
+    });
+    // Closed while it gathered: the server is not asked for a connection no one takes.
+    if (this.closed) return;
+    const url = new URL("/rtc", signalingUrl);
+    url.searchParams.set("token", token);
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(this.pc.localDescription),
+    });
+    if (!response.ok)
+      throw new Error(RECEIVER_ERROR_MESSAGES.OFFER_REFUSED);
+    const answer = AnswerSchema.parse(await response.json());
+    if (this.closed) return;
+    await this.pc.setRemoteDescription(answer);
+  }
+
+  /** Sends a message on the control channel; false when it is not open, so nothing went. */
+  send(message: ViewerMessage): boolean {
+    if (this.control.readyState !== "open") return false;
+    this.control.send(JSON.stringify(message));
+    return true;
+  }
+
+  /** Starts taking the preview sound. */
+  startAudio(): void {
+    this.wantAudio = true;
+  }
+
+  /** How many times the browser asked for a picture it could not decode. */
+  async pictureLossCount(): Promise<number> {
+    const report = await this.pc.getStats();
+    let count = 0;
+    report.forEach((entry: unknown) => {
+      const stat = z
+        .object({
+          type: z.literal("inbound-rtp"),
+          kind: z.literal("video"),
+          pliCount: z.number(),
+        })
+        .safeParse(entry);
+      if (stat.success) count = stat.data.pliCount;
+    });
+    return count;
+  }
+
+  close(): void {
+    this.closed = true;
+    this.pc.close();
+  }
+}

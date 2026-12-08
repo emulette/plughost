@@ -5,6 +5,7 @@ members = [
     "crates/plughost-core",
     "crates/plughost-formats",
     "crates/plughost-helper",
+    "crates/plughost-remote-sender",
     "crates/plughost",
     "test-plugins/au",
     "test-plugins/delay",
@@ -24,18 +25,26 @@ readme = "README.md"
 repository = "https://github.com/emulette/plughost"
 
 [workspace.dependencies]
+async-trait = "0.1.92"
+axum = "0.8.9"
+base64 = "0.23.1"
 bitflags = "2.13.2"
 block2 = "0.6.2"
+bytes = "1.12.1"
 clap = { version = "4.6.7", features = ["derive"] }
 clack-extensions = "0.2.0"
 clack-host = "0.2.0"
 clack-plugin = "0.2.0"
 clap-sys = "0.5.0"
 dispatch2 = "0.3.1"
+getrandom = "0.4.3"
+hex = "0.4.3"
+hmac = "0.13.0"
 hound = "3.5"
 cpal = "0.18.2"
 interprocess = "2.4.4"
 json5 = "1.3.3"
+jsonschema = { version = "0.61.1", default-features = false }
 libc = "0.2.191"
 libloading = "0.9.0"
 midly = { version = "0.5.3", default-features = false, features = ["std"] }
@@ -51,6 +60,7 @@ objc2-core-media = "0.3.2"
 objc2-core-video = "0.3.2"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDate", "NSGeometry", "NSRunLoop", "NSString", "NSObjCRuntime"] }
 objc2-screen-capture-kit = "0.3.2"
+objc2-video-toolbox = "0.3.2"
 plughost = { path = "crates/plughost", version = "=0.2.12" }
 plughost-capture = { path = "crates/plughost-capture", version = "=0.2.12" }
 plughost-core = { path = "crates/plughost-core", version = "=0.2.12" }
@@ -58,15 +68,22 @@ plughost-formats = { path = "crates/plughost-formats", version = "=0.2.12" }
 plughost-helper = { path = "crates/plughost-helper", version = "=0.2.12" }
 plist = { version = "1.10.4", default-features = false }
 postcard = { version = "1.1.3", default-features = false, features = ["use-std"] }
+reqwest = { version = "0.13.5", features = ["json"] }
+rtc = "0.21.3"
 rtsan-standalone = "0.3.0"
 rubato = "5"
 rustix = { version = "1.1.5", features = ["net", "stdio"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 serde_with = "3.21.0"
+sha2 = "0.11.1"
 tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "time"] }
+tower-http = { version = "0.6.11", features = ["cors"] }
+tracing = "0.1.44"
 vst3 = "0.3.0"
 walkdir = "2.5.0"
+webrtc = "0.21.3"
 windows-sys = { version = "0.61.2", features = ["Win32_UI_WindowsAndMessaging"] }
 
 [workspace.lints.clippy]

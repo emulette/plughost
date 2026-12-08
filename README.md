@@ -211,6 +211,8 @@ Most apps need only `plughost`, plus `plughost-helper` for the helper.
 | [plughost-core](https://crates.io/crates/plughost-core) | Types shared by plughost and its helper, and the offline renderer |
 | [plughost-formats](https://crates.io/crates/plughost-formats) | VST3, Audio Unit and CLAP hosting inside your own process |
 | [plughost-capture](https://crates.io/crates/plughost-capture) | macOS: capture a plugin editor's window, for example to stream it to a remote user |
+| [plughost-remote-sender](https://crates.io/crates/plughost-remote-sender) | macOS: serve remote editor sessions to a browser over WebRTC, with a management API |
+| [plughost-remote-receiver](https://www.npmjs.com/package/plughost-remote-receiver) (npm) | Work a remote editor session in the browser |
 
 ## Alternatives
 
