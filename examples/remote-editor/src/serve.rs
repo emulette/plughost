@@ -147,10 +147,13 @@ fn run(args: &Args) -> Result<(), ExampleError> {
         let stopped = Arc::clone(&stopped);
         thread::Builder::new()
             .name("server".to_owned())
-            .spawn(move || {
-                let served = runtime.block_on(serve(listener, tls, routes));
-                stopped.store(true, Ordering::Relaxed);
-                served
+            .spawn({
+                let sender = sender.clone();
+                move || {
+                    let served = runtime.block_on(serve(listener, tls, routes, sender));
+                    stopped.store(true, Ordering::Relaxed);
+                    served
+                }
             })
             .map_err(ExampleError::ServerThread)?
     };
@@ -174,13 +177,27 @@ fn shown(listen: SocketAddr) -> String {
     }
 }
 
+/// Serves until the server fails or Ctrl-C, meanwhile ending the sessions no one did anything in for the idle limit,
+/// and at the end every session, so no helper outlives the example.
 async fn serve(
     listener: tokio::net::TcpListener,
     tls: Option<tokio_native_tls::TlsAcceptor>,
     routes: Router,
+    sender: Sender,
 ) -> std::io::Result<()> {
-    match tls {
-        Some(acceptor) => axum::serve(TlsListener::new(listener, acceptor)?, routes).await,
-        None => axum::serve(listener, routes).await,
-    }
+    let sweeping = sender.clone();
+    let sweep = tokio::spawn(async move { sweeping.sweep().await });
+    let served = tokio::select! {
+        served = async {
+            match tls {
+                Some(acceptor) => axum::serve(TlsListener::new(listener, acceptor)?, routes).await,
+                None => axum::serve(listener, routes).await,
+            }
+        } => served,
+        _ = tokio::signal::ctrl_c() => Ok(()),
+    };
+    sweep.abort();
+    sender.close_all();
+    tracing::info!("stopped");
+    served
 }
