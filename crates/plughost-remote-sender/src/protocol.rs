@@ -8,8 +8,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use plughost::remote::{
     Button, Command, CursorShape, EditorId, KeyInput, MenuChoice, MenuId, MenuItem, MenuItemState,
-    Modifiers, ModifiersInput, MotionInput, Notice, PanelAnswer, PanelId, PanelKind, Point,
-    PointerInput, PointerKind, TextInput, WheelInput, WheelUnit, WindowClose, WindowKind,
+    Modifiers, ModifiersInput, MotionInput, Notice, PanelAnswer, PanelId, PanelKind, PanelRequest,
+    Point, PointerInput, PointerKind, TextInput, WheelInput, WheelUnit, WindowClose, WindowKind,
     WindowMove,
 };
 use serde::Deserialize;
@@ -357,10 +357,22 @@ fn list_folder(folder: &Path) -> Vec<String> {
     names
 }
 
-/// The message for a helper notice, or none for a notice viewers have no use for. A panel lists the folder it asks
-/// in, or `panel_folder` when it names none or saves.
-pub fn notice(notice: &Notice, panel_folder: &Path) -> Option<ToViewer> {
-    Some(match notice {
+/// What a helper notice comes to.
+#[derive(Debug, PartialEq)]
+pub enum Passed {
+    /// A message for the viewers.
+    Told(ToViewer),
+    /// An answer the plugin gets at once, without the viewers.
+    Answered(Command),
+}
+
+/// What a helper notice comes to, or none for a notice viewers have no use for. A panel lists the folder `place`
+/// gives for it, and without one is cancelled.
+pub fn notice(
+    notice: &Notice,
+    place: impl FnOnce(&PanelRequest) -> Option<PathBuf>,
+) -> Option<Passed> {
+    Some(Passed::Told(match notice {
         Notice::Windows { windows, .. } => ToViewer::Windows {
             windows: windows
                 .iter()
@@ -397,11 +409,12 @@ pub fn notice(notice: &Notice, panel_folder: &Path) -> Option<ToViewer> {
         },
         Notice::MenuClosed { menu, .. } => ToViewer::MenuClosed { menu: menu.0 },
         Notice::PanelRequested { panel, request, .. } => {
-            let save = request.kind == PanelKind::Save;
-            let folder = match &request.directory {
-                Some(directory) if !save => directory.as_path(),
-                _ => panel_folder,
+            let Some(folder) = place(request) else {
+                return Some(Passed::Answered(Command::AnswerPanel(PanelAnswer::new(
+                    *panel, None,
+                ))));
             };
+            let save = request.kind == PanelKind::Save;
             ToViewer::Panel {
                 panel: PanelTold {
                     panel: panel.0,
@@ -415,9 +428,12 @@ pub fn notice(notice: &Notice, panel_folder: &Path) -> Option<ToViewer> {
                     multiple: request.multiple,
                     directories: request.directories,
                     message: request.message.clone(),
-                    directory: folder.to_string_lossy().into_owned(),
-                    files: list_folder(folder),
-                    folder: folder.to_path_buf(),
+                    folder: folder
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    files: list_folder(&folder),
+                    path: folder,
                 },
             }
         }
@@ -432,7 +448,7 @@ pub fn notice(notice: &Notice, panel_folder: &Path) -> Option<ToViewer> {
         },
         Notice::DisplayLost => ToViewer::DisplayLost,
         _ => return None,
-    })
+    }))
 }
 
 /// Why a session ended, as its `ended` message tells viewers.
@@ -510,6 +526,54 @@ mod tests {
                 PanelId(3),
                 Some(vec![PathBuf::from("/Library/Presets/a.vstpreset")]),
             )))
+        );
+    }
+
+    fn open_panel(directory: Option<&str>) -> Notice {
+        Notice::panel_requested(
+            PanelId(2),
+            PanelRequest::new(
+                PanelKind::Open,
+                directory.map(PathBuf::from),
+                "",
+                Vec::new(),
+                "",
+            ),
+        )
+    }
+
+    #[test]
+    fn a_panel_tells_the_viewers_its_folders_name_and_entries_but_never_its_path() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+
+        let passed = notice(&open_panel(Some("/Library")), |_| Some(folder.clone()));
+
+        let Some(Passed::Told(message)) = passed else {
+            panic!("the viewers are not told of the panel: {passed:?}");
+        };
+        let text = serde_json::to_string(&message).expect("a message");
+        let json: Value = serde_json::from_str(&text).expect("JSON");
+        contract::assert_matches(&contract::viewer("serverMessage"), &json);
+        assert_eq!(json["folder"], "src");
+        assert!(
+            json["files"]
+                .as_array()
+                .is_some_and(|files| files.contains(&json!("protocol.rs"))),
+            "{json}"
+        );
+        assert!(!text.contains(env!("CARGO_MANIFEST_DIR")), "{text}");
+    }
+
+    #[test]
+    fn a_panel_given_no_folder_is_cancelled_without_telling_the_viewers() {
+        let passed = notice(&open_panel(None), |_| None);
+
+        assert_eq!(
+            passed,
+            Some(Passed::Answered(Command::AnswerPanel(PanelAnswer::new(
+                PanelId(2),
+                None
+            ))))
         );
     }
 

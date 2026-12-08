@@ -578,16 +578,16 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "description": "Whether it takes folders.",
           "type": "boolean"
         },
-        "directory": {
-          "description": "The folder it lists, as a path on the sender's Mac.",
-          "type": "string"
-        },
         "files": {
           "description": "The entries of that folder but hidden ones: files, folders and bundles such as `.vst3`, whatever their type.",
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "folder": {
+          "description": "The name of the folder it lists, never its path; empty for a folder without one, such as `/`.",
+          "type": "string"
         },
         "kind": {
           "$ref": "#/$defs/PanelKind"
@@ -631,7 +631,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
         "multiple",
         "directories",
         "message",
-        "directory",
+        "folder",
         "files"
       ],
       "type": "object"

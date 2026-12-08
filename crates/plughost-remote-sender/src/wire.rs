@@ -267,13 +267,13 @@ pub struct PanelTold {
     pub directories: bool,
     /// The message it shows, which may be empty.
     pub message: String,
-    /// The folder it lists, as a path on the sender's Mac.
-    pub directory: String,
+    /// The name of the folder it lists, never its path; empty for a folder without one, such as `/`.
+    pub folder: String,
     /// The entries of that folder but hidden ones: files, folders and bundles such as `.vst3`, whatever their type.
     pub files: Vec<String>,
-    /// The folder the answer's names are entries of.
+    /// The folder the answer's names are entries of, which stays with the sender.
     #[serde(skip)]
-    pub folder: PathBuf,
+    pub path: PathBuf,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -47,7 +47,7 @@ mod worker;
 #[cfg(target_os = "macos")]
 pub use api::{ChainBody, RefusedBody, SlotBody};
 #[cfg(target_os = "macos")]
-pub use app::{App, OpenedPreview, Problem, ProblemKind};
+pub use app::{App, OpenedPreview, PanelAsk, Problem, ProblemKind};
 #[cfg(target_os = "macos")]
 pub use config::{ListedPlugin, SenderConfig, TurnKey};
 #[cfg(target_os = "macos")]

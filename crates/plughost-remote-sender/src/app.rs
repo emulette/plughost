@@ -2,9 +2,11 @@
 
 use std::any::Any;
 use std::fmt;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use plughost::PluginState;
+use plughost::remote::{PanelKind, PanelRequest};
 use serde_json::{Map, Value};
 
 use crate::preview::PreviewAudio;
@@ -58,6 +60,30 @@ pub struct OpenedPreview {
     pub state: Box<dyn Any + Send + Sync>,
 }
 
+/// A file panel a plugin asks for, which the application places in a folder.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct PanelAsk<'a> {
+    /// The session whose plugin asks.
+    pub session: u64,
+    /// The panel the plugin asks for, with the folder it names, if any.
+    pub request: &'a PanelRequest,
+    /// The sender's panel folder.
+    pub panel_folder: &'a Path,
+}
+
+impl<'a> PanelAsk<'a> {
+    /// The panel `request` of session `session`, under the sender's `panel_folder`.
+    #[must_use]
+    pub fn new(session: u64, request: &'a PanelRequest, panel_folder: &'a Path) -> Self {
+        Self {
+            session,
+            request,
+            panel_folder,
+        }
+    }
+}
+
 /// The application's side of a sender.
 #[async_trait::async_trait]
 pub trait App: Send + Sync + 'static {
@@ -76,4 +102,71 @@ pub trait App: Send + Sync + 'static {
 
     /// The session `session` ended, for `ending`.
     fn ended(&self, _session: u64, _ending: &Ending) {}
+
+    /// The folder a file panel lists, whose entries the viewer's answer names, or none to cancel the panel without
+    /// asking the viewer, who may still be told the panel finished. A viewer is told the folder's name and its
+    /// entries' names, never a path. By default an open panel lists the folder its plugin names, wherever that is,
+    /// and a save panel or one that names no folder the sender's panel folder.
+    ///
+    /// It runs on the session's notice thread, not the async runtime: until it returns, the session's viewers are
+    /// told nothing more and the plugin waits on its panel, so it should return quickly.
+    fn panel_folder(&self, ask: &PanelAsk<'_>) -> Option<PathBuf> {
+        let asked = match ask.request.kind {
+            PanelKind::Save => None,
+            _ => ask.request.directory.as_deref(),
+        };
+        Some(asked.unwrap_or(ask.panel_folder).to_path_buf())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Defaults;
+
+    #[async_trait::async_trait]
+    impl App for Defaults {
+        async fn load_state(&self, _reference: &Value) -> Result<PluginState, Problem> {
+            unreachable!("not asked")
+        }
+
+        async fn store_state(&self, _reference: &Value, _state: &[u8]) -> Result<(), Problem> {
+            unreachable!("not asked")
+        }
+
+        async fn open_preview(
+            &self,
+            _request: &Map<String, Value>,
+        ) -> Result<OpenedPreview, Problem> {
+            unreachable!("not asked")
+        }
+
+        async fn choose_file(&self, _session: Arc<Session>, _index: usize) -> Result<(), String> {
+            unreachable!("not asked")
+        }
+    }
+
+    #[test]
+    fn by_default_an_open_panel_lists_its_plugins_folder_and_any_other_the_panel_folder() {
+        let placed = |save: bool, asked: Option<&str>| {
+            let kind = if save {
+                PanelKind::Save
+            } else {
+                PanelKind::Open
+            };
+            let request = PanelRequest::new(kind, asked.map(PathBuf::from), "", Vec::new(), "");
+            Defaults.panel_folder(&PanelAsk::new(1, &request, Path::new("/panels")))
+        };
+
+        assert_eq!(
+            placed(false, Some("/Library/Audio")),
+            Some(PathBuf::from("/Library/Audio"))
+        );
+        assert_eq!(placed(false, None), Some(PathBuf::from("/panels")));
+        assert_eq!(
+            placed(true, Some("/Library/Audio")),
+            Some(PathBuf::from("/panels"))
+        );
+    }
 }

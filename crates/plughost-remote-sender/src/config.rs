@@ -64,7 +64,7 @@ pub struct SenderConfig {
     pub token_valid: Duration,
     pub bit_rate: i32,
     pub max_fps: f64,
-    /// The one folder save panels, and open panels that name no folder, answer from.
+    /// The folder save panels, and open panels that name no folder, list unless the application places them.
     pub panel_folder: PathBuf,
     /// The origins of the pages viewers run in, which the signaling endpoint answers across origins.
     pub viewer_origins: Vec<String>,

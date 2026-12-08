@@ -174,13 +174,13 @@ export type ServerMessage =
        */
       directories: boolean;
       /**
-       * The folder it lists, as a path on the sender's Mac.
-       */
-      directory: string;
-      /**
        * The entries of that folder but hidden ones: files, folders and bundles such as `.vst3`, whatever their type.
        */
       files: string[];
+      /**
+       * The name of the folder it lists, never its path; empty for a folder without one, such as `/`.
+       */
+      folder: string;
       kind: PanelKind;
       /**
        * The message it shows, which may be empty.

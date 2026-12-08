@@ -104,10 +104,10 @@
     },
     {
       "directories": false,
-      "directory": "/tmp",
       "files": [
         "a.wav"
       ],
+      "folder": "Samples",
       "kind": "open",
       "message": "",
       "multiple": false,

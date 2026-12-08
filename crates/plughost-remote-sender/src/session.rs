@@ -10,14 +10,14 @@
 
 use std::any::Any;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use plughost::remote::{self, EditorId, Notice, Rect, Region};
+use plughost::remote::{self, EditorId, Notice, PanelRequest, Rect, Region};
 use plughost::{
     Chain, ChainCanceller, ChainLayout, ChainSlot, HelperMonitor, HostIdentity, PluginId,
     PluginRef, PluginState, SpawnOptions, Timeouts,
@@ -26,11 +26,11 @@ use plughost_capture::{Capture, CaptureError, CaptureOptions, Frame, StopReason}
 use tokio::sync::broadcast;
 use tokio::sync::oneshot;
 
-use crate::app::{App, OpenedPreview};
+use crate::app::{App, OpenedPreview, PanelAsk};
 use crate::errors::{self, ChangeError, Refusal, SessionError};
 use crate::locks;
 use crate::preview::{Playback, PreviewAudio, SharedPlayback, Timing};
-use crate::protocol::{self, Ending, FromViewer};
+use crate::protocol::{self, Ending, FromViewer, Passed};
 use crate::video::encoder::{Encoded, Encoder, Totals};
 use crate::wire::{ChainTold, PanelTold, ToViewer, WarningCode};
 use crate::worker::{self, Reply, Request, Saved, Worker};
@@ -255,9 +255,10 @@ fn pass_notices(
     out: &broadcast::Sender<Out>,
     latest: &Mutex<Latest>,
     grow: &AtomicBool,
-    panel_folder: &Path,
+    place: impl Fn(&PanelRequest) -> Option<PathBuf>,
     failure: &Mutex<Option<String>>,
 ) {
+    let sender = remote.sender();
     loop {
         match remote.recv(NOTICE_WAIT) {
             Ok(Some(notice)) => {
@@ -266,11 +267,18 @@ fn pass_notices(
                 {
                     grow.store(true, Ordering::Relaxed);
                 }
-                let Some(message) = protocol::notice(&notice, panel_folder) else {
-                    continue;
-                };
-                locks::lock(latest).remember(&message);
-                send_text(out, &message);
+                match protocol::notice(&notice, &place) {
+                    Some(Passed::Told(message)) => {
+                        locks::lock(latest).remember(&message);
+                        send_text(out, &message);
+                    }
+                    Some(Passed::Answered(command)) => {
+                        if let Err(error) = sender.send(command) {
+                            tracing::warn!(%error, "{}", errors::NOT_ANSWERED);
+                        }
+                    }
+                    None => {}
+                }
             }
             Ok(None) => {}
             Err(error) => {
@@ -385,9 +393,14 @@ impl Session {
             let grow = Arc::clone(&grow);
             let failure = Arc::clone(&failure);
             let panel_folder = setup.panel_folder.clone();
+            let app = Arc::clone(&setup.app);
+            let session = setup.id;
+            let place = move |request: &PanelRequest| {
+                app.panel_folder(&PanelAsk::new(session, request, &panel_folder))
+            };
             thread::Builder::new()
                 .name(format!("notices-{}", setup.id))
-                .spawn(move || pass_notices(remote, &out, &latest, &grow, &panel_folder, &failure))
+                .spawn(move || pass_notices(remote, &out, &latest, &grow, place, &failure))
                 .map_err(SessionError::Thread)?;
         }
 
@@ -747,7 +760,7 @@ impl Session {
         locks::lock(&self.latest)
             .panels
             .get(&panel)
-            .map(|panel| panel.folder.clone())
+            .map(|panel| panel.path.clone())
     }
 
     /// Applies a viewer's `control` message to the session. A ping returns the pong to answer it with. Anything but

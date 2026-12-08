@@ -16,6 +16,7 @@ pub(crate) const HELPER_REPORTED: &str = "the plugin host reported";
 pub(crate) const DIAGNOSTICS_UNREAD: &str = "the plugin host's reports could not be read";
 pub(crate) const DIAGNOSTICS_DROPPED: &str = "the plugin host dropped reports it had no room for";
 pub(crate) const NOT_RESET: &str = "the plugins were not reset under the preview";
+pub(crate) const NOT_ANSWERED: &str = "the plugin was not answered";
 pub(crate) const HELPER_NOT_EXITED: &str =
     "the ended session's plugin host did not exit in time and is ended";
 pub(crate) const NO_END_THREAD: &str =
