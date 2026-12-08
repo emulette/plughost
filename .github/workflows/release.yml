@@ -161,6 +161,12 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
+      # npm exchanges the job's OIDC identity for a publishing credential only from 11.5.1. An npm
+      # that cannot publishes without credentials, the registry answers E404, and a dry run never
+      # authenticates, so only a real release would show it. Pinned rather than taken from Node.
+      - name: Install an npm that publishes through trusted publishing
+        run: npm install -g npm@11.19.1
+
       # No install scripts run in the job that holds the publishing identity.
       - name: Install the locked development dependencies
         run: npm ci --ignore-scripts
