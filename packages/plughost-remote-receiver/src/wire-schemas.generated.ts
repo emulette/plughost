@@ -13,6 +13,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
         {
           "properties": {
             "height": {
+              "description": "Its height, in points.",
               "format": "double",
               "type": "number"
             },
@@ -31,6 +32,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
               "type": "string"
             },
             "width": {
+              "description": "Its width, in points.",
               "format": "double",
               "type": "number"
             }
@@ -75,20 +77,24 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "description": "One item of a menu the plugin opened.",
       "properties": {
         "enabled": {
+          "description": "Whether it can be chosen.",
           "type": "boolean"
         },
         "index": {
+          "description": "Its place among all its menu's items, hidden ones included: `menu-choose` names items by it, as titles may be\nempty or repeat.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "separator": {
+          "description": "Whether it is a separator line.",
           "type": "boolean"
         },
         "state": {
           "$ref": "#/$defs/MenuItemState"
         },
         "submenu": {
+          "description": "The items of its submenu, if it opens one.",
           "items": {
             "$ref": "#/$defs/MenuItem"
           },
@@ -109,19 +115,37 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     "MenuItemState": {
-      "enum": [
-        "off",
-        "on",
-        "mixed"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "off",
+          "description": "No mark.",
+          "type": "string"
+        },
+        {
+          "const": "on",
+          "description": "A check mark.",
+          "type": "string"
+        },
+        {
+          "const": "mixed",
+          "description": "A dash: some of what it stands for is on.",
+          "type": "string"
+        }
+      ]
     },
     "PanelKind": {
-      "enum": [
-        "open",
-        "save"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "open",
+          "description": "It opens files or folders.",
+          "type": "string"
+        },
+        {
+          "const": "save",
+          "description": "It saves a file.",
+          "type": "string"
+        }
+      ]
     },
     "WarningCode": {
       "description": "What went wrong in a session that runs on.",
@@ -162,10 +186,12 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "description": "A window the plugin has open.",
       "properties": {
         "h": {
+          "description": "Its height, in points.",
           "format": "double",
           "type": "number"
         },
         "id": {
+          "description": "The window's number, which stays the same while the window exists.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -174,18 +200,21 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "$ref": "#/$defs/WindowKind"
         },
         "outside": {
-          "description": "The window lies outside the session's region.",
+          "description": "Part of the window lies outside the session's region, which is not captured.",
           "type": "boolean"
         },
         "w": {
+          "description": "Its width, in points.",
           "format": "double",
           "type": "number"
         },
         "x": {
+          "description": "Its left edge, in points from the region's.",
           "format": "double",
           "type": "number"
         },
         "y": {
+          "description": "Its top edge, in points from the region's.",
           "format": "double",
           "type": "number"
         }
@@ -202,14 +231,33 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     "WindowKind": {
-      "enum": [
-        "editor",
-        "menu",
-        "dialog",
-        "popup",
-        "other"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "editor",
+          "description": "The editor's own window.",
+          "type": "string"
+        },
+        {
+          "const": "menu",
+          "description": "An AppKit menu.",
+          "type": "string"
+        },
+        {
+          "const": "dialog",
+          "description": "A window with a title bar the plugin opened, such as a dialog.",
+          "type": "string"
+        },
+        {
+          "const": "popup",
+          "description": "A borderless window the plugin opened, such as its own menu or a popup.",
+          "type": "string"
+        },
+        {
+          "const": "other",
+          "description": "A window of a kind the helper reports that this sender does not know.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -230,16 +278,18 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "type": "array"
         },
         "editor": {
-          "description": "The shown editor.",
+          "description": "The shown editor's number, which changes when another editor is shown.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
         "height": {
+          "description": "The region's height, in points.",
           "format": "double",
           "type": "number"
         },
         "idleLimitMs": {
+          "description": "How long, in milliseconds, the session lives without anything a person did.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -257,6 +307,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "type": "number"
         },
         "session": {
+          "description": "The session's number.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -281,6 +332,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "type": "string"
         },
         "width": {
+          "description": "The region's width, in points.",
           "format": "double",
           "type": "number"
         }
@@ -316,7 +368,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "type": "array"
         },
         "editor": {
-          "description": "The shown editor.",
+          "description": "The shown editor's number, which changes when another editor is shown.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -406,6 +458,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "description": "The pointer's shape over the editor.",
       "properties": {
         "hidden": {
+          "description": "The plugin hid the pointer, as for a drag that turns a knob without end, or set one with nothing to see.",
           "type": "boolean"
         },
         "shape": {
@@ -446,6 +499,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "description": "The plugin opened a menu, which the viewer draws; `frame` is its window's `[x, y, width, height]`.",
       "properties": {
         "frame": {
+          "description": "Null when its window did not show within half a second of the menu opening.",
           "items": {
             "format": "double",
             "type": "number"
@@ -458,12 +512,14 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           ]
         },
         "items": {
+          "description": "Its items, hidden ones left out.",
           "items": {
             "$ref": "#/$defs/MenuItem"
           },
           "type": "array"
         },
         "menu": {
+          "description": "The menu's number, which `menu-choose` and `menu-close` name it by.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -482,6 +538,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
+      "description": "The menu closed: an item was chosen, it was closed, its session ended, or it stayed open too long.",
       "properties": {
         "menu": {
           "format": "uint64",
@@ -503,13 +560,15 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "description": "The plugin asks for a file panel, which the viewer answers.",
       "properties": {
         "directories": {
-          "description": "The panel picks folders rather than files.",
+          "description": "Whether it takes folders.",
           "type": "boolean"
         },
         "directory": {
+          "description": "The folder it lists, as a path on the sender's Mac.",
           "type": "string"
         },
         "files": {
+          "description": "The entries of that folder but hidden ones: files, folders and bundles such as `.vst3`, whatever their type.",
           "items": {
             "type": "string"
           },
@@ -519,9 +578,11 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "$ref": "#/$defs/PanelKind"
         },
         "message": {
+          "description": "The message it shows, which may be empty.",
           "type": "string"
         },
         "multiple": {
+          "description": "Whether it takes several entries.",
           "type": "boolean"
         },
         "name": {
@@ -529,6 +590,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "type": "string"
         },
         "panel": {
+          "description": "The panel's number, which `panel-answer` names it by.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -538,7 +600,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "type": "string"
         },
         "types": {
-          "description": "The file types it takes.",
+          "description": "The file name extensions it takes, none for any.",
           "items": {
             "type": "string"
           },
@@ -560,6 +622,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
+      "description": "The panel returned to the plugin, answered or not.",
       "properties": {
         "panel": {
           "format": "uint64",
@@ -650,6 +713,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "description": "The picture stopped; the session and its chain go on until closed.",
       "properties": {
         "detail": {
+          "description": "Why, in English for logs.",
           "type": "string"
         },
         "t": {
@@ -691,6 +755,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "$ref": "#/$defs/WarningCode"
         },
         "detail": {
+          "description": "What went wrong, in English for logs.",
           "type": "string"
         },
         "t": {
@@ -727,11 +792,13 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "description": "Sent before each video frame: its RTP timestamp, the last input it shows and how long it took to encode.",
       "properties": {
         "encodeMicros": {
+          "description": "How long the frame took to encode, in microseconds.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
         "input": {
+          "description": "The `seq` of the last input passed on to the editor when the frame was handed to the encoder.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -741,6 +808,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "type": "string"
         },
         "ts": {
+          "description": "The frame's RTP timestamp.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -758,21 +826,25 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "description": "The encoder's totals since the session started, and the seconds since then.",
       "properties": {
         "bytes": {
+          "description": "Bytes encoded.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
         "dropped": {
+          "description": "Frames the encoder refused or failed.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
         "encodeMicros": {
+          "description": "The time spent encoding, in microseconds.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
         "frames": {
+          "description": "Frames encoded.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -782,6 +854,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "type": "string"
         },
         "uptime": {
+          "description": "Seconds since the session started.",
           "format": "double",
           "type": "number"
         }
@@ -800,6 +873,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "description": "Where the preview stands.",
       "properties": {
         "bypass": {
+          "description": "Whether it plays the file as if the chain were not there.",
           "type": "boolean"
         },
         "end": {
@@ -814,6 +888,7 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "type": "integer"
         },
         "files": {
+          "description": "How many files the preview may play.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -828,12 +903,14 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "type": "number"
         },
         "loop": {
+          "description": "Whether it plays the file over and over.",
           "type": "boolean"
         },
         "playing": {
           "type": "boolean"
         },
         "position": {
+          "description": "Where the preview stands.",
           "format": "double",
           "type": "number"
         },
@@ -864,38 +941,69 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
 export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
   "$defs": {
     "PointerAction": {
-      "enum": [
-        "down",
-        "up",
-        "move"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "down",
+          "description": "A button went down.",
+          "type": "string"
+        },
+        {
+          "const": "up",
+          "description": "The button that went down came up.",
+          "type": "string"
+        },
+        {
+          "const": "move",
+          "description": "The pointer moved, dragging while a button is down.",
+          "type": "string"
+        }
+      ]
     },
     "PointerButton": {
-      "enum": [
-        "left",
-        "right",
-        "middle"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "left",
+          "description": "The primary button.",
+          "type": "string"
+        },
+        {
+          "const": "right",
+          "description": "The secondary button.",
+          "type": "string"
+        },
+        {
+          "const": "middle",
+          "description": "The wheel's button.",
+          "type": "string"
+        }
+      ]
     },
     "WheelStep": {
-      "enum": [
-        "line",
-        "point"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "line",
+          "description": "Lines, as a mouse wheel's notches turn.",
+          "type": "string"
+        },
+        {
+          "const": "point",
+          "description": "Region points, as a trackpad scrolls.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A message from the viewer: input to the shown editor, answers to its menus and panels, and the preview's controls.\nInputs carry a sequence number that the frames encoded after the sender applied it repeat back.",
+  "description": "A message from the viewer: input to the shown editor, answers to its menus and panels, and the preview's controls.\nInputs carry a sequence number that the frames encoded after the sender applied it repeat back, and modifiers as\nbits: 1 Shift, 2 Control, 4 Option, 8 Command, 16 Caps Lock.",
   "oneOf": [
     {
+      "description": "A button went down or up, or the pointer moved, at `x`, `y` in region points. An up releases the button held,\nand a move drags it; neither reads `button`, and a move does not read `clicks`.",
       "properties": {
         "button": {
           "$ref": "#/$defs/PointerButton"
         },
         "clicks": {
+          "description": "The click count of a down or up: 2 for the second click of a double click.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -939,6 +1047,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
+      "description": "The pointer moved by `dx`, `dy` points without a place, as in a drag the plugin hides the cursor for.",
       "properties": {
         "dx": {
           "format": "double",
@@ -973,6 +1082,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
+      "description": "The wheel or a trackpad scrolled by `dx`, `dy` at `x`, `y`.",
       "properties": {
         "dx": {
           "format": "double",
@@ -1021,14 +1131,18 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
+      "description": "A key went down or up.",
       "properties": {
         "bare": {
+          "description": "The characters it types with Shift but no other modifier, as AppKit's `charactersIgnoringModifiers`.",
           "type": "string"
         },
         "chars": {
+          "description": "The characters it types, as AppKit's `characters`.",
           "type": "string"
         },
         "code": {
+          "description": "Its macOS virtual key code.",
           "format": "uint16",
           "maximum": 65535,
           "minimum": 0,
@@ -1043,6 +1157,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "type": "integer"
         },
         "repeat": {
+          "description": "Whether the key is held and repeats.",
           "type": "boolean"
         },
         "seq": {
@@ -1068,6 +1183,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
+      "description": "Text typed without a key AppKit knows, or composed by an input method.",
       "properties": {
         "seq": {
           "format": "uint64",
@@ -1090,6 +1206,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
+      "description": "The modifiers held changed with no other input.",
       "properties": {
         "mods": {
           "format": "uint32",
@@ -1114,6 +1231,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
+      "description": "Releases a held button, the keys down and the modifiers, as when the viewer lost the focus.",
       "properties": {
         "t": {
           "const": "release",
@@ -1126,6 +1244,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
+      "description": "Chooses the item of an open menu at `path`: an item's `index` in the menu, then one in its submenu, and so on to\nthe item chosen.",
       "properties": {
         "menu": {
           "format": "uint64",
@@ -1153,6 +1272,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
+      "description": "Closes an open menu without a choice.",
       "properties": {
         "menu": {
           "format": "uint64",
@@ -1171,7 +1291,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
-      "description": "Moves a window the plug-in opened, by its `id` in `windows`, so its top-left corner is at `x`, `y`: input\ncannot drag a title bar, which the window server tracks.",
+      "description": "Moves a window the plugin opened, by its `id` in `windows`, so its top-left corner is at `x`, `y`: input\ncannot drag a title bar, which the window server tracks.",
       "properties": {
         "t": {
           "const": "window-move",
@@ -1200,7 +1320,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
-      "description": "Closes a window the plug-in opened, by its `id` in `windows`, as its close button does.",
+      "description": "Closes a window the plugin opened, by its `id` in `windows`, as its close button does.",
       "properties": {
         "t": {
           "const": "window-close",
@@ -1247,6 +1367,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
+      "description": "Asks for a key frame, as when the browser lost a picture it needs. It and `ping` are not a person's action, which\nthe idle limit counts from.",
       "properties": {
         "t": {
           "const": "key-frame",
@@ -1259,6 +1380,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
+      "description": "Asks for a `pong` with the same `c`, such as the viewer's clock, to time the round trip.",
       "properties": {
         "c": {
           "format": "double",
@@ -1276,7 +1398,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
-      "description": "Plays the preview from where it stands; from the file's start, after the plug-ins are reset.",
+      "description": "Plays the preview from where it stands; from the file's start, after the plugins are reset.",
       "properties": {
         "t": {
           "const": "play",
@@ -1289,6 +1411,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
+      "description": "Stops the preview where it stands.",
       "properties": {
         "t": {
           "const": "stop",
@@ -1353,7 +1476,7 @@ export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
-      "description": "Plays the target's file `index` from its start.",
+      "description": "Puts the preview at the start of its file `index`, of the `files` the `transport` message counts; it plays on\nif it was playing.",
       "properties": {
         "index": {
           "format": "uint",

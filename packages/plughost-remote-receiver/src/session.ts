@@ -30,20 +30,20 @@ const PING_MS = 2000;
 /** How often a lost connection checks whether the server still has the session. */
 const LOST_CHECK_MS = 10_000;
 
-/** A menu the plug-in opened, drawn by the viewer. */
+/** A menu the plugin opened, drawn by the viewer. */
 export interface RemoteMenu {
   menu: number;
   items: MenuItem[];
-  /** Where its window is in region points; none when the plug-in gave no frame. */
+  /** Where its window is in region points; none when the plugin gave no frame. */
   at: RemoteMenuAt | null;
 }
 
-/** A plug-in's menu window, which the viewer covers while it draws the menu itself. */
+/** A plugin's menu window, which the viewer covers while it draws the menu itself. */
 export interface RemoteMenuWindow extends RemoteFrame {
   id: number;
 }
 
-/** Something the plug-in or the server told the viewer that a person should see. */
+/** Something the plugin or the server told the viewer that a person should see. */
 export type RemoteNote =
   | { kind: "editorClosed"; slot: number }
   | { kind: "displayLost" }
@@ -59,21 +59,21 @@ export interface RemoteState {
   /** The session ended: with the server's reason, or none when the server was found no longer to have it. */
   ended: { reason: EndReason | null } | null;
   region: RemoteSize | null;
-  /** The plug-in's cursor as CSS. */
+  /** The plugin's cursor as CSS. */
   cursor: string;
   rttMs: number | null;
   transport: TransportMessage | null;
-  /** How deep the plug-in is in its own dialogs, menus or panels. */
+  /** How deep the plugin is in its own dialogs, menus or panels. */
   nested: number;
-  /** Whether the chain may change: not while the plug-in is nested. */
+  /** Whether the chain may change: not while the plugin is nested. */
   chainChangeable: boolean;
   /** When the server ends the session unless a person acts first (ms since the epoch); unknown before `hello`. */
   idleEndsAt: number | null;
   menu: RemoteMenu | null;
   menuWindows: RemoteMenuWindow[];
-  /** The plug-in's dialogs and popups, front to back. */
+  /** The plugin's dialogs and popups, front to back. */
   windows: RemoteWindow[];
-  /** The plug-in's open or save panel to answer first; others wait behind it. */
+  /** The plugin's open or save panel to answer first; others wait behind it. */
   panel: PanelMessage | null;
   /** The latest note and when it came (ms since the epoch). */
   note: { note: RemoteNote; at: number } | null;
@@ -97,7 +97,7 @@ export interface RemoteSession {
   /** Closes the menu without a choice; true if one was open. */
   dismissMenu(): boolean;
   answerPanel(names: string[] | null): void;
-  /** Moves a plug-in window so its top-left corner is at `at` in region points. */
+  /** Moves a plugin window so its top-left corner is at `at` in region points. */
   moveWindow(window: number, at: RemotePoint): void;
   closeWindow(window: number): void;
   /** Starts the preview's sound; false when the browser gives none. */
@@ -125,9 +125,9 @@ function cssCursor(message: CursorMessage): string {
 }
 
 /**
- * One viewer of a plug-in editor session: it joins with a fresh token,
+ * One viewer of a plugin editor session: it joins with a fresh token,
  * shows the editor's picture in `video`, turns input there into the
- * plug-in's, plays the preview when asked and keeps what the server tells
+ * plugin's, plays the preview when asked and keeps what the server tells
  * it. While its connection is lost it asks whether the session still runs.
  */
 export function createRemoteSession(

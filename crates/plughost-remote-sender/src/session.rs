@@ -1,4 +1,4 @@
-//! One plug-in editor session: a remote chain of plug-ins, the editor of one of them in a region of its display, the
+//! One plugin editor session: a remote chain of plugins, the editor of one of them in a region of its display, the
 //! region's capture encoded to H.264, the preview the application supplies played through the chain, and the helper's
 //! notices.
 //! Everything a viewer gets goes out on one broadcast channel, so any number of viewers see the same session. The
@@ -88,7 +88,7 @@ impl Latest {
     }
 }
 
-/// A plug-in to load into a slot of a chain.
+/// A plugin to load into a slot of a chain.
 pub struct Slot {
     pub id: PluginId,
     pub plugin: PluginRef,
@@ -100,7 +100,7 @@ pub struct Slot {
     pub bypass: bool,
 }
 
-/// A plug-in of a session's chain.
+/// A plugin of a session's chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plugin {
     pub id: PluginId,
@@ -123,7 +123,7 @@ impl Plugin {
 /// A session's chain as it stands.
 #[derive(Debug, Clone)]
 pub struct View {
-    /// The plug-ins, in slot order.
+    /// The plugins, in slot order.
     pub plugins: Vec<Plugin>,
     /// The slot whose editor is shown.
     pub shown: usize,
@@ -131,11 +131,11 @@ pub struct View {
     pub editor: EditorId,
     /// Whether the preview runs.
     pub audio: bool,
-    /// The slot whose plug-in turns a mono chain stereo.
+    /// The slot whose plugin turns a mono chain stereo.
     pub stereo_from: Option<usize>,
     /// The layout the chain is prepared with for the preview; none while it is not prepared.
     pub layout: Option<ChainLayout>,
-    /// What a plug-in refused when the chain could not be prepared for the preview.
+    /// What a plugin refused when the chain could not be prepared for the preview.
     pub refused: Option<Refusal>,
 }
 
@@ -308,11 +308,11 @@ fn start_capture(
 }
 
 impl Session {
-    /// Starts the session; blocks while the chain loads and the editor of its first plug-in opens.
+    /// Starts the session; blocks while the chain loads and the editor of its first plugin opens.
     ///
     /// # Errors
     ///
-    /// Fails when the helper or a plug-in refuses the chain, its region or its editor, when the capture
+    /// Fails when the helper or a plugin refuses the chain, its region or its editor, when the capture
     /// does not start or the window server does not list the editor's window in time, when the panel
     /// folder cannot be made, or when a thread does not start.
     pub fn start(setup: Setup) -> Result<Arc<Self>, SessionError> {
@@ -349,7 +349,7 @@ impl Session {
             match worker::start_preview(&mut chain, &view, &playback, &timing, &out) {
                 Ok((preview, prepared)) => (Some(preview), Some(prepared)),
                 Err(error) => {
-                    // The session opens without the preview, so the chain can be changed until a plug-in takes it.
+                    // The session opens without the preview, so the chain can be changed until a plugin takes it.
                     tracing::warn!(session = setup.id, %error, "the session has no preview");
                     let mut view = locks::lock(&view);
                     if let ChangeError::Layout(refusal, _) = &error {
@@ -544,7 +544,7 @@ impl Session {
         .await
     }
 
-    /// Loads `plugin` in place of the slot's plug-in and shows its editor.
+    /// Loads `plugin` in place of the slot's plugin and shows its editor.
     ///
     /// # Errors
     ///
@@ -561,7 +561,7 @@ impl Session {
         .await
     }
 
-    /// Removes the slot and its plug-in; the last one stays.
+    /// Removes the slot and its plugin; the last one stays.
     ///
     /// # Errors
     ///
@@ -573,7 +573,7 @@ impl Session {
         self.ask(|reply| Request::Remove { slot, reply }).await
     }
 
-    /// Moves the slot's plug-in to `to`.
+    /// Moves the slot's plugin to `to`.
     ///
     /// # Errors
     ///
@@ -585,7 +585,7 @@ impl Session {
         self.ask(|reply| Request::Move { from, to, reply }).await
     }
 
-    /// Shows the editor of the slot's plug-in in place of the one shown.
+    /// Shows the editor of the slot's plugin in place of the one shown.
     ///
     /// # Errors
     ///
@@ -608,7 +608,7 @@ impl Session {
         self.ask(|reply| Request::StereoFrom { slot, reply }).await
     }
 
-    /// Turns the slot's plug-in off or on.
+    /// Turns the slot's plugin off or on.
     ///
     /// # Errors
     ///
@@ -850,7 +850,7 @@ mod tests {
                 id: serde_json::from_value(
                     json!({ "format": "vst3", "class_id": "0123456789ABCDEF0123456789ABCDEF" }),
                 )
-                .expect("a plug-in ID"),
+                .expect("a plugin ID"),
                 title: "FabFilter Pro-Q 4".to_owned(),
                 bypass: false,
             }],

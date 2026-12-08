@@ -1,4 +1,4 @@
-//! The displays plug-in editor sessions show on: every active display that is neither built in nor the main one, so the
+//! The displays plugin editor sessions show on: every active display that is neither built in nor the main one, so the
 //! menu bar, the Dock and what a person looks at stay off them. On the audio Mac these are HDMI dummy plugs. Each is
 //! used at the size and scale macOS gives it, which is chosen in System Settings › Displays. Plugs can be taken out and
 //! put in while the sender runs, so the displays are listed again every second.
@@ -33,7 +33,7 @@ const MOST_DISPLAYS: u32 = 16;
 /// How often the displays are listed and their modes compared with the ones they were first seen with.
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 
-/// A display plug-in editor sessions show on, with its size in points.
+/// A display plugin editor sessions show on, with its size in points.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Display {
     pub id: u32,
@@ -41,7 +41,7 @@ pub struct Display {
     pub height: f64,
 }
 
-/// The displays plug-in editor sessions show on, in the order macOS lists them.
+/// The displays plugin editor sessions show on, in the order macOS lists them.
 pub fn session_displays() -> Result<Vec<Display>, DisplayError> {
     let mut ids = [0u32; MOST_DISPLAYS as usize];
     let mut count = 0u32;

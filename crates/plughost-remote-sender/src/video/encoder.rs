@@ -1,4 +1,4 @@
-//! Hardware H.264 encoding of a plug-in editor session's captured frames: each frame goes to a VideoToolbox session
+//! Hardware H.264 encoding of a plugin editor session's captured frames: each frame goes to a VideoToolbox session
 //! without a copy, with no frame reordering and a fixed average bit rate. Each encoded frame carries the last input the
 //! session had applied when its frame was submitted, which a viewer uses to time input to picture, and key frames carry
 //! the stream's `avcC` record, whose SPS says no frame is reordered so a decoder does not hold frames back.

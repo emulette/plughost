@@ -1,4 +1,4 @@
-//! Whether this process has the two permissions a plug-in editor session needs: screen recording, which the capture
+//! Whether this process has the two permissions a plugin editor session needs: screen recording, which the capture
 //! reads the region with, and accessibility, without which the Mac's own mouse still reaches the editors. Each is only
 //! looked at; nothing asks the person at the Mac for it.
 

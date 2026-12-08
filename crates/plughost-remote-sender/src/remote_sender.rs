@@ -287,11 +287,11 @@ impl Sender {
         }
     }
 
-    /// Whether a session may open with a chain of `slots` plug-ins and the stereo start `stereo_from`.
+    /// Whether a session may open with a chain of `slots` plugins and the stereo start `stereo_from`.
     ///
     /// # Errors
     ///
-    /// Fails when the chain holds no plug-in or more than the configuration allows, or when the stereo
+    /// Fails when the chain holds no plugin or more than the configuration allows, or when the stereo
     /// start names no slot of the chain.
     pub fn fits(&self, slots: usize, stereo_from: Option<usize>) -> Result<(), OpenError> {
         if !(1..=self.inner.config.most_plugins).contains(&slots) {
@@ -303,8 +303,8 @@ impl Sender {
         Ok(())
     }
 
-    /// Opens a session on a free display: loads the chain, opens the first plug-in's editor and plays the preview's
-    /// first file through the chain, stopped. A chain a plug-in refuses to be prepared with for that file opens without
+    /// Opens a session on a free display: loads the chain, opens the first plugin's editor and plays the preview's
+    /// first file through the chain, stopped. A chain a plugin refuses to be prepared with for that file opens without
     /// the preview, with what it refused in its view.
     ///
     /// # Errors
@@ -345,7 +345,7 @@ impl Sender {
             idle_limit: config.idle_limit,
             app: Arc::clone(&self.inner.app),
         };
-        // Starting a session loads every plug-in and can outlast the caller's wait. It runs apart from the caller, so
+        // Starting a session loads every plugin and can outlast the caller's wait. It runs apart from the caller, so
         // one that gives up still leaves the session registered on its display, where the idle sweep ends it, or the
         // display freed: never a display held by no session.
         let starting = self.clone();

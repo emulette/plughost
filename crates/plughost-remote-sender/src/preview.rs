@@ -1,4 +1,4 @@
-//! The preview: the target's file being listened to, played through the session's chain at real-time pace as a plug-in
+//! The preview: the target's file being listened to, played through the session's chain at real-time pace as a plugin
 //! processing processes it. A thread stands in for an audio device: each quantum (10 ms at the file's rate) it hands
 //! the realtime endpoint the next stretch of the file, or silence while stopped, and passes what the chain gives on as
 //! 16-bit interleaved stereo at 48 kHz, two channels averaged when the audio asks for a mono output; a mono output
@@ -11,7 +11,7 @@
 //!
 //! The chain's output trails its input by the endpoint's whole latency. So after the file's end the thread hands on
 //! that much silence before the pass ends, the bypassed sound is the input delayed as much, and the position told is
-//! what is heard. Playing from the file's start, and each loop back to it, resets the plug-ins first, so no tail of
+//! what is heard. Playing from the file's start, and each loop back to it, resets the plugins first, so no tail of
 //! an earlier pass is heard; the chain's thread does the reset when the thread asks for it.
 
 use std::collections::VecDeque;
@@ -51,7 +51,7 @@ pub struct PreviewAudio {
     /// What the file is to the application, which viewers are told.
     pub id: String,
     pub rate: u32,
-    /// One or two channels: the file, then any room for the plug-ins' tail.
+    /// One or two channels: the file, then any room for the plugins' tail.
     pub channels: Vec<Vec<f32>>,
     /// The frames of the file itself.
     pub end: usize,
@@ -82,7 +82,7 @@ pub struct Playback {
     bypass: bool,
     /// Frames of silence still to hand the chain after the file's end before its output has played out.
     draining: Option<usize>,
-    /// The plug-ins are to be reset before the file is handed on.
+    /// The plugins are to be reset before the file is handed on.
     reset: bool,
 }
 
@@ -220,7 +220,7 @@ pub type SharedPlayback = Arc<Mutex<Playback>>;
 
 /// What the preview thread and the chain's thread share about the endpoint: its whole latency in frames, which the
 /// chain's thread sets on each start and reset, and the preview thread's ask for a reset, which the chain's thread
-/// clears once the plug-ins are reset.
+/// clears once the plugins are reset.
 #[derive(Debug, Default)]
 pub struct Timing {
     pub latency: AtomicUsize,
@@ -470,7 +470,7 @@ impl Player {
             }
             let latency = self.timing.latency.load(Ordering::Relaxed);
             if latency != delay {
-                // A reset applied a latency a plug-in announced.
+                // A reset applied a latency a plugin announced.
                 delay = latency;
                 dry = Delay::new(self.prepared.inputs, delay);
             }
@@ -489,7 +489,7 @@ impl Player {
                 quanta = quanta.wrapping_add(1);
                 let told = (ended || (playback.playing && quanta.is_multiple_of(TELL_EVERY)))
                     .then(|| playback.message());
-                // Waiting for a reset, silence keeps the viewer's sound going without what the plug-ins still hold.
+                // Waiting for a reset, silence keeps the viewer's sound going without what the plugins still hold.
                 let sound = match (playback.playing, playback.reset) {
                     (true, true) => Sound::Silence,
                     (true, false) => Sound::Chain,
@@ -654,7 +654,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_handed_on_until_the_plug_ins_are_reset() {
+    fn nothing_is_handed_on_until_the_plugins_are_reset() {
         let mut playback = Playback::new(audio(4, 0), 0, 1);
         playback.play();
         let mut input = vec![vec![9.0; 4]];

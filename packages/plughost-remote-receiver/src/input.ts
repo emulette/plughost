@@ -309,13 +309,13 @@ export interface RemoteInputHost {
 export interface RemoteInput {
   /** Stops taking the picture's input. */
   detach(): void;
-  /** Locks or frees the pointer for a drag as the plug-in's cursor now is. */
+  /** Locks or frees the pointer for a drag as the plugin's cursor now is. */
   updateLock(): void;
 }
 
 /**
  * Turns the picture's pointer, wheel and key events into input in region
- * points. Moves go out once per animation frame; while the plug-in hides the
+ * points. Moves go out once per animation frame; while the plugin hides the
  * cursor during a drag (an endless knob), the drag goes on as relative
  * motion under pointer lock.
  */
@@ -488,7 +488,7 @@ class SurfaceInput implements RemoteInput {
   }
 
   private key(event: KeyboardEvent, down: boolean): void {
-    // Every key belongs to the plug-in while the picture has focus, Escape included.
+    // Every key belongs to the plugin while the picture has focus, Escape included.
     event.preventDefault();
     event.stopPropagation();
     if (down && event.key === "Escape" && this.host.dismissMenu()) return;
@@ -496,7 +496,7 @@ class SurfaceInput implements RemoteInput {
     if (message) this.host.send(message);
   }
 
-  /** A drag the plug-in hides the cursor for goes on under pointer lock. */
+  /** A drag the plugin hides the cursor for goes on under pointer lock. */
   updateLock(): void {
     const hidden = this.host.cursorHidden();
     const locked = document.pointerLockElement === this.surface;

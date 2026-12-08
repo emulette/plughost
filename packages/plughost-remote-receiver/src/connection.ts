@@ -47,7 +47,7 @@ export function connectionState(
 }
 
 /**
- * The viewer's one WebRTC connection to a plug-in editor session. ICE takes the
+ * The viewer's one WebRTC connection to a plugin editor session. ICE takes the
  * server's office address when it can and falls back to TURN. The picture is
  * an RTP track; input and notices go on the ordered `control` channel, and
  * the preview sound on the unordered `audio` channel that never retransmits.

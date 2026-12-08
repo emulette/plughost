@@ -1,7 +1,7 @@
 //! The two things a sender serves, which the application binds where it wants:
 //!
 //! - The management API, which only the application's own server calls, with the management key as a bearer token:
-//!   the plug-ins sessions may load, the session displays, the permissions macOS gives, sessions, a session's chain
+//!   the plugins sessions may load, the session displays, the permissions macOS gives, sessions, a session's chain
 //!   (its slots, stereo start and slots turned off), shown editor, the confirmation that stores the chain's states,
 //!   and a viewer's session token with its ICE servers. The application adds its own paths, which take the same key.
 //! - The signaling endpoint viewers post their WebRTC offer to with a session token. The viewer's page may be on
@@ -34,7 +34,7 @@ use crate::protocol::Ending;
 use crate::remote_sender::Sender;
 use crate::session::{Session, Slot, View};
 
-/// What a missing state or plug-in answers when a session opens.
+/// What a missing state or plugin answers when a session opens.
 const ABSENT_AT_OPEN: StatusCode = StatusCode::NOT_FOUND;
 /// What it answers on a session's paths, where 404 means the session has ended.
 const ABSENT_IN_SESSION: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
@@ -106,7 +106,7 @@ async fn permissions(State(sender): Shared) -> Response {
     Json(sender.preflight()).into_response()
 }
 
-/// A plug-in to load into a slot.
+/// A plugin to load into a slot.
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -132,9 +132,9 @@ pub(crate) struct OpenSlot {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct OpenChain {
-    /// The plug-ins the session starts with, in order.
+    /// The plugins the session starts with, in order.
     slots: Vec<OpenSlot>,
-    /// The slot whose plug-in turns a mono chain stereo, counted from 0.
+    /// The slot whose plugin turns a mono chain stereo, counted from 0.
     stereo_from: Option<usize>,
 }
 
@@ -165,7 +165,7 @@ pub(crate) struct SetBypass {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct InsertSlot {
-    /// Where the plug-in goes; the chain's length appends it.
+    /// Where the plugin goes; the chain's length appends it.
     slot: usize,
     #[serde(flatten)]
     plugin: ChainPlugin,
@@ -193,9 +193,9 @@ pub(crate) struct Confirm {
     states: Vec<Value>,
 }
 
-/// The chain as the management API tells it: each slot's plug-in, whether it is off and the main input and output it
+/// The chain as the management API tells it: each slot's plugin, whether it is off and the main input and output it
 /// is prepared with (none while the chain is not prepared), the shown editor, whether the preview runs, the stereo
-/// start, and what a plug-in refused when the chain could not be prepared for the preview.
+/// start, and what a plugin refused when the chain could not be prepared for the preview.
 pub fn chain(view: &View) -> ChainBody {
     let plugins = view
         .plugins
@@ -289,13 +289,13 @@ fn not_signaled(error: &SignalError) -> Response {
     problem(status, &error.to_string())
 }
 
-/// Why a plug-in could not be made ready for a slot.
+/// Why a plugin could not be made ready for a slot.
 enum SlotError {
     NotListed,
     State(Problem),
 }
 
-/// The answer to a plug-in not made ready for a slot; what is not there answers `absent`.
+/// The answer to a plugin not made ready for a slot; what is not there answers `absent`.
 fn not_ready(error: &SlotError, absent: StatusCode) -> Response {
     match error {
         SlotError::NotListed => problem(absent, errors::NO_PLUGIN),
@@ -303,7 +303,7 @@ fn not_ready(error: &SlotError, absent: StatusCode) -> Response {
     }
 }
 
-/// The plug-in to load into a slot, in the state the application keeps where `plugin.state` says, off when `bypass`.
+/// The plugin to load into a slot, in the state the application keeps where `plugin.state` says, off when `bypass`.
 async fn slot(sender: &Sender, plugin: &ChainPlugin, bypass: bool) -> Result<Slot, SlotError> {
     let listed = sender
         .config()
@@ -330,7 +330,7 @@ async fn slot(sender: &Sender, plugin: &ChainPlugin, bypass: bool) -> Result<Slo
     })
 }
 
-/// Opens a session: loads the chain and opens the application's preview, stopped. A chain a plug-in refuses to be
+/// Opens a session: loads the chain and opens the application's preview, stopped. A chain a plugin refuses to be
 /// prepared with for the preview's first file opens without the preview, with what it refused in the answer. The
 /// answer also tells how long the session lives without anything a person did.
 async fn open_session(State(sender): Shared, Json(open): Json<OpenSession>) -> Response {
@@ -411,7 +411,7 @@ pub fn no_session() -> Response {
     problem(StatusCode::NOT_FOUND, errors::NO_SESSION)
 }
 
-/// Loads a plug-in, on, into a new slot and shows its editor.
+/// Loads a plugin, on, into a new slot and shows its editor.
 async fn insert_slot(
     State(sender): Shared,
     Path(id): Path<u64>,
@@ -426,7 +426,7 @@ async fn insert_slot(
     }
 }
 
-/// Loads a plug-in, on, in place of a slot's and shows its editor.
+/// Loads a plugin, on, in place of a slot's and shows its editor.
 async fn replace_slot(
     State(sender): Shared,
     Path((id, index)): Path<(u64, usize)>,
@@ -483,7 +483,7 @@ async fn set_stereo_from(
     }
 }
 
-/// Turns a slot's plug-in off or on.
+/// Turns a slot's plugin off or on.
 async fn set_bypass(
     State(sender): Shared,
     Path((id, index)): Path<(u64, usize)>,
@@ -496,7 +496,7 @@ async fn set_bypass(
 }
 
 /// Saves every slot's state and has the application keep each where the confirmation says. Every state is saved
-/// before any is kept, so a plug-in that cannot save keeps nothing. Answers with each state's plug-in, size, SHA-256
+/// before any is kept, so a plugin that cannot save keeps nothing. Answers with each state's plugin, size, SHA-256
 /// and whether its slot is off, and the stereo start: the chain as it was heard.
 async fn confirm(
     State(sender): Shared,
@@ -616,7 +616,7 @@ mod tests {
     fn plugin(title: &str, bypass: bool) -> Plugin {
         Plugin {
             id: serde_json::from_value(json!({ "format": "vst3", "class_id": CLASS }))
-                .expect("a plug-in ID"),
+                .expect("a plugin ID"),
             title: title.to_owned(),
             bypass,
         }

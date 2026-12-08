@@ -6,6 +6,9 @@
 export type Cursor =
   | string
   | {
+      /**
+       * Its height, in points.
+       */
       height: number;
       /**
        * The hot spot, in points from the image's top-left corner.
@@ -18,6 +21,9 @@ export type Cursor =
        * The PNG, in base64.
        */
       png: string;
+      /**
+       * Its width, in points.
+       */
       width: number;
     };
 /**
@@ -51,10 +57,16 @@ export type ServerMessage =
        */
       bypass: boolean[];
       /**
-       * The shown editor.
+       * The shown editor's number, which changes when another editor is shown.
        */
       editor: number;
+      /**
+       * The region's height, in points.
+       */
       height: number;
+      /**
+       * How long, in milliseconds, the session lives without anything a person did.
+       */
       idleLimitMs: number;
       /**
        * Each slot's plugin title, in slot order.
@@ -64,6 +76,9 @@ export type ServerMessage =
        * Encoded pixels per region point.
        */
       scale: number;
+      /**
+       * The session's number.
+       */
       session: number;
       /**
        * The slot whose editor is shown.
@@ -74,6 +89,9 @@ export type ServerMessage =
        */
       stereoFrom: number | null;
       t: "hello";
+      /**
+       * The region's width, in points.
+       */
       width: number;
     }
   | {
@@ -86,7 +104,7 @@ export type ServerMessage =
        */
       bypass: boolean[];
       /**
-       * The shown editor.
+       * The shown editor's number, which changes when another editor is shown.
        */
       editor: number;
       /**
@@ -113,6 +131,9 @@ export type ServerMessage =
       windows: WindowInfo[];
     }
   | {
+      /**
+       * The plugin hid the pointer, as for a drag that turns a knob without end, or set one with nothing to see.
+       */
       hidden: boolean;
       shape: Cursor;
       t: "cursor";
@@ -123,11 +144,19 @@ export type ServerMessage =
     }
   | {
       /**
+       * Null when its window did not show within half a second of the menu opening.
+       *
        * @minItems 4
        * @maxItems 4
        */
       frame: [number, number, number, number] | null;
+      /**
+       * Its items, hidden ones left out.
+       */
       items: MenuItem[];
+      /**
+       * The menu's number, which `menu-choose` and `menu-close` name it by.
+       */
       menu: number;
       t: "menu-opened";
     }
@@ -137,22 +166,37 @@ export type ServerMessage =
     }
   | {
       /**
-       * The panel picks folders rather than files.
+       * Whether it takes folders.
        */
       directories: boolean;
+      /**
+       * The folder it lists, as a path on the sender's Mac.
+       */
       directory: string;
+      /**
+       * The entries of that folder but hidden ones: files, folders and bundles such as `.vst3`, whatever their type.
+       */
       files: string[];
       kind: PanelKind;
+      /**
+       * The message it shows, which may be empty.
+       */
       message: string;
+      /**
+       * Whether it takes several entries.
+       */
       multiple: boolean;
       /**
        * The name a save panel suggests.
        */
       name: string;
+      /**
+       * The panel's number, which `panel-answer` names it by.
+       */
       panel: number;
       t: "panel";
       /**
-       * The file types it takes.
+       * The file name extensions it takes, none for any.
        */
       types: string[];
     }
@@ -176,6 +220,9 @@ export type ServerMessage =
       t: "display-lost";
     }
   | {
+      /**
+       * Why, in English for logs.
+       */
       detail: string;
       t: "stopped";
     }
@@ -189,6 +236,9 @@ export type ServerMessage =
     }
   | {
       code: WarningCode;
+      /**
+       * What went wrong, in English for logs.
+       */
       detail: string;
       t: "warning";
     }
@@ -197,20 +247,47 @@ export type ServerMessage =
       t: "pong";
     }
   | {
+      /**
+       * How long the frame took to encode, in microseconds.
+       */
       encodeMicros: number;
+      /**
+       * The `seq` of the last input passed on to the editor when the frame was handed to the encoder.
+       */
       input: number;
       t: "frame";
+      /**
+       * The frame's RTP timestamp.
+       */
       ts: number;
     }
   | {
+      /**
+       * Bytes encoded.
+       */
       bytes: number;
+      /**
+       * Frames the encoder refused or failed.
+       */
       dropped: number;
+      /**
+       * The time spent encoding, in microseconds.
+       */
       encodeMicros: number;
+      /**
+       * Frames encoded.
+       */
       frames: number;
       t: "stats";
+      /**
+       * Seconds since the session started.
+       */
       uptime: number;
     }
   | {
+      /**
+       * Whether it plays the file as if the chain were not there.
+       */
       bypass: boolean;
       /**
        * The file's length before the tail room.
@@ -220,6 +297,9 @@ export type ServerMessage =
        * The file playing, of the `files` the preview may play.
        */
       file: number;
+      /**
+       * How many files the preview may play.
+       */
       files: number;
       /**
        * The application's ID of the file.
@@ -229,8 +309,14 @@ export type ServerMessage =
        * The file's length with the tail room after it.
        */
       length: number;
+      /**
+       * Whether it plays the file over and over.
+       */
       loop: boolean;
       playing: boolean;
+      /**
+       * Where the preview stands.
+       */
       position: number;
       t: "transport";
     };
@@ -239,11 +325,15 @@ export type PointerButton = "left" | "right" | "middle";
 export type WheelStep = "line" | "point";
 /**
  * A message from the viewer: input to the shown editor, answers to its menus and panels, and the preview's controls.
- * Inputs carry a sequence number that the frames encoded after the sender applied it repeat back.
+ * Inputs carry a sequence number that the frames encoded after the sender applied it repeat back, and modifiers as
+ * bits: 1 Shift, 2 Control, 4 Option, 8 Command, 16 Caps Lock.
  */
 export type ViewerMessage =
   | {
       button: PointerButton;
+      /**
+       * The click count of a down or up: 2 for the second click of a double click.
+       */
       clicks: number;
       kind: PointerAction;
       mods: number;
@@ -270,11 +360,23 @@ export type ViewerMessage =
       y: number;
     }
   | {
+      /**
+       * The characters it types with Shift but no other modifier, as AppKit's `charactersIgnoringModifiers`.
+       */
       bare: string;
+      /**
+       * The characters it types, as AppKit's `characters`.
+       */
       chars: string;
+      /**
+       * Its macOS virtual key code.
+       */
       code: number;
       down: boolean;
       mods: number;
+      /**
+       * Whether the key is held and repeats.
+       */
       repeat: boolean;
       seq: number;
       t: "key";
@@ -376,10 +478,23 @@ export type ProblemCode = "START_FAILED";
  * One item of a menu the plugin opened.
  */
 export interface MenuItem {
+  /**
+   * Whether it can be chosen.
+   */
   enabled: boolean;
+  /**
+   * Its place among all its menu's items, hidden ones included: `menu-choose` names items by it, as titles may be
+   * empty or repeat.
+   */
   index: number;
+  /**
+   * Whether it is a separator line.
+   */
   separator: boolean;
   state: MenuItemState;
+  /**
+   * The items of its submenu, if it opens one.
+   */
   submenu: MenuItem[];
   title: string;
 }
@@ -387,15 +502,30 @@ export interface MenuItem {
  * A window the plugin has open.
  */
 export interface WindowInfo {
+  /**
+   * Its height, in points.
+   */
   h: number;
+  /**
+   * The window's number, which stays the same while the window exists.
+   */
   id: number;
   kind: WindowKind;
   /**
-   * The window lies outside the session's region.
+   * Part of the window lies outside the session's region, which is not captured.
    */
   outside: boolean;
+  /**
+   * Its width, in points.
+   */
   w: number;
+  /**
+   * Its left edge, in points from the region's.
+   */
   x: number;
+  /**
+   * Its top edge, in points from the region's.
+   */
   y: number;
 }
 /**
@@ -556,7 +686,7 @@ export interface EditorRequest {
   slot: number;
 }
 /**
- * A plug-in to load into a slot.
+ * A plugin to load into a slot.
  */
 export interface InsertRequest {
   plugin: {
@@ -564,7 +694,7 @@ export interface InsertRequest {
     format: "vst3" | "audio-unit" | "clap";
   };
   /**
-   * Where the plug-in goes; the chain's length appends it.
+   * Where the plugin goes; the chain's length appends it.
    */
   slot: number;
   /**
@@ -584,11 +714,11 @@ export interface Offer {
 }
 export interface OpenChain {
   /**
-   * The plug-ins the session starts with, in order.
+   * The plugins the session starts with, in order.
    */
   slots: OpenSlot[];
   /**
-   * The slot whose plug-in turns a mono chain stereo, counted from 0.
+   * The slot whose plugin turns a mono chain stereo, counted from 0.
    */
   stereoFrom?: number | null;
 }
@@ -651,7 +781,7 @@ export interface PermissionsResponse {
   screenRecording: boolean;
 }
 /**
- * A plug-in sessions may load, as the management API lists it.
+ * A plugin sessions may load, as the management API lists it.
  */
 export interface ListedPlugin {
   name: string;
@@ -660,7 +790,7 @@ export interface ListedPlugin {
     format: "vst3" | "audio-unit" | "clap";
   };
   /**
-   * Empty when the plug-in names none.
+   * Empty when the plugin names none.
    */
   vendor: string;
 }
@@ -687,7 +817,7 @@ export interface Problem {
   slot?: number;
 }
 /**
- * A plug-in to load into a slot.
+ * A plugin to load into a slot.
  */
 export interface ReplaceRequest {
   plugin: {

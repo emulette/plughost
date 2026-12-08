@@ -8,7 +8,7 @@ use std::time::Duration;
 use plughost::{HostIdentity, PluginId, PluginRef, Timeouts};
 use serde::Serialize;
 
-/// The most plug-ins a chain holds.
+/// The most plugins a chain holds.
 const MOST_PLUGINS: usize = 5;
 /// How long a session lives without anything a person did.
 const IDLE_LIMIT: Duration = Duration::from_secs(5 * 60);
@@ -20,14 +20,14 @@ const BIT_RATE: i32 = 8_000_000;
 /// waits 16 ms longer on average for the next capture.
 const MAX_FPS: f64 = 60.0;
 
-/// A plug-in sessions may load, as the management API lists it.
+/// A plugin sessions may load, as the management API lists it.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ListedPlugin {
     #[cfg_attr(test, schemars(schema_with = "crate::schema::plugin_id"))]
     pub plugin: PluginId,
     pub name: String,
-    /// Empty when the plug-in names none.
+    /// Empty when the plugin names none.
     pub vendor: String,
     /// Where it is installed.
     #[serde(skip)]
@@ -52,11 +52,11 @@ pub struct TurnKey {
 pub struct SenderConfig {
     /// The plughost helper executable.
     pub helper: PathBuf,
-    /// How the sender names itself to plug-ins.
+    /// How the sender names itself to plugins.
     pub host: HostIdentity,
     /// The bearer token the management API takes.
     pub management_key: String,
-    /// The plug-ins sessions may load.
+    /// The plugins sessions may load.
     pub plugins: Vec<ListedPlugin>,
     pub timeouts: Timeouts,
     pub most_plugins: usize,

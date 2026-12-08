@@ -1,5 +1,5 @@
 /**
- * Plays a plug-in session's preview: a ring of interleaved stereo frames that
+ * Plays a plugin session's preview: a ring of interleaved stereo frames that
  * starts once 160 ms are buffered, over the network's jitter. A buffer 100 ms
  * past that is cut back to it, so what piles up in a burst does not stay as delay.
  */

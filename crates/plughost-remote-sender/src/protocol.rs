@@ -23,8 +23,11 @@ use crate::wire::{
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum PointerAction {
+    /// A button went down.
     Down,
+    /// The button that went down came up.
     Up,
+    /// The pointer moved, dragging while a button is down.
     Move,
 }
 
@@ -32,8 +35,11 @@ pub enum PointerAction {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum PointerButton {
+    /// The primary button.
     Left,
+    /// The secondary button.
     Right,
+    /// The wheel's button.
     Middle,
 }
 
@@ -41,31 +47,39 @@ pub enum PointerButton {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum WheelStep {
+    /// Lines, as a mouse wheel's notches turn.
     Line,
+    /// Region points, as a trackpad scrolls.
     Point,
 }
 
 /// A message from the viewer: input to the shown editor, answers to its menus and panels, and the preview's controls.
-/// Inputs carry a sequence number that the frames encoded after the sender applied it repeat back.
+/// Inputs carry a sequence number that the frames encoded after the sender applied it repeat back, and modifiers as
+/// bits: 1 Shift, 2 Control, 4 Option, 8 Command, 16 Caps Lock.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "t", rename_all = "kebab-case")]
 pub enum FromViewer {
+    /// A button went down or up, or the pointer moved, at `x`, `y` in region points. An up releases the button held,
+    /// and a move drags it; neither reads `button`, and a move does not read `clicks`.
     Pointer {
         seq: u64,
         kind: PointerAction,
         button: PointerButton,
         x: f64,
         y: f64,
+        /// The click count of a down or up: 2 for the second click of a double click.
         clicks: u32,
         mods: u32,
     },
+    /// The pointer moved by `dx`, `dy` points without a place, as in a drag the plugin hides the cursor for.
     Motion {
         seq: u64,
         dx: f64,
         dy: f64,
         mods: u32,
     },
+    /// The wheel or a trackpad scrolled by `dx`, `dy` at `x`, `y`.
     Wheel {
         seq: u64,
         x: f64,
@@ -75,70 +89,59 @@ pub enum FromViewer {
         unit: WheelStep,
         mods: u32,
     },
+    /// A key went down or up.
     Key {
         seq: u64,
         down: bool,
+        /// Its macOS virtual key code.
         code: u16,
+        /// The characters it types, as AppKit's `characters`.
         chars: String,
+        /// The characters it types with Shift but no other modifier, as AppKit's `charactersIgnoringModifiers`.
         bare: String,
+        /// Whether the key is held and repeats.
         repeat: bool,
         mods: u32,
     },
-    Text {
-        seq: u64,
-        text: String,
-    },
-    Mods {
-        seq: u64,
-        mods: u32,
-    },
+    /// Text typed without a key AppKit knows, or composed by an input method.
+    Text { seq: u64, text: String },
+    /// The modifiers held changed with no other input.
+    Mods { seq: u64, mods: u32 },
+    /// Releases a held button, the keys down and the modifiers, as when the viewer lost the focus.
     Release,
-    MenuChoose {
-        menu: u64,
-        path: Vec<usize>,
-    },
-    MenuClose {
-        menu: u64,
-    },
-    /// Moves a window the plug-in opened, by its `id` in `windows`, so its top-left corner is at `x`, `y`: input
+    /// Chooses the item of an open menu at `path`: an item's `index` in the menu, then one in its submenu, and so on to
+    /// the item chosen.
+    MenuChoose { menu: u64, path: Vec<usize> },
+    /// Closes an open menu without a choice.
+    MenuClose { menu: u64 },
+    /// Moves a window the plugin opened, by its `id` in `windows`, so its top-left corner is at `x`, `y`: input
     /// cannot drag a title bar, which the window server tracks.
-    WindowMove {
-        window: u64,
-        x: f64,
-        y: f64,
-    },
-    /// Closes a window the plug-in opened, by its `id` in `windows`, as its close button does.
-    WindowClose {
-        window: u64,
-    },
+    WindowMove { window: u64, x: f64, y: f64 },
+    /// Closes a window the plugin opened, by its `id` in `windows`, as its close button does.
+    WindowClose { window: u64 },
     /// Names of entries in the folder the panel listed, or none to cancel.
     PanelAnswer {
         panel: u64,
         names: Option<Vec<String>>,
     },
+    /// Asks for a key frame, as when the browser lost a picture it needs. It and `ping` are not a person's action, which
+    /// the idle limit counts from.
     KeyFrame,
-    Ping {
-        c: f64,
-    },
-    /// Plays the preview from where it stands; from the file's start, after the plug-ins are reset.
+    /// Asks for a `pong` with the same `c`, such as the viewer's clock, to time the round trip.
+    Ping { c: f64 },
+    /// Plays the preview from where it stands; from the file's start, after the plugins are reset.
     Play,
+    /// Stops the preview where it stands.
     Stop,
     /// Moves the preview to `position` seconds into the file.
-    Seek {
-        position: f64,
-    },
+    Seek { position: f64 },
     /// Plays the file over and over, or once.
-    Loop {
-        on: bool,
-    },
+    Loop { on: bool },
     /// Plays the file as if the chain were not there, or through it.
-    Bypass {
-        on: bool,
-    },
-    /// Plays the target's file `index` from its start.
-    File {
-        index: usize,
-    },
+    Bypass { on: bool },
+    /// Puts the preview at the start of its file `index`, of the `files` the `transport` message counts; it plays on
+    /// if it was playing.
+    File { index: usize },
 }
 
 /// Whether `name` names an entry of a folder and nothing outside it.

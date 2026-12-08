@@ -366,7 +366,7 @@
     "insertRequest": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
-      "description": "A plug-in to load into a slot.",
+      "description": "A plugin to load into a slot.",
       "properties": {
         "plugin": {
           "properties": {
@@ -389,7 +389,7 @@
           "type": "object"
         },
         "slot": {
-          "description": "Where the plug-in goes; the chain's length appends it.",
+          "description": "Where the plugin goes; the chain's length appends it.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -455,14 +455,14 @@
           "additionalProperties": false,
           "properties": {
             "slots": {
-              "description": "The plug-ins the session starts with, in order.",
+              "description": "The plugins the session starts with, in order.",
               "items": {
                 "$ref": "#/$defs/OpenSlot"
               },
               "type": "array"
             },
             "stereoFrom": {
-              "description": "The slot whose plug-in turns a mono chain stereo, counted from 0.",
+              "description": "The slot whose plugin turns a mono chain stereo, counted from 0.",
               "format": "uint",
               "minimum": 0,
               "type": [
@@ -737,7 +737,7 @@
     "pluginsResponse": {
       "$defs": {
         "ListedPlugin": {
-          "description": "A plug-in sessions may load, as the management API lists it.",
+          "description": "A plugin sessions may load, as the management API lists it.",
           "properties": {
             "name": {
               "type": "string"
@@ -763,7 +763,7 @@
               "type": "object"
             },
             "vendor": {
-              "description": "Empty when the plug-in names none.",
+              "description": "Empty when the plugin names none.",
               "type": "string"
             }
           },
@@ -858,7 +858,7 @@
     "replaceRequest": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
-      "description": "A plug-in to load into a slot.",
+      "description": "A plugin to load into a slot.",
       "properties": {
         "plugin": {
           "properties": {

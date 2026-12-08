@@ -12,31 +12,30 @@ pub(crate) const LOCK_POISONED: &str =
     "a sender lock was poisoned by a panic; the state it guards is used as the panic left it";
 pub(crate) const HMAC_KEY: &str = "HMAC takes a key of any length";
 pub(crate) const WIRE_SERIALIZE: &str = "a message to a viewer always serializes";
-pub(crate) const HELPER_REPORTED: &str = "the plug-in host reported";
-pub(crate) const DIAGNOSTICS_UNREAD: &str = "the plug-in host's reports could not be read";
-pub(crate) const DIAGNOSTICS_DROPPED: &str = "the plug-in host dropped reports it had no room for";
-pub(crate) const NOT_RESET: &str = "the plug-ins were not reset under the preview";
+pub(crate) const HELPER_REPORTED: &str = "the plugin host reported";
+pub(crate) const DIAGNOSTICS_UNREAD: &str = "the plugin host's reports could not be read";
+pub(crate) const DIAGNOSTICS_DROPPED: &str = "the plugin host dropped reports it had no room for";
+pub(crate) const NOT_RESET: &str = "the plugins were not reset under the preview";
 pub(crate) const NOT_UNDONE: &str = "a refused change was not undone";
 pub(crate) const NO_UNDO_STATE: &str =
-    "the plug-in's state was not saved, so undoing the change loads it as it loads";
+    "the plugin's state was not saved, so undoing the change loads it as it loads";
 pub(crate) const PREVIEW_NOT_STARTED: &str = "the preview did not start again";
 
 pub(crate) const UNAUTHORIZED: &str = "the management key is missing or wrong";
-pub(crate) const NO_PLUGIN: &str = "a plug-in of the chain is not installed";
+pub(crate) const NO_PLUGIN: &str = "a plugin of the chain is not installed";
 pub(crate) const CHAIN_SIZE: &str =
-    "a chain holds at least one plug-in and no more than the sender allows";
+    "a chain holds at least one plugin and no more than the sender allows";
 pub(crate) const NO_SESSION: &str = "no such session";
 pub(crate) const NO_ROOM: &str = "every session display is in use";
 pub(crate) const BAD_TOKEN: &str =
     "the session token is missing, malformed, expired or for another session";
-pub(crate) const STATES_COUNT: &str =
-    "a confirmation names one place for each plug-in of the chain";
+pub(crate) const STATES_COUNT: &str = "a confirmation names one place for each plugin of the chain";
 pub(crate) const NO_SLOT: &str = "the chain has no such slot";
 pub(crate) const START_STOPPED: &str = "the session's start ended before it finished";
 pub(crate) const BAD_OFFER: &str = "the offer is not a session description of an offer";
 
 pub(crate) const NO_DISPLAYS: &str =
-    "no display for plug-in editor sessions: connect one besides the built-in and the main display";
+    "no display for plugin editor sessions: connect one besides the built-in and the main display";
 const VIEWER_ORIGIN: &str = "a viewer origin is not a header value";
 const RANDOM: &str = "the system gave no random bytes";
 
@@ -53,9 +52,9 @@ const RTC: &str = "the WebRTC answer could not be made";
 const RTC_NO_ANSWER: &str = "the WebRTC stack has no local description after answering";
 
 const SESSION_ENDED: &str = "the session has ended";
-const CHAIN_FULL: &str = "the chain already holds as many plug-ins as the sender allows";
-const LAYOUT_REFUSED: &str = "a plug-in refused the channels it was to be prepared with";
-const CHANNELS: &str = "plug-ins take one or two channels, and the preview is in";
+const CHAIN_FULL: &str = "the chain already holds as many plugins as the sender allows";
+const LAYOUT_REFUSED: &str = "a plugin refused the channels it was to be prepared with";
+const CHANNELS: &str = "plugins take one or two channels, and the preview is in";
 
 /// Why a sender was not made.
 #[derive(Debug)]
@@ -83,7 +82,7 @@ impl std::error::Error for SenderError {}
 /// Why a session did not start.
 #[derive(Debug)]
 pub enum SessionError {
-    /// The helper or a plug-in refused: the chain, its region, its editor or its remote session.
+    /// The helper or a plugin refused: the chain, its region, its editor or its remote session.
     Plugin(plughost::Error),
     Capture(CaptureError),
     /// The window server did not list the editor's window in time.
@@ -115,7 +114,7 @@ impl From<plughost::Error> for SessionError {
 /// Why a session did not open.
 #[derive(Debug)]
 pub enum OpenError {
-    /// The chain holds no plug-in or more than the sender allows.
+    /// The chain holds no plugin or more than the sender allows.
     ChainSize,
     /// The stereo start names no slot of the chain.
     NoSlot,
@@ -148,11 +147,11 @@ impl std::error::Error for OpenError {}
 pub enum ChangeError {
     /// The session ended before the request was answered.
     Ended,
-    /// The chain holds as many plug-ins as it may.
+    /// The chain holds as many plugins as it may.
     Full,
-    /// A plug-in refused the layout it was to be prepared with; what it refused, and plughost's error.
+    /// A plugin refused the layout it was to be prepared with; what it refused, and plughost's error.
     Layout(Refusal, plughost::Error),
-    /// The chain was to be prepared for this many channels; plug-ins take one or two.
+    /// The chain was to be prepared for this many channels; plugins take one or two.
     Channels(usize),
     /// The chain has no slot of the number asked for.
     NoSlot,
@@ -161,7 +160,7 @@ pub enum ChangeError {
     Plugin(plughost::Error),
 }
 
-/// The plug-in at chain position `slot` refused to be prepared taking `input` and giving `output`.
+/// The plugin at chain position `slot` refused to be prepared taking `input` and giving `output`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Refusal {
     pub slot: usize,

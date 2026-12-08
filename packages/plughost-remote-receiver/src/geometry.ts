@@ -4,7 +4,7 @@ const TITLE_BAR_HEIGHT = 28;
 /** How much of a moved window's width stays in the region, in points, so its header can be grabbed again. */
 const KEEP_IN_REGION = 64;
 
-/** How often a drag tells the plug-in server where the window goes. */
+/** How often a drag tells the plugin server where the window goes. */
 const MOVE_SEND_MS = 50;
 
 export interface RemotePoint {
@@ -26,7 +26,7 @@ export interface RemoteFrame {
 }
 
 /**
- * A window the plug-in opened, titled (`dialog`) or borderless (`popup`),
+ * A window the plugin opened, titled (`dialog`) or borderless (`popup`),
  * that the viewer moves and closes for a person: input cannot reach a title
  * bar the window server tracks.
  */
@@ -88,14 +88,14 @@ export function headerCovered(
   );
 }
 
-/** A menu the plug-in opened, drawn by the viewer, and where its window is in region points. */
+/** A menu the plugin opened, drawn by the viewer, and where its window is in region points. */
 export interface RemoteMenuAt {
   x: number;
   y: number;
   width: number;
 }
 
-/** Where the viewer draws a menu, and the plug-in's menu windows it covers meanwhile. */
+/** Where the viewer draws a menu, and the plugin's menu windows it covers meanwhile. */
 export interface RemoteMenuPlacement {
   left: number;
   top: number;
@@ -104,7 +104,7 @@ export interface RemoteMenuPlacement {
 }
 
 /**
- * Where the viewer draws the menu the plug-in opened at `at`, or over its
+ * Where the viewer draws the menu the plugin opened at `at`, or over its
  * root menu window when the menu named no frame. The real menu cannot be
  * chosen by input, so every menu window is covered. None without a place.
  */

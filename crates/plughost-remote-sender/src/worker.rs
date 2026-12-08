@@ -1,12 +1,12 @@
 //! The thread a session's chain lives on, since its requests block: it changes the chain's slots, its stereo start
-//! and its slots' bypass, switches the shown editor, saves the plug-ins' states, changes the file the preview plays,
-//! resets the plug-ins when the preview asks, and grows the region, one request at a time. It owns the capture and
+//! and its slots' bypass, switches the shown editor, saves the plugins' states, changes the file the preview plays,
+//! resets the plugins when the preview asks, and grows the region, one request at a time. It owns the capture and
 //! the preview too, which end with it before the chain they read.
 //!
 //! The chain is prepared for the file the preview plays as a render prepares it: at the file's rate, laid out by
 //! [`chain_layout`] for the channels it is processed in and the stereo start. A slot change, a stereo start or a file
 //! of another format needs the realtime endpoint stopped and the chain prepared again, so around each one the preview
-//! stops and starts again; only the sound breaks meanwhile, the picture goes on. When a plug-in refuses the layout it
+//! stops and starts again; only the sound breaks meanwhile, the picture goes on. When a plugin refuses the layout it
 //! is to be prepared with, the change is undone and the chain prepared as it was. Preparing again replaces each
 //! slot's instance; plughost keeps the states and moves open editors to the new instances, and the shown editor is
 //! opened again in case one did not move.
@@ -39,7 +39,7 @@ const MENU_ROOM_BELOW: f64 = 280.0;
 /// How often the thread looks whether the preview wants a reset or the region should grow.
 const POLL: Duration = Duration::from_millis(10);
 
-/// A plug-in's saved state, as plughost persists it.
+/// A plugin's saved state, as plughost persists it.
 pub struct Saved {
     pub plugin: PluginId,
     pub state: Vec<u8>,
@@ -71,13 +71,13 @@ pub enum Request {
         slot: Option<usize>,
         reply: Reply<View>,
     },
-    /// Turns the slot's plug-in off (host bypass) or on.
+    /// Turns the slot's plugin off (host bypass) or on.
     Bypass {
         slot: usize,
         bypass: bool,
         reply: Reply<View>,
     },
-    /// Shows the editor of the slot's plug-in in place of the one shown.
+    /// Shows the editor of the slot's plugin in place of the one shown.
     Show {
         slot: usize,
         reply: Reply<View>,
@@ -97,11 +97,11 @@ pub enum Request {
 
 pub type Reply<T> = oneshot::Sender<Result<T, ChangeError>>;
 
-/// How to undo a change whose chain a plug-in refused.
+/// How to undo a change whose chain a plugin refused.
 enum Undo {
     /// Remove the slot inserted.
     Remove(usize),
-    /// Load the plug-in that was in the slot again, inserting a slot for it when it was removed.
+    /// Load the plugin that was in the slot again, inserting a slot for it when it was removed.
     Restore {
         slot: usize,
         insert: bool,
@@ -128,7 +128,7 @@ pub struct Worker {
     pub region: Arc<Mutex<Rect>>,
     pub tile: Region,
     pub view: Arc<Mutex<View>>,
-    /// The plug-ins, in slot order, as loaded: to load one again when a change is undone.
+    /// The plugins, in slot order, as loaded: to load one again when a change is undone.
     pub references: Vec<PluginRef>,
     /// The rate and layout the chain is prepared with; none while it is not.
     pub prepared: Option<(u32, ChainLayout)>,
@@ -136,7 +136,7 @@ pub struct Worker {
     pub reset_failed: bool,
     /// Set when a window lies outside the region.
     pub grow: Arc<AtomicBool>,
-    /// The most plug-ins the chain may hold.
+    /// The most plugins the chain may hold.
     pub most_plugins: usize,
 }
 
@@ -155,10 +155,10 @@ pub fn editor_region(tile: Rect, width: f64, height: f64) -> Rect {
     )
 }
 
-/// The layout of `plugins` plug-ins processing `channels`, one or two. In stereo every plug-in takes and gives
-/// stereo. In mono every plug-in takes and gives mono, unless the chain has a stereo start `stereo_from`: the plug-in
-/// there takes mono and gives stereo, and every plug-in after it takes and gives stereo. A stereo start past the last
-/// plug-in leaves the whole chain mono, and in stereo the stereo start is not used.
+/// The layout of `plugins` plugins processing `channels`, one or two. In stereo every plugin takes and gives
+/// stereo. In mono every plugin takes and gives mono, unless the chain has a stereo start `stereo_from`: the plugin
+/// there takes mono and gives stereo, and every plugin after it takes and gives stereo. A stereo start past the last
+/// plugin leaves the whole chain mono, and in stereo the stereo start is not used.
 fn chain_layout(
     channels: usize,
     plugins: usize,
@@ -267,7 +267,7 @@ fn shifted(index: usize, from: usize, to: usize) -> usize {
     }
 }
 
-/// A plug-in as a slot of the chain loads it: in its state, on.
+/// A plugin as a slot of the chain loads it: in its state, on.
 pub fn chain_slot(slot: &Slot) -> ChainSlot {
     let chain_slot = ChainSlot::new(slot.plugin.clone()).with_host_bypass(slot.bypass);
     match &slot.state {
@@ -301,8 +301,8 @@ impl Worker {
         drop(self.chain);
     }
 
-    /// Resets the plug-ins under the running endpoint when the preview asks, before it plays a file from its start,
-    /// or when the endpoint waits for it, as after a plug-in announced another latency.
+    /// Resets the plugins under the running endpoint when the preview asks, before it plays a file from its start,
+    /// or when the endpoint waits for it, as after a plugin announced another latency.
     fn resync_when_wanted(&mut self) {
         let asked = self.timing.reset_wanted.load(Ordering::Acquire);
         let waiting = !self.reset_failed
@@ -328,7 +328,7 @@ impl Worker {
         self.timing.reset_wanted.store(false, Ordering::Release);
     }
 
-    /// Logs what the helper and its plug-ins reported since last asked, debugging and status left out: such as the
+    /// Logs what the helper and its plugins reported since last asked, debugging and status left out: such as the
     /// machine's mouse still reaching the editors because this process has no accessibility access.
     fn log_diagnostics(&mut self) {
         let batch = match self.chain.take_diagnostics() {
@@ -457,7 +457,7 @@ impl Worker {
     }
 
     /// Makes a change with the preview stopped and starts the preview again for the chain it leaves. A change the
-    /// chain refuses, or one whose layout a plug-in refuses, leaves the chain as it was; a preview that does not start
+    /// chain refuses, or one whose layout a plugin refuses, leaves the chain as it was; a preview that does not start
     /// for another reason leaves the change made and the viewers warned.
     fn change(
         &mut self,
@@ -540,7 +540,7 @@ impl Worker {
         }
     }
 
-    /// The plug-in in the slot as it is now, to load it again if a change is undone: its bypass, and its state
+    /// The plugin in the slot as it is now, to load it again if a change is undone: its bypass, and its state
     /// unless it does not save one, when it would come back as it loads.
     fn as_it_is(&mut self, slot: usize) -> Result<ChainSlot, ChangeError> {
         let reference = self
@@ -618,7 +618,7 @@ impl Worker {
                 plugin: Box::new(removed),
             })
         })?;
-        // The removed plug-in's editor closed with it: the plug-in now in its place, or the last, is shown.
+        // The removed plugin's editor closed with it: the plugin now in its place, or the last, is shown.
         if slot == shown {
             let last = locks::lock(&self.view).plugins.len() - 1;
             self.show(slot.min(last))?;
@@ -636,7 +636,7 @@ impl Worker {
             let mut view = locks::lock(&worker.view);
             let plugin = view.plugins.remove(from);
             view.plugins.insert(to, plugin);
-            // A moved plug-in takes its editor and its stereo start along.
+            // A moved plugin takes its editor and its stereo start along.
             view.shown = shifted(view.shown, from, to);
             view.stereo_from = view.stereo_from.map(|start| shifted(start, from, to));
             Ok(Undo::Move { from: to, to: from })
@@ -666,7 +666,7 @@ impl Worker {
         Ok(self.told())
     }
 
-    /// Turns the slot's plug-in off or on; the realtime endpoint crossfades.
+    /// Turns the slot's plugin off or on; the realtime endpoint crossfades.
     fn bypass(&mut self, slot: usize, bypass: bool) -> Result<View, ChangeError> {
         if slot >= locks::lock(&self.view).plugins.len() {
             return Err(ChangeError::NoSlot);
@@ -750,7 +750,7 @@ impl Worker {
     }
 
     /// Grows the region to `to`, so windows that lie outside it come into the capture, and tells the viewers its new
-    /// size. The capture grows at once; the chain's region follows, which waits while the plug-in runs a dialog's
+    /// size. The capture grows at once; the chain's region follows, which waits while the plugin runs a dialog's
     /// or a panel's loop. Input keeps its origin, the tile's corner. A region already that size stays.
     fn grow_to(&mut self, to: Rect) {
         if *locks::lock(&self.region) == to {
@@ -781,12 +781,12 @@ mod tests {
 
     #[test]
     fn the_shown_slot_follows_a_move() {
-        // The shown plug-in itself moves.
+        // The shown plugin itself moves.
         assert_eq!(shifted(1, 1, 3), 3);
-        // A plug-in between the two ends steps toward where the moved one came from.
+        // A plugin between the two ends steps toward where the moved one came from.
         assert_eq!(shifted(2, 1, 3), 1);
         assert_eq!(shifted(2, 3, 1), 3);
-        // A plug-in outside the move stays.
+        // A plugin outside the move stays.
         assert_eq!(shifted(0, 1, 3), 0);
         assert_eq!(shifted(4, 3, 1), 4);
     }
@@ -802,7 +802,7 @@ mod tests {
         assert_eq!(editor_region(tile, 1150.0, 690.0), tile);
     }
 
-    /// The preview through real plug-ins in the helper, with Apple's AUPeakLimiter, which every Mac has and which has
+    /// The preview through real plugins in the helper, with Apple's AUPeakLimiter, which every Mac has and which has
     /// latency. They need the helper built by `scripts/build-helper.sh`, so they are ignored unless asked for
     /// (`cargo test -p plughost-remote-sender -- --include-ignored`).
     mod real_chain {
@@ -819,7 +819,7 @@ mod tests {
 
         use super::super::*;
 
-        const HELPER_MISSING: &str = "the plug-in helper is not built; run scripts/build-helper.sh";
+        const HELPER_MISSING: &str = "the plugin helper is not built; run scripts/build-helper.sh";
         /// How far apart a preview and a render may be, sample by sample, once aligned: the 16-bit samples the
         /// viewer gets and the resampler's edges.
         const CLOSE: f32 = 0.01;
@@ -1053,7 +1053,7 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "spawns the plug-in helper"]
+        #[ignore = "spawns the plugin helper"]
         fn a_file_previewed_sounds_as_its_render() {
             let samples = tone(48_000);
             let expected = rendered(&samples, 48_000);
@@ -1068,7 +1068,7 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "spawns the plug-in helper"]
+        #[ignore = "spawns the plugin helper"]
         fn a_file_at_another_rate_is_previewed_at_its_rate_and_heard_at_48_khz() {
             let samples = tone(44_100);
             let expected = resampled(rendered(&samples, 44_100), 44_100, 48_000);
@@ -1081,7 +1081,7 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "spawns the plug-in helper"]
+        #[ignore = "spawns the plugin helper"]
         fn the_whole_chain_bypassed_is_the_file_itself() {
             let samples = tone(48_000);
 
@@ -1093,7 +1093,7 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "spawns the plug-in helper"]
+        #[ignore = "spawns the plugin helper"]
         fn bypassing_the_chain_while_it_plays_keeps_the_place_in_the_file() {
             let samples = tone(48_000);
             let expected = rendered(&samples, 48_000);
@@ -1113,8 +1113,8 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "spawns the plug-in helper"]
-        fn a_plug_in_that_gives_no_mono_refuses_a_mono_chain_but_takes_the_stereo_start() {
+        #[ignore = "spawns the plugin helper"]
+        fn a_plugin_that_gives_no_mono_refuses_a_mono_chain_but_takes_the_stereo_start() {
             // AUMatrixReverb takes mono but gives only stereo.
             let reverb = apple_effect("mrev");
             let mut chain = Chain::spawn(

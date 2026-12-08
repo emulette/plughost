@@ -1,4 +1,4 @@
-//! What the application a sender runs in does for it: where the plug-ins' states are kept, and what the preview plays.
+//! What the application a sender runs in does for it: where the plugins' states are kept, and what the preview plays.
 
 use std::any::Any;
 use std::fmt;
@@ -61,7 +61,7 @@ pub struct OpenedPreview {
 /// The application's side of a sender.
 #[async_trait::async_trait]
 pub trait App: Send + Sync + 'static {
-    /// The plug-in state `reference` names, as an open names the state a slot starts in.
+    /// The plugin state `reference` names, as an open names the state a slot starts in.
     async fn load_state(&self, reference: &Value) -> Result<PluginState, Problem>;
 
     /// Keeps `state` where `reference` says, as a confirmation names a place for each slot's state.

@@ -362,7 +362,7 @@ fn every_viewer_message() -> Vec<Value> {
         json!({ "t": "wheel", "seq": 3, "x": 1.0, "y": 2.0, "dx": 0.0, "dy": 3.0, "unit": "line", "mods": 0 }),
         json!({ "t": "key", "seq": 4, "down": true, "code": 0, "chars": "a", "bare": "a", "repeat": false, "mods": 0 }),
         json!({ "t": "text", "seq": 5, "text": "한" }),
-        json!({ "t": "mods", "seq": 6, "mods": 131_072 }),
+        json!({ "t": "mods", "seq": 6, "mods": 9 }),
         json!({ "t": "release" }),
         json!({ "t": "menu-choose", "menu": 5, "path": [0, 1] }),
         json!({ "t": "menu-close", "menu": 5 }),
