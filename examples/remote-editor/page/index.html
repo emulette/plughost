@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>plughost remote editor example</title>
+    <link rel="stylesheet" href="/page/style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "plughost-remote-receiver": "/receiver/index.js",
+          "zod": "/zod/index.js"
+        }
+      }
+    </script>
+    <script type="module" src="/page/main.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>plughost remote editor</h1>
+      <p class="warning">
+        An example: no sign-in and no limits. Do not run it where others can reach it.
+      </p>
+      <p id="status" role="status"></p>
+    </header>
+    <main>
+      <aside>
+        <section>
+          <h2>Files</h2>
+          <p class="hint">WAV files the preview plays and the renders take.</p>
+          <ul id="files" class="list"></ul>
+          <label class="button">
+            Upload WAV…
+            <input id="upload" type="file" accept=".wav,audio/wav" multiple hidden />
+          </label>
+        </section>
+        <section>
+          <h2>Plugins</h2>
+          <input id="search" type="search" placeholder="Filter" />
+          <ul id="plugins" class="list scroll"></ul>
+        </section>
+        <section>
+          <h2>Saved chains</h2>
+          <ul id="chains" class="list"></ul>
+        </section>
+      </aside>
+      <div class="work">
+        <section id="chain-bar" class="bar"></section>
+        <section id="transport" class="bar"></section>
+        <section class="editor">
+          <div id="stage" class="stage" hidden>
+            <video id="picture" tabindex="0" muted playsinline autoplay aria-label="Plugin editor"></video>
+            <div id="overlays"></div>
+          </div>
+          <p id="empty" class="hint">
+            Choose a file, add plugins to the chain and open it to work their editors here.
+          </p>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>
