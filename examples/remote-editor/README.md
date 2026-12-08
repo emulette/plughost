@@ -51,7 +51,7 @@ show a window to answer. Later starts load only the plugins that are new or have
 
 From another machine, the page needs HTTPS, as browsers give audio worklets only to secure pages:
 pass `--listen 0.0.0.0:8480 --cert cert.pem --key key.pem` with a certificate the browser trusts
-and its PKCS #8 key (as [mkcert](https://github.com/FiloSottile/mkcert) makes them). Outside one
+and its PEM private key (as [mkcert](https://github.com/FiloSottile/mkcert) makes them). Outside one
 network, give the connections a TURN server: `--turn-url` with `--turn-secret` (coturn's
 `use-auth-secret`), or `--cloudflare-key-id` with `--cloudflare-token`. `--relay` has the page
 connect only through TURN, to try it.

@@ -28,7 +28,7 @@ pub struct Args {
     #[arg(long, requires = "key")]
     pub cert: Option<PathBuf>,
 
-    /// The certificate's PKCS #8 PEM private key.
+    /// The certificate's PEM private key.
     #[arg(long, requires = "cert")]
     pub key: Option<PathBuf>,
 

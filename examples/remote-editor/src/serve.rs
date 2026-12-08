@@ -181,7 +181,7 @@ fn shown(listen: SocketAddr) -> String {
 /// and at the end every session, which tells its viewers the example stopped.
 async fn serve(
     listener: tokio::net::TcpListener,
-    tls: Option<tokio_native_tls::TlsAcceptor>,
+    tls: Option<tokio_rustls::TlsAcceptor>,
     routes: Router,
     sender: Sender,
 ) -> std::io::Result<()> {

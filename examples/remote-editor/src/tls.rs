@@ -4,12 +4,17 @@
 use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::serve::Listener;
+use rustls::ServerConfig;
+use rustls::pki_types::pem::{self, PemObject};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
-use tokio_native_tls::{TlsAcceptor, TlsStream};
+use tokio_rustls::TlsAcceptor;
+use tokio_rustls::server::TlsStream;
 
 use crate::errors::ExampleError;
 
@@ -21,14 +26,24 @@ const AFTER_FAILURE: Duration = Duration::from_secs(1);
 /// Connections handshaken and not yet taken by the server.
 const WAITING: usize = 64;
 
-/// The TLS acceptor of the PEM certificate chain `cert` and PKCS #8 PEM key `key`.
+/// The TLS acceptor of the PEM certificate chain `cert` and PEM private key `key`. The key stays in memory: on macOS
+/// the system TLS would put it in a keychain of its own, whose password, made up at random, a locked keychain then
+/// asks the person at the Mac for.
 pub fn acceptor(cert: &Path, key: &Path) -> Result<TlsAcceptor, ExampleError> {
-    let cert = std::fs::read(cert).map_err(ExampleError::TlsFiles)?;
-    let key = std::fs::read(key).map_err(ExampleError::TlsFiles)?;
-    let identity =
-        native_tls::Identity::from_pkcs8(&cert, &key).map_err(ExampleError::TlsIdentity)?;
-    let acceptor = native_tls::TlsAcceptor::new(identity).map_err(ExampleError::TlsIdentity)?;
-    Ok(TlsAcceptor::from(acceptor))
+    let pem_error = |error| match error {
+        pem::Error::Io(error) => ExampleError::TlsFiles(error),
+        error => ExampleError::TlsPem(error),
+    };
+    let chain = CertificateDer::pem_file_iter(cert)
+        .map_err(pem_error)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(pem_error)?;
+    let key = PrivateKeyDer::from_pem_file(key).map_err(pem_error)?;
+    let config = ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(chain, key)
+        .map_err(ExampleError::TlsConfig)?;
+    Ok(TlsAcceptor::from(Arc::new(config)))
 }
 
 /// Connections over TLS. Each handshake runs on its own task, so a slow client holds up no other.

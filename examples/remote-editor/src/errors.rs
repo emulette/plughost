@@ -5,8 +5,8 @@ use std::path::PathBuf;
 const FOLDER: &str = "the example's folder could not be made";
 const NO_PAGE: &str = "the receiver package is not built; run `npm ci && npm run build` in packages/plughost-remote-receiver, or start the example with examples/remote-editor/run.sh";
 const TLS_FILES: &str = "the certificate or its key could not be read";
-const TLS_IDENTITY: &str =
-    "the certificate and key are not a PEM certificate chain and PKCS #8 key";
+const TLS_PEM: &str = "the certificate and key are not a PEM certificate chain and private key";
+const TLS_CONFIG: &str = "the certificate and key do not make a TLS server";
 const LISTEN: &str = "the example could not listen on";
 const RUNTIME: &str = "the async runtime did not start";
 const SERVER_THREAD: &str = "the server thread did not start";
@@ -40,7 +40,8 @@ pub enum ExampleError {
     Folder(PathBuf, io::Error),
     NoPage(PathBuf),
     TlsFiles(io::Error),
-    TlsIdentity(native_tls::Error),
+    TlsPem(rustls::pki_types::pem::Error),
+    TlsConfig(rustls::Error),
     Listen(String, io::Error),
     Runtime(io::Error),
     ServerThread(io::Error),
@@ -59,7 +60,8 @@ impl fmt::Display for ExampleError {
             Self::Folder(path, error) => write!(f, "{FOLDER} ({}): {error}", path.display()),
             Self::NoPage(path) => write!(f, "{NO_PAGE} (no {})", path.display()),
             Self::TlsFiles(error) => write!(f, "{TLS_FILES}: {error}"),
-            Self::TlsIdentity(error) => write!(f, "{TLS_IDENTITY}: {error}"),
+            Self::TlsPem(error) => write!(f, "{TLS_PEM}: {error}"),
+            Self::TlsConfig(error) => write!(f, "{TLS_CONFIG}: {error}"),
             Self::Listen(address, error) => write!(f, "{LISTEN} {address}: {error}"),
             Self::Runtime(error) => write!(f, "{RUNTIME}: {error}"),
             Self::ServerThread(error) => write!(f, "{SERVER_THREAD}: {error}"),
