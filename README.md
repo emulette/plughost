@@ -239,6 +239,7 @@ any additional terms or conditions.
 Apps that ship the helper must include the notices of the MIT-licensed
 [VST3 SDK headers](https://github.com/steinbergmedia/vst3sdk/blob/master/LICENSE.txt) and
 [CLAP headers](https://github.com/free-audio/clap/blob/main/LICENSE), and of the Rust dependencies
-linked into it.
+linked into it. Apps that ship `plughost-remote-sender` must include the notices of the Rust
+dependencies linked into it, which include BSD-3-Clause crates.
 
 VST is a registered trademark of Steinberg Media Technologies GmbH.
