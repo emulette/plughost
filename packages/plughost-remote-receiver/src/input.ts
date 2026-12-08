@@ -6,6 +6,15 @@ const CONTROL = 2;
 const OPTION = 4;
 const COMMAND = 8;
 
+/** `kVK_Delete`, the key Backspace is on a Mac. */
+const BACKSPACE_KEY_CODE = 51;
+
+/** The character AppKit gives for Backspace. */
+const BACKSPACE_CHARACTERS = "\u007f";
+
+/** Splits text into the characters a reader sees, which Backspace deletes one at a time. */
+const graphemes = new Intl.Segmenter();
+
 /** macOS virtual key codes by `KeyboardEvent.code`. */
 const KEY_CODES: Readonly<Record<string, number>> = {
   KeyA: 0,
@@ -59,7 +68,7 @@ const KEY_CODES: Readonly<Record<string, number>> = {
   Tab: 48,
   Space: 49,
   Backquote: 50,
-  Backspace: 51,
+  Backspace: BACKSPACE_KEY_CODE,
   Escape: 53,
   F17: 64,
   NumpadDecimal: 65,
@@ -149,7 +158,7 @@ const KEY_CHARACTERS: Readonly<Record<string, string>> = {
   NumpadEnter: "\u0003",
   Tab: "\t",
   Escape: "\u001b",
-  Backspace: "\u007f",
+  Backspace: BACKSPACE_CHARACTERS,
   // NSUpArrowFunctionKey and the other navigation keys' characters.
   ArrowUp: "\uf700",
   ArrowDown: "\uf701",
@@ -323,8 +332,10 @@ export interface RemoteInput {
  * cursor during a drag (an endless knob), the drag goes on as relative
  * motion under pointer lock. Keys go through a hidden textarea placed after
  * the picture, which takes the focus when the picture is pressed or focused:
- * a browser composes text with an input method only in an editable element,
- * and the composed text goes to the plugin as typed text.
+ * a browser composes text with an input method only in an editable element.
+ * What the input methods and keyboards without key codes (a phone's) write
+ * in it goes to the plugin as typed text, and what they take back as
+ * Backspace, since some build a syllable by replacing the text before it.
  */
 export function attachInput(
   surface: HTMLElement,
@@ -346,6 +357,7 @@ function keySink(surface: HTMLElement): HTMLTextAreaElement {
   if (label !== null) sink.setAttribute("aria-label", label);
   sink.setAttribute("autocomplete", "off");
   sink.setAttribute("autocapitalize", "off");
+  sink.setAttribute("autocorrect", "off");
   sink.spellcheck = false;
   sink.tabIndex = -1;
   Object.assign(sink.style, {
@@ -367,6 +379,8 @@ class SurfaceInput implements RemoteInput {
   /** Keys the plugin was told are down, whose release it must hear even if an input method takes it. */
   private readonly downKeys = new Set<string>();
   private composing = false;
+  /** The sink's text the plugin was sent; an edit of it goes out as Backspace and text. */
+  private typedText = "";
   private refocusing = false;
   private pressed = false;
   private button: PointerButton = "left";
@@ -413,14 +427,18 @@ class SurfaceInput implements RemoteInput {
     onSink("compositionstart", () => {
       this.composing = true;
     });
-    onSink("compositionend", (event) => this.composed(event));
-    // Text that comes in without a composition: an emoji picker, dictation, a paste from the menu.
+    onSink("compositionend", () => {
+      this.composing = false;
+      this.sendEdit();
+    });
+    // Besides a composition's end: a phone keyboard's letters, an emoji picker, dictation, a paste from the menu.
     onSink("input", (event) => {
-      if (!(event as InputEvent).isComposing) this.typed(sink.value);
+      if (!(event as InputEvent).isComposing) this.sendEdit();
     });
     onSink("blur", () => {
       if (this.refocusing) return;
       this.downKeys.clear();
+      this.forgetTyped();
       this.host.send({ t: "release" });
     });
     surface.after(sink);
@@ -502,6 +520,8 @@ class SurfaceInput implements RemoteInput {
       this.sink.blur();
       this.refocusing = false;
     }
+    // The press may move the plugin's caret away from the typed text.
+    this.forgetTyped();
     this.focusKeys({ x: event.clientX, y: event.clientY });
     if (this.host.dismissMenu()) return;
     const button = pointerButton(event.button);
@@ -581,6 +601,8 @@ class SurfaceInput implements RemoteInput {
       // release of a key it was told is down, or they would stay held for it.
       const released = !down && this.downKeys.has(event.code);
       if (!MODIFIER_KEYS.includes(event.key) && !released) return;
+    } else if (this.sinkTakes(event)) {
+      return;
     } else {
       // Every other key belongs to the plugin while the keys have focus, Escape included.
       event.preventDefault();
@@ -590,23 +612,60 @@ class SurfaceInput implements RemoteInput {
     const message = keyMessage(event, down, () => this.nextSeq());
     if (message === null) return;
     if (message.t === "key") {
-      if (down) this.downKeys.add(event.code);
-      else this.downKeys.delete(event.code);
+      if (down) {
+        this.downKeys.add(event.code);
+        // The key may move the plugin's caret away from the typed text.
+        this.forgetTyped();
+      } else if (!this.downKeys.delete(event.code)) {
+        return;
+      }
     }
     this.host.send(message);
   }
 
-  private composed(event: CompositionEvent): void {
-    this.composing = false;
-    this.sink.value = "";
-    if (event.data) {
-      this.host.send({ t: "text", seq: this.nextSeq(), text: event.data });
-    }
+  /**
+   * Whether the sink takes a key and sends what it writes: one without a key
+   * code, as a phone keyboard's letters are, and Backspace over typed text.
+   * An iPhone's Korean keyboard builds a syllable by deleting the letter
+   * before it and writing the two joined, so that letter must be in the sink.
+   */
+  private sinkTakes(event: KeyboardEvent): boolean {
+    if (MODIFIER_KEYS.includes(event.key)) return false;
+    if (KEY_CODES[event.code] === undefined) return true;
+    return event.code === "Backspace" && this.typedText !== "";
   }
 
-  private typed(text: string): void {
-    this.sink.value = "";
+  /** Sends the plugin the sink's edit of the typed text: Backspace for each character gone from its end, then the new ones. */
+  private sendEdit(): void {
+    const before = Array.from(graphemes.segment(this.typedText), (part) => part.segment);
+    const after = Array.from(graphemes.segment(this.sink.value), (part) => part.segment);
+    let kept = 0;
+    while (kept < before.length && kept < after.length && before[kept] === after[kept]) {
+      kept += 1;
+    }
+    for (let gone = kept; gone < before.length; gone += 1) {
+      for (const down of [true, false]) {
+        this.host.send({
+          t: "key",
+          seq: this.nextSeq(),
+          down,
+          code: BACKSPACE_KEY_CODE,
+          chars: BACKSPACE_CHARACTERS,
+          bare: BACKSPACE_CHARACTERS,
+          repeat: false,
+          mods: 0,
+        });
+      }
+    }
+    const text = after.slice(kept).join("");
     if (text) this.host.send({ t: "text", seq: this.nextSeq(), text });
+    this.typedText = this.sink.value;
+  }
+
+  /** Empties the sink, whose text the plugin's caret has moved away from. */
+  private forgetTyped(): void {
+    this.sink.value = "";
+    this.typedText = "";
   }
 
   /** A drag the plugin hides the cursor for goes on under pointer lock. */

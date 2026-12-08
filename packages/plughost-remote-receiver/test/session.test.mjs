@@ -307,26 +307,44 @@ test("the plugin hears the modifiers change and the keys it holds come up while 
   );
 });
 
-test("text that comes in without a composition goes as typed text", async () => {
+test("what a keyboard writes in the keys and takes back goes as typed text and Backspace", async () => {
   const page = browser();
   open(page);
   await settled();
   const [peer] = page.peers;
   peer.become("connected");
   const [sink] = page.sinks;
+  const key = (key, code, keyCode) => ({ key, code, keyCode, isComposing: false, repeat: false });
+  // The browser writes in the sink what a key it is left gives, then fires input.
+  const write = (value) => {
+    sink.value = value;
+    sink.fire("input", { isComposing: false });
+  };
 
-  sink.value = "🎹";
-  sink.fire("input", { isComposing: false });
+  // An iPhone's Korean keyboard joins a vowel to the letter before it by replacing that letter.
+  assert.equal(sink.fire("keydown", key("ㅎ", "Unidentified", 0)), false);
+  write("ㅎ");
+  sink.fire("keyup", key("ㅎ", "Unidentified", 0));
+  assert.equal(sink.fire("keydown", key("ㅏ", "Unidentified", 0)), false);
+  write("");
+  write("하");
+  assert.equal(sink.fire("keydown", key(" ", "Space", 32)), true);
+  sink.fire("keyup", key(" ", "Space", 32));
+  assert.equal(sink.value, "");
+  write("🎹");
+  assert.equal(sink.fire("keydown", key("Backspace", "Backspace", 8)), false);
+  write("");
+  sink.fire("keyup", key("Backspace", "Backspace", 8));
+  assert.equal(sink.fire("keydown", key("Backspace", "Backspace", 8)), true);
   sink.value = "하";
   sink.fire("input", { isComposing: true });
-  sink.fire("compositionend", { data: "한" });
-  sink.fire("input", { isComposing: false });
 
   assert.deepEqual(
-    peer.sent.filter((message) => message.t === "text").map((message) => message.text),
-    ["🎹", "한"],
+    peer.sent
+      .filter((message) => message.t === "text" || message.t === "key")
+      .map((message) => (message.t === "text" ? message.text : `${message.code}${message.down ? "↓" : "↑"}`)),
+    ["ㅎ", "51↓", "51↑", "하", "49↓", "49↑", "🎹", "51↓", "51↑", "51↓"],
   );
-  assert.equal(sink.value, "");
 });
 
 test("a lost connection asks whether the session runs and ends it when the server no longer has it", async () => {
