@@ -4,14 +4,14 @@
 
 use std::cell::RefCell;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use midly::num::{u4, u7, u14, u28};
 use midly::{
     Format, Fps, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind,
 };
 
-use super::errors::{EventGap, EventsOverOutput, MidiProblem};
+use super::errors::{EventsOverOutput, MidiProblem};
 use super::resample::Resample;
 use super::{
     BLOCK, FileError, MidiOptions, OutputEvents, Sink, WavRendered, complete, temporary_beside, wav,
@@ -533,10 +533,7 @@ struct Recorder {
 }
 
 impl Recorder {
-    fn new(file: &EventFile<'_>, output: &Path) -> Result<Recorder, FileError> {
-        if file.path == output {
-            return Err(FileError::Write(Box::new(EventsOverOutput)));
-        }
+    fn new(file: &EventFile<'_>) -> Result<Recorder, FileError> {
         let slot = match file.source {
             OutputEvents::Chain => None,
             OutputEvents::Slot(slot) => Some(
@@ -573,20 +570,20 @@ impl Recorder {
         }
     }
 
-    /// The events as a type 1 file of `map`'s division: a first track of its tempos and time
+    /// The tracks of a type 1 file of `map`'s division: a first track of its tempos and time
     /// signatures, then a track for each port the source collects.
-    fn smf(&self, map: &TempoMap) -> Result<Smf<'_>, FileError> {
-        let end = TrackEvent {
-            delta: u28::new(0),
-            kind: TrackEventKind::Meta(MetaMessage::EndOfTrack),
-        };
+    fn tracks(&self, map: &TempoMap) -> Result<Vec<Track<'_>>, FileError> {
+        let end = (
+            0,
+            TrackEvent {
+                delta: u28::new(0),
+                kind: TrackEventKind::Meta(MetaMessage::EndOfTrack),
+            },
+        );
         let mut last = 0;
         let mut conductor = Vec::with_capacity(map.metas.len() + 1);
         for (tick, meta) in &map.metas {
-            conductor.push(TrackEvent {
-                delta: delta(&mut last, *tick)?,
-                kind: TrackEventKind::Meta(*meta),
-            });
+            conductor.push(track_event(&mut last, *tick, TrackEventKind::Meta(*meta)));
         }
         conductor.push(end);
         // A processor delivers events on the ports it collects only; one that names another port
@@ -604,38 +601,82 @@ impl Recorder {
                 continue;
             };
             let tick = map.clock.tick(*sample)?;
-            tracks[port + 1].push(TrackEvent {
-                delta: delta(&mut lasts[*port], tick)?,
-                kind,
-            });
+            tracks[port + 1].push(track_event(&mut lasts[*port], tick, kind));
         }
         for track in &mut tracks[1..] {
             track.push(end);
         }
-        Ok(Smf {
-            header: Header::new(Format::Parallel, map.timing),
-            tracks,
-        })
+        Ok(tracks)
     }
 
-    /// Writes the events to `file`.
+    /// Writes the events to `file`, making each filler as it is written rather than holding them
+    /// all.
     fn write(&self, map: &TempoMap, file: &std::fs::File) -> Result<(), FileError> {
-        let smf = self.smf(map)?;
+        let tracks = self.tracks(map)?;
+        let header = Header::new(Format::Parallel, map.timing);
         let mut writer = std::io::BufWriter::new(file);
-        smf.write_std(&mut writer)
-            .and_then(|()| writer.flush())
-            .map_err(|error| FileError::Write(Box::new(error)))
+        midly::write_std(
+            &header,
+            tracks.iter().map(|track| {
+                track.iter().flat_map(|(fillers, event)| {
+                    (0..*fillers).map(|_| &FILLER).chain(std::iter::once(event))
+                })
+            }),
+            &mut writer,
+        )
+        .and_then(|()| writer.flush())
+        .map_err(|error| FileError::Write(Box::new(error)))
     }
 }
 
-/// The ticks from `last` to `tick`, which becomes `last`, as a track event's delta.
-fn delta(last: &mut u64, tick: u64) -> Result<u28, FileError> {
+/// The most ticks a track event's delta, a variable-length quantity of at most four bytes,
+/// counts.
+const MAX_DELTA: u64 = (1 << 28) - 1;
+
+/// What a track holds, for every [`MAX_DELTA`] ticks between two of its events, before the later
+/// of them: an empty text event, a meta event that sets nothing.
+static FILLER: TrackEvent<'static> = TrackEvent {
+    delta: u28::max_value(),
+    kind: TrackEventKind::Meta(MetaMessage::Text(&[])),
+};
+
+/// A track's events, each with the [`FILLER`]s that come before it.
+type Track<'a> = Vec<(u64, TrackEvent<'a>)>;
+
+/// `kind` at `tick`, the next event after `last`, which becomes `tick`: the fillers between them
+/// and the event, whose delta is the ticks from `last` the fillers leave.
+fn track_event<'a>(last: &mut u64, tick: u64, kind: TrackEventKind<'a>) -> (u64, TrackEvent<'a>) {
     let ticks = tick.saturating_sub(*last);
     *last = tick.max(*last);
-    u32::try_from(ticks)
-        .ok()
-        .and_then(u28::try_from)
-        .ok_or_else(|| FileError::Write(Box::new(EventGap)))
+    let event = TrackEvent {
+        // Below MAX_DELTA, so in a u28.
+        delta: u28::new((ticks % MAX_DELTA) as u32),
+        kind,
+    };
+    (ticks / MAX_DELTA, event)
+}
+
+/// Whether `a` and `b`, whose directories exist, name one file: the same existing file, or, where
+/// neither exists, the same name in the same directory, without regard to case where file systems
+/// usually ignore it.
+fn one_file(a: &Path, b: &Path) -> bool {
+    if let (Ok(a), Ok(b)) = (a.canonicalize(), b.canonicalize()) {
+        return a == b;
+    }
+    let entry = |path: &Path| -> Option<(PathBuf, String)> {
+        let directory = match path.parent() {
+            Some(directory) if !directory.as_os_str().is_empty() => directory,
+            _ => Path::new("."),
+        };
+        let name = path.file_name()?.to_string_lossy().into_owned();
+        #[cfg(any(windows, target_os = "macos"))]
+        let name = name.to_lowercase();
+        Some((directory.canonicalize().ok()?, name))
+    };
+    match (entry(a), entry(b)) {
+        (Some(a_entry), Some(b_entry)) => a_entry == b_entry,
+        _ => a == b,
+    }
 }
 
 /// [`render_midi`](super::render_midi) for any processor with plughost's error, writing the
@@ -653,7 +694,7 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         return Err(FileError::NoOutput);
     }
     super::output_layout(options.layout, outputs)?;
-    let recorder = RefCell::new(events.map(|file| Recorder::new(file, output)).transpose()?);
+    let recorder = RefCell::new(events.map(Recorder::new).transpose()?);
     let record = |start: u64, delivery: &Delivery<'_, f32>| {
         if let Some(recorder) = recorder.borrow_mut().as_mut() {
             recorder.record(start, delivery);
@@ -682,6 +723,10 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
     });
     // Made now, so an events path that cannot be written fails before the chain renders.
     let events_temporary = events.map(|file| temporary_beside(file.path)).transpose()?;
+    // Both directories exist now that each has a temporary file.
+    if events.is_some_and(|file| one_file(file.path, output)) {
+        return Err(FileError::Write(Box::new(EventsOverOutput)));
+    }
 
     let mut session = RenderSession::new(processor).map_err(FileError::Render)?;
     let silence = vec![0.0; BLOCK];

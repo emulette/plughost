@@ -263,6 +263,8 @@ pub fn render_midi(
 /// messages and system exclusive messages are written as they are, song position, clock, start,
 /// continue and stop in escape events, and notes and note expressions in their MIDI 1.0 form
 /// ([`EventData::to_midi`](crate::EventData::to_midi)); an expression without one is left out.
+/// Where two events of a track are further apart than a track event's delta of 2^28 - 1 ticks
+/// counts, an empty text event falls every 2^28 - 1 ticks between them.
 ///
 /// Events stay on the processing timeline, as [`Delivery`] gives them: each is at the sample the
 /// chain produced it at, counted from the start of the song, and is not moved by the latency
@@ -280,10 +282,11 @@ pub fn render_midi(
 ///
 /// As [`render_midi`], also, before the render starts, [`FileError::EventSlot`] for an
 /// [`OutputEvents::Slot`] that is not one of the chain's event output slots and
-/// [`FileError::Write`] for an `events` that is `output` or next to which no temporary file can
-/// be made; after it, [`FileError::Write`] for an events file that cannot be written, or whose
-/// events are further apart than a track event's delta of 2^28 - 1 ticks. A failure to replace
-/// `events` leaves `output` already replaced.
+/// [`FileError::Write`] for an `events` that names the same file as `output`, however the paths
+/// spell it, or next to which no temporary file can be made; after it, [`FileError::Midi`] for an
+/// output event past 2^64 - 1 ticks, which only output of years at the shortest tempo and the
+/// finest division reaches, and [`FileError::Write`] for an events file that cannot be written. A
+/// failure to replace `events` leaves `output` already replaced.
 pub fn render_midi_with_events(
     chain: &mut Chain,
     input: &Path,

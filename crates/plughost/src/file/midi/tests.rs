@@ -738,10 +738,21 @@ fn events_files_that_cannot_be_written_are_refused_before_the_render() {
         other => panic!("{other:?}"),
     }
     assert!(!events.exists());
-    // The output's own path.
-    match refused(&output, OutputEvents::Chain) {
-        FileError::Write(error) => assert!(error.to_string().contains("is the output file")),
-        other => panic!("{other:?}"),
+    // The output's own path, also spelled through another directory and, where file systems
+    // usually ignore case, in other case.
+    std::fs::create_dir(directory.path().join("other")).unwrap();
+    let mut same = vec![
+        output.clone(),
+        directory.path().join("other").join("..").join("song.wav"),
+    ];
+    if cfg!(any(windows, target_os = "macos")) {
+        same.push(directory.path().join("SONG.wav"));
+    }
+    for path in same {
+        match refused(&path, OutputEvents::Chain) {
+            FileError::Write(error) => assert!(error.to_string().contains("is the output file")),
+            other => panic!("{path:?}: {other:?}"),
+        }
     }
     // A directory that does not exist.
     let nowhere = directory.path().join("missing").join("events.mid");
@@ -749,4 +760,83 @@ fn events_files_that_cannot_be_written_are_refused_before_the_render() {
         FileError::Write(_) => {}
         other => panic!("{other:?}"),
     }
+    // An output that exists, spelled through another directory, is left as it is.
+    std::fs::write(&output, b"kept").unwrap();
+    let mut echo = Echo::new(0);
+    let file = EventFile {
+        path: &directory.path().join("other").join("..").join("song.wav"),
+        source: OutputEvents::Chain,
+        chosen: &[2],
+        ports: 1,
+    };
+    match render(
+        &mut echo,
+        &input,
+        &output,
+        Some(&file),
+        &MidiOptions::default(),
+    ) {
+        Err(FileError::Write(error)) => assert!(error.to_string().contains("is the output file")),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(echo.processed, 0);
+    assert_eq!(std::fs::read(&output).unwrap(), b"kept");
+}
+
+#[test]
+fn events_further_apart_than_a_track_event_counts_have_empty_text_events_between_them() {
+    // 32767 ticks a quarter note of a microsecond, at 1000 samples a second: 32_767_000 ticks a
+    // sample. A time signature on the second track is 2^28 - 1 + 1000 ticks in.
+    let max = 0x0FFF_FFFF;
+    let input = smf(
+        1,
+        0x7FFF,
+        &[
+            vec![(0, tempo(1)), (0, end())],
+            vec![(max, vec![0x90, 60, 1]), (1000, meter(3, 2)), (0, end())],
+        ],
+    );
+    let song = Song::read(&input, 1000).unwrap();
+    // Sample 20 is tick 655_340_000: twice 2^28 - 1 and 118_469_090.
+    let recorder = Recorder {
+        slot: None,
+        ports: 1,
+        events: vec![(20, 0, Message::Midi([0x91, 64, 90]))],
+    };
+    let file = tempfile::NamedTempFile::new().unwrap();
+    recorder.write(&song.map, file.as_file()).unwrap();
+
+    let bytes = std::fs::read(file.path()).unwrap();
+    let smf = Smf::parse(&bytes).unwrap();
+    let filler = TrackEventKind::Meta(MetaMessage::Text(&[]));
+    let max = u64::from(max);
+    assert_eq!(
+        timed(&smf),
+        [
+            vec![
+                (0, TrackEventKind::Meta(MetaMessage::Tempo(1.into()))),
+                (max, filler),
+                (
+                    max + 1000,
+                    TrackEventKind::Meta(MetaMessage::TimeSignature(3, 2, 24, 8))
+                ),
+                (max + 1000, end_of_track()),
+            ],
+            vec![
+                (max, filler),
+                (2 * max, filler),
+                (
+                    655_340_000,
+                    channel(
+                        1,
+                        MidiMessage::NoteOn {
+                            key: 64.into(),
+                            vel: 90.into()
+                        }
+                    )
+                ),
+                (655_340_000, end_of_track()),
+            ],
+        ]
+    );
 }

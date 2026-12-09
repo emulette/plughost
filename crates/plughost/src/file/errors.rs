@@ -32,7 +32,6 @@ const LENGTH: &str =
 const WAV_LENGTH: &str = "the MIDI file lasts longer than an RF64 file of the output's channels and format holds, whose sizes are counted in 64 bits";
 const EVENT_SLOT: &str = "the chain does not deliver the output events of this slot, which is not one of its event output slots:";
 const EVENTS_OVER_OUTPUT: &str = "the events file is the output file";
-const EVENT_GAP: &str = "two output events, or two tempo or time signature events, are further apart than a Standard MIDI File's track event counts: 2^28 - 1 ticks";
 
 /// Failures in reading, converting, rendering or writing audio files.
 #[derive(Debug)]
@@ -44,8 +43,7 @@ pub enum FileError {
     Format,
     /// The output could not be written, or grew longer than an RF64 file holds: past 2^64 bytes.
     /// Also an events file of [`render_midi_with_events`](super::render_midi_with_events) that
-    /// could not be written, is at the output's path, or whose events are further apart than its
-    /// track events count.
+    /// could not be written or is the output file.
     Write(Box<dyn std::error::Error + Send + Sync>),
     /// The file's channels do not fit the chain's input channels with the
     /// [`WavOptions::channels`](super::WavOptions::channels) adaptation.
@@ -74,6 +72,8 @@ pub enum FileError {
     /// The MIDI file could not be read or played: it is missing, not a Standard MIDI File, of
     /// type 2, which holds separate songs, damaged in its header, tempos or time signatures,
     /// longer than the output file holds, or past the quarter notes or bars a transport counts.
+    /// Also output events of [`render_midi_with_events`](super::render_midi_with_events) past
+    /// the ticks a `u64` counts.
     Midi(Box<dyn std::error::Error + Send + Sync>),
     /// [`OutputEvents::Slot`](super::OutputEvents::Slot) names this slot, whose output events the
     /// chain does not deliver: it is not one of the prepared
@@ -170,18 +170,6 @@ impl fmt::Display for EventsOverOutput {
 }
 
 impl std::error::Error for EventsOverOutput {}
-
-/// Events written to a Standard MIDI File further apart than a track event's delta counts.
-#[derive(Debug)]
-pub(super) struct EventGap;
-
-impl fmt::Display for EventGap {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(EVENT_GAP)
-    }
-}
-
-impl std::error::Error for EventGap {}
 
 /// Output past what an RF64 file holds: its data and headers are counted in 64 bits.
 #[derive(Debug)]
