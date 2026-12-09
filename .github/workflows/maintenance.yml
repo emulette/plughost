@@ -147,7 +147,7 @@ jobs:
           rustup toolchain install nightly --profile minimal
           cargo +nightly install cargo-fuzz --version 0.13.2 --locked
       - name: Replay parser regression corpus
-        run: cargo test -p plughost -p plughost-core -p plughost-formats --lib --locked corpus
+        run: cargo test -p plughost -p plughost-core -p plughost-formats --lib --locked --features plughost/file corpus
       - name: Fuzz each parser with AddressSanitizer and bounded resources
         run: python3 fuzz/run.py --seconds 60
       - name: Preserve failing fuzz inputs
