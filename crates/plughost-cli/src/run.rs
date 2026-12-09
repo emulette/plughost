@@ -13,7 +13,7 @@ mod measure;
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -25,8 +25,8 @@ use plughost::{
 use serde::Serialize;
 
 use crate::errors::{
-    CHAIN, DEVICE, DEVICE_REPORTED, DEVICE_XRUNS, NO_CLASS, NO_DEVICE, RECOVERY, SCAN_FAILED,
-    TEMPO, TIME_SIGNATURE, WRITE,
+    CHAIN, DEVICE, DEVICE_REPORTED, DEVICE_SILENT, DEVICE_XRUNS, NO_CLASS, NO_DEVICE, RECOVERY,
+    SCAN_FAILED, TEMPO, TIME_SIGNATURE, WRITE,
 };
 use crate::json::{self, Class};
 use crate::target::{Dialogs, Discovery, Target, discover};
@@ -120,7 +120,7 @@ struct Ran {
     xruns: u64,
     /// The device's errors after which it played on.
     device_errors: Vec<String>,
-    /// The device's error that stopped it, and the run with it.
+    /// The device's error that stopped it, or that it stopped calling back, and the run with it.
     #[serde(skip_serializing_if = "Option::is_none")]
     device_stopped: Option<String>,
     /// Other things the run told people, such as an editor it could not keep in front.
@@ -270,26 +270,21 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         transport(arguments),
     );
     // A device that stops calling back leaves the endpoint's status as it was, so the stream's
-    // errors go to the control loop, which tells those that stopped the device from those after
-    // which it plays on. cpal may call this on the audio thread, so nothing here allocates or
-    // waits: underruns, which can come every quantum, are counted, and other errors go through a
-    // bounded channel the control loop empties every second. A full channel drops the error
-    // rather than block the audio thread: a second of more than 16 errors loses the rest, a stop
-    // among them included, which cpal's errors, each reported once, do not come near.
-    let xruns = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&xruns);
+    // callbacks are counted and its errors go to the control loop, which tells those that stopped
+    // the device from those after which it plays on. cpal may call both on the audio thread, so
+    // nothing there allocates or waits: errors other than underruns go through a bounded channel
+    // the control loop empties every second, which drops them when full rather than block.
+    let reports = Arc::new(StreamReports::default());
+    let (called, reporting) = (Arc::clone(&reports), Arc::clone(&reports));
     let (device_errors, stream_errors) = mpsc::sync_channel(16);
     let stream = device
         .build_output_stream::<f32, _, _>(
             stream_config,
-            move |data, _| callback.fill(data, channels),
-            move |error: cpal::Error| {
-                if error.kind() == cpal::ErrorKind::Xrun {
-                    counted.fetch_add(1, Ordering::Relaxed);
-                } else {
-                    let _ = device_errors.try_send(error);
-                }
+            move |data, _| {
+                callback.fill(data, channels);
+                called.callbacks.fetch_add(1, Ordering::Relaxed);
             },
+            move |error: cpal::Error| reporting.error(error, &device_errors),
             None,
         )
         .and_then(|stream| stream.play().map(|()| stream))
@@ -402,7 +397,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     let mut chain = play(
         chain,
         measure,
-        (&xruns, &stream_errors),
+        (&reports, &stream_errors),
         (arguments.seconds, !arguments.json),
         &mut ran,
         people,
@@ -451,23 +446,81 @@ impl DeviceReport {
     }
 }
 
+/// The kinds of error cpal documents as ending a stream.
+const STOPPING: [cpal::ErrorKind; 2] = [
+    cpal::ErrorKind::DeviceNotAvailable,
+    cpal::ErrorKind::StreamInvalidated,
+];
+
+/// What the output stream's callbacks leave for the control loop: counts and an index, which the
+/// audio thread stores without allocating or waiting.
+#[derive(Debug, Default)]
+struct StreamReports {
+    /// The output callbacks so far.
+    callbacks: AtomicU64,
+    /// Underruns and overruns since the control loop last looked.
+    xruns: AtomicUsize,
+    /// One more than the index in [`STOPPING`] of the first error that stopped the stream; 0
+    /// before one.
+    stopped: AtomicUsize,
+}
+
+impl StreamReports {
+    /// Takes an error of the stream: counts an underrun or overrun, and sends the others through
+    /// `others`, which drops them when full. One that stopped the stream is also recorded apart,
+    /// so that the control loop finds it however many errors came before it.
+    fn error(&self, error: cpal::Error, others: &mpsc::SyncSender<cpal::Error>) {
+        if error.kind() == cpal::ErrorKind::Xrun {
+            self.xruns.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        if let Some(index) = STOPPING.iter().position(|kind| *kind == error.kind()) {
+            let _ =
+                self.stopped
+                    .compare_exchange(0, index + 1, Ordering::Relaxed, Ordering::Relaxed);
+        }
+        let _ = others.try_send(error);
+    }
+
+    /// What the stream reported since the last look, `others` being the errors [`Self::error`]
+    /// sent, as [`device_errors`] takes it.
+    fn take(&self, others: &mpsc::Receiver<cpal::Error>) -> Result<DeviceReport, cpal::Error> {
+        let stopped = self
+            .stopped
+            .load(Ordering::Relaxed)
+            .checked_sub(1)
+            .and_then(|index| STOPPING.get(index))
+            .copied();
+        device_errors(
+            self.xruns.swap(0, Ordering::Relaxed),
+            stopped,
+            others.try_iter(),
+        )
+    }
+}
+
 /// The output stream's `xruns`, underruns or overruns, and other `errors` since the last look,
-/// as the run takes them: the first that says the stream stopped, or a report of the others. cpal
-/// documents only an unavailable device and an invalidated stream as ending it; it keeps playing
-/// after the others, such as a change of default device the stream followed, a refused real-time
-/// priority, and the `Other` errors CoreAudio reports for a buffer it then plays.
+/// as the run takes them: the first that says the stream stopped, else the kind of the error that
+/// `stopped` it when the errors no longer hold that error, or a report of the others. cpal
+/// documents only an unavailable device and an invalidated stream as ending it. It reports others
+/// after which it plays on, such as a change of default device the stream followed, a refused
+/// real-time priority, and the `Other` errors CoreAudio reports for a buffer it fills with silence
+/// in place of the plugin's audio. After some errors of any kind it stops calling back, as WASAPI
+/// does after one in getting or releasing a buffer, which [`Liveness`] finds instead.
 fn device_errors(
     xruns: usize,
+    stopped: Option<cpal::ErrorKind>,
     errors: impl IntoIterator<Item = cpal::Error>,
 ) -> Result<DeviceReport, cpal::Error> {
     let mut reported = Vec::new();
     for error in errors {
-        match error.kind() {
-            cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated => {
-                return Err(error);
-            }
-            _ => reported.push(describe(&error)),
+        if STOPPING.contains(&error.kind()) {
+            return Err(error);
         }
+        reported.push(describe(&error));
+    }
+    if let Some(kind) = stopped {
+        return Err(cpal::Error::new(kind));
     }
     Ok(DeviceReport {
         errors: reported,
@@ -475,15 +528,57 @@ fn device_errors(
     })
 }
 
+/// How long the output stream may go without calling back before the run takes the device as
+/// stopped. The device calls back every quantum, a fraction of a second even for the largest
+/// quanta at low rates, and a CoreAudio stream that moves to a new default device pauses for
+/// less, so a stream silent this long has stopped.
+const SILENT_AFTER: Duration = Duration::from_secs(2);
+
+/// Watches the count of the output stream's callbacks at the control loop's checks.
+#[derive(Debug)]
+struct Liveness {
+    /// The count at the check that last saw it move.
+    callbacks: u64,
+    /// When that check was.
+    since: Instant,
+    /// The checks since, at which the count stood still.
+    still: u32,
+}
+
+impl Liveness {
+    /// Watching from a check at `now` that saw `callbacks`.
+    fn new(callbacks: u64, now: Instant) -> Liveness {
+        Liveness {
+            callbacks,
+            since: now,
+            still: 0,
+        }
+    }
+
+    /// Whether the stream stopped calling back, given the count of its `callbacks` at a check at
+    /// `now`: the count stood still at this check and the one before, and [`SILENT_AFTER`] or
+    /// more after the check that last saw it move. Two checks keep the first one after the whole
+    /// process was paused, as by the system sleeping, from mistaking the pause for a stop.
+    fn stopped(&mut self, callbacks: u64, now: Instant) -> bool {
+        if callbacks != self.callbacks {
+            *self = Liveness::new(callbacks, now);
+            return false;
+        }
+        self.still += 1;
+        self.still >= 2 && now.saturating_duration_since(self.since) >= SILENT_AFTER
+    }
+}
+
 /// Keeps the chain playing until Enter, when `stdin` is read, or for `seconds`, or until the
-/// output device stops: resynchronizes the endpoint after a resynchronization, snapshots the chain
-/// while it is well, moves the endpoint to a new helper from the last snapshot when the helper
-/// exits or its processing stalls, and reports the device's `errors` each second and the
-/// measurements every [`REPORT_EVERY`] seconds and at the end, to `out` and into `ran`.
+/// output device stops, by an error or by no longer calling back: resynchronizes the endpoint
+/// after a resynchronization, snapshots the chain while it is well, moves the endpoint to a new
+/// helper from the last snapshot when the helper exits or its processing stalls, and reports the
+/// device's `errors` each second and the measurements every [`REPORT_EVERY`] seconds and at the
+/// end, to `out` and into `ran`.
 fn play(
     mut chain: Chain,
     mut measure: Measure,
-    (xruns, errors): (&AtomicUsize, &mpsc::Receiver<cpal::Error>),
+    (reports, errors): (&StreamReports, &mpsc::Receiver<cpal::Error>),
     (seconds, stdin): (Option<u32>, bool),
     ran: &mut Ran,
     out: &mut dyn Write,
@@ -501,6 +596,7 @@ fn play(
     let mut snapshot = chain.snapshot().map_err(|error| chain_error(&error))?;
     // From the start of playing, however long the checks below take.
     let end = seconds.map(|seconds| Instant::now() + Duration::from_secs(seconds.into()));
+    let mut liveness = Liveness::new(reports.callbacks.load(Ordering::Relaxed), Instant::now());
     let mut second = 0u32;
     while end.is_none_or(|end| Instant::now() < end) {
         let wait = end.map_or(Duration::from_secs(1), |end| {
@@ -516,19 +612,23 @@ fn play(
                 false
             }
         };
-        match device_errors(xruns.swap(0, Ordering::Relaxed), errors.try_iter()) {
+        let stopped = match reports.take(errors) {
             Ok(reported) => {
                 for line in reported.lines() {
                     let _ = writeln!(out, "{line}");
                 }
                 ran.xruns += reported.xruns as u64;
                 ran.device_errors.extend(reported.errors);
+                liveness
+                    .stopped(reports.callbacks.load(Ordering::Relaxed), Instant::now())
+                    .then(|| DEVICE_SILENT.to_owned())
             }
-            Err(error) => {
-                let _ = writeln!(out, "{}", ToolError::new(DEVICE, &error));
-                ran.device_stopped = Some(describe(&error));
-                break;
-            }
+            Err(error) => Some(describe(&error)),
+        };
+        if let Some(stopped) = stopped {
+            let _ = writeln!(out, "{DEVICE}: {stopped}");
+            ran.device_stopped = Some(stopped);
+            break;
         }
         if stop {
             break;
@@ -583,6 +683,7 @@ mod tests {
     use super::*;
     use cpal::ErrorKind::{
         BackendError, DeviceChanged, DeviceNotAvailable, Other, RealtimeDenied, StreamInvalidated,
+        Xrun,
     };
 
     #[test]
@@ -597,7 +698,7 @@ mod tests {
                 StreamInvalidated,
             ),
         ] {
-            let error = device_errors(3, errors.map(cpal::Error::new)).unwrap_err();
+            let error = device_errors(3, None, errors.map(cpal::Error::new)).unwrap_err();
             assert_eq!(error.kind(), stopped);
         }
     }
@@ -605,7 +706,7 @@ mod tests {
     #[test]
     fn xruns_and_errors_after_which_the_stream_plays_let_the_run_play_on() {
         let errors = [DeviceChanged, RealtimeDenied, Other].map(cpal::Error::new);
-        let reported = device_errors(2, errors).unwrap();
+        let reported = device_errors(2, None, errors).unwrap();
         assert_eq!((reported.errors.len(), reported.xruns), (3, 2));
         let notes = reported.lines();
         assert_eq!(notes.len(), 4);
@@ -613,7 +714,59 @@ mod tests {
             assert!(note.starts_with(DEVICE_REPORTED), "{notes:?}");
         }
         assert_eq!(notes[3], format!("{DEVICE_XRUNS} 2"));
-        assert!(device_errors(0, []).unwrap().lines().is_empty());
+        assert!(device_errors(0, None, []).unwrap().lines().is_empty());
+    }
+
+    #[test]
+    fn a_stop_after_more_errors_than_the_channel_holds_still_fails_the_run() {
+        let reports = StreamReports::default();
+        let (others, received) = mpsc::sync_channel(16);
+        for _ in 0..16 {
+            reports.error(cpal::Error::new(Other), &others);
+        }
+        reports.error(cpal::Error::new(Xrun), &others);
+        reports.error(cpal::Error::new(StreamInvalidated), &others);
+        reports.error(cpal::Error::new(DeviceNotAvailable), &others);
+        let error = reports.take(&received).unwrap_err();
+        assert_eq!(error.kind(), StreamInvalidated);
+        assert!(received.try_iter().next().is_none());
+
+        let reports = StreamReports::default();
+        reports.error(cpal::Error::new(Xrun), &others);
+        reports.error(cpal::Error::new(Other), &others);
+        let reported = reports.take(&received).unwrap();
+        assert_eq!((reported.errors.len(), reported.xruns), (1, 1));
+        assert_eq!(reports.take(&received).unwrap().xruns, 0);
+    }
+
+    #[test]
+    fn a_stream_that_stops_calling_back_fails_the_run_whatever_it_reported() {
+        let start = Instant::now();
+        let at = |seconds: f64| start + Duration::from_secs_f64(seconds);
+        let mut liveness = Liveness::new(10, start);
+        assert!(!liveness.stopped(200, at(1.0)));
+        assert!(!liveness.stopped(200, at(2.0)));
+        assert!(!liveness.stopped(200, at(2.9)));
+        assert!(liveness.stopped(200, at(3.0)));
+    }
+
+    #[test]
+    fn a_stream_that_calls_back_or_paused_with_the_process_lets_the_run_play_on() {
+        let start = Instant::now();
+        let at = |seconds: f64| start + Duration::from_secs_f64(seconds);
+        // A stream that calls back, however few times between checks.
+        let mut liveness = Liveness::new(0, start);
+        for (second, callbacks) in (1..10).zip([1, 2, 3, 3, 4, 4, 5, 5, 6]) {
+            assert!(!liveness.stopped(callbacks, at(f64::from(second))));
+        }
+        // The first check after the process slept, before the stream called back again.
+        let mut liveness = Liveness::new(5, start);
+        assert!(!liveness.stopped(5, at(3600.0)));
+        assert!(!liveness.stopped(6, at(3601.0)));
+        // The first checks of the run, however short the last one.
+        let mut liveness = Liveness::new(0, start);
+        assert!(!liveness.stopped(0, at(1.0)));
+        assert!(!liveness.stopped(0, at(1.1)));
     }
 
     #[test]

@@ -132,11 +132,12 @@ crashes or stalls is replaced by a new one from the last snapshot while the devi
 this closes the editor, which ends `--frames` counting.
 
 An output device that stops, as one unplugged does, ends the run like Enter, with the state saved,
-and the run fails. Underruns and the device's other errors are reported and the run plays on. A
+and the run fails. So does a device that stops calling for audio for 2 seconds, whatever error it
+reported, if any. Underruns and the device's other errors are reported and the run plays on. A
 change of default output device ends the run on Windows, whose stream stays on the old device
 until it is rebuilt, and is reported on macOS, whose stream follows the new device and plays on.
-The exit code is 0 when the run ended by Enter or `--seconds`, 1 when the output device stopped,
-and 2 when the command could not run or a helper could not be replaced.
+The exit code is 0 when the run ended by Enter or `--seconds`, 1 when the output device stopped or
+stopped calling for audio, and 2 when the command could not run or a helper could not be replaced.
 
 Every 5 seconds, and for the whole run when it ends, `run` reports how long the helper took to
 complete a quantum (mean and longest, in milliseconds and as a share of the quantum), how many
@@ -166,7 +167,7 @@ usage error. The object has these fields:
 | `recoveries` | Helpers replaced by new ones from the last snapshot |
 | `xruns` | The device's underruns and overruns |
 | `device_errors` | The device's errors after which it played on, as texts for people |
-| `device_stopped` | The device's error that stopped it, as a text for people; absent when the device played to the end |
+| `device_stopped` | The device's error that stopped it, or that it stopped calling for audio, as a text for people; absent when the device played to the end |
 | `notes` | Other things the run told people, such as `--frames` counting that could not start |
 | `passed` | `true` unless the device stopped, as exit code 0 says |
 

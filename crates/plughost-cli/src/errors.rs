@@ -27,6 +27,7 @@ pub const SCAN_FAILED: &str = "scanning the target failed";
 pub const CHAIN: &str = "the plugin's chain failed";
 pub const NO_DEVICE: &str = "no default output device with 32-bit float samples";
 pub const DEVICE: &str = "the output device failed";
+pub const DEVICE_SILENT: &str = "the output device stopped calling for audio";
 pub const DEVICE_REPORTED: &str = "the output device reported";
 pub const DEVICE_XRUNS: &str = "output device underruns or overruns in the last second:";
 pub const RECOVERY: &str = "recovering the plugin in a new helper failed";
