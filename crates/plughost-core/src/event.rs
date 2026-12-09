@@ -9,9 +9,17 @@ pub use events::{Events, Iter};
 
 /// Maximum events one processing block takes, counting automation points too: each automation
 /// point and each event (a MIDI message, a system exclusive message, a note on or off, or a note
-/// expression) is one record. For a chain this is the aggregate across all slots, and overflow
-/// rejects the block before DSP. A plugin's event output in one block is bounded by the same
-/// count. Render timelines may contain more events provided every submitted block fits.
+/// expression) is one record. A plugin's event output in one block is bounded by the same count.
+/// Render timelines may contain more events provided every submitted block fits.
+///
+/// For a chain the count applies twice. The block's input, its events and the automation points
+/// of all slots together, is checked before DSP, and a block over the count is rejected as an
+/// input error. Each slot from the second on also takes the events the previous slot produced
+/// in the block, together with its own input events and automation points; the count applies to
+/// that too. This is known only once the previous slot has processed the block, so a slot that
+/// would take more fails the block, with a processing failure naming that slot, after the earlier
+/// slots processed it. The chain then fails every block until it is reset or prepared again,
+/// because the earlier slots may hold notes they forwarded.
 pub const MAX_BLOCK_EVENTS: usize = 4096;
 
 /// Maximum system exclusive bytes, counting each message's F0 and F7, that one block's events may

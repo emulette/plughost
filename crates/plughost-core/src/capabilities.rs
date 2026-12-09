@@ -30,7 +30,8 @@ pub struct Capabilities {
     pub embedded_editor: Support,
     /// Enumerating detailed audio bus descriptions, not arbitrary layout acceptance.
     pub bus_discovery: Support,
-    /// Note on/off input and output; does not imply support for all MIDI messages or dialects.
+    /// Note on/off input; does not imply support for all MIDI messages or dialects. Output is
+    /// [`Capabilities::note_output`].
     pub note_input: Support,
     /// Producing note on/off events; other event kinds require their own port capabilities.
     pub note_output: Support,
