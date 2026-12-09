@@ -5,10 +5,10 @@ use std::sync::{Arc, Mutex};
 /// metadata change.
 pub const PARAMETER_EVENT_CAPACITY: usize = 256;
 
-/// Notifications reported by the plugin, in observed order, but for two merges: a value reported
+/// Notifications reported by the plugin, in observed order, but for three merges: a value reported
 /// for an ID replaces the one queued for it when no gesture of that ID or metadata change came
-/// between them, and a values change replaces the one queued before it. Values are normalized to
-/// 0..=1.
+/// between them, a values change replaces the one queued before it, and a latency change already
+/// queued stands for a later one. Values are normalized to 0..=1.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ParameterEvent {
@@ -33,11 +33,21 @@ pub enum ParameterEvent {
     MetadataChanged,
     /// Current parameter values should be queried again.
     ValuesChanged,
-    /// The plugin reported its persistent state’s dirty status.
+    /// The plugin reported its persistent state’s dirty status. A version 2 Audio Unit reports
+    /// unsaved changes by announcing `kAudioUnitProperty_ClassInfo`, which is `dirty: true`.
     Dirty {
         /// Whether the plugin reports unsaved changes.
         dirty: bool,
     },
+    /// The plugin announced that its latency changed: VST3 `restartComponent` with
+    /// `kLatencyChanged`, CLAP `latency.changed`, or a version 2 Audio Unit announcing
+    /// `kAudioUnitProperty_Latency`. The latency itself is in the timing, which tells whether it
+    /// waits for the plugin to be prepared again or reset. A CLAP plugin announces its latency
+    /// while it activates, as CLAP allows: a plugin hosted in-process records it during
+    /// preparation, while a chain reports that latency through the timing of the preparation, not
+    /// through this event. AUv3 units announce no property changes, and a change a version 2
+    /// Audio Unit does not announce is seen only by the timing reads, without this record.
+    LatencyChanged,
 }
 
 /// Overflow loses ordering continuity: cancel open gestures and requery metadata and values.
@@ -88,11 +98,17 @@ impl Default for Pending {
 impl Pending {
     /// Appends `event`. A full queue drops its oldest record, but not a metadata change: the
     /// helper refreshes metadata only when one is there, so it outlives the values a flood drops.
-    /// A metadata change already queued stands for another. A values change replaces the one
-    /// queued before it: the values are read again after every record before it.
+    /// A metadata or latency change already queued stands for another: neither carries data, and
+    /// a plugin that announces its latency every block would otherwise fill the queue. A values
+    /// change replaces the one queued before it: the values are read again after every record
+    /// before it.
     fn push(&mut self, event: ParameterEvent) {
         match event {
-            ParameterEvent::MetadataChanged if self.events.contains(&event) => return,
+            ParameterEvent::MetadataChanged | ParameterEvent::LatencyChanged
+                if self.events.contains(&event) =>
+            {
+                return;
+            }
             ParameterEvent::ValuesChanged => self.events.retain(|queued| *queued != event),
             _ => {}
         }
@@ -289,6 +305,29 @@ mod tests {
                 value(7, 0.2)
             ]
         );
+    }
+
+    #[test]
+    fn a_latency_change_already_queued_stands_for_later_ones() {
+        let buffer = ParameterEventBuffer::default();
+        buffer.record(ParameterEvent::LatencyChanged);
+        for _ in 0..2 * PARAMETER_EVENT_CAPACITY {
+            buffer.record_value(7, 0.5);
+            buffer.record(ParameterEvent::LatencyChanged);
+        }
+        let batch = buffer.take();
+        assert_eq!(
+            batch.events,
+            [
+                ParameterEvent::LatencyChanged,
+                ParameterEvent::Value {
+                    id: 7,
+                    normalized: 0.5
+                }
+            ]
+        );
+        assert_eq!(batch.dropped, 0);
+        assert!(!batch.resync_required);
     }
 
     #[test]

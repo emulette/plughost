@@ -16,13 +16,19 @@ impl Poll {
         self.next = None;
     }
 
+    /// Reads and submits the timing when it is due. A change the plugin `announced` is due at
+    /// once; the cadence is for changes plugins make without announcing them.
     fn run(
         &mut self,
         now: Instant,
         format: PluginFormat,
+        announced: bool,
         read: impl FnOnce() -> Option<PluginTiming>,
         submit: impl FnOnce(PluginTiming) -> bool,
     ) {
+        if announced {
+            self.retry();
+        }
         if format != PluginFormat::Clap && self.next.is_some_and(|next| now < next) {
             return;
         }
@@ -44,6 +50,7 @@ impl Host {
             poll.run(
                 now,
                 plugin.info().id.format(),
+                plugin.timing_announced(),
                 || {
                     let _call = self.calls.enter(Caller::Main, slot);
                     plugin.poll_timing()
@@ -74,6 +81,7 @@ mod tests {
                 poll.run(
                     start + Duration::from_millis(ms),
                     format,
+                    false,
                     || {
                         reads.set(reads.get() + 1);
                         Some(PluginTiming::new(0, Tail::Samples(0)))
@@ -98,6 +106,7 @@ mod tests {
             poll.run(
                 start + Duration::from_millis(ms),
                 PluginFormat::Vst3,
+                false,
                 || {
                     reads.set(reads.get() + 1);
                     (ms != 0).then(|| PluginTiming::new(0, Tail::Samples(0)))
@@ -117,12 +126,13 @@ mod tests {
         let mut poll = Poll::default();
         let now = Instant::now();
         let timing = PluginTiming::new(0, Tail::Samples(0));
-        poll.run(now, PluginFormat::Vst3, || Some(timing), |_| true);
+        poll.run(now, PluginFormat::Vst3, false, || Some(timing), |_| true);
         poll.retry();
         let submitted = Cell::new(false);
         poll.run(
             now,
             PluginFormat::Vst3,
+            false,
             || Some(timing),
             |_| {
                 submitted.set(true);
@@ -130,5 +140,32 @@ mod tests {
             },
         );
         assert!(submitted.get());
+    }
+
+    #[test]
+    fn an_announced_change_is_read_before_the_periodic_deadline() {
+        let mut poll = Poll::default();
+        let start = Instant::now();
+        let reads = Cell::new(0);
+        for (ms, announced) in [
+            (0, false),
+            (10, false),
+            (20, true),
+            (30, false),
+            (120, false),
+        ] {
+            poll.run(
+                start + Duration::from_millis(ms),
+                PluginFormat::AudioUnit,
+                announced,
+                || {
+                    reads.set(reads.get() + 1);
+                    Some(PluginTiming::new(0, Tail::Samples(0)))
+                },
+                |_| true,
+            );
+        }
+        // At 0, at 20 for the announcement, and at 120, the cadence counting from 20.
+        assert_eq!(reads.get(), 3);
     }
 }

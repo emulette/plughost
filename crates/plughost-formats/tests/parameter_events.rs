@@ -19,9 +19,13 @@ fn serial() -> MutexGuard<'static, ()> {
 }
 
 fn bundle(extension: &str) -> PathBuf {
+    variant("delay", extension)
+}
+
+fn variant(name: &str, extension: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/test-plugins")
-        .join(format!("plughost-test-delay.{extension}"))
+        .join(format!("plughost-test-{name}.{extension}"))
 }
 
 fn config() -> ProcessConfig {
@@ -130,6 +134,66 @@ fn clap_process_events_preserve_order_and_bound_overflow() {
         ]
     );
     assert!(plugin.take_parameter_events().events.is_empty());
+}
+
+#[cfg(feature = "clap")]
+#[test]
+#[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
+fn clap_latency_announcements_are_recorded() {
+    let _serial = serial();
+    let mut plugin = plughost_formats::clap::Plugin::new(
+        &entry(&bundle("clap")),
+        "com.studio.plughost.test-delay.79000001",
+        &HostIdentity::default(),
+    )
+    .unwrap();
+    assert!(plugin.take_parameter_events().events.is_empty());
+    // The fixture announces the latency it activates with, which follows the sample rate.
+    plugin.prepare(&config()).unwrap();
+    assert!(
+        plugin
+            .take_parameter_events()
+            .events
+            .contains(&ParameterEvent::LatencyChanged)
+    );
+}
+
+#[cfg(feature = "vst3")]
+#[test]
+#[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
+fn vst3_latency_announcements_are_recorded() {
+    let _serial = serial();
+    let bundle = variant("latency-change", "vst3");
+    // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
+    let module = unsafe { plughost_formats::vst3::Module::load(&bundle) }.unwrap();
+    let mut plugin = plughost_formats::vst3::Plugin::new(
+        &module,
+        module.classes()[0].id.class_id().as_str(),
+        &HostIdentity::default(),
+    )
+    .unwrap();
+    plugin.prepare(&config()).unwrap();
+    let _ = plugin.take_parameter_events();
+    let input = [0.0f32; 512];
+    let (mut left, mut right) = ([0.0; 512], [0.0; 512]);
+    // The fixture announces a new latency from the process call that reaches 2,400 frames.
+    for blocks in 1..=5 {
+        plugin
+            .process(
+                &BlockContext::new(512),
+                &[&input, &input],
+                &mut [&mut left, &mut right],
+                &[],
+                &Events::new(),
+                &mut Events::for_block(),
+            )
+            .unwrap();
+        let announced = plugin
+            .take_parameter_events()
+            .events
+            .contains(&ParameterEvent::LatencyChanged);
+        assert_eq!(announced, blocks * 512 >= 2400, "after {blocks} blocks");
+    }
 }
 
 #[cfg(feature = "vst3")]

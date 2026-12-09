@@ -178,8 +178,8 @@ pub struct Plugin {
     /// restored earlier.
     restored_unprepared: Option<Restored>,
     observation: Option<events::Observation>,
-    /// None for v3 units.
-    value_strings: Option<events::ValueStrings>,
+    /// The properties a v2 unit announces; None for v3 units, which announce none.
+    properties: Option<events::Properties>,
     _invalidation: invalidation::Observation,
     parameter_metadata_changed: bool,
     /// When this host notified a v2 unit's listeners of each edit per parameter that the bridge
@@ -252,7 +252,7 @@ impl Plugin {
         let unit = instantiate(description)?;
         let invalidated = Arc::new(AtomicBool::new(false));
         let invalidation = invalidation::Observation::new(&unit, invalidated.clone());
-        let value_strings = events::ValueStrings::new(&unit);
+        let properties = events::Properties::new(&unit);
         let unconvertible = Arc::new(AtomicU64::new(0));
         let mut plugin = Plugin {
             info,
@@ -266,7 +266,7 @@ impl Plugin {
             edited: false,
             restored_unprepared: None,
             observation: None,
-            value_strings,
+            properties,
             _invalidation: invalidation,
             parameter_metadata_changed: false,
             host_edits: HashMap::new(),
@@ -385,6 +385,7 @@ impl Plugin {
     /// The prepared unit's timing, with its latency and tail read again on this thread.
     pub(crate) fn timing(&self) -> Result<PluginTiming, AuError> {
         let mut engine = lock(&self.engine);
+        self.take_timing_announced();
         engine.refresh_timing()?;
         engine.timing()
     }
@@ -395,8 +396,24 @@ impl Plugin {
             Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) => return None,
         };
+        self.take_timing_announced();
         engine.refresh_timing().ok()?;
         engine.timing().ok()
+    }
+
+    /// Whether a v2 unit announced its latency or tail since the timing was last read. AUv3
+    /// units announce neither; their changes, and those a v2 unit does not announce, are seen
+    /// when the timing is read.
+    pub(crate) fn timing_announced(&self) -> bool {
+        self.properties
+            .as_ref()
+            .is_some_and(events::Properties::timing)
+    }
+
+    fn take_timing_announced(&self) {
+        if let Some(properties) = &self.properties {
+            properties.take_timing();
+        }
     }
 
     /// Each parameter with its current value, normalized over its range and clamped to it, or
@@ -557,12 +574,14 @@ impl Drop for Plugin {
     fn drop(&mut self) {
         self.close_editor();
         self.observation = None;
-        self.value_strings = None;
         if let Some(notified) = self.notified {
             std::thread::sleep(NOTIFY_SETTLE.saturating_sub(notified.elapsed()));
         }
         let mut engine = lock(&self.engine);
         engine.unprepare();
+        // A processor of this plugin renders under the engine lock and not once unprepared, so
+        // no render can announce a property while the listeners go; the unit outlives them.
+        self.properties = None;
         engine.unit = None;
     }
 }

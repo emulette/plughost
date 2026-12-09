@@ -3,7 +3,9 @@
 //! output that sends the MIDI it receives back on its MIDI output. Its first parameter is a list;
 //! setting its second one renames the list's values, which the unit announces through
 //! `kAudioUnitProperty_ParameterValueStrings` listeners. Its third parameter is an index from 0 to
-//! 22, whose values the unit records as it receives them.
+//! 22, whose values the unit records as it receives them. Setting its fourth one to one of its
+//! values makes the change the value names, which the unit announces to that property's listeners
+//! on the setting thread, or not.
 //!
 //! Four more registrations of the unit differ in one way each: one lowers a maximum block size
 //! above `FRAME_LIMIT` to it, one has a second stereo output and fails to initialize while its
@@ -93,6 +95,7 @@ const PARAMETER_VALUE_STRINGS: AudioUnitPropertyID = kAudioUnitProperty_Paramete
 const SAMPLE_RATE: AudioUnitPropertyID = kAudioUnitProperty_SampleRate;
 const STREAM_FORMAT: AudioUnitPropertyID = kAudioUnitProperty_StreamFormat;
 const CHANNEL_LAYOUT: AudioUnitPropertyID = kAudioUnitProperty_AudioChannelLayout;
+const CLASS_INFO: AudioUnitPropertyID = objc2_audio_toolbox::kAudioUnitProperty_ClassInfo;
 const SUPPORTED_LAYOUT_TAGS: AudioUnitPropertyID = kAudioUnitProperty_SupportedChannelLayoutTags;
 const SUPPORTED_NUM_CHANNELS: AudioUnitPropertyID = kAudioUnitProperty_SupportedNumChannels;
 const TAIL_TIME: AudioUnitPropertyID = kAudioUnitProperty_TailTime;
@@ -129,7 +132,19 @@ struct PacketList {
 const MODE: u32 = 0;
 const RENAME: u32 = 1;
 const STEPS: u32 = 2;
-const NAMES: [&str; 3] = ["Mode", "Rename", "Steps"];
+const CHANGE: u32 = 3;
+const NAMES: [&str; 4] = ["Mode", "Rename", "Steps", "Change"];
+
+/// The values of `CHANGE` and the change each makes: the unit's state, announced through
+/// `ClassInfo`; its latency to `CHANGED_LATENCY`, announced or not; and its tail to
+/// `CHANGED_TAIL`, announced.
+const STATE_CHANGE: u32 = 1;
+const ANNOUNCED_LATENCY: u32 = 2;
+const SILENT_LATENCY: u32 = 3;
+const ANNOUNCED_TAIL: u32 = 4;
+/// In seconds: 480 and 240 frames at 48 kHz.
+const CHANGED_LATENCY: f64 = 0.01;
+const CHANGED_TAIL: f64 = 0.005;
 
 struct Listener {
     property: AudioUnitPropertyID,
@@ -145,14 +160,17 @@ struct State {
     /// The layout of the first output, for the `LAYOUTS` registration.
     layout: Option<AudioChannelLayoutTag>,
     max_frames: u32,
-    values: [f32; 3],
+    values: [f32; 4],
     renamed: bool,
+    /// In seconds.
+    latency: f64,
+    tail: f64,
     listeners: Vec<Listener>,
     output: Option<OutputTarget>,
     /// MIDI received for the next render, with its offset into it.
     received: Vec<(u32, Vec<u8>)>,
     scratch: Vec<f32>,
-    names: [CFRetained<CFString>; 3],
+    names: [CFRetained<CFString>; 4],
 }
 
 impl State {
@@ -222,8 +240,10 @@ unsafe extern "C-unwind" fn factory(
             formats: vec![stereo(48_000.0); outputs],
             layout: None,
             max_frames: 1156,
-            values: [0.0; 3],
+            values: [0.0; 4],
             renamed: false,
+            latency: 0.0,
+            tail: if subtype == HOUR { HOUR_TAIL } else { 0.0 },
             listeners: Vec::new(),
             output: None,
             received: Vec::new(),
@@ -319,7 +339,7 @@ fn property_size(
     Some(match id {
         SAMPLE_RATE | LATENCY | TAIL_TIME => size_of::<f64>(),
         PARAMETER_LIST => usize::from(global) * NAMES.len() * size_of::<u32>(),
-        PARAMETER_INFO if global && element <= STEPS => size_of::<AudioUnitParameterInfo>(),
+        PARAMETER_INFO if global && element <= CHANGE => size_of::<AudioUnitParameterInfo>(),
         PARAMETER_VALUE_STRINGS if global && element == MODE => size_of::<*const CFArray>(),
         PARAMETER_STRING_FROM_VALUE => size_of::<AudioUnitParameterStringFromValue>(),
         STREAM_FORMAT if output => size_of::<AudioStreamBasicDescription>(),
@@ -376,7 +396,11 @@ fn parameter_info(state: &State, id: u32) -> AudioUnitParameterInfo {
         cfNameString: CFRetained::as_ptr(&state.names[id as usize]).as_ptr(),
         unit: AudioUnitParameterUnit::Indexed,
         minValue: 0.0,
-        maxValue: if id == STEPS { 22.0 } else { 1.0 },
+        maxValue: match id {
+            STEPS => 22.0,
+            CHANGE => ANNOUNCED_TAIL as f32,
+            _ => 1.0,
+        },
         defaultValue: 0.0,
         flags: AudioUnitParameterOptions::Flag_IsReadable
             | AudioUnitParameterOptions::Flag_IsWritable
@@ -437,10 +461,10 @@ unsafe extern "C-unwind" fn get_property(
     unsafe {
         match id {
             SAMPLE_RATE => put(data, size, state.formats[0].mSampleRate),
-            TAIL_TIME if state.subtype == HOUR => put(data, size, HOUR_TAIL),
-            LATENCY | TAIL_TIME => put(data, size, 0.0f64),
+            LATENCY => put(data, size, state.latency),
+            TAIL_TIME => put(data, size, state.tail),
             PARAMETER_LIST if scope == kAudioUnitScope_Global => {
-                put(data, size, [MODE, RENAME, STEPS])
+                put(data, size, [MODE, RENAME, STEPS, CHANGE])
             }
             PARAMETER_LIST => {
                 *size = 0;
@@ -691,15 +715,36 @@ unsafe extern "C-unwind" fn set_parameter(
         STEPS_RECEIVED.lock().unwrap().push((None, value));
     }
     state.values[id as usize] = value;
-    if id != RENAME || value < 0.5 || state.renamed {
-        return 0;
+    match id {
+        RENAME if value >= 0.5 && !state.renamed => {
+            state.renamed = true;
+            notify(state, PARAMETER_VALUE_STRINGS, MODE);
+        }
+        CHANGE => match value.round() as u32 {
+            STATE_CHANGE => notify(state, CLASS_INFO, 0),
+            ANNOUNCED_LATENCY => {
+                state.latency = CHANGED_LATENCY;
+                notify(state, LATENCY, 0);
+            }
+            SILENT_LATENCY => state.latency = CHANGED_LATENCY,
+            ANNOUNCED_TAIL => {
+                state.tail = CHANGED_TAIL;
+                notify(state, TAIL_TIME, 0);
+            }
+            _ => {}
+        },
+        _ => {}
     }
-    state.renamed = true;
+    0
+}
+
+/// Calls the listeners of `property` on this thread, as a unit announces a change.
+fn notify(state: MutexGuard<'_, State>, property: AudioUnitPropertyID, element: u32) {
     let unit = state.unit;
     let listeners: Vec<_> = state
         .listeners
         .iter()
-        .filter(|listener| listener.property == PARAMETER_VALUE_STRINGS)
+        .filter(|listener| listener.property == property)
         .map(|listener| (listener.proc, listener.user_data))
         .collect();
     // Listeners may query the unit, so they run without its lock.
@@ -707,18 +752,9 @@ unsafe extern "C-unwind" fn set_parameter(
     for (proc, user_data) in listeners {
         if let (Some(proc), Some(user_data)) = (proc, NonNull::new(user_data)) {
             // SAFETY: the listener registered this proc with this user data, and the unit is open.
-            unsafe {
-                proc(
-                    user_data,
-                    unit,
-                    PARAMETER_VALUE_STRINGS,
-                    kAudioUnitScope_Global,
-                    MODE,
-                )
-            };
+            unsafe { proc(user_data, unit, property, kAudioUnitScope_Global, element) };
         }
     }
-    0
 }
 
 /// AudioUnitParameterEvent: an immediate event's values are its buffer offset and value.
@@ -1189,4 +1225,82 @@ fn a_layout_a_v2_unit_refuses_fails_to_prepare() {
 fn a_tail_of_an_hour_is_infinite() {
     let plugin = prepare(HOUR, 48_000.0, 512).unwrap();
     assert_eq!(plugin.timing().unwrap().tail, Tail::Infinite);
+}
+
+/// Sets `CHANGE` to `change`, which the unit makes as it is set, on this thread.
+fn make(plugin: &mut Plugin, change: u32) {
+    plugin
+        .set_parameter(
+            u64::from(CHANGE),
+            f64::from(change) / f64::from(ANNOUNCED_TAIL),
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_state_change_the_unit_announces_is_reported_as_dirty() {
+    // SAFETY: the tests load only the repository's fixtures and Apple's own units.
+    let mut plugin = unsafe { Plugin::new(&class_id()) }.unwrap();
+    let _ = plugin.take_parameter_events();
+    make(&mut plugin, STATE_CHANGE);
+    let events = plugin.take_parameter_events().events;
+    assert!(
+        events.contains(&ParameterEvent::Dirty { dirty: true }),
+        "{events:?}"
+    );
+    assert!(!events.contains(&ParameterEvent::LatencyChanged));
+    assert!(!plugin.timing_announced());
+}
+
+#[test]
+fn an_announced_latency_is_read_at_once_and_reported() {
+    let mut plugin = prepared();
+    let _ = plugin.take_parameter_events();
+    assert!(!plugin.timing_announced());
+    make(&mut plugin, ANNOUNCED_LATENCY);
+    // A poller reads the timing now rather than at its next periodic read.
+    assert!(plugin.timing_announced());
+    let timing = plugin.poll_timing().unwrap();
+    // The host keeps the latency it aligns to, 0, until the unit is reset or prepared again.
+    assert_eq!((timing.latency, timing.latency_changed), (0, true));
+    assert!(!plugin.timing_announced());
+    let events = plugin.take_parameter_events().events;
+    assert!(
+        events.contains(&ParameterEvent::LatencyChanged),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_latency_the_unit_does_not_announce_is_polled_but_not_reported() {
+    let mut plugin = prepared();
+    let _ = plugin.take_parameter_events();
+    make(&mut plugin, SILENT_LATENCY);
+    assert!(!plugin.timing_announced());
+    let timing = plugin.poll_timing().unwrap();
+    assert_eq!((timing.latency, timing.latency_changed), (0, true));
+    let events = plugin.take_parameter_events().events;
+    assert!(
+        !events.contains(&ParameterEvent::LatencyChanged),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn an_announced_tail_is_read_at_once_without_a_latency_report() {
+    let mut plugin = prepared();
+    let _ = plugin.take_parameter_events();
+    make(&mut plugin, ANNOUNCED_TAIL);
+    assert!(plugin.timing_announced());
+    let timing = plugin.poll_timing().unwrap();
+    assert_eq!(
+        (timing.tail, timing.latency_changed),
+        (Tail::Samples(240), false)
+    );
+    assert!(!plugin.timing_announced());
+    let events = plugin.take_parameter_events().events;
+    assert!(
+        !events.contains(&ParameterEvent::LatencyChanged),
+        "{events:?}"
+    );
 }

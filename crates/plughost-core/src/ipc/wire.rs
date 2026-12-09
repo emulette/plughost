@@ -1062,6 +1062,7 @@ pub(super) enum ParameterEventDef {
     MetadataChanged,
     ValuesChanged,
     Dirty { dirty: bool },
+    LatencyChanged,
 }
 remote!(ParameterEventDef, crate::ParameterEvent);
 

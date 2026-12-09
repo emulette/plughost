@@ -741,6 +741,10 @@ impl IComponentHandlerTrait for ComponentHandler {
             self.midi_mapping_changed.store(true, Ordering::Relaxed);
         }
         self.restart_flags.fetch_or(flags, Ordering::Relaxed);
+        // After the flag, so that whoever drains the event also sees the pending latency.
+        if flags & RestartFlags_::kLatencyChanged as int32 != 0 {
+            self.events.record(ParameterEvent::LatencyChanged);
+        }
         kResultOk
     }
 }

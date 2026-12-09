@@ -76,7 +76,7 @@ pub trait HostedPlugin: sealed::Sealed {
     fn take_diagnostics(&self) -> plughost_core::DiagnosticBatch {
         plughost_core::DiagnosticBatch::default()
     }
-    /// Drains parameter values, gestures, rescans, and dirty-state notifications.
+    /// Drains parameter values, gestures, rescans, dirty-state and latency-change notifications.
     fn take_parameter_events(&mut self) -> plughost_core::ParameterEventBatch;
     /// Lists native factory presets or programs. The default reports unsupported.
     ///
@@ -193,6 +193,14 @@ pub trait HostedPlugin: sealed::Sealed {
     /// only after a change notification; VST3 and AU query it on each successful poll.
     fn poll_timing(&self) -> Option<PluginTiming> {
         None
+    }
+    /// Whether the plugin announced a changed latency or tail since [`Self::timing`] or
+    /// [`Self::poll_timing`] last read the timing, so that a caller polling at a cadence reads
+    /// it now instead of at its next poll. Only version 2 Audio Units announce it this way, with
+    /// `kAudioUnitProperty_Latency` and `kAudioUnitProperty_TailTime` notifications; every other
+    /// plugin answers `false` and is polled as before.
+    fn timing_announced(&self) -> bool {
+        false
     }
     /// Each parameter with its current normalized value, clamped to `0..=1`, or `None` when the
     /// plugin does not give one, or gives one or a range that is not finite.
@@ -697,6 +705,9 @@ impl HostedPlugin for au::Plugin {
     }
     fn poll_timing(&self) -> Option<PluginTiming> {
         au::Plugin::poll_timing(self)
+    }
+    fn timing_announced(&self) -> bool {
+        au::Plugin::timing_announced(self)
     }
 
     fn parameters(&mut self) -> Vec<(ParameterInfo, Option<f64>)> {

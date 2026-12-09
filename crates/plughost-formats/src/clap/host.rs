@@ -434,6 +434,9 @@ impl HostTimerImpl for MainThread<'_> {
 impl HostLatencyImpl for MainThread<'_> {
     fn changed(&self) {
         self.shared.latency_changed.store(true, Ordering::Relaxed);
+        self.shared
+            .parameter_events
+            .record(ParameterEvent::LatencyChanged);
     }
 }
 

@@ -3,7 +3,10 @@
 //! processes is reported, and rendering keeps one alignment. Its tail is read again whenever the
 //! timing is. Build the helper and the test plugins first (see `support`).
 
-use plughost::{Error, Events, PluginFormat, RenderError, RenderOptions, Tail, TailPolicy, render};
+use plughost::{
+    Error, Events, ParameterEvent, PluginFormat, RenderError, RenderOptions, Tail, TailPolicy,
+    render,
+};
 
 mod support;
 
@@ -21,6 +24,7 @@ fn a_latency_change_takes_effect_when_the_chain_is_reset() {
     let mut chain = spawn(&[delay_variant(PluginFormat::Vst3, "latency-change", 0xE)]);
     prepare(&mut chain);
     assert_eq!(chain.latency(), LATENCY);
+    let _ = chain.take_parameter_events(0).unwrap();
     let input: Vec<f32> = (0..FRAMES).map(|i| (i as f32 * 0.01).sin()).collect();
     let options = RenderOptions::new(TailPolicy::Reported, 0.0);
     // The plugin announces its new latency halfway through the render and keeps its delay until
@@ -38,6 +42,11 @@ fn a_latency_change_takes_effect_when_the_chain_is_reset() {
     assert_eq!(rendered.channels, [input.clone(), input.clone()]);
     let timing = chain.take_changes().unwrap().snapshot[0].unwrap();
     assert_eq!((timing.latency, timing.latency_changed), (LATENCY, true));
+    let events = chain.take_parameter_events(0).unwrap().events;
+    assert!(
+        events.contains(&ParameterEvent::LatencyChanged),
+        "{events:?}"
+    );
     assert_eq!(chain.latency(), LATENCY);
     // Many plugins delay by their new latency at once; a render does not start on the old one.
     assert!(matches!(

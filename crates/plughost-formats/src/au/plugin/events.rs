@@ -11,7 +11,8 @@ use objc2_audio_toolbox::{
     AUAudioUnit, AUAudioUnitV2Bridge, AUParameterAutomationEvent, AUParameterAutomationEventType,
     AUParameterObserverToken, AUParameterTree, AudioUnit, AudioUnitAddPropertyListener,
     AudioUnitElement, AudioUnitPropertyID, AudioUnitRemovePropertyListenerWithUserData,
-    AudioUnitScope, kAudioUnitProperty_ParameterValueStrings,
+    AudioUnitScope, kAudioUnitProperty_ClassInfo, kAudioUnitProperty_Latency,
+    kAudioUnitProperty_ParameterValueStrings, kAudioUnitProperty_TailTime,
 };
 use objc2_foundation::NSInteger;
 use plughost_core::{ParameterEvent, ParameterEventBatch};
@@ -103,66 +104,135 @@ impl Drop for Observation {
     }
 }
 
-/// Follows a v2 unit's `kAudioUnitProperty_ParameterValueStrings`. The bridge replaces its tree
-/// when the unit announces a changed parameter list or parameter info, but keeps it, value
-/// strings included, when only value strings change.
-pub(super) struct ValueStrings {
-    unit: AudioUnit,
-    changed: Box<AtomicBool>,
+/// The properties a v2 unit announces through property listeners that this host follows; AUv3
+/// units announce none. `kAudioUnitProperty_ParameterValueStrings` is followed because the
+/// bridge replaces its tree when the unit announces a changed parameter list or parameter info,
+/// but keeps it, value strings included, when only value strings change.
+/// `kAudioUnitProperty_ClassInfo` is how a unit tells that its state changed.
+const FOLLOWED: [AudioUnitPropertyID; 4] = [
+    kAudioUnitProperty_ParameterValueStrings,
+    kAudioUnitProperty_ClassInfo,
+    kAudioUnitProperty_Latency,
+    kAudioUnitProperty_TailTime,
+];
+
+/// What a v2 unit announced since it was last taken. The listener only raises these flags; the
+/// owning thread reads them.
+#[derive(Default)]
+struct Flags {
+    value_strings: AtomicBool,
+    class_info: AtomicBool,
+    latency: AtomicBool,
+    /// The latency or the tail, until the timing is read again.
+    timing: AtomicBool,
 }
 
-impl ValueStrings {
-    /// None for v3 units, or when the unit does not take the listener.
+/// The announcements [`Properties::take`] took, but for the timing's.
+#[derive(Default)]
+pub(super) struct Announced {
+    pub value_strings: bool,
+    pub class_info: bool,
+    pub latency: bool,
+}
+
+/// Follows the [`FOLLOWED`] properties of a v2 unit.
+pub(super) struct Properties {
+    unit: AudioUnit,
+    flags: Box<Flags>,
+    /// The properties whose listener the unit took.
+    listened: Vec<AudioUnitPropertyID>,
+}
+
+impl Properties {
+    /// None for v3 units, or when the unit takes none of the listeners.
     pub fn new(unit: &AUAudioUnit) -> Option<Self> {
         // SAFETY: the bridge's AudioUnit lives as long as the bridge, which the plugin keeps.
         let unit = unsafe { unit.downcast_ref::<AUAudioUnitV2Bridge>()?.audioUnit() };
-        let changed = Box::new(AtomicBool::new(false));
-        // SAFETY: the flag is boxed and outlives the listener, which the drop removes.
-        let status = unsafe {
-            AudioUnitAddPropertyListener(
-                unit,
-                kAudioUnitProperty_ParameterValueStrings,
-                Some(value_strings_changed),
-                std::ptr::from_ref(&*changed).cast_mut().cast(),
-            )
-        };
-        (status == 0).then_some(Self { unit, changed })
+        let flags = Box::<Flags>::default();
+        let listened: Vec<_> = FOLLOWED
+            .into_iter()
+            .filter(|&property| {
+                // SAFETY: the flags are boxed and outlive the listener, which the drop removes.
+                let status = unsafe {
+                    AudioUnitAddPropertyListener(
+                        unit,
+                        property,
+                        Some(property_changed),
+                        std::ptr::from_ref(&*flags).cast_mut().cast(),
+                    )
+                };
+                status == 0
+            })
+            .collect();
+        (!listened.is_empty()).then_some(Self {
+            unit,
+            flags,
+            listened,
+        })
     }
 
-    fn take(&self) -> bool {
-        self.changed.swap(false, Ordering::Relaxed)
+    pub fn take(&self) -> Announced {
+        Announced {
+            value_strings: self.flags.value_strings.swap(false, Ordering::Relaxed),
+            class_info: self.flags.class_info.swap(false, Ordering::Relaxed),
+            latency: self.flags.latency.swap(false, Ordering::Relaxed),
+        }
+    }
+
+    /// Whether the unit announced its latency or tail since the last [`Self::take_timing`].
+    pub fn timing(&self) -> bool {
+        self.flags.timing.load(Ordering::Relaxed)
+    }
+
+    /// Clears the timing announcement, before the timing is read: one made during the read is
+    /// kept for the next.
+    pub fn take_timing(&self) {
+        self.flags.timing.store(false, Ordering::Relaxed);
     }
 }
 
-/// Runs on whichever thread the unit announces the change from; it only raises the flag.
+/// Runs on whichever thread the unit announces the change from; it only raises a flag.
 ///
 /// # Safety
 ///
-/// `changed` is the flag [`ValueStrings::new`] registered, which outlives the listener.
-unsafe extern "C-unwind" fn value_strings_changed(
-    changed: NonNull<c_void>,
+/// `flags` are the flags [`Properties::new`] registered, which outlive the listener.
+unsafe extern "C-unwind" fn property_changed(
+    flags: NonNull<c_void>,
     _: AudioUnit,
-    _: AudioUnitPropertyID,
+    property: AudioUnitPropertyID,
     _: AudioUnitScope,
     _: AudioUnitElement,
 ) {
-    // SAFETY: the listener is removed before its flag is freed.
-    unsafe { changed.cast::<AtomicBool>().as_ref() }.store(true, Ordering::Relaxed);
+    // SAFETY: the listener is removed before its flags are freed.
+    let flags = unsafe { flags.cast::<Flags>().as_ref() };
+    if property == kAudioUnitProperty_ParameterValueStrings {
+        flags.value_strings.store(true, Ordering::Relaxed);
+    } else if property == kAudioUnitProperty_ClassInfo {
+        flags.class_info.store(true, Ordering::Relaxed);
+    } else if property == kAudioUnitProperty_Latency || property == kAudioUnitProperty_TailTime {
+        if property == kAudioUnitProperty_Latency {
+            flags.latency.store(true, Ordering::Relaxed);
+        }
+        flags.timing.store(true, Ordering::Relaxed);
+    }
 }
 
-impl Drop for ValueStrings {
+impl Drop for Properties {
     fn drop(&mut self) {
-        // The unit must still exist; the plugin drops this before releasing it.
-        // SAFETY: the plugin drops this before releasing the unit, and the user data matches the
-        // registration.
-        unsafe {
-            AudioUnitRemovePropertyListenerWithUserData(
-                self.unit,
-                kAudioUnitProperty_ParameterValueStrings,
-                Some(value_strings_changed),
-                std::ptr::from_ref(&*self.changed).cast_mut().cast(),
-            )
-        };
+        // The unit must still exist; the plugin drops this before releasing it, and after its
+        // renders stopped, so that no render announces a property to the flags freed here.
+        for &property in &self.listened {
+            // SAFETY: the plugin drops this before releasing the unit, and the user data matches
+            // the registration.
+            unsafe {
+                AudioUnitRemovePropertyListenerWithUserData(
+                    self.unit,
+                    property,
+                    Some(property_changed),
+                    std::ptr::from_ref(&*self.flags).cast_mut().cast(),
+                )
+            };
+        }
     }
 }
 
@@ -197,12 +267,18 @@ impl Plugin {
     }
 
     /// Drains native value/gesture events and reports a replaced parameter tree or changed value
-    /// strings. AU has no general dirty notification, so this method never synthesizes a dirty
-    /// event from unrelated callbacks.
+    /// strings, and what a v2 unit announced: its state changed (`kAudioUnitProperty_ClassInfo`,
+    /// reported as dirty, as AU has no clean notification) and its latency changed. Those two
+    /// come after the value and gesture events, as their order among them is not known.
     pub(crate) fn take_parameter_events(&mut self) -> ParameterEventBatch {
         self.refresh_parameter_observer();
-        let value_strings = self.value_strings.as_ref().is_some_and(ValueStrings::take);
-        let changed = std::mem::take(&mut self.parameter_metadata_changed) || value_strings;
+        let announced = self
+            .properties
+            .as_ref()
+            .map(Properties::take)
+            .unwrap_or_default();
+        let changed =
+            std::mem::take(&mut self.parameter_metadata_changed) || announced.value_strings;
         let pending = self
             .observation
             .as_ref()
@@ -252,6 +328,12 @@ impl Plugin {
                 batch.dropped = batch.dropped.saturating_add(1);
                 batch.resync_required = true;
             }
+        }
+        if announced.class_info {
+            batch.events.push(ParameterEvent::Dirty { dirty: true });
+        }
+        if announced.latency {
+            batch.events.push(ParameterEvent::LatencyChanged);
         }
         if batch.events.len() > CAPACITY {
             let excess = batch.events.len() - CAPACITY;
