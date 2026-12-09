@@ -25,7 +25,8 @@ struct Output {
     /// One block's room, reserved: adding an event allocates nothing.
     events: Events,
     sysex: usize,
-    /// The plugin added more events or system exclusive bytes than the block allows.
+    /// The plugin added more events or system exclusive bytes than the block allows; the events
+    /// it adds after that are not converted, nor counted as unconvertible.
     overflow: bool,
     /// Events with no portable form (text expression, chords, scales, out-of-range values,
     /// expressions of unknown notes).
@@ -300,6 +301,11 @@ impl IEventListTrait for OutputEventList {
         // SAFETY: `event` is not null, checked above, and points to the Event the plugin passes for
         // the call.
         let event = unsafe { &*event };
+        // A block past its budgets fails, and its events are discarded unconverted; the notes the
+        // plugin ends are still followed.
+        if output.overflow {
+            return output.overflowed(event);
+        }
         let Ok(offset) = usize::try_from(event.sampleOffset) else {
             output.unconvertible += 1;
             return kResultOk;

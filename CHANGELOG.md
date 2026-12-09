@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 Every release that changes the internal helper protocol needs the helper rebuilt and shipped with
 the application; mismatched versions fail the handshake with `Error::ProtocolVersion`.
 
+## [Unreleased]
+
+### Fixed
+
+- Events a CLAP or VST3 plugin outputs after it exceeds a block's event budget are no longer converted or reported as unconvertible output events. The block fails as before, and the parameter gestures the plugin ends and the notes it stops are still followed.
+
 ## [0.3.0] - 2026-12-08
 
 ### Added

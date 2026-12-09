@@ -189,19 +189,13 @@ impl Processor {
         {
             prepared.tail = read_tail(processor);
         }
-        let (overflow, unconvertible) = (
-            output_events_buffer.overflow,
-            output_events_buffer.unconvertible,
-        );
+        let (events, unconvertible) = output_events_buffer.finish();
         if unconvertible > 0 {
             processor
                 .access_shared_handler(|shared| shared.unconvertible_output_events(unconvertible));
         }
         result?;
-        if overflow {
-            produced.clear();
-            return Err(ClapError::OutputEventCapacity);
-        }
+        events?;
         // Plugins push events in time order; the sort only enforces it.
         produced.sort_by_offset();
         outputs.copy_output(output, prepared.main_output, all_buses);

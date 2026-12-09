@@ -92,6 +92,33 @@ fn notes_ended_by_key_leave_room_to_follow_later_notes() {
 }
 
 #[test]
+fn past_the_budget_events_are_not_converted_but_note_offs_are_followed() {
+    let list = OutputEventList::new().unwrap();
+    let add = |event: Event| {
+        let mut event = event;
+        // SAFETY: `event` is a local.
+        unsafe { list.addEvent(&mut event) }
+    };
+    assert_eq!(add(note_on(60, 5, 0.0)), kResultOk);
+    for _ in 1..MAX_BLOCK_EVENTS {
+        assert_eq!(add(note_on(62, -1, 0.0)), kResultOk);
+    }
+    assert_eq!(add(note_on(62, -1, 0.0)), kResultFalse);
+    // An expression of a note the plugin never started has no portable form, but past the
+    // budget it is not converted at all.
+    assert_eq!(add(tuning(9999)), kResultFalse);
+    assert_eq!(add(note_off(60, 5)), kResultFalse);
+    assert!(lock(&list.output).sounding.is_empty());
+    let mut taken = Events::for_block();
+    assert!(matches!(
+        list.take(&mut taken, 1),
+        Err(Vst3Error::OutputEventCapacity)
+    ));
+    assert!(taken.is_empty());
+    assert_eq!(list.take_unconvertible(), 0);
+}
+
+#[test]
 fn notes_with_ids_from_the_plugins_own_range_take_their_expressions_by_key() {
     let list = OutputEventList::new().unwrap();
     let (taken, unconvertible) = block(&list, &[note_on(60, -5000, 0.0), tuning(-5000)]);

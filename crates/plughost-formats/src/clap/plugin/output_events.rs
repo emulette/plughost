@@ -37,7 +37,8 @@ pub(super) struct ProcessOutput<'a> {
     /// The block's length; events at or after its end land on its last frame.
     pub frames: usize,
     pub sysex: usize,
-    /// The plugin pushed more events or system exclusive bytes than the block allows.
+    /// The plugin pushed more events or system exclusive bytes than the block allows; the events
+    /// it pushes after that are not converted, nor counted as unconvertible.
     pub overflow: bool,
     /// Events with no portable form (choke, MIDI 2.0, notes for any key that no ID names, events
     /// whose header gives another size than their type's); a note end only reports a voice that
@@ -112,6 +113,19 @@ impl ProcessOutput<'_> {
         });
     }
 
+    /// Ends the block: its events, or, when the plugin pushed more than the block's budgets
+    /// allow, the error that fails it, its events discarded; and how many events had no portable
+    /// form.
+    pub(super) fn finish(self) -> (Result<(), ClapError>, u64) {
+        let events = if self.overflow {
+            self.events.clear();
+            Err(ClapError::OutputEventCapacity)
+        } else {
+            Ok(())
+        };
+        (events, self.unconvertible)
+    }
+
     /// Refuses an event that does not fit the block's budgets, which fails the block.
     fn overflowed(&mut self) -> Result<(), TryPushError> {
         self.overflow = true;
@@ -119,7 +133,21 @@ impl ProcessOutput<'_> {
     }
 
     fn push(&mut self, event: &UnknownEvent) -> Result<(), TryPushError> {
-        let converted = match events::core_event(event) {
+        let core = events::core_event(event);
+        // A block past its budgets fails, and its events are discarded unconverted. Parameter
+        // notifications outlive it: a gesture the plugin ends must end for the application too.
+        if self.overflow {
+            return match core {
+                Some(
+                    CoreEventSpace::ParamValue(_)
+                    | CoreEventSpace::ParamMod(_)
+                    | CoreEventSpace::ParamGestureBegin(_)
+                    | CoreEventSpace::ParamGestureEnd(_),
+                ) => self.parameters.try_push(event),
+                _ => Err(TryPushError::new()),
+            };
+        }
+        let converted = match core {
             Some(CoreEventSpace::NoteOn(event)) => self
                 .note(event.pckn(), event.velocity())
                 .map(|(port, note)| (port, EventData::NoteOn(note))),
@@ -221,10 +249,10 @@ mod tests {
     use super::*;
     use clack_host::events::Event as _;
     use clack_host::events::event_types::{
-        NoteChokeEvent, NoteEndEvent, NoteExpressionEvent, NoteExpressionType,
+        NoteChokeEvent, NoteEndEvent, NoteExpressionEvent, NoteExpressionType, ParamGestureEndEvent,
     };
-    use plughost_core::Events;
     use plughost_core::internal::ParameterEventBuffer;
+    use plughost_core::{Events, ParameterEvent};
 
     /// What the plugin's `events` become in one block, and how many had no portable form.
     fn block(sounding: &mut Sounding, events: &[&UnknownEvent]) -> (Events, u64) {
@@ -283,6 +311,51 @@ mod tests {
         // The note ended; its ID names no note any more.
         let (produced, unconvertible) = block(&mut sounding, &[tuning.as_unknown()]);
         assert_eq!((produced.is_empty(), unconvertible), (true, 1));
+    }
+
+    #[test]
+    fn past_the_budget_events_are_not_converted_but_gestures_and_note_ends_are_followed() {
+        let (parameters, queue) = (ParameterCache::default(), ParameterEventBuffer::default());
+        let mut sounding = sounding().unwrap();
+        let mut produced = Events::for_block();
+        let mut output = ProcessOutput {
+            parameters: events::ParameterOutput {
+                parameters: &parameters,
+                queue: &queue,
+            },
+            events: &mut produced,
+            sounding: &mut sounding,
+            frames: 8,
+            sysex: 0,
+            overflow: false,
+            unconvertible: 0,
+        };
+        let pckn = Pckn::new(0u16, 0u16, 60u16, 5u32);
+        let on = NoteOnEvent::new(0, pckn, 0.5);
+        assert!(output.try_push(on.as_unknown()).is_ok());
+        let midi = ClapMidiEvent::new(0, 0, [0x90, 62, 100]);
+        for _ in 1..MAX_BLOCK_EVENTS {
+            assert!(output.try_push(midi.as_unknown()).is_ok());
+        }
+        assert!(!output.overflow);
+        assert!(output.try_push(midi.as_unknown()).is_err());
+        assert!(output.overflow);
+
+        // A choke has no portable form, but past the budget it is not converted at all.
+        let choke = NoteChokeEvent::new(1, Pckn::new(0u16, 0u16, 64u16, Match::All));
+        assert!(output.try_push(choke.as_unknown()).is_err());
+        let by_id = Pckn::new(Match::All, Match::All, Match::All, 5u32);
+        let off = NoteOffEvent::new(1, by_id, 0.0);
+        assert!(output.try_push(off.as_unknown()).is_err());
+        let end = ParamGestureEndEvent::new(1, ClapId::new(3));
+        assert!(output.try_push(end.as_unknown()).is_ok());
+        let (events, unconvertible) = output.finish();
+        assert!(matches!(events, Err(ClapError::OutputEventCapacity)));
+        assert_eq!(unconvertible, 0);
+        assert!(produced.is_empty());
+        // The note off ended the note it names.
+        assert!(sounding.is_empty());
+        assert_eq!(queue.take().events, [ParameterEvent::EndEdit { id: 3 }]);
     }
 
     #[test]
