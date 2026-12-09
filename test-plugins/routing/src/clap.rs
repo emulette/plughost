@@ -268,6 +268,10 @@ static FIXED_PORTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 /// The `routing-counts` bundle reports `u32::MAX` parameters, note outputs that take no dialect
 /// and audio port configurations, and describes each of them.
 static COUNTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The `routing-restart-on-activate` bundle reports changed parameter values and asks to be
+/// restarted each time it activates.
+static RESTART_ON_ACTIVATE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 pub struct RoutingEntry(SinglePluginEntry<Fixture>);
 impl Entry for RoutingEntry {
@@ -285,6 +289,10 @@ impl Entry for RoutingEntry {
         );
         COUNTS.store(
             named(b"routing-counts"),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        RESTART_ON_ACTIVATE.store(
+            named(b"routing-restart-on-activate"),
             std::sync::atomic::Ordering::Relaxed,
         );
         SinglePluginEntry::new(path).map(Self)

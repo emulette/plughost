@@ -13,6 +13,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 ### Fixed
 
 - Events a CLAP or VST3 plugin outputs after it exceeds a block's event budget are no longer converted or reported as unconvertible output events. The block fails as before, and the parameter gestures the plugin ends and the notes it stops are still followed.
+- A chain whose preparation fails after its plugins activated, such as one with a plugin that asks to be restarted as it activates, keeps the parameter events they reported while activating for `Chain::take_parameter_events`. They were lost, with no `resync_required`.
 
 ## [0.3.0] - 2026-12-08
 

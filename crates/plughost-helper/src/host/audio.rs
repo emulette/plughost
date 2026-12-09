@@ -243,8 +243,6 @@ impl Host {
         for (slot, plugin) in next.iter_mut().enumerate() {
             let _call = calls.enter(Caller::Main, slot);
             parameters.push(parameter_infos(&mut **plugin));
-            // Preparation's reports give way to the resynchronization published once it succeeds.
-            let _ = plugin.take_parameter_events();
             match plugin.event_ports() {
                 Ok(ports) => event_ports.push(ports),
                 Err(error) => return failed(slot, &error),
@@ -283,6 +281,13 @@ impl Host {
                     };
                 }
             };
+        // Preparation's reports give way to the resynchronization published once it succeeds,
+        // so they are taken only once nothing can fail: a failed preparation publishes none, and
+        // its reports reach the application.
+        for (slot, plugin) in next.iter_mut().enumerate() {
+            let _call = calls.enter(Caller::Main, slot);
+            let _ = plugin.take_parameter_events();
+        }
         let editors = if staged {
             self.detach_editors()
         } else {

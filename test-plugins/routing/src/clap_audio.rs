@@ -5,14 +5,20 @@ pub struct Processor<'a> {
 }
 impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
     fn activate(
-        _host: HostAudioProcessorHandle<'a>,
-        _main: &MainThread<'a>,
+        host: HostAudioProcessorHandle<'a>,
+        main: &MainThread<'a>,
         shared: &'a Shared,
         config: PluginAudioConfiguration,
     ) -> Result<Self, PluginError> {
         if config.sample_rate == 12345.0 {
             lock(&shared.values)[0] = 0.0;
             return Err(PluginError::Message(crate::errors::SAMPLE_RATE));
+        }
+        if RESTART_ON_ACTIVATE.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Some(params) = main.host.get_extension::<HostParams>() {
+                params.rescan(&main.host, ParamRescanFlags::VALUES);
+            }
+            host.shared().request_restart();
         }
         Ok(Self { shared })
     }

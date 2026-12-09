@@ -14,9 +14,10 @@
 //! every CLAP bundle, restoring a state whose gain is `RENAME_GAIN` renames the main audio ports
 //! and the first note input, as a plugin may while active. The `routing-fixed-ports` bundle has
 //! no CLAP audio port activation, and the `routing-counts` bundle reports `u32::MAX` CLAP
-//! parameters, note outputs and audio port configurations. Notes and their expressions on
-//! `EXPRESSION_PORT` leave unchanged: CLAP note and note expression events, and VST3 notes, poly
-//! pressure and note expression values.
+//! parameters, note outputs and audio port configurations. The `routing-restart-on-activate`
+//! bundle reports changed CLAP parameter values and asks to be restarted each time it activates.
+//! Notes and their expressions on `EXPRESSION_PORT` leave unchanged: CLAP note and note
+//! expression events, and VST3 notes, poly pressure and note expression values.
 //! The VST3 processor and controller are separate COM objects. Preparation requires a two-way
 //! connection handshake; the controller reads the processor's gain-point counter through messages.
 //! The `routing-strict` VST3 bundle's controller takes every `setParamNormalized` value but

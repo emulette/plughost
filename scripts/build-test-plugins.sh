@@ -108,6 +108,7 @@ done
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-faults clap
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-fixed-ports clap
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-counts clap
+package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-restart-on-activate clap
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-strict vst3
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-no-controller vst3
 
