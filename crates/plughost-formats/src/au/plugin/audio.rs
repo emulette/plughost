@@ -9,7 +9,6 @@ use objc2_audio_toolbox::{
     AudioUnitSetProperty, kAudioUnitErr_InvalidProperty as INVALID_PROPERTY,
     kAudioUnitProperty_AudioChannelLayout, kAudioUnitScope_Input, kAudioUnitScope_Output,
     kAudioUnitType_Generator, kAudioUnitType_MIDIProcessor, kAudioUnitType_MusicDevice,
-    kAudioUnitType_MusicEffect,
 };
 use objc2_avf_audio::{AVAudioChannelLayout, AVAudioFormat};
 use objc2_core_audio_types::{
@@ -67,10 +66,9 @@ impl Plugin {
         Ok(Vec::new())
     }
 
-    /// The unit's MIDI input, which instruments, music effects and MIDI processors have, and
-    /// its MIDI outputs, one per cable. Output IDs are cable numbers.
-    /// The MIDI input and the MIDI output cables. Units take MIDI 1.0 alone, so expressions other
-    /// than pressure do not reach them; a unit declares whether it takes MPE.
+    /// The unit's MIDI input, which a unit that schedules MIDI events has, and its MIDI outputs,
+    /// one per cable, whose IDs are cable numbers. Units take MIDI 1.0 alone, so expressions
+    /// other than pressure do not reach them; a unit declares whether it takes MPE.
     pub(crate) fn event_ports(&self) -> Result<Vec<plughost_core::EventPortInfo>, AuError> {
         let unit = self.shared_unit()?;
         // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
@@ -101,15 +99,12 @@ impl Plugin {
             .collect())
     }
 
+    /// Whether the unit takes MIDI: it gives the block that schedules MIDI events, as
+    /// `Capabilities::note_input` tells. Events for a unit without it would have nowhere to go.
     pub(super) fn midi_input(&self) -> Result<bool, AuError> {
-        let kind = super::super::components::parse_class_id(self.info.id.class_id().as_str())?
-            .componentType;
-        Ok([
-            kAudioUnitType_MusicDevice,
-            kAudioUnitType_MusicEffect,
-            kAudioUnitType_MIDIProcessor,
-        ]
-        .contains(&kind))
+        let unit = self.shared_unit()?;
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
+        Ok(!unsafe { unit.scheduleMIDIEventBlock() }.is_null())
     }
 
     /// Negotiates every native bus and reserves host audio storage for the maximum block size.

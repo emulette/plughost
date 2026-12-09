@@ -65,6 +65,10 @@ required-features = ["au"]
 harness = false
 
 [[test]]
+name = "au_event_input"
+required-features = ["au"]
+
+[[test]]
 name = "au_midi_output"
 required-features = ["au"]
 

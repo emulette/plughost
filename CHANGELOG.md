@@ -23,6 +23,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - A remote session whose first plugin has no editor a viewer can see opens on the first plugin that has one, so `View::shown` may be other than 0. Such a chain failed to open; one in which no plugin has such an editor still does.
 - When VideoToolbox cannot make the H.264 encoder at a size, the remote sender tries again when the picture changes size or a viewer asks for a key frame, as a joining viewer does, instead of on every frame, and warns once each time; viewers that join while it fails get the `VIDEO_NOT_STARTED` warning too.
 - After the shown slot of a remote session is removed or replaced, the session shows the first slot whose editor opens, and tells `noEditor` when none does. It reported the removed plugin's closed editor as shown, and input went to it.
+- An Audio Unit without a block to schedule MIDI events has no event input port, as its `Capabilities::note_input` already said. Instruments, music effects and MIDI processors without one had a port, and the events sent to it were dropped without a diagnostic.
 
 ## [0.3.0] - 2026-12-08
 
