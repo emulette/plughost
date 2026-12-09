@@ -2,11 +2,12 @@
 //! buses first. Main buses take portable CLAP and VST3 layouts, on the CLAP side through port
 //! configurations or configurable ports. Three event inputs feed one event output: notes from
 //! input port `p` of the first two leave transposed up by 12 × (p + 1) semitones with controller
-//! `KEY_CONTROLLER` carrying the input key, system exclusive messages are echoed, `FLOOD` makes
-//! the fixture exceed any block's event budget, and `OVERSIZED` is echoed declaring 4 GiB of
-//! bytes. A note off on `LATE_KEY` leaves at the block's length, past its last frame, and the
-//! CLAP side also reports the note's end. On the CLAP side, `MALFORMED` makes the fixture send a
-//! note on and a parameter value whose headers give only the header's size, `FAIL` fails the
+//! `KEY_CONTROLLER` carrying the input key, and system exclusive messages are echoed, as on the
+//! CLAP side are song position, clock, start, continue and stop, which reach its two MIDI ports.
+//! `FLOOD` makes the fixture exceed any block's event budget, and `OVERSIZED` is echoed declaring
+//! 4 GiB of bytes. A note off on `LATE_KEY` leaves at the block's length, past its last frame, and
+//! the CLAP side also reports the note's end. On the CLAP side, `MALFORMED` makes the fixture send
+//! a note on and a parameter value whose headers give only the header's size, `FAIL` fails the
 //! block that brings it before the fixture takes its edits, and a third parameter's range is the
 //! whole real line, and a fourth counts the host's reads of the gain's value. CLAP enables these
 //! faults only in the `routing-faults` bundle, where restoring a state whose gain is `PORTS_GAIN`

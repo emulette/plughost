@@ -85,8 +85,14 @@ pub struct Event<'a> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum EventData<'a> {
-    /// A MIDI 1.0 channel message. Program change and channel pressure use two bytes; the third
-    /// is ignored. MPE is MIDI 1.0 on member channels and is delivered as MIDI.
+    /// A MIDI 1.0 channel message, or one of the system messages [`Message`] names: song
+    /// position, clock, start, continue and stop. Program change and channel pressure use two
+    /// bytes; the third is ignored. Song position uses three bytes; clock, start, continue and
+    /// stop use one, and their two data bytes must be 0. Other system common and real-time
+    /// messages are not valid here, nor is system exclusive data, which [`EventData::SysEx`]
+    /// carries. MPE is MIDI 1.0 on member channels and is delivered as MIDI. Formats and ports
+    /// that cannot take system messages do not receive them; see
+    /// [`EventPortInfo::system`](crate::EventPortInfo::system).
     Midi([u8; 3]),
     /// A complete system exclusive message, from its F0 to its F7.
     SysEx(&'a [u8]),
@@ -235,9 +241,21 @@ fn valid_address(id: Option<u32>, channel: u8, key: u8) -> bool {
     id.is_none_or(|id| id <= MAX_NOTE_ID) && channel < 16 && key < 0x80
 }
 
-/// Whether a channel message's status takes one data byte: program change and channel pressure.
-fn two_bytes(status: u8) -> bool {
-    matches!(status & 0xF0, 0xC0 | 0xD0)
+const SONG_POSITION: u8 = 0xF2;
+const CLOCK: u8 = 0xF8;
+const START: u8 = 0xFA;
+const CONTINUE: u8 = 0xFB;
+const STOP: u8 = 0xFC;
+
+/// The length in bytes, status included, of the message `status` begins when
+/// [`EventData::Midi`] carries it: 3, 2 or 1. `None` for a status it does not carry.
+pub fn midi_length(status: u8) -> Option<usize> {
+    match status {
+        0x80..=0xBF | 0xE0..=0xEF | SONG_POSITION => Some(3),
+        0xC0..=0xDF => Some(2),
+        CLOCK | START | CONTINUE | STOP => Some(1),
+        _ => None,
+    }
 }
 
 /// A 7-bit MIDI value from a value in 0..=1.
@@ -246,13 +264,19 @@ fn seven_bits(value: f64) -> u8 {
 }
 
 impl EventData<'_> {
-    /// The MIDI 1.0 channel message form: the message itself, a note on (with a velocity of at
-    /// least 1, since 0 would end the note) or note off, or poly pressure for a pressure
-    /// expression. `None` for system exclusive data and the other expressions.
+    /// The MIDI 1.0 form: the message itself, a note on (with a velocity of at least 1, since 0
+    /// would end the note) or note off, or poly pressure for a pressure expression. Bytes past the
+    /// message's length are 0: the third of a program change or channel pressure, and both data
+    /// bytes of clock, start, continue and stop. `None` for system exclusive data and the other
+    /// expressions.
     pub fn to_midi(&self) -> Option<[u8; 3]> {
         Some(match self {
-            EventData::Midi([status, first, _]) if two_bytes(*status) => [*status, *first, 0],
-            EventData::Midi(bytes) => *bytes,
+            EventData::Midi(bytes) => {
+                let mut bytes = *bytes;
+                let length = midi_length(bytes[0]).unwrap_or(bytes.len());
+                bytes[length..].fill(0);
+                bytes
+            }
             EventData::NoteOn(note) => [
                 0x90 | (note.channel & 0x0F),
                 note.key & 0x7F,
@@ -273,8 +297,9 @@ impl EventData<'_> {
     }
 }
 
-/// A decoded channel message. Channels are 0..=15; data values are 7-bit except the 14-bit pitch
-/// bend (8192 is the center).
+/// A decoded MIDI 1.0 message: a channel message, or a system message that keeps a sequencer in
+/// time with its source. Channels are 0..=15; data values are 7-bit except the 14-bit pitch bend
+/// (8192 is the center) and song position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Message {
@@ -335,6 +360,19 @@ pub enum Message {
         /// Pitch bend in `0..=16383`; 8192 is center.
         value: u16,
     },
+    /// Song position: moves a sequencer to a count of MIDI beats from the start of the song.
+    SongPosition {
+        /// MIDI beats in `0..=16383`. A MIDI beat is a sixteenth note: six clocks.
+        beats: u16,
+    },
+    /// Timing clock: 24 of them make a quarter note.
+    Clock,
+    /// Starts the sequence from its beginning, at the next clock.
+    Start,
+    /// Continues the sequence from its current position, at the next clock.
+    Continue,
+    /// Stops the sequence.
+    Stop,
 }
 
 impl<'a> Event<'a> {
@@ -348,7 +386,7 @@ impl<'a> Event<'a> {
         }
     }
 
-    /// A MIDI 1.0 channel message on port 0.
+    /// A MIDI 1.0 message on port 0, as [`EventData::Midi`] carries it.
     #[must_use]
     pub fn midi(offset: usize, data: [u8; 3]) -> Event<'a> {
         Self::new(offset, EventData::Midi(data))
@@ -399,15 +437,18 @@ impl<'a> Event<'a> {
         Event { offset, ..self }
     }
 
-    /// The MIDI 1.0 channel message, or `None` for other data or bytes that are not a channel
-    /// message. A note on with velocity 0 is a note off, as in MIDI.
+    /// The MIDI 1.0 message, or `None` for other data or bytes that are not a message
+    /// [`EventData::Midi`] carries. A note on with velocity 0 is a note off, as in MIDI.
     pub fn message(&self) -> Option<Message> {
         let EventData::Midi([status, first, second]) = self.data else {
             return None;
         };
-        // Program change and channel pressure have no second data byte.
-        if !(0x80..0xF0).contains(&status) || first > 0x7F || (second > 0x7F && !two_bytes(status))
-        {
+        let length = midi_length(status)?;
+        if status >= 0xF0 {
+            return system_message(status, first, second);
+        }
+        // Program change and channel pressure have no second data byte; its value is ignored.
+        if first > 0x7F || (second > 0x7F && length == 3) {
             return None;
         }
         let channel = status & 0x0F;
@@ -452,8 +493,8 @@ impl<'a> Event<'a> {
         })
     }
 
-    /// Whether the data is a MIDI 1.0 channel message, a complete system exclusive message, or a
-    /// note or expression with values in their ranges.
+    /// Whether the data is a MIDI 1.0 message [`EventData::Midi`] carries, a complete system
+    /// exclusive message, or a note or expression with values in their ranges.
     pub fn is_valid(&self) -> bool {
         match self.data {
             EventData::Midi(_) => self.message().is_some(),
@@ -466,6 +507,26 @@ impl<'a> Event<'a> {
             EventData::NoteOn(note) | EventData::NoteOff(note) => note.is_valid(),
             EventData::Expression(expression) => expression.is_valid(),
         }
+    }
+}
+
+/// The system message `status` begins. Song position's data bytes are 7-bit; the messages without
+/// data bytes need both to be 0.
+fn system_message(status: u8, first: u8, second: u8) -> Option<Message> {
+    if status == SONG_POSITION {
+        return (first < 0x80 && second < 0x80).then(|| Message::SongPosition {
+            beats: u16::from(first) | (u16::from(second) << 7),
+        });
+    }
+    if (first, second) != (0, 0) {
+        return None;
+    }
+    match status {
+        CLOCK => Some(Message::Clock),
+        START => Some(Message::Start),
+        CONTINUE => Some(Message::Continue),
+        STOP => Some(Message::Stop),
+        _ => None,
     }
 }
 
@@ -523,9 +584,54 @@ mod tests {
                 value: 8192
             })
         );
-        let clock = Event::midi(0, [0xF8, 0, 0]);
-        assert_eq!(clock.message(), None);
-        assert!(!clock.is_valid());
+    }
+
+    #[test]
+    fn timing_system_messages_decode_when_their_unused_bytes_are_zero() {
+        for (bytes, message) in [
+            ([0xF2, 0x7F, 0x7F], Message::SongPosition { beats: 16383 }),
+            ([0xF2, 0x01, 0x02], Message::SongPosition { beats: 257 }),
+            ([0xF8, 0, 0], Message::Clock),
+            ([0xFA, 0, 0], Message::Start),
+            ([0xFB, 0, 0], Message::Continue),
+            ([0xFC, 0, 0], Message::Stop),
+        ] {
+            let event = Event::midi(0, bytes);
+            assert_eq!(event.message(), Some(message), "{bytes:02X?}");
+            assert!(event.is_valid(), "{bytes:02X?}");
+            assert_eq!(event.data.to_midi(), Some(bytes), "{bytes:02X?}");
+        }
+        for bytes in [
+            [0xF2, 0x80, 0],
+            [0xF2, 0, 0x80],
+            [0xF8, 1, 0],
+            [0xFA, 0, 1],
+            [0xFC, 0x80, 0],
+        ] {
+            assert_eq!(Event::midi(0, bytes).message(), None, "{bytes:02X?}");
+            assert!(!Event::midi(0, bytes).is_valid(), "{bytes:02X?}");
+        }
+        // Quarter frames, song select, tune request, active sensing, reset, the undefined
+        // statuses, and system exclusive bytes stay outside `EventData::Midi`.
+        for status in [
+            0xF0, 0xF1, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF9, 0xFD, 0xFE, 0xFF,
+        ] {
+            let event = Event::midi(0, [status, 0, 0]);
+            assert_eq!(event.message(), None, "{status:02X}");
+            assert!(!event.is_valid(), "{status:02X}");
+            assert_eq!(midi_length(status), None, "{status:02X}");
+        }
+        for (status, length) in [
+            (0x95, 3),
+            (0xC5, 2),
+            (0xD0, 2),
+            (0xEF, 3),
+            (0xF2, 3),
+            (0xF8, 1),
+        ] {
+            assert_eq!(midi_length(status), Some(length), "{status:02X}");
+        }
+        assert_eq!(midi_length(0x7F), None);
     }
 
     #[test]

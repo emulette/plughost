@@ -15,24 +15,37 @@ impl Plugin {
         batch
     }
 
-    /// Reports output events the plugin produced that have no MIDI 1.0 form, which are not
-    /// delivered.
+    /// Reports output events the plugin produced that have no MIDI 1.0 form, and the MIDI system
+    /// messages it was sent, which VST3 has no event for; neither is delivered.
     pub(crate) fn take_diagnostics(&self) -> DiagnosticBatch {
+        let warning = |message| {
+            Diagnostic::new(
+                DiagnosticSeverity::Warning,
+                message,
+                None,
+                None,
+                None,
+                false,
+            )
+        };
         let unconvertible = self.handler.take_unconvertible_output_events();
+        let undelivered = self.handler.take_undelivered_system_messages();
         DiagnosticBatch::new(
-            (unconvertible > 0)
-                .then(|| {
-                    Diagnostic::new(
-                        DiagnosticSeverity::Warning,
-                        super::super::errors::unconvertible_output_events(unconvertible),
-                        None,
-                        None,
-                        None,
-                        false,
-                    )
-                })
-                .into_iter()
-                .collect(),
+            [
+                (unconvertible > 0).then(|| {
+                    warning(super::super::errors::unconvertible_output_events(
+                        unconvertible,
+                    ))
+                }),
+                (undelivered > 0).then(|| {
+                    warning(super::super::errors::undelivered_system_messages(
+                        undelivered,
+                    ))
+                }),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
             0,
         )
     }

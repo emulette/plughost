@@ -77,8 +77,9 @@ fn respond(send: &RcBlock<OutputEvent>, time: AUEventSampleTime, bytes: &[u8]) {
                 out(0, &[0x90, 1, 1]);
             }
         }
-        // Two notes under running status, a clock and a system exclusive message.
-        [0xB0, 127, _] => out(0, &[0x90, 1, 2, 3, 4, 0xF8, 0xF0, 0x7D, 0x01, 0xF7]),
+        // Two notes under running status, a clock, active sensing and a system exclusive
+        // message.
+        [0xB0, 127, _] => out(0, &[0x90, 1, 2, 3, 4, 0xF8, 0xFE, 0xF0, 0x7D, 0x01, 0xF7]),
         [0xB0, 126, value] => out(1, &[0xB0, 126, *value]),
         // Fragments at the byte limit, optionally interrupted by clocks.
         [0xB0, 125, mode] => {
@@ -352,10 +353,11 @@ fn sent_midi_arrives_at_its_block_offset_as_separate_messages() {
             Event::sysex(200, &sysex),
             Event::midi(300, [0x90, 1, 2]),
             Event::midi(300, [0x90, 3, 4]),
+            Event::midi(300, [0xF8, 0, 0]),
             Event::sysex(300, &[0xF0, 0x7D, 0x01, 0xF7]),
         ]
     );
-    // The clock has no event form; it is reported, not delivered.
+    // Active sensing has no event form; it is reported, not delivered.
     let diagnostics = plugin.take_diagnostics().records;
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert!(diagnostics[0].message.ends_with(" 1"), "{diagnostics:?}");
@@ -367,6 +369,30 @@ fn sent_midi_arrives_at_its_block_offset_as_separate_messages() {
     )
     .unwrap();
     assert_eq!(produced, [Event::note_off(5, 0, 60, 0)]);
+}
+
+#[test]
+fn system_messages_reach_the_unit_at_their_length_and_come_back_at_their_offsets() {
+    let mut plugin = prepared(vec![0]);
+    let input = plugin
+        .event_ports()
+        .unwrap()
+        .into_iter()
+        .find(|port| port.direction == AudioDirection::Input)
+        .unwrap();
+    assert_eq!(input.system, plughost_core::Support::Supported);
+    let events = Events::from_iter([
+        Event::midi(10, [0xF2, 0x10, 0x01]),
+        Event::midi(20, [0xFA, 0, 0]),
+        Event::midi(30, [0xF8, 0, 0]),
+        Event::midi(40, [0xFB, 0, 0]),
+        Event::midi(50, [0xFC, 0, 0]),
+    ]);
+    // The unit sends back the bytes it receives: a clock sent as three bytes would come back with
+    // two data bytes that no status precedes.
+    assert_eq!(block(&mut plugin, &events).unwrap(), events);
+    let diagnostics = plugin.take_diagnostics().records;
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
 
 #[test]

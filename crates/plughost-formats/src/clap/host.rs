@@ -39,7 +39,7 @@ use clack_extensions::thread_check::{HostThreadCheck, HostThreadCheckImpl};
 use clack_extensions::timer::{HostTimer, HostTimerImpl, PluginTimer, TimerId};
 use clack_host::prelude::*;
 use plughost_core::internal::{DiagnosticBuffer, ParameterEventBuffer};
-use plughost_core::{DiagnosticSeverity, ParameterEvent, PluginId};
+use plughost_core::{Diagnostic, DiagnosticSeverity, ParameterEvent, PluginId};
 
 use super::host_note_ports::HostNotePorts;
 
@@ -139,6 +139,9 @@ pub struct Shared {
     pub pending: Mutex<Vec<(u32, f64)>>,
     /// How often a load dropped the pending edits; changed and read only under `pending`'s lock.
     pending_dropped: AtomicU64,
+    /// MIDI system messages sent to note ports without a MIDI dialect, not reported yet. The
+    /// processing thread counts them without allocating, and the main thread reports them.
+    undelivered_system: AtomicU64,
 }
 
 impl Shared {
@@ -166,6 +169,7 @@ impl Shared {
             editor_embedded: AtomicBool::new(false),
             pending: Mutex::new(Vec::with_capacity(plughost_core::MAX_BLOCK_EVENTS)),
             pending_dropped: AtomicU64::new(0),
+            undelivered_system: AtomicU64::new(0),
         }
     }
 
@@ -260,6 +264,26 @@ impl<'a> SharedHandler<'a> for Shared {
 }
 
 impl Shared {
+    /// Counts, on the processing thread, MIDI system messages the plugin's note ports dropped.
+    pub fn add_undelivered_system_messages(&self, count: u64) {
+        self.undelivered_system.fetch_add(count, Ordering::Relaxed);
+    }
+
+    /// The diagnostic for the MIDI system messages counted since the last report, if any.
+    pub fn take_undelivered_system_messages(&self) -> Option<Diagnostic> {
+        let count = self.undelivered_system.swap(0, Ordering::Relaxed);
+        (count > 0).then(|| {
+            Diagnostic::new(
+                DiagnosticSeverity::Warning,
+                super::errors::undelivered_system_messages(count),
+                Some(self.plugin.clone()),
+                None,
+                None,
+                false,
+            )
+        })
+    }
+
     /// Reports, from the processing thread, output events that have no MIDI 1.0 form.
     pub fn unconvertible_output_events(&self, count: u64) {
         self.diagnostics.record(

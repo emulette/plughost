@@ -359,6 +359,120 @@ fn last_slot_events_leave_the_chain_in_offset_order() {
     }
 }
 
+/// Song position, start, clocks, continue and stop over the chain's two external inputs.
+fn timing_messages() -> Events {
+    Events::from_iter([
+        Event::midi(3, [0xF2, 0x10, 0x01]),
+        Event::midi(5, [0xFA, 0, 0]),
+        Event::midi(5, [0xF8, 0, 0]),
+        Event::midi(7, [0xF8, 0, 0]).on_port(1),
+        Event::midi(9, [0xFC, 0, 0]),
+        Event::midi(11, [0xFB, 0, 0]).on_port(1),
+    ])
+}
+
+/// The count in each diagnostic about system messages that were not delivered.
+fn undelivered_system_messages(chain: &mut Chain) -> Vec<u64> {
+    let prefix = plughost_core::messages::UNDELIVERED_SYSTEM_MESSAGES;
+    chain
+        .take_diagnostics()
+        .unwrap()
+        .records
+        .into_iter()
+        .filter_map(|record| {
+            let count = record.message.strip_prefix(prefix)?.trim().parse().unwrap();
+            assert_eq!(record.slot, Some(0));
+            Some(count)
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn system_messages_reach_clap_midi_ports_and_its_output_at_their_offsets() {
+    let (mut chain, config) = routing_chain(PluginFormat::Clap, false);
+    let system: Vec<_> = chain
+        .event_ports(0)
+        .unwrap()
+        .into_iter()
+        .map(|port| (port.direction, port.system))
+        .collect();
+    // The first input takes MIDI, the second MIDI with MPE, and the third CLAP notes only; the
+    // output sends MIDI and CLAP notes.
+    assert_eq!(
+        system,
+        [
+            (AudioDirection::Input, Support::Supported),
+            (AudioDirection::Input, Support::Supported),
+            (AudioDirection::Input, Support::Unsupported),
+            (AudioDirection::Output, Support::Supported),
+        ]
+    );
+    let events = timing_messages();
+    let (_, produced) = run(&mut chain, &config, 64, &events).unwrap();
+    // The fixture sends back what it receives on its one output.
+    let expected: Events = events.iter().map(|event| event.on_port(0)).collect();
+    assert_eq!(produced, expected);
+    let messages: Vec<_> = produced
+        .iter()
+        .filter_map(|event| event.message())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            plughost::Message::SongPosition { beats: 0x90 },
+            plughost::Message::Start,
+            plughost::Message::Clock,
+            plughost::Message::Clock,
+            plughost::Message::Stop,
+            plughost::Message::Continue,
+        ]
+    );
+    assert!(undelivered_system_messages(&mut chain).is_empty());
+}
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn system_messages_vst3_and_clap_notes_ports_cannot_take_are_counted_not_delivered() {
+    // The CLAP fixture's third input takes CLAP notes only.
+    let (mut clap, mut clap_config) = routing_chain(PluginFormat::Clap, false);
+    let port = ports(&mut clap, 0, AudioDirection::Input)[2];
+    clap_config.slots[0].events.inputs = (0..2)
+        .map(|source| EventInputRoute::new(port, EventSource::External { port: source }))
+        .collect();
+    clap.prepare_audio(&clap_config).unwrap();
+    let (mut vst3, vst3_config) = routing_chain(PluginFormat::Vst3, false);
+    assert!(
+        vst3.event_ports(0)
+            .unwrap()
+            .iter()
+            .all(|port| port.system == Support::Unsupported)
+    );
+    for (format, chain, config) in [
+        (PluginFormat::Clap, &mut clap, &clap_config),
+        (PluginFormat::Vst3, &mut vst3, &vst3_config),
+    ] {
+        let _ = chain.take_diagnostics().unwrap();
+        let timing = timing_messages();
+        let events: Events = timing
+            .iter()
+            .chain([Event::note_on(13, 0, 60, 100)])
+            .collect();
+        let (_, produced) = run(chain, config, 64, &events).unwrap();
+        // The note passes in the same block; the system messages do not.
+        assert!(!produced.is_empty(), "{format:?}");
+        assert!(
+            produced
+                .iter()
+                .all(|event| !matches!(event.data, EventData::Midi([0xF0..=0xFF, _, _]))),
+            "{format:?}: {produced:?}"
+        );
+        assert_eq!(undelivered_system_messages(chain), [6], "{format:?}");
+        run(chain, config, 64, &Events::new()).unwrap();
+        assert!(undelivered_system_messages(chain).is_empty(), "{format:?}");
+    }
+}
+
 #[test]
 #[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
 fn events_a_plugin_sends_past_the_block_land_on_its_last_frame() {

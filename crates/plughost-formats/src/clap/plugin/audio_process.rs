@@ -117,8 +117,12 @@ impl Processor {
         for &(offset, id, value) in &prepared.automation {
             input_events_buffer.parameter(offset, id, value);
         }
+        let mut undelivered_system = 0;
         for event in events {
             if let Some(Some(dialects)) = prepared.event_inputs.get(event.port) {
+                if input_events::InputBuffer::drops_system_message(&event, *dialects) {
+                    undelivered_system += 1;
+                }
                 input_events_buffer.note(&event, *dialects);
             }
         }
@@ -162,6 +166,12 @@ impl Processor {
         let input_events = InputEvents::from_buffer(input_events_buffer);
         let mut output_events = OutputEvents::from_buffer(&mut output_events_buffer);
         let steady_time = prepared.steady_time;
+        // The block goes to the plugin now; its dropped system messages do not.
+        if undelivered_system > 0 {
+            started.access_shared_handler(|shared| {
+                shared.add_undelivered_system_messages(undelivered_system)
+            });
+        }
         let result = in_audio_context(|| {
             let processed = {
                 let _audit = plughost_core::audit::plugin();

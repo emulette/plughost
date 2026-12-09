@@ -38,8 +38,8 @@ impl Plugin {
     }
 
     /// Note ports in both directions, inputs first. Channel messages need the CLAP or a MIDI
-    /// dialect; system exclusive messages need the MIDI dialect, note expressions the CLAP dialect,
-    /// and MPE the MIDI dialect with MPE.
+    /// dialect; system messages need a MIDI dialect, system exclusive messages the MIDI dialect,
+    /// note expressions the CLAP dialect, and MPE the MIDI dialect with MPE.
     /// A prepared plugin's ports are those it was prepared with, under the names it gave them
     /// since.
     pub(crate) fn event_ports(&mut self) -> Result<Vec<EventPortInfo>, ClapError> {
@@ -76,14 +76,15 @@ impl Plugin {
         ] {
             for (index, port) in self.note_ports(input)?.into_iter().enumerate() {
                 let midi = port.dialects.supports(NoteDialect::Midi);
+                let midi_mpe = port.dialects.supports(NoteDialect::MidiMpe);
                 ports.push({
                     let mut event_port_info =
                         EventPortInfo::new(port.id, index as u32, port.name, direction);
                     event_port_info.midi = Support::from(
-                        midi || port.dialects.supports(NoteDialect::Clap)
-                            || port.dialects.supports(NoteDialect::MidiMpe),
+                        midi || port.dialects.supports(NoteDialect::Clap) || midi_mpe,
                     );
                     event_port_info.sysex = Support::from(midi);
+                    event_port_info.system = Support::from(midi || midi_mpe);
                     event_port_info.note_expression =
                         Support::from(port.dialects.supports(NoteDialect::Clap));
                     event_port_info.mpe =

@@ -15,12 +15,15 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - `View::no_editor` and `ChainBody::no_editor`, and an optional `noEditor` in the remote viewer's `hello` and `chain` messages and the management API's chains: no editor is shown, as when the shown slot was removed or replaced and no slot's editor opened in its place.
 - `ParameterEvent::LatencyChanged`: a plugin announced that its latency changed, with VST3 `restartComponent(kLatencyChanged)`, CLAP `latency.changed` or a version 2 Audio Unit's `kAudioUnitProperty_Latency` notification. The new latency is in the timing as before. AUv3 units announce no property changes, and a change a version 2 Audio Unit does not announce is still seen in the timing, without this event.
 - `HostedPlugin::timing_announced`: whether a version 2 Audio Unit announced a changed latency or tail since its timing was last read.
+- MIDI song position, clock, start, continue and stop are valid `EventData::Midi` events and decode to the new `Message::SongPosition { beats }`, `Message::Clock`, `Message::Start`, `Message::Continue` and `Message::Stop`; their unused data bytes must be 0, and the other system common and real-time messages stay invalid. CLAP plugins receive them on note ports with a MIDI dialect and Audio Units through their MIDI event block, and the ones these plugins send reach the application.
+- `EventPortInfo::system`: whether an event input passes these system messages to the plugin, or an output can send them. VST3 has no event for them. Messages sent to a port that cannot take them are dropped and counted in a warning diagnostic.
 
 ### Changed
 
 - A version 2 Audio Unit that announces `kAudioUnitProperty_ClassInfo` reports `ParameterEvent::Dirty { dirty: true }`, as VST3 `setDirty` and CLAP `mark_dirty` do.
 - A latency or tail change a version 2 Audio Unit announces is read on the helper's next tick instead of at its next 100 ms poll. Changes a unit does not announce are still polled.
-- Helper protocol 53.
+- Helper protocol 54.
+- Clock, start, continue, stop and song position messages a CLAP plugin or an Audio Unit sends are output events instead of being counted as unconvertible. Real-time messages an Audio Unit sends inside another message, a system exclusive one included, come out before that message, which goes on.
 
 ### Fixed
 

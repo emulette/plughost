@@ -224,9 +224,14 @@ impl Plugin {
         self.audio = AudioCalls::new(thread);
     }
 
-    /// Drains messages from the CLAP host log extension, including initialization messages.
+    /// Drains messages from the CLAP host log extension, including initialization messages, and
+    /// reports the MIDI system messages note ports without a MIDI dialect dropped.
     pub(crate) fn take_diagnostics(&self) -> DiagnosticBatch {
-        self.diagnostics.take()
+        let mut batch = self.diagnostics.take();
+        if let Some(undelivered) = self.shared().take_undelivered_system_messages() {
+            batch.append(DiagnosticBatch::new(vec![undelivered], 0));
+        }
+        batch
     }
 
     fn shared(&self) -> &Shared {

@@ -20,10 +20,16 @@ pub struct EventPortInfo {
     /// Whether this port receives or produces events.
     pub direction: AudioDirection,
     /// MIDI 1.0 channel messages, natively or through the format's note events and parameter
-    /// mapping. Which messages a plugin uses remains its own choice.
+    /// mapping. Which messages a plugin uses remains its own choice. The system messages
+    /// [`EventData::Midi`](crate::EventData::Midi) carries are told by `system`.
     pub midi: Support,
     /// System exclusive messages.
     pub sysex: Support,
+    /// The MIDI system messages that keep a plugin in time with a sequencer: song position,
+    /// clock, start, continue and stop. For an input, whether the port passes them to the plugin;
+    /// one that does not drops them, and the plugin's diagnostics count them as not delivered.
+    /// For an output, whether the plugin can send them through the port.
+    pub system: Support,
     /// Notes keep their IDs and the expressions of single notes arrive: CLAP ports that take the
     /// CLAP dialect, and VST3 buses whose controller lists note expressions for them. Pressure
     /// also reaches ports without it, as poly pressure.
@@ -44,6 +50,7 @@ impl EventPortInfo {
             direction,
             midi: Support::Unknown,
             sysex: Support::Unknown,
+            system: Support::Unknown,
             note_expression: Support::Unknown,
             mpe: Support::Unknown,
         }

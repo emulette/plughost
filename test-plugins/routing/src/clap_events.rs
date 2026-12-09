@@ -89,6 +89,10 @@ pub(super) fn route(input: &InputEvents, output: &mut OutputEvents, frames: u32)
             Some(CoreEventSpace::Midi(midi)) => {
                 let time = midi.header().time();
                 let [status, key, velocity] = midi.data();
+                if matches!(status, 0xF2 | 0xF8 | 0xFA..=0xFC) {
+                    let _ = output.try_push(MidiEvent::new(time, 0, midi.data()));
+                    continue;
+                }
                 if matches!(status & 0xF0, 0x80 | 0x90) {
                     let port = usize::from(midi.port_index());
                     let note = [status, crate::transpose(port, key), velocity];

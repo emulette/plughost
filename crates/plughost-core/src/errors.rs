@@ -89,8 +89,9 @@ const AUDIO_BUS_LAYOUT: &str = "an active audio bus must have a nonempty layout"
 const AUDIO_ROUTE: &str = "the audio route does not name an available source";
 const CHANNEL_ADAPTATION: &str =
     "the explicit channel adaptation does not match the source and target layouts";
-const BLOCK_EVENTS: &str = "events must be notes, expressions in their ranges, MIDI 1.0 channel messages or complete \
-     system exclusive messages, in offset order and inside the block or render input";
+const BLOCK_EVENTS: &str = "events must be notes, expressions in their ranges, MIDI 1.0 channel messages, song \
+     position, clock, start, continue or stop messages with unused bytes 0, or complete system \
+     exclusive messages, in offset order and inside the block or render input";
 const AUDIO_BUFFERS: &str = "audio buffers must match the bus channel count and contain equal frame \
      counts, at most the prepared maximum block size";
 const AUDIO_SAMPLE_FORMAT: &str =
@@ -132,6 +133,8 @@ pub const UNKNOWN_EVENT_PORT: &str = "the plugin has no event port with this ID"
 pub const AUDIT: &str = "real-time audit:";
 /// Diagnostic prefix for output event kinds with no portable representation.
 pub const UNCONVERTIBLE_OUTPUT_EVENTS: &str = "output events with no portable form (chords, scales, choke, text expression, MIDI 2.0) were not delivered:";
+/// Diagnostic prefix for MIDI system messages sent to event ports that do not take them.
+pub const UNDELIVERED_SYSTEM_MESSAGES: &str = "MIDI system messages (song position, clock, start, continue, stop) sent to event ports that do not take them were not delivered:";
 /// Diagnostic for state belonging to another plugin class.
 pub const STATE_MISMATCH: &str = "the state belongs to a different plugin class";
 /// Diagnostic for a chain without a prepared processing configuration.

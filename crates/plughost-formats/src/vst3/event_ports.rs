@@ -42,7 +42,7 @@ impl Instance {
     /// The component's event buses, inputs first. VST3 events carry notes, poly pressure, note
     /// expression values and system exclusive data; other channel messages reach inputs through
     /// the controller's MIDI mapping, and outputs send them as legacy controller events. VST3 has
-    /// no MPE declaration.
+    /// no event for MIDI system messages and no MPE declaration.
     pub fn event_ports(&self) -> Result<Vec<EventPortInfo>, Vst3Error> {
         self.event_ports_with(|bus| self.note_expressions(bus))
     }
@@ -59,6 +59,7 @@ impl Instance {
                     EventPortInfo::new(0, 0, String::new(), AudioDirection::Input);
                 event_port_info.midi = Support::Supported;
                 event_port_info.sysex = Support::Unsupported;
+                event_port_info.system = Support::Unsupported;
                 event_port_info.note_expression = Support::Unsupported;
                 event_port_info
             });
@@ -81,6 +82,7 @@ impl Instance {
                     event_port_info.midi = Support::Supported;
                     // Data events are part of the format; a plugin's use of them is not queryable.
                     event_port_info.sysex = Support::Unknown;
+                    event_port_info.system = Support::Unsupported;
                     event_port_info.note_expression = match dir {
                         AudioDirection::Input => expressions(index),
                         _ => Support::Unknown,

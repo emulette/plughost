@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use block2::RcBlock;
 use objc2_audio_toolbox::{AUAudioUnit, AUEventSampleTime};
 use objc2_foundation::NSInteger;
+use plughost_core::internal::midi_length;
 use plughost_core::{Event, EventData, Events, MAX_BLOCK_EVENTS, MAX_BLOCK_SYSEX_BYTES};
 
 use super::super::errors::AuError;
@@ -193,11 +194,13 @@ impl Output {
     }
 }
 
-/// Splits a MIDI byte stream into channel and complete system exclusive messages, following
-/// running status. A system exclusive message the bytes do not end stays open in `sysex` and goes
-/// on with the next call's bytes; real-time messages inside it are skipped. A message that cannot
-/// fit the block's system exclusive budget, including its terminator, is discarded with an
-/// overflow error. Returns how many messages had no such form (system common and real-time
+/// Splits a MIDI byte stream into the messages `EventData::Midi` carries and complete system
+/// exclusive messages, following running status. A system exclusive message the bytes do not end
+/// stays open in `sysex` and goes on with the next call's bytes. Real-time messages inside a
+/// system exclusive or other message come out as they arrive, so before the message that holds
+/// them, when `EventData::Midi` carries them; the others are skipped. A message that cannot fit the
+/// block's system exclusive budget, including its terminator, is discarded with an overflow
+/// error. Returns how many messages had no such form (the other system common and real-time
 /// messages, or malformed bytes, which end the stream).
 fn split(
     mut bytes: &[u8],
@@ -225,8 +228,8 @@ fn split(
                     message.push(0xF7);
                     bytes = &bytes[1..];
                 }
-                Some(0xF8..) => {
-                    unconvertible += 1;
+                Some(&real_time @ 0xF8..) => {
+                    unconvertible += emit_real_time(real_time, &mut each);
                     bytes = &bytes[1..];
                     continue;
                 }
@@ -245,46 +248,60 @@ fn split(
             (_, Some(status)) => (status, bytes),
             _ => return Ok(unconvertible + 1),
         };
-        match status {
-            0xF0 => {
-                sysex.start(status);
-                running = None;
-                bytes = rest;
-            }
-            0x80..=0xEF => {
-                let length = if matches!(status & 0xF0, 0xC0 | 0xD0) {
-                    1
-                } else {
-                    2
-                };
-                let Some(data) = rest
-                    .get(..length)
-                    .filter(|data| data.iter().all(|&b| b < 0x80))
-                else {
-                    return Ok(unconvertible + 1);
-                };
-                let mut message = [status, 0, 0];
-                message[1..=length].copy_from_slice(data);
-                each(EventData::Midi(message));
-                running = Some(status);
-                bytes = &rest[length..];
-            }
-            _ => {
-                unconvertible += 1;
-                let length = match status {
-                    0xF1 | 0xF3 => 1,
-                    0xF2 => 2,
-                    _ => 0,
-                };
-                // System common messages cancel running status; real-time messages do not.
-                if status < 0xF8 {
-                    running = None;
-                }
-                bytes = rest.get(length..).unwrap_or_default();
-            }
+        if status == 0xF0 {
+            sysex.start(status);
+            running = None;
+            bytes = rest;
+            continue;
         }
+        // Channel messages set running status, system common messages cancel it, and real-time
+        // messages leave it.
+        let follows = match status {
+            0x80..=0xEF => Some(status),
+            0xF0..=0xF7 => None,
+            _ => running,
+        };
+        let Some(length) = midi_length(status) else {
+            unconvertible += 1;
+            let data = match status {
+                0xF1 | 0xF3 => 1,
+                _ => 0,
+            };
+            running = follows;
+            bytes = rest.get(data..).unwrap_or_default();
+            continue;
+        };
+        let mut message = [status, 0, 0];
+        let mut filled = 1;
+        bytes = rest;
+        while filled < length {
+            match bytes.first() {
+                Some(&data @ ..0x80) => {
+                    message[filled] = data;
+                    filled += 1;
+                }
+                Some(&real_time @ 0xF8..) => {
+                    unconvertible += emit_real_time(real_time, &mut each);
+                }
+                _ => return Ok(unconvertible + 1),
+            }
+            bytes = &bytes[1..];
+        }
+        each(EventData::Midi(message));
+        running = follows;
     }
     Ok(unconvertible)
+}
+
+/// Emits a real-time message that may come between any two bytes, even within another message,
+/// or returns 1 for one with no event form.
+fn emit_real_time(status: u8, each: &mut impl FnMut(EventData<'_>)) -> u64 {
+    if midi_length(status).is_some() {
+        each(EventData::Midi([status, 0, 0]));
+        0
+    } else {
+        1
+    }
 }
 
 #[cfg(test)]
@@ -301,25 +318,51 @@ mod tests {
     }
 
     #[test]
-    fn a_byte_stream_splits_into_channel_and_system_exclusive_messages() {
+    fn a_byte_stream_splits_into_channel_system_and_system_exclusive_messages() {
         let (found, skipped) = messages(&[
             0x90, 60, 100, 62, 90,   // note on, then another under running status
             0xF8, // clock, between messages
+            64, 80,   // a third note on: real-time messages keep running status
+            0xFE, // active sensing, which has no event form
             0xC1, 5, // program change
             0xF0, 1, 2, 3, 0xF7, // system exclusive
+            0xF2, 0x01, 0x02, // song position
+            0xFA, 0xFB, 0xFC, // start, continue, stop
             0xB0, 7, 99,
         ]);
         assert_eq!(
             found,
             [
-                Event::new(0, EventData::Midi([0x90, 60, 100])),
-                Event::new(0, EventData::Midi([0x90, 62, 90])),
-                Event::new(0, EventData::Midi([0xC1, 5, 0])),
+                Event::midi(0, [0x90, 60, 100]),
+                Event::midi(0, [0x90, 62, 90]),
+                Event::midi(0, [0xF8, 0, 0]),
+                Event::midi(0, [0x90, 64, 80]),
+                Event::midi(0, [0xC1, 5, 0]),
                 Event::sysex(0, &[0xF0, 1, 2, 3, 0xF7]),
-                Event::new(0, EventData::Midi([0xB0, 7, 99])),
+                Event::midi(0, [0xF2, 0x01, 0x02]),
+                Event::midi(0, [0xFA, 0, 0]),
+                Event::midi(0, [0xFB, 0, 0]),
+                Event::midi(0, [0xFC, 0, 0]),
+                Event::midi(0, [0xB0, 7, 99]),
             ]
         );
+        assert!(found.iter().all(|event| event.is_valid()));
         assert_eq!(skipped, 1);
+    }
+
+    #[test]
+    fn system_common_messages_end_running_status() {
+        // The data bytes after them have no status left, which ends the stream.
+        let (found, skipped) = messages(&[0x90, 60, 1, 0xF2, 0, 0, 62, 1]);
+        assert_eq!(
+            found,
+            [Event::midi(0, [0x90, 60, 1]), Event::midi(0, [0xF2, 0, 0])]
+        );
+        assert_eq!(skipped, 1);
+        // Tune request has no event form.
+        let (found, skipped) = messages(&[0x90, 60, 1, 0xF6, 62, 1]);
+        assert_eq!(found, [Event::midi(0, [0x90, 60, 1])]);
+        assert_eq!(skipped, 2);
     }
 
     #[test]
@@ -329,6 +372,8 @@ mod tests {
             &[60, 100][..],            // data without status
             &[0xF0, 1, 0x90, 60][..],  // system exclusive cut by a status byte
             &[0x90, 60, 0x80, 60][..], // status byte inside the data
+            &[0xF2, 0x01][..],         // truncated song position
+            &[0xF2, 0x01, 0x90][..],   // status byte inside the song position
         ] {
             let (found, skipped) = messages(bytes);
             assert!(found.is_empty(), "{bytes:?}");
@@ -340,16 +385,45 @@ mod tests {
     }
 
     #[test]
-    fn real_time_messages_inside_system_exclusive_are_skipped() {
-        let (found, skipped) = messages(&[0xF0, 1, 0xF8, 2, 0xFE, 3, 0xF7, 0x80, 60, 0]);
+    fn real_time_messages_inside_system_exclusive_come_before_it() {
+        let (found, skipped) = messages(&[0xF0, 1, 0xF8, 2, 0xFE, 3, 0xFC, 0xF7, 0x80, 60, 0]);
         assert_eq!(
             found,
             [
+                Event::midi(0, [0xF8, 0, 0]),
+                Event::midi(0, [0xFC, 0, 0]),
                 Event::sysex(0, &[0xF0, 1, 2, 3, 0xF7]),
                 Event::new(0, EventData::Midi([0x80, 60, 0])),
             ]
         );
-        assert_eq!(skipped, 2);
+        // Active sensing has no event form.
+        assert_eq!(skipped, 1);
+    }
+
+    #[test]
+    fn real_time_messages_inside_other_messages_come_before_them() {
+        let (found, skipped) = messages(&[
+            0x90, 0x3C, 0xF8, 0x64, // a clock inside a note on
+            0xF2, 0xFA, 0x01, 0xFE, 0x02, // start and active sensing inside a song position
+            0xC1, 0xFC, 5, // stop inside a program change
+            0xB2, 7, 99, 8, 0xFB, 100, // continue inside a controller under running status
+        ]);
+        assert_eq!(
+            found,
+            [
+                Event::midi(0, [0xF8, 0, 0]),
+                Event::midi(0, [0x90, 0x3C, 0x64]),
+                Event::midi(0, [0xFA, 0, 0]),
+                Event::midi(0, [0xF2, 0x01, 0x02]),
+                Event::midi(0, [0xFC, 0, 0]),
+                Event::midi(0, [0xC1, 5, 0]),
+                Event::midi(0, [0xB2, 7, 99]),
+                Event::midi(0, [0xFB, 0, 0]),
+                Event::midi(0, [0xB2, 8, 100]),
+            ]
+        );
+        // Active sensing has no event form.
+        assert_eq!(skipped, 1);
     }
 
     #[test]
@@ -370,6 +444,7 @@ mod tests {
             found,
             [
                 Event::new(0, EventData::Midi([0x90, 60, 1])),
+                Event::midi(0, [0xF8, 0, 0]),
                 Event::sysex(0, &[0xF0, 1, 2, 3, 0xF7]),
                 Event::new(0, EventData::Midi([0xC0, 4, 0])),
             ]

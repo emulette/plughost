@@ -941,6 +941,8 @@ pub(super) struct EventPortInfoDef {
     #[serde_as(as = "SupportDef")]
     sysex: Support,
     #[serde_as(as = "SupportDef")]
+    system: Support,
+    #[serde_as(as = "SupportDef")]
     note_expression: Support,
     #[serde_as(as = "SupportDef")]
     mpe: Support,

@@ -10,7 +10,8 @@ use crate::errors::{
     STATE_PURPOSE_UNSUPPORTED, state_too_large,
 };
 use plughost_core::messages::{
-    OUTPUT_EVENT_CAPACITY, STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS, UNKNOWN_EVENT_PORT,
+    OUTPUT_EVENT_CAPACITY, STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS,
+    UNDELIVERED_SYSTEM_MESSAGES, UNKNOWN_EVENT_PORT,
 };
 
 const AUDIO_METADATA: &str = "the CLAP plugin returned invalid audio bus metadata";
@@ -45,6 +46,12 @@ const TOO_MANY_PARAMETERS: &str = "the CLAP plugin reported more parameters than
 /// The diagnostic for output events with no MIDI form in one block.
 pub(crate) fn unconvertible_output_events(count: u64) -> String {
     format!("{UNCONVERTIBLE_OUTPUT_EVENTS} {count}")
+}
+
+/// The diagnostic for MIDI system messages sent to note ports without a MIDI dialect since the
+/// last report.
+pub(crate) fn undelivered_system_messages(count: u64) -> String {
+    format!("{UNDELIVERED_SYSTEM_MESSAGES} {count}")
 }
 
 /// The diagnostic for a parameter count past the `read` the host lists.

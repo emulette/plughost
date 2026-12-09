@@ -800,10 +800,12 @@ unsafe extern "C-unwind" fn midi_event(
     data2: u32,
     offset: u32,
 ) -> OsStatus {
-    let length = if matches!(status & 0xF0, 0xC0 | 0xD0) {
-        2
-    } else {
-        3
+    // A v2 unit receives every message as a status and two data bytes, and knows from the status
+    // how many of them it has.
+    let length = match status {
+        0xC0..=0xDF => 2,
+        0xF8.. => 1,
+        _ => 3,
     };
     let bytes = [status as u8, data1 as u8, data2 as u8];
     // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
@@ -1022,6 +1024,21 @@ fn midi_a_v2_unit_sends_arrives_through_the_bridge_at_its_offsets() {
         [sysex.at(0)]
     );
     assert_eq!(block(&mut plugin, &Events::new()), []);
+}
+
+#[test]
+fn system_messages_pass_the_bridge_both_ways_at_their_offsets() {
+    let mut plugin = prepared();
+    let events = Events::from_iter([
+        Event::midi(10, [0xF2, 0x10, 0x01]),
+        Event::midi(20, [0xFA, 0, 0]),
+        Event::midi(30, [0xF8, 0, 0]),
+        Event::midi(40, [0xFB, 0, 0]),
+        Event::midi(50, [0xFC, 0, 0]),
+    ]);
+    assert_eq!(block(&mut plugin, &events), events);
+    let diagnostics = plugin.take_diagnostics().records;
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
 
 #[test]

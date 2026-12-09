@@ -1057,13 +1057,16 @@ impl Engine {
         }
         if let Some(schedule) = &prepared.schedule_midi {
             for event in events {
-                // The block takes complete MIDI messages, system exclusive included.
-                // Notes and pressure go in their MIDI 1.0 form; other expressions have none.
+                // The block takes complete MIDI messages, each at its own length, system
+                // exclusive included. Notes and pressure go in their MIDI 1.0 form; other
+                // expressions have none.
                 let midi = event.data.to_midi();
                 let bytes = match (event.data, &midi) {
                     (EventData::SysEx(bytes), _) => bytes,
-                    (_, Some(midi)) if matches!(midi[0] & 0xF0, 0xC0 | 0xD0) => &midi[..2],
-                    (_, Some(midi)) => midi.as_slice(),
+                    (_, Some(midi)) => {
+                        let length = plughost_core::internal::midi_length(midi[0]);
+                        &midi[..length.unwrap_or(midi.len())]
+                    }
                     (_, None) => continue,
                 };
                 let _audit = plughost_core::audit::plugin();

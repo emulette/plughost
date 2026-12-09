@@ -73,7 +73,7 @@ impl InputBuffer {
     /// CLAP dialect get notes and expressions as CLAP note and note expression events, and MIDI
     /// notes as CLAP notes too, as well as MIDI poly pressure as pressure when they take no MIDI;
     /// ports that take MIDI or MIDI with MPE get the other channel messages, and the MIDI 1.0
-    /// form of notes and pressure where they have no CLAP dialect.
+    /// form of notes and pressure where they have no CLAP dialect, and the system messages.
     /// System exclusive data goes to ports that take MIDI. The rest are not delivered.
     /// A system exclusive event refers to the bytes of the `Events` holding `event`, which the
     /// process call reading the buffer must not outlive.
@@ -170,6 +170,12 @@ impl InputBuffer {
             }
             _ => {}
         }
+    }
+    /// Whether [`Self::note`] drops `event` as a MIDI system message on a port with `dialects`:
+    /// only the MIDI dialects carry them.
+    pub fn drops_system_message(event: &plughost_core::Event, dialects: NoteDialects) -> bool {
+        let midi = dialects.supports(NoteDialect::Midi) || dialects.supports(NoteDialect::MidiMpe);
+        !midi && matches!(event.data, EventData::Midi([0xF0..=0xFF, _, _]))
     }
     pub fn sort(&mut self) {
         // Insertion order breaks ties, preserving pending edits, automation, then MIDI at a time.
@@ -305,5 +311,46 @@ mod tests {
         );
         assert_eq!(pressure.value(), 1.0);
         assert_eq!(pressure.pckn(), Pckn::new(1u16, 2u16, 64u16, Match::All));
+    }
+
+    #[test]
+    fn system_messages_reach_midi_ports_only() {
+        let events = [
+            Event::midi(1, [0xF2, 0x10, 0x01]),
+            Event::midi(2, [0xF8, 0, 0]),
+            Event::midi(3, [0xFA, 0, 0]),
+        ];
+        for dialects in [NoteDialects::MIDI, NoteDialects::MIDI_MPE] {
+            let mut input = InputBuffer::new().unwrap();
+            for event in &events {
+                assert!(!InputBuffer::drops_system_message(event, dialects));
+                input.note(event, dialects);
+            }
+            let midi: Vec<_> = (0..input.len())
+                .map(|index| match input.get(index).unwrap().as_core_event() {
+                    Some(CoreEventSpace::Midi(midi)) => (midi.header().time(), midi.data()),
+                    _ => panic!("expected MIDI"),
+                })
+                .collect();
+            assert_eq!(
+                midi,
+                [
+                    (1, [0xF2, 0x10, 0x01]),
+                    (2, [0xF8, 0, 0]),
+                    (3, [0xFA, 0, 0])
+                ]
+            );
+        }
+        let mut input = InputBuffer::new().unwrap();
+        for event in &events {
+            assert!(InputBuffer::drops_system_message(event, NoteDialects::CLAP));
+            input.note(event, NoteDialects::CLAP);
+        }
+        assert_eq!(input.len(), 0);
+        let note = Event::note_on(0, 0, 60, 1);
+        assert!(!InputBuffer::drops_system_message(
+            &note,
+            NoteDialects::CLAP
+        ));
     }
 }

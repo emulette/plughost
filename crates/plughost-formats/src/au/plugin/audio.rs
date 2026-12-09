@@ -67,8 +67,9 @@ impl Plugin {
     }
 
     /// The unit's MIDI input, which a unit that schedules MIDI events has, and its MIDI outputs,
-    /// one per cable, whose IDs are cable numbers. Units take MIDI 1.0 alone, so expressions
-    /// other than pressure do not reach them; a unit declares whether it takes MPE.
+    /// one per cable, whose IDs are cable numbers. Units take MIDI 1.0 alone, system messages
+    /// included, so expressions other than pressure do not reach them; a unit declares whether it
+    /// takes MPE.
     pub(crate) fn event_ports(&self) -> Result<Vec<plughost_core::EventPortInfo>, AuError> {
         let unit = self.shared_unit()?;
         // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
@@ -78,6 +79,7 @@ impl Plugin {
                 plughost_core::EventPortInfo::new(u64::from(index), index, name, direction);
             event_port_info.midi = Support::Supported;
             event_port_info.sysex = Support::Supported;
+            event_port_info.system = Support::Supported;
             event_port_info.note_expression = Support::Unsupported;
             event_port_info.mpe = match direction {
                 AudioDirection::Input => mpe,

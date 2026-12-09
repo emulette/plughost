@@ -28,7 +28,8 @@ open, or render a file through it.
 - A plugin that crashes or hangs returns an error instead of taking your app down, because plugins
   run in a helper process. Restart the chain from its last saved state, even while realtime audio
   keeps playing.
-- Instruments: notes with IDs, per-note expression, MIDI 1.0 and SysEx.
+- Instruments: notes with IDs, per-note expression, MIDI 1.0 and SysEx. MIDI clock, start, stop,
+  continue and song position reach CLAP and Audio Unit plugins, and come back from them.
 - Sidechains, multiple output buses, channel layouts up to 7.1.4 and 9.1.6, and ambisonics up to
   fourth order.
 - Parameters, automation, transport, plugin state, presets and native plugin editors.

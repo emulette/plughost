@@ -564,6 +564,8 @@ pub(crate) struct ComponentHandler {
     taken: AtomicU64,
     /// Output events the processor produced that have no MIDI 1.0 form.
     unconvertible_output_events: AtomicU64,
+    /// MIDI system messages sent to the processor, which VST3 has no event for.
+    undelivered_system_messages: AtomicU64,
 }
 
 impl Default for ComponentHandler {
@@ -578,6 +580,7 @@ impl Default for ComponentHandler {
             values_generation: AtomicU32::new(0),
             taken: AtomicU64::new(0),
             unconvertible_output_events: AtomicU64::new(0),
+            undelivered_system_messages: AtomicU64::new(0),
         }
     }
 }
@@ -669,6 +672,17 @@ impl ComponentHandler {
 
     pub fn take_unconvertible_output_events(&self) -> u64 {
         self.unconvertible_output_events.swap(0, Ordering::Relaxed)
+    }
+
+    pub fn add_undelivered_system_messages(&self, count: u64) {
+        if count != 0 {
+            self.undelivered_system_messages
+                .fetch_add(count, Ordering::Relaxed);
+        }
+    }
+
+    pub fn take_undelivered_system_messages(&self) -> u64 {
+        self.undelivered_system_messages.swap(0, Ordering::Relaxed)
     }
 }
 

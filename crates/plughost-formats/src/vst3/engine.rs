@@ -81,6 +81,8 @@ pub(crate) struct Prepared {
     automation: Vec<(usize, i32, f64)>,
     /// Translated block inputs, reused after their native event count has been checked.
     inputs: Vec<(usize, NativeInput)>,
+    /// The staged block's MIDI system messages, which VST3 has no event for.
+    undelivered_system: u64,
     changes: ComWrapper<ParameterChanges>,
     output_changes: ComWrapper<ParameterChanges>,
     events: ComWrapper<EventList>,
@@ -258,6 +260,7 @@ impl Engine {
             values_generation: instance.handler.values_generation(),
             automation,
             inputs,
+            undelivered_system: 0,
             changes,
             output_changes,
             events,
@@ -382,6 +385,10 @@ impl Engine {
         }
         prepared.stage_automation(changes)?;
         prepared.buffers.bind(input, output, 0..frames)?;
+        // The block goes to the processor now; its system messages do not.
+        instance
+            .handler
+            .add_undelivered_system_messages(prepared.undelivered_system);
         {
             // The cloned COM owner lets the writer borrow the queues while Prepared updates
             // held values and notes. Its locks are released before any plugin callback.
@@ -767,16 +774,22 @@ impl Prepared {
     }
 
     /// Translates the inputs once and counts their expansion on a copy of the tracked notes,
-    /// so a block that does not fit is refused before it changes anything. SysEx pointers remain
-    /// valid through this process call; staged inputs are overwritten before every use.
+    /// so a block that does not fit is refused before it changes anything, and counts the MIDI
+    /// system messages, which VST3 has no event for. SysEx pointers remain valid through this
+    /// process call; staged inputs are overwritten before every use.
     fn stage_inputs(&mut self, events: &plughost_core::Events) -> usize {
         self.inputs.clear();
+        self.undelivered_system = 0;
         if events.is_empty() {
             return 0;
         }
         self.counted.copy_from(&self.notes);
         let mut count = 0;
         for event in events {
+            if matches!(event.data, EventData::Midi([0xF0..=0xFF, _, _])) {
+                self.undelivered_system += 1;
+                continue;
+            }
             let Some(native) = self.translate(&event) else {
                 continue;
             };
