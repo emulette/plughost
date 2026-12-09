@@ -126,7 +126,10 @@ pub struct RealtimeStatus {
     /// Output events left out because they go beyond the room `produced` has reserved, which
     /// the callback cannot grow without allocating. A new generation's note offs for the
     /// notes earlier outputs left on count too when they do not fit `produced`, as does each
-    /// note on beyond the 256 notes the endpoint keeps track of.
+    /// note on beyond the 256 notes the endpoint keeps track of, and the events of a missed
+    /// output ([`crate::FallbackReason::Missed`]) that the helper had completed when a new
+    /// generation began before they went out. The events of a missed output the helper had not
+    /// completed by then are unknown and not counted.
     pub dropped_events: u64,
     /// The endpoint's whole latency in frames: the chain's latency the helper last reported,
     /// plus `latency * quantum`.

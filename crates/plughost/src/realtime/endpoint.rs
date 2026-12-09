@@ -40,7 +40,9 @@ pub enum FallbackReason {
     /// output plays as is, without a crossfade from this fallback.
     Priming,
     /// The helper had not completed the output in time. Its events go out, at offset 0, with
-    /// the first callback after the helper completed it.
+    /// the first callback after the helper completed it, unless a new generation begins first:
+    /// a new generation's outputs carry none of the previous one's events, so those the helper
+    /// completed by then count in [`crate::RealtimeStatus::dropped_events`].
     Missed,
     /// The endpoint waits for [`crate::Chain::resync_realtime`], to be stopped, the chain reset
     /// and the endpoint started again, or to be recovered; or a resync or recovery is under way.
@@ -259,6 +261,29 @@ impl RealtimeEndpoint {
             .fetch_add(dropped, Ordering::Relaxed);
     }
 
+    /// Gives up the missed quanta of the generation that ends: the new one's first output plays
+    /// as is, with no events of the old one's timeline. Those the helper has completed count as
+    /// dropped events; the events of one it has not completed are unknown, and are not counted.
+    fn drop_missed(&mut self) {
+        let mut dropped = 0;
+        for index in 0..self.missed_len {
+            let sequence = self.missed[index];
+            if let Ok(Some(skipped)) = self.ring.read_events(
+                self.generation,
+                sequence,
+                self.event_outputs,
+                &mut self.scratch,
+            ) {
+                dropped += (self.scratch.len() + skipped) as u64;
+            }
+        }
+        self.missed_len = 0;
+        self.scratch.clear();
+        self.state
+            .dropped_events
+            .fetch_add(dropped, Ordering::Relaxed);
+    }
+
     /// Puts the late events at offset 0 before the output's own, within the room `produced` has
     /// reserved.
     fn deliver_late(&mut self, produced: &mut Events) {
@@ -438,11 +463,11 @@ impl RealtimeEndpoint {
     /// Follows a new generation, whose quanta start again from 1, in the ring of the chain that
     /// recovered the endpoint when recovery started it.
     fn begin(&mut self, generation: u64) {
+        self.drop_missed();
         self.generation = generation;
         self.sequence = 0;
         self.planned = None;
         self.ending = true;
-        self.missed_len = 0;
         self.state.ring.receive(&mut self.ring);
         if let Some(dry) = &mut self.dry {
             self.state.dry.receive(dry);
@@ -524,10 +549,10 @@ macro_rules! endpoint_process {
             /// with that output's events, system exclusive ones included, up to the room it has
             /// reserved: pass [`crate::Events::for_block`] to receive them all without
             /// allocating. The events of outputs the callback missed come first, at offset 0,
-            /// once the helper has completed them. The first callback that returns `Ok` after a
-            /// start, a resync or a recovery puts there instead a note off at offset 0 for each
-            /// note earlier outputs started and did not end, in the form it started in: a MIDI
-            /// note off, or a note off with the note's ID.
+            /// once the helper has completed them, unless a new generation begins first. The
+            /// first callback that returns `Ok` after a start, a resync or a recovery puts there
+            /// instead a note off at offset 0 for each note earlier outputs started and did not
+            /// end, in the form it started in: a MIDI note off, or a note off with the note's ID.
             ///
             /// Invalid input is an error and starts a resync, like a callback of another size;
             /// the fallback then plays. Wrong output buffers or precision are an error and leave

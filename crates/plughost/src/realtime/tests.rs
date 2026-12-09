@@ -307,3 +307,67 @@ fn a_missed_quantums_events_go_out_with_the_first_callback_after_it_completed() 
         0
     );
 }
+
+#[test]
+fn a_new_generation_counts_the_events_of_a_missed_quantum_it_drops() {
+    let state = Arc::new(State::default());
+    let mut chain = chain();
+    chain.slots[0].events.outputs = vec![0];
+    let config = RealtimeConfig::new(QUANTUM);
+    let mut endpoint = RealtimeEndpoint::new(ring(1), Arc::clone(&state), &config, &chain, None);
+    state.start(1, 0, 0);
+    let serve = |endpoint: &mut RealtimeEndpoint| {
+        let input = [0.0f32; QUANTUM];
+        let (mut left, mut right) = ([0.0f32; QUANTUM], [0.0f32; QUANTUM]);
+        let mut produced = Events::for_block();
+        let played = endpoint
+            .process_audio_f32(
+                &BlockContext::new(QUANTUM),
+                &[&input, &input],
+                &mut [&mut left, &mut right],
+                &[],
+                &Events::new(),
+                &mut produced,
+            )
+            .unwrap();
+        (played, produced)
+    };
+    let priming = RealtimeOutput::Fallback(FallbackReason::Priming);
+    assert_eq!(serve(&mut endpoint).0, priming);
+    assert_eq!(
+        serve(&mut endpoint),
+        (
+            RealtimeOutput::Fallback(FallbackReason::Missed),
+            Events::new()
+        )
+    );
+
+    // The helper completes the missed quantum, but a new generation begins before the next
+    // callback.
+    let quantum = Quantum {
+        generation: 1,
+        sequence: 1,
+        context: BlockContext::new(QUANTUM),
+        submitted_at: clock::now(),
+    };
+    let silence = [0.0f32; QUANTUM];
+    endpoint
+        .ring()
+        .complete::<f32>(
+            &quantum,
+            &[&silence, &silence],
+            &Events::from_iter([Event::note_on(5, 0, 60, 100), Event::note_off(9, 0, 60, 0)]),
+            0,
+            Tail::Samples(0),
+        )
+        .unwrap();
+    state.stop();
+    state.start(2, 0, 0);
+    assert_eq!(serve(&mut endpoint), (priming, Events::new()));
+    assert_eq!(
+        state
+            .status(Default::default(), Default::default(), 0)
+            .dropped_events,
+        2
+    );
+}
