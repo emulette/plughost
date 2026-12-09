@@ -5,7 +5,7 @@ use block2::{DynBlock, RcBlock, StackBlock};
 use objc2_audio_toolbox::{
     AUAudioFrameCount, AudioUnitRenderActionFlags, kAudioUnitErr_NoConnection,
 };
-use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp, AudioTimeStampFlags};
+use objc2_core_audio_types::{AudioBuffer, AudioBufferList, AudioTimeStamp, AudioTimeStampFlags};
 use objc2_foundation::NSInteger;
 
 use super::super::buffers::{BufferList, buffers_of};
@@ -17,11 +17,24 @@ pub(super) struct Buffers {
     samples: Vec<Vec<f32>>,
     sources: Vec<*mut f32>,
     outputs: Vec<(BusBuffer, BufferList)>,
+    scratch: Option<Scratch>,
 }
+
+/// An output the unit renders into host storage that nothing reads, so that it renders while
+/// every output is off.
+struct Scratch {
+    bus: BusBuffer,
+    list: BufferList,
+    /// Each channel's `maximum` samples, one after another.
+    samples: Vec<f32>,
+    maximum: usize,
+}
+
 impl Buffers {
     pub fn new(
         inputs: Vec<BusBuffer>,
         outputs: Vec<BusBuffer>,
+        scratch: Option<BusBuffer>,
         maximum: usize,
     ) -> Result<Self, AuError> {
         let channels = inputs.iter().map(|bus| bus.channels.len()).sum();
@@ -50,6 +63,26 @@ impl Buffers {
                     (bus, list)
                 })
                 .collect(),
+            scratch: scratch
+                .map(|bus| {
+                    let length = bus
+                        .channels
+                        .len()
+                        .checked_mul(maximum)
+                        .ok_or(AuError::ProcessingStorage)?;
+                    let mut samples = Vec::new();
+                    samples
+                        .try_reserve_exact(length)
+                        .map_err(|_| AuError::ProcessingStorage)?;
+                    samples.resize(length, 0.0);
+                    Ok(Scratch {
+                        list: BufferList::new(bus.channels.len()),
+                        bus,
+                        samples,
+                        maximum,
+                    })
+                })
+                .transpose()?,
         })
     }
     fn render(
@@ -132,7 +165,36 @@ impl Buffers {
             list.clear();
             result?;
         }
+        if let Some(scratch) = &mut self.scratch {
+            scratch.render(render, frames, position, pull_ptr)?;
+        }
         Ok(())
+    }
+}
+
+impl Scratch {
+    fn render(
+        &mut self,
+        render: *mut DynBlock<Render>,
+        frames: usize,
+        position: f64,
+        pull: *mut DynBlock<PullInput>,
+    ) -> Result<(), AuError> {
+        let bytes = (frames * size_of::<f32>()) as u32;
+        let start = self.samples.as_mut_ptr();
+        for (channel, buffer) in self.list.buffers().iter_mut().enumerate() {
+            *buffer = AudioBuffer {
+                mNumberChannels: 1,
+                mDataByteSize: bytes,
+                // SAFETY: the storage holds `maximum` samples for each of the list's channels.
+                mData: unsafe { start.add(channel * self.maximum) }.cast(),
+            };
+        }
+        let result = call(render, &self.bus, &mut self.list, frames, position, pull);
+
+        // Native may replace the list's pointers or header, including on failure.
+        self.list.clear();
+        result
     }
 }
 pub(super) fn render(
@@ -159,28 +221,7 @@ fn render_output(
     position: f64,
     pull: *mut DynBlock<PullInput>,
 ) -> Result<(), AuError> {
-    let mut flags = AudioUnitRenderActionFlags::empty();
-    // SAFETY: AudioTimeStamp is plain C data.
-    let mut time: AudioTimeStamp = unsafe { std::mem::zeroed() };
-    time.mSampleTime = position;
-    time.mFlags = AudioTimeStampFlags::SampleTimeValid;
-    // SAFETY: `render` is the unit's live render block; every pointer it takes is a local or the
-    // list, sized for this bus.
-    let status = unsafe {
-        let _audit = plughost_core::audit::plugin();
-        let _floats = crate::float_mode::FlushToZero::enter();
-        (*render).call((
-            NonNull::from(&mut flags),
-            NonNull::from(&mut time),
-            frames as AUAudioFrameCount,
-            bus.index as NSInteger,
-            NonNull::new_unchecked(list.as_mut_ptr()),
-            pull,
-        ))
-    };
-    if status != 0 {
-        return Err(AuError::Render(status));
-    }
+    call(render, bus, list, frames, position, pull)?;
     let bytes = frames
         .checked_mul(size_of::<f32>())
         .ok_or(AuError::RenderOutput)?;
@@ -202,6 +243,40 @@ fn render_output(
             // channel.
             unsafe { std::ptr::copy(rendered, channel.as_mut_ptr(), frames) };
         }
+    }
+    Ok(())
+}
+
+/// Asks the unit to render `frames` of `bus` at `position` into `list`.
+fn call(
+    render: *mut DynBlock<Render>,
+    bus: &BusBuffer,
+    list: &mut BufferList,
+    frames: usize,
+    position: f64,
+    pull: *mut DynBlock<PullInput>,
+) -> Result<(), AuError> {
+    let mut flags = AudioUnitRenderActionFlags::empty();
+    // SAFETY: AudioTimeStamp is plain C data.
+    let mut time: AudioTimeStamp = unsafe { std::mem::zeroed() };
+    time.mSampleTime = position;
+    time.mFlags = AudioTimeStampFlags::SampleTimeValid;
+    // SAFETY: `render` is the unit's live render block; every pointer it takes is a local or the
+    // list, sized for this bus.
+    let status = unsafe {
+        let _audit = plughost_core::audit::plugin();
+        let _floats = crate::float_mode::FlushToZero::enter();
+        (*render).call((
+            NonNull::from(&mut flags),
+            NonNull::from(&mut time),
+            frames as AUAudioFrameCount,
+            bus.index as NSInteger,
+            NonNull::new_unchecked(list.as_mut_ptr()),
+            pull,
+        ))
+    };
+    if status != 0 {
+        return Err(AuError::Render(status));
     }
     Ok(())
 }

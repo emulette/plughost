@@ -7,11 +7,12 @@
 //! values makes the change the value names, which the unit announces to that property's listeners
 //! on the setting thread, or not.
 //!
-//! Four more registrations of the unit differ in one way each: one lowers a maximum block size
+//! Five more registrations of the unit differ in one way each: one lowers a maximum block size
 //! above `FRAME_LIMIT` to it, one has a second stereo output and fails to initialize while its
 //! outputs have different sample rates, one reports a tail of `HOUR_TAIL` seconds, the length
-//! plugframe's glue gives an infinite tail, and one takes two or four output channels, lists
-//! stereo and quad as the layouts it supports, and refuses any other layout, keeping none.
+//! plugframe's glue gives an infinite tail, one takes two or four output channels, lists
+//! stereo and quad as the layouts it supports, and refuses any other layout, keeping none, and
+//! one has no audio outputs.
 
 #![cfg(target_os = "macos")]
 
@@ -39,6 +40,11 @@ const LIMITED: [u8; 4] = *b"v2lm";
 const AUXILIARY: [u8; 4] = *b"v2ax";
 const HOUR: [u8; 4] = *b"v2hr";
 const LAYOUTS: [u8; 4] = *b"v2ly";
+const SILENT: [u8; 4] = *b"v2no";
+
+/// The output element and the number of buffers of each render of a unit of the `SILENT`
+/// registration.
+static SILENT_RENDERS: Mutex<Vec<(u32, Option<u32>)>> = Mutex::new(Vec::new());
 
 /// The layouts the `LAYOUTS` registration lists and takes.
 const SUPPORTED_LAYOUTS: [AudioChannelLayoutTag; 2] = [
@@ -226,7 +232,11 @@ unsafe extern "C-unwind" fn factory(
     let subtype = unsafe { description.as_ref() }
         .componentSubType
         .to_be_bytes();
-    let outputs = if subtype == AUXILIARY { 2 } else { 1 };
+    let outputs = match subtype {
+        AUXILIARY => 2,
+        SILENT => 0,
+        _ => 1,
+    };
     let instance = Box::new(Instance {
         interface: AudioComponentPlugInInterface {
             Open: open,
@@ -308,11 +318,10 @@ extern "C-unwind" fn no_op(_: NonNull<c_void>) -> OsStatus {
 unsafe extern "C-unwind" fn initialize(this: NonNull<c_void>) -> OsStatus {
     // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
     let state = unsafe { state(this) };
-    let rate = state.formats[0].mSampleRate;
     if state
         .formats
-        .iter()
-        .any(|format| format.mSampleRate != rate)
+        .windows(2)
+        .any(|pair| pair[0].mSampleRate != pair[1].mSampleRate)
     {
         return kAudioUnitErr_FormatNotSupported;
     }
@@ -460,7 +469,14 @@ unsafe extern "C-unwind" fn get_property(
     // SAFETY: the caller passes an output of the size the property info reported.
     unsafe {
         match id {
-            SAMPLE_RATE => put(data, size, state.formats[0].mSampleRate),
+            SAMPLE_RATE => put(
+                data,
+                size,
+                state
+                    .formats
+                    .first()
+                    .map_or(48_000.0, |format| format.mSampleRate),
+            ),
             LATENCY => put(data, size, state.latency),
             TAIL_TIME => put(data, size, state.tail),
             PARAMETER_LIST if scope == kAudioUnitScope_Global => {
@@ -519,7 +535,11 @@ unsafe extern "C-unwind" fn get_property(
                 size,
                 AUChannelInfo {
                     inChannels: 0,
-                    outChannels: if state.subtype == LAYOUTS { -1 } else { 2 },
+                    outChannels: match state.subtype {
+                        LAYOUTS => -1,
+                        SILENT => 0,
+                        _ => 2,
+                    },
                 },
             ),
             MIDI_OUTPUT_CALLBACK_INFO => put(data, size, names_array(&["Out"])),
@@ -837,12 +857,20 @@ unsafe extern "C-unwind" fn render(
     this: NonNull<c_void>,
     _: *mut AudioUnitRenderActionFlags,
     time: *const AudioTimeStamp,
-    _: u32,
+    element: u32,
     frames: u32,
     data: *mut AudioBufferList,
 ) -> OsStatus {
     // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
     let mut state = unsafe { state(this) };
+    if state.subtype == SILENT {
+        // SAFETY: the caller passes its buffer list or null.
+        let buffers = unsafe { data.as_ref() }.map(|list| list.mNumberBuffers);
+        SILENT_RENDERS.lock().unwrap().push((element, buffers));
+        if buffers.is_none() {
+            return kAudioUnitErr_InvalidParameter;
+        }
+    }
     if state.values[STEPS as usize] == TIMED {
         // SAFETY: the caller passes a valid time stamp.
         RENDER_TIMES
@@ -906,6 +934,16 @@ unsafe extern "C-unwind" fn render(
     0
 }
 
+fn description(subtype: [u8; 4]) -> AudioComponentDescription {
+    AudioComponentDescription {
+        componentType: kAudioUnitType_MIDIProcessor,
+        componentSubType: u32::from_be_bytes(subtype),
+        componentManufacturer: u32::from_be_bytes(*b"Plgh"),
+        componentFlags: 0,
+        componentFlagsMask: 0,
+    }
+}
+
 /// Registers the unit's registrations once and returns the class ID of the one with `subtype`.
 fn registered(subtype: [u8; 4]) -> String {
     static REGISTER: Once = Once::new();
@@ -916,17 +954,12 @@ fn registered(subtype: [u8; 4]) -> String {
             (AUXILIARY, "plughost: v2 auxiliary"),
             (HOUR, "plughost: v2 hour tail"),
             (LAYOUTS, "plughost: v2 layouts"),
+            (SILENT, "plughost: v2 without audio"),
         ] {
             // SAFETY: the description and name are values, and `factory` has the factory signature.
             unsafe {
                 AudioComponentRegister(
-                    NonNull::from(&AudioComponentDescription {
-                        componentType: kAudioUnitType_MIDIProcessor,
-                        componentSubType: u32::from_be_bytes(subtype),
-                        componentManufacturer: u32::from_be_bytes(*b"Plgh"),
-                        componentFlags: 0,
-                        componentFlagsMask: 0,
-                    }),
+                    NonNull::from(&description(subtype)),
                     &CFString::from_str(name),
                     1,
                     Some(factory),
@@ -1320,4 +1353,81 @@ fn an_announced_tail_is_read_at_once_without_a_latency_report() {
         !events.contains(&ParameterEvent::LatencyChanged),
         "{events:?}"
     );
+}
+
+#[test]
+fn a_unit_with_its_output_off_receives_and_sends_midi_as_it_renders() {
+    // SAFETY: the tests load only the repository's fixtures and Apple's own units.
+    let mut plugin = unsafe { Plugin::new(&class_id()) }.unwrap();
+    plugin
+        .prepare(&plughost_core::ProcessConfig::new(
+            48_000.0,
+            512,
+            SampleFormat::F32,
+            Layout::None,
+            Layout::None,
+        ))
+        .unwrap();
+    let outputs: Vec<_> = plugin
+        .audio_buses()
+        .unwrap()
+        .into_iter()
+        .filter(|bus| bus.direction == AudioDirection::Output)
+        .map(|bus| bus.active)
+        .collect();
+    assert_eq!(outputs, [Some(false)]);
+    let events = Events::from_iter([
+        Event::note_on(100, 0, 60, 100),
+        Event::control_change(300, 1, 7, 64),
+    ]);
+    for _ in 0..2 {
+        let mut produced = Events::for_block();
+        plugin
+            .process(
+                &plughost_core::BlockContext::new(512),
+                &[],
+                &mut [],
+                &[],
+                &events,
+                &mut produced,
+            )
+            .unwrap();
+        assert_eq!(produced, events);
+    }
+}
+
+#[test]
+fn a_unit_without_audio_outputs_renders_into_no_buffers_and_sends_midi() {
+    // SAFETY: the tests load only the repository's fixtures and Apple's own units.
+    let mut plugin = unsafe { Plugin::new(&registered(SILENT)) }.unwrap();
+    plugin
+        .prepare(&plughost_core::ProcessConfig::new(
+            48_000.0,
+            512,
+            SampleFormat::F32,
+            Layout::None,
+            Layout::None,
+        ))
+        .unwrap();
+    assert_eq!(plugin.audio_buses().unwrap(), []);
+    SILENT_RENDERS.lock().unwrap().clear();
+    let events = Events::from_iter([
+        Event::note_on(100, 0, 60, 100),
+        Event::control_change(300, 1, 7, 64),
+    ]);
+    for _ in 0..2 {
+        let mut produced = Events::for_block();
+        plugin
+            .process(
+                &plughost_core::BlockContext::new(512),
+                &[],
+                &mut [],
+                &[],
+                &events,
+                &mut produced,
+            )
+            .unwrap();
+        assert_eq!(produced, events);
+    }
+    assert_eq!(*SILENT_RENDERS.lock().unwrap(), [(0, Some(0)); 2]);
 }

@@ -739,14 +739,23 @@ impl Engine {
             return Err(AuError::SampleFormatUnsupported(audio_config.sample_format));
         }
         let unit = self.unit()?;
-        audio::validate_configuration(unit, audio_config)?;
+        let scratch = audio::validate_configuration(unit, audio_config)?;
         self.unprepare();
         let unit = self.unit()?;
-        let (input_buses, output_buses) = audio::configure(unit, audio_config)?;
-        let input_channels = input_buses.iter().map(|bus| bus.channels.len()).sum();
-        let output_channels = output_buses.iter().map(|bus| bus.channels.len()).sum();
-        let buffers =
-            render_audio::Buffers::new(input_buses, output_buses, audio_config.max_block_size)?;
+        let scratch_guard = audio::ScratchGuard::new(unit, scratch);
+        let configured = audio::configure(unit, audio_config, scratch)?;
+        let input_channels = configured.inputs.iter().map(|bus| bus.channels.len()).sum();
+        let output_channels = configured
+            .outputs
+            .iter()
+            .map(|bus| bus.channels.len())
+            .sum();
+        let buffers = render_audio::Buffers::new(
+            configured.inputs,
+            configured.outputs,
+            configured.scratch,
+            audio_config.max_block_size,
+        )?;
         let mut automation = Vec::new();
         automation
             .try_reserve_exact(plughost_core::MAX_BLOCK_EVENTS)
@@ -896,6 +905,7 @@ impl Engine {
             unsafe { unit.deallocateRenderResources() };
             return Err(AuError::RenderBlocks);
         };
+        scratch_guard.disarm();
         self.prepared = Some(Prepared {
             config: audio_config.clone(),
             buffers,

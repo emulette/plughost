@@ -41,6 +41,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - `plughost::file::render_wav` and `render_midi` write an output longer than 4 GiB as an RF64 WAV file instead of failing with `FileError::Write`; shorter outputs are the same RIFF files as before. `wav_info`, `read_wav` and `render_wav` read RF64 files, and an RF64 output pads data of odd length with the RIFF pad byte.
 - `plughost::file::wav_info` and the renders find a WAV file's channel mask when its `fmt ` chunk comes after other chunks past the first 4096 bytes, so `WavInfo::layout` is no longer `None` for such files.
 - `plughost run` ends, saving the plugin's state, and exits with code 1 when the output device becomes unavailable or its stream is invalidated, as when the device is unplugged or, on Windows, the default output device changes, instead of playing silence to the end and exiting with 0. Underruns and other device errors are reported and the run plays on.
+- An Audio Unit prepared with every audio output off, such as a MIDI processor feeding an instrument, renders each block and sends its MIDI output instead of failing to prepare with `FailureKind::Configuration`. It renders its first output into host storage, and `audio_buses()` still reports that output as off. A unit with no audio outputs at all prepares and renders the same way.
 
 ## [0.3.0] - 2026-12-08
 

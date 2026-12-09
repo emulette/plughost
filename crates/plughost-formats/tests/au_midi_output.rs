@@ -1,6 +1,7 @@
 //! Audio Unit MIDI output, from an AUv3 MIDI processor this test registers in its own process.
 //! The unit sends back the MIDI it receives on its first output, and on request several messages
-//! in one call, a message on its second output, or more events than a block allows.
+//! in one call, a message on its second output, or more events than a block allows. A second
+//! registration of it has no audio outputs.
 
 #![cfg(target_os = "macos")]
 
@@ -53,8 +54,17 @@ struct RenderEvent {
 const MIDI: u8 = 8;
 const SYSEX: u8 = 9;
 
+/// The registrations of the unit, by subtype.
+const ECHO: [u8; 4] = *b"echo";
+const SILENT: [u8; 4] = *b"echn";
+
+/// The bus and the number of buffers of each render of a unit of the `SILENT` registration.
+static SILENT_RENDERS: Mutex<Vec<(NSInteger, u32)>> = Mutex::new(Vec::new());
+
 #[derive(Default)]
 struct Ivars {
+    /// Whether the unit is of the `SILENT` registration.
+    silent: bool,
     inputs: OnceCell<Retained<AUAudioUnitBusArray>>,
     outputs: OnceCell<Retained<AUAudioUnitBusArray>>,
     send: Arc<Mutex<Option<RcBlock<OutputEvent>>>>,
@@ -147,15 +157,22 @@ define_class!(
         #[unsafe(method(internalRenderBlock))]
         fn internal_render_block(&self) -> *mut DynBlock<InternalRender> {
             let send = Arc::clone(&self.ivars().send);
+            let silent = self.ivars().silent;
             let render = self.ivars().render.get_or_init(|| {
                 RcBlock::new(
                     move |_: *mut c_void,
                           _: *const c_void,
                           _: u32,
-                          _: NSInteger,
+                          bus: NSInteger,
                           output: *mut AudioBufferList,
                           events: *const c_void,
                           _: *mut c_void| {
+                        if silent {
+                            // SAFETY: the host passes its buffer list or null.
+                            let buffers = unsafe { output.as_ref() }
+                                .map_or(0, |list| list.mNumberBuffers);
+                            SILENT_RENDERS.lock().unwrap().push((bus, buffers));
+                        }
                         // SAFETY: the host passes its buffer list, with every buffer it declares.
                         let buffers = unsafe {
                             std::slice::from_raw_parts_mut(
@@ -209,7 +226,10 @@ impl EchoUnit {
         options: AudioComponentInstantiationOptions,
         error: *mut *mut NSError,
     ) -> Option<Retained<Self>> {
-        let this = this.set_ivars(Ivars::default());
+        let this = this.set_ivars(Ivars {
+            silent: description.componentSubType == u32::from_be_bytes(SILENT),
+            ..Ivars::default()
+        });
         // SAFETY: forwards the arguments AudioToolbox passed to the superclass's initializer.
         let this: Option<Retained<Self>> = unsafe {
             msg_send![super(this), initWithComponentDescription: description, options: options, error: error]
@@ -240,39 +260,65 @@ impl EchoUnit {
             .ivars()
             .inputs
             .set(array(AUAudioUnitBusType::Input, &[]));
+        let outputs = if this.ivars().silent {
+            Vec::new()
+        } else {
+            vec![bus.ok()?]
+        };
         let _ = this
             .ivars()
             .outputs
-            .set(array(AUAudioUnitBusType::Output, &[bus.ok()?]));
+            .set(array(AUAudioUnitBusType::Output, &outputs));
         Some(this)
     }
 }
 
-/// Registers the unit once and returns its class ID.
-fn class_id() -> String {
+fn description(subtype: [u8; 4]) -> AudioComponentDescription {
+    AudioComponentDescription {
+        componentType: kAudioUnitType_MIDIProcessor,
+        componentSubType: u32::from_be_bytes(subtype),
+        componentManufacturer: u32::from_be_bytes(*b"Plgh"),
+        componentFlags: 0,
+        componentFlagsMask: 0,
+    }
+}
+
+/// Registers the unit's registrations once and returns the class ID of the one with `subtype`.
+fn registered(subtype: [u8; 4]) -> String {
     static REGISTER: Once = Once::new();
-    // SAFETY: the class is an AUAudioUnit subclass, and the description and name are values.
-    REGISTER.call_once(|| unsafe {
-        AUAudioUnit::registerSubclass_asComponentDescription_name_version(
-            EchoUnit::class(),
-            AudioComponentDescription {
-                componentType: kAudioUnitType_MIDIProcessor,
-                componentSubType: u32::from_be_bytes(*b"echo"),
-                componentManufacturer: u32::from_be_bytes(*b"Plgh"),
-                componentFlags: 0,
-                componentFlagsMask: 0,
-            },
-            &NSString::from_str("plughost: MIDI echo"),
-            1,
-        );
+    REGISTER.call_once(|| {
+        for (subtype, name) in [
+            (ECHO, "plughost: MIDI echo"),
+            (SILENT, "plughost: MIDI echo without audio"),
+        ] {
+            // SAFETY: the class is an AUAudioUnit subclass, and the description and name are
+            // values.
+            unsafe {
+                AUAudioUnit::registerSubclass_asComponentDescription_name_version(
+                    EchoUnit::class(),
+                    description(subtype),
+                    &NSString::from_str(name),
+                    1,
+                );
+            }
+        }
     });
-    au::components()
-        .into_iter()
-        .find(|component| component.name == "MIDI echo")
-        .unwrap()
-        .id
-        .class_id()
-        .to_string()
+    let id = format!(
+        "{:08X}{:08X}{:08X}",
+        kAudioUnitType_MIDIProcessor,
+        u32::from_be_bytes(subtype),
+        u32::from_be_bytes(*b"Plgh")
+    );
+    assert!(
+        au::components()
+            .iter()
+            .any(|component| component.id.class_id().to_string() == id)
+    );
+    id
+}
+
+fn class_id() -> String {
+    registered(ECHO)
 }
 
 /// The unit's stereo output with MIDI input and the given MIDI outputs.
@@ -539,4 +585,65 @@ fn oversized_system_exclusive_input_is_rejected() {
     );
     // Nothing of the rejected block reached the unit.
     assert!(block(&mut plugin, &Events::new()).unwrap().is_empty());
+}
+
+#[test]
+fn a_unit_prepared_with_no_output_receives_and_sends_midi_as_it_renders() {
+    // SAFETY: the tests load only the repository's fixtures and Apple's own units.
+    let mut plugin = unsafe { Plugin::new(&class_id()) }.unwrap();
+    let buses = plugin
+        .prepare_audio(
+            &AudioConfig::new(48_000.0, 512, SampleFormat::F32, Vec::new(), Vec::new())
+                .with_events(EventConfig::new(vec![0], vec![0])),
+        )
+        .unwrap();
+    assert!(
+        buses
+            .iter()
+            .all(|bus| bus.direction != AudioDirection::Output || bus.active == Some(false)),
+        "{buses:?}"
+    );
+    let note = Event::note_on(3, 0, 64, 90);
+    let mut produced = Events::for_block();
+    plugin
+        .process(
+            &plughost_core::BlockContext::new(512),
+            &[],
+            &mut [],
+            &[],
+            &Events::from_iter([note]),
+            &mut produced,
+        )
+        .unwrap();
+    assert_eq!(produced, [note]);
+}
+
+#[test]
+fn a_unit_without_audio_outputs_renders_into_no_buffers_and_sends_midi() {
+    // SAFETY: the tests load only the repository's fixtures and Apple's own units.
+    let mut plugin = unsafe { Plugin::new(&registered(SILENT)) }.unwrap();
+    let buses = plugin
+        .prepare_audio(
+            &AudioConfig::new(48_000.0, 512, SampleFormat::F32, Vec::new(), Vec::new())
+                .with_events(EventConfig::new(vec![0], vec![0])),
+        )
+        .unwrap();
+    assert_eq!(buses, []);
+    SILENT_RENDERS.lock().unwrap().clear();
+    let note = Event::note_on(3, 0, 64, 90);
+    for _ in 0..2 {
+        let mut produced = Events::for_block();
+        plugin
+            .process(
+                &plughost_core::BlockContext::new(512),
+                &[],
+                &mut [],
+                &[],
+                &Events::from_iter([note]),
+                &mut produced,
+            )
+            .unwrap();
+        assert_eq!(produced, [note]);
+    }
+    assert_eq!(*SILENT_RENDERS.lock().unwrap(), [(0, 0); 2]);
 }

@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::ptr::NonNull;
 
 use objc2::rc::Retained;
-use objc2::{AnyThread, msg_send};
+use objc2::{AnyThread, Message, msg_send};
 use objc2_audio_toolbox::{
     AUAudioUnit, AUAudioUnitBus, AUAudioUnitBusArray, AUAudioUnitV2Bridge, AudioUnitScope,
     AudioUnitSetProperty, kAudioUnitErr_InvalidProperty as INVALID_PROPERTY,
@@ -249,8 +249,16 @@ pub(super) fn buses(
                             .map(|bus| bus.layout)
                     }),
                 );
-                // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-                audio_bus_info.active = Some(unsafe { bus.isEnabled() });
+                // The output a unit renders into host scratch while every output is off is off
+                // as far as the host's buses go.
+                audio_bus_info.active =
+                    if direction == AudioDirection::Output && config.is_some_and(outputs_off) {
+                        Some(false)
+                    } else {
+                        // SAFETY: a Retained keeps the object alive, and the getter takes no
+                        // arguments.
+                        Some(unsafe { bus.isEnabled() })
+                    };
                 // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                 audio_bus_info.f32 = if unsafe { format.isStandard() } {
                     Support::Supported
@@ -401,16 +409,74 @@ fn native_order(layout: Layout) -> Option<&'static [usize]> {
     }
 }
 
+/// Whether the configuration leaves every output off. A unit renders only when the host asks one
+/// of its outputs for audio, and consumes the MIDI scheduled for it and sends its own only as it
+/// renders; such a unit renders its first output into host scratch, or, without outputs, output 0
+/// into a list of no buffers. A unit that refuses that render, as one built on Apple's v2 `AUBase`
+/// may with `kAudioUnitErr_InvalidElement`, fails each block with its error as any render does.
+pub(super) fn outputs_off(config: &AudioConfig) -> bool {
+    !config.outputs.iter().any(|bus| bus.active)
+}
+
+/// The format of the first output a unit renders into host scratch while every output is off:
+/// standard samples in the layout `layout`, or of `channels` in the output's own layout. No
+/// channels stands for a unit without outputs, which renders into a list of no buffers.
+#[derive(Clone, Copy)]
+pub(super) struct ScratchOutput {
+    channels: usize,
+    layout: Option<Layout>,
+}
+
+/// The formats the unit's first output may take for host scratch, in order of preference: the
+/// output's own channel count, then the main input's, which a unit that takes as many channels
+/// out as in needs.
+fn scratch_candidates(
+    unit: &AUAudioUnit,
+    config: &AudioConfig,
+) -> Result<Vec<ScratchOutput>, AuError> {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
+    let outputs = unsafe { unit.outputBusses() };
+    // SAFETY: a Retained keeps the array alive, and the getter takes no arguments.
+    if unsafe { outputs.count() } == 0 {
+        return Ok(vec![ScratchOutput {
+            channels: 0,
+            layout: None,
+        }]);
+    }
+    // SAFETY: a Retained keeps the array alive, and index 0 is below its count.
+    let bus = unsafe { outputs.objectAtIndexedSubscript(0) };
+    let mut candidates = vec![ScratchOutput {
+        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
+        channels: unsafe { format(&bus)?.channelCount() } as usize,
+        layout: None,
+    }];
+    if let Some(input) = config.inputs.iter().find(|bus| bus.id == 0 && bus.active) {
+        candidates.push(ScratchOutput {
+            channels: input.layout.channels(),
+            layout: Some(input.layout),
+        });
+    }
+    candidates
+        .retain(|candidate| (1..=plughost_core::MAX_AUDIO_CHANNELS).contains(&candidate.channels));
+    Ok(candidates)
+}
+
+/// Checks the configuration against what the unit takes, and returns the format its first
+/// output renders into host scratch in when every output is off.
 pub(super) fn validate_configuration(
     unit: &AUAudioUnit,
     config: &AudioConfig,
-) -> Result<(), AuError> {
+) -> Result<Option<ScratchOutput>, AuError> {
     if config.max_block_size > (u32::MAX as usize / size_of::<f32>())
-        || !config.outputs.iter().any(|bus| bus.active)
         || config.configuration.is_some()
     {
         return Err(AuError::AudioConfiguration);
     }
+    let candidates = if outputs_off(config) {
+        scratch_candidates(unit, config)?
+    } else {
+        Vec::new()
+    };
     // Formats are negotiated with setFormat when configuring; channel capabilities are the only
     // constraint checked beforehand.
     for ((_, array), requested) in arrays(unit)
@@ -424,10 +490,17 @@ pub(super) fn validate_configuration(
         }
     }
     // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-    if let Some(capabilities) = unsafe { unit.channelCapabilities() } {
-        if capabilities.count() % 2 != 0 {
-            return Err(AuError::AudioBusMetadata);
-        }
+    let capabilities = unsafe { unit.channelCapabilities() }.filter(|list| !list.is_empty());
+    if capabilities
+        .as_ref()
+        .is_some_and(|list| list.count() % 2 != 0)
+    {
+        return Err(AuError::AudioBusMetadata);
+    }
+    let fits = |outputs: Option<(i64, i64)>| {
+        let Some(capabilities) = &capabilities else {
+            return true;
+        };
         let counts = |buses: &[AudioBusConfig]| {
             let main = buses
                 .iter()
@@ -441,30 +514,40 @@ pub(super) fn validate_configuration(
             (main, total)
         };
         let input = counts(&config.inputs);
-        let output = counts(&config.outputs);
+        let output = outputs.unwrap_or_else(|| counts(&config.outputs));
         // Instruments, generators and MIDI processors may leave their input off whatever channel
         // pairs they list (JUCE lists only the pairs with the input on).
         let input_off = input.1 == 0 && input_optional(unit);
-        if !capabilities.is_empty()
-            && !(0..capabilities.count()).step_by(2).any(|index| {
-                matches_capability(
-                    capabilities.objectAtIndex(index).longLongValue(),
+        (0..capabilities.count()).step_by(2).any(|index| {
+            matches_capability(
+                capabilities.objectAtIndex(index).longLongValue(),
+                capabilities.objectAtIndex(index + 1).longLongValue(),
+                input,
+                output,
+            ) || input_off
+                && matches_capability(
+                    -2,
                     capabilities.objectAtIndex(index + 1).longLongValue(),
                     input,
                     output,
-                ) || input_off
-                    && matches_capability(
-                        -2,
-                        capabilities.objectAtIndex(index + 1).longLongValue(),
-                        input,
-                        output,
-                    )
-            })
-        {
-            return Err(AuError::AudioConfiguration);
-        }
+                )
+        })
+    };
+    if !outputs_off(config) {
+        return if fits(None) {
+            Ok(None)
+        } else {
+            Err(AuError::AudioConfiguration)
+        };
     }
-    Ok(())
+    candidates
+        .into_iter()
+        .find(|candidate| {
+            let channels = candidate.channels as i64;
+            fits(Some((channels, channels)))
+        })
+        .map(Some)
+        .ok_or(AuError::AudioConfiguration)
 }
 
 /// Whether the unit's type makes audio input optional.
@@ -491,11 +574,123 @@ fn matches_capability(input: i64, output: i64, inputs: (i64, i64), outputs: (i64
         && (!(input == -1 && output == -1) || inputs.0 == outputs.0)
 }
 
+/// The buses [`configure`] enabled for the host's buffers, and the output the unit renders into
+/// host scratch while every output is off: one of no channels for a unit without outputs.
+pub(super) struct Configured {
+    pub inputs: Vec<BusBuffer>,
+    pub outputs: Vec<BusBuffer>,
+    pub scratch: Option<BusBuffer>,
+}
+
+/// Gives the unit's first output `bus` the standard format `output` describes at `sample_rate`,
+/// for host scratch.
+fn take_scratch_format(
+    unit: &AUAudioUnit,
+    bus: &AUAudioUnitBus,
+    output: ScratchOutput,
+    sample_rate: f64,
+) -> Result<(), AuError> {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
+    let own = unsafe { format(bus)?.channelLayout() };
+    // SAFETY: the allocations are fresh, and the layouts live objects.
+    let format = unsafe {
+        match (output.layout, own) {
+            (Some(layout), _) => Some(
+                AVAudioFormat::initStandardFormatWithSampleRate_channelLayout(
+                    AVAudioFormat::alloc(),
+                    sample_rate,
+                    &AVAudioChannelLayout::layoutWithLayoutTag(tag(layout)?),
+                ),
+            ),
+            (None, Some(own)) => Some(
+                AVAudioFormat::initStandardFormatWithSampleRate_channelLayout(
+                    AVAudioFormat::alloc(),
+                    sample_rate,
+                    &own,
+                ),
+            ),
+            (None, None) => AVAudioFormat::initStandardFormatWithSampleRate_channels(
+                AVAudioFormat::alloc(),
+                sample_rate,
+                output.channels as u32,
+            ),
+        }
+    }
+    .ok_or(AuError::AudioConfiguration)?;
+    let set: Result<(), Retained<NSError>> =
+        // SAFETY: the bus and format are live, and `setFormat:error:` returns its error through
+        // objc2's out-parameter.
+        unsafe { msg_send![bus, setFormat: &*format, error: _] };
+    set.map_err(|_| AuError::AudioConfiguration)?;
+    if let Some(layout) = output.layout.filter(|layout| layout.channels() > 2)
+        && let Some(bridge) = unit.downcast_ref::<AUAudioUnitV2Bridge>()
+    {
+        take_layout(bridge, kAudioUnitScope_Output, 0, layout)?;
+    }
+    let actual = self::format(bus)?;
+    // SAFETY: a Retained keeps the object alive, and the getters take no arguments.
+    let (rate, standard, channels) = unsafe {
+        (
+            actual.sampleRate(),
+            actual.isStandard(),
+            actual.channelCount() as usize,
+        )
+    };
+    if rate != sample_rate || !standard || channels != output.channels {
+        return Err(AuError::AudioConfiguration);
+    }
+    Ok(())
+}
+
+/// Turns the unit's first output off again when dropped armed: a preparation that fails after
+/// turning it on for host scratch leaves it off, as the host's buses have it.
+pub(super) struct ScratchGuard(Option<Retained<AUAudioUnit>>);
+
+impl ScratchGuard {
+    pub fn new(unit: &AUAudioUnit, scratch: Option<ScratchOutput>) -> ScratchGuard {
+        ScratchGuard(
+            scratch
+                .filter(|output| output.channels > 0)
+                .map(|_| unit.retain()),
+        )
+    }
+
+    /// Keeps the output on: the preparation succeeded.
+    pub fn disarm(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for ScratchGuard {
+    fn drop(&mut self) {
+        if let Some(unit) = self.0.take() {
+            // SAFETY: a Retained keeps the unit and its buses alive, the getters take no
+            // arguments, and the call takes plain values.
+            unsafe {
+                let outputs = unit.outputBusses();
+                if outputs.count() > 0 {
+                    outputs.objectAtIndexedSubscript(0).setEnabled(false);
+                }
+            }
+        }
+    }
+}
+
+/// Gives the unit's buses the formats of `config`, turning on the active ones and, when every
+/// output is off, the first output in the format `scratch` for host scratch.
 pub(super) fn configure(
     unit: &AUAudioUnit,
     config: &AudioConfig,
-) -> Result<(Vec<BusBuffer>, Vec<BusBuffer>), AuError> {
+    scratch_output: Option<ScratchOutput>,
+) -> Result<Configured, AuError> {
     let mut sides = [Vec::new(), Vec::new()];
+    let mut scratch = scratch_output
+        .filter(|output| output.channels == 0)
+        .map(|_| BusBuffer {
+            index: 0,
+            channels: 0..0,
+            order: None,
+        });
     for (((direction, array), requested), buffers) in arrays(unit)
         .into_iter()
         .zip([&config.inputs, &config.outputs])
@@ -506,6 +701,8 @@ pub(super) fn configure(
         for index in 0..unsafe { array.count() } {
             let request = requested.iter().find(|bus| bus.id == index as u64);
             let active = request.is_some_and(|request| request.active);
+            let renders_to_scratch = scratch_output
+                .filter(|_| direction == AudioDirection::Output && index == 0 && !active);
             // SAFETY: a Retained keeps the array alive, and `index` is below its count.
             let bus = unsafe { array.objectAtIndexedSubscript(index) };
             if let Some(request) = request.filter(|request| request.active) {
@@ -558,6 +755,13 @@ pub(super) fn configure(
                     order,
                 });
                 offset = end;
+            } else if let Some(output) = renders_to_scratch {
+                take_scratch_format(unit, &bus, output, config.sample_rate)?;
+                scratch = Some(BusBuffer {
+                    index,
+                    channels: 0..output.channels,
+                    order: None,
+                });
             } else {
                 // Units may refuse to allocate while any bus, enabled or not, has another rate.
                 let current = self::format(&bus)?;
@@ -583,16 +787,21 @@ pub(super) fn configure(
                     set.map_err(|error| AuError::RateRefused(describe(&error)))?;
                 }
             }
+            let enabled = active || renders_to_scratch.is_some();
             // SAFETY: a Retained keeps the object alive, and the call takes plain values.
-            unsafe { bus.setEnabled(active) };
+            unsafe { bus.setEnabled(enabled) };
             // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-            if unsafe { bus.isEnabled() } != active {
+            if unsafe { bus.isEnabled() } != enabled {
                 return Err(AuError::AudioConfiguration);
             }
         }
     }
     let [inputs, outputs] = sides;
-    Ok((inputs, outputs))
+    Ok(Configured {
+        inputs,
+        outputs,
+        scratch,
+    })
 }
 
 #[cfg(test)]

@@ -97,7 +97,7 @@ fn sidechain_and_noncontiguous_outputs_keep_native_bus_identity() {
         .iter_mut()
         .map(|channel| channel.as_mut_slice())
         .collect();
-    let mut storage = Buffers::new(inputs.to_vec(), outputs.to_vec(), 4).unwrap();
+    let mut storage = Buffers::new(inputs.to_vec(), outputs.to_vec(), None, 4).unwrap();
     storage
         .render(
             RcBlock::as_ptr(&native),
@@ -185,6 +185,7 @@ fn repeated_partial_pulls_and_replaced_outputs_always_read_original_input() {
                 order: None,
             },
         ],
+        None,
         8,
     )
     .unwrap();
@@ -308,6 +309,7 @@ fn invalid_pulls_and_render_failures_leave_the_storage_reusable() {
             channels: 0..1,
             order: None,
         }],
+        None,
         4,
     )
     .unwrap();
@@ -362,6 +364,7 @@ fn pulls_receive_the_block_input_whatever_their_timestamp() {
             channels: 0..1,
             order: None,
         }],
+        None,
         4,
     )
     .unwrap();
@@ -408,6 +411,7 @@ fn instruments_receive_no_pull_block() {
             channels: 0..1,
             order: None,
         }],
+        None,
         8,
     )
     .unwrap();
@@ -452,7 +456,7 @@ fn native_channel_order_maps_each_portable_channel_both_ways() {
         channels: 0..order.len(),
         order: Some(order),
     };
-    let mut storage = Buffers::new(vec![bus.clone()], vec![bus], 4).unwrap();
+    let mut storage = Buffers::new(vec![bus.clone()], vec![bus], None, 4).unwrap();
     let input: Vec<Vec<f32>> = (0..order.len())
         .map(|channel| vec![channel as f32; 4])
         .collect();
@@ -469,4 +473,80 @@ fn native_channel_order_maps_each_portable_channel_both_ways() {
             "portable channel {portable}"
         );
     }
+}
+
+#[test]
+fn a_unit_with_every_output_off_renders_its_scratch_output_and_fails_as_it_does() {
+    use std::{cell::RefCell, rc::Rc};
+    // Each render's bus, and its buffers' channels, byte sizes and whether they have storage.
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let observed = Rc::clone(&calls);
+    // Each render's distance in bytes from its first channel's storage to its second's.
+    let gaps = Rc::new(RefCell::new(Vec::new()));
+    let observed_gaps = Rc::clone(&gaps);
+    let native: RcBlock<Render> = RcBlock::new(
+        move |_flags: NonNull<AudioUnitRenderActionFlags>,
+              _time: NonNull<AudioTimeStamp>,
+              frames: AUAudioFrameCount,
+              bus: NSInteger,
+              output: NonNull<AudioBufferList>,
+              _pull: *mut DynBlock<PullInput>| {
+            // SAFETY: the host passes a valid buffer list for the render call.
+            let buffers = unsafe { buffers_of(output.as_ptr()) };
+            observed.borrow_mut().push((
+                bus,
+                buffers
+                    .iter()
+                    .map(|buffer| {
+                        (
+                            buffer.mNumberChannels,
+                            buffer.mDataByteSize,
+                            !buffer.mData.is_null(),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            ));
+            observed_gaps
+                .borrow_mut()
+                .push((buffers[1].mData as usize).wrapping_sub(buffers[0].mData as usize));
+            for buffer in buffers {
+                // SAFETY: the host's buffer holds `frames` samples.
+                unsafe {
+                    std::slice::from_raw_parts_mut(buffer.mData.cast::<f32>(), frames as usize)
+                        .fill(0.5);
+                }
+            }
+            if frames == 3 { -77 } else { 0 }
+        },
+    );
+    let mut storage = Buffers::new(
+        Vec::new(),
+        Vec::new(),
+        Some(BusBuffer {
+            index: 0,
+            channels: 0..2,
+            order: None,
+        }),
+        8,
+    )
+    .unwrap();
+    storage
+        .render(RcBlock::as_ptr(&native), &[], &mut [], 8, 0.0)
+        .unwrap();
+    assert_eq!(
+        format!(
+            "{:?}",
+            storage.render(RcBlock::as_ptr(&native), &[], &mut [], 3, 8.0)
+        ),
+        "Err(Render(-77))"
+    );
+    storage
+        .render(RcBlock::as_ptr(&native), &[], &mut [], 5, 11.0)
+        .unwrap();
+    let sizes = |frames: u32| vec![(1, frames * 4, true); 2];
+    assert_eq!(
+        *calls.borrow(),
+        [(0, sizes(8)), (0, sizes(3)), (0, sizes(5))]
+    );
+    assert_eq!(*gaps.borrow(), [8 * size_of::<f32>(); 3]);
 }
