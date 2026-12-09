@@ -3,18 +3,23 @@
 //! the way in and back on the way out, and the output is aligned with the input; a MIDI file's
 //! notes sound at their times. The plugin's tail follows until the output falls silent.
 
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use plughost::file::{MidiOptions, WavFormat, WavOptions, render_midi, render_wav, wav_info};
 use plughost::{Chain, ChannelAdaptation, Layout, PluginKind, RenderStatus, SpawnOptions};
+use serde::Serialize;
 
 use crate::errors::{
     CHAIN, EFFECT_MIDI, INPUT_CHANNELS, INPUT_FILE, INSTRUMENT_RENDER, LAYOUT_CHANNELS, NO_CLASS,
-    NO_STATE_FILE, RENDER, SCAN_FAILED, UNKNOWN_LAYOUT,
+    NO_STATE_FILE, RENDER, SCAN_FAILED, UNKNOWN_LAYOUT, WRITE,
 };
+use crate::json::{self, Class};
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, state};
+
+/// The schema of `render --json`'s output, counted apart from the other commands' schemas.
+pub const SCHEMA: u32 = 1;
 
 /// Frames the chain processes per call.
 const BLOCK: usize = 1024;
@@ -61,6 +66,64 @@ pub struct Arguments {
     /// WAV input's channels
     #[arg(long, value_name = "NAME", value_parser = layout)]
     layout: Option<Layout>,
+    /// Print the result, or the failure, as JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// What a render wrote, as the line for people and the JSON object say it. Frames are at the
+/// output's rate but `latency`, which is at the plugin's.
+#[derive(Debug, Serialize)]
+struct Rendered {
+    target: String,
+    class: Class,
+    input: String,
+    output: String,
+    /// The rate the plugin ran at, in Hz.
+    sample_rate: u32,
+    layout: &'static str,
+    /// The plugin's latency removed from the output, in frames at `sample_rate`.
+    latency: u32,
+    /// The output's rate, in Hz.
+    output_rate: u32,
+    format: &'static str,
+    frames: u64,
+    /// The frames of `frames` after the input or the song.
+    tail: u64,
+    /// The tail was cut at its maximum length before the output fell silent.
+    tail_cut: bool,
+}
+
+impl Rendered {
+    fn write_line(&self, out: &mut dyn Write) -> io::Result<()> {
+        let mut line = format!(
+            "{} | {} | {}\nrendered {} frames at {} Hz to {}, through the plugin at {} Hz with its latency of {} frames removed",
+            self.class.name,
+            self.class.vendor,
+            self.class.id,
+            self.frames,
+            self.output_rate,
+            self.output,
+            self.sample_rate,
+            self.latency,
+        );
+        if self.tail_cut {
+            line.push_str("; the tail was cut at its maximum length before the output fell silent");
+        }
+        writeln!(out, "{line}")
+    }
+}
+
+/// The name `--format` gives `format`.
+fn format_name(format: WavFormat) -> &'static str {
+    match format {
+        WavFormat::Int8 => "int8",
+        WavFormat::Int16 => "int16",
+        WavFormat::Int24 => "int24",
+        WavFormat::Int32 => "int32",
+        WavFormat::Float32 => "float32",
+        _ => "other",
+    }
 }
 
 /// A layout with channels, named as [`Layout::name`] gives it.
@@ -208,19 +271,98 @@ pub fn render(
     }
     .map_err(|error| ToolError::new(RENDER, &error))?;
 
-    let mut line = format!(
-        "{} | {} | {}\nrendered {} frames at {} Hz to {}, through the plugin at {sample_rate} Hz with its latency of {} frames removed",
-        plugin_info.name,
-        plugin_info.vendor,
-        plugin.id().class_id(),
-        rendered.frames,
-        rendered.sample_rate,
-        arguments.output.display(),
-        rendered.latency,
-    );
-    if rendered.status == RenderStatus::TailLimit {
-        line.push_str("; the tail was cut at its maximum length before the output fell silent");
+    let rendered = Rendered {
+        target: arguments.target.to_string(),
+        class: Class::new(&plugin, &plugin_info),
+        input: arguments.input.display().to_string(),
+        output: arguments.output.display().to_string(),
+        sample_rate,
+        layout: layout.name(),
+        latency: rendered.latency,
+        output_rate: rendered.sample_rate,
+        format: format_name(rendered.format),
+        frames: rendered.frames,
+        tail: rendered.tail,
+        tail_cut: rendered.status == RenderStatus::TailLimit,
+    };
+    if arguments.json {
+        json::write(SCHEMA, &rendered, out).map_err(|error| ToolError::new(WRITE, &error))?;
+    } else {
+        let _ = rendered.write_line(out);
     }
-    let _ = writeln!(out, "{line}");
     Ok(Exit::Passed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rendered(tail_cut: bool) -> Rendered {
+        Rendered {
+            target: "plugin.clap".to_owned(),
+            class: Class {
+                id: "class".to_owned(),
+                format: "clap",
+                name: "Name".to_owned(),
+                vendor: "Vendor".to_owned(),
+                version: "1.0".to_owned(),
+                kind: "effect",
+            },
+            input: "in.wav".to_owned(),
+            output: "out.wav".to_owned(),
+            sample_rate: 48_000,
+            layout: "stereo",
+            latency: 480,
+            output_rate: 44_100,
+            format: "float32",
+            frames: 48_510,
+            tail: 4_410,
+            tail_cut,
+        }
+    }
+
+    #[test]
+    fn the_json_output_keeps_the_shape_of_its_schema() {
+        let mut written = Vec::new();
+        json::write(SCHEMA, &rendered(false), &mut written).unwrap();
+        let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "schema": 1,
+                "stable": false,
+                "target": "plugin.clap",
+                "class": {
+                    "id": "class",
+                    "format": "clap",
+                    "name": "Name",
+                    "vendor": "Vendor",
+                    "version": "1.0",
+                    "kind": "effect",
+                },
+                "input": "in.wav",
+                "output": "out.wav",
+                "sample_rate": 48000,
+                "layout": "stereo",
+                "latency": 480,
+                "output_rate": 44100,
+                "format": "float32",
+                "frames": 48510,
+                "tail": 4410,
+                "tail_cut": false,
+            })
+        );
+    }
+
+    #[test]
+    fn the_line_for_people_says_what_the_json_output_says() {
+        let mut line = Vec::new();
+        rendered(true).write_line(&mut line).unwrap();
+        assert_eq!(
+            String::from_utf8(line).unwrap(),
+            "Name | Vendor | class\nrendered 48510 frames at 44100 Hz to out.wav, through the \
+             plugin at 48000 Hz with its latency of 480 frames removed; the tail was cut at its \
+             maximum length before the output fell silent\n"
+        );
+    }
 }

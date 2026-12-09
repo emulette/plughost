@@ -123,6 +123,7 @@ instruments play a note held one second of every two. The transport plays from b
 | `--seconds <n>` | Also end the run after this many seconds | Enter ends it |
 | `--tempo <BPM>` | Transport tempo | 120 |
 | `--time-signature <N/D>` | Transport time signature | 4/4 |
+| `--json` | Print what the run did as JSON when it ends; needs `--seconds` | |
 
 Enter, or `--seconds`, ends the run and saves the plugin's state to the state file, which the next
 `run`, or `render --state`, restores. A plugin that saves no state leaves no file. With
@@ -141,6 +142,47 @@ Every 5 seconds, and for the whole run when it ends, `run` reports how long the 
 complete a quantum (mean and longest, in milliseconds and as a share of the quantum), how many
 quanta were late, how many outputs the device missed, how often the helper fell a whole ring
 behind, and the helper's CPU time as a share of one core, editor drawing included.
+
+`--json` prints one JSON object on stdout when the run ends, and sends the lines above to stderr.
+It does not read stdin, so `--seconds` alone ends the run, and a run without `--seconds` is a
+usage error. The object has these fields:
+
+| Field | Value |
+|---|---|
+| `schema` | 1, counted apart from `check`'s and `render`'s schemas |
+| `stable` | `false`: any release may change the object |
+| `target` | The target as given |
+| `class` | The class played, with the fields of a class in `check`'s report but `items` |
+| `classes` | How many classes the target has, of which the run plays the first; 1 with `--class` |
+| `state` | `path` (the state file), `restored` (`true` when the run started from it) and `saved` (`true` when the run saved the plugin's state to it) |
+| `sample_rate` | The device's rate, which the plugin runs at, in Hz |
+| `quantum` | Frames per callback of the device |
+| `latency` | The plugin's latency, in frames at `sample_rate` |
+| `tempo` | `--tempo` |
+| `time_signature` | `--time-signature`, as `"<beats>/<note value>"` |
+| `seconds` | `--seconds` |
+| `editor` | `open` (`true` when the editor opened) and, when it did not, `detail`, a text for people; absent with `--no-editor` |
+| `measurements` | What the run measured over its whole length, as below; absent when the chain was no longer playing |
+| `recoveries` | Helpers replaced by new ones from the last snapshot |
+| `xruns` | The device's underruns and overruns |
+| `device_errors` | The device's errors after which it played on, as texts for people |
+| `device_stopped` | The device's error that stopped it, as a text for people; absent when the device played to the end |
+| `notes` | Other things the run told people, such as `--frames` counting that could not start |
+| `passed` | `true` unless the device stopped, as exit code 0 says |
+
+`measurements` has `seconds` (how long it measured), `quanta` (quanta the helper completed),
+`mean_ms` and `mean_percent` (the mean time the helper took to complete a quantum, in
+milliseconds and in percent of the quantum's duration; absent when no quantum completed),
+`longest_ms` and `longest_percent` (the longest, alike), `late`, `missed` and `overflows` (quanta
+completed late, outputs the device missed and times the helper fell a whole ring behind),
+`helper_cpu_percent` (the helpers' CPU time in percent of one core) and, with `--frames` on
+macOS, `editor_frames`: `per_second`, the changes of the editor's window a second, or `stopped`,
+why their counting stopped. The lines for people round these numbers; the JSON does not.
+
+A failure that keeps the command from running, exit code 2, prints an object of `schema`,
+`stable` and `error`, whose `message` is the text stderr shows too. A usage error, such as a
+missing `--seconds`, prints only its text on stderr. Whitespace and the order of fields are not
+part of the format.
 
 ## render
 
@@ -178,10 +220,33 @@ the instrument from its default preset.
 | `--sample-rate <Hz>` | Rate the plugin runs at | the input's rate; 44100 for MIDI |
 | `--output-rate <Hz>` | Rate of the output file | the input's rate; the plugin's for MIDI |
 | `--format <int8 \| int16 \| int24 \| int32 \| float32>` | Sample format of the output file | the input's; int24 for MIDI |
+| `--json` | Print what the render wrote as JSON | |
 | `--layout <name>` | Main bus layout of the plugin: `mono`, `stereo`, `lcr`, `quad`, `surround50`, `surround51`, `surround70`, `surround71`, `surround512`, `surround514`, `surround712`, `surround714`, `surround916`, `ambisonics1` to `ambisonics4` | by the input's channels; stereo for MIDI |
 
 A missing state file, or one of another plugin, is an error. An instrument has no input to render
 a WAV file through. The exit code is 0 when the file was written and 2 when the command could not
 run.
+
+`--json` prints one JSON object on stdout in place of the lines for people:
+
+| Field | Value |
+|---|---|
+| `schema` | 1, counted apart from `check`'s and `run`'s schemas |
+| `stable` | `false`: any release may change the object |
+| `target` | The target as given |
+| `class` | The class rendered with, with the fields of a class in `check`'s report but `items` |
+| `input`, `output` | The input and output files as given |
+| `sample_rate` | The rate the plugin ran at, in Hz |
+| `layout` | The plugin's main bus layout, named as `--layout` names it |
+| `latency` | The plugin's latency removed from the output, in frames at `sample_rate` |
+| `output_rate` | The output file's rate, in Hz |
+| `format` | The output file's sample format, named as `--format` names it, or `"other"` for a format a later plughost library writes that this command has no name for |
+| `frames` | Frames in the output file, at `output_rate` |
+| `tail` | The frames of `frames` after the input or the song, at `output_rate` |
+| `tail_cut` | `true` when the tail reached its maximum length before the output fell silent |
+
+A failure, exit code 2, prints an object of `schema`, `stable` and `error`, whose `message` is the
+text stderr shows too; a usage error prints only its text on stderr. Whitespace and the order of
+fields are not part of the format.
 
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

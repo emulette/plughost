@@ -18,6 +18,7 @@ use plughost::{
     Timeouts,
 };
 
+use crate::json::Class;
 use crate::report::{ClassReport, Item, Report, Status, write_json, write_table};
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, errors};
@@ -177,20 +178,7 @@ fn check_class(
         record(&mut session, "editor", None, result);
     }
     ClassReport {
-        id: info.id.class_id().to_string(),
-        format: format_name(plugin),
-        name: info.name.clone(),
-        vendor: info.vendor.clone(),
-        version: info.version.clone(),
-        kind: if instrument { "instrument" } else { "effect" },
+        class: Class::new(plugin, info),
         items,
-    }
-}
-
-fn format_name(plugin: &PluginRef) -> &'static str {
-    match plugin.id().format() {
-        plughost::PluginFormat::Vst3 => "vst3",
-        plughost::PluginFormat::Clap => "clap",
-        _ => "audio-unit",
     }
 }

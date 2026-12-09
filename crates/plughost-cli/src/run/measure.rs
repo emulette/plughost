@@ -2,9 +2,11 @@
 //! took to complete each quantum, the helper's CPU time, and on macOS with `--frames`, how often
 //! the editor's window changed.
 
+use std::fmt;
 use std::time::{Duration, Instant};
 
 use plughost::{Chain, RealtimeStatus};
+use serde::Serialize;
 
 /// The counts at one moment, from the start of playing on.
 #[derive(Clone, Copy)]
@@ -102,73 +104,215 @@ impl Measure {
     }
 
     /// What the run measured since the last report.
-    pub fn report(&mut self, chain: &Chain, status: &RealtimeStatus) -> String {
+    pub fn report(&mut self, chain: &Chain, status: &RealtimeStatus) -> Measurements {
         let now = self.sample(chain, status);
-        let line = self.line(&self.last, &now, status);
+        let measurements = self.between(&self.last, &now, status);
         self.last = now;
-        line
+        measurements
     }
 
     /// What the run measured from the start of playing.
-    pub fn summary(&mut self, chain: &Chain, status: &RealtimeStatus) -> String {
+    pub fn summary(&mut self, chain: &Chain, status: &RealtimeStatus) -> Measurements {
         let now = self.sample(chain, status);
-        format!(
-            "over {:.1} s: {}",
-            (now.at - self.first.at).as_secs_f64(),
-            self.line(&self.first, &now, status)
-        )
+        self.between(&self.first, &now, status)
     }
 
     /// The measurements between `from` and `to`: the mean completion time between them, the
     /// longest and the counts so far, the helper's share of a core between them, and how often
     /// the editor's window changed.
-    fn line(&self, from: &Sample, to: &Sample, status: &RealtimeStatus) -> String {
+    fn between(&self, from: &Sample, to: &Sample, status: &RealtimeStatus) -> Measurements {
         let quantum = self.quantum.as_secs_f64();
         let seconds = (to.at - from.at).as_secs_f64();
-        let completions = to.completions - from.completions;
-        let mean = match completions {
-            0 => String::from("no quanta completed"),
-            _ => {
-                let mean =
-                    (to.completion_time - from.completion_time).as_secs_f64() / completions as f64;
-                format!(
-                    "mean {:.2} ms ({:.0}% of a quantum)",
-                    mean * 1000.0,
-                    100.0 * mean / quantum
-                )
-            }
-        };
+        let quanta = to.completions - from.completions;
+        let mean = (quanta > 0)
+            .then(|| (to.completion_time - from.completion_time).as_secs_f64() / quanta as f64);
         let longest = status.longest_completion.as_secs_f64();
-        format!(
-            "processing {mean}, longest {:.2} ms ({:.0}%), late {}, missed {}, overflows {}; helper CPU {:.1}%{}",
-            longest * 1000.0,
-            100.0 * longest / quantum,
-            status.late,
-            status.missed,
-            status.overflows,
-            100.0 * (to.cpu - from.cpu).as_secs_f64() / seconds,
-            self.frame_rate(from, to, seconds),
-        )
+        Measurements {
+            seconds,
+            quanta,
+            mean_ms: mean.map(|mean| mean * 1000.0),
+            mean_percent: mean.map(|mean| 100.0 * mean / quantum),
+            longest_ms: longest * 1000.0,
+            longest_percent: 100.0 * longest / quantum,
+            late: status.late,
+            missed: status.missed,
+            overflows: status.overflows,
+            helper_cpu_percent: 100.0 * (to.cpu - from.cpu).as_secs_f64() / seconds,
+            editor_frames: self.frame_rate(from, to, seconds),
+        }
     }
 
     /// How often the editor's window changed between `from` and `to`, when counted.
     #[cfg(target_os = "macos")]
-    fn frame_rate(&self, from: &Sample, to: &Sample, seconds: f64) -> String {
-        let Some(counting) = &self.frames else {
-            return String::new();
-        };
-        match counting.stopped() {
-            Some(reason) => format!("; editor frames stopped: {reason}"),
-            None => format!(
-                "; editor {:.1} frames/s",
-                (to.frames - from.frames) as f64 / seconds
-            ),
-        }
+    fn frame_rate(&self, from: &Sample, to: &Sample, seconds: f64) -> Option<EditorFrames> {
+        let counting = self.frames.as_ref()?;
+        Some(match counting.stopped() {
+            Some(reason) => EditorFrames {
+                per_second: None,
+                stopped: Some(reason),
+            },
+            None => EditorFrames {
+                per_second: Some((to.frames - from.frames) as f64 / seconds),
+                stopped: None,
+            },
+        })
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn frame_rate(&self, _from: &Sample, _to: &Sample, _seconds: f64) -> String {
-        String::new()
+    fn frame_rate(&self, _from: &Sample, _to: &Sample, _seconds: f64) -> Option<EditorFrames> {
+        None
+    }
+}
+
+/// What a run measured over a span of its playing, as its reports for people and its JSON
+/// output say it. The quanta, their mean completion time and the helpers' CPU time cover the span;
+/// the longest completion and the late, missed and overflow counts cover the run so far.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Measurements {
+    /// How long the span lasted.
+    pub seconds: f64,
+    /// The quanta the helper completed in the span.
+    pub quanta: u64,
+    /// The mean time the helper took to complete a quantum, when it completed one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mean_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mean_percent: Option<f64>,
+    pub longest_ms: f64,
+    pub longest_percent: f64,
+    /// Quanta the helper completed later than one quantum after their submission.
+    pub late: u64,
+    /// Callbacks of the device whose output the helper had not completed in time.
+    pub missed: u64,
+    /// Callbacks that found the helper a whole ring behind.
+    pub overflows: u64,
+    /// The helpers' CPU time as a share of one core.
+    pub helper_cpu_percent: f64,
+    /// How often the editor's window changed, when counted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub editor_frames: Option<EditorFrames>,
+}
+
+/// The changes of the editor's window a second, or why their counting stopped: one of the two.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct EditorFrames {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub per_second: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
+}
+
+impl Measurements {
+    /// The line for people that sums up the whole run.
+    pub fn summary_line(&self) -> String {
+        format!("over {:.1} s: {self}", self.seconds)
+    }
+}
+
+/// The line for people that reports the span.
+impl fmt::Display for Measurements {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("processing ")?;
+        match (self.mean_ms, self.mean_percent) {
+            (Some(mean), Some(percent)) => {
+                write!(f, "mean {mean:.2} ms ({percent:.0}% of a quantum)")?;
+            }
+            _ => f.write_str("no quanta completed")?,
+        }
+        write!(
+            f,
+            ", longest {:.2} ms ({:.0}%), late {}, missed {}, overflows {}; helper CPU {:.1}%",
+            self.longest_ms,
+            self.longest_percent,
+            self.late,
+            self.missed,
+            self.overflows,
+            self.helper_cpu_percent,
+        )?;
+        match &self.editor_frames {
+            Some(EditorFrames {
+                stopped: Some(reason),
+                ..
+            }) => write!(f, "; editor frames stopped: {reason}"),
+            Some(EditorFrames {
+                per_second: Some(rate),
+                ..
+            }) => write!(f, "; editor {rate:.1} frames/s"),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn measurements() -> Measurements {
+        Measurements {
+            seconds: 4.98,
+            quanta: 931,
+            mean_ms: Some(0.5),
+            mean_percent: Some(9.4),
+            longest_ms: 2.25,
+            longest_percent: 42.3,
+            late: 2,
+            missed: 1,
+            overflows: 0,
+            helper_cpu_percent: 3.04,
+            editor_frames: Some(EditorFrames {
+                per_second: Some(59.94),
+                stopped: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn the_lines_for_people_say_what_the_json_output_says() {
+        let measured = measurements();
+        assert_eq!(
+            measured.summary_line(),
+            "over 5.0 s: processing mean 0.50 ms (9% of a quantum), longest 2.25 ms (42%), \
+             late 2, missed 1, overflows 0; helper CPU 3.0%; editor 59.9 frames/s"
+        );
+        assert_eq!(
+            serde_json::to_value(&measured).unwrap(),
+            serde_json::json!({
+                "seconds": 4.98,
+                "quanta": 931,
+                "mean_ms": 0.5,
+                "mean_percent": 9.4,
+                "longest_ms": 2.25,
+                "longest_percent": 42.3,
+                "late": 2,
+                "missed": 1,
+                "overflows": 0,
+                "helper_cpu_percent": 3.04,
+                "editor_frames": {"per_second": 59.94},
+            })
+        );
+        let idle = Measurements {
+            quanta: 0,
+            mean_ms: None,
+            mean_percent: None,
+            editor_frames: Some(EditorFrames {
+                per_second: None,
+                stopped: Some("the window closed".to_owned()),
+            }),
+            ..measured
+        };
+        assert_eq!(
+            idle.to_string(),
+            "processing no quanta completed, longest 2.25 ms (42%), late 2, missed 1, \
+             overflows 0; helper CPU 3.0%; editor frames stopped: the window closed"
+        );
+        let idle = serde_json::to_value(Measurements {
+            editor_frames: None,
+            ..idle
+        })
+        .unwrap();
+        assert_eq!(idle.get("mean_ms"), None);
+        assert_eq!(idle.get("mean_percent"), None);
+        assert_eq!(idle.get("editor_frames"), None);
     }
 }
 

@@ -114,6 +114,115 @@ fn a_44_1_khz_file_rendered_at_48_khz_comes_back_at_44_1_khz_aligned_with_the_in
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn the_json_output_says_what_the_line_for_people_says_with_the_tail() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("in.wav");
+    let output = directory.path().join("out.wav");
+    multichannel_file(&input, 2);
+    let options = [
+        "--sample-rate",
+        "96000",
+        "--output-rate",
+        "44100",
+        "--format",
+        "int24",
+    ];
+    let people = render("plughost-test-delay.vst3", &input, &output, &options);
+    assert!(
+        people.status.success(),
+        "{}",
+        String::from_utf8_lossy(&people.stderr)
+    );
+    let line = String::from_utf8(people.stdout).unwrap();
+    let result = render(
+        "plughost-test-delay.vst3",
+        &input,
+        &output,
+        &[&options[..], &["--json"]].concat(),
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    // Standard output holds the JSON alone.
+    let json: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+
+    assert_eq!(
+        (&json["schema"], &json["stable"]),
+        (&1.into(), &false.into())
+    );
+    assert_eq!(
+        json["target"],
+        plugins()
+            .join("plughost-test-delay.vst3")
+            .display()
+            .to_string()
+    );
+    let class = &json["class"];
+    assert_eq!(
+        (&class["format"], &class["kind"]),
+        (&"vst3".into(), &"effect".into())
+    );
+    assert!(class["version"].is_string());
+    assert_eq!(json["input"], input.display().to_string());
+    assert_eq!(
+        (&json["sample_rate"], &json["layout"], &json["format"]),
+        (&96_000.into(), &"stereo".into(), &"int24".into())
+    );
+    assert_eq!(json["tail_cut"], false);
+    let frames = json["frames"].as_u64().unwrap();
+    assert_eq!(
+        u64::from(hound::WavReader::open(&output).unwrap().duration()),
+        frames
+    );
+    // The input's 4800 frames at 48 kHz are 9600 at the plugin's rate and 4410 at the output's;
+    // the tail is the frames after them.
+    assert_eq!(json["tail"].as_u64().unwrap(), frames - 4_410);
+    assert_eq!(
+        line,
+        format!(
+            "{} | {} | {}\nrendered {frames} frames at {} Hz to {}, through the plugin at {} Hz \
+             with its latency of {} frames removed\n",
+            class["name"].as_str().unwrap(),
+            class["vendor"].as_str().unwrap(),
+            class["id"].as_str().unwrap(),
+            json["output_rate"],
+            json["output"].as_str().unwrap(),
+            json["sample_rate"],
+            json["latency"],
+        )
+    );
+    assert_eq!(json["output"], output.display().to_string());
+    assert_eq!(json["output_rate"], 44_100);
+}
+
+#[test]
+fn a_failure_with_json_is_an_error_object_on_standard_output() {
+    let directory = tempfile::tempdir().unwrap();
+    let result = render(
+        "plughost-test-delay.clap",
+        &directory.path().join("missing.mid"),
+        &directory.path().join("song.wav"),
+        &["--json"],
+    );
+    assert_eq!(result.status.code(), Some(2));
+    let json: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(
+        (&json["schema"], &json["stable"]),
+        (&1.into(), &false.into())
+    );
+    let message = json["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("could not read the input file"),
+        "{message}"
+    );
+    // People still read it on standard error.
+    assert!(String::from_utf8_lossy(&result.stderr).contains(message));
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_midi_file_plays_through_an_instrument_at_44_1_khz_in_24_bits() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("song.mid");

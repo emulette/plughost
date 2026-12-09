@@ -4,6 +4,7 @@
 
 mod check;
 mod errors;
+mod json;
 mod render;
 mod report;
 mod run;
@@ -37,9 +38,22 @@ enum Command {
     Render(render::Arguments),
 }
 
+impl Command {
+    /// The schema of the command's JSON output when it prints JSON and reports its failures in
+    /// it. `check`'s report, whose schema promises its fields, leaves its failures to stderr.
+    fn json_schema(&self) -> Option<u32> {
+        match self {
+            Command::Check(_) => None,
+            Command::Run(arguments) => arguments.json.then_some(run::SCHEMA),
+            Command::Render(arguments) => arguments.json.then_some(render::SCHEMA),
+        }
+    }
+}
+
 /// How a command ended, as its exit code: 0 when everything passed, 1 when an item failed, and 2
-/// when the command could not run. `run` fails when the output device stops during the run, after
-/// it saves the state.
+/// when the command could not run, which with `render --json` or `run --json` prints an `error`
+/// object. `run` fails when
+/// the output device stops during the run, after it saves the state.
 pub enum Exit {
     Passed,
     Failed,
@@ -95,6 +109,9 @@ fn main() -> ExitCode {
         Ok(Exit::Failed) => ExitCode::FAILURE,
         Err(error) => {
             let _ = writeln!(io::stderr(), "plughost: {error}");
+            if let Some(schema) = cli.command.json_schema() {
+                let _ = json::write_error(schema, &error.to_string(), &mut io::stdout().lock());
+            }
             ExitCode::from(2)
         }
     }

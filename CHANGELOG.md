@@ -18,6 +18,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - MIDI song position, clock, start, continue and stop are valid `EventData::Midi` events and decode to the new `Message::SongPosition { beats }`, `Message::Clock`, `Message::Start`, `Message::Continue` and `Message::Stop`; their unused data bytes must be 0, and the other system common and real-time messages stay invalid. CLAP plugins receive them on note ports with a MIDI dialect and Audio Units through their MIDI event block, and the ones these plugins send reach the application.
 - `EventPortInfo::system`: whether an event input passes these system messages to the plugin, or an output can send them. VST3 has no event for them. Messages sent to a port that cannot take them are dropped and counted in a warning diagnostic.
 - `WavRendered::tail`: the frames of the output that follow the input or the song, at the output's rate.
+- `plughost render --json` prints what the render wrote, and `plughost run --json --seconds <n>` what the run did and measured, each as one JSON object on stdout in a schema 1 of its own with `stable: false`, so later releases may still change them. With `--json`, `run` writes its reports to stderr and reads no input, and a failure that keeps either command from running is an `error` object, with exit code 2 as before. The command's README describes both objects.
 
 ### Changed
 

@@ -66,9 +66,10 @@ Any `.vst3`, `.clap` or `.component` bundle works in place of `au:<class ID>`, f
 `plughost check "C:\Program Files\Common Files\VST3\MyPlugin.vst3"`. `check` tests processing
 at six sample rates, latency, state, reset, bypass, parameters and the editor, and exits 0 when
 everything passed, 1 when something failed and 2 when it could not run, so it fits in CI; `--json`
-prints the report. `run` plays the plugin through the default output device with its editor open
-and saves the plugin's state when you press Enter; `render --state <file>` renders with that
-state. `render` also plays a `.mid` file through an instrument. The
+prints the report. `render --json` and `run --json --seconds <n>` print their results as JSON
+too, in a format not yet stable. `run` plays the plugin through the default output device with
+its editor open and saves the plugin's state when you press Enter; `render --state <file>` renders
+with that state. `render` also plays a `.mid` file through an instrument. The
 [command's README](https://github.com/emulette/plughost/blob/v0.3.0/crates/plughost-cli/README.md) lists every option.
 
 ## Use it from Rust

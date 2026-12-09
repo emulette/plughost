@@ -4,6 +4,8 @@ use std::io::{self, Write};
 
 use serde::Serialize;
 
+use crate::json::Class;
+
 /// The JSON report's schema. Within one schema the report only gains fields and items, which
 /// tools that do not know them ignore. Removing or renaming a field or an item, changing a field's
 /// type or what a value means, or adding a status takes a new schema, in a release of
@@ -43,12 +45,8 @@ pub struct Item {
 
 #[derive(Debug, Serialize)]
 pub struct ClassReport {
-    pub id: String,
-    pub format: &'static str,
-    pub name: String,
-    pub vendor: String,
-    pub version: String,
-    pub kind: &'static str,
+    #[serde(flatten)]
+    pub class: Class,
     pub items: Vec<Item>,
 }
 
@@ -101,13 +99,13 @@ fn write_item(item: &Item, out: &mut dyn Write) -> io::Result<()> {
 pub fn write_table(report: &Report, out: &mut dyn Write) -> io::Result<()> {
     writeln!(out, "{}", report.target)?;
     write_item(&report.scan, out)?;
-    for class in &report.classes {
+    for ClassReport { class, items } in &report.classes {
         writeln!(
             out,
             "{} | {} | {} {} | {} | {}",
             class.name, class.vendor, class.format, class.version, class.kind, class.id
         )?;
-        for item in &class.items {
+        for item in items {
             write_item(item, out)?;
         }
     }
@@ -134,12 +132,14 @@ mod tests {
     #[test]
     fn the_json_report_keeps_the_shape_of_its_schema() {
         let class = ClassReport {
-            id: "class".to_owned(),
-            format: "clap",
-            name: "Name".to_owned(),
-            vendor: "Vendor".to_owned(),
-            version: "1.0".to_owned(),
-            kind: "effect",
+            class: Class {
+                id: "class".to_owned(),
+                format: "clap",
+                name: "Name".to_owned(),
+                vendor: "Vendor".to_owned(),
+                version: "1.0".to_owned(),
+                kind: "effect",
+            },
             items: vec![
                 item("process", Some(48_000.0), Status::Passed),
                 item("editor", None, Status::Skipped),

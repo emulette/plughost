@@ -196,6 +196,130 @@ fn the_run_reports_the_processing_time_of_a_plugin_that_takes_long() {
     assert!(measured(&delay, "helper CPU ") > 0.0, "{delay}");
 }
 
+/// A timed run with `--json` reads no input and prints one JSON object on standard output, with
+/// the lines for people on standard error: the object says what the lines say. Its name begins
+/// with the plain timed run's, so that skipping the runs that play skips it too.
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
+fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_it_as_json() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("delay.plughost-state");
+    let output = run(
+        "plughost-test-delay.clap",
+        &["--seconds", "2", "--json"],
+        &state,
+    );
+    let people = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{people}");
+    // Standard output holds the JSON alone, and standard error the lines for people.
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        (&json["schema"], &json["stable"]),
+        (&1.into(), &false.into())
+    );
+    let class = &json["class"];
+    assert_eq!(
+        people.lines().next().unwrap(),
+        format!(
+            "{} | {} | {}",
+            class["name"].as_str().unwrap(),
+            class["vendor"].as_str().unwrap(),
+            class["id"].as_str().unwrap()
+        )
+    );
+    assert_eq!(
+        (&class["format"], &class["kind"]),
+        (&"clap".into(), &"effect".into())
+    );
+    assert_eq!(json["classes"], 1);
+    assert!(
+        people.contains(&format!(
+            "playing at {} Hz in quanta of {} frames, latency {} frames, at 120 BPM in 4/4\n",
+            json["sample_rate"], json["quantum"], json["latency"]
+        )),
+        "{people}"
+    );
+    assert_eq!(
+        (&json["tempo"], &json["time_signature"], &json["seconds"]),
+        (&120.0.into(), &"4/4".into(), &2.into())
+    );
+    // The editor stayed closed.
+    assert_eq!(json.get("editor"), None);
+    assert_eq!(
+        json["state"],
+        serde_json::json!({
+            "path": state.display().to_string(),
+            "restored": false,
+            "saved": true,
+        })
+    );
+    assert!(people.contains(&format!("state saved to {}", state.display())));
+    assert!(state.exists());
+    assert_eq!(
+        (&json["recoveries"], &json["passed"]),
+        (&0.into(), &true.into())
+    );
+
+    let summary = people
+        .lines()
+        .find(|line| line.starts_with("over "))
+        .unwrap_or_else(|| panic!("no summary in {people}"));
+    let measurements = &json["measurements"];
+    let number = |field: &str| measurements[field].as_f64().unwrap();
+    // The lines round to the digits they show.
+    for (field, before, step) in [
+        ("seconds", "over ", 0.1),
+        ("mean_ms", "mean ", 0.01),
+        ("mean_percent", " ms (", 1.0),
+        ("longest_ms", "longest ", 0.01),
+        ("helper_cpu_percent", "helper CPU ", 0.1),
+    ] {
+        assert!(
+            (number(field) - measured(summary, before)).abs() <= step / 2.0 + 1e-9,
+            "{field}: {measurements} against {summary}"
+        );
+    }
+    for field in ["late", "missed", "overflows"] {
+        assert_eq!(
+            number(field),
+            measured(summary, &format!("{field} ")),
+            "{measurements} against {summary}"
+        );
+    }
+    assert!(number("quanta") > 0.0, "{measurements}");
+}
+
+#[test]
+fn a_json_run_needs_its_seconds() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("unused.plughost-state");
+    let output = run("plughost-test-delay.clap", &["--json"], &state);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("--seconds"), "{message}");
+    assert!(!state.exists());
+}
+
+#[test]
+fn a_json_run_s_failure_is_an_error_object_on_standard_output() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("unused.plughost-state");
+    let output = run(
+        "plughost-test-missing.clap",
+        &["--json", "--seconds", "1"],
+        &state,
+    );
+    assert_eq!(output.status.code(), Some(2));
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        (&json["schema"], &json["stable"]),
+        (&1.into(), &false.into())
+    );
+    let message = json["error"]["message"].as_str().unwrap();
+    assert!(message.starts_with("no plugin bundle at"), "{message}");
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "needs the test plugins, an output device, a desktop session and screen recording permission"]
