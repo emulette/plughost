@@ -301,6 +301,26 @@ fn remove_from(view: &mut View, slot: usize) {
     };
 }
 
+/// Puts `plugin` in the slot of the view. The replaced plugin's editor closed with it: when it was the one shown, no
+/// editor is shown until the new plugin, or another, shows its own.
+fn replace_in(view: &mut View, slot: usize, plugin: &Slot) {
+    view.plugins[slot] = Plugin::of(plugin);
+    if slot == view.shown {
+        view.no_editor = true;
+    }
+}
+
+/// The view as it stood before a change that was undone. Undoing a removal or a replacement loads the plugin again as
+/// a new instance, whose editor is not open: when it is the shown slot's, no editor is shown until one opens.
+fn undone(mut before: View, undo: &Undo) -> View {
+    if let Undo::Restore { slot, .. } = undo
+        && *slot == before.shown
+    {
+        before.no_editor = true;
+    }
+    before
+}
+
 /// Opens, with `open`, the editor of the first of `slots` whose plugin has an editor that opens remotely, and returns
 /// that slot and its editor; none when every slot is passed over. A slot `open` refuses as unsupported is passed over:
 /// its plugin has no editor, or one no viewer can see, as an Audio Unit v3 editor or one that draws only in its own
@@ -604,7 +624,7 @@ impl Worker {
             Err(error) => {
                 // Preparing again reattaches the open editors, which may close the shown one.
                 self.start_again();
-                self.show_warned(before.shown);
+                self.show_again_warned();
                 return Err(error);
             }
         };
@@ -612,6 +632,7 @@ impl Worker {
             Ok(()) => Ok(()),
             Err(refused @ ChangeError::Layout(..)) => {
                 tracing::info!(session = self.session, error = %refused, "a change was refused");
+                let before = undone(before, &undo);
                 // A change not undone stays in the chain, and the view and references keep telling it as it is.
                 match self.undo(undo) {
                     Ok(()) => {
@@ -628,7 +649,9 @@ impl Worker {
                     ),
                 }
                 self.start_again();
-                self.show_again_warned();
+                // Undone or not, the shown slot's editor may have closed with the plugin reloaded or removed.
+                let shown = locks::lock(&self.view).shown;
+                self.show_in_place(shown);
                 Err(refused)
             }
             Err(error) => {
@@ -716,12 +739,7 @@ impl Worker {
         self.change(|worker| {
             worker.chain.replace_slot(slot, &chain_slot(plugin))?;
             worker.references[slot] = plugin.plugin.clone();
-            let mut view = locks::lock(&worker.view);
-            view.plugins[slot] = Plugin::of(plugin);
-            // The replaced plugin's editor closed with it.
-            if slot == view.shown {
-                view.no_editor = true;
-            }
+            replace_in(&mut locks::lock(&worker.view), slot, plugin);
             Ok(Undo::Restore {
                 slot,
                 insert: false,
@@ -821,11 +839,18 @@ impl Worker {
         Ok(self.told())
     }
 
-    /// Shows the shown slot's editor again, opening it if preparing again or a removal left it closed, after a change
-    /// that stands whether or not the editor opens: the viewers are warned when it does not.
+    /// Shows the shown slot's editor again, opening it if preparing again left it closed, after a change that stands
+    /// whether or not the editor opens and that brings no plugin in: the viewers are warned when it does not. While no
+    /// editor is shown the viewers know it, and such a change brings no editor to show, so none is tried; a viewer
+    /// shows one by asking for its slot.
     fn show_again_warned(&mut self) {
-        let shown = locks::lock(&self.view).shown;
-        self.show_warned(shown);
+        let (shown, no_editor) = {
+            let view = locks::lock(&self.view);
+            (view.shown, view.no_editor)
+        };
+        if !no_editor {
+            self.show_warned(shown);
+        }
     }
 
     /// Shows the slot's editor after a change that stands whether or not it opens, warning the viewers when it does
@@ -1077,6 +1102,100 @@ mod tests {
             (1, plughost::remote::EditorId(7), false)
         );
         assert_eq!(view.plugins[view.shown].title, "Reverb");
+    }
+
+    fn slot(title: &str) -> Slot {
+        Slot {
+            id: PluginId::new(plughost::PluginFormat::Clap, title),
+            plugin: PluginRef::clap(format!("/{title}.clap"), title),
+            title: title.to_owned(),
+            state: None,
+            bypass: false,
+        }
+    }
+
+    #[test]
+    fn replacing_the_shown_slot_shows_no_editor_until_one_opens() {
+        let view = chain_view(&["Delay", "Meter"], 0);
+
+        replace_in(&mut locks::lock(&view), 0, &slot("Reverb"));
+
+        let replaced = locks::lock(&view).clone();
+        assert_eq!((replaced.shown, replaced.no_editor), (0, true));
+        assert_eq!(replaced.plugins[0].title, "Reverb");
+        let timed_out = |_| Err(plughost::Error::TimedOut { slot: Some(0) });
+        assert!(show_or_first(&view, 0, timed_out).is_err());
+        assert!(locks::lock(&view).no_editor);
+    }
+
+    #[test]
+    fn replacing_another_slot_keeps_the_shown_editor() {
+        let view = chain_view(&["Delay", "Meter"], 0);
+
+        replace_in(&mut locks::lock(&view), 1, &slot("Reverb"));
+
+        let view = locks::lock(&view).clone();
+        assert_eq!(
+            (view.shown, view.editor, view.no_editor),
+            (0, plughost::remote::EditorId(7), false)
+        );
+    }
+
+    fn restore(slot: usize, insert: bool) -> Undo {
+        Undo::Restore {
+            slot,
+            insert,
+            plugin: Box::new(ChainSlot::new(PluginRef::clap("/Delay.clap", "Delay"))),
+        }
+    }
+
+    #[test]
+    fn an_undone_removal_of_the_shown_slot_whose_editor_does_not_show_again_shows_no_editor() {
+        let before = locks::lock(&chain_view(&["Delay", "Meter"], 0)).clone();
+        let view = Mutex::new(undone(before, &restore(0, true)));
+
+        let timed_out = |_| Err(plughost::Error::TimedOut { slot: None });
+        assert!(show_or_first(&view, 0, timed_out).is_err());
+
+        // The editor the view names closed with the plugin the undo loaded again.
+        let view = locks::lock(&view).clone();
+        assert_eq!((view.shown, view.no_editor), (0, true));
+    }
+
+    #[test]
+    fn an_undone_replacement_of_the_shown_slot_shows_another_editor_when_its_own_does_not_open() {
+        let before = locks::lock(&chain_view(&["Delay", "Meter"], 0)).clone();
+        let view = Mutex::new(undone(before, &restore(0, false)));
+
+        let shown = show_or_first(&view, 0, |slot| match slot {
+            1 => opened(8),
+            _ => Err(plughost::Error::TimedOut { slot: Some(0) }),
+        });
+
+        assert!(shown.is_ok());
+        let view = locks::lock(&view).clone();
+        assert_eq!(
+            (view.shown, view.editor, view.no_editor),
+            (1, plughost::remote::EditorId(8), false)
+        );
+    }
+
+    #[test]
+    fn an_undone_change_of_another_slot_keeps_the_shown_editor() {
+        let before = locks::lock(&chain_view(&["Delay", "Meter"], 0)).clone();
+
+        for undo in [
+            restore(1, true),
+            restore(1, false),
+            Undo::Remove(1),
+            Undo::Nothing,
+        ] {
+            let view = undone(before.clone(), &undo);
+            assert_eq!(
+                (view.shown, view.editor, view.no_editor),
+                (0, plughost::remote::EditorId(7), false)
+            );
+        }
     }
 
     #[test]

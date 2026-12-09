@@ -400,12 +400,25 @@ function renderChainBar() {
           "span",
           {
             className: "slot-name",
-            title: "Show its editor; click again to pick it for Replace",
+            title: "Show its editor; click again to pick it for Replace (one whose editor does not show is picked at once)",
             onclick: () => {
-              if (index === shown) {
+              const pick = () => {
                 page.selected = page.selected === index ? null : index;
+              };
+              if (index === shown) {
+                pick();
                 render();
-              } else act(() => change("POST", "/editor", { slot: index }));
+                return;
+              }
+              // A plugin whose editor does not show never becomes the shown slot, so a failed show picks it.
+              act(async () => {
+                try {
+                  await change("POST", "/editor", { slot: index });
+                } catch (error) {
+                  pick();
+                  throw error;
+                }
+              });
             },
           },
           `${index + 1}. ${slot.name}`,

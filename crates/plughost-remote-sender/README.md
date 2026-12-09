@@ -198,9 +198,10 @@ see the key. Requests and answers are JSON, described by the JSON Schema
 | `POST /sessions/{id}/confirm` | Saves every slot's state where `{states: [reference, …]}` says, and answers each state's plugin, size, SHA-256 and bypass |
 | `POST /sessions/{id}/token` | A token for one viewer connection, with its ICE servers |
 
-A change answers with the chain as it then stands. When the shown slot is removed or replaced and
-the plugin that takes its place has no editor a viewer can see, the first slot whose editor opens
-is shown instead. When none opens, the chain holds `"noEditor": true` and no editor is shown until
+A change answers with the chain as it then stands. When the shown slot is removed or replaced, or
+reloaded because a refused change was undone, and the editor of the plugin in its place does not
+show, whether it has no editor a viewer can see or fails to open, the first other slot whose editor
+opens is shown instead. When none opens, the chain holds `"noEditor": true` and no editor is shown until
 one is: by `POST /sessions/{id}/editor`, or by an insert or replace whose plugin's editor opens.
 Showing a slot without such an editor answers 502. A refusal answers `{"error": message}`, with
 an optional `code`, and for a refused layout the slot and its main input and output:

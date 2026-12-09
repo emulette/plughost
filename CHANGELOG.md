@@ -44,6 +44,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - `plughost::file::wav_info` and the renders find a WAV file's channel mask when its `fmt ` chunk comes after other chunks past the first 4096 bytes, so `WavInfo::layout` is no longer `None` for such files.
 - `plughost run` ends, saving the plugin's state, and exits with code 1 when the output device becomes unavailable or its stream is invalidated, as when the device is unplugged or, on Windows, the default output device changes, instead of playing silence to the end and exiting with 0. Underruns and other device errors are reported and the run plays on.
 - An Audio Unit prepared with every audio output off, such as a MIDI processor feeding an instrument, renders each block and sends its MIDI output instead of failing to prepare with `FailureKind::Configuration`. It renders its first output into host storage, and `audio_buses()` still reports that output as off. A unit with no audio outputs at all prepares and renders the same way.
+- When a remote session undoes a removal or replacement of the shown slot because a plugin refused the new layout, it shows that slot's editor again, or the first other one that opens, and tells `noEditor` when none does, instead of reporting the reloaded plugin's closed editor as shown. While no editor is shown, moving a slot, changing the stereo start or playing another file no longer warns viewers again.
 
 ## [0.3.0] - 2026-12-08
 
