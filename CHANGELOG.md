@@ -34,6 +34,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - An Audio Unit without a block to schedule MIDI events has no event input port, as its `Capabilities::note_input` already said. Instruments, music effects and MIDI processors without one had a port, and the events sent to it were dropped without a diagnostic.
 - `plughost::file::render_wav` and `render_midi` write an output longer than 4 GiB as an RF64 WAV file instead of failing with `FileError::Write`; shorter outputs are the same RIFF files as before. `wav_info`, `read_wav` and `render_wav` read RF64 files, and an RF64 output pads data of odd length with the RIFF pad byte.
 - `plughost::file::wav_info` and the renders find a WAV file's channel mask when its `fmt ` chunk comes after other chunks past the first 4096 bytes, so `WavInfo::layout` is no longer `None` for such files.
+- `plughost run` ends, saving the plugin's state, and exits with code 1 when the output device becomes unavailable or its stream is invalidated, as when the device is unplugged or, on Windows, the default output device changes, instead of playing silence to the end and exiting with 0. Underruns and other device errors are reported and the run plays on.
 
 ## [0.3.0] - 2026-12-08
 

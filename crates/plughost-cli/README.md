@@ -130,6 +130,13 @@ Enter, or `--seconds`, ends the run and saves the plugin's state to the state fi
 crashes or stalls is replaced by a new one from the last snapshot while the device keeps playing;
 this closes the editor, which ends `--frames` counting.
 
+An output device that stops, as one unplugged does, ends the run like Enter, with the state saved,
+and the run fails. Underruns and the device's other errors are reported and the run plays on. A
+change of default output device ends the run on Windows, whose stream stays on the old device
+until it is rebuilt, and is reported on macOS, whose stream follows the new device and plays on.
+The exit code is 0 when the run ended by Enter or `--seconds`, 1 when the output device stopped,
+and 2 when the command could not run or a helper could not be replaced.
+
 Every 5 seconds, and for the whole run when it ends, `run` reports how long the helper took to
 complete a quantum (mean and longest, in milliseconds and as a share of the quantum), how many
 quanta were late, how many outputs the device missed, how often the helper fell a whole ring
@@ -152,7 +159,8 @@ not have is an error. The output file has the layout's channels, and its channel
 speakers; an ambisonic layout, or one with top middle or wide channels, names none. The output is
 aligned with the input, with the plugin's latency removed, and the tail follows until the output
 stays below -96 dBFS for a second, for at most 30 seconds. Integer formats round to the nearest
-step, without dither, and clip at full scale.
+step, without dither, and clip at full scale. An output past 4 GiB is written as an RF64 file,
+which `render` and `run --input` also read.
 
 **MIDI through an instrument.** An input ending in `.mid` or `.midi` is a Standard MIDI File of
 type 0 or 1. Its tracks play together: channel messages and complete system exclusive messages

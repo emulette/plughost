@@ -38,7 +38,8 @@ enum Command {
 }
 
 /// How a command ended, as its exit code: 0 when everything passed, 1 when an item failed, and 2
-/// when the command could not run.
+/// when the command could not run. `run` fails when the output device stops during the run, after
+/// it saves the state.
 pub enum Exit {
     Passed,
     Failed,

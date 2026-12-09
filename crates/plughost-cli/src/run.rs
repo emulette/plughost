@@ -2,7 +2,8 @@
 //! Effects process a WAV file, looped, or a tone; instruments play a repeating note. The editor
 //! opens in the helper's window. Enter ends the run and saves the plugin's state to a file, which
 //! the next run with that file restores. A helper that crashes or stalls is replaced by a new one
-//! from the last snapshot while the device keeps playing. While it plays, it reports how long the
+//! from the last snapshot while the device keeps playing. An output device that stops ends the
+//! run as Enter does, and the run fails. While it plays, it reports how long the
 //! helper takes to process each quantum and how much CPU time it uses, and on macOS with
 //! `--frames`, how often the editor's window changes.
 
@@ -11,7 +12,8 @@ mod measure;
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -21,7 +23,8 @@ use plughost::{
 };
 
 use crate::errors::{
-    CHAIN, DEVICE, NO_CLASS, NO_DEVICE, RECOVERY, SCAN_FAILED, TEMPO, TIME_SIGNATURE,
+    CHAIN, DEVICE, DEVICE_REPORTED, DEVICE_XRUNS, NO_CLASS, NO_DEVICE, RECOVERY, SCAN_FAILED,
+    TEMPO, TIME_SIGNATURE,
 };
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, describe, state};
@@ -196,12 +199,27 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         source,
         transport(arguments),
     );
+    // A device that stops calling back leaves the endpoint's status as it was, so the stream's
+    // errors go to the control loop, which tells those that stopped the device from those after
+    // which it plays on. cpal may call this on the audio thread, so nothing here allocates or
+    // waits: underruns, which can come every quantum, are counted, and other errors go through a
+    // bounded channel the control loop empties every second. A full channel drops the error
+    // rather than block the audio thread: a second of more than 16 errors loses the rest, a stop
+    // among them included, which cpal's errors, each reported once, do not come near.
+    let xruns = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&xruns);
+    let (device_errors, stream_errors) = mpsc::sync_channel(16);
     let stream = device
         .build_output_stream::<f32, _, _>(
             stream_config,
             move |data, _| callback.fill(data, channels),
-            // The control loop finds a stream that stopped through the endpoint's status.
-            |_| {},
+            move |error: cpal::Error| {
+                if error.kind() == cpal::ErrorKind::Xrun {
+                    counted.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    let _ = device_errors.try_send(error);
+                }
+            },
             None,
         )
         .and_then(|stream| stream.play().map(|()| stream))
@@ -263,7 +281,13 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     }
     let _ = out.flush();
 
-    let mut chain = play(chain, measure, arguments.seconds, out)?;
+    let (mut chain, exit) = play(
+        chain,
+        measure,
+        (&xruns, &stream_errors),
+        arguments.seconds,
+        out,
+    )?;
     let saved = if state::save(&mut chain, &state_path)? {
         format!("state saved to {}", state_path.display())
     } else {
@@ -273,19 +297,45 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     // The stream owns the endpoint; dropping it stops the callbacks before the chain stops.
     drop(stream);
     chain.stop_realtime().map_err(|error| chain_error(&error))?;
-    Ok(Exit::Passed)
+    Ok(exit)
 }
 
-/// Keeps the chain playing until Enter, or for `seconds`: resynchronizes the endpoint after a
-/// resynchronization, snapshots the chain while it is well, moves the endpoint to a new helper
-/// from the last snapshot when the helper exits or its processing stalls, and reports the
-/// measurements every [`REPORT_EVERY`] seconds and at the end.
+/// The output stream's `xruns`, underruns or overruns, and other `errors` since the last look,
+/// as the run takes them: the first that says the stream stopped, or notes on the others. cpal
+/// documents only an unavailable device and an invalidated stream as ending it; it keeps playing
+/// after the others, such as a change of default device the stream followed, a refused real-time
+/// priority, and the `Other` errors CoreAudio reports for a buffer it then plays.
+fn device_errors(
+    xruns: usize,
+    errors: impl IntoIterator<Item = cpal::Error>,
+) -> Result<Vec<String>, cpal::Error> {
+    let mut notes = Vec::new();
+    for error in errors {
+        match error.kind() {
+            cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated => {
+                return Err(error);
+            }
+            _ => notes.push(format!("{DEVICE_REPORTED}: {}", describe(&error))),
+        }
+    }
+    if xruns > 0 {
+        notes.push(format!("{DEVICE_XRUNS} {xruns}"));
+    }
+    Ok(notes)
+}
+
+/// Keeps the chain playing until Enter, or for `seconds`, or until the output device stops:
+/// resynchronizes the endpoint after a resynchronization, snapshots the chain while it is well,
+/// moves the endpoint to a new helper from the last snapshot when the helper exits or its
+/// processing stalls, and reports the device's `errors` each second and the measurements every
+/// [`REPORT_EVERY`] seconds and at the end. The run fails when the device stopped.
 fn play(
     mut chain: Chain,
     mut measure: Measure,
+    (xruns, errors): (&AtomicUsize, &mpsc::Receiver<cpal::Error>),
     seconds: Option<u32>,
     out: &mut dyn Write,
-) -> Result<Chain, ToolError> {
+) -> Result<(Chain, Exit), ToolError> {
     let (enter, entered) = mpsc::channel();
     std::thread::spawn(move || {
         let read = std::io::stdin().lock().read_line(&mut String::new());
@@ -298,16 +348,35 @@ fn play(
     // From the start of playing, however long the checks below take.
     let end = seconds.map(|seconds| Instant::now() + Duration::from_secs(seconds.into()));
     let mut second = 0u32;
+    let mut outcome = Exit::Passed;
     while end.is_none_or(|end| Instant::now() < end) {
         let wait = end.map_or(Duration::from_secs(1), |end| {
             end.saturating_duration_since(Instant::now())
                 .min(Duration::from_secs(1))
         });
-        match entered.recv_timeout(wait) {
-            Ok(()) => break,
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        let stop = match entered.recv_timeout(wait) {
+            Ok(()) => true,
+            Err(mpsc::RecvTimeoutError::Timeout) => false,
             // The input ended without a line and the time ends the run.
-            Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(wait),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(wait);
+                false
+            }
+        };
+        match device_errors(xruns.swap(0, Ordering::Relaxed), errors.try_iter()) {
+            Ok(notes) => {
+                for note in notes {
+                    let _ = writeln!(out, "{note}");
+                }
+            }
+            Err(error) => {
+                let _ = writeln!(out, "{}", ToolError::new(DEVICE, &error));
+                outcome = Exit::Failed;
+                break;
+            }
+        }
+        if stop {
+            break;
         }
         second += 1;
         let exit = chain.helper_monitor().exit_status();
@@ -347,5 +416,42 @@ fn play(
     if let Some(status) = chain.realtime_status() {
         let _ = writeln!(out, "{}", measure.summary(&chain, &status));
     }
-    Ok(chain)
+    Ok((chain, outcome))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cpal::ErrorKind::{
+        BackendError, DeviceChanged, DeviceNotAvailable, Other, RealtimeDenied, StreamInvalidated,
+    };
+
+    #[test]
+    fn an_error_that_stopped_the_stream_fails_the_run() {
+        for (errors, stopped) in [
+            (
+                [Other, DeviceNotAvailable, DeviceChanged],
+                DeviceNotAvailable,
+            ),
+            (
+                [DeviceChanged, BackendError, StreamInvalidated],
+                StreamInvalidated,
+            ),
+        ] {
+            let error = device_errors(3, errors.map(cpal::Error::new)).unwrap_err();
+            assert_eq!(error.kind(), stopped);
+        }
+    }
+
+    #[test]
+    fn xruns_and_errors_after_which_the_stream_plays_let_the_run_play_on() {
+        let errors = [DeviceChanged, RealtimeDenied, Other].map(cpal::Error::new);
+        let notes = device_errors(2, errors).unwrap();
+        assert_eq!(notes.len(), 4);
+        for note in &notes[..3] {
+            assert!(note.starts_with(DEVICE_REPORTED), "{notes:?}");
+        }
+        assert_eq!(notes[3], format!("{DEVICE_XRUNS} 2"));
+        assert!(device_errors(0, []).unwrap().is_empty());
+    }
 }
