@@ -62,6 +62,17 @@ impl Resample {
         })
     }
 
+    /// The input frames pushed so far.
+    pub(super) fn consumed(&self) -> u64 {
+        self.consumed
+    }
+
+    /// The output frames that `frames` of input convert to, as [`finish`](Self::finish) completes
+    /// the output: rounded up.
+    pub(super) fn at_output(&self, frames: u64) -> u64 {
+        (frames * self.to).div_ceil(self.from)
+    }
+
     /// Converts `input`, one slice per channel, all of one length, and gives the output to
     /// `deliver` in pieces as it becomes available.
     pub(super) fn push(

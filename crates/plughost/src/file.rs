@@ -118,6 +118,10 @@ impl Default for MidiOptions {
 pub struct WavRendered {
     /// Frames in the output file: the input's or the song's, and the tail's, at the output's rate.
     pub frames: u64,
+    /// The frames of [`frames`](Self::frames) after the input or the song ends: the tail, at the
+    /// output's rate. Rounding to the output's rate counts a frame the end falls within as the
+    /// input's.
+    pub tail: u64,
     /// The output's sample rate.
     pub sample_rate: u32,
     /// The output's sample format.
@@ -347,12 +351,13 @@ fn render_with<P: Process<f32, Error = Error>>(
     to_chain.finish(&mut feed)?;
     // Windows replaces no file another handle has open, and `output` may be `input`.
     drop(reader);
-    let (frames, progress) = complete(session, sink, &options.render)?;
+    let (frames, tail, progress) = complete(session, sink, &options.render)?;
     temporary
         .persist(output)
         .map_err(|error| FileError::Write(Box::new(error.error)))?;
     Ok(WavRendered {
         frames,
+        tail,
         sample_rate,
         format,
         latency: progress.latency,
@@ -374,7 +379,7 @@ fn complete<P: Process<f32, Error = Error>>(
     mut session: RenderSession<'_, f32, P>,
     sink: RefCell<Sink<'_>>,
     render: &RenderOptions,
-) -> Result<(u64, RenderProgress), FileError> {
+) -> Result<(u64, u64, RenderProgress), FileError> {
     let progress = session
         .finish(
             render,
@@ -389,7 +394,11 @@ fn complete<P: Process<f32, Error = Error>>(
         ..
     } = sink.into_inner();
     resample.finish(&mut |piece| writer.write(piece))?;
-    Ok((writer.finalize()?, progress))
+    let frames = writer.finalize()?;
+    // The resampler took every aligned frame the session delivered: the input's, then the tail's.
+    let body = resample.consumed().saturating_sub(progress.tail as u64);
+    let tail = frames.saturating_sub(resample.at_output(body));
+    Ok((frames, tail, progress))
 }
 
 /// A temporary file in `output`'s directory, with the permissions `output` has, or a new file's.

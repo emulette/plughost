@@ -122,6 +122,9 @@ fn a_file_rendered_at_another_rate_comes_back_at_its_own_aligned_with_the_tail_a
         rendered,
         WavRendered {
             frames,
+            // The tail is what follows the input's frames, which end within a frame of the
+            // output's rate.
+            tail: frames - (at_chain * 44_100).div_ceil(48_000),
             sample_rate: 44_100,
             format: WavFormat::Float32,
             latency: 480,

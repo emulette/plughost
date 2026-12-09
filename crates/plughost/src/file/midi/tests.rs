@@ -384,6 +384,7 @@ fn a_render_sounds_each_note_at_its_sample_with_the_transport_of_its_tempo_map()
         rendered,
         WavRendered {
             frames: 174_400 + 1000,
+            tail: 1000,
             sample_rate: 48_000,
             format: super::super::WavFormat::Float32,
             latency: 100,

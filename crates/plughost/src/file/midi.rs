@@ -477,12 +477,13 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
             break;
         }
     }
-    let (frames, progress) = complete(session, sink, &options.render)?;
+    let (frames, tail, progress) = complete(session, sink, &options.render)?;
     temporary
         .persist(output)
         .map_err(|error| FileError::Write(Box::new(error.error)))?;
     Ok(WavRendered {
         frames,
+        tail,
         sample_rate,
         format: options.format,
         latency: progress.latency,

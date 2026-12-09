@@ -67,6 +67,10 @@ fn a_44_1_khz_file_through_a_48_khz_delay_comes_back_at_44_1_khz_aligned_with_it
     let at_chain = (u64::from(frames) * 48_000).div_ceil(44_100);
     let expected = ((at_chain + u64::from(TAIL)) * 44_100).div_ceil(48_000);
     assert_eq!(rendered.frames, expected);
+    assert_eq!(
+        rendered.tail,
+        expected - (at_chain * 44_100).div_ceil(48_000)
+    );
     assert_eq!(rendered.sample_rate, 44_100);
     assert_eq!(rendered.latency, LATENCY);
     assert_eq!(rendered.status, RenderStatus::Complete);
@@ -182,6 +186,7 @@ fn a_midi_file_plays_each_note_of_every_track_and_channel_at_the_sample_of_its_t
 
     // The second song track ends last, at tick 1200.
     assert_eq!(rendered.frames, 156_000 + 720 * 150);
+    assert_eq!(rendered.tail, 0);
     assert_eq!(rendered.sample_rate, 48_000);
     let mut reader = hound::WavReader::open(&output).unwrap();
     assert_eq!(reader.spec().channels, 2);
