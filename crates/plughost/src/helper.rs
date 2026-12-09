@@ -61,6 +61,51 @@ fn random() -> u64 {
     RandomState::new().hash_one((std::process::id(), Instant::now()))
 }
 
+/// Whether the helper's first message is the hello of the helper this application started, at
+/// this application's protocol version.
+fn greeting(message: Incoming, token: u64) -> Result<(), Error> {
+    match message {
+        Incoming::Hello(hello) if hello.token == token => {
+            if hello.protocol == PROTOCOL_VERSION {
+                Ok(())
+            } else {
+                Err(Error::ProtocolVersion {
+                    application: PROTOCOL_VERSION,
+                    helper: hello.protocol,
+                })
+            }
+        }
+        _ => Err(Error::Handshake),
+    }
+}
+
+/// The error of a helper that exited with `status` before its connection was seen. A helper
+/// that connected and greeted just before it exited, as one of another protocol version does,
+/// left its hello in the connection, and that hello's verdict wins over the exit. `timeout`
+/// bounds reading the hello, which the closed connection otherwise ends.
+fn exited(
+    mut listener: listener::Listener,
+    token: u64,
+    status: std::process::ExitStatus,
+    timeout: Duration,
+) -> Error {
+    let crashed = Error::Crashed {
+        slot: None,
+        status: Some(status),
+    };
+    if !matches!(listener.wait(Duration::ZERO), Ok(true)) {
+        return crashed;
+    }
+    let transport = listener.accept().and_then(|stream| {
+        stream.set_nonblocking(false)?;
+        Transport::new(stream)
+    });
+    match transport.map(|mut transport| transport.receive(timeout)) {
+        Ok(Ok(Ok(message))) => greeting(message, token).err().unwrap_or(crashed),
+        _ => crashed,
+    }
+}
+
 impl Helper {
     pub fn spawn(path: &Path, mode: Mode) -> Result<Helper, Error> {
         // The non-cancellable entry point cannot produce a cancelled result.
@@ -131,10 +176,8 @@ impl Helper {
                 }
                 Ok(false) => {
                     if let Ok(Some(status)) = child.try_wait() {
-                        return Err(Error::Crashed {
-                            slot: None,
-                            status: Some(status),
-                        });
+                        let remaining = deadline.saturating_duration_since(Instant::now());
+                        return Err(exited(listener, token, status, remaining.max(POLL)));
                     }
                     if Instant::now() > deadline {
                         let _ = child.kill(FailureKind::TimedOut);
@@ -166,17 +209,11 @@ impl Helper {
             remote: matches!(mode, Mode::Remote),
         };
         let error = match helper.message_controlled(START_TIMEOUT, cancelled)? {
-            Some(Incoming::Hello(hello)) if hello.token == token => {
-                if hello.protocol == PROTOCOL_VERSION {
-                    return Ok(Some(helper));
-                }
-                Error::ProtocolVersion {
-                    application: PROTOCOL_VERSION,
-                    helper: hello.protocol,
-                }
-            }
+            Some(message) => match greeting(message, token) {
+                Ok(()) => return Ok(Some(helper)),
+                Err(error) => error,
+            },
             None => return Ok(None),
-            _ => Error::Handshake,
         };
         helper.kill(FailureKind::Protocol);
         Err(error)

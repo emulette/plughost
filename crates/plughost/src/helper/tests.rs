@@ -199,3 +199,57 @@ fn main_thread_ticks_during_queued_requests() {
         "timer did not run during queued requests: {before} -> {after}"
     );
 }
+
+#[test]
+fn a_helper_that_greets_and_exits_before_its_connection_is_seen_reports_its_hello() {
+    use interprocess::local_socket::{GenericNamespaced, Stream};
+    use plughost_core::ipc::{Hello, MessageWriter};
+    #[cfg(unix)]
+    use std::os::unix::process::ExitStatusExt;
+    #[cfg(windows)]
+    use std::os::windows::process::ExitStatusExt;
+    let status = std::process::ExitStatus::from_raw(0);
+    let token = 0x5eed;
+    let timeout = Duration::from_secs(5);
+    let listener = || {
+        let name = format!("plughost-exit-test-{:016x}.sock", random());
+        (listener::Listener::new(&name).unwrap(), name)
+    };
+    // The helper connected, wrote its hello and closed its end as it exited.
+    let greeted = |protocol, token_sent| {
+        let (listener, name) = listener();
+        let client = Stream::connect(name.to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
+        MessageWriter::new(&client)
+            .write(&Hello {
+                protocol,
+                token: token_sent,
+            })
+            .unwrap();
+        drop(client);
+        exited(listener, token, status, timeout)
+    };
+    let crashed = |error: &Error| match error {
+        Error::Crashed {
+            slot: None,
+            status: Some(exit),
+        } => *exit == status,
+        _ => false,
+    };
+
+    let error = greeted(PROTOCOL_VERSION + 1, token);
+    assert!(
+        matches!(
+            error,
+            Error::ProtocolVersion { application, helper }
+                if application == PROTOCOL_VERSION && helper == PROTOCOL_VERSION + 1
+        ),
+        "{error:?}"
+    );
+    let error = greeted(PROTOCOL_VERSION, token ^ 1);
+    assert!(matches!(error, Error::Handshake), "{error:?}");
+    // A helper that greeted correctly and exited still crashed, as did one that never connected.
+    let error = greeted(PROTOCOL_VERSION, token);
+    assert!(crashed(&error), "{error:?}");
+    let error = exited(listener().0, token, status, timeout);
+    assert!(crashed(&error), "{error:?}");
+}
