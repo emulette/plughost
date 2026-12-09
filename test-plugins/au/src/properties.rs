@@ -10,7 +10,8 @@ use objc2_audio_toolbox::{
     kAudioUnitErr_InvalidPropertyValue, kAudioUnitProperty_ClassInfo,
     kAudioUnitProperty_ClassInfoFromDocument, kAudioUnitProperty_CocoaUI,
     kAudioUnitProperty_ElementCount, kAudioUnitProperty_LastRenderError,
-    kAudioUnitProperty_Latency, kAudioUnitProperty_MakeConnection,
+    kAudioUnitProperty_Latency, kAudioUnitProperty_MIDIOutputCallback,
+    kAudioUnitProperty_MIDIOutputCallbackInfo, kAudioUnitProperty_MakeConnection,
     kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitProperty_ParameterInfo,
     kAudioUnitProperty_ParameterList, kAudioUnitProperty_PresentPreset,
     kAudioUnitProperty_SampleRate, kAudioUnitProperty_SetRenderCallback,
@@ -19,12 +20,13 @@ use objc2_audio_toolbox::{
     kAudioUnitScope_Output,
 };
 use objc2_core_audio_types::AudioStreamBasicDescription;
-use objc2_core_foundation::{CFRetained, CFString};
+use objc2_core_foundation::{CFArray, CFRetained, CFString};
 
 use crate::unit::{
-    GAIN, LATENCY, MAX_LATENCY, OsStatus, RenderCallback, Source, State, notify, state, stereo,
+    GAIN, LATENCY, MAX_LATENCY, MidiOutput, OsStatus, RenderCallback, Source, State, notify, state,
+    stereo,
 };
-use crate::{state as class_info, view};
+use crate::{Variant, state as class_info, view};
 
 // Property IDs under names that can be matched on.
 const CLASS_INFO: AudioUnitPropertyID = kAudioUnitProperty_ClassInfo;
@@ -45,15 +47,28 @@ const TAIL_TIME: AudioUnitPropertyID = kAudioUnitProperty_TailTime;
 const SET_RENDER_CALLBACK: AudioUnitPropertyID = kAudioUnitProperty_SetRenderCallback;
 const COCOA_UI: AudioUnitPropertyID = kAudioUnitProperty_CocoaUI;
 const PRESENT_PRESET: AudioUnitPropertyID = kAudioUnitProperty_PresentPreset;
+const MIDI_OUTPUT_CALLBACK_INFO: AudioUnitPropertyID = kAudioUnitProperty_MIDIOutputCallbackInfo;
+const MIDI_OUTPUT_CALLBACK: AudioUnitPropertyID = kAudioUnitProperty_MIDIOutputCallback;
+/// The name of the MIDI processor's one MIDI output.
+const MIDI_OUTPUT: &str = "MIDI Out";
 /// The preset number of a user preset, which is named rather than numbered.
 const USER_PRESET: i32 = -1;
 
-/// The size of a property, or `None` when the unit does not have it there.
-fn property_size(id: AudioUnitPropertyID, scope: AudioUnitScope, element: u32) -> Option<usize> {
+/// The size of a property, or `None` when the unit of `variant` does not have it there. The MIDI
+/// processor has no input, and has a MIDI output.
+fn property_size(
+    variant: Variant,
+    id: AudioUnitPropertyID,
+    scope: AudioUnitScope,
+    element: u32,
+) -> Option<usize> {
     let global = scope == kAudioUnitScope_Global;
-    let input = scope == kAudioUnitScope_Input && element == 0;
+    let midi = variant == Variant::Midi;
+    let input = scope == kAudioUnitScope_Input && element == 0 && !midi;
     let bus = (input || scope == kAudioUnitScope_Output) && element == 0;
     Some(match id {
+        MIDI_OUTPUT_CALLBACK_INFO if global && midi => size_of::<*const CFArray>(),
+        MIDI_OUTPUT_CALLBACK if global && midi => size_of::<MidiOutput>(),
         CLASS_INFO | DOCUMENT_CLASS_INFO if global => size_of::<*const c_void>(),
         LAST_RENDER_ERROR if global => size_of::<OsStatus>(),
         MAKE_CONNECTION if input => size_of::<AudioUnitConnection>(),
@@ -76,7 +91,7 @@ fn property_size(id: AudioUnitPropertyID, scope: AudioUnitScope, element: u32) -
 fn writable(id: AudioUnitPropertyID, initialized: bool) -> bool {
     match id {
         CLASS_INFO | DOCUMENT_CLASS_INFO | MAKE_CONNECTION | SET_RENDER_CALLBACK
-        | PRESENT_PRESET => true,
+        | PRESENT_PRESET | MIDI_OUTPUT_CALLBACK => true,
         SAMPLE_RATE | STREAM_FORMAT | MAXIMUM_FRAMES_PER_SLICE => !initialized,
         _ => false,
     }
@@ -94,7 +109,9 @@ pub(crate) unsafe extern "C-unwind" fn get_property_info(
     size: *mut u32,
     can_write: *mut u8,
 ) -> OsStatus {
-    let Some(bytes) = property_size(id, scope, element) else {
+    // SAFETY: the component manager passes the instance `new` made.
+    let variant = unsafe { state(this) }.variant;
+    let Some(bytes) = property_size(variant, id, scope, element) else {
         return kAudioUnitErr_InvalidProperty;
     };
     // SAFETY: the caller passes null or valid outputs, and the instance `new` made.
@@ -174,11 +191,11 @@ pub(crate) unsafe extern "C-unwind" fn get_property(
     data: *mut c_void,
     size: *mut u32,
 ) -> OsStatus {
-    if property_size(id, scope, element).is_none() {
-        return kAudioUnitErr_InvalidProperty;
-    }
     // SAFETY: the component manager passes the instance `new` made.
     let mut state = unsafe { state(this) };
+    if property_size(state.variant, id, scope, element).is_none() {
+        return kAudioUnitErr_InvalidProperty;
+    }
     // SAFETY: the caller passes an output of the size the property info reported.
     unsafe {
         match id {
@@ -193,7 +210,11 @@ pub(crate) unsafe extern "C-unwind" fn get_property(
                 0
             }
             PARAMETER_INFO => put(data, size, parameter_info(element)),
-            ELEMENT_COUNT => put(data, size, 1u32),
+            ELEMENT_COUNT => put(
+                data,
+                size,
+                u32::from(state.variant != Variant::Midi || scope != kAudioUnitScope_Input),
+            ),
             LATENCY_TIME => put(
                 data,
                 size,
@@ -204,7 +225,7 @@ pub(crate) unsafe extern "C-unwind" fn get_property(
                 data,
                 size,
                 AUChannelInfo {
-                    inChannels: 2,
+                    inChannels: if state.variant == Variant::Midi { 0 } else { 2 },
                     outChannels: 2,
                 },
             ),
@@ -223,7 +244,13 @@ pub(crate) unsafe extern "C-unwind" fn get_property(
                         .as_ptr(),
                 },
             ),
-            // Connections and render callbacks are set, not read.
+            MIDI_OUTPUT_CALLBACK_INFO => {
+                let names = [CFString::from_str(MIDI_OUTPUT)];
+                // Released by the caller, as the property has it.
+                let names = CFRetained::into_raw(CFArray::from_retained_objects(&names));
+                put(data, size, names.as_ptr().cast_const())
+            }
+            // Connections, render callbacks and the MIDI output callback are set, not read.
             _ => kAudioUnitErr_InvalidProperty,
         }
     }
@@ -265,12 +292,12 @@ pub(crate) unsafe extern "C-unwind" fn set_property(
     data: *const c_void,
     size: u32,
 ) -> OsStatus {
-    let expected = property_size(id, scope, element);
+    // SAFETY: the component manager passes the instance `new` made.
+    let mut state = unsafe { state(this) };
+    let expected = property_size(state.variant, id, scope, element);
     if expected.is_some_and(|expected| (size as usize) < expected) {
         return kAudioUnitErr_InvalidProperty;
     }
-    // SAFETY: the component manager passes the instance `new` made.
-    let mut state = unsafe { state(this) };
     // SAFETY: the caller passes `size` readable bytes, at least the property's size.
     unsafe {
         match (id, expected) {
@@ -326,6 +353,10 @@ pub(crate) unsafe extern "C-unwind" fn set_property(
                     notify(state, MAXIMUM_FRAMES_PER_SLICE);
                     0
                 }
+            }
+            (MIDI_OUTPUT_CALLBACK, Some(_)) => {
+                state.midi_output = Some(data.cast::<MidiOutput>().read_unaligned());
+                0
             }
             (PRESENT_PRESET, Some(_)) => {
                 let preset = data.cast::<AUPreset>().read_unaligned();

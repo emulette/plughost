@@ -41,8 +41,8 @@ for variant in delay crash-in-process hang-in-process crash-on-scan hang-on-scan
         package "$root/target/release/libplughost_test_delay.dylib" "plughost-test-$variant" "$extension"
     done
 done
-# component <name> <subtype> <unit name>: wraps the AU test unit as a signed <name>.component bundle
-# whose Info.plist registers it under <subtype>
+# component <name> <type> <subtype> <unit name>: wraps the AU test unit as a signed
+# <name>.component bundle whose Info.plist registers it as a <type> unit under <subtype>
 component() {
     path="$out/$1.component"
     rm -rf "$path"
@@ -65,13 +65,13 @@ component() {
     <array>
         <dict>
             <key>type</key>
-            <string>aufx</string>
-            <key>subtype</key>
             <string>$2</string>
+            <key>subtype</key>
+            <string>$3</string>
             <key>manufacturer</key>
             <string>Plgh</string>
             <key>name</key>
-            <string>$3</string>
+            <string>$4</string>
             <key>version</key>
             <integer>65536</integer>
             <key>factoryFunction</key>
@@ -87,10 +87,11 @@ PLIST
 }
 
 cargo build --release --locked -p plughost-test-au --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
-component plughost-test-au ptau "plughost: test AU"
-component plughost-test-au-crash ptcr "plughost: test AU crash"
-component plughost-test-au-hang pthg "plughost: test AU hang"
-component plughost-test-au-keep ptkp "plughost: test AU keep"
+component plughost-test-au aufx ptau "plughost: test AU"
+component plughost-test-au-crash aufx ptcr "plughost: test AU crash"
+component plughost-test-au-hang aufx pthg "plughost: test AU hang"
+component plughost-test-au-keep aufx ptkp "plughost: test AU keep"
+component plughost-test-au-midi aumi ptmi "plughost: test AU MIDI"
 
 cargo build --release --locked -p plughost-test-synth --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
 for extension in vst3 clap; do

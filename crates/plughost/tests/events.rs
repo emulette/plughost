@@ -275,6 +275,66 @@ fn midi_effect_output_plays_an_instrument_before_an_audio_effect() {
     }
 }
 
+/// 'aumi' 'ptmi' 'Plgh': the AU test bundle's MIDI processor, which sends back the MIDI it
+/// receives as it renders.
+#[cfg(target_os = "macos")]
+const AU_MIDI: &str = "61756D6970746D69506C6768";
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs helper, AU test bundle and synth fixtures (.sh build script)"]
+fn an_audio_unit_midi_processor_with_its_output_off_plays_an_instrument() {
+    let mut chain = spawn(&[
+        PluginRef::audio_unit_bundle(
+            support::plugins().join("plughost-test-au-midi.component"),
+            AU_MIDI,
+        ),
+        synth(PluginFormat::Clap),
+    ]);
+    let processor_output = ports(&mut chain, 0, AudioDirection::Output)[0];
+    let config = RoutedChainConfig::new(
+        48_000.0,
+        512,
+        SampleFormat::F32,
+        Vec::new(),
+        vec![
+            // The MIDI processor's audio output stays off.
+            SlotAudioConfig::new(Vec::new(), Vec::new()).with_events(SlotEventConfig::new(
+                vec![EventInputRoute::new(
+                    ports(&mut chain, 0, AudioDirection::Input)[0],
+                    EventSource::External { port: 0 },
+                )],
+                vec![processor_output],
+            )),
+            SlotAudioConfig::new(Vec::new(), vec![stereo(0)]).with_events(SlotEventConfig::new(
+                vec![EventInputRoute::new(
+                    0,
+                    EventSource::Previous {
+                        port: processor_output,
+                    },
+                )],
+                Vec::new(),
+            )),
+        ],
+    )
+    .with_event_inputs(1);
+    chain.prepare_audio(&config).unwrap();
+    // The instrument plays the A4 the processor sends back, from frame 1000 to frame 2000.
+    let events = Events::from_iter([
+        Event::note_on(1000, 0, 69, 127),
+        Event::note_off(2000, 0, 69, 0),
+    ]);
+    let options = RenderOptions::new(TailPolicy::Reported, 0.0);
+    let rendered = render::<f32, _>(&mut chain, &[], 4800, &events, &options).unwrap();
+    let output = &rendered.channels[0];
+    assert!(output[..1000].iter().all(|&s| s == 0.0));
+    assert_eq!(output[1000], 1.0);
+    // A4 completes a cycle in 48000 / 440 frames.
+    assert!((output[1000 + 109] - 1.0).abs() < 0.05);
+    assert!(output[2000..].iter().all(|&s| s == 0.0));
+    assert!(rendered.events.is_empty());
+}
+
 /// A prepared [routing → synth] chain: the routing fixture's first event output plays the
 /// synth, and the application also receives that output when `choose` says so.
 fn routing_synth_chain(format: PluginFormat, choose: bool) -> (Chain, RoutedChainConfig) {

@@ -9,7 +9,10 @@
 //! One binary serves every bundle. A bundle's `Info.plist` registers the unit under one subtype,
 //! and the subtype picks the variant: `ptau` is the working unit, `ptcr` crashes as it renders,
 //! `pthg` hangs as it renders, and `ptkp` refuses a state with values outside their ranges but
-//! keeps those values in its parameters.
+//! keeps those values in its parameters. `ptmi`, registered as a MIDI processor (`aumi`), has no
+//! audio input and a silent stereo output, and sends the MIDI it receives back on its MIDI output
+//! as it renders, at the offsets it received it at; system exclusive messages, which arrive
+//! without an offset, at the start of the render.
 
 #![cfg(target_os = "macos")]
 
@@ -28,6 +31,7 @@ pub(crate) enum Variant {
     CrashInRender,
     HangInRender,
     KeepsRefusedValues,
+    Midi,
 }
 
 impl Variant {
@@ -36,6 +40,7 @@ impl Variant {
             b"ptcr" => Variant::CrashInRender,
             b"pthg" => Variant::HangInRender,
             b"ptkp" => Variant::KeepsRefusedValues,
+            b"ptmi" => Variant::Midi,
             _ => Variant::Working,
         }
     }

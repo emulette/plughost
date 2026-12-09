@@ -72,6 +72,19 @@ pub(crate) struct Listener {
     pub(crate) user_data: *mut c_void,
 }
 
+/// The callback a MIDI output sends through, with what it identifies the unit by, as
+/// `kAudioUnitProperty_MIDIOutputCallback` gives them: AUMIDIOutputCallbackStruct.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct MidiOutput {
+    pub(crate) callback: Option<MidiOutputProc>,
+    pub(crate) user_data: *mut c_void,
+}
+
+/// AUMIDIOutputCallback, whose last argument is a MIDIPacketList.
+pub(crate) type MidiOutputProc =
+    unsafe extern "C-unwind" fn(*mut c_void, *const AudioTimeStamp, u32, *const c_void) -> OsStatus;
+
 /// A render notification and its reference constant, which may be null.
 #[derive(Clone, Copy)]
 pub(crate) struct RenderNotify {
@@ -97,6 +110,10 @@ pub(crate) struct State {
     /// The name of the present preset, a user preset; the unit has no factory presets.
     pub(crate) preset_name: String,
     pub(crate) source: Source,
+    /// Where the MIDI processor sends its MIDI output.
+    pub(crate) midi_output: Option<MidiOutput>,
+    /// The MIDI the MIDI processor received for its next render, with its offset into it.
+    received: Vec<(u32, Vec<u8>)>,
     inputs: [Vec<f32>; 2],
     outputs: [Vec<f32>; 2],
     /// One ring per channel, long enough for the largest latency.
@@ -149,7 +166,11 @@ pub(crate) fn new(
         interface: AudioComponentPlugInInterface {
             Open: open,
             Close: close,
-            Lookup: lookup,
+            Lookup: if variant == Variant::Midi {
+                midi_lookup
+            } else {
+                lookup
+            },
             reserved: std::ptr::null_mut(),
         },
         state: Mutex::new(State {
@@ -167,6 +188,8 @@ pub(crate) fn new(
             render_notifies: Vec::new(),
             preset_name: UNTITLED.to_owned(),
             source: Source::Silence,
+            midi_output: None,
+            received: Vec::new(),
             inputs: [Vec::new(), Vec::new()],
             outputs: [Vec::new(), Vec::new()],
             delay: [vec![0.0; ring], vec![0.0; ring]],
@@ -219,6 +242,85 @@ extern "C-unwind" fn lookup(selector: i16) -> AudioComponentMethod {
     unsafe { std::mem::transmute::<*const c_void, AudioComponentMethod>(method) }
 }
 
+/// The MIDI processor's methods: the unit's, and the music device calls that deliver MIDI.
+extern "C-unwind" fn midi_lookup(selector: i16) -> AudioComponentMethod {
+    let method: *const c_void = match selector {
+        0x0101 => midi_event as *const c_void,
+        0x0102 => sysex as *const c_void,
+        _ => return lookup(selector),
+    };
+    // SAFETY: each function has the signature of its selector's API call.
+    unsafe { std::mem::transmute::<*const c_void, AudioComponentMethod>(method) }
+}
+
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// every pointer is valid as the call's documentation describes.
+unsafe extern "C-unwind" fn midi_event(
+    this: NonNull<c_void>,
+    status: u32,
+    data1: u32,
+    data2: u32,
+    offset: u32,
+) -> OsStatus {
+    // A version 2 unit receives every message as a status and two data bytes, and knows from the
+    // status how many of them it has.
+    let length = match status {
+        0xC0..=0xDF | 0xF1 | 0xF3 => 2,
+        0xF6.. => 1,
+        _ => 3,
+    };
+    let bytes = [status as u8, data1 as u8, data2 as u8];
+    // SAFETY: the component manager passes the instance `new` made.
+    unsafe { state(this) }
+        .received
+        .push((offset, bytes[..length].to_vec()));
+    0
+}
+
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an open instance of this unit, and
+/// `data` holds `length` readable bytes.
+unsafe extern "C-unwind" fn sysex(this: NonNull<c_void>, data: *const u8, length: u32) -> OsStatus {
+    // SAFETY: the caller passes `length` readable bytes.
+    let bytes = unsafe { std::slice::from_raw_parts(data, length as usize) }.to_vec();
+    // SAFETY: the component manager passes the instance `new` made.
+    unsafe { state(this) }.received.push((0, bytes));
+    0
+}
+
+/// Sends `bytes` to `output` as a MIDIPacketList of one packet, `offset` frames into the render
+/// at `time`.
+///
+/// # Safety
+///
+/// `output` is the callback the host set for this unit, and `time` the render's time stamp.
+unsafe fn send(output: MidiOutput, time: *const AudioTimeStamp, offset: u32, bytes: &[u8]) {
+    let Some(callback) = output.callback else {
+        return;
+    };
+    // A packet count, then the packet's time stamp, length and bytes, packed to 4 bytes.
+    let mut list = vec![0u32; (14 + bytes.len()).div_ceil(4)];
+    let start = list.as_mut_ptr().cast::<u8>();
+    // SAFETY: the list holds the count, time stamp, length and `bytes`, and the callback reads
+    // it during the call.
+    unsafe {
+        start.cast::<u32>().write(1);
+        start
+            .add(4)
+            .cast::<u64>()
+            .write_unaligned(u64::from(offset));
+        start
+            .add(12)
+            .cast::<u16>()
+            .write_unaligned(bytes.len() as u16);
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), start.add(14), bytes.len());
+        callback(output.user_data, time, 0, start.cast());
+    }
+}
+
 impl State {
     /// Takes a new maximum block size and sizes the unit's own buffers for it.
     pub(crate) fn set_max_frames(&mut self, frames: u32) {
@@ -236,7 +338,8 @@ impl State {
 unsafe extern "C-unwind" fn initialize(this: NonNull<c_void>) -> OsStatus {
     // SAFETY: the component manager passes the instance `new` made.
     let mut state = unsafe { state(this) };
-    if state.input.mSampleRate != state.output.mSampleRate {
+    // The MIDI processor has no input.
+    if state.variant != Variant::Midi && state.input.mSampleRate != state.output.mSampleRate {
         return kAudioUnitErr_FormatNotSupported;
     }
     let frames = state.max_frames;
@@ -265,6 +368,7 @@ unsafe extern "C-unwind" fn reset(this: NonNull<c_void>, _: AudioUnitScope, _: u
     for ring in &mut state.delay {
         ring.fill(0.0);
     }
+    state.received.clear();
     0
 }
 
@@ -582,7 +686,7 @@ unsafe fn process(
         return kAudioUnitErr_TooManyFramesToProcess;
     }
     match guard.variant {
-        Variant::Working | Variant::KeepsRefusedValues => {}
+        Variant::Working | Variant::KeepsRefusedValues | Variant::Midi => {}
         Variant::CrashInRender => std::process::abort(),
         Variant::HangInRender => {
             drop(guard);
@@ -672,5 +776,15 @@ unsafe fn process(
         }
     }
     state.position = (start + count) % ring;
+    let received = std::mem::take(&mut state.received);
+    let midi_output = state.midi_output;
+    // The host's callback may call into the unit.
+    drop(state);
+    if let Some(output) = midi_output {
+        for (offset, bytes) in received {
+            // SAFETY: the host set this callback for this unit, and `time` is this render's.
+            unsafe { send(output, time, offset, &bytes) };
+        }
+    }
     0
 }
