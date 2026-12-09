@@ -1,6 +1,6 @@
 {
   "name": "plughost-remote-receiver",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Works a plughost remote editor session in the browser: the editor's picture, the preview's sound, the viewer's input and the session's state",
   "license": "MIT OR Apache-2.0",
   "repository": {

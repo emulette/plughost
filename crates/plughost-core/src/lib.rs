@@ -1,6 +1,6 @@
 //! Shared types and offline render rules for plughost.
 //!
-//! The [overview](https://github.com/emulette/plughost/blob/v0.3.0/llms.txt) summarizes the
+//! The [overview](https://github.com/emulette/plughost/blob/v0.3.1/llms.txt) summarizes the
 //! isolation, threading and failure model.
 
 #![warn(missing_docs)]

@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 Every release that changes the internal helper protocol needs the helper rebuilt and shipped with
 the application; mismatched versions fail the handshake with `Error::ProtocolVersion`.
 
-## [Unreleased]
+## [0.3.1] - 2026-12-09
 
 ### Added
 
@@ -594,7 +594,8 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 First public release: offline VST3 and CLAP hosting on macOS (Apple Silicon) and Windows x64, and
 Audio Units on macOS, with each chain isolated in a helper process.
 
-[Unreleased]: https://github.com/emulette/plughost/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/emulette/plughost/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/emulette/plughost/releases/tag/v0.3.1
 [0.3.0]: https://github.com/emulette/plughost/releases/tag/v0.3.0
 [0.2.12]: https://github.com/emulette/plughost/releases/tag/v0.2.12
 [0.2.11]: https://github.com/emulette/plughost/releases/tag/v0.2.11

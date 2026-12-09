@@ -34,7 +34,7 @@
 //! sample rate, and plays Standard MIDI Files through a chain into WAV files, writing the chain's
 //! output events to another Standard MIDI File if asked.
 //!
-//! The [overview](https://github.com/emulette/plughost/blob/v0.3.0/llms.txt) summarizes the
+//! The [overview](https://github.com/emulette/plughost/blob/v0.3.1/llms.txt) summarizes the
 //! isolation, threading and failure model.
 //!
 //! # Stereo effect rendering
