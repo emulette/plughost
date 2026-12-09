@@ -79,6 +79,8 @@ const EVENT_CAPACITY: &str =
 const EVENT_PORT_COUNT: &str = "the event routing exceeds the maximum ports per slot or chain";
 const DUPLICATE_EVENT_PORT: &str = "event output port ID occurs more than once in one slot";
 const EVENT_ROUTE: &str = "the event route does not name an available source";
+const EVENT_OUTPUT_SLOT: &str =
+    "event output slots must come before the last slot, in increasing order";
 const EVENT_PORT: &str = "the event names an event port the chain does not have";
 const AUDIO_SLOT_COUNT: &str = "the audio configuration needs one routing entry per plugin";
 const AUDIO_BUS_COUNT: &str = "the audio configuration exceeds the maximum buses per direction";
@@ -247,6 +249,12 @@ pub enum InputError {
         /// Native destination event input port ID.
         port: u64,
     },
+    /// A slot whose event outputs the application receives is not before the last slot, or does
+    /// not follow the slot named before it.
+    EventOutputSlot {
+        /// The zero-based slot named.
+        slot: usize,
+    },
     /// An event names an external port the chain does not expose.
     EventPort {
         /// Invalid zero-based external event port index.
@@ -283,6 +291,7 @@ impl fmt::Display for InputError {
             Self::EventRoute { slot, port } => {
                 write!(f, "{EVENT_ROUTE} (slot {slot}, input port {port})")
             }
+            Self::EventOutputSlot { slot } => write!(f, "{EVENT_OUTPUT_SLOT} ({slot})"),
             Self::EventPort { port } => write!(f, "{EVENT_PORT} ({port})"),
             Self::Events => f.write_str(BLOCK_EVENTS),
             Self::AudioSlotCount => f.write_str(AUDIO_SLOT_COUNT),

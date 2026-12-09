@@ -30,6 +30,8 @@ open, or render a file through it.
   keeps playing.
 - Instruments: notes with IDs, per-note expression, MIDI 1.0 and SysEx. MIDI clock, start, stop,
   continue and song position reach CLAP and Audio Unit plugins, and come back from them.
+- Events routed from plugin to plugin, such as a MIDI effect playing an instrument, with the
+  output events of any slot you choose delivered to your app.
 - Sidechains, multiple output buses, channel layouts up to 7.1.4 and 9.1.6, and ambisonics up to
   fourth order.
 - Parameters, automation, transport, plugin state, presets and native plugin editors.

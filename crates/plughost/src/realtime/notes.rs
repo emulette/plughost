@@ -1,11 +1,12 @@
-//! The notes the callback delivered to the application through `produced` that have not ended.
-//! A new generation starts from reset or replaced plugins, which will not send their note offs,
-//! so its first callback sends them instead. The table has a fixed capacity, reserved with the
+//! The notes the callback delivered to the application through `produced` and the chosen slots'
+//! events that have not ended, by the slot that sent them. A new generation starts from reset or
+//! replaced plugins, which will not send their note offs, so its first callback sends them
+//! instead, each where its note on went. The table has a fixed capacity, reserved with the
 //! endpoint; the callback records and ends notes without allocating.
 
 use plughost_core::{Event, EventData, Events, Message, Note};
 
-/// The most notes the table holds, across the chain's event outputs.
+/// The most notes the table holds, across the chain's event outputs and the chosen slots'.
 pub(crate) const CAPACITY: usize = 256;
 const CHANNELS: usize = 16;
 const KEYS: usize = 128;
@@ -21,6 +22,7 @@ enum Form {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Held {
+    slot: usize,
     port: usize,
     channel: u8,
     key: u8,
@@ -29,8 +31,8 @@ struct Held {
 
 pub(crate) struct Notes {
     held: Vec<Held>,
-    /// Held notes on each channel and key, on any port, so that a note off on a key without one
-    /// looks no further.
+    /// Held notes on each channel and key, on any slot and port, so that a note off on a key
+    /// without one looks no further.
     keys: Vec<u16>,
     /// Note ons the table had no room for since it was last emptied.
     unrecorded: u64,
@@ -45,23 +47,25 @@ impl Notes {
         }
     }
 
-    /// Follows the note ons and offs among `events`. A note off with an ID ends the note with
-    /// that ID; one without, as a MIDI note off, ends every note on its port, channel and key.
-    pub fn record(&mut self, events: &Events) {
+    /// Follows the note ons and offs among the `events` that `slot` sent. A note off with an ID
+    /// ends the note with that ID; one without, as a MIDI note off, ends every note on its slot,
+    /// port, channel and key.
+    pub fn record(&mut self, slot: usize, events: &Events) {
         for event in events {
+            let at = (slot, event.port);
             match event.data {
                 EventData::NoteOn(note) => {
-                    self.start(event.port, note.channel, note.key, Form::Note(note.id));
+                    self.start(at, note.channel, note.key, Form::Note(note.id));
                 }
                 EventData::NoteOff(note) => {
-                    self.end(event.port, note.channel, note.key, note.id);
+                    self.stop(at, note.channel, note.key, note.id);
                 }
                 EventData::Midi(_) => match event.message() {
                     Some(Message::NoteOn { channel, key, .. }) => {
-                        self.start(event.port, channel, key, Form::Midi);
+                        self.start(at, channel, key, Form::Midi);
                     }
                     Some(Message::NoteOff { channel, key, .. }) => {
-                        self.end(event.port, channel, key, None);
+                        self.stop(at, channel, key, None);
                     }
                     _ => {}
                 },
@@ -70,12 +74,16 @@ impl Notes {
         }
     }
 
-    /// Appends a note off at offset 0 for each held note to `events` while the room they have
-    /// reserved lasts, and forgets them. Returns how many note offs could not be sent: those
-    /// beyond that room, and one for each note on the table had no room for.
-    pub fn end_all(&mut self, events: &mut Events) -> u64 {
-        let mut dropped = std::mem::take(&mut self.unrecorded);
-        for held in self.held.drain(..) {
+    /// Appends a note off at offset 0 for each note `slot` holds to `events` while the room they
+    /// have reserved lasts, and forgets them. Returns how many note offs could not be sent for
+    /// want of that room.
+    pub fn end(&mut self, slot: usize, events: &mut Events) -> u64 {
+        let mut dropped = 0;
+        let keys = &mut self.keys;
+        self.held.retain(|held| {
+            if held.slot != slot {
+                return true;
+            }
             let data = match held.form {
                 Form::Midi => EventData::Midi([0x80 | held.channel, held.key, 0]),
                 Form::Note(id) => {
@@ -86,13 +94,23 @@ impl Notes {
             if !events.push_within_capacity(Event::new(0, data).on_port(held.port)) {
                 dropped += 1;
             }
-        }
-        self.keys.fill(0);
+            keys[index(held.channel, held.key)] -= 1;
+            false
+        });
         dropped
     }
 
-    fn start(&mut self, port: usize, channel: u8, key: u8, form: Form) {
+    /// Forgets every note left and returns one for each note on the table had no room for, whose
+    /// note off cannot be sent.
+    pub fn forget(&mut self) -> u64 {
+        self.held.clear();
+        self.keys.fill(0);
+        std::mem::take(&mut self.unrecorded)
+    }
+
+    fn start(&mut self, (slot, port): (usize, usize), channel: u8, key: u8, form: Form) {
         let held = Held {
+            slot,
             port,
             channel,
             key,
@@ -110,14 +128,15 @@ impl Notes {
         self.keys[index] += 1;
     }
 
-    fn end(&mut self, port: usize, channel: u8, key: u8, id: Option<u32>) {
+    fn stop(&mut self, (slot, port): (usize, usize), channel: u8, key: u8, id: Option<u32>) {
         let index = index(channel, key);
         if self.keys[index] == 0 {
             return;
         }
         let before = self.held.len();
         self.held.retain(|held| {
-            held.port != port
+            held.slot != slot
+                || held.port != port
                 || held.channel != channel
                 || held.key != key
                 || id.is_some_and(|id| held.form != Form::Note(Some(id)))
@@ -152,23 +171,27 @@ mod tests {
 
     fn ended(notes: &mut Notes) -> Events {
         let mut events = Events::for_block();
-        assert_eq!(notes.end_all(&mut events), 0);
+        assert_eq!(notes.end(0, &mut events), 0);
+        assert_eq!(notes.forget(), 0);
         events
     }
 
     #[test]
     fn notes_that_did_not_end_get_note_offs_in_their_form_and_port() {
         let mut notes = Notes::new();
-        notes.record(&Events::from_iter([
-            Event::note_on(0, 1, 60, 100).on_port(1),
-            Event::note_on(0, 1, 62, 100),
-            Event::note_on(0, 1, 62, 0),
-            note_on(0, 2, 64, Some(7)),
-            note_on(0, 2, 64, Some(8)),
-            note_off(0, 2, 64, Some(8)),
-            note_on(2, 3, 65, None),
-            Event::control_change(0, 1, 20, 60),
-        ]));
+        notes.record(
+            0,
+            &Events::from_iter([
+                Event::note_on(0, 1, 60, 100).on_port(1),
+                Event::note_on(0, 1, 62, 100),
+                Event::note_on(0, 1, 62, 0),
+                note_on(0, 2, 64, Some(7)),
+                note_on(0, 2, 64, Some(8)),
+                note_off(0, 2, 64, Some(8)),
+                note_on(2, 3, 65, None),
+                Event::control_change(0, 1, 20, 60),
+            ]),
+        );
         assert_eq!(
             ended(&mut notes),
             [
@@ -183,14 +206,34 @@ mod tests {
     #[test]
     fn a_note_off_without_an_id_ends_every_note_on_its_key_and_port() {
         let mut notes = Notes::new();
-        notes.record(&Events::from_iter([
-            note_on(0, 0, 60, Some(1)),
-            note_on(0, 0, 60, Some(2)),
-            Event::note_on(0, 0, 60, 100),
-            Event::note_on(0, 0, 60, 100).on_port(1),
-            Event::note_off(0, 0, 60, 0),
-        ]));
+        notes.record(
+            0,
+            &Events::from_iter([
+                note_on(0, 0, 60, Some(1)),
+                note_on(0, 0, 60, Some(2)),
+                Event::note_on(0, 0, 60, 100),
+                Event::note_on(0, 0, 60, 100).on_port(1),
+                Event::note_off(0, 0, 60, 0),
+            ]),
+        );
         assert_eq!(ended(&mut notes), [Event::note_off(0, 0, 60, 0).on_port(1)]);
+    }
+
+    #[test]
+    fn each_slot_ends_only_its_own_notes() {
+        let mut notes = Notes::new();
+        let on = Events::from_iter([Event::note_on(0, 0, 60, 100), note_on(0, 1, 61, Some(4))]);
+        notes.record(0, &on);
+        notes.record(2, &on);
+        // A note off from one slot leaves the same note of another slot held.
+        notes.record(2, &Events::from_iter([Event::note_off(0, 0, 60, 0)]));
+        let mut events = Events::for_block();
+        assert_eq!(notes.end(2, &mut events), 0);
+        assert_eq!(events, [note_off(0, 1, 61, Some(4))]);
+        assert_eq!(
+            ended(&mut notes),
+            [Event::note_off(0, 0, 60, 0), note_off(0, 1, 61, Some(4))]
+        );
     }
 
     #[test]
@@ -199,15 +242,17 @@ mod tests {
         let events: Events = (0..CAPACITY + 3)
             .map(|index| note_on(0, 0, 0, Some(index as u32)))
             .collect();
-        notes.record(&events);
+        notes.record(0, &events);
         // Leave room for fewer note offs than there are held notes.
         let room = CAPACITY - 11;
         let mut produced = Events::for_block();
         for _ in 0..MAX_BLOCK_EVENTS - room {
             produced.push(Event::note_on(0, 0, 1, 1)).unwrap();
         }
-        assert_eq!(notes.end_all(&mut produced), (CAPACITY - room + 3) as u64);
+        assert_eq!(notes.end(0, &mut produced), (CAPACITY - room) as u64);
+        assert_eq!(notes.forget(), 3);
         assert_eq!(produced.len(), MAX_BLOCK_EVENTS);
-        assert_eq!(notes.end_all(&mut Events::new()), 0);
+        assert_eq!(notes.end(0, &mut Events::new()), 0);
+        assert_eq!(notes.forget(), 0);
     }
 }

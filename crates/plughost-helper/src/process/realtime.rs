@@ -237,21 +237,23 @@ impl audio::Sink for Lane<'_> {
         &mut self,
         output: &[&[f32]],
         events: &Events,
+        slot_events: &[Events],
         latency: u32,
         tail: Tail,
     ) -> io::Result<()> {
         self.ring
-            .complete(self.quantum, output, events, latency, tail)
+            .complete(self.quantum, output, events, slot_events, latency, tail)
     }
 
     fn complete_f64(
         &mut self,
         output: &[&[f64]],
         events: &Events,
+        slot_events: &[Events],
         latency: u32,
         tail: Tail,
     ) -> io::Result<()> {
         self.ring
-            .complete(self.quantum, output, events, latency, tail)
+            .complete(self.quantum, output, events, slot_events, latency, tail)
     }
 }

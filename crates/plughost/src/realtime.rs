@@ -123,9 +123,10 @@ pub struct RealtimeStatus {
     /// [`crate::RenderError::NonFiniteOutput`]; the endpoint plays it and counts it, from the
     /// first output on, where rendering leaves out the chain's latency.
     pub non_finite_outputs: u64,
-    /// Output events left out because they go beyond the room `produced` has reserved, which
-    /// the callback cannot grow without allocating. A new generation's note offs for the
-    /// notes earlier outputs left on count too when they do not fit `produced`, as does each
+    /// Output events left out because they go beyond the room `produced` has reserved, or a
+    /// block's room for a chosen slot's ([`crate::RealtimeEndpoint::slot_events`]), which the
+    /// callback cannot grow without allocating. A new generation's note offs for the notes
+    /// earlier outputs left on count too when they do not fit there, as does each
     /// note on beyond the 256 notes the endpoint keeps track of, and the events of a missed
     /// output ([`crate::FallbackReason::Missed`]) that the helper had completed when a new
     /// generation began before they went out. The events of a missed output the helper had not

@@ -149,6 +149,7 @@ pub(super) struct RoutedChainConfigDef {
     event_inputs: usize,
     #[serde_as(as = "Vec<SlotAudioConfigDef>")]
     slots: Vec<SlotAudioConfig>,
+    event_output_slots: Vec<usize>,
 }
 remote!(RoutedChainConfigDef, crate::RoutedChainConfig);
 
@@ -902,6 +903,9 @@ pub(super) enum InputErrorDef {
     EventRoute {
         slot: usize,
         port: u64,
+    },
+    EventOutputSlot {
+        slot: usize,
     },
     EventPort {
         port: usize,

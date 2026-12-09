@@ -14,10 +14,13 @@ pub(super) trait Sink {
     fn fail(&mut self, slot: Option<usize>, failure: Failure) -> io::Result<()>;
     /// The block's input was invalid; nothing advanced.
     fn reject(&mut self, slot: Option<usize>, error: InputError) -> io::Result<()>;
+    /// The block completed with the chain's output, its output events, and the output events of
+    /// each slot the application chose.
     fn complete_f32(
         &mut self,
         output: &[&[f32]],
         events: &Events,
+        slot_events: &[Events],
         latency: u32,
         tail: plughost_core::render::Tail,
     ) -> io::Result<()>;
@@ -25,6 +28,7 @@ pub(super) trait Sink {
         &mut self,
         output: &[&[f64]],
         events: &Events,
+        slot_events: &[Events],
         latency: u32,
         tail: plughost_core::render::Tail,
     ) -> io::Result<()>;
@@ -43,6 +47,7 @@ trait WireSample: Sample + Add<Output = Self> + Mul<Output = Self> + From<f32> {
     fn respond(
         output: &[&[Self]],
         events: &Events,
+        slot_events: &[Events],
         latency: u32,
         tail: plughost_core::render::Tail,
         sink: &mut dyn Sink,
@@ -65,11 +70,12 @@ macro_rules! wire_sample {
             fn respond(
                 output: &[&[Self]],
                 events: &Events,
+                slot_events: &[Events],
                 latency: u32,
                 tail: plughost_core::render::Tail,
                 sink: &mut dyn Sink,
             ) -> io::Result<()> {
-                sink.$finish(output, events, latency, tail)
+                sink.$finish(output, events, slot_events, latency, tail)
             }
         }
     };
@@ -277,8 +283,9 @@ fn run<S: WireSample>(
     }
     let event_buffers = &mut *state.event_buffers;
     state.events_plan.output(
-        event_buffers.produced.last().unwrap(),
+        &event_buffers.produced,
         &mut event_buffers.output,
+        &mut event_buffers.slot_outputs,
     );
     for (slot, (processor, timing)) in state
         .processors
@@ -312,6 +319,7 @@ fn run<S: WireSample>(
             S::respond(
                 output,
                 &state.event_buffers.output,
+                &state.event_buffers.slot_outputs,
                 state.plan.latency(),
                 tail,
                 sink,

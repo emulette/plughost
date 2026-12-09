@@ -65,7 +65,8 @@ impl Chain {
     /// event output reaches the next slot's first event input, and the last slot's first event
     /// output is the chain's event output. A slot without such a port breaks the event path at
     /// that point. Adjust fields such as `sample_format` or `mode` before
-    /// [`Chain::prepare_audio`].
+    /// [`Chain::prepare_audio`], and choose earlier slots whose event outputs the application
+    /// receives too with [`RoutedChainConfig::with_event_output_slots`].
     ///
     /// # Errors
     ///
@@ -252,6 +253,7 @@ impl Chain {
             max_frames: config.max_block_size,
             input_channels: config.input_channels(),
             output_channels: config.output_channels(),
+            event_slots: config.event_output_slots.len(),
         })?;
         let memory = candidate.memory.descriptor();
         match self.prepare_transport(&candidate, |handle| Request::PrepareAudio {
@@ -275,6 +277,18 @@ impl Chain {
             }
             _ => Err(self.protocol_error()),
         }
+    }
+
+    /// The output events of the slots in the prepared
+    /// [`RoutedChainConfig::event_output_slots`], in that order, from the last block
+    /// `process_audio_f32` or `process_audio_f64` completed, with block offsets and ports numbered
+    /// by their position in each slot's collected outputs, as `produced`. Each slot has a block's
+    /// budget of its own. Empty events per slot after preparation; none while the chain is not
+    /// prepared or its helper failed. A block that fails otherwise leaves them as they were.
+    pub fn slot_events(&self) -> &[Events] {
+        self.shared
+            .as_ref()
+            .map_or(&[], |transport| transport.slot_events.as_slice())
     }
 
     fn validate_audio_block<S: Sample>(
@@ -391,8 +405,10 @@ macro_rules! audio_process {
             /// entries and [`crate::MAX_BLOCK_SYSEX_BYTES`] of system exclusive data per block.
             /// Invalid input is rejected before any slot or delay history advances, and `output`
             /// and `produced` change only after the helper has completed the block. `produced` is
-            /// replaced with the chain's output events, by event output port; one block's
-            /// ([`crate::Events::for_block`]) holds them without allocating.
+            /// replaced with the chain's output events, the last slot's, by event output port; one
+            /// block's ([`crate::Events::for_block`]) holds them without allocating. The output
+            /// events of the slots in [`RoutedChainConfig::event_output_slots`] are in
+            /// [`Chain::slot_events`] afterwards.
             ///
             /// Events are delivered in the block they are submitted or produced in, without
             /// alignment for plugin latency. When a plugin produces, or routing gathers, more
@@ -481,6 +497,9 @@ macro_rules! render_process {
                 produced: &mut Events,
             ) -> Result<(), Error> {
                 Chain::$method(self, context, input, output, automation, events, produced)
+            }
+            fn slot_events(&self) -> &[Events] {
+                Chain::slot_events(self)
             }
         }
     };

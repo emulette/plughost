@@ -21,7 +21,7 @@ positional arguments select individual targets, for example `moduleinfo shared_o
 | `cache` | Native scan-cache JSON, schema and architecture filtering |
 | `wav` | RIFF and RF64 WAV headers, `ds64` sizes and samples; a file read whole yields every frame its header gives |
 | `framing` | Actual IPC response decoding; fragmented and coalesced reads agree |
-| `shared_output` | Helper-written raw shared bytes; rejected events never change caller PCM |
+| `shared_output` | Helper-written raw shared bytes, chain and slot output events; rejected events never change caller PCM |
 
 Versioned corpus files live beside their owning parsers under `src/**/corpus`. Normal tests assert
 known decoded metadata, exact native chunks, invalid ranges, and transactional output behavior:
@@ -36,11 +36,13 @@ a 128 KiB generated-input limit, a 10-second per-input timeout and a 2 GiB RSS l
 fuzz-session limits, not library input-size contracts. Retain a minimized regression input in the
 owning corpus and add an observable assertion when fixing a failure.
 
-`shared_output` inputs consist of five little-endian 64-bit words (precision selector, generation,
-frame count, output event count, available port count), followed by 128 PCM bytes, 64 raw event
-records of 32 bytes each, and the SysEx arena. Missing payload bytes are zero. Both f32 and f64
-paths are exercised through the production shared-output reader; the harness never calls a native
-plugin. Other targets receive the native input bytes directly.
+`shared_output` inputs consist of five little-endian 64-bit words (precision and region selector,
+generation, frame count, output event count, available port count), followed by 128 PCM bytes, 64
+raw event records of 32 bytes each, and the SysEx arena. Missing payload bytes are zero. Bit 0 of
+the selector picks f64 samples and bit 1 a slot output event region, whose count word holds the
+event count, instead of the chain's output events. Both f32 and f64 paths and the slot event
+reader are exercised through the production shared-output readers; the harness never calls a
+native plugin. Other targets receive the native input bytes directly.
 
 Private parser access uses `cfg(fuzzing)`, which cargo-fuzz sets for instrumented dependencies.
 Those entry points are absent from ordinary application builds. Sanitizer success in a bounded

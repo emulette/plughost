@@ -135,6 +135,66 @@ impl SharedAudio {
         Ok(())
     }
 
+    /// Writes the output events of slot output region `index` for a received submission, with
+    /// their count, before the peer is answered.
+    pub fn write_slot_events(
+        &mut self,
+        submission: Submission,
+        index: usize,
+        events: &Events,
+    ) -> io::Result<()> {
+        self.check_submission(submission)?;
+        let (count, region) = self.layout.slot_events(self.descriptor.config, index)?;
+        if crate::event::validate_event_budget(0, events).is_err() {
+            return Err(invalid(BLOCK));
+        }
+        self.write_events(region, events);
+        self.store(count, events.len() as u64);
+        Ok(())
+    }
+
+    /// Copies the output events of slot output region `index` into `events`, whose capacity
+    /// must hold them. They must be valid, ordered, within the block and on one of
+    /// `event_ports` collected output ports. `events` is scratch and must be discarded on
+    /// error.
+    pub fn read_slot_events(
+        &mut self,
+        submission: Submission,
+        index: usize,
+        event_ports: usize,
+        events: &mut Events,
+    ) -> io::Result<()> {
+        self.read_slot_event_list(submission, index, event_ports, events, None)
+    }
+
+    /// As [`SharedAudio::read_slot_events`], but leaves the events beyond the room `events` has
+    /// reserved out instead of allocating for them, and returns how many it left out.
+    pub(super) fn read_slot_events_within_capacity(
+        &mut self,
+        submission: Submission,
+        index: usize,
+        event_ports: usize,
+        events: &mut Events,
+    ) -> io::Result<usize> {
+        let mut skipped = 0;
+        self.read_slot_event_list(submission, index, event_ports, events, Some(&mut skipped))?;
+        Ok(skipped)
+    }
+
+    fn read_slot_event_list(
+        &mut self,
+        submission: Submission,
+        index: usize,
+        event_ports: usize,
+        events: &mut Events,
+        skipped: Option<&mut usize>,
+    ) -> io::Result<()> {
+        self.check_submission(submission)?;
+        let (count, region) = self.layout.slot_events(self.descriptor.config, index)?;
+        let count = usize::try_from(self.load(count)).map_err(|_| invalid(EVENTS))?;
+        self.check_events(region, submission, count, event_ports, events, skipped)
+    }
+
     /// Copies a complete output into one buffer of `submission.frames` samples per output
     /// channel, and `event_count` output events into `events`, whose capacity must hold
     /// them. Events must be valid, ordered, within the block and on one of `event_ports`
@@ -202,7 +262,28 @@ impl SharedAudio {
         skipped: Option<&mut usize>,
     ) -> io::Result<()> {
         self.check_submission(submission)?;
-        self.read_events(self.layout.output_events, event_count, events, skipped)?;
+        self.check_events(
+            self.layout.output_events,
+            submission,
+            event_count,
+            event_ports,
+            events,
+            skipped,
+        )
+    }
+
+    /// Decodes `count` output events of `region` and checks that they fit the block and name
+    /// one of `event_ports`.
+    fn check_events(
+        &mut self,
+        region: EventRegion,
+        submission: Submission,
+        count: usize,
+        event_ports: usize,
+        events: &mut Events,
+        skipped: Option<&mut usize>,
+    ) -> io::Result<()> {
+        self.read_events(region, count, events, skipped)?;
         if !crate::event::events_fit(events, submission.frames)
             || events.iter().any(|event| event.port >= event_ports)
         {

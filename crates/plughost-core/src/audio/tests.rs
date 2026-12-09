@@ -53,6 +53,7 @@ fn config() -> RoutedChainConfig {
                 outputs: vec![bus(20, Layout::Stereo), bus(21, Layout::Mono)],
             },
         ],
+        event_output_slots: Vec::new(),
     }
 }
 
@@ -161,6 +162,32 @@ fn event_routes_reject_missing_sources_duplicate_routes_and_duplicate_outputs() 
         duplicate.validate(2),
         Err(InputError::DuplicateEventPort { id: 51 })
     );
+}
+
+#[test]
+fn event_output_slots_come_before_the_last_in_increasing_order() {
+    let mut config = event_config();
+    config.slots.push(config.slots[1].clone());
+    config.slots[2].events.inputs[0].source = EventSource::Previous { port: 71 };
+    config.slots[2].inputs[0].source = AudioSource::Previous { bus: 21 };
+    for valid in [vec![0], vec![1], vec![0, 1]] {
+        assert_eq!(
+            config.clone().with_event_output_slots(valid).validate(3),
+            Ok(())
+        );
+    }
+    for (invalid, slot) in [
+        (vec![2], 2),
+        (vec![3], 3),
+        (vec![1, 0], 0),
+        (vec![0, 0], 0),
+        (vec![usize::MAX], usize::MAX),
+    ] {
+        assert_eq!(
+            config.clone().with_event_output_slots(invalid).validate(3),
+            Err(InputError::EventOutputSlot { slot })
+        );
+    }
 }
 
 #[test]

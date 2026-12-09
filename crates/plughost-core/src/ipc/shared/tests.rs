@@ -84,6 +84,7 @@ fn descriptor(format: SampleFormat) -> Descriptor {
             max_frames: 8,
             input_channels: 2,
             output_channels: 2,
+            event_slots: 0,
         },
     }
 }
@@ -182,6 +183,80 @@ fn fixed_slots_preserve_precision_event_order_and_variable_frames() {
             .unwrap();
         assert_eq!(returned, audio);
         assert_eq!(produced, echoed);
+    }
+}
+
+#[test]
+fn each_slot_output_region_keeps_its_own_events_budget_and_ports() {
+    let descriptor = Descriptor {
+        generation: 3,
+        config: SlotConfig {
+            event_slots: 2,
+            ..descriptor(SampleFormat::F32).config
+        },
+    };
+    let mut owner = SharedAudio::new(descriptor).unwrap();
+    let mut peer = peer(&owner, descriptor);
+    let submission = owner
+        .write_input::<f32>(1, 8, &[&[0.0; 8][..]; 2], &[], &Events::new())
+        .unwrap();
+    let mut flood = vec![0x7D; MAX_BLOCK_SYSEX_BYTES];
+    flood[0] = 0xF0;
+    flood[MAX_BLOCK_SYSEX_BYTES - 1] = 0xF7;
+    let chain = Events::from_iter([Event::note_on(1, 0, 60, 100)]);
+    // Each region holds a full block's system exclusive budget beside the others.
+    let first = Events::from_iter([Event::sysex(2, &flood).on_port(1)]);
+    let second = Events::from_iter([Event::note_off(7, 0, 61, 0), Event::sysex(7, &flood)]);
+    peer.write_output::<f32>(submission, &[&[0.5; 8][..]; 2], &chain)
+        .unwrap();
+    peer.write_slot_events(submission, 0, &first).unwrap();
+    peer.write_slot_events(submission, 1, &second).unwrap();
+    assert!(
+        peer.write_slot_events(submission, 2, &Events::new())
+            .is_err()
+    );
+    let mut audio = vec![vec![0.0; 8]; 2];
+    let mut events = Events::for_block();
+    owner
+        .read_output::<f32>(submission, &mut views(&mut audio), 1, 1, &mut events)
+        .unwrap();
+    assert_eq!(events, chain);
+    owner
+        .read_slot_events(submission, 0, 2, &mut events)
+        .unwrap();
+    assert_eq!(events, first);
+    owner
+        .read_slot_events(submission, 1, 1, &mut events)
+        .unwrap();
+    assert_eq!(events, second);
+    // The first region names its second port, which a slot with one port does not have.
+    assert!(
+        owner
+            .read_slot_events(submission, 0, 1, &mut events)
+            .is_err()
+    );
+    assert!(
+        owner
+            .read_slot_events(submission, 2, 2, &mut events)
+            .is_err()
+    );
+    let stale = Submission {
+        generation: 4,
+        ..submission
+    };
+    assert!(owner.read_slot_events(stale, 0, 2, &mut events).is_err());
+}
+
+#[test]
+fn slot_output_regions_count_against_the_mapping_budget() {
+    let config = descriptor(SampleFormat::F32).config;
+    let fits = (MAX_SHARED_BYTES - config.layout().unwrap().bytes) / SLOT_EVENTS_BYTES;
+    for (event_slots, valid) in [(fits, true), (fits + 1, false), (usize::MAX, false)] {
+        let config = SlotConfig {
+            event_slots,
+            ..config
+        };
+        assert_eq!(config.layout().is_ok(), valid, "{event_slots}");
     }
 }
 

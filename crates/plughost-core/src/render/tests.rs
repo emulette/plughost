@@ -371,6 +371,99 @@ fn output_events_keep_processing_offsets_when_audio_latency_is_trimmed() {
     );
 }
 
+/// [`Echo`] with two chosen slots: the first produces each block's input events, the second none.
+struct Tapped {
+    echo: Echo,
+    slots: [Events; 2],
+}
+
+impl Process<f32> for Tapped {
+    type Error = RenderError;
+
+    fn sample_rate(&self) -> f64 {
+        self.echo.sample_rate()
+    }
+
+    fn max_block_size(&self) -> usize {
+        self.echo.max_block_size()
+    }
+
+    fn input_channels(&self) -> usize {
+        2
+    }
+
+    fn output_channels(&self) -> usize {
+        2
+    }
+
+    fn latency(&self) -> Result<u32, RenderError> {
+        self.echo.latency()
+    }
+
+    fn tail(&self) -> Result<Tail, RenderError> {
+        self.echo.tail()
+    }
+
+    fn process(
+        &mut self,
+        context: &crate::BlockContext,
+        input: &[&[f32]],
+        output: &mut [&mut [f32]],
+        automation: &[crate::AutomationEvent],
+        events: &Events,
+        produced: &mut Events,
+    ) -> Result<(), RenderError> {
+        self.echo
+            .process(context, input, output, automation, events, produced)?;
+        self.slots[0] = events.clone();
+        Ok(())
+    }
+
+    fn slot_events(&self) -> &[Events] {
+        &self.slots
+    }
+}
+
+#[test]
+fn chosen_slot_events_keep_the_processing_timeline_apart_from_the_output_events() {
+    let input = signal(1000);
+    let slices: Vec<_> = input.iter().map(Vec::as_slice).collect();
+    let events = Events::from_iter([
+        Event::note_on(10, 0, 60, 100),
+        Event::note_off(300, 0, 60, 0),
+        Event::control_change(999, 0, 1, 64),
+    ]);
+    let tapped = || Tapped {
+        echo: Echo::new(300, 0, Tail::Samples(0)),
+        slots: [Events::new(), Events::new()],
+    };
+    let rendered = render(&mut tapped(), &slices, 1000, &events, &reported(0.0)).unwrap();
+    assert_eq!(rendered.slot_events, [events.clone(), Events::new()]);
+    assert_eq!(
+        rendered.events,
+        events
+            .iter()
+            .map(|event| event.on_port(1).at(event.offset + 1))
+            .collect::<Events>()
+    );
+    // A session counts them from the start of each segment, and every delivery has both slots.
+    let mut processor = tapped();
+    let mut session = RenderSession::new(&mut processor).unwrap();
+    let mut delivered = Vec::new();
+    for _ in 0..2 {
+        session
+            .push(
+                RenderInput::new(&slices, 1000, &events),
+                |delivery| delivered.push(delivery.slot_events.to_vec()),
+                || false,
+            )
+            .unwrap();
+    }
+    assert!(delivered.iter().all(|slots| slots.len() == 2));
+    let first: Events = delivered.iter().flat_map(|slots| &slots[0]).collect();
+    assert_eq!(first, events.iter().chain(&events).collect::<Events>());
+}
+
 /// A stereo instrument whose output is NaN during its latency, then silent except for one
 /// infinite sample on the right at `infinite_at` and NaN on the left from `nan_from` on, both
 /// counted in processed frames.

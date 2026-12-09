@@ -86,6 +86,12 @@ its arguments, starting with the helper executable.
 - **Audio.** `Chain::prepare_audio` takes a `RoutedChainConfig`; `Chain::main_bus_config`
   builds the common serial stereo case. Process blocks with `Chain::process_audio_*`, render
   offline with `render`, or play in realtime through `Chain::realtime_endpoint`.
+- **Events.** Each slot's routes take events from the chain's event inputs or the previous
+  slot's collected outputs (`SlotEventConfig`). The chain's event outputs, in `produced`, are the
+  last slot's. `RoutedChainConfig::with_event_output_slots` chooses earlier slots, such as a MIDI
+  effect before an instrument, whose outputs the application receives too, each slot with a
+  block's budget of its own: `Chain::slot_events` after each block, `Rendered::slot_events` and
+  `Delivery::slot_events` when rendering, and `RealtimeEndpoint::slot_events` after each callback.
 - **Files.** The `file` feature adds `plughost::file`: `render_wav` renders a WAV file through a
   chain prepared for `f32` into another WAV file a block at a time, converting it to the chain's
   rate and back with an aligned FFT resampler, removing the latency and rendering the tail by

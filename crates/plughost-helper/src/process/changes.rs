@@ -143,6 +143,7 @@ mod tests {
                 max_frames: 64,
                 input_channels: 2,
                 output_channels: 2,
+                event_slots: 0,
             },
         })
         .unwrap();

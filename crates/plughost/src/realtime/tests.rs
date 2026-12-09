@@ -21,6 +21,11 @@ use super::{
 const QUANTUM: usize = 64;
 
 fn ring(first: u64) -> Ring {
+    slot_ring(first, 0)
+}
+
+/// A ring with `event_slots` slot output event regions.
+fn slot_ring(first: u64, event_slots: usize) -> Ring {
     Ring::new(RingDescriptor {
         control: first,
         first_lane: first + 1,
@@ -30,6 +35,7 @@ fn ring(first: u64) -> Ring {
             max_frames: QUANTUM,
             input_channels: 2,
             output_channels: 2,
+            event_slots,
         },
     })
     .unwrap()
@@ -230,6 +236,7 @@ fn outputs_with_non_finite_samples_play_and_are_counted() {
         &quantum,
         &[&left, &[0.25; QUANTUM]],
         &Events::new(),
+        &[],
         0,
         Tail::Samples(0),
     )
@@ -291,6 +298,7 @@ fn a_missed_quantums_events_go_out_with_the_first_callback_after_it_completed() 
             &quantum,
             &[&silence, &silence],
             &Events::from_iter([Event::note_off(5, 0, 60, 0)]),
+            &[],
             0,
             Tail::Samples(0),
         )
@@ -300,6 +308,117 @@ fn a_missed_quantums_events_go_out_with_the_first_callback_after_it_completed() 
         (missed, Events::from_iter([Event::note_off(0, 0, 60, 0)]))
     );
     assert_eq!(serve(&mut endpoint), (missed, Events::new()));
+    assert_eq!(
+        state
+            .status(Default::default(), Default::default(), 0)
+            .dropped_events,
+        0
+    );
+}
+
+#[test]
+fn chosen_slot_events_arrive_late_and_end_their_notes_apart_from_the_chain_output() {
+    let state = Arc::new(State::default());
+    let mut chain = chain();
+    chain
+        .slots
+        .insert(0, SlotAudioConfig::new(Vec::new(), Vec::new()));
+    chain.slots[0].events.outputs = vec![7];
+    chain.slots[1].events.outputs = vec![0];
+    let chain = chain.with_event_output_slots(vec![0]);
+    let config = RealtimeConfig::new(QUANTUM);
+    let mut endpoint =
+        RealtimeEndpoint::new(slot_ring(1, 1), Arc::clone(&state), &config, &chain, None);
+    state.start(1, 0, 0);
+    let serve = |endpoint: &mut RealtimeEndpoint| {
+        let input = [0.0f32; QUANTUM];
+        let (mut left, mut right) = ([0.0f32; QUANTUM], [0.0f32; QUANTUM]);
+        let mut produced = Events::for_block();
+        let played = endpoint
+            .process_audio_f32(
+                &BlockContext::new(QUANTUM),
+                &[&input, &input],
+                &mut [&mut left, &mut right],
+                &[],
+                &Events::new(),
+                &mut produced,
+            )
+            .unwrap();
+        (played, produced, endpoint.slot_events().to_vec())
+    };
+    let complete = |endpoint: &mut RealtimeEndpoint, sequence, chain: Events, slot: Events| {
+        let quantum = Quantum {
+            generation: 1,
+            sequence,
+            context: BlockContext::new(QUANTUM),
+            submitted_at: clock::now(),
+        };
+        let silence = [0.0f32; QUANTUM];
+        endpoint
+            .ring()
+            .complete::<f32>(
+                &quantum,
+                &[&silence, &silence],
+                &chain,
+                &[slot],
+                0,
+                Tail::Samples(0),
+            )
+            .unwrap();
+    };
+    let priming = RealtimeOutput::Fallback(FallbackReason::Priming);
+    let missed = RealtimeOutput::Fallback(FallbackReason::Missed);
+    assert_eq!(
+        serve(&mut endpoint),
+        (priming, Events::new(), vec![Events::new()])
+    );
+    complete(
+        &mut endpoint,
+        1,
+        Events::from_iter([Event::note_on(3, 0, 70, 100)]),
+        Events::from_iter([Event::note_on(5, 0, 60, 100), Event::note_on(6, 0, 62, 100)]),
+    );
+    assert_eq!(
+        serve(&mut endpoint),
+        (
+            RealtimeOutput::Processed,
+            Events::from_iter([Event::note_on(3, 0, 70, 100)]),
+            vec![Events::from_iter([
+                Event::note_on(5, 0, 60, 100),
+                Event::note_on(6, 0, 62, 100)
+            ])]
+        )
+    );
+    // The slot's note off of a missed output comes with the next callback, at offset 0.
+    assert_eq!(
+        serve(&mut endpoint),
+        (missed, Events::new(), vec![Events::new()])
+    );
+    complete(
+        &mut endpoint,
+        2,
+        Events::new(),
+        Events::from_iter([Event::note_off(7, 0, 60, 0)]),
+    );
+    assert_eq!(
+        serve(&mut endpoint),
+        (
+            missed,
+            Events::new(),
+            vec![Events::from_iter([Event::note_off(0, 0, 60, 0)])]
+        )
+    );
+    // A new generation ends each held note where it started.
+    state.stop();
+    state.start(2, 0, 0);
+    assert_eq!(
+        serve(&mut endpoint),
+        (
+            priming,
+            Events::from_iter([Event::note_off(0, 0, 70, 0)]),
+            vec![Events::from_iter([Event::note_off(0, 0, 62, 0)])]
+        )
+    );
     assert_eq!(
         state
             .status(Default::default(), Default::default(), 0)
@@ -357,6 +476,7 @@ fn a_new_generation_counts_the_events_of_a_missed_quantum_it_drops() {
             &quantum,
             &[&silence, &silence],
             &Events::from_iter([Event::note_on(5, 0, 60, 100), Event::note_off(9, 0, 60, 0)]),
+            &[],
             0,
             Tail::Samples(0),
         )
@@ -369,5 +489,84 @@ fn a_new_generation_counts_the_events_of_a_missed_quantum_it_drops() {
             .status(Default::default(), Default::default(), 0)
             .dropped_events,
         2
+    );
+}
+
+#[test]
+fn a_new_generation_counts_a_chosen_slots_events_of_a_missed_quantum_it_drops() {
+    let state = Arc::new(State::default());
+    let mut chain = chain();
+    chain
+        .slots
+        .insert(0, SlotAudioConfig::new(Vec::new(), Vec::new()));
+    chain.slots[0].events.outputs = vec![7];
+    chain.slots[1].events.outputs = vec![0];
+    let chain = chain.with_event_output_slots(vec![0]);
+    let config = RealtimeConfig::new(QUANTUM);
+    let mut endpoint =
+        RealtimeEndpoint::new(slot_ring(1, 1), Arc::clone(&state), &config, &chain, None);
+    state.start(1, 0, 0);
+    let serve = |endpoint: &mut RealtimeEndpoint| {
+        let input = [0.0f32; QUANTUM];
+        let (mut left, mut right) = ([0.0f32; QUANTUM], [0.0f32; QUANTUM]);
+        let mut produced = Events::for_block();
+        let played = endpoint
+            .process_audio_f32(
+                &BlockContext::new(QUANTUM),
+                &[&input, &input],
+                &mut [&mut left, &mut right],
+                &[],
+                &Events::new(),
+                &mut produced,
+            )
+            .unwrap();
+        (played, produced, endpoint.slot_events().to_vec())
+    };
+    let priming = RealtimeOutput::Fallback(FallbackReason::Priming);
+    assert_eq!(serve(&mut endpoint).0, priming);
+    assert_eq!(
+        serve(&mut endpoint),
+        (
+            RealtimeOutput::Fallback(FallbackReason::Missed),
+            Events::new(),
+            vec![Events::new()]
+        )
+    );
+
+    // The helper completes the missed quantum, but a new generation begins before the next
+    // callback.
+    let quantum = Quantum {
+        generation: 1,
+        sequence: 1,
+        context: BlockContext::new(QUANTUM),
+        submitted_at: clock::now(),
+    };
+    let silence = [0.0f32; QUANTUM];
+    endpoint
+        .ring()
+        .complete::<f32>(
+            &quantum,
+            &[&silence, &silence],
+            &Events::from_iter([Event::note_on(5, 0, 60, 100)]),
+            &[Events::from_iter([
+                Event::note_on(5, 0, 62, 100),
+                Event::note_off(9, 0, 62, 0),
+                Event::control_change(9, 0, 1, 64),
+            ])],
+            0,
+            Tail::Samples(0),
+        )
+        .unwrap();
+    state.stop();
+    state.start(2, 0, 0);
+    assert_eq!(
+        serve(&mut endpoint),
+        (priming, Events::new(), vec![Events::new()])
+    );
+    assert_eq!(
+        state
+            .status(Default::default(), Default::default(), 0)
+            .dropped_events,
+        4
     );
 }

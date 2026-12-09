@@ -88,17 +88,28 @@ impl<S: Sample> Output<S> {
         self.quiet_frames = 0;
     }
 
-    /// Delivers the ready audio with `events`, when either has something, and clears both.
-    pub fn deliver(&mut self, events: &mut Events, consume: &mut impl FnMut(Delivery<'_, S>)) {
-        if self.ready.iter().any(|channel| !channel.is_empty()) || !events.is_empty() {
+    /// Delivers the ready audio with `events` and `slot_events`, when any has something, and
+    /// clears them.
+    pub fn deliver(
+        &mut self,
+        events: &mut Events,
+        slot_events: &mut [Events],
+        consume: &mut impl FnMut(Delivery<'_, S>),
+    ) {
+        if self.ready.iter().any(|channel| !channel.is_empty())
+            || !events.is_empty()
+            || slot_events.iter().any(|events| !events.is_empty())
+        {
             consume(Delivery {
                 audio: &self.ready.iter().map(Vec::as_slice).collect::<Vec<_>>(),
                 events,
+                slot_events,
             });
             for channel in &mut self.ready {
                 channel.clear();
             }
             events.clear();
+            slot_events.iter_mut().for_each(Events::clear);
         }
     }
 }

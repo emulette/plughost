@@ -75,6 +75,8 @@ pub struct RealtimeEndpoint {
     event_inputs: usize,
     event_outputs: usize,
     slots: usize,
+    /// Each chosen slot, by its index, with its collected output ports.
+    output_slots: Vec<(usize, usize)>,
     generation: u64,
     sequence: u64,
     /// The previous callback played the chain's output.
@@ -100,6 +102,10 @@ pub struct RealtimeEndpoint {
     missed_len: usize,
     /// The events of those quanta that this call delivers, at the start of its output.
     late: Events,
+    /// Each chosen slot's events of those quanta, likewise.
+    slot_late: Vec<Events>,
+    /// Each chosen slot's events of the output this call played, after its late events.
+    slot_events: Vec<Events>,
     /// Room to read one quantum's events, and to set aside this call's output's.
     scratch: Events,
 }
@@ -142,6 +148,12 @@ impl RealtimeEndpoint {
         dry: Option<Box<DryDelay>>,
     ) -> RealtimeEndpoint {
         let output_channels = chain.output_channels();
+        let output_slots: Vec<(usize, usize)> = chain
+            .event_output_slots
+            .iter()
+            .map(|&slot| (slot, chain.slots[slot].events.outputs.len()))
+            .collect();
+        let blocks = || output_slots.iter().map(|_| Events::for_block()).collect();
         RealtimeEndpoint {
             ring: Box::new(ring),
             state,
@@ -155,6 +167,9 @@ impl RealtimeEndpoint {
             event_inputs: chain.event_inputs,
             event_outputs: chain.event_outputs(),
             slots: chain.slots.len(),
+            slot_late: blocks(),
+            slot_events: blocks(),
+            output_slots,
             generation: 0,
             sequence: 0,
             wet: false,
@@ -215,15 +230,33 @@ impl RealtimeEndpoint {
         // generation's first `latency` callbacks play no output, and a callback that fails sets
         // `resync` until the next generation, so no output of this one has added notes yet.
         if played.is_ok() && std::mem::take(&mut self.ending) {
-            let dropped = self.notes.end_all(produced);
+            let mut dropped = self.notes.end(self.slots - 1, produced);
+            for (&(slot, _), events) in self.output_slots.iter().zip(&mut self.slot_events) {
+                dropped += self.notes.end(slot, events);
+            }
+            dropped += self.notes.forget();
             self.state
                 .dropped_events
                 .fetch_add(dropped, Ordering::Relaxed);
         }
-        if !self.late.is_empty() {
-            self.deliver_late(produced);
+        let mut dropped = deliver_late(&mut self.late, &mut self.scratch, produced);
+        for (late, events) in self.slot_late.iter_mut().zip(&mut self.slot_events) {
+            dropped += deliver_late(late, &mut self.scratch, events);
         }
+        self.state
+            .dropped_events
+            .fetch_add(dropped, Ordering::Relaxed);
         played
+    }
+
+    /// The output events of the slots in the chain's
+    /// [`RoutedChainConfig::event_output_slots`], in that order, that the last callback
+    /// delivered: each slot's as `produced` holds the chain's, for the same output, with its
+    /// events of missed outputs first and its note offs after a new generation alike, up to a
+    /// block's room each ([`crate::Events::for_block`]), beyond which they count in
+    /// [`crate::RealtimeStatus::dropped_events`].
+    pub fn slot_events(&self) -> &[Events] {
+        &self.slot_events
     }
 
     /// Reads the events of the missed quanta the helper has completed since. A missed quantum's
@@ -243,10 +276,22 @@ impl RealtimeEndpoint {
                     kept += 1;
                 }
                 Ok(Some(skipped)) => {
-                    dropped += skipped as u64;
-                    for event in self.scratch.iter() {
-                        if !self.late.push_within_capacity(event.at(0)) {
-                            dropped += 1;
+                    dropped += skipped as u64 + set_aside(&self.scratch, &mut self.late);
+                    for (index, (&(_, ports), late)) in self
+                        .output_slots
+                        .iter()
+                        .zip(&mut self.slot_late)
+                        .enumerate()
+                    {
+                        // A lane the helper rewrote out of turn loses its events.
+                        if let Ok(Some(skipped)) = self.ring.read_slot_events(
+                            generation,
+                            sequence,
+                            index,
+                            ports,
+                            &mut self.scratch,
+                        ) {
+                            dropped += skipped as u64 + set_aside(&self.scratch, late);
                         }
                     }
                 }
@@ -255,7 +300,10 @@ impl RealtimeEndpoint {
             }
         }
         self.missed_len = kept;
-        self.notes.record(&self.late);
+        self.notes.record(self.slots - 1, &self.late);
+        for (&(slot, _), late) in self.output_slots.iter().zip(&self.slot_late) {
+            self.notes.record(slot, late);
+        }
         self.state
             .dropped_events
             .fetch_add(dropped, Ordering::Relaxed);
@@ -275,32 +323,21 @@ impl RealtimeEndpoint {
                 &mut self.scratch,
             ) {
                 dropped += (self.scratch.len() + skipped) as u64;
+                for (index, &(_, ports)) in self.output_slots.iter().enumerate() {
+                    if let Ok(Some(skipped)) = self.ring.read_slot_events(
+                        self.generation,
+                        sequence,
+                        index,
+                        ports,
+                        &mut self.scratch,
+                    ) {
+                        dropped += (self.scratch.len() + skipped) as u64;
+                    }
+                }
             }
         }
         self.missed_len = 0;
         self.scratch.clear();
-        self.state
-            .dropped_events
-            .fetch_add(dropped, Ordering::Relaxed);
-    }
-
-    /// Puts the late events at offset 0 before the output's own, within the room `produced` has
-    /// reserved.
-    fn deliver_late(&mut self, produced: &mut Events) {
-        self.scratch.clear();
-        let mut dropped = 0;
-        for event in produced.iter() {
-            if !self.scratch.push_within_capacity(event) {
-                dropped += 1;
-            }
-        }
-        produced.clear();
-        for event in self.late.iter().chain(self.scratch.iter()) {
-            if !produced.push_within_capacity(event) {
-                dropped += 1;
-            }
-        }
-        self.late.clear();
         self.state
             .dropped_events
             .fetch_add(dropped, Ordering::Relaxed);
@@ -316,6 +353,7 @@ impl RealtimeEndpoint {
         produced: &mut Events,
     ) -> Result<RealtimeOutput, Error> {
         produced.clear();
+        self.slot_events.iter_mut().for_each(Events::clear);
         if S::FORMAT != self.format {
             return Err(Error::Input {
                 slot: None,
@@ -412,12 +450,38 @@ impl RealtimeEndpoint {
                     self.state.resync.store(true, Ordering::Relaxed);
                     return Ok(self.fallback(output, FallbackReason::Resync));
                 }
+                let mut dropped = dropped as u64;
+                for (index, (&(_, ports), events)) in self
+                    .output_slots
+                    .iter()
+                    .zip(&mut self.slot_events)
+                    .enumerate()
+                {
+                    match self.ring.read_slot_events(
+                        generation,
+                        sequence - self.latency,
+                        index,
+                        ports,
+                        events,
+                    ) {
+                        Ok(Some(skipped)) => dropped += skipped as u64,
+                        _ => {
+                            produced.clear();
+                            self.slot_events.iter_mut().for_each(Events::clear);
+                            self.state.fail(None, FailureKind::Protocol);
+                            return Ok(self.fallback(output, FallbackReason::Resync));
+                        }
+                    }
+                }
                 State::count(&self.state.processed);
-                self.notes.record(produced);
+                self.notes.record(self.slots - 1, produced);
+                for (&(slot, _), events) in self.output_slots.iter().zip(&self.slot_events) {
+                    self.notes.record(slot, events);
+                }
                 self.completion = Some(elapsed);
                 self.state
                     .dropped_events
-                    .fetch_add(dropped as u64, Ordering::Relaxed);
+                    .fetch_add(dropped, Ordering::Relaxed);
                 self.state.latency.store(latency, Ordering::Relaxed);
                 self.play(output);
                 if level(output, 0..frames).non_finite.is_some() {
@@ -538,6 +602,42 @@ impl RealtimeEndpoint {
     }
 }
 
+/// Puts the `late` events, at offset 0 already, before `produced`'s own within the room
+/// `produced` has reserved, setting `produced`'s aside in `scratch`, and empties `late`. Returns
+/// how many did not fit.
+fn deliver_late(late: &mut Events, scratch: &mut Events, produced: &mut Events) -> u64 {
+    if late.is_empty() {
+        return 0;
+    }
+    scratch.clear();
+    let mut dropped = 0;
+    for event in produced.iter() {
+        if !scratch.push_within_capacity(event) {
+            dropped += 1;
+        }
+    }
+    produced.clear();
+    for event in late.iter().chain(scratch.iter()) {
+        if !produced.push_within_capacity(event) {
+            dropped += 1;
+        }
+    }
+    late.clear();
+    dropped
+}
+
+/// Sets `events` aside at offset 0 within the room `late` has reserved. Returns how many did not
+/// fit.
+fn set_aside(events: &Events, late: &mut Events) -> u64 {
+    let mut dropped = 0;
+    for event in events {
+        if !late.push_within_capacity(event.at(0)) {
+            dropped += 1;
+        }
+    }
+    dropped
+}
+
 macro_rules! endpoint_process {
     ($sample:ty, $method:ident) => {
         impl RealtimeEndpoint {
@@ -553,6 +653,8 @@ macro_rules! endpoint_process {
             /// first callback that returns `Ok` after a start, a resync or a recovery puts there
             /// instead a note off at offset 0 for each note earlier outputs started and did not
             /// end, in the form it started in: a MIDI note off, or a note off with the note's ID.
+            /// The chosen slots' events of the same output are in
+            /// [`RealtimeEndpoint::slot_events`] afterwards.
             ///
             /// Invalid input is an error and starts a resync, like a callback of another size;
             /// the fallback then plays. Wrong output buffers or precision are an error and leave

@@ -6,9 +6,11 @@ const HEADER: usize = 40;
 const PCM_BYTES: usize = 128;
 const RECORD_BYTES: usize = 64 * EVENT_BYTES;
 
-/// Input: five little-endian words (precision, generation, frames, event count, port count),
-/// 128 PCM bytes, 64 raw event records, then the SysEx arena. Missing payload bytes are zero.
-/// Invalid output must leave caller PCM untouched in both sample precisions.
+/// Input: five little-endian words (precision and region, generation, frames, event count, port
+/// count), 128 PCM bytes, 64 raw event records, then the SysEx arena. Missing payload bytes are
+/// zero. Bit 0 of the first word selects f64 and bit 1 a slot output event region in place of
+/// the chain's output events. Invalid output must leave caller PCM untouched in both sample
+/// precisions.
 pub fn output(bytes: &[u8]) -> bool {
     if bytes.len() < HEADER {
         return false;
@@ -19,6 +21,7 @@ pub fn output(bytes: &[u8]) -> bool {
     } else {
         SampleFormat::F64
     };
+    let slot = word(0) & 2 != 0;
     let descriptor = Descriptor {
         generation: 7,
         config: SlotConfig {
@@ -26,6 +29,7 @@ pub fn output(bytes: &[u8]) -> bool {
             max_frames: FRAMES,
             input_channels: 0,
             output_channels: 2,
+            event_slots: 1,
         },
     };
     let mut memory = SharedAudio::new(descriptor).unwrap();
@@ -43,6 +47,13 @@ pub fn output(bytes: &[u8]) -> bool {
     let copied = payload.len().min(PCM_BYTES);
     pcm[..copied].copy_from_slice(&payload[..copied]);
     let width = if format == SampleFormat::F32 { 4 } else { 8 };
+    let region = if slot {
+        let (count_word, region) = memory.layout.slot_events(descriptor.config, 0).unwrap();
+        memory.store(count_word, word(24));
+        region
+    } else {
+        memory.layout.output_events
+    };
     // SAFETY: the harness is the sole owner of this mapping. Each copy is bounded by the
     // production layout's allocated region; no references or concurrent native writers exist.
     unsafe {
@@ -55,10 +66,7 @@ pub fn output(bytes: &[u8]) -> bool {
             let copied = records.len().min(RECORD_BYTES);
             std::ptr::copy_nonoverlapping(
                 records.as_ptr(),
-                memory
-                    .memory
-                    .as_ptr()
-                    .add(memory.layout.output_events.slots),
+                memory.memory.as_ptr().add(region.slots),
                 copied,
             );
         }
@@ -66,10 +74,7 @@ pub fn output(bytes: &[u8]) -> bool {
             let copied = sysex.len().min(MAX_BLOCK_SYSEX_BYTES);
             std::ptr::copy_nonoverlapping(
                 sysex.as_ptr(),
-                memory
-                    .memory
-                    .as_ptr()
-                    .add(memory.layout.output_events.sysex),
+                memory.memory.as_ptr().add(region.sysex),
                 copied,
             );
         }
@@ -103,6 +108,9 @@ pub fn output(bytes: &[u8]) -> bool {
         }};
     }
     let accepted = match format {
+        _ if slot => memory
+            .read_slot_events(submission, 0, ports, &mut events)
+            .is_ok(),
         SampleFormat::F32 => read!(f32),
         SampleFormat::F64 => read!(f64),
     };
@@ -125,6 +133,7 @@ mod tests {
             &include_bytes!("../corpus/shared_output/f32-midi")[..],
             include_bytes!("../corpus/shared_output/f64-note"),
             include_bytes!("../corpus/shared_output/sysex"),
+            include_bytes!("../corpus/shared_output/slot-midi"),
         ] {
             assert!(output(bytes));
         }
@@ -138,6 +147,7 @@ mod tests {
             include_bytes!("../corpus/shared_output/invalid-note-id"),
             include_bytes!("../corpus/shared_output/nonfinite-velocity"),
             include_bytes!("../corpus/shared_output/sysex-outside"),
+            include_bytes!("../corpus/shared_output/slot-invalid-port"),
         ] {
             assert!(!output(bytes));
         }

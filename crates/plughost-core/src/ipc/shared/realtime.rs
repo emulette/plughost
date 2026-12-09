@@ -35,7 +35,7 @@ use crate::{AutomationEvent, BlockContext, Events, FailureKind, Transport};
 /// The most lanes a ring has: a latency of three quanta plus two.
 pub const MAX_LANES: usize = 5;
 /// Changes whenever the control mapping's layout changes; the helper refuses another.
-const FORMAT: u64 = 2;
+const FORMAT: u64 = 3;
 
 const VERSION: usize = 0;
 const GENERATION_WORD: usize = 64;
@@ -536,12 +536,14 @@ impl Ring {
         control.word(COMPLETED).store(sequence, Ordering::Release);
     }
 
-    /// Publishes a quantum's output and events, and completes it.
+    /// Publishes a quantum's output and events, with the events of each slot output region in
+    /// `slot_events`, and completes it.
     pub fn complete<T: crate::Sample>(
         &mut self,
         quantum: &Quantum,
         output: &[&[T]],
         events: &Events,
+        slot_events: &[Events],
         latency: u32,
         tail: Tail,
     ) -> io::Result<()> {
@@ -556,6 +558,9 @@ impl Ring {
             events: events.len(),
         };
         self.lanes[lane].write_output(submission, output, events)?;
+        for (index, events) in slot_events.iter().enumerate() {
+            self.lanes[lane].write_slot_events(submission, index, events)?;
+        }
         let control = &self.control;
         control.write_payload(header, &Report::Done(tail))?;
         control
@@ -625,6 +630,35 @@ impl Ring {
         produced: &mut Events,
     ) -> io::Result<Option<usize>> {
         produced.clear();
+        self.read_lane_events(generation, sequence, |lane, submission, count| {
+            lane.read_output_events_within_capacity(submission, count, event_ports, produced)
+        })
+    }
+
+    /// As [`Ring::read_events`], for slot output region `index` of the quantum: after
+    /// [`Ring::read`] or [`Ring::read_events`] of the same quantum.
+    pub fn read_slot_events(
+        &mut self,
+        generation: u64,
+        sequence: u64,
+        index: usize,
+        event_ports: usize,
+        events: &mut Events,
+    ) -> io::Result<Option<usize>> {
+        events.clear();
+        self.read_lane_events(generation, sequence, |lane, submission, _| {
+            lane.read_slot_events_within_capacity(submission, index, event_ports, events)
+        })
+    }
+
+    /// Reads events of a completed quantum's lane with `read`, given the lane's output
+    /// submission and the chain's event count.
+    fn read_lane_events(
+        &mut self,
+        generation: u64,
+        sequence: u64,
+        read: impl FnOnce(&mut SharedAudio, Submission, usize) -> io::Result<usize>,
+    ) -> io::Result<Option<usize>> {
         let lane = self.lane(sequence);
         let header = self.control.header(lane, true);
         if !self.published(header, generation, sequence) {
@@ -644,12 +678,7 @@ impl Ring {
             automation: 0,
             events: count,
         };
-        let skipped = self.lanes[lane].read_output_events_within_capacity(
-            submission,
-            count,
-            event_ports,
-            produced,
-        )?;
+        let skipped = read(&mut self.lanes[lane], submission, count)?;
         // As in `read`.
         fence(Ordering::Acquire);
         if !self.published(header, generation, sequence) {

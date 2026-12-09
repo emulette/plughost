@@ -33,6 +33,7 @@ impl Host {
         if slots.sample_format != config.sample_format
             || slots.input_channels != config.input_channels()
             || slots.output_channels != config.output_channels()
+            || slots.event_slots != config.event_output_slots.len()
             || slots.max_frames > config.max_block_size
         {
             return Response::failed(None, FailureKind::Configuration, REALTIME_RING);

@@ -105,10 +105,22 @@ macro_rules! complete {
             &mut self,
             output: &[&[$sample]],
             events: &Events,
+            slot_events: &[Events],
             latency: u32,
             tail: plughost_core::render::Tail,
         ) -> io::Result<()> {
-            let result = self.memory.write_output(self.submission, output, events);
+            let result = self
+                .memory
+                .write_output(self.submission, output, events)
+                .and_then(|()| {
+                    slot_events
+                        .iter()
+                        .enumerate()
+                        .try_for_each(|(index, events)| {
+                            self.memory
+                                .write_slot_events(self.submission, index, events)
+                        })
+                });
             if let Err(error) = result {
                 return self
                     .responder

@@ -184,6 +184,14 @@ pub trait Process<S: Sample> {
         events: &Events,
         produced: &mut Events,
     ) -> Result<(), Self::Error>;
+    /// The output events of the processor's chosen slots in the block [`Process::process`] last
+    /// processed, one [`Events`] per slot in a number fixed while the processor stays prepared,
+    /// with block offsets like `produced`: for a chain, the slots in
+    /// [`RoutedChainConfig::event_output_slots`](crate::RoutedChainConfig::event_output_slots).
+    /// The default has none.
+    fn slot_events(&self) -> &[Events] {
+        &[]
+    }
 }
 
 /// What a stream delivers at once: aligned output audio, and the output events processed since
@@ -196,6 +204,9 @@ pub struct Delivery<'a, S> {
     pub audio: &'a [&'a [S]],
     /// Output events with offsets on the processing timeline, without audio latency alignment.
     pub events: &'a Events,
+    /// Each of the processor's chosen slots' output events ([`Process::slot_events`]) processed
+    /// since the previous delivery, timed like `events`.
+    pub slot_events: &'a [Events],
 }
 
 /// Owned output of a completed render, with audio aligned by removing native latency.
@@ -207,6 +218,9 @@ pub struct Rendered<S> {
     /// Output events in offset order, counted from the start of the input without latency
     /// alignment, including events processed during the tail.
     pub events: Events,
+    /// Each of the processor's chosen slots' output events ([`Process::slot_events`]), timed
+    /// like `events`.
+    pub slot_events: Vec<Events>,
     /// The latency that was removed, in samples.
     pub latency: u32,
     /// Samples rendered after the end of the input.
@@ -271,6 +285,11 @@ pub fn render_with_schedule<S: Sample, P: Process<S>>(
 ) -> Result<Rendered<S>, P::Error> {
     let mut channels = vec![Vec::new(); processor.output_channels()];
     let mut produced = Events::new();
+    let mut slot_produced: Vec<Events> = processor
+        .slot_events()
+        .iter()
+        .map(|_| Events::new())
+        .collect();
     let result = render_stream(
         processor,
         RenderInput {
@@ -285,12 +304,17 @@ pub fn render_with_schedule<S: Sample, P: Process<S>>(
                 channel.extend_from_slice(samples);
             }
             produced.extend_from(delivery.events);
+            slot_produced.resize_with(delivery.slot_events.len(), Events::new);
+            for (all, events) in slot_produced.iter_mut().zip(delivery.slot_events) {
+                all.extend_from(events);
+            }
         },
         || false,
     )?;
     Ok(Rendered {
         channels,
         events: produced,
+        slot_events: slot_produced,
         latency: result.latency,
         tail: result.tail,
         status: result.status,
@@ -408,6 +432,8 @@ struct Scratch<S> {
     automation: Vec<crate::AutomationEvent>,
     produced: Events,
     produced_since: Events,
+    /// Each chosen slot's output events since the previous delivery.
+    slot_since: Vec<Events>,
     targets: Vec<crate::AutomationEvent>,
     timeline: timeline::Storage,
 }
@@ -422,6 +448,7 @@ impl<S: Sample> Default for Scratch<S> {
             automation: Vec::new(),
             produced: Events::for_block(),
             produced_since: Events::new(),
+            slot_since: Vec::new(),
             targets: Vec::new(),
             timeline: timeline::Storage::default(),
         }
@@ -462,6 +489,7 @@ fn render_reusing<S: Sample, P: Process<S>>(
         automation,
         produced,
         produced_since,
+        slot_since,
         targets,
         timeline: storage,
     } = scratch;
@@ -541,6 +569,8 @@ fn render_reusing<S: Sample, P: Process<S>>(
     automation.clear();
     produced.clear();
     produced_since.clear();
+    slot_since.resize_with(processor.slot_events().len(), Events::new);
+    slot_since.iter_mut().for_each(Events::clear);
     automation.reserve(crate::MAX_BLOCK_EVENTS);
 
     while position < end {
@@ -591,6 +621,13 @@ fn render_reusing<S: Sample, P: Process<S>>(
                 .push(event.at(event.offset + position))
                 .map_err(RenderError::Input)?;
         }
+        for (since, events) in slot_since.iter_mut().zip(processor.slot_events()) {
+            for event in events {
+                since
+                    .push(event.at(event.offset + position))
+                    .map_err(RenderError::Input)?;
+            }
+        }
         let now = processor.latency()?;
         if now != latency {
             return Err(RenderError::LatencyChanged {
@@ -610,13 +647,13 @@ fn render_reusing<S: Sample, P: Process<S>>(
             .into());
         }
         position += count;
-        output.deliver(produced_since, &mut consume);
+        output.deliver(produced_since, slot_since, &mut consume);
         if silenced.is_some() {
             silent = true;
             break;
         }
     }
-    output.deliver(produced_since, &mut consume);
+    output.deliver(produced_since, slot_since, &mut consume);
     if status == RenderStatus::Complete && silence.is_some() && !silent {
         status = RenderStatus::TailLimit;
     }

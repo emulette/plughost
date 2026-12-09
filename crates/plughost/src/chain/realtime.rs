@@ -126,6 +126,7 @@ impl Chain {
                 max_frames: config.quantum,
                 input_channels: chain.input_channels(),
                 output_channels: chain.output_channels(),
+                event_slots: chain.event_output_slots.len(),
             },
         };
         let ring = Ring::new(descriptor).map_err(shared::storage_error)?;

@@ -306,6 +306,14 @@ pub struct RoutedChainConfig {
     pub event_inputs: usize,
     /// Per-plugin requests, in the same order as the chain’s instances.
     pub slots: Vec<SlotAudioConfig>,
+    /// Slots before the last, in increasing order, whose collected event outputs the application
+    /// receives as well as the chain's event outputs, each in its own events with its own block
+    /// budget. Empty by default. They arrive through
+    /// [`Process::slot_events`](crate::render::Process::slot_events): in `Chain::slot_events`
+    /// after each block, [`Rendered::slot_events`](crate::render::Rendered::slot_events) and
+    /// [`Delivery::slot_events`](crate::render::Delivery::slot_events) when rendering, and
+    /// `RealtimeEndpoint::slot_events` after each callback.
+    pub event_output_slots: Vec<usize>,
 }
 
 impl AudioConfig {
@@ -396,6 +404,7 @@ impl RoutedChainConfig {
             inputs,
             event_inputs: 0,
             slots,
+            event_output_slots: Vec::new(),
         }
     }
 
@@ -413,6 +422,15 @@ impl RoutedChainConfig {
         self
     }
 
+    /// Also delivers the collected event outputs of `slots`, slots before the last in increasing
+    /// order, to the application: in their own events next to the chain's event outputs, with
+    /// the ports numbered by their position in each slot's collected outputs.
+    #[must_use]
+    pub fn with_event_output_slots(mut self, slots: Vec<usize>) -> RoutedChainConfig {
+        self.event_output_slots = slots;
+        self
+    }
+
     /// Validates routing without querying or mutating any plugin. Native bus IDs/layouts are
     /// checked when each slot negotiates its requested configuration.
     ///
@@ -420,8 +438,10 @@ impl RoutedChainConfig {
     ///
     /// Fails with [`InputError::EmptyChain`] or [`InputError::AudioSlotCount`] when the
     /// configuration has no slots or not `slots`, [`InputError::SampleRate`] or
-    /// [`InputError::BlockSize`] for processing values out of range, and the error of the first
-    /// bus, channel, event port or route that is not valid.
+    /// [`InputError::BlockSize`] for processing values out of range,
+    /// [`InputError::EventOutputSlot`] for event output slots that are not before the last slot in
+    /// increasing order, and the error of the first bus, channel, event port or route that is not
+    /// valid.
     pub fn validate(&self, slots: usize) -> Result<(), InputError> {
         if slots == 0 {
             return Err(InputError::EmptyChain);
@@ -438,6 +458,13 @@ impl RoutedChainConfig {
         }
         if self.event_inputs > crate::MAX_EVENT_PORTS {
             return Err(InputError::EventPortCount);
+        }
+        let mut next = 0;
+        for &slot in &self.event_output_slots {
+            if slot < next || slot >= slots - 1 {
+                return Err(InputError::EventOutputSlot { slot });
+            }
+            next = slot + 1;
         }
         for (slot, config) in self.slots.iter().enumerate() {
             let previous = slot
@@ -491,7 +518,8 @@ impl RoutedChainConfig {
             .map_or(0, |slot| active_channels(&slot.outputs))
     }
 
-    /// The chain's event outputs: the last slot's collected output ports.
+    /// The chain's event outputs: the last slot's collected output ports. The slots in
+    /// [`Self::event_output_slots`] deliver theirs apart from these.
     pub fn event_outputs(&self) -> usize {
         self.slots
             .last()

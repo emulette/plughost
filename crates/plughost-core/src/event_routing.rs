@@ -94,7 +94,9 @@ impl EventInputRoute {
 }
 
 /// A slot's event routing. Native event ports not named here are left inactive where the format
-/// allows. The last slot's collected outputs, in this order, are the chain's event outputs.
+/// allows. The last slot's collected outputs, in this order, are the chain's event outputs; an
+/// earlier slot's reach the application too when
+/// [`event_output_slots`](crate::RoutedChainConfig::event_output_slots) names it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SlotEventConfig {

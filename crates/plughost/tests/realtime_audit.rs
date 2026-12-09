@@ -1,16 +1,19 @@
 //! The realtime endpoint's callback allocates and frees nothing in any path it takes, through real
 //! helper processes: stopped, priming and processing with events and automation, the dry fallback
 //! and its ramps, missed outputs and the crossfade back, a full ring and a callback of another
-//! size, a resync and the note offs that follow it. Run it with the `realtime-audit` feature; on macOS, building with `RTSAN_ENABLE=1` also
-//! makes RealtimeSanitizer abort on any allocation, lock or system call the callback makes. Build
-//! the helper and the test plugins first (see `support`).
+//! size, a resync and the note offs that follow it, and an earlier slot's output events. Run it
+//! with the `realtime-audit` feature; on macOS, building with `RTSAN_ENABLE=1` also makes
+//! RealtimeSanitizer abort on any allocation, lock or system call the callback makes. Build the
+//! helper and the test plugins first (see `support`).
 #![cfg(feature = "realtime-audit")]
 
 use std::thread;
 
 use plughost::{
-    AutomationEvent, BlockContext, Event, Events, Fallback, FallbackReason, Layout,
-    ParameterChange, PluginFormat, RealtimeConfig, RealtimeEndpoint, RealtimeOutput, Timeouts,
+    AudioBusConfig, AudioDirection, AutomationEvent, BlockContext, Event, EventInputRoute,
+    EventSource, Events, Fallback, FallbackReason, Layout, ParameterChange, PluginFormat,
+    RealtimeConfig, RealtimeEndpoint, RealtimeOutput, RoutedChainConfig, SampleFormat,
+    SlotAudioConfig, SlotEventConfig, Timeouts,
 };
 
 mod support;
@@ -191,6 +194,79 @@ fn the_realtime_callback_allocates_nothing() {
     );
     assert_eq!(
         call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+        processed
+    );
+    chain.stop_realtime().unwrap();
+
+    // A MIDI effect plays an instrument, and the application receives the effect's output too;
+    // the notes it sent end in the first callback after a resync.
+    let mut chain = spawn(&[routing(PluginFormat::Clap), synth(PluginFormat::Clap)]);
+    let port = |chain: &mut plughost::Chain, slot, direction| {
+        chain
+            .event_ports(slot)
+            .unwrap()
+            .into_iter()
+            .find(|port| port.direction == direction)
+            .unwrap()
+            .id
+    };
+    let effect_output = port(&mut chain, 0, AudioDirection::Output);
+    let config = RoutedChainConfig::new(
+        48_000.0,
+        512,
+        SampleFormat::F32,
+        Vec::new(),
+        vec![
+            SlotAudioConfig::new(Vec::new(), Vec::new()).with_events(SlotEventConfig::new(
+                vec![EventInputRoute::new(
+                    port(&mut chain, 0, AudioDirection::Input),
+                    EventSource::External { port: 0 },
+                )],
+                vec![effect_output],
+            )),
+            SlotAudioConfig::new(
+                Vec::new(),
+                vec![AudioBusConfig::new(0, Layout::Stereo, true)],
+            )
+            .with_events(SlotEventConfig::new(
+                vec![EventInputRoute::new(
+                    port(&mut chain, 1, AudioDirection::Input),
+                    EventSource::Previous {
+                        port: effect_output,
+                    },
+                )],
+                Vec::new(),
+            )),
+        ],
+    )
+    .with_event_inputs(1)
+    .with_event_output_slots(vec![0]);
+    chain.prepare_audio(&config).unwrap();
+    let mut endpoint = chain
+        .realtime_endpoint(&RealtimeConfig::new(QUANTUM))
+        .unwrap();
+    chain.start_realtime().unwrap();
+    let notes = Events::from_iter([
+        Event::note_on(0, 0, 60, 100),
+        Event::note_on(64, 0, 64, 100),
+    ]);
+    assert_eq!(
+        call(&mut endpoint, 0, QUANTUM, &[], &notes),
+        fallback(FallbackReason::Priming)
+    );
+    assert_eq!(
+        call(&mut endpoint, 0, QUANTUM, &[], &Events::new()),
+        processed
+    );
+    assert!(!endpoint.slot_events()[0].is_empty());
+    chain.resync_realtime().unwrap();
+    assert_eq!(
+        call(&mut endpoint, 0, QUANTUM, &[], &Events::new()),
+        fallback(FallbackReason::Priming)
+    );
+    assert!(!endpoint.slot_events()[0].is_empty());
+    assert_eq!(
+        call(&mut endpoint, 0, QUANTUM, &[], &Events::new()),
         processed
     );
     chain.stop_realtime().unwrap();

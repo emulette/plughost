@@ -1,15 +1,19 @@
 //! Event ports, routing between slots, MIDI and system exclusive output, and the output budget,
 //! through real helper processes. Build the helper and the test plugins first (see `support`).
 
+use std::thread;
+
 use plughost::{
     AudioBusConfig, AudioDirection, AudioInputRoute, AudioSource, AutomationEvent, BlockContext,
     Chain, Error, Event, EventData, EventInputRoute, EventPortInfo, EventSource, Events,
-    FailureKind, InputError, Layout, ParameterChange, PluginFormat, PluginRef, RenderOptions,
-    RoutedChainConfig, SampleFormat, SlotAudioConfig, SlotEventConfig, Support, TailPolicy, render,
+    FailureKind, FallbackReason, InputError, Layout, ParameterChange, PluginFormat, PluginRef,
+    RealtimeConfig, RealtimeEndpoint, RealtimeOutput, RenderOptions, RoutedChainConfig,
+    SampleFormat, SlotAudioConfig, SlotEventConfig, StatePurpose, Support, TailPolicy, render,
 };
 
 mod support;
 
+use support::realtime::{PACE, QUANTUM};
 use support::{delay, routing, spawn, synth};
 
 const KEY_CONTROLLER: u8 = 20;
@@ -97,17 +101,27 @@ fn instrument_chain() -> (Chain, RoutedChainConfig) {
     (chain, config)
 }
 
-fn routing_chain(format: PluginFormat, faults: bool) -> (Chain, RoutedChainConfig) {
-    let mut reference = routing(format);
-    if faults && format == PluginFormat::Clap {
-        reference = PluginRef::clap(
-            reference
-                .bundle()
-                .unwrap()
-                .with_file_name("plughost-test-routing-faults.clap"),
-            reference.id().class_id().as_str(),
-        );
+/// The CLAP `routing-faults` bundle, or the routing fixture in other formats.
+fn routing_faults(format: PluginFormat) -> PluginRef {
+    let reference = routing(format);
+    if format != PluginFormat::Clap {
+        return reference;
     }
+    PluginRef::clap(
+        reference
+            .bundle()
+            .unwrap()
+            .with_file_name("plughost-test-routing-faults.clap"),
+        reference.id().class_id().as_str(),
+    )
+}
+
+fn routing_chain(format: PluginFormat, faults: bool) -> (Chain, RoutedChainConfig) {
+    let reference = if faults {
+        routing_faults(format)
+    } else {
+        routing(format)
+    };
     let mut chain = spawn(&[reference]);
     let mut config = chain
         .main_bus_config(48_000.0, 512, Layout::Stereo, &[Layout::Stereo])
@@ -258,6 +272,207 @@ fn midi_effect_output_plays_an_instrument_before_an_audio_effect() {
         assert!((output[1000 + 109] - 1.0).abs() < 0.05, "{format:?}");
         assert!(output[2000..].iter().all(|&s| s == 0.0), "{format:?}");
         assert!(rendered.events.is_empty());
+    }
+}
+
+/// A prepared [routing → synth] chain: the routing fixture's first event output plays the
+/// synth, and the application also receives that output when `choose` says so.
+fn routing_synth_chain(format: PluginFormat, choose: bool) -> (Chain, RoutedChainConfig) {
+    let mut chain = spawn(&[routing(format), synth(PluginFormat::Clap)]);
+    let effect_output = ports(&mut chain, 0, AudioDirection::Output)[0];
+    let config = routing_synth_config(&mut chain, vec![effect_output], effect_output, choose);
+    chain.prepare_audio(&config).unwrap();
+    (chain, config)
+}
+
+/// Routes the chain's event input through the routing fixture in slot 0, which collects
+/// `effect_outputs`, to the synth in slot 1, which plays `effect_output`'s events.
+fn routing_synth_config(
+    chain: &mut Chain,
+    effect_outputs: Vec<u64>,
+    effect_output: u64,
+    choose: bool,
+) -> RoutedChainConfig {
+    RoutedChainConfig::new(
+        48_000.0,
+        512,
+        SampleFormat::F32,
+        Vec::new(),
+        vec![
+            SlotAudioConfig::new(Vec::new(), Vec::new()).with_events(SlotEventConfig::new(
+                vec![EventInputRoute::new(
+                    ports(chain, 0, AudioDirection::Input)[0],
+                    EventSource::External { port: 0 },
+                )],
+                effect_outputs,
+            )),
+            SlotAudioConfig::new(Vec::new(), vec![stereo(0)]).with_events(SlotEventConfig::new(
+                vec![EventInputRoute::new(
+                    ports(chain, 1, AudioDirection::Input)[0],
+                    EventSource::Previous {
+                        port: effect_output,
+                    },
+                )],
+                Vec::new(),
+            )),
+        ],
+    )
+    .with_event_inputs(1)
+    .with_event_output_slots(if choose { vec![0] } else { Vec::new() })
+}
+
+/// A note the routing fixture moves up an octave, reporting its key, and what it sends on.
+fn transposed_note(start: usize, end: usize) -> (Events, Events) {
+    (
+        Events::from_iter([
+            Event::note_on(start, 0, 57, 100),
+            Event::note_off(end, 0, 57, 0),
+        ]),
+        Events::from_iter([
+            Event::note_on(start, 0, 69, 100),
+            Event::control_change(start, 0, KEY_CONTROLLER, 57),
+            Event::note_off(end, 0, 69, 0),
+        ]),
+    )
+}
+
+#[test]
+#[ignore = "needs helper, routing and synth fixtures (.ps1 or .sh build scripts)"]
+fn an_earlier_slots_output_events_reach_the_application_at_their_offsets() {
+    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
+        let (mut chain, config) = routing_synth_chain(format, true);
+        let (events, sent) = transposed_note(5, 40);
+        let (output, produced) = run(&mut chain, &config, 64, &events).unwrap();
+        // The synth plays what it received, and the chain's own event outputs stay empty.
+        assert!(output[..5].iter().all(|&s| s == 0.0), "{format:?}");
+        assert!(output[5..40].iter().all(|&s| s != 0.0), "{format:?}");
+        assert!(produced.is_empty(), "{format:?}");
+        assert_eq!(chain.slot_events().len(), 1, "{format:?}");
+        assert_eq!(as_midi(format, &chain.slot_events()[0]), sent, "{format:?}");
+
+        // A render counts them from the start of its input, like the chain's output events.
+        let (events, sent) = transposed_note(1000, 2000);
+        let options = RenderOptions::new(TailPolicy::Reported, 0.0);
+        let rendered = render::<f32, _>(&mut chain, &[], 4800, &events, &options).unwrap();
+        assert!(rendered.events.is_empty(), "{format:?}");
+        assert_eq!(rendered.slot_events.len(), 1, "{format:?}");
+        assert_eq!(
+            as_midi(format, &rendered.slot_events[0]),
+            sent,
+            "{format:?}"
+        );
+
+        // Without the choice, the application receives the last slot's events only, as when no
+        // slot is chosen.
+        let (mut chain, config) = routing_synth_chain(format, false);
+        let (_, produced) = run(&mut chain, &config, 64, &transposed_note(5, 40).0).unwrap();
+        assert!(produced.is_empty(), "{format:?}");
+        assert!(chain.slot_events().is_empty(), "{format:?}");
+        let rendered = render::<f32, _>(&mut chain, &[], 4800, &events, &options).unwrap();
+        assert!(rendered.slot_events.is_empty(), "{format:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs helper, routing and synth fixtures (.ps1 or .sh build scripts)"]
+fn a_chosen_slots_events_take_ports_in_collected_order_and_outlast_failed_blocks() {
+    const FAIL: [u8; 4] = [0xF0, 0x7D, 0x7B, 0xF7];
+    let format = PluginFormat::Clap;
+    let mut chain = spawn(&[routing_faults(format), synth(format)]);
+    // The fixture adds an output port when it restores a state with this gain.
+    chain.set_parameter(0, 0, 0.125).unwrap();
+    let state = chain.save_state(0, StatePurpose::Project).unwrap();
+    chain
+        .restore_state(0, &state, StatePurpose::Project)
+        .unwrap();
+    let outputs = ports(&mut chain, 0, AudioDirection::Output);
+    assert_eq!(outputs.len(), 2);
+    // The fixture sends on its first output, collected second, so its events arrive on port 1.
+    let config = routing_synth_config(&mut chain, vec![outputs[1], outputs[0]], outputs[0], true);
+    chain.prepare_audio(&config).unwrap();
+    let (events, sent) = transposed_note(5, 40);
+    let sent = Events::from_iter(sent.iter().map(|event| event.on_port(1)));
+    let (output, _) = run(&mut chain, &config, 64, &events).unwrap();
+    assert!(output[5..40].iter().all(|&s| s != 0.0));
+    assert_eq!(as_midi(format, &chain.slot_events()[0]), sent);
+
+    // A failed block leaves the events of the last block that completed.
+    let snapshot = chain.snapshot().unwrap();
+    let error = run(
+        &mut chain,
+        &config,
+        64,
+        &Events::from_iter([Event::sysex(0, &FAIL)]),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, Error::Operation { slot: Some(0), .. }),
+        "{error:?}"
+    );
+    assert_eq!(as_midi(format, &chain.slot_events()[0]), sent);
+
+    // A recovered chain collects the same outputs and delivers the chosen slot's events.
+    let mut recovered = chain.recover(&snapshot.slots).unwrap();
+    let (output, produced) = run(&mut recovered, &config, 64, &events).unwrap();
+    assert!(output[5..40].iter().all(|&s| s != 0.0));
+    assert!(produced.is_empty());
+    assert_eq!(recovered.slot_events().len(), 1);
+    assert_eq!(as_midi(format, &recovered.slot_events()[0]), sent);
+}
+
+#[test]
+#[ignore = "needs helper, routing and synth fixtures (.ps1 or .sh build scripts)"]
+fn an_earlier_slots_output_events_reach_the_realtime_callback_at_their_offsets() {
+    const ATTEMPTS: usize = 100;
+    let call = |endpoint: &mut RealtimeEndpoint, events: &Events| {
+        thread::sleep(PACE);
+        let (mut left, mut right) = ([0.0f32; QUANTUM], [0.0f32; QUANTUM]);
+        let mut produced = Events::for_block();
+        let played = endpoint
+            .process_audio_f32(
+                &BlockContext::new(QUANTUM),
+                &[],
+                &mut [&mut left, &mut right],
+                &[],
+                events,
+                &mut produced,
+            )
+            .unwrap();
+        (played, produced, endpoint.slot_events().to_vec())
+    };
+    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
+        let (mut chain, _) = routing_synth_chain(format, true);
+        let mut endpoint = support::realtime::started(&mut chain, &RealtimeConfig::new(QUANTUM));
+        let (events, sent) = transposed_note(5, 40);
+        // Every quantum brings the note. A missed quantum's events arrive late, at offset 0,
+        // before a later output's own, so the first processed output ends with its own events
+        // at their offsets.
+        let mut slots = None;
+        for _ in 0..ATTEMPTS {
+            let (played, produced, events) = call(&mut endpoint, &events);
+            assert!(produced.is_empty(), "{format:?}");
+            assert_eq!(events.len(), 1, "{format:?}");
+            match played {
+                RealtimeOutput::Processed => {
+                    slots = Some(events);
+                    break;
+                }
+                RealtimeOutput::Fallback(FallbackReason::Priming | FallbackReason::Missed) => {}
+                other => panic!("{format:?}: {other:?}"),
+            }
+        }
+        let slots = slots.expect("a quantum is processed");
+        let received = as_midi(format, &slots[0]);
+        let own = received
+            .len()
+            .checked_sub(sent.len())
+            .expect("the note's events");
+        assert_eq!(
+            Events::from_iter(received.iter().skip(own)),
+            sent,
+            "{format:?}"
+        );
+        chain.stop_realtime().unwrap();
     }
 }
 

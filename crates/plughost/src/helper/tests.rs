@@ -49,6 +49,7 @@ fn memory(generation: u64) -> SharedAudio {
             max_frames: 512,
             input_channels: 2,
             output_channels: 2,
+            event_slots: 0,
         },
     })
     .unwrap()

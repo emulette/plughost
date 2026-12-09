@@ -45,6 +45,8 @@ const SYSEX_KIND: u64 = 1;
 const NOTE_ON_KIND: u64 = 2;
 const NOTE_OFF_KIND: u64 = 3;
 const EXPRESSION_KIND: u64 = 4;
+/// A slot output event region: its event count, its records and its system exclusive bytes.
+const SLOT_EVENTS_BYTES: usize = 8 + MAX_BLOCK_EVENTS * EVENT_BYTES + MAX_BLOCK_SYSEX_BYTES;
 
 /// The shape is fixed at prepare time and never inferred from the shared mapping.
 #[serde_as]
@@ -55,6 +57,9 @@ pub struct SlotConfig {
     pub max_frames: usize,
     pub input_channels: usize,
     pub output_channels: usize,
+    /// Output event regions of their own, one for each slot whose events the application
+    /// receives apart from the chain's.
+    pub event_slots: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +92,8 @@ struct Layout {
     automation: usize,
     input_events: EventRegion,
     output_events: EventRegion,
+    /// The first slot output event region; the others follow it.
+    slot_events: usize,
     bytes: usize,
 }
 
@@ -165,7 +172,12 @@ impl SlotConfig {
                 .checked_add(MAX_BLOCK_EVENTS * AUTOMATION_BYTES)
                 .ok_or_else(|| invalid(CONFIGURATION))?,
         )?;
-        let (output_events, bytes) = events(end)?;
+        let (output_events, slot_events) = events(end)?;
+        let bytes = self
+            .event_slots
+            .checked_mul(SLOT_EVENTS_BYTES)
+            .and_then(|regions| regions.checked_add(slot_events))
+            .ok_or_else(|| invalid(CONFIGURATION))?;
         if bytes > MAX_SHARED_BYTES {
             return Err(invalid(CONFIGURATION));
         }
@@ -175,8 +187,27 @@ impl SlotConfig {
             automation,
             input_events,
             output_events,
+            slot_events,
             bytes,
         })
+    }
+}
+
+impl Layout {
+    /// The count word and the region of slot output events `index`.
+    fn slot_events(&self, config: SlotConfig, index: usize) -> io::Result<(usize, EventRegion)> {
+        if index >= config.event_slots {
+            return Err(invalid(BLOCK));
+        }
+        let count = self.slot_events + index * SLOT_EVENTS_BYTES;
+        let slots = count + 8;
+        Ok((
+            count,
+            EventRegion {
+                slots,
+                sysex: slots + MAX_BLOCK_EVENTS * EVENT_BYTES,
+            },
+        ))
     }
 }
 

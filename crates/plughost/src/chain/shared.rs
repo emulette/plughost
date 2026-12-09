@@ -8,6 +8,10 @@ pub(super) struct Transport {
     pub memory: SharedAudio,
     sequence: u64,
     events: Events,
+    /// The chosen slots' output events of the last block processed.
+    pub slot_events: Vec<Events>,
+    /// Room to read them into before the block is known to have succeeded.
+    slot_scratch: Vec<Events>,
 }
 
 pub(super) fn storage_error(error: std::io::Error) -> Error {
@@ -46,10 +50,17 @@ impl Chain {
         let generation = self.generation + 1;
         self.generation = generation;
         let memory = SharedAudio::new(Descriptor { generation, config }).map_err(storage_error)?;
+        let blocks = || {
+            (0..config.event_slots)
+                .map(|_| Events::for_block())
+                .collect()
+        };
         Ok(Transport {
             memory,
             sequence: 0,
             events: Events::for_block(),
+            slot_events: blocks(),
+            slot_scratch: blocks(),
         })
     }
 
@@ -102,16 +113,20 @@ impl Chain {
             if completed != submission {
                 return Err(Error::Protocol);
             }
-            let event_ports = self
-                .config
-                .as_ref()
-                .ok_or(Error::NotPrepared)?
-                .slots
-                .last()
-                .unwrap()
-                .events
-                .outputs
-                .len();
+            let config = self.config.as_ref().ok_or(Error::NotPrepared)?;
+            let event_ports = config.event_outputs();
+            for (index, (&slot, events)) in config
+                .event_output_slots
+                .iter()
+                .zip(&mut transport.slot_scratch)
+                .enumerate()
+            {
+                let ports = config.slots[slot].events.outputs.len();
+                transport
+                    .memory
+                    .read_slot_events(submission, index, ports, events)
+                    .map_err(|_| Error::Protocol)?;
+            }
             transport
                 .memory
                 .read_output(
@@ -129,6 +144,7 @@ impl Chain {
                     .push(event)
                     .map_err(|error| Error::Input { slot: None, error })?;
             }
+            std::mem::swap(&mut transport.slot_events, &mut transport.slot_scratch);
             self.latency = latency;
             self.tail = tail;
             Ok(())

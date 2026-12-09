@@ -240,4 +240,7 @@ impl<S: Sample, P: Process<S>> Process<S> for Segment<'_, P> {
         self.processor
             .process(context, input, output, automation, events, produced)
     }
+    fn slot_events(&self) -> &[Events] {
+        self.processor.slot_events()
+    }
 }

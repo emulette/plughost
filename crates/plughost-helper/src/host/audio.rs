@@ -51,6 +51,13 @@ impl Host {
         if let Err(error) = config.validate(self.slots.len()) {
             return Response::Rejected { slot: None, error };
         }
+        if memory.config.event_slots != config.event_output_slots.len() {
+            return Response::failed(
+                None,
+                FailureKind::Configuration,
+                crate::errors::SHARED_EVENT_SLOTS,
+            );
+        }
         self.configure(config, transport)
     }
 

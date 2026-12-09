@@ -23,14 +23,18 @@ struct SlotPlan {
 
 pub(crate) struct EventPlan {
     slots: Vec<SlotPlan>,
+    /// The slots whose collected outputs the application receives apart from the chain's.
+    output_slots: Vec<usize>,
 }
 
-/// Per-slot events of one block: what each slot receives and what it produced, and the chain's
-/// output. Capacity for a full block is reserved when the plan is made.
+/// Per-slot events of one block: what each slot receives and what it produced, the chain's
+/// output, and each chosen slot's. Capacity for a full block each is reserved when the plan is
+/// made.
 pub(crate) struct EventBuffers {
     pub inputs: Vec<Events>,
     pub produced: Vec<Events>,
     pub output: Events,
+    pub slot_outputs: Vec<Events>,
 }
 
 impl EventPlan {
@@ -72,7 +76,10 @@ impl EventPlan {
                 Ok(SlotPlan { inputs, outputs })
             })
             .collect::<Result<_, String>>()?;
-        Ok(Self { slots })
+        Ok(Self {
+            slots,
+            output_slots: config.event_output_slots.clone(),
+        })
     }
 
     pub fn buffers(&self) -> EventBuffers {
@@ -81,6 +88,7 @@ impl EventPlan {
             inputs: self.slots.iter().map(|_| block()).collect(),
             produced: self.slots.iter().map(|_| block()).collect(),
             output: block(),
+            slot_outputs: self.output_slots.iter().map(|_| block()).collect(),
         }
     }
 
@@ -111,11 +119,20 @@ impl EventPlan {
         Ok(())
     }
 
-    /// The chain's output events: the last slot's collected outputs, numbered by their position
-    /// in the requested outputs.
-    pub fn output(&self, produced: &Events, into: &mut Events) {
+    /// The chain's output events, the last slot's collected outputs, into `output`, and each
+    /// chosen slot's into `slot_outputs`, from what each slot `produced`.
+    pub fn output(&self, produced: &[Events], output: &mut Events, slot_outputs: &mut [Events]) {
+        let last = self.slots.len() - 1;
+        self.collect(last, &produced[last], output);
+        for (&slot, into) in self.output_slots.iter().zip(slot_outputs) {
+            self.collect(slot, &produced[slot], into);
+        }
+    }
+
+    /// `slot`'s collected outputs, numbered by their position in the requested outputs.
+    fn collect(&self, slot: usize, produced: &Events, into: &mut Events) {
         into.clear();
-        let outputs = &self.slots[self.slots.len() - 1].outputs;
+        let outputs = &self.slots[slot].outputs;
         for event in produced {
             if let Some(port) = outputs.iter().position(|&native| native == event.port) {
                 // A subset of one block's events fits one block's room.

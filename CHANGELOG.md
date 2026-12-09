@@ -19,12 +19,13 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - `EventPortInfo::system`: whether an event input passes these system messages to the plugin, or an output can send them. VST3 has no event for them. Messages sent to a port that cannot take them are dropped and counted in a warning diagnostic.
 - `WavRendered::tail`: the frames of the output that follow the input or the song, at the output's rate.
 - `plughost render --json` prints what the render wrote, and `plughost run --json --seconds <n>` what the run did and measured, each as one JSON object on stdout in a schema 1 of its own with `stable: false`, so later releases may still change them. With `--json`, `run` writes its reports to stderr and reads no input, and a failure that keeps either command from running is an `error` object, with exit code 2 as before. The command's README describes both objects.
+- `RoutedChainConfig::event_output_slots` and `RoutedChainConfig::with_event_output_slots` choose earlier slots whose output events the application receives next to the last slot's, such as a MIDI effect in front of an instrument, each with a block's event budget of its own. They arrive in `Chain::slot_events` after each block, in `Rendered::slot_events` and `Delivery::slot_events` when rendering, and in `RealtimeEndpoint::slot_events` after each callback; `Process::slot_events` carries them for any processor. Choosing none changes nothing. `InputError::EventOutputSlot` refuses a slot that is not before the last one or not in increasing order.
 
 ### Changed
 
 - A version 2 Audio Unit that announces `kAudioUnitProperty_ClassInfo` reports `ParameterEvent::Dirty { dirty: true }`, as VST3 `setDirty` and CLAP `mark_dirty` do.
 - A latency or tail change a version 2 Audio Unit announces is read on the helper's next tick instead of at its next 100 ms poll. Changes a unit does not announce are still polled.
-- Helper protocol 54.
+- Helper protocol 55.
 - Clock, start, continue, stop and song position messages a CLAP plugin or an Audio Unit sends are output events instead of being counted as unconvertible. Real-time messages an Audio Unit sends inside another message, a system exclusive one included, come out before that message, which goes on.
 
 ### Fixed

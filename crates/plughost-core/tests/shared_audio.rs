@@ -167,6 +167,7 @@ fn anonymous_slots_survive_the_child_process() {
                 max_frames: 17,
                 input_channels: 2,
                 output_channels: 2,
+                event_slots: 0,
             },
         };
         let mut memory = SharedAudio::new(descriptor).unwrap();

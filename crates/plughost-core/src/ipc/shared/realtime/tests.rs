@@ -11,6 +11,7 @@ fn descriptor(lanes: usize) -> RingDescriptor {
             max_frames: 8,
             input_channels: 2,
             output_channels: 2,
+            event_slots: 0,
         },
     }
 }
@@ -94,6 +95,7 @@ fn a_quantum_travels_to_the_worker_and_back_with_its_events() {
             &quantum,
             &[&[1.0; 8], &[2.0; 8]],
             &Events::from_iter([note, sysex]),
+            &[],
             32,
             Tail::Samples(64),
         )
@@ -149,6 +151,7 @@ fn output_events_beyond_the_readers_room_are_counted_instead() {
             &quantum,
             &[&[1.0; 8], &[2.0; 8]],
             &sent,
+            &[],
             32,
             Tail::Samples(64),
         )
@@ -192,6 +195,7 @@ fn a_lane_is_reused_only_after_its_previous_quantum_completed() {
             &quantum,
             &[&[0.0f32; 8][..]; 2],
             &Events::new(),
+            &[],
             0,
             Tail::Samples(0),
         )
@@ -260,6 +264,7 @@ fn completions_after_their_deadline_are_counted_late() {
             &quantum,
             &[&[0.0f32; 8][..]; 2],
             &Events::new(),
+            &[],
             0,
             Tail::Samples(0),
         )
@@ -293,6 +298,7 @@ fn completions_sum_their_times_and_keep_the_longest() {
                 &quantum,
                 &[&[0.0f32; 8][..]; 2],
                 &Events::new(),
+                &[],
                 0,
                 Tail::Samples(0),
             )
@@ -400,6 +406,7 @@ fn a_new_generation_reads_and_frees_only_its_own_quanta() {
                 &quantum,
                 &[&[0.5f32; 8][..]; 2],
                 &Events::new(),
+                &[],
                 0,
                 Tail::Samples(0),
             )
@@ -443,6 +450,7 @@ fn a_resync_numbers_the_adopted_generation_from_one() {
             &quantum,
             &[&[0.5f32; 8][..]; 2],
             &Events::new(),
+            &[],
             0,
             Tail::Samples(0),
         )
@@ -481,6 +489,7 @@ fn a_resync_numbers_the_adopted_generation_from_one() {
             &quantum,
             &[&[1.0f32; 8][..]; 2],
             &Events::new(),
+            &[],
             0,
             Tail::Samples(0),
         )
