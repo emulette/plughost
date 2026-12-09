@@ -4,9 +4,9 @@
 [![CI](https://github.com/emulette/plughost/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/emulette/plughost/actions/workflows/ci.yml)
 [![License](https://img.shields.io/crates/l/plughost-cli.svg)](https://github.com/emulette/plughost#license)
 
-Check, play and render VST3, CLAP and Audio Unit plugins from a terminal, on macOS (Apple Silicon)
-and Windows x64. The `plughost` command is built on the [plughost](https://crates.io/crates/plughost)
-library.
+Check, edit, play and render VST3, CLAP and Audio Unit plugins from a terminal, on macOS (Apple
+Silicon) and Windows x64. The `plughost` command is built on the
+[plughost](https://crates.io/crates/plughost) library.
 
 ```sh
 cargo install --locked plughost-cli
@@ -17,6 +17,7 @@ these work on any Mac:
 
 ```sh
 plughost check  au:6175667864656C796170706C
+plughost edit   au:6175667864656C796170706C
 plughost render au:6175667864656C796170706C in.wav out.wav
 plughost run    au:6175667864656C796170706C --input in.wav
 ```
@@ -100,6 +101,29 @@ takes a new schema, and comes only in a release that changes plughost-cli's mino
 is 0.x, and its major version from 1.0 on. Whitespace and the order of fields are not part of the
 format: parse the JSON rather than match its text.
 
+## edit
+
+```sh
+plughost edit <target> [--class <ID>] [--state <file>] [--seconds <n>] [--keep-in-front]
+```
+
+Opens the plugin's editor to look at and operate, with nothing playing and no audio device
+opened. The plugin is prepared at 48 kHz, as in a host that is stopped, and processes no audio, so
+meters and analyzers stay still; use `run` to hear the plugin.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--class <ID>` | Class to open | the first class |
+| `--state <file>` | State file to restore when it exists and save at the end, as `run` saves it | no state read or saved |
+| `--seconds <n>` | Also end after this many seconds | |
+| `--keep-in-front` | macOS: keep the editor and its plugin's windows in front of other apps' windows | |
+
+Closing the editor's window, Enter, or `--seconds` ends the command, and with `--state` saves the
+plugin's state to the file. Input that ends without a line, as from a script or an agent that
+opens the editor for someone, leaves the editor open until its window closes. The exit code is 0
+when it ended so, and 2 when the command could not run, as for a plugin without an editor, without
+a display, or whose helper failed.
+
 ## run
 
 ```sh
@@ -126,8 +150,8 @@ instruments play a note held one second of every two. The transport plays from b
 | `--json` | Print what the run did as JSON when it ends; needs `--seconds` | |
 
 Enter, or `--seconds`, ends the run and saves the plugin's state to the state file, which the next
-`run`, or `render --state`, restores. A plugin that saves no state leaves no file. With
-`--seconds`, input that ends without a line, as from a script, does not end the run. A helper that
+`run`, `edit --state` or `render --state` restores. A plugin that saves no state leaves no file.
+With `--seconds`, input that ends without a line, as from a script, does not end the run. A helper that
 crashes or stalls is replaced by a new one from the last snapshot while the device keeps playing;
 this closes the editor, which ends `--frames` counting.
 

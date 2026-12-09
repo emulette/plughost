@@ -72,20 +72,7 @@ impl<'a> Session<'a> {
     /// plugin leaves undeclared is tried as stereo.
     pub fn load(&mut self) -> Result<(Layout, Layout), Error> {
         let mut chain = self.spawn()?;
-        let buses = chain.audio_buses(0)?;
-        let main = |direction| {
-            buses
-                .iter()
-                .find(|bus| bus.direction == direction && bus.role == AudioBusRole::Main)
-                .map(|bus| bus.layout.unwrap_or(Layout::Stereo))
-        };
-        let input = match main(AudioDirection::Input) {
-            _ if self.instrument => Layout::None,
-            Some(layout) => layout,
-            None => Layout::Stereo,
-        };
-        let output = main(AudioDirection::Output).unwrap_or(Layout::Stereo);
-        self.buses = (input, output);
+        self.buses = main_layouts(&mut chain, self.instrument)?;
         self.chain = Some(chain);
         Ok(self.buses)
     }
@@ -105,6 +92,25 @@ impl<'a> Session<'a> {
     pub fn discard(&mut self) {
         self.chain = None;
     }
+}
+
+/// The main input and output layouts the plugin of the chain's first slot declares, `None` input
+/// for an instrument. A layout the plugin leaves undeclared is taken as stereo.
+pub fn main_layouts(chain: &mut Chain, instrument: bool) -> Result<(Layout, Layout), Error> {
+    let buses = chain.audio_buses(0)?;
+    let main = |direction| {
+        buses
+            .iter()
+            .find(|bus| bus.direction == direction && bus.role == AudioBusRole::Main)
+            .map(|bus| bus.layout.unwrap_or(Layout::Stereo))
+    };
+    let input = match main(AudioDirection::Input) {
+        _ if instrument => Layout::None,
+        Some(layout) => layout,
+        None => Layout::Stereo,
+    };
+    let output = main(AudioDirection::Output).unwrap_or(Layout::Stereo);
+    Ok((input, output))
 }
 
 /// Prepares the chain at `sample_rate`, and refuses a latency too long to render.

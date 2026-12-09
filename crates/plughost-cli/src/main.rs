@@ -1,8 +1,9 @@
-//! The `plughost` command: checks, plays, and renders with VST3, CLAP, and Audio Unit plugins,
-//! each in a helper process. This executable is also that helper: the plughost library marks the
-//! helpers it starts, and a helper start runs only the helper.
+//! The `plughost` command: checks, edits, plays, and renders with VST3, CLAP, and Audio Unit
+//! plugins, each in a helper process. This executable is also that helper: the plughost library
+//! marks the helpers it starts, and a helper start runs only the helper.
 
 mod check;
+mod edit;
 mod errors;
 mod json;
 mod render;
@@ -29,6 +30,9 @@ enum Command {
     /// Check each class of a plugin through its format's API: processing at six sample rates,
     /// latency, state, reset, host bypass, and parameters
     Check(check::Arguments),
+    /// Open a plugin's editor to look at and operate, with nothing playing, until its window
+    /// closes, Enter, or `--seconds`; `--state` restores and saves the plugin's state
+    Edit(edit::Arguments),
     /// Play a plugin through the default output device with its editor open, and save its state
     /// to a file when Enter, or `--seconds`, ends the run
     Run(run::Arguments),
@@ -43,7 +47,7 @@ impl Command {
     /// it. `check`'s report, whose schema promises its fields, leaves its failures to stderr.
     fn json_schema(&self) -> Option<u32> {
         match self {
-            Command::Check(_) => None,
+            Command::Check(_) | Command::Edit(_) => None,
             Command::Run(arguments) => arguments.json.then_some(run::SCHEMA),
             Command::Render(arguments) => arguments.json.then_some(render::SCHEMA),
         }
@@ -98,6 +102,7 @@ fn main() -> ExitCode {
         .map_err(|error| ToolError::new(errors::NO_EXECUTABLE, &error))
         .and_then(|helper| match &cli.command {
             Command::Check(arguments) => check::run(&helper, arguments, &mut io::stdout().lock()),
+            Command::Edit(arguments) => edit::edit(&helper, arguments, &mut io::stdout()),
             Command::Run(arguments) => run::run(&helper, arguments, &mut io::stdout()),
             Command::Render(arguments) => {
                 render::render(&helper, arguments, &mut io::stdout().lock())

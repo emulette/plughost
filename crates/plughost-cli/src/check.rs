@@ -25,6 +25,8 @@ use crate::{Exit, ToolError, errors};
 use items::{Outcome, RATES};
 use session::{ItemError, Session};
 
+pub use session::main_layouts;
+
 #[derive(clap::Args)]
 pub struct Arguments {
     /// A `.vst3`, `.clap`, or `.component` bundle, or `au:<class ID>` for a registered Audio Unit
