@@ -72,7 +72,8 @@ everything passed, 1 when something failed and 2 when it could not run, so it fi
 prints the report. `render --json` and `run --json --seconds <n>` print their results as JSON
 too, in a format not yet stable. `run` plays the plugin through the default output device with
 its editor open and saves the plugin's state when you press Enter; `render --state <file>` renders
-with that state. `render` also plays a `.mid` file through an instrument. The
+with that state. `render` also plays a `.mid` file through an instrument, and `--events <file>`
+writes the events the instrument outputs to another one. The
 [command's README](https://github.com/emulette/plughost/blob/v0.3.0/crates/plughost-cli/README.md) lists every option.
 
 ## Use it from Rust

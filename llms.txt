@@ -23,6 +23,8 @@ docs.rs; this file covers behaviour that spans several types.
   stdout: `check`'s report, schema 2 and `stable: true`; or what `render` wrote and what
   `run --seconds <n>` measured, each in its own schema 1 and `stable: false`, so any release may
   change them. With `--json`, `render` and `run` also print a failure as an `error` object.
+  Exit codes: 0 when the command passed, 1 when a `check` item failed or the output device `run`
+  played through stopped, and 2 when the command could not run.
 
 ## Docs
 
@@ -76,6 +78,14 @@ its arguments, starting with the helper executable.
 - **Threads.** Chain methods block until the helper answers; call them from control code.
   `RealtimeEndpoint::process_audio_*` is the only call meant for an audio callback: it never
   waits, locks or allocates. Scan callbacks run on scanner workers and must return promptly.
+- **Helper main thread.** Between requests, with or without an editor, the helper runs the OS
+  events about every 10 ms (Windows: the waiting messages, `WM_TIMER` included; macOS: the main
+  run loop in its default mode while it waits, so common-mode timers and the main queue run) and
+  collects parameter events and timing; while it handles a request it runs none. What a plugin
+  reports from a timer or a queued callback, such as a parameter event or a changed latency
+  (`ParameterEvent::LatencyChanged`, `PluginTiming::latency_changed`), arrives at a later turn:
+  call `take_parameter_events` or `take_changes` again until it does or a deadline passes. No API
+  runs the helper's events.
 - **Errors.** Match `Error` variants or `Error::kind()`; do not parse display text. Rejected
   caller input is always `Error::Input` with an `InputError`. `Error::source()` exposes the cause
   chain.
@@ -85,12 +95,19 @@ its arguments, starting with the helper executable.
   with `Catalog::resolve`.
 - **Audio.** `Chain::prepare_audio` takes a `RoutedChainConfig`; `Chain::main_bus_config`
   builds the common serial stereo case. Process blocks with `Chain::process_audio_*`, render
-  offline with `render`, or play in realtime through `Chain::realtime_endpoint`.
-- **Events.** Each slot's routes take events from the chain's event inputs or the previous
-  slot's collected outputs (`SlotEventConfig`). The chain's event outputs, in `produced`, are the
-  last slot's. `RoutedChainConfig::with_event_output_slots` chooses earlier slots, such as a MIDI
-  effect before an instrument, whose outputs the application receives too, each slot with a
-  block's budget of its own: `Chain::slot_events` after each block, `Rendered::slot_events` and
+  offline with `render`, or play in realtime through `Chain::realtime_endpoint`. A slot may have
+  no active audio output, as a MIDI effect before an instrument does: an Audio Unit prepared so,
+  or one without outputs, still renders every block, into host storage, and sends its MIDI.
+- **Events.** An event is a MIDI 1.0 channel message, a song position, clock, start, continue or
+  stop message, a system exclusive message, or a note on, note off or note expression, with an
+  optional note ID. `EventPortInfo` tells what a port takes (`midi`, `sysex`, `system`,
+  `note_expression`, `mpe`): system messages reach CLAP note ports with a MIDI dialect and Audio
+  Units, and come back from them; VST3 has no event for them. Each slot's routes take events from
+  the chain's event inputs or the previous slot's collected outputs (`SlotEventConfig`). The
+  chain's event outputs, in `produced`, are the last slot's.
+  `RoutedChainConfig::with_event_output_slots` chooses earlier slots, such as a MIDI effect
+  before an instrument, whose outputs the application receives too, each slot with a block's
+  budget of its own: `Chain::slot_events` after each block, `Rendered::slot_events` and
   `Delivery::slot_events` when rendering, and `RealtimeEndpoint::slot_events` after each callback.
 - **Files.** The `file` feature adds `plughost::file`: `render_wav` renders a WAV file through a
   chain prepared for `f32` into another WAV file a block at a time, converting it to the chain's

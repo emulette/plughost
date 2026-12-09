@@ -9,6 +9,19 @@
 //! the same plughost version. On macOS it is a background `.app` signed with the Hardened Runtime
 //! and the `disable-library-validation` and `allow-unsigned-executable-memory` entitlements.
 //!
+//! The helper's main thread runs the operating system's events between requests, whether or not
+//! an editor is open. About every 10 ms it dispatches the messages waiting on Windows, `WM_TIMER`
+//! among them, and the events waiting on macOS, where it also runs the main run loop in its
+//! default mode while it waits for a request, so run loop sources, timers of the common modes and
+//! the main dispatch queue run. On those turns it also collects the plugins' parameter events and
+//! follows changes to their latency and tail. The helper runs no events while it handles a
+//! request, except that on Windows a request waiting for the processing thread handles the
+//! messages other threads send the main thread. A plugin that reports from a timer or a queued
+//! callback is therefore seen at a later turn: an application waiting for such a report, a
+//! parameter event or a changed latency, asks again with [`Chain::take_parameter_events`] or
+//! [`Chain::take_changes`] until it arrives or a deadline passes. There is no call that runs the
+//! helper's events.
+//!
 //! [`Chain::take_diagnostics`] drains structured plugin logs and helper operation failures.
 //! Startup errors and arbitrary plugin stderr remain on standard error; plugin stdout is discarded.
 //!
@@ -18,7 +31,8 @@
 //! `render::<f32, _>` or `render::<f64, _>` so Rust can infer the output precision.
 //!
 //! With the `file` feature, the `file` module renders WAV files through a chain, converting their
-//! sample rate, and plays Standard MIDI Files through a chain into WAV files.
+//! sample rate, and plays Standard MIDI Files through a chain into WAV files, writing the chain's
+//! output events to another Standard MIDI File if asked.
 //!
 //! The [overview](https://github.com/emulette/plughost/blob/v0.3.0/llms.txt) summarizes the
 //! isolation, threading and failure model.
