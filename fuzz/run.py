@@ -10,6 +10,7 @@ TARGETS = {
     "moduleinfo": "crates/plughost/src/scan/corpus/moduleinfo",
     "binary_header": "crates/plughost/src/scan/corpus/binary_header",
     "cache": "crates/plughost/src/scan/corpus/cache",
+    "wav": "crates/plughost/src/file/corpus/wav",
     "framing": "crates/plughost-core/src/ipc/corpus/framing",
     "shared_output": "crates/plughost-core/src/ipc/corpus/shared_output",
     "vstpreset": "crates/plughost-formats/src/corpus/vstpreset",

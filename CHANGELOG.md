@@ -32,6 +32,8 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - When VideoToolbox cannot make the H.264 encoder at a size, the remote sender tries again when the picture changes size or a viewer asks for a key frame, as a joining viewer does, instead of on every frame, and warns once each time; viewers that join while it fails get the `VIDEO_NOT_STARTED` warning too.
 - After the shown slot of a remote session is removed or replaced, the session shows the first slot whose editor opens, and tells `noEditor` when none does. It reported the removed plugin's closed editor as shown, and input went to it.
 - An Audio Unit without a block to schedule MIDI events has no event input port, as its `Capabilities::note_input` already said. Instruments, music effects and MIDI processors without one had a port, and the events sent to it were dropped without a diagnostic.
+- `plughost::file::render_wav` and `render_midi` write an output longer than 4 GiB as an RF64 WAV file instead of failing with `FileError::Write`; shorter outputs are the same RIFF files as before. `wav_info`, `read_wav` and `render_wav` read RF64 files, and an RF64 output pads data of odd length with the RIFF pad byte.
+- `plughost::file::wav_info` and the renders find a WAV file's channel mask when its `fmt ` chunk comes after other chunks past the first 4096 bytes, so `WavInfo::layout` is no longer `None` for such files.
 
 ## [0.3.0] - 2026-12-08
 

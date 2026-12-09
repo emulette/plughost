@@ -189,3 +189,108 @@ fn a_mono_file_feeds_both_channels_and_can_be_rendered_over_itself_in_its_format
     let expected: Vec<i16> = steps.iter().flat_map(|step| [*step, *step]).collect();
     assert_eq!(samples, expected);
 }
+
+/// The bytes `render_with` writes for 101 frames of a ramp through a chain of `channels` channels
+/// that passes them through, in `format` and `layout`.
+fn rendered_bytes(channels: usize, layout: Option<Layout>, format: WavFormat) -> Vec<u8> {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("in.wav");
+    let output = directory.path().join("out.wav");
+    let ramp: Vec<Vec<f32>> = (0..channels)
+        .map(|channel| {
+            (0..101)
+                .map(|frame| ((frame * 37 + channel * 11) % 200) as f32 / 100.0 - 1.0)
+                .collect()
+        })
+        .collect();
+    let spec = hound::WavSpec {
+        channels: channels as u16,
+        sample_rate: 48_000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    write(&input, spec, &ramp);
+    let mut delay = Delay::new(48_000.0, channels, 0, 0);
+    let options = WavOptions {
+        format: Some(format),
+        layout,
+        render: RenderOptions::new(TailPolicy::Reported, 0.0),
+        ..WavOptions::default()
+    };
+    let rendered = render_with(&mut delay, &input, &output, &options).unwrap();
+    assert_eq!(rendered.frames, 101);
+    std::fs::read(&output).unwrap()
+}
+
+/// RIFF files of each header hound writes, one of them of odd length.
+const RIFF: [(&str, usize, Option<Layout>, WavFormat); 4] = [
+    ("riff-int8-mono.wav", 1, None, WavFormat::Int8),
+    ("riff-int16-stereo.wav", 2, None, WavFormat::Int16),
+    (
+        "riff-int24-quad.wav",
+        4,
+        Some(Layout::Quad),
+        WavFormat::Int24,
+    ),
+    (
+        "riff-float32-surround71.wav",
+        8,
+        Some(Layout::Surround71),
+        WavFormat::Float32,
+    ),
+];
+
+#[test]
+fn output_that_fits_riff_sizes_is_the_riff_file_hound_writes() {
+    // The RIFF files hound writes for these renders.
+    let expected: [&[u8]; 4] = [
+        include_bytes!("corpus/wav/riff-int8-mono.wav"),
+        include_bytes!("corpus/wav/riff-int16-stereo.wav"),
+        include_bytes!("corpus/wav/riff-int24-quad.wav"),
+        include_bytes!("corpus/wav/riff-float32-surround71.wav"),
+    ];
+    for ((name, channels, layout, format), expected) in RIFF.into_iter().zip(expected) {
+        assert!(
+            rendered_bytes(channels, layout, format) == expected,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn output_past_riff_sizes_is_written_as_rf64_and_read_back_whole() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("in.wav");
+    let output = directory.path().join("out.wav");
+    // Past the lowered limit in stereo 32-bit floats, in blocks that do not divide it.
+    let frames = (wav::RIFF_DATA / 8 + 12_345) as usize;
+    let left: Vec<f32> = (0..frames)
+        .map(|frame| (frame % 1000) as f32 / 500.0 - 1.0)
+        .collect();
+    let right: Vec<f32> = left.iter().map(|sample| -sample).collect();
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: 48_000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    write(&input, spec, &[left.clone(), right.clone()]);
+
+    let mut delay = Delay::new(48_000.0, 2, 0, 0);
+    let options = WavOptions {
+        render: RenderOptions::new(TailPolicy::Reported, 0.0),
+        ..WavOptions::default()
+    };
+    let rendered = render_with(&mut delay, &input, &output, &options).unwrap();
+
+    assert_eq!(rendered.frames, frames as u64);
+    let bytes = std::fs::read(&output).unwrap();
+    assert_eq!(&bytes[..16], b"RF64\xff\xff\xff\xffWAVEds64");
+    assert!(hound::WavReader::open(&output).is_err());
+    let info = wav_info(&output).unwrap();
+    assert_eq!(
+        (info.channels, info.sample_rate, info.format, info.frames),
+        (2, 48_000, WavFormat::Float32, frames as u64)
+    );
+    assert_eq!(read_wav(&output, 48_000).unwrap(), [left, right]);
+}

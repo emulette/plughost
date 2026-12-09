@@ -7,7 +7,9 @@ const FORMAT: &str =
     "the WAV file's samples are not 8-, 16-, 24- or 32-bit integers or 32-bit floats";
 const WRITE: &str = "could not write the WAV file";
 const OUTPUT_LENGTH: &str =
-    "the output is longer than a WAV file holds, whose size is counted in 32 bits";
+    "the output is longer than an RF64 file holds, whose sizes are counted in 64 bits";
+const CHUNKS: &str = "the WAV file has no `fmt ` chunk, or no `data` chunk of known size";
+const FMT: &str = "the RF64 file's `fmt ` chunk is damaged or too short";
 const CHANNELS: &str =
     "the file's channels do not fit the chain's input with the channel adaptation: the file has";
 const CHAIN_CHANNELS: &str = "the chain's input";
@@ -27,8 +29,7 @@ const TEMPO: &str = "the MIDI file sets a tempo of zero microseconds per quarter
 const METER: &str = "the MIDI file sets a time signature without beats, or with a note value below a 32768th: its numerator and denominator power are";
 const LENGTH: &str =
     "the MIDI file lasts longer than a render can count in samples, quarter notes or bars";
-const WAV_LENGTH: &str =
-    "the MIDI file lasts longer than a WAV file of the output's channels and format holds";
+const WAV_LENGTH: &str = "the MIDI file lasts longer than an RF64 file of the output's channels and format holds, whose sizes are counted in 64 bits";
 
 /// Failures in reading, converting, rendering or writing audio files.
 #[derive(Debug)]
@@ -38,7 +39,7 @@ pub enum FileError {
     Read(Box<dyn std::error::Error + Send + Sync>),
     /// The input's samples are in none of the [`WavFormat`](super::WavFormat)s.
     Format,
-    /// The output could not be written, or grew longer than a WAV file holds.
+    /// The output could not be written, or grew longer than an RF64 file holds: past 2^64 bytes.
     Write(Box<dyn std::error::Error + Send + Sync>),
     /// The file's channels do not fit the chain's input channels with the
     /// [`WavOptions::channels`](super::WavOptions::channels) adaptation.
@@ -120,7 +121,8 @@ pub(super) enum MidiProblem {
     /// A position past what a `u64` counts in samples or a transport in quarter notes, or a bar
     /// past what an `i32` counts.
     Length,
-    /// A song longer than a WAV file holds at the output's rate, channels and format.
+    /// A song longer than an RF64 file, whose sizes are counted in 64 bits, holds at the output's
+    /// rate, channels and format.
     WavLength,
 }
 
@@ -146,7 +148,7 @@ impl From<MidiProblem> for FileError {
     }
 }
 
-/// Output past what a WAV file holds: its data and headers are counted in 32 bits.
+/// Output past what an RF64 file holds: its data and headers are counted in 64 bits.
 #[derive(Debug)]
 pub(super) struct OutputLength;
 
@@ -157,3 +159,24 @@ impl fmt::Display for OutputLength {
 }
 
 impl std::error::Error for OutputLength {}
+
+/// A WAV file header that cannot be followed to its samples.
+#[derive(Debug)]
+pub(super) enum HeaderProblem {
+    /// No `fmt ` chunk, or no `data` chunk whose size the file gives.
+    Chunks,
+    /// An RF64 file's `fmt ` chunk that is too short, names no channels, or has a frame size
+    /// other than whole bytes for each channel.
+    Fmt,
+}
+
+impl fmt::Display for HeaderProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            HeaderProblem::Chunks => CHUNKS,
+            HeaderProblem::Fmt => FMT,
+        })
+    }
+}
+
+impl std::error::Error for HeaderProblem {}

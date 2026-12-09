@@ -12,7 +12,7 @@ members = ["."]
 
 [dependencies]
 libfuzzer-sys = "0.4"
-plughost = { path = "../crates/plughost" }
+plughost = { path = "../crates/plughost", features = ["file"] }
 plughost-core = { path = "../crates/plughost-core" }
 plughost-formats = { path = "../crates/plughost-formats", default-features = false, features = ["vst3", "au"] }
 
@@ -64,6 +64,13 @@ bench = false
 [[bin]]
 name = "shared_output"
 path = "fuzz_targets/shared_output.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wav"
+path = "fuzz_targets/wav.rs"
 test = false
 doc = false
 bench = false

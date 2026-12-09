@@ -3,6 +3,10 @@
 //! [`render_midi`] plays a MIDI file through a chain, such as an instrument, into a WAV file, and
 //! [`read_wav`] reads a file at the rate an application plays at.
 //!
+//! WAV files are read as RIFF files, whose sizes are counted in 32 bits, or as RF64 files, whose
+//! `ds64` chunk counts them in 64. An output whose data fits a RIFF file, up to 4 GiB, is written
+//! as one, and a longer output as an RF64 file.
+//!
 //! [`render_wav`] reads and writes a block at a time, so it never holds a long file whole. A file
 //! whose rate differs from the chain's is converted to the chain's rate on the way in, and the
 //! output to the rate asked for on the way out, with an FFT resampler whose output is aligned with
@@ -12,6 +16,8 @@
 //! [`RenderSession::finish`]'s rules.
 
 mod errors;
+#[cfg(any(test, fuzzing))]
+pub(crate) mod fuzz;
 mod midi;
 mod resample;
 mod wav;
@@ -175,8 +181,8 @@ pub fn wav_info(path: &Path) -> Result<WavInfo, FileError> {
 /// [`FileError::NoOutput`] for a chain without audio outputs, [`FileError::OutputLayout`] for an
 /// output layout of other than the chain's output channels, [`FileError::SampleRate`] for a rate
 /// that cannot be converted, [`FileError::Render`] for the chain's errors and
-/// [`FileError::Write`] for an output that cannot be written or grows longer than a WAV file
-/// holds.
+/// [`FileError::Write`] for an output that cannot be written or grows longer than an RF64 file,
+/// whose sizes are counted in 64 bits, holds.
 pub fn render_wav(
     chain: &mut Chain,
     input: &Path,
@@ -217,7 +223,7 @@ pub fn render_wav(
 /// [`MAX_BLOCK_EVENTS`](crate::MAX_BLOCK_EVENTS) or
 /// [`MAX_BLOCK_SYSEX_BYTES`](crate::MAX_BLOCK_SYSEX_BYTES) system exclusive bytes, and
 /// [`FileError::Write`] for an output that cannot be written or that, with its tail, grows longer
-/// than a WAV file holds.
+/// than an RF64 file holds.
 pub fn render_midi(
     chain: &mut Chain,
     input: &Path,

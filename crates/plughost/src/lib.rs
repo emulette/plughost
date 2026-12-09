@@ -109,7 +109,11 @@ pub use scan::{
 // Parser entry points for cargo-fuzz; absent from normal builds.
 #[cfg(fuzzing)]
 #[doc(hidden)]
-pub use scan::fuzz;
+pub mod fuzz {
+    #[cfg(feature = "file")]
+    pub use crate::file::fuzz::wav;
+    pub use crate::scan::fuzz::*;
+}
 
 // The owners and errors move and are shared across threads, the endpoint moves to the audio
 // callback's thread, and cancellers and monitors are called from control threads.

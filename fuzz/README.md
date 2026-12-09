@@ -19,6 +19,7 @@ positional arguments select individual targets, for example `moduleinfo shared_o
 | `au_plist` | Foundation plist parsing, native FourCC validation, successful state/identity round trips |
 | `binary_header` | Mach-O thin/fat and PE architecture inspection |
 | `cache` | Native scan-cache JSON, schema and architecture filtering |
+| `wav` | RIFF and RF64 WAV headers, `ds64` sizes and samples; a file read whole yields every frame its header gives |
 | `framing` | Actual IPC response decoding; fragmented and coalesced reads agree |
 | `shared_output` | Helper-written raw shared bytes; rejected events never change caller PCM |
 
@@ -26,7 +27,7 @@ Versioned corpus files live beside their owning parsers under `src/**/corpus`. N
 known decoded metadata, exact native chunks, invalid ranges, and transactional output behavior:
 
 ```sh
-cargo test -p plughost -p plughost-core -p plughost-formats --lib --locked corpus
+cargo test -p plughost -p plughost-core -p plughost-formats --lib --locked --features plughost/file corpus
 ```
 
 The runner places newly discovered inputs in `target/fuzz-corpus` and failures in

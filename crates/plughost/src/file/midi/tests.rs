@@ -449,12 +449,21 @@ fn a_song_longer_than_a_wav_file_holds_is_refused_before_it_renders() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("song.mid");
     let output = directory.path().join("song.wav");
-    // One tick a quarter note: a note 2^28 - 1 quarter notes, 4 years, in.
-    let track = vec![(0x0FFF_FFFF, vec![0x90, 60, 1]), (0, end())];
+    // One tick a quarter note of 16.8 seconds: a note 2^28 - 1 quarter notes, 143 years, in,
+    // which takes more than 2^64 bytes at the highest output rate.
+    let track = vec![
+        (0, tempo(0xFF_FFFF)),
+        (0x0FFF_FFFF, vec![0x90, 60, 1]),
+        (0, end()),
+    ];
     std::fs::write(&input, smf(0, 1, &[track])).unwrap();
     let mut instrument = impulses();
-    match render(&mut instrument, &input, &output, &MidiOptions::default()) {
-        Err(FileError::Midi(error)) => assert!(error.to_string().contains("WAV file")),
+    let options = MidiOptions {
+        sample_rate: Some(u32::MAX),
+        ..MidiOptions::default()
+    };
+    match render(&mut instrument, &input, &output, &options) {
+        Err(FileError::Midi(error)) => assert!(error.to_string().contains("RF64 file")),
         other => panic!("rendered {other:?}"),
     }
     assert_eq!(instrument.processed, 0);
