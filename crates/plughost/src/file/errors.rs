@@ -30,6 +30,9 @@ const METER: &str = "the MIDI file sets a time signature without beats, or with 
 const LENGTH: &str =
     "the MIDI file lasts longer than a render can count in samples, quarter notes or bars";
 const WAV_LENGTH: &str = "the MIDI file lasts longer than an RF64 file of the output's channels and format holds, whose sizes are counted in 64 bits";
+const EVENT_SLOT: &str = "the chain does not deliver the output events of this slot, which is not one of its event output slots:";
+const EVENTS_OVER_OUTPUT: &str = "the events file is the output file";
+const EVENT_GAP: &str = "two output events, or two tempo or time signature events, are further apart than a Standard MIDI File's track event counts: 2^28 - 1 ticks";
 
 /// Failures in reading, converting, rendering or writing audio files.
 #[derive(Debug)]
@@ -40,6 +43,9 @@ pub enum FileError {
     /// The input's samples are in none of the [`WavFormat`](super::WavFormat)s.
     Format,
     /// The output could not be written, or grew longer than an RF64 file holds: past 2^64 bytes.
+    /// Also an events file of [`render_midi_with_events`](super::render_midi_with_events) that
+    /// could not be written, is at the output's path, or whose events are further apart than its
+    /// track events count.
     Write(Box<dyn std::error::Error + Send + Sync>),
     /// The file's channels do not fit the chain's input channels with the
     /// [`WavOptions::channels`](super::WavOptions::channels) adaptation.
@@ -69,6 +75,10 @@ pub enum FileError {
     /// type 2, which holds separate songs, damaged in its header, tempos or time signatures,
     /// longer than the output file holds, or past the quarter notes or bars a transport counts.
     Midi(Box<dyn std::error::Error + Send + Sync>),
+    /// [`OutputEvents::Slot`](super::OutputEvents::Slot) names this slot, whose output events the
+    /// chain does not deliver: it is not one of the prepared
+    /// [`RoutedChainConfig::event_output_slots`](crate::RoutedChainConfig::event_output_slots).
+    EventSlot(usize),
 }
 
 impl fmt::Display for FileError {
@@ -89,6 +99,7 @@ impl fmt::Display for FileError {
             FileError::SampleRate(rate) => write!(f, "{SAMPLE_RATE} {rate}"),
             FileError::Render(_) => f.write_str(RENDER),
             FileError::Midi(_) => f.write_str(MIDI),
+            FileError::EventSlot(slot) => write!(f, "{EVENT_SLOT} {slot}"),
         }
     }
 }
@@ -147,6 +158,30 @@ impl From<MidiProblem> for FileError {
         FileError::Midi(Box::new(problem))
     }
 }
+
+/// An events file at the output's path, which the output would replace or be replaced by.
+#[derive(Debug)]
+pub(super) struct EventsOverOutput;
+
+impl fmt::Display for EventsOverOutput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(EVENTS_OVER_OUTPUT)
+    }
+}
+
+impl std::error::Error for EventsOverOutput {}
+
+/// Events written to a Standard MIDI File further apart than a track event's delta counts.
+#[derive(Debug)]
+pub(super) struct EventGap;
+
+impl fmt::Display for EventGap {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(EVENT_GAP)
+    }
+}
+
+impl std::error::Error for EventGap {}
 
 /// Output past what an RF64 file holds: its data and headers are counted in 64 bits.
 #[derive(Debug)]

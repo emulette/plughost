@@ -1,17 +1,24 @@
 //! Standard MIDI Files as a chain plays them: [`Song`] reads a file's tracks into events and
-//! transport changes at samples, and [`render`] plays them through a chain into a WAV file.
+//! transport changes at samples, [`render`] plays them through a chain into a WAV file, and
+//! [`Recorder`] writes the chain's output events as a Standard MIDI File by the song's ticks.
 
 use std::cell::RefCell;
+use std::io::Write;
 use std::path::Path;
 
-use midly::{Format, Fps, MetaMessage, MidiMessage, Smf, Timing, TrackEventKind};
+use midly::num::{u4, u7, u14, u28};
+use midly::{
+    Format, Fps, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind,
+};
 
-use super::errors::MidiProblem;
+use super::errors::{EventGap, EventsOverOutput, MidiProblem};
 use super::resample::Resample;
-use super::{BLOCK, FileError, MidiOptions, Sink, WavRendered, complete, temporary_beside, wav};
+use super::{
+    BLOCK, FileError, MidiOptions, OutputEvents, Sink, WavRendered, complete, temporary_beside, wav,
+};
 use crate::{
-    BarPosition, Error, Event, Events, Process, RenderInput, RenderSchedule, RenderSession,
-    TimeSignature, Transport, TransportChange,
+    BarPosition, Delivery, Error, Event, EventData, Events, Process, RenderInput, RenderSchedule,
+    RenderSession, TimeSignature, Transport, TransportChange,
 };
 
 /// Microseconds per quarter note before a file's first tempo: 120 quarter notes a minute.
@@ -42,6 +49,18 @@ pub(super) struct Song {
     pub transport: Vec<(u64, Transport)>,
     /// Samples from the start to the end of the track that ends last, and past the last message.
     pub frames: u64,
+    /// The file's division and tempo map, which output events are written with.
+    pub map: TempoMap,
+}
+
+/// What a song's ticks are: a file's division, its tempos and time signatures, and the clock
+/// they make.
+#[derive(Debug)]
+pub(super) struct TempoMap {
+    timing: Timing,
+    /// Every track's tempo and time signature events at their ticks, in time order.
+    metas: Vec<(u64, MetaMessage<'static>)>,
+    clock: Clock,
 }
 
 impl Song {
@@ -72,6 +91,18 @@ impl Song {
             .iter()
             .filter_map(|(tick, kind)| match kind {
                 TrackEventKind::Meta(MetaMessage::Tempo(tempo)) => Some((*tick, tempo.as_int())),
+                _ => None,
+            })
+            .collect();
+        let metas = timed
+            .iter()
+            .filter_map(|(tick, kind)| match *kind {
+                TrackEventKind::Meta(MetaMessage::Tempo(tempo)) => {
+                    Some((*tick, MetaMessage::Tempo(tempo)))
+                }
+                TrackEventKind::Meta(MetaMessage::TimeSignature(a, b, c, d)) => {
+                    Some((*tick, MetaMessage::TimeSignature(a, b, c, d)))
+                }
                 _ => None,
             })
             .collect();
@@ -109,6 +140,11 @@ impl Song {
             events,
             transport,
             frames,
+            map: TempoMap {
+                timing: smf.header.timing,
+                metas,
+                clock,
+            },
         })
     }
 }
@@ -269,6 +305,7 @@ fn channel_message(channel: u8, message: MidiMessage) -> [u8; 3] {
 }
 
 /// Ticks per second: a file's division, as a fraction.
+#[derive(Debug)]
 enum Ticks {
     /// Ticks per quarter note, whose length the tempo gives.
     PerQuarter(u128),
@@ -277,6 +314,7 @@ enum Ticks {
 }
 
 /// A tempo from its tick on, with the time and quarter notes before it.
+#[derive(Debug)]
 struct Segment {
     tick: u64,
     /// Microseconds per quarter note.
@@ -289,6 +327,7 @@ struct Segment {
 }
 
 /// Ticks to samples and quarter notes, by a file's division and tempos.
+#[derive(Debug)]
 struct Clock {
     ticks: Ticks,
     rate: u128,
@@ -375,6 +414,36 @@ impl Clock {
         u64::try_from((2 * samples + unit) / (2 * unit)).map_err(|_| MidiProblem::Length)
     }
 
+    /// The tick nearest `sample`, counted exactly from the start: [`Clock::sample`]'s inverse,
+    /// to within the rounding of either.
+    fn tick(&self, sample: u64) -> Result<u64, MidiProblem> {
+        let rate = self.rate;
+        let (first, within, length) = match self.ticks {
+            Ticks::PerQuarter(per_quarter) => {
+                // Microseconds times ticks per quarter note, as `Segment::elapsed`, times the
+                // rate.
+                let time = u128::from(sample) * per_quarter * 1_000_000;
+                let segment = &self.segments[self
+                    .segments
+                    .partition_point(|segment| segment.elapsed * rate <= time)
+                    - 1];
+                (
+                    segment.tick,
+                    time - segment.elapsed * rate,
+                    u128::from(segment.tempo) * rate,
+                )
+            }
+            Ticks::PerSecond {
+                numerator,
+                denominator,
+            } => (0, u128::from(sample) * numerator, rate * denominator),
+        };
+        u64::try_from((2 * within + length) / (2 * length))
+            .ok()
+            .and_then(|ticks| first.checked_add(ticks))
+            .ok_or(MidiProblem::Length)
+    }
+
     /// The quarter notes before `tick`.
     fn quarters(&self, tick: u64) -> f64 {
         match self.ticks {
@@ -392,11 +461,190 @@ impl Clock {
     }
 }
 
-/// [`render_midi`](super::render_midi) for any processor with plughost's error.
+impl Message {
+    /// The message as a track event: a channel message, a system exclusive message, or a system
+    /// message in an escape, which is how a Standard MIDI File holds one. `None` for bytes that
+    /// begin no message [`EventData::Midi`] carries.
+    fn track_event(&self) -> Option<TrackEventKind<'_>> {
+        let bytes = match self {
+            Message::SysEx(bytes) => return bytes.get(1..).map(TrackEventKind::SysEx),
+            Message::Midi(bytes) => bytes,
+        };
+        let [status, first, second] = *bytes;
+        let (first7, second7) = (u7::from_int_lossy(first), u7::from_int_lossy(second));
+        let message = match status >> 4 {
+            0x8 => MidiMessage::NoteOff {
+                key: first7,
+                vel: second7,
+            },
+            0x9 => MidiMessage::NoteOn {
+                key: first7,
+                vel: second7,
+            },
+            0xA => MidiMessage::Aftertouch {
+                key: first7,
+                vel: second7,
+            },
+            0xB => MidiMessage::Controller {
+                controller: first7,
+                value: second7,
+            },
+            0xC => MidiMessage::ProgramChange { program: first7 },
+            0xD => MidiMessage::ChannelAftertouch { vel: first7 },
+            0xE => MidiMessage::PitchBend {
+                bend: midly::PitchBend(u14::from_int_lossy(
+                    u16::from(first & 0x7F) | u16::from(second & 0x7F) << 7,
+                )),
+            },
+            _ => {
+                return plughost_core::internal::midi_length(status)
+                    .map(|length| TrackEventKind::Escape(&bytes[..length]));
+            }
+        };
+        Some(TrackEventKind::Midi {
+            channel: u4::from_int_lossy(status),
+            message,
+        })
+    }
+}
+
+/// Where a render writes output events as a Standard MIDI File, and which.
+pub(super) struct EventFile<'a> {
+    pub path: &'a Path,
+    pub source: OutputEvents,
+    /// The slots whose output events the processor delivers apart from its own, in the order of
+    /// [`Delivery::slot_events`]: a chain's prepared
+    /// [`RoutedChainConfig::event_output_slots`](crate::RoutedChainConfig::event_output_slots).
+    pub chosen: &'a [usize],
+    /// The output ports `source` collects, each of which has a track.
+    pub ports: usize,
+}
+
+/// The output events of one source a render delivers, at their samples on the processing
+/// timeline from the start of the song.
+struct Recorder {
+    /// The index of the recorded events in [`Delivery::slot_events`], or `None` for
+    /// [`Delivery::events`].
+    slot: Option<usize>,
+    /// The ports the source collects.
+    ports: usize,
+    /// Each event's sample, port and message, in time order.
+    events: Vec<(u64, usize, Message)>,
+}
+
+impl Recorder {
+    fn new(file: &EventFile<'_>, output: &Path) -> Result<Recorder, FileError> {
+        if file.path == output {
+            return Err(FileError::Write(Box::new(EventsOverOutput)));
+        }
+        let slot = match file.source {
+            OutputEvents::Chain => None,
+            OutputEvents::Slot(slot) => Some(
+                file.chosen
+                    .iter()
+                    .position(|chosen| *chosen == slot)
+                    .ok_or(FileError::EventSlot(slot))?,
+            ),
+        };
+        Ok(Recorder {
+            slot,
+            ports: file.ports,
+            events: Vec::new(),
+        })
+    }
+
+    /// Records the delivery's events, whose offsets count from `start`. Events without a MIDI
+    /// 1.0 form are left out.
+    fn record(&mut self, start: u64, delivery: &Delivery<'_, f32>) {
+        let events = match self.slot {
+            None => Some(delivery.events),
+            Some(index) => delivery.slot_events.get(index),
+        };
+        for event in events.into_iter().flatten() {
+            let message = match event.data {
+                EventData::SysEx(bytes) => Message::SysEx(bytes.to_vec()),
+                data => match data.to_midi() {
+                    Some(bytes) => Message::Midi(bytes),
+                    None => continue,
+                },
+            };
+            self.events
+                .push((start + event.offset as u64, event.port, message));
+        }
+    }
+
+    /// The events as a type 1 file of `map`'s division: a first track of its tempos and time
+    /// signatures, then a track for each port the source collects.
+    fn smf(&self, map: &TempoMap) -> Result<Smf<'_>, FileError> {
+        let end = TrackEvent {
+            delta: u28::new(0),
+            kind: TrackEventKind::Meta(MetaMessage::EndOfTrack),
+        };
+        let mut last = 0;
+        let mut conductor = Vec::with_capacity(map.metas.len() + 1);
+        for (tick, meta) in &map.metas {
+            conductor.push(TrackEvent {
+                delta: delta(&mut last, *tick)?,
+                kind: TrackEventKind::Meta(*meta),
+            });
+        }
+        conductor.push(end);
+        // A processor delivers events on the ports it collects only; one that names another port
+        // gets a track for it too rather than losing the event.
+        let ports = self
+            .events
+            .iter()
+            .map(|(_, port, _)| port + 1)
+            .fold(self.ports, usize::max);
+        let mut tracks = vec![conductor];
+        tracks.resize_with(ports + 1, Vec::new);
+        let mut lasts = vec![0; ports];
+        for (sample, port, message) in &self.events {
+            let Some(kind) = message.track_event() else {
+                continue;
+            };
+            let tick = map.clock.tick(*sample)?;
+            tracks[port + 1].push(TrackEvent {
+                delta: delta(&mut lasts[*port], tick)?,
+                kind,
+            });
+        }
+        for track in &mut tracks[1..] {
+            track.push(end);
+        }
+        Ok(Smf {
+            header: Header::new(Format::Parallel, map.timing),
+            tracks,
+        })
+    }
+
+    /// Writes the events to `file`.
+    fn write(&self, map: &TempoMap, file: &std::fs::File) -> Result<(), FileError> {
+        let smf = self.smf(map)?;
+        let mut writer = std::io::BufWriter::new(file);
+        smf.write_std(&mut writer)
+            .and_then(|()| writer.flush())
+            .map_err(|error| FileError::Write(Box::new(error)))
+    }
+}
+
+/// The ticks from `last` to `tick`, which becomes `last`, as a track event's delta.
+fn delta(last: &mut u64, tick: u64) -> Result<u28, FileError> {
+    let ticks = tick.saturating_sub(*last);
+    *last = tick.max(*last);
+    u32::try_from(ticks)
+        .ok()
+        .and_then(u28::try_from)
+        .ok_or_else(|| FileError::Write(Box::new(EventGap)))
+}
+
+/// [`render_midi`](super::render_midi) for any processor with plughost's error, writing the
+/// output events `events` names too.
 pub(super) fn render<P: Process<f32, Error = Error>>(
     processor: &mut P,
     input: &Path,
     output: &Path,
+    events: Option<&EventFile<'_>>,
     options: &MidiOptions,
 ) -> Result<WavRendered, FileError> {
     processor.begin_render().map_err(FileError::Render)?;
@@ -405,6 +653,12 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         return Err(FileError::NoOutput);
     }
     super::output_layout(options.layout, outputs)?;
+    let recorder = RefCell::new(events.map(|file| Recorder::new(file, output)).transpose()?);
+    let record = |start: u64, delivery: &Delivery<'_, f32>| {
+        if let Some(recorder) = recorder.borrow_mut().as_mut() {
+            recorder.record(start, delivery);
+        }
+    };
     let chain_rate = super::whole_rate(processor.sample_rate())?;
     let inputs = processor.input_channels();
     let bytes = std::fs::read(input).map_err(|error| FileError::Midi(Box::new(error)))?;
@@ -426,10 +680,12 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         )?,
         failure: None,
     });
+    // Made now, so an events path that cannot be written fails before the chain renders.
+    let events_temporary = events.map(|file| temporary_beside(file.path)).transpose()?;
 
     let mut session = RenderSession::new(processor).map_err(FileError::Render)?;
     let silence = vec![0.0; BLOCK];
-    let mut events = Events::new();
+    let mut input_events = Events::new();
     let mut changes = Vec::new();
     let (mut next_event, mut next_change, mut start) = (0, 0, 0);
     loop {
@@ -437,7 +693,7 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         let frames = (song.frames - start).min(BLOCK as u64) as usize;
         let end = start + frames as u64;
         let last = end == song.frames;
-        events.clear();
+        input_events.clear();
         while let Some((sample, message)) = song.events.get(next_event)
             && *sample < end
         {
@@ -446,7 +702,7 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
                 Message::Midi(bytes) => Event::midi(offset, *bytes),
                 Message::SysEx(bytes) => Event::sysex(offset, bytes),
             };
-            events
+            input_events
                 .push(event)
                 .map_err(|error| FileError::Render(Error::Input { slot: None, error }))?;
             next_event += 1;
@@ -466,8 +722,11 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         let schedule = RenderSchedule::default().with_transport(&changes);
         session
             .push(
-                RenderInput::new(&audio, frames, &events).with_schedule(schedule),
-                |delivery| sink.borrow_mut().accept(delivery.audio),
+                RenderInput::new(&audio, frames, &input_events).with_schedule(schedule),
+                |delivery| {
+                    sink.borrow_mut().accept(delivery.audio);
+                    record(start, &delivery);
+                },
                 || sink.borrow().failure.is_some(),
             )
             .map_err(FileError::Render)?;
@@ -477,10 +736,26 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
             break;
         }
     }
-    let (frames, tail, progress) = complete(session, sink, &options.render)?;
+    // The flush after the song counts its offsets from the song's end.
+    let (frames, tail, progress) = complete(session, sink, &options.render, |delivery| {
+        record(song.frames, delivery);
+    })?;
+    // Both files are complete before either replaces its path.
+    let written = match (events, recorder.into_inner(), events_temporary) {
+        (Some(file), Some(recorder), Some(events_temporary)) => {
+            recorder.write(&song.map, events_temporary.as_file())?;
+            Some((file.path, events_temporary))
+        }
+        _ => None,
+    };
     temporary
         .persist(output)
         .map_err(|error| FileError::Write(Box::new(error.error)))?;
+    if let Some((path, events_temporary)) = written {
+        events_temporary
+            .persist(path)
+            .map_err(|error| FileError::Write(Box::new(error.error)))?;
+    }
     Ok(WavRendered {
         frames,
         tail,

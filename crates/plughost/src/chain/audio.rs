@@ -291,6 +291,12 @@ impl Chain {
             .map_or(&[], |transport| transport.slot_events.as_slice())
     }
 
+    /// The configuration the chain is prepared with, if it is.
+    #[cfg(feature = "file")]
+    pub(crate) fn prepared_config(&self) -> Option<&RoutedChainConfig> {
+        self.config.as_ref()
+    }
+
     fn validate_audio_block<S: Sample>(
         &self,
         context: &BlockContext,

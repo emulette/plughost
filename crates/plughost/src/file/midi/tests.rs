@@ -240,7 +240,7 @@ fn a_song_without_length_renders_its_tail() {
         render: RenderOptions::new(TailPolicy::Reported, 1.0),
         ..MidiOptions::default()
     };
-    let rendered = render(&mut instrument, &input, &output, &options).unwrap();
+    let rendered = render(&mut instrument, &input, &output, None, &options).unwrap();
 
     assert_eq!(rendered.frames, 1000);
     assert_eq!(hound::WavReader::open(&output).unwrap().duration(), 1000);
@@ -378,7 +378,7 @@ fn a_render_sounds_each_note_at_its_sample_with_the_transport_of_its_tempo_map()
         render: RenderOptions::new(TailPolicy::Reported, 1.0),
         ..MidiOptions::default()
     };
-    let rendered = render(&mut instrument, &input, &output, &options).unwrap();
+    let rendered = render(&mut instrument, &input, &output, None, &options).unwrap();
 
     assert_eq!(
         rendered,
@@ -433,7 +433,7 @@ fn a_tempo_change_at_the_end_of_the_song_is_the_tail_s_tempo() {
         render: RenderOptions::new(TailPolicy::Reported, 1.0),
         ..MidiOptions::default()
     };
-    let rendered = render(&mut instrument, &input, &output, &options).unwrap();
+    let rendered = render(&mut instrument, &input, &output, None, &options).unwrap();
 
     assert_eq!(rendered.frames, 24_000 + 1000);
     let tail = instrument
@@ -463,10 +463,290 @@ fn a_song_longer_than_a_wav_file_holds_is_refused_before_it_renders() {
         sample_rate: Some(u32::MAX),
         ..MidiOptions::default()
     };
-    match render(&mut instrument, &input, &output, &options) {
+    match render(&mut instrument, &input, &output, None, &options) {
         Err(FileError::Midi(error)) => assert!(error.to_string().contains("RF64 file")),
         other => panic!("rendered {other:?}"),
     }
     assert_eq!(instrument.processed, 0);
     assert!(!output.exists());
+}
+
+#[test]
+fn a_sample_comes_back_to_the_tick_nearest_it() {
+    // At 44.1 kHz and 120 a minute a tick of 480 a quarter note is 45.9375 samples, and at 150,
+    // from tick 1440, 36.75.
+    let track = vec![(1440, tempo(400_000)), (1000, end())];
+    let song = Song::read(&smf(0, 480, &[track]), 44_100).unwrap();
+    let clock = &song.map.clock;
+    for tick in 0..3000 {
+        assert_eq!(clock.tick(clock.sample(tick).unwrap()).unwrap(), tick);
+    }
+    // Sample 68 is 1.48 ticks in, and 69 1.502.
+    assert_eq!(clock.tick(68).unwrap(), 1);
+    assert_eq!(clock.tick(69).unwrap(), 2);
+    // 29.97 frames of 100 ticks a second.
+    let track = vec![(1000, vec![0x90, 60, 1]), (0, end())];
+    let song = Song::read(&smf(0, 0xE364, &[track]), 48_000).unwrap();
+    assert_eq!(song.map.clock.tick(16_016).unwrap(), 1000);
+}
+
+/// An instrument that sounds nothing and sends each message it receives back `delay` samples
+/// later, a channel message on its first event output port and a system exclusive message on its
+/// second, with a clock in its one chosen slot's events at the same time.
+struct Echo {
+    delay: u64,
+    processed: u64,
+    pending: Vec<(u64, Message)>,
+    slot: Vec<Events>,
+}
+
+impl Echo {
+    fn new(delay: u64) -> Echo {
+        Echo {
+            delay,
+            processed: 0,
+            pending: Vec::new(),
+            slot: vec![Events::new()],
+        }
+    }
+}
+
+impl Process<f32> for Echo {
+    type Error = Error;
+    fn sample_rate(&self) -> f64 {
+        48_000.0
+    }
+    fn max_block_size(&self) -> usize {
+        512
+    }
+    fn input_channels(&self) -> usize {
+        0
+    }
+    fn output_channels(&self) -> usize {
+        1
+    }
+    fn latency(&self) -> Result<u32, Error> {
+        Ok(480)
+    }
+    fn tail(&self) -> Result<Tail, Error> {
+        Ok(Tail::Samples(10_000))
+    }
+    fn process(
+        &mut self,
+        context: &BlockContext,
+        _input: &[&[f32]],
+        _output: &mut [&mut [f32]],
+        _automation: &[crate::AutomationEvent],
+        events: &Events,
+        produced: &mut Events,
+    ) -> Result<(), Error> {
+        for event in events {
+            let message = match event.data {
+                EventData::Midi(bytes) => Message::Midi(bytes),
+                EventData::SysEx(bytes) => Message::SysEx(bytes.to_vec()),
+                _ => continue,
+            };
+            let at = self.processed + event.offset as u64 + self.delay;
+            self.pending.push((at, message));
+        }
+        produced.clear();
+        self.slot[0].clear();
+        let end = self.processed + context.frames as u64;
+        let due = self.pending.partition_point(|(at, _)| *at < end);
+        for (at, message) in self.pending.drain(..due) {
+            let offset = (at - self.processed) as usize;
+            let event = match &message {
+                Message::Midi(bytes) => Event::midi(offset, *bytes),
+                Message::SysEx(bytes) => Event::sysex(offset, bytes).on_port(1),
+            };
+            produced.push(event).unwrap();
+            self.slot[0]
+                .push(Event::midi(offset, [0xF8, 0, 0]))
+                .unwrap();
+        }
+        self.processed = end;
+        Ok(())
+    }
+    fn slot_events(&self) -> &[Events] {
+        &self.slot
+    }
+}
+
+/// Each track's events at their ticks.
+fn timed<'a>(smf: &Smf<'a>) -> Vec<Vec<(u64, TrackEventKind<'a>)>> {
+    smf.tracks
+        .iter()
+        .map(|track| {
+            let mut tick = 0;
+            track
+                .iter()
+                .map(|event| {
+                    tick += u64::from(event.delta.as_int());
+                    (tick, event.kind)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn channel(channel: u8, message: MidiMessage) -> TrackEventKind<'static> {
+    TrackEventKind::Midi {
+        channel: u4::new(channel),
+        message,
+    }
+}
+
+fn end_of_track() -> TrackEventKind<'static> {
+    TrackEventKind::Meta(MetaMessage::EndOfTrack)
+}
+
+#[test]
+fn output_events_are_written_at_the_ticks_of_their_samples_on_the_processing_timeline() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("song.mid");
+    let output = directory.path().join("song.wav");
+    let events = directory.path().join("events.mid");
+    std::fs::write(&input, song()).unwrap();
+    let options = MidiOptions {
+        render: RenderOptions::new(TailPolicy::Reported, 1.0),
+        ..MidiOptions::default()
+    };
+    // 70_000 samples later: past the segments the song is pushed in, and for the last messages
+    // into the latency and tail flushed after it.
+    // A third port that the echo collects but sends nothing on has its track too.
+    let mut echo = Echo::new(70_000);
+    let file = EventFile {
+        path: &events,
+        source: OutputEvents::Chain,
+        chosen: &[2],
+        ports: 3,
+    };
+    let rendered = render(&mut echo, &input, &output, Some(&file), &options).unwrap();
+    assert_eq!(rendered.latency, 480);
+    assert!(output.exists());
+
+    let bytes = std::fs::read(&events).unwrap();
+    let smf = Smf::parse(&bytes).unwrap();
+    assert_eq!(smf.header.format, Format::Parallel);
+    assert_eq!(smf.header.timing, Timing::Metrical(480.into()));
+    // A tick is 50 samples to tick 1440, sample 72_000, and 40 after it. The latency removed
+    // from the audio does not move the events.
+    let pitch_bend = midly::PitchBend(u14::new(0x2000));
+    let note_on = |channel_number, key: u8, vel: u8| {
+        channel(
+            channel_number,
+            MidiMessage::NoteOn {
+                key: key.into(),
+                vel: vel.into(),
+            },
+        )
+    };
+    assert_eq!(
+        timed(&smf),
+        [
+            vec![
+                (0, TrackEventKind::Meta(MetaMessage::Tempo(500_000.into()))),
+                (
+                    0,
+                    TrackEventKind::Meta(MetaMessage::TimeSignature(3, 2, 24, 8))
+                ),
+                (
+                    1440,
+                    TrackEventKind::Meta(MetaMessage::Tempo(400_000.into()))
+                ),
+                (
+                    2400,
+                    TrackEventKind::Meta(MetaMessage::TimeSignature(7, 3, 24, 8))
+                ),
+                (2400, end_of_track()),
+            ],
+            vec![
+                (1400, note_on(0, 60, 100)),
+                (2590, note_on(0, 60, 0)),
+                (3250, note_on(3, 64, 90)),
+                (
+                    3250,
+                    channel(3, MidiMessage::PitchBend { bend: pitch_bend })
+                ),
+                // Sample 180_400, 6000 into the flush.
+                (
+                    4150,
+                    channel(1, MidiMessage::ProgramChange { program: 5.into() }),
+                ),
+                (4150, end_of_track()),
+            ],
+            vec![
+                (4150, TrackEventKind::SysEx(&[0x7E, 0x09, 0xF7])),
+                (4150, end_of_track()),
+            ],
+            vec![(0, end_of_track())],
+        ]
+    );
+
+    // A chosen slot's events, the system messages among them in escapes.
+    let mut echo = Echo::new(70_000);
+    let file = EventFile {
+        path: &events,
+        source: OutputEvents::Slot(2),
+        chosen: &[2],
+        ports: 1,
+    };
+    render(&mut echo, &input, &output, Some(&file), &options).unwrap();
+    let bytes = std::fs::read(&events).unwrap();
+    let smf = Smf::parse(&bytes).unwrap();
+    let clocks: Vec<(u64, TrackEventKind<'_>)> = [1400, 2590, 3250, 3250, 4150, 4150]
+        .into_iter()
+        .map(|tick| (tick, TrackEventKind::Escape(&[0xF8])))
+        .chain([(4150, end_of_track())])
+        .collect();
+    assert_eq!(timed(&smf)[1..], [clocks]);
+}
+
+#[test]
+fn events_files_that_cannot_be_written_are_refused_before_the_render() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("song.mid");
+    let output = directory.path().join("song.wav");
+    let events = directory.path().join("events.mid");
+    std::fs::write(&input, song()).unwrap();
+    let refused = |path: &Path, source| {
+        let mut echo = Echo::new(0);
+        let file = EventFile {
+            path,
+            source,
+            chosen: &[2],
+            ports: 1,
+        };
+        let result = render(
+            &mut echo,
+            &input,
+            &output,
+            Some(&file),
+            &MidiOptions::default(),
+        );
+        assert_eq!(echo.processed, 0);
+        assert!(!output.exists());
+        match result {
+            Err(error) => error,
+            Ok(rendered) => panic!("rendered {rendered:?}"),
+        }
+    };
+
+    // A slot whose output events the processor does not deliver.
+    match refused(&events, OutputEvents::Slot(0)) {
+        FileError::EventSlot(0) => {}
+        other => panic!("{other:?}"),
+    }
+    assert!(!events.exists());
+    // The output's own path.
+    match refused(&output, OutputEvents::Chain) {
+        FileError::Write(error) => assert!(error.to_string().contains("is the output file")),
+        other => panic!("{other:?}"),
+    }
+    // A directory that does not exist.
+    let nowhere = directory.path().join("missing").join("events.mid");
+    match refused(&nowhere, OutputEvents::Chain) {
+        FileError::Write(_) => {}
+        other => panic!("{other:?}"),
+    }
 }

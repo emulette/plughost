@@ -295,6 +295,61 @@ fn a_midi_file_of_any_case_plays_at_the_rate_and_in_the_format_given() {
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn the_events_a_midi_file_s_instrument_outputs_are_written_by_its_division() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("song.mid");
+    let output = directory.path().join("song.wav");
+    let events = directory.path().join("events.mid");
+    note_file(&input);
+
+    let result = render(
+        "plughost-test-synth.clap",
+        &input,
+        &output,
+        &["--events", events.to_str().unwrap(), "--json"],
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(json["events"], events.display().to_string());
+    assert!(output.exists());
+    // A type 1 file of 96 ticks a quarter note with the input's tempo map, which is empty, and
+    // no track of events: the synth has no event output.
+    let written = std::fs::read(&events).unwrap();
+    assert_eq!(
+        written,
+        b"MThd\0\0\0\x06\0\x01\0\x01\0\x60\
+          MTrk\0\0\0\x04\0\xFF\x2F\0"
+    );
+}
+
+#[test]
+fn events_are_not_written_from_a_wav_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("in.wav");
+    let output = directory.path().join("out.wav");
+    multichannel_file(&input, 2);
+
+    let result = render(
+        "plughost-test-delay.clap",
+        &input,
+        &output,
+        &["--events", "events.mid"],
+    );
+    assert_eq!(result.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("--events writes the events a plugin outputs while it plays a .mid"),
+        "{stderr}"
+    );
+    assert!(!output.exists());
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_midi_file_does_not_play_through_an_effect() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("song.mid");

@@ -213,6 +213,16 @@ The [REAPER script](https://github.com/emulette/plughost/blob/v0.3.0/scripts/rea
 renders the same file in REAPER to compare the two; its tail lasts a set time, and REAPER starts
 the instrument from its default preset.
 
+**The instrument's output events.** With `--events <file>`, the events the instrument outputs on
+its first event output, through the song, its latency and its tail, are written to a Standard MIDI
+File of type 1 with the input's division: a first track of the input's tempos and time signatures,
+then a track of the events; a plugin without an event output has the first track only. Each event
+is at the time the instrument produced it, at the tick nearest that sample: the latency removed
+from the audio does not move it. The events end where processing ends: the file may hold events of
+the last block the instrument processed past the end of the audio, and events it would produce
+after the tail is cut at silence are not rendered. `--events` is for a MIDI input only, and must
+name another file than the output; a WAV input with it is an error.
+
 | Option | Meaning | Default |
 |---|---|---|
 | `--class <ID>` | Class to render with | the first class |
@@ -220,6 +230,7 @@ the instrument from its default preset.
 | `--sample-rate <Hz>` | Rate the plugin runs at | the input's rate; 44100 for MIDI |
 | `--output-rate <Hz>` | Rate of the output file | the input's rate; the plugin's for MIDI |
 | `--format <int8 \| int16 \| int24 \| int32 \| float32>` | Sample format of the output file | the input's; int24 for MIDI |
+| `--events <file>` | With a MIDI input, also write the instrument's output events to this Standard MIDI File | |
 | `--json` | Print what the render wrote as JSON | |
 | `--layout <name>` | Main bus layout of the plugin: `mono`, `stereo`, `lcr`, `quad`, `surround50`, `surround51`, `surround70`, `surround71`, `surround512`, `surround514`, `surround712`, `surround714`, `surround916`, `ambisonics1` to `ambisonics4` | by the input's channels; stereo for MIDI |
 
@@ -244,6 +255,7 @@ run.
 | `frames` | Frames in the output file, at `output_rate` |
 | `tail` | The frames of `frames` after the input or the song, at `output_rate` |
 | `tail_cut` | `true` when the tail reached its maximum length before the output fell silent |
+| `events` | The `--events` file as given, once written; absent without `--events` |
 
 A failure, exit code 2, prints an object of `schema`, `stable` and `error`, whose `message` is the
 text stderr shows too; a usage error prints only its text on stderr. Whitespace and the order of

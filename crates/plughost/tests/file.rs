@@ -4,12 +4,21 @@
 
 use std::path::Path;
 
-use plughost::file::{MidiOptions, WavFormat, WavOptions, render_midi, render_wav};
-use plughost::{Layout, PluginFormat, RenderOptions, RenderStatus, Tail, TailPolicy};
+use midly::num::u4;
+use midly::{MidiMessage, Smf, TrackEventKind};
+use plughost::file::{
+    MidiOptions, OutputEvents, WavFormat, WavOptions, render_midi, render_midi_with_events,
+    render_wav,
+};
+use plughost::{
+    AudioBusConfig, AudioDirection, AudioInputRoute, AudioSource, Chain, EventInputRoute,
+    EventSource, Layout, PluginFormat, RenderOptions, RenderStatus, RoutedChainConfig,
+    SampleFormat, SlotAudioConfig, SlotEventConfig, Tail, TailPolicy,
+};
 
 mod support;
 
-use support::{delay, delay_variant, spawn, synth};
+use support::{delay, delay_variant, routing, spawn, synth};
 
 /// The latency the delay fixture reports at 48 kHz, and the tail its tail parameter sets at 1.
 const LATENCY: u32 = 480;
@@ -255,4 +264,176 @@ fn a_midi_file_s_tempo_and_time_signature_reach_the_plugin_through_the_tail() {
     // 2 quarter notes at 120 and 3 at 80 take 3.25 seconds; then 200 a minute.
     let beats = 5.0 + (seconds - 3.25) * 200.0 / 60.0;
     assert!((f64_at(24) - beats).abs() < 1e-6, "{} beats", f64_at(24));
+}
+
+/// The first event port of `slot` in `direction`.
+fn event_port(chain: &mut Chain, slot: usize, direction: AudioDirection) -> u64 {
+    chain
+        .event_ports(slot)
+        .unwrap()
+        .into_iter()
+        .find(|port| port.direction == direction)
+        .unwrap()
+        .id
+}
+
+/// Notes of keys 57 and 50 from ticks 48 and 200 to ticks 96 and 500 of `conductor`'s tempo map:
+/// samples 12_000, 24_000, 51_000 and 159_000 at 48 kHz.
+fn notes() -> Vec<(u32, Vec<u8>)> {
+    vec![
+        (48, vec![0x90, 57, 100]),
+        (48, vec![0x80, 57, 0]),
+        (104, vec![0x90, 50, 90]),
+        (300, vec![0x80, 50, 0]),
+        (0, end()),
+    ]
+}
+
+/// The routing fixture's output for `notes`, each message an octave up with a controller 20 of
+/// the key it received, at the ticks of the notes: a track of the file the render wrote.
+fn routed() -> Vec<(u64, MidiMessage)> {
+    let on = |key: u8, vel: u8| MidiMessage::NoteOn {
+        key: key.into(),
+        vel: vel.into(),
+    };
+    let off = |key: u8| MidiMessage::NoteOff {
+        key: key.into(),
+        vel: 0.into(),
+    };
+    let key = |key: u8| MidiMessage::Controller {
+        controller: 20.into(),
+        value: key.into(),
+    };
+    vec![
+        (48, on(69, 100)),
+        (48, key(57)),
+        (96, off(69)),
+        (200, on(62, 90)),
+        (200, key(50)),
+        (500, off(62)),
+    ]
+}
+
+/// The channel messages of `track` of the Standard MIDI File at `path`, at their ticks, after
+/// checking that it has the tempo track and one for the one port its source collects.
+fn track_messages(path: &Path, track: usize) -> Vec<(u64, MidiMessage)> {
+    let bytes = std::fs::read(path).unwrap();
+    let smf = Smf::parse(&bytes).unwrap();
+    assert_eq!(smf.header.timing, midly::Timing::Metrical(96.into()));
+    assert_eq!(smf.tracks.len(), 2);
+    let mut tick = 0;
+    smf.tracks[track]
+        .iter()
+        .filter_map(|event| {
+            tick += u64::from(event.delta.as_int());
+            match event.kind {
+                TrackEventKind::Midi { channel, message } => {
+                    assert_eq!(channel, u4::new(0));
+                    Some((tick, message))
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "needs helper, the delay, routing and synth fixtures (.ps1 or .sh build scripts)"]
+fn a_midi_render_writes_output_events_at_the_ticks_of_their_processing_time_past_the_latency() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("song.mid");
+    let output = directory.path().join("song.wav");
+    let events = directory.path().join("events.mid");
+    write_midi(&input, &[conductor(), notes()]);
+    let mut options = MidiOptions::default();
+    options.render = RenderOptions::new(TailPolicy::Reported, 0.0);
+
+    // [delay → routing]: the delay's audio through the routing fixture, and the song's messages
+    // to the routing fixture, whose output events are the chain's.
+    let mut chain = spawn(&[delay(PluginFormat::Vst3), routing(PluginFormat::Clap)]);
+    let mut config = chain
+        .main_bus_config(
+            48_000.0,
+            512,
+            Layout::Stereo,
+            &[Layout::Stereo, Layout::Stereo],
+        )
+        .unwrap();
+    config.slots[1].events.inputs = vec![EventInputRoute::new(
+        event_port(&mut chain, 1, AudioDirection::Input),
+        EventSource::External { port: 0 },
+    )];
+    chain.prepare_audio(&config).unwrap();
+    let rendered = render_midi_with_events(
+        &mut chain,
+        &input,
+        &output,
+        &events,
+        OutputEvents::Chain,
+        &options,
+    )
+    .unwrap();
+    // The latency is removed from the audio, but the events stay at the samples the routing
+    // fixture produced them at, its input's.
+    assert_eq!(rendered.latency, LATENCY);
+    assert_eq!(track_messages(&events, 1), routed());
+
+    // [routing → synth → delay]: the routing fixture, a MIDI effect, plays the synth, which
+    // outputs no events; the events of the routing fixture's slot are written.
+    let mut chain = spawn(&[
+        routing(PluginFormat::Clap),
+        synth(PluginFormat::Clap),
+        delay(PluginFormat::Vst3),
+    ]);
+    let effect_output = event_port(&mut chain, 0, AudioDirection::Output);
+    let stereo = AudioBusConfig::new(0, Layout::Stereo, true);
+    let config = RoutedChainConfig::new(
+        48_000.0,
+        512,
+        SampleFormat::F32,
+        Vec::new(),
+        vec![
+            SlotAudioConfig::new(Vec::new(), Vec::new()).with_events(SlotEventConfig::new(
+                vec![EventInputRoute::new(
+                    event_port(&mut chain, 0, AudioDirection::Input),
+                    EventSource::External { port: 0 },
+                )],
+                vec![effect_output],
+            )),
+            SlotAudioConfig::new(Vec::new(), vec![stereo]).with_events(SlotEventConfig::new(
+                vec![EventInputRoute::new(
+                    event_port(&mut chain, 1, AudioDirection::Input),
+                    EventSource::Previous {
+                        port: effect_output,
+                    },
+                )],
+                Vec::new(),
+            )),
+            SlotAudioConfig::new(
+                vec![AudioInputRoute::new(
+                    stereo,
+                    AudioSource::Previous { bus: 0 },
+                )],
+                vec![stereo],
+            ),
+        ],
+    )
+    .with_event_inputs(1)
+    .with_event_output_slots(vec![0]);
+    chain.prepare_audio(&config).unwrap();
+    let rendered = render_midi_with_events(
+        &mut chain,
+        &input,
+        &output,
+        &events,
+        OutputEvents::Slot(0),
+        &options,
+    )
+    .unwrap();
+    assert_eq!(rendered.latency, LATENCY);
+    assert_eq!(track_messages(&events, 1), routed());
+    // The synth sounds the routed notes, aligned: A4 from the first note's sample.
+    let left = &plughost::file::read_wav(&output, 48_000).unwrap()[0];
+    assert!(left[..12_000].iter().all(|sample| *sample == 0.0));
+    assert!(left[12_000] != 0.0);
 }

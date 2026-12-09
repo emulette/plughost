@@ -22,7 +22,8 @@ open, or render a file through it.
 - VST3 and CLAP on macOS and Windows; Audio Units on macOS, including `.component` bundles that
   are not installed.
 - Offline rendering with the plugin's latency removed and its tail kept. With the `file` feature,
-  render a WAV file into another WAV file, or play a Standard MIDI File through an instrument.
+  render a WAV file into another WAV file, or play a Standard MIDI File through an instrument and
+  write the events the chain or a slot outputs to another one.
 - Realtime playback from your own audio callback. The call you make there never waits, locks or
   allocates.
 - A plugin that crashes or hangs returns an error instead of taking your app down, because plugins

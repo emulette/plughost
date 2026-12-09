@@ -1,6 +1,7 @@
 //! WAV files in and out of a chain, and Standard MIDI Files played through one, with the `file`
 //! feature: [`render_wav`] renders a WAV file through a prepared chain into another file,
-//! [`render_midi`] plays a MIDI file through a chain, such as an instrument, into a WAV file, and
+//! [`render_midi`] plays a MIDI file through a chain, such as an instrument, into a WAV file,
+//! [`render_midi_with_events`] also writes the chain's output events to another MIDI file, and
 //! [`read_wav`] reads a file at the rate an application plays at.
 //!
 //! WAV files are read as RIFF files, whose sizes are counted in 32 bits, or as RF64 files, whose
@@ -28,7 +29,7 @@ use std::path::Path;
 pub use errors::FileError;
 
 use crate::{
-    Chain, ChannelAdaptation, Error, Events, Layout, Process, RenderInput, RenderOptions,
+    Chain, ChannelAdaptation, Delivery, Error, Events, Layout, Process, RenderInput, RenderOptions,
     RenderProgress, RenderSession, RenderStatus,
 };
 use resample::Resample;
@@ -86,7 +87,7 @@ impl Default for WavOptions {
     }
 }
 
-/// How [`render_midi`] renders and writes.
+/// How [`render_midi`] and [`render_midi_with_events`] render and write.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MidiOptions {
@@ -112,7 +113,21 @@ impl Default for MidiOptions {
     }
 }
 
-/// What [`render_wav`] or [`render_midi`] wrote.
+/// Which of a chain's output events [`render_midi_with_events`] writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum OutputEvents {
+    /// The chain's event outputs, the last slot's collected output ports: the events
+    /// [`Delivery::events`] carries.
+    Chain,
+    /// The output events of the chain's slot of this index, which must be one of the prepared
+    /// [`RoutedChainConfig::event_output_slots`](crate::RoutedChainConfig::event_output_slots):
+    /// its events in [`Delivery::slot_events`]. In a chain of a MIDI effect before an instrument,
+    /// the effect's events are its slot's; the instrument, the last slot, has none.
+    Slot(usize),
+}
+
+/// What [`render_wav`], [`render_midi`] or [`render_midi_with_events`] wrote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct WavRendered {
@@ -234,7 +249,65 @@ pub fn render_midi(
     output: &Path,
     options: &MidiOptions,
 ) -> Result<WavRendered, FileError> {
-    midi::render(chain, input, output, options)
+    midi::render(chain, input, output, None, options)
+}
+
+/// [`render_midi`], also writing the chain's output events that `source` names to the Standard
+/// MIDI File `events`.
+///
+/// The events are those the chain processed through the song, the latency after it and the
+/// tail, in a type 1 file with the input's division: its first track holds the input's tempo
+/// and time signature events, from every track, and track `1 + port` the events of each output
+/// port the source collects ([`SlotEventConfig::outputs`](crate::SlotEventConfig::outputs) of
+/// its slot), empty or not; a source that collects none has the first track only. MIDI 1.0
+/// messages and system exclusive messages are written as they are, song position, clock, start,
+/// continue and stop in escape events, and notes and note expressions in their MIDI 1.0 form
+/// ([`EventData::to_midi`](crate::EventData::to_midi)); an expression without one is left out.
+///
+/// Events stay on the processing timeline, as [`Delivery`] gives them: each is at the sample the
+/// chain produced it at, counted from the start of the song, and is not moved by the latency
+/// removed from the audio. A message a chain of 480 samples' latency passes straight through is
+/// written at the message's own time, while the audio file has those 480 samples removed. Each
+/// event's tick is the one nearest its sample by the input's tempo map, so a tick and a sample
+/// agree only to within the rounding of either. The events end where processing ends, not where
+/// the audio does: under [`TailPolicy::UntilSilence`](crate::TailPolicy::UntilSilence) the file
+/// may hold events of the last processed block past the end of the audio, and events the chain
+/// would produce after the cut are not rendered. Like the output, the file is written to a
+/// temporary file next to `events`, made before the render starts, that replaces `events` once
+/// the render is complete, after `output` is replaced.
+///
+/// # Errors
+///
+/// As [`render_midi`], also, before the render starts, [`FileError::EventSlot`] for an
+/// [`OutputEvents::Slot`] that is not one of the chain's event output slots and
+/// [`FileError::Write`] for an `events` that is `output` or next to which no temporary file can
+/// be made; after it, [`FileError::Write`] for an events file that cannot be written, or whose
+/// events are further apart than a track event's delta of 2^28 - 1 ticks. A failure to replace
+/// `events` leaves `output` already replaced.
+pub fn render_midi_with_events(
+    chain: &mut Chain,
+    input: &Path,
+    output: &Path,
+    events: &Path,
+    source: OutputEvents,
+    options: &MidiOptions,
+) -> Result<WavRendered, FileError> {
+    let config = chain.prepared_config();
+    let chosen = config.map_or_else(Vec::new, |config| config.event_output_slots.clone());
+    let ports = config.map_or(0, |config| match source {
+        OutputEvents::Chain => config.event_outputs(),
+        OutputEvents::Slot(slot) => config
+            .slots
+            .get(slot)
+            .map_or(0, |slot| slot.events.outputs.len()),
+    });
+    let file = midi::EventFile {
+        path: events,
+        source,
+        chosen: &chosen,
+        ports,
+    };
+    midi::render(chain, input, output, Some(&file), options)
 }
 
 /// Reads the WAV file at `path` as planar audio, one vector per channel, converted to
@@ -351,7 +424,7 @@ fn render_with<P: Process<f32, Error = Error>>(
     to_chain.finish(&mut feed)?;
     // Windows replaces no file another handle has open, and `output` may be `input`.
     drop(reader);
-    let (frames, tail, progress) = complete(session, sink, &options.render)?;
+    let (frames, tail, progress) = complete(session, sink, &options.render, |_| {})?;
     temporary
         .persist(output)
         .map_err(|error| FileError::Write(Box::new(error.error)))?;
@@ -373,17 +446,21 @@ fn whole_rate(rate: f64) -> Result<u32, FileError> {
     Ok(rate as u32)
 }
 
-/// Renders the session's tail into the sink and completes the output, and returns its frames and
-/// the tail's progress.
+/// Renders the session's tail into the sink, passing each delivery to `delivered` too, and
+/// completes the output, and returns its frames and the tail's progress.
 fn complete<P: Process<f32, Error = Error>>(
     mut session: RenderSession<'_, f32, P>,
     sink: RefCell<Sink<'_>>,
     render: &RenderOptions,
+    mut delivered: impl FnMut(&Delivery<'_, f32>),
 ) -> Result<(u64, u64, RenderProgress), FileError> {
     let progress = session
         .finish(
             render,
-            |delivery| sink.borrow_mut().accept(delivery.audio),
+            |delivery| {
+                sink.borrow_mut().accept(delivery.audio);
+                delivered(&delivery);
+            },
             || sink.borrow().failure.is_some(),
         )
         .map_err(FileError::Render)?;

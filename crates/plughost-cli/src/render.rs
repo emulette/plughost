@@ -6,13 +6,16 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use plughost::file::{MidiOptions, WavFormat, WavOptions, render_midi, render_wav, wav_info};
+use plughost::file::{
+    MidiOptions, OutputEvents, WavFormat, WavOptions, render_midi, render_midi_with_events,
+    render_wav, wav_info,
+};
 use plughost::{Chain, ChannelAdaptation, Layout, PluginKind, RenderStatus, SpawnOptions};
 use serde::Serialize;
 
 use crate::errors::{
     CHAIN, EFFECT_MIDI, INPUT_CHANNELS, INPUT_FILE, INSTRUMENT_RENDER, LAYOUT_CHANNELS, NO_CLASS,
-    NO_STATE_FILE, RENDER, SCAN_FAILED, UNKNOWN_LAYOUT, WRITE,
+    NO_STATE_FILE, RENDER, SCAN_FAILED, UNKNOWN_LAYOUT, WAV_EVENTS, WRITE,
 };
 use crate::json::{self, Class};
 use crate::target::{Dialogs, Discovery, Target, discover};
@@ -66,6 +69,10 @@ pub struct Arguments {
     /// WAV input's channels
     #[arg(long, value_name = "NAME", value_parser = layout)]
     layout: Option<Layout>,
+    /// With a MIDI file, also write the events the plugin outputs to this Standard MIDI File, at
+    /// the times the plugin produced them, by the input's tempo map
+    #[arg(long, value_name = "FILE")]
+    events: Option<PathBuf>,
     /// Print the result, or the failure, as JSON
     #[arg(long)]
     pub json: bool,
@@ -92,6 +99,9 @@ struct Rendered {
     tail: u64,
     /// The tail was cut at its maximum length before the output fell silent.
     tail_cut: bool,
+    /// The Standard MIDI File the plugin's output events were written to, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    events: Option<String>,
 }
 
 impl Rendered {
@@ -107,6 +117,9 @@ impl Rendered {
             self.sample_rate,
             self.latency,
         );
+        if let Some(events) = &self.events {
+            line.push_str(&format!("; its output events to {events}"));
+        }
         if self.tail_cut {
             line.push_str("; the tail was cut at its maximum length before the output fell silent");
         }
@@ -162,6 +175,9 @@ pub fn render(
         .is_some_and(|extension| {
             extension.eq_ignore_ascii_case("mid") || extension.eq_ignore_ascii_case("midi")
         });
+    if arguments.events.is_some() && !midi {
+        return Err(ToolError::message(WAV_EVENTS.to_owned()));
+    }
     // A WAV input's rate and channels; a MIDI file has neither, and is read once the plugin is
     // ready, so one that cannot be opened is reported before the plugin loads.
     let wav = if midi {
@@ -266,7 +282,17 @@ pub fn render(
             if let Some(format) = format {
                 options.format = format;
             }
-            render_midi(&mut chain, &arguments.input, &arguments.output, &options)
+            match &arguments.events {
+                Some(events) => render_midi_with_events(
+                    &mut chain,
+                    &arguments.input,
+                    &arguments.output,
+                    events,
+                    OutputEvents::Chain,
+                    &options,
+                ),
+                None => render_midi(&mut chain, &arguments.input, &arguments.output, &options),
+            }
         }
     }
     .map_err(|error| ToolError::new(RENDER, &error))?;
@@ -284,6 +310,10 @@ pub fn render(
         frames: rendered.frames,
         tail: rendered.tail,
         tail_cut: rendered.status == RenderStatus::TailLimit,
+        events: arguments
+            .events
+            .as_ref()
+            .map(|events| events.display().to_string()),
     };
     if arguments.json {
         json::write(SCHEMA, &rendered, out).map_err(|error| ToolError::new(WRITE, &error))?;
@@ -318,6 +348,7 @@ mod tests {
             frames: 48_510,
             tail: 4_410,
             tail_cut,
+            events: None,
         }
     }
 
@@ -352,6 +383,14 @@ mod tests {
                 "tail_cut": false,
             })
         );
+
+        // The events file, once written.
+        let mut with_events = rendered(false);
+        with_events.events = Some("out.mid".to_owned());
+        let mut written = Vec::new();
+        json::write(SCHEMA, &with_events, &mut written).unwrap();
+        let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
+        assert_eq!(written["events"], "out.mid");
     }
 
     #[test]
@@ -363,6 +402,15 @@ mod tests {
             "Name | Vendor | class\nrendered 48510 frames at 44100 Hz to out.wav, through the \
              plugin at 48000 Hz with its latency of 480 frames removed; the tail was cut at its \
              maximum length before the output fell silent\n"
+        );
+        let mut with_events = rendered(false);
+        with_events.events = Some("out.mid".to_owned());
+        let mut line = Vec::new();
+        with_events.write_line(&mut line).unwrap();
+        assert!(
+            String::from_utf8(line)
+                .unwrap()
+                .ends_with("removed; its output events to out.mid\n")
         );
     }
 }
