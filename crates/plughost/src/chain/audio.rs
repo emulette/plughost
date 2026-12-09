@@ -59,14 +59,15 @@ impl Chain {
 
     /// A serial chain through each slot's main buses, in f32 and
     /// [`ProcessMode::Offline`](plughost_core::ProcessMode::Offline): the chain input feeds the
-    /// first slot's main input, each slot's main output feeds the next slot's main input, and `outputs` holds each slot's main output layout. `Layout::None`
-    /// leaves a main bus inactive, as are all auxiliary buses. Events follow the same path: the
-    /// chain's one event input reaches the first slot's first event input, each slot's first
-    /// event output reaches the next slot's first event input, and the last slot's first event
-    /// output is the chain's event output. A slot without such a port breaks the event path at
-    /// that point. Adjust fields such as `sample_format` or `mode` before
-    /// [`Chain::prepare_audio`], and choose earlier slots whose event outputs the application
-    /// receives too with [`RoutedChainConfig::with_event_output_slots`].
+    /// first slot's main input, each slot's main output feeds the next slot's main input, and
+    /// `outputs` holds each slot's main output layout. `Layout::None` leaves a main bus inactive,
+    /// as are all auxiliary buses. Events follow the same path: the chain's one event input reaches
+    /// the first slot's first event input, each slot's first event output reaches the next slot's
+    /// first event input, and the last slot's first event output is the chain's event output. A
+    /// slot without such a port breaks the event path at that point. Adjust fields such as
+    /// `sample_format` or `mode` before [`Chain::prepare_audio`], and choose earlier slots whose
+    /// event outputs the application receives too with
+    /// [`RoutedChainConfig::with_event_output_slots`].
     ///
     /// # Errors
     ///

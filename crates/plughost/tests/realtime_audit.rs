@@ -1,13 +1,15 @@
 //! The realtime endpoint's callback allocates and frees nothing in any path it takes, through real
 //! helper processes: stopped, priming and processing with events and automation, the dry fallback
 //! and its ramps, missed outputs and the crossfade back, a full ring and a callback of another
-//! size, a resync and the note offs that follow it, and an earlier slot's output events. Run it
+//! size, a resync and the note offs that follow it, and an earlier slot's output events, those of
+//! a missed output too, delivered late or given up at a new generation. Run it
 //! with the `realtime-audit` feature; on macOS, building with `RTSAN_ENABLE=1` also makes
 //! RealtimeSanitizer abort on any allocation, lock or system call the callback makes. Build the
 //! helper and the test plugins first (see `support`).
 #![cfg(feature = "realtime-audit")]
 
 use std::thread;
+use std::time::{Duration, Instant};
 
 use plughost::{
     AudioBusConfig, AudioDirection, AutomationEvent, BlockContext, Event, EventInputRoute,
@@ -19,7 +21,7 @@ use plughost::{
 mod support;
 
 use support::realtime::{PACE, QUANTUM, STALL_AT};
-use support::{delay, delay_variant, prepare, routing, spawn, spawn_with, synth};
+use support::{delay, delay_variant, prepare, routing, spawn, spawn_with, stereo_config, synth};
 
 #[global_allocator]
 static ALLOCATOR: plughost_core::audit::Allocator = plughost_core::audit::Allocator;
@@ -267,6 +269,81 @@ fn the_realtime_callback_allocates_nothing() {
     assert!(!endpoint.slot_events()[0].is_empty());
     assert_eq!(
         call(&mut endpoint, 0, QUANTUM, &[], &Events::new()),
+        processed
+    );
+    chain.stop_realtime().unwrap();
+
+    // A stalled effect after the MIDI effect misses an output. Once the helper completes it, the
+    // next callback delivers the MIDI effect's events of that output, at offset 0.
+    let chosen_stall = |stall: &support::stall::Stall| {
+        let mut chain = spawn_with(
+            &[
+                routing(PluginFormat::Clap),
+                delay_variant(PluginFormat::Clap, "stall-in-process", 0x18),
+            ],
+            &stall.identity(),
+            Timeouts::default(),
+        );
+        let config = stereo_config(&mut chain).with_event_output_slots(vec![0]);
+        chain.prepare_audio(&config).unwrap();
+        let endpoint = chain
+            .realtime_endpoint(&RealtimeConfig::new(QUANTUM))
+            .unwrap();
+        chain.start_realtime().unwrap();
+        (chain, endpoint)
+    };
+    // Past offset 0, so that only a missed output's events are there.
+    let notes = Events::from_iter([
+        Event::note_on(64, 0, 60, 100),
+        Event::note_off(96, 0, 60, 0),
+    ]);
+    let mut stall = support::stall::Stall::new();
+    let (mut chain, mut endpoint) = chosen_stall(&stall);
+    for _ in 0..=STALL_AT {
+        call(&mut endpoint, 2, QUANTUM, &[], &notes);
+    }
+    stall.wait_until_entered();
+    assert_eq!(
+        call(&mut endpoint, 2, QUANTUM, &[], &notes),
+        fallback(FallbackReason::Missed)
+    );
+    let late = chain.realtime_status().unwrap().late;
+    drop(stall);
+    let started_waiting = Instant::now();
+    while chain.realtime_status().unwrap().late == late {
+        assert!(started_waiting.elapsed() < Duration::from_secs(10));
+        thread::sleep(PACE);
+    }
+    call(&mut endpoint, 2, QUANTUM, &[], &notes);
+    assert!(
+        endpoint.slot_events()[0]
+            .iter()
+            .any(|event| event.offset == 0)
+    );
+    chain.stop_realtime().unwrap();
+
+    // A resync while that output is missed gives its events up at the new generation.
+    let mut stall = support::stall::Stall::new();
+    let (mut chain, mut endpoint) = chosen_stall(&stall);
+    for _ in 0..=STALL_AT {
+        call(&mut endpoint, 2, QUANTUM, &[], &notes);
+    }
+    stall.wait_until_entered();
+    assert_eq!(
+        call(&mut endpoint, 2, QUANTUM, &[], &notes),
+        fallback(FallbackReason::Missed)
+    );
+    drop(stall);
+    // The worker completes the missed output before it resets the plugins.
+    chain.resync_realtime().unwrap();
+    let dropped = chain.realtime_status().unwrap().dropped_events;
+    assert_eq!(
+        call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+        fallback(FallbackReason::Priming)
+    );
+    assert!(chain.realtime_status().unwrap().dropped_events > dropped);
+    assert_eq!(
+        call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
         processed
     );
     chain.stop_realtime().unwrap();

@@ -193,7 +193,8 @@ impl Chain {
     /// reset as by [`Chain::reset`], which ends the notes the plugins hold and applies a latency
     /// they announced. The helper's worker goes on and numbers the new generation's quanta from
     /// 1; its first output plays as is `latency` callbacks later, as after a start, and the
-    /// first callback ends the notes earlier outputs delivered through `produced`.
+    /// first callback ends the notes earlier outputs delivered through `produced`, and those of
+    /// the event output slots through [`RealtimeEndpoint::slot_events`].
     ///
     /// A plugin whose reset does not return within the control timeout, as when it holds up
     /// the worker, fails it with [`Error::TimedOut`], and the endpoint plays its fallback until

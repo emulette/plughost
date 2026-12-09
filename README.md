@@ -30,7 +30,8 @@ open, or render a file through it.
   run in a helper process. Restart the chain from its last saved state, even while realtime audio
   keeps playing.
 - Instruments: notes with IDs, per-note expression, MIDI 1.0 and SysEx. MIDI clock, start, stop,
-  continue and song position reach CLAP and Audio Unit plugins, and come back from them.
+  continue and song position reach CLAP plugins with MIDI note ports and Audio Units that take
+  MIDI events, and come back from them; VST3 has no event for them.
 - Events routed from plugin to plugin, such as a MIDI effect playing an instrument, with the
   output events of any slot you choose delivered to your app.
 - Sidechains, multiple output buses, channel layouts up to 7.1.4 and 9.1.6, and ambisonics up to

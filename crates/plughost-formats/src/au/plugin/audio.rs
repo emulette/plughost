@@ -412,8 +412,12 @@ fn native_order(layout: Layout) -> Option<&'static [usize]> {
 /// Whether the configuration leaves every output off. A unit renders only when the host asks one
 /// of its outputs for audio, and consumes the MIDI scheduled for it and sends its own only as it
 /// renders; such a unit renders its first output into host scratch, or, without outputs, output 0
-/// into a list of no buffers. A unit that refuses that render, as one built on Apple's v2 `AUBase`
-/// may with `kAudioUnitErr_InvalidElement`, fails each block with its error as any render does.
+/// into a list of no buffers.
+///
+/// Preparation does not try that render, so a unit that refuses it still prepares, and then fails
+/// every block with its render error. A version 2 unit with no output element, built on Apple's
+/// AudioUnitSDK, may do so: `AUBase::DoRender` can throw `kAudioUnitErr_InvalidElement` for output
+/// element 0 when the unit has none.
 pub(super) fn outputs_off(config: &AudioConfig) -> bool {
     !config.outputs.iter().any(|bus| bus.active)
 }

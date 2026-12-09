@@ -59,8 +59,8 @@ impl Chain {
     }
 
     /// Removes the slot and its plugin, whose editor closes; slot numbers after it move one
-    /// down, with their host bypass. The others stay as [`Chain::insert_slot`] keeps them. The last slot is not removed
-    /// (`InputError::EmptyChain`).
+    /// down, with their host bypass. The others stay as [`Chain::insert_slot`] keeps them. The
+    /// last slot is not removed (`InputError::EmptyChain`).
     ///
     /// # Errors
     ///

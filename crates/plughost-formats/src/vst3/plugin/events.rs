@@ -22,7 +22,7 @@ impl Plugin {
             Diagnostic::new(
                 DiagnosticSeverity::Warning,
                 message,
-                None,
+                Some(self.info.id.clone()),
                 None,
                 None,
                 false,

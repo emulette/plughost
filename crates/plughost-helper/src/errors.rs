@@ -77,7 +77,7 @@ pub const REALTIME_RUNNING: &str =
     "the request is refused while the realtime endpoint runs; stop it first";
 pub const REALTIME_NOT_INSTALLED: &str = "no realtime endpoint is installed for the prepared chain";
 pub const REALTIME_NOT_RUNNING: &str = "the realtime endpoint is not running";
-pub const REALTIME_RING: &str = "the realtime ring does not match the prepared chain's precision,     channels, block size or event output slots";
+pub const REALTIME_RING: &str = "the realtime ring does not match the prepared chain's precision, channels, block size or event output slots";
 pub const SHARED_EVENT_SLOTS: &str =
     "the shared audio slots do not hold one output event region per event output slot";
 #[cfg(target_os = "macos")]

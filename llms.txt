@@ -97,18 +97,24 @@ its arguments, starting with the helper executable.
   builds the common serial stereo case. Process blocks with `Chain::process_audio_*`, render
   offline with `render`, or play in realtime through `Chain::realtime_endpoint`. A slot may have
   no active audio output, as a MIDI effect before an instrument does: an Audio Unit prepared so,
-  or one without outputs, still renders every block, into host storage, and sends its MIDI.
+  or one without outputs, still renders every block, into host storage, and sends its MIDI. A
+  unit that refuses that render, as a version 2 unit with no output element may, still prepares
+  and then fails every block.
 - **Events.** An event is a MIDI 1.0 channel message, a song position, clock, start, continue or
   stop message, a system exclusive message, or a note on, note off or note expression, with an
   optional note ID. `EventPortInfo` tells what a port takes (`midi`, `sysex`, `system`,
   `note_expression`, `mpe`): system messages reach CLAP note ports with a MIDI dialect and Audio
-  Units, and come back from them; VST3 has no event for them. Each slot's routes take events from
-  the chain's event inputs or the previous slot's collected outputs (`SlotEventConfig`). The
-  chain's event outputs, in `produced`, are the last slot's.
-  `RoutedChainConfig::with_event_output_slots` chooses earlier slots, such as a MIDI effect
-  before an instrument, whose outputs the application receives too, each slot with a block's
-  budget of its own: `Chain::slot_events` after each block, `Rendered::slot_events` and
-  `Delivery::slot_events` when rendering, and `RealtimeEndpoint::slot_events` after each callback.
+  Units that take MIDI events, and come back from them; VST3 has no event for them. Each slot's
+  routes take events from the chain's event inputs or the previous slot's collected outputs
+  (`SlotEventConfig`). The chain's event outputs, in `produced`, are the last slot's.
+  `RoutedChainConfig::with_event_output_slots` chooses earlier slots, such as a MIDI effect before
+  an instrument, whose outputs the application receives too, each slot with a block's budget of its
+  own: `Chain::slot_events` after each block, `Rendered::slot_events` and `Delivery::slot_events`
+  when rendering, and `RealtimeEndpoint::slot_events` after each callback. `take_parameter_events`
+  returns the plugins' notifications apart from events, among them
+  `ParameterEvent::LatencyChanged`, recorded when a VST3 plugin, a CLAP plugin or a version 2 Audio
+  Unit announces a new latency. The latency a CLAP plugin announces as it activates within a
+  successful preparation is in the chain's timing instead, without this event.
 - **Files.** The `file` feature adds `plughost::file`: `render_wav` renders a WAV file through a
   chain prepared for `f32` into another WAV file a block at a time, converting it to the chain's
   rate and back with an aligned FFT resampler, removing the latency and rendering the tail by

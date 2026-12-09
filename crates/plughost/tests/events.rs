@@ -532,6 +532,16 @@ fn an_earlier_slots_output_events_reach_the_realtime_callback_at_their_offsets()
             sent,
             "{format:?}"
         );
+        // Each missed quantum's events come whole, in order, at offset 0.
+        assert_eq!(own % sent.len(), 0, "{format:?}: {received:?}");
+        let late = Events::from_iter(
+            (0..own / sent.len()).flat_map(|_| sent.iter().map(|event| event.at(0))),
+        );
+        assert_eq!(
+            Events::from_iter(received.iter().take(own)),
+            late,
+            "{format:?}"
+        );
         chain.stop_realtime().unwrap();
     }
 }
@@ -649,6 +659,7 @@ fn timing_messages() -> Events {
 /// The count in each diagnostic about system messages that were not delivered.
 fn undelivered_system_messages(chain: &mut Chain) -> Vec<u64> {
     let prefix = plughost_core::messages::UNDELIVERED_SYSTEM_MESSAGES;
+    let plugin = chain.plugins()[0].id.clone();
     chain
         .take_diagnostics()
         .unwrap()
@@ -657,6 +668,7 @@ fn undelivered_system_messages(chain: &mut Chain) -> Vec<u64> {
         .filter_map(|record| {
             let count = record.message.strip_prefix(prefix)?.trim().parse().unwrap();
             assert_eq!(record.slot, Some(0));
+            assert_eq!(record.plugin.as_ref(), Some(&plugin));
             Some(count)
         })
         .collect()

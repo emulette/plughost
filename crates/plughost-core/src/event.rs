@@ -17,9 +17,12 @@ pub use events::{Events, Iter};
 /// input error. Each slot from the second on also takes the events the previous slot produced
 /// in the block, together with its own input events and automation points; the count applies to
 /// that too. This is known only once the previous slot has processed the block, so a slot that
-/// would take more fails the block, with a processing failure naming that slot, after the earlier
-/// slots processed it. The chain then fails every block until it is reset or prepared again,
-/// because the earlier slots may hold notes they forwarded.
+/// would take more fails the block, with a failure naming that slot, after the earlier slots
+/// processed it: a processing failure, or [`FailureKind::InvalidInput`] when the events outgrow
+/// the block only in that slot's native conversion. The chain then fails every block until it is
+/// reset or prepared again, because the earlier slots may hold notes they forwarded.
+///
+/// [`FailureKind::InvalidInput`]: crate::FailureKind::InvalidInput
 pub const MAX_BLOCK_EVENTS: usize = 4096;
 
 /// Maximum system exclusive bytes, counting each message's F0 and F7, that one block's events may

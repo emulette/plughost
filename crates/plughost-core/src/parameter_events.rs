@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 /// Maximum queued parameter notifications. Past it the oldest record is dropped, but not a
-/// metadata change.
+/// metadata or latency change.
 pub const PARAMETER_EVENT_CAPACITY: usize = 256;
 
 /// Notifications reported by the plugin, in observed order, but for three merges: a value reported
@@ -34,7 +34,9 @@ pub enum ParameterEvent {
     /// Current parameter values should be queried again.
     ValuesChanged,
     /// The plugin reported its persistent state’s dirty status. A version 2 Audio Unit reports
-    /// unsaved changes by announcing `kAudioUnitProperty_ClassInfo`, which is `dirty: true`.
+    /// unsaved changes by announcing `kAudioUnitProperty_ClassInfo`, which is `dirty: true`. A
+    /// unit may announce it after a restore the host made too, as a VST3 plugin may call
+    /// `setDirty` then.
     Dirty {
         /// Whether the plugin reports unsaved changes.
         dirty: bool,
@@ -44,9 +46,11 @@ pub enum ParameterEvent {
     /// `kAudioUnitProperty_Latency`. The latency itself is in the timing, which tells whether it
     /// waits for the plugin to be prepared again or reset. A CLAP plugin announces its latency
     /// while it activates, as CLAP allows: a plugin hosted in-process records it during
-    /// preparation, while a chain reports that latency through the timing of the preparation, not
-    /// through this event. AUv3 units announce no property changes, and a change a version 2
-    /// Audio Unit does not announce is seen only by the timing reads, without this record.
+    /// preparation. A chain reports the latency of a successful preparation through its timing,
+    /// not through this event; the event recorded during a failed preparation stays queued and
+    /// reaches `Chain::take_parameter_events`. AUv3 units announce no property changes, and a
+    /// change a version 2 Audio Unit does not announce is seen only by the timing reads, without
+    /// this record.
     LatencyChanged,
 }
 
@@ -96,8 +100,10 @@ impl Default for Pending {
 }
 
 impl Pending {
-    /// Appends `event`. A full queue drops its oldest record, but not a metadata change: the
-    /// helper refreshes metadata only when one is there, so it outlives the values a flood drops.
+    /// Appends `event`. A full queue drops its oldest record, but not a metadata or latency
+    /// change: the helper refreshes metadata only when one is there, and a latency change tells
+    /// the application that the timing waits for the plugin to be prepared again or reset, so
+    /// both outlive the values a flood drops.
     /// A metadata or latency change already queued stands for another: neither carries data, and
     /// a plugin that announces its latency every block would otherwise fill the queue. A values
     /// change replaces the one queued before it: the values are read again after every record
@@ -113,9 +119,18 @@ impl Pending {
             _ => {}
         }
         if self.events.len() == PARAMETER_EVENT_CAPACITY {
-            // At most one metadata change is queued, so the oldest other record is the first or
-            // the second.
-            let oldest = usize::from(self.events[0] == ParameterEvent::MetadataChanged);
+            // At most one metadata and one latency change are queued, so the oldest other record
+            // is among the first three.
+            let oldest = self
+                .events
+                .iter()
+                .take_while(|queued| {
+                    matches!(
+                        queued,
+                        ParameterEvent::MetadataChanged | ParameterEvent::LatencyChanged
+                    )
+                })
+                .count();
             self.events.remove(oldest);
             self.dropped = self.dropped.saturating_add(1);
         }
@@ -264,6 +279,36 @@ mod tests {
                 .filter(|event| **event == ParameterEvent::MetadataChanged)
                 .count(),
             1
+        );
+        assert!(batch.resync_required);
+    }
+
+    #[test]
+    fn a_latency_change_outlives_a_flood_of_values() {
+        let buffer = ParameterEventBuffer::default();
+        buffer.record(ParameterEvent::LatencyChanged);
+        buffer.record(ParameterEvent::MetadataChanged);
+        for id in 0..2 * PARAMETER_EVENT_CAPACITY as u64 {
+            buffer.record(ParameterEvent::Value {
+                id,
+                normalized: 0.5,
+            });
+        }
+        let batch = buffer.take();
+        assert_eq!(batch.events.len(), PARAMETER_EVENT_CAPACITY);
+        assert_eq!(
+            batch.events[..2],
+            [
+                ParameterEvent::LatencyChanged,
+                ParameterEvent::MetadataChanged
+            ]
+        );
+        assert_eq!(
+            batch.events[2],
+            ParameterEvent::Value {
+                id: PARAMETER_EVENT_CAPACITY as u64 + 2,
+                normalized: 0.5
+            }
         );
         assert!(batch.resync_required);
     }
