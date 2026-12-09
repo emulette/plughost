@@ -382,6 +382,8 @@ function renderChainBar() {
     return;
   }
   const { chain } = open;
+  // While no editor is shown, `shown` names the slot whose editor was to be shown; none is highlighted.
+  const shown = chain.noEditor ? null : chain.shown;
   const remote = open.remote.getState();
   const fixed = page.busy || !remote.chainChangeable;
   const last = chain.plugins.length - 1;
@@ -390,7 +392,7 @@ function renderChainBar() {
       h(
         "span",
         {
-          className: ["slot", index === chain.shown && "shown", slot.bypass && "off", index === page.selected && "selected"]
+          className: ["slot", index === shown && "shown", slot.bypass && "off", index === page.selected && "selected"]
             .filter(Boolean)
             .join(" "),
         },
@@ -400,7 +402,7 @@ function renderChainBar() {
             className: "slot-name",
             title: "Show its editor; click again to pick it for Replace",
             onclick: () => {
-              if (index === chain.shown) {
+              if (index === shown) {
                 page.selected = page.selected === index ? null : index;
                 render();
               } else act(() => change("POST", "/editor", { slot: index }));

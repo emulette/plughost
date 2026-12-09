@@ -330,14 +330,17 @@ impl RemoteSender {
         Ok(())
     }
 
-    /// Opens a session on a free display: loads the chain, opens the first plugin's editor and plays the preview's
-    /// first file through the chain, stopped. A chain a plugin refuses to be prepared with for that file opens without
-    /// the preview, with what it refused in its view.
+    /// Opens a session on a free display: loads the chain, opens the editor of the first plugin that has one a viewer
+    /// can see and plays the preview's first file through the chain, stopped. A plugin without an editor, with an Audio
+    /// Unit v3 editor or with one that draws only in its own window is passed over, so the view's
+    /// [`shown`](crate::View::shown) slot need not be 0. A chain a plugin refuses to be prepared with for that file
+    /// opens without the preview, with what it refused in its view.
     ///
     /// # Errors
     ///
     /// Fails as [`RemoteSender::fits`] does, when no session display is there or every one holds a session,
-    /// and when the session does not start or its start ends before it finishes.
+    /// when no plugin of the chain has an editor a viewer can see, and when the session does not start otherwise
+    /// or its start ends before it finishes.
     pub(crate) async fn open(
         &self,
         chain: Vec<Slot>,

@@ -203,7 +203,9 @@ how to package it on macOS.
 
 On macOS, `plughost-remote-sender` lets a person work a chain's plugin editors from a browser:
 it shows each session on a display of its own, streams the editors' picture and the preview's
-sound over WebRTC, and takes the viewer's pointer and keyboard. The npm package
+sound over WebRTC, and takes the viewer's pointer and keyboard. A session opens on the editor of
+the chain's first plugin that has one a viewer can see, so its shown slot need not be the first;
+a chain in which no plugin has such an editor does not open. The npm package
 `plughost-remote-receiver` is the browser side. The
 [sender's README](https://github.com/emulette/plughost/blob/v0.3.0/crates/plughost-remote-sender/README.md) is the
 guide, from preparing the Mac to the management API, and the

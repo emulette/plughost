@@ -161,6 +161,11 @@ pub struct ChainTold {
     pub shown: usize,
     /// The shown editor's number, which changes when another editor is shown.
     pub editor: u64,
+    /// No editor is shown: the shown slot's editor closed, as when the shown slot was removed or replaced, and no
+    /// slot's editor opened in its place. `shown` is then the slot whose editor was to be shown and `editor` the
+    /// editor that closed, which input does not reach. Left out while an editor is shown.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_editor: bool,
     /// Whether the preview runs.
     pub audio: bool,
 }

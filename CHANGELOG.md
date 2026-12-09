@@ -10,12 +10,19 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 ## [Unreleased]
 
+### Added
+
+- `View::no_editor` and `ChainBody::no_editor`, and an optional `noEditor` in the remote viewer's `hello` and `chain` messages and the management API's chains: no editor is shown, as when the shown slot was removed or replaced and no slot's editor opened in its place.
+
 ### Fixed
 
 - Events a CLAP or VST3 plugin outputs after it exceeds a block's event budget are no longer converted or reported as unconvertible output events. The block fails as before, and the parameter gestures the plugin ends and the notes it stops are still followed.
 - A chain whose preparation fails after its plugins activated, such as one with a plugin that asks to be restarted as it activates, keeps the parameter events they reported while activating for `Chain::take_parameter_events`. They were lost, with no `resync_required`.
 - A helper of another protocol version that exits right after its hello fails `Chain::spawn` and scans with `Error::ProtocolVersion`. On a busy machine it could fail with `Error::Crashed`.
 - `RealtimeStatus::dropped_events` counts the events of a missed output (`FallbackReason::Missed`) the helper had completed when a new generation began. They were dropped without being counted.
+- A remote session whose first plugin has no editor a viewer can see opens on the first plugin that has one, so `View::shown` may be other than 0. Such a chain failed to open; one in which no plugin has such an editor still does.
+- When VideoToolbox cannot make the H.264 encoder at a size, the remote sender tries again when the picture changes size or a viewer asks for a key frame, as a joining viewer does, instead of on every frame, and warns once each time; viewers that join while it fails get the `VIDEO_NOT_STARTED` warning too.
+- After the shown slot of a remote session is removed or replaced, the session shows the first slot whose editor opens, and tells `noEditor` when none does. It reported the removed plugin's closed editor as shown, and input went to it.
 
 ## [0.3.0] - 2026-12-08
 

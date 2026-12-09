@@ -16,10 +16,10 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use plughost::remote::{EDITOR_INSET, Rect, Region};
+use plughost::remote::{EDITOR_INSET, Opened, Rect, Region};
 use plughost::{
-    Chain, ChainLayout, ChainSlot, DiagnosticSeverity, Layout, PluginId, PluginRef, PluginState,
-    ProcessMode, RealtimeConfig, StatePurpose,
+    Chain, ChainLayout, ChainSlot, DiagnosticSeverity, FailureKind, Layout, PluginId, PluginRef,
+    PluginState, ProcessMode, RealtimeConfig, StatePurpose,
 };
 use plughost_capture::Capture;
 use tokio::sync::broadcast;
@@ -280,6 +280,118 @@ fn shifted(index: usize, from: usize, to: usize) -> usize {
         index + 1
     } else {
         index
+    }
+}
+
+/// Takes the slot out of the view. The slots after it move up, the shown one with its editor, and the stereo start
+/// goes with its slot. The removed plugin's editor closed with it: when it was the one shown, no editor is shown until
+/// the plugin that took its place, or the last, or another, shows its own.
+fn remove_from(view: &mut View, slot: usize) {
+    view.plugins.remove(slot);
+    if slot == view.shown {
+        view.no_editor = true;
+        view.shown = view.shown.min(view.plugins.len().saturating_sub(1));
+    } else if slot < view.shown {
+        view.shown -= 1;
+    }
+    view.stereo_from = match view.stereo_from {
+        Some(from) if from == slot => None,
+        Some(from) if from > slot => Some(from - 1),
+        other => other,
+    };
+}
+
+/// Opens, with `open`, the editor of the first of `slots` whose plugin has an editor that opens remotely, and returns
+/// that slot and its editor; none when every slot is passed over. A slot `open` refuses as unsupported is passed over:
+/// its plugin has no editor, or one no viewer can see, as an Audio Unit v3 editor or one that draws only in its own
+/// window.
+///
+/// # Errors
+///
+/// Fails with the error of the first slot `open` fails for otherwise.
+pub fn first_editor(
+    slots: impl IntoIterator<Item = usize>,
+    mut open: impl FnMut(usize) -> Result<Opened, plughost::Error>,
+) -> Result<Option<(usize, Opened)>, plughost::Error> {
+    for slot in slots {
+        match open(slot) {
+            Ok(opened) => return Ok(Some((slot, opened))),
+            Err(error) if error.kind() == FailureKind::Unsupported => {
+                tracing::info!(slot, %error, "{}", errors::NO_REMOTE_EDITOR);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(None)
+}
+
+/// Shows the slot's editor with `open`, which opens it when it is not open, and tells the view: the shown slot and its
+/// editor change together, once it shows. When the shown slot turns out to have no editor that opens remotely, no
+/// editor is shown; any other failure, or a failure for another slot, leaves the view as it was.
+///
+/// # Errors
+///
+/// Fails with [`ChangeError::Plugin`] when `open` fails.
+fn show_in(
+    view: &Mutex<View>,
+    slot: usize,
+    open: impl FnOnce(usize) -> Result<Opened, plughost::Error>,
+) -> Result<Opened, ChangeError> {
+    // The view is not held while the helper opens the editor, which can take long: a viewer's input reads it.
+    let opened = open(slot);
+    let mut view = locks::lock(view);
+    match opened {
+        Ok(opened) => {
+            view.shown = slot;
+            view.editor = opened.editor;
+            view.no_editor = false;
+            Ok(opened)
+        }
+        Err(error) => {
+            if slot == view.shown && error.kind() == FailureKind::Unsupported {
+                view.no_editor = true;
+            }
+            Err(error.into())
+        }
+    }
+}
+
+/// Shows the slot's editor with `open` after a change that closed the shown editor, as [`show_in`] does. When it does
+/// not show and so no editor is, the first other slot whose editor opens is shown in its place, so the view names a
+/// slot and an editor that exist; only when none opens is no editor shown. `editor` then stays the editor that closed.
+///
+/// # Errors
+///
+/// Fails with [`ChangeError::Plugin`] and the slot's own failure when no editor is shown in its place.
+fn show_or_first(
+    view: &Mutex<View>,
+    slot: usize,
+    mut open: impl FnMut(usize) -> Result<Opened, plughost::Error>,
+) -> Result<Opened, ChangeError> {
+    let error = match show_in(view, slot, &mut open) {
+        Ok(opened) => return Ok(opened),
+        Err(error) => error,
+    };
+    let plugins = {
+        let view = locks::lock(view);
+        if !view.no_editor {
+            return Err(error);
+        }
+        view.plugins.len()
+    };
+    match first_editor((0..plugins).filter(|other| *other != slot), &mut open) {
+        Ok(Some((other, opened))) => {
+            let mut view = locks::lock(view);
+            view.shown = other;
+            view.editor = opened.editor;
+            view.no_editor = false;
+            Ok(opened)
+        }
+        Ok(None) => Err(error),
+        Err(other) => {
+            tracing::warn!(%other, "{}", errors::NO_EDITOR_IN_PLACE);
+            Err(error)
+        }
     }
 }
 
@@ -604,14 +716,19 @@ impl Worker {
         self.change(|worker| {
             worker.chain.replace_slot(slot, &chain_slot(plugin))?;
             worker.references[slot] = plugin.plugin.clone();
-            locks::lock(&worker.view).plugins[slot] = Plugin::of(plugin);
+            let mut view = locks::lock(&worker.view);
+            view.plugins[slot] = Plugin::of(plugin);
+            // The replaced plugin's editor closed with it.
+            if slot == view.shown {
+                view.no_editor = true;
+            }
             Ok(Undo::Restore {
                 slot,
                 insert: false,
                 plugin: Box::new(replaced),
             })
         })?;
-        self.show_warned(slot);
+        self.show_in_place(slot);
         Ok(self.told())
     }
 
@@ -620,24 +737,15 @@ impl Worker {
         self.change(|worker| {
             worker.chain.remove_slot(slot)?;
             worker.references.remove(slot);
-            let mut view = locks::lock(&worker.view);
-            view.plugins.remove(slot);
-            // The removed plugin's editor closed with it: the plugin now in its place, or the last, is to be shown.
-            if slot < view.shown || view.shown == view.plugins.len() {
-                view.shown -= 1;
-            }
-            view.stereo_from = match view.stereo_from {
-                Some(from) if from == slot => None,
-                Some(from) if from > slot => Some(from - 1),
-                other => other,
-            };
+            remove_from(&mut locks::lock(&worker.view), slot);
             Ok(Undo::Restore {
                 slot,
                 insert: true,
                 plugin: Box::new(removed),
             })
         })?;
-        self.show_again_warned();
+        let shown = locks::lock(&self.view).shown;
+        self.show_in_place(shown);
         Ok(self.told())
     }
 
@@ -728,14 +836,28 @@ impl Worker {
         }
     }
 
+    /// Shows the slot's editor after a change that may have closed the shown editor, or as [`show_or_first`] does the
+    /// first editor that opens in its place, warning the viewers when none shows.
+    fn show_in_place(&mut self, slot: usize) {
+        let chain = &mut self.chain;
+        match show_or_first(&self.view, slot, |slot| chain.open_remote_editor(slot)) {
+            Ok(opened) => self.make_room(&opened),
+            Err(error) => {
+                session::warn(&self.out, WarningCode::EditorNotShown, &error.to_string());
+            }
+        }
+    }
+
     /// Shows the slot's editor, opening it if it is not open, and makes room for it in the region.
     fn show(&mut self, slot: usize) -> Result<(), ChangeError> {
-        let opened = self.chain.open_remote_editor(slot)?;
-        {
-            let mut view = locks::lock(&self.view);
-            view.shown = slot;
-            view.editor = opened.editor;
-        }
+        let chain = &mut self.chain;
+        let opened = show_in(&self.view, slot, |slot| chain.open_remote_editor(slot))?;
+        self.make_room(&opened);
+        Ok(())
+    }
+
+    /// Grows the region to hold the editor that opened.
+    fn make_room(&mut self, opened: &Opened) {
         let wanted = editor_region(self.tile.rect, opened.width, opened.height);
         let region = *locks::lock(&self.region);
         self.grow_to(Rect::new(
@@ -744,7 +866,6 @@ impl Worker {
             region.width.max(wanted.width),
             region.height.max(wanted.height),
         ));
-        Ok(())
     }
 
     /// The chain as it stands, after telling the viewers.
@@ -822,6 +943,153 @@ mod tests {
             Rect::new(1280.0, 0.0, 1020.0, 635.0)
         );
         assert_eq!(editor_region(tile, 1150.0, 690.0), tile);
+    }
+
+    fn chain_view(titles: &[&str], shown: usize) -> Mutex<View> {
+        Mutex::new(View {
+            plugins: titles
+                .iter()
+                .map(|title| Plugin {
+                    id: PluginId::new(plughost::PluginFormat::Clap, *title),
+                    title: (*title).to_owned(),
+                    bypass: false,
+                })
+                .collect(),
+            shown,
+            editor: plughost::remote::EditorId(7),
+            no_editor: false,
+            audio: true,
+            stereo_from: None,
+            layout: None,
+            refused: None,
+        })
+    }
+
+    /// How the helper refuses an editor no viewer can see.
+    fn no_remote_editor(_slot: usize) -> Result<Opened, plughost::Error> {
+        Err(plughost::Error::Operation {
+            slot: None,
+            failure: plughost::Failure::new(plughost::FailureKind::Unsupported, "no editor"),
+        })
+    }
+
+    fn opened(editor: u64) -> Result<Opened, plughost::Error> {
+        Ok(Opened::new(
+            plughost::remote::EditorId(editor),
+            400.0,
+            300.0,
+        ))
+    }
+
+    #[test]
+    fn removing_the_shown_slot_when_no_other_editor_opens_leaves_no_editor_shown() {
+        let view = chain_view(&["Delay", "Meter"], 0);
+
+        remove_from(&mut locks::lock(&view), 0);
+        let shown = show_or_first(&view, 0, no_remote_editor);
+
+        assert!(shown.is_err());
+        let view = locks::lock(&view).clone();
+        assert!(view.no_editor);
+        assert!(view.shown < view.plugins.len());
+        // The editor that closed stays named, and input to it goes nowhere.
+        assert_eq!(view.editor, plughost::remote::EditorId(7));
+        let told = crate::contract::json(&view.message());
+        crate::contract::assert_matches(&crate::contract::viewer("serverMessage"), &told);
+        assert_eq!(told["noEditor"], serde_json::json!(true));
+    }
+
+    #[test]
+    fn removing_the_shown_slot_before_one_without_an_editor_shows_the_first_editor_that_opens() {
+        let view = chain_view(&["Delay", "Meter", "Reverb"], 0);
+        let mut asked = Vec::new();
+
+        remove_from(&mut locks::lock(&view), 0);
+        let shown = show_or_first(&view, 0, |slot| {
+            asked.push(slot);
+            match slot {
+                1 => opened(8),
+                _ => no_remote_editor(slot),
+            }
+        });
+
+        assert!(shown.is_ok());
+        assert_eq!(asked, [0, 1]);
+        let view = locks::lock(&view).clone();
+        assert_eq!(
+            (view.shown, view.editor, view.no_editor),
+            (1, plughost::remote::EditorId(8), false)
+        );
+        assert_eq!(view.plugins[view.shown].title, "Reverb");
+    }
+
+    #[test]
+    fn removing_the_last_slot_shown_shows_the_one_before_it_or_none() {
+        let view = chain_view(&["Delay", "Meter"], 1);
+
+        remove_from(&mut locks::lock(&view), 1);
+        let to_show = locks::lock(&view).shown;
+        assert!(show_or_first(&view, to_show, no_remote_editor).is_err());
+
+        let view = locks::lock(&view).clone();
+        assert_eq!((view.shown, view.no_editor), (0, true));
+    }
+
+    #[test]
+    fn the_shown_editor_that_fails_to_show_again_for_a_while_stays_shown() {
+        let view = chain_view(&["Delay", "Meter"], 0);
+        let timed_out = |_| Err(plughost::Error::TimedOut { slot: Some(0) });
+
+        assert!(show_or_first(&view, 0, timed_out).is_err());
+
+        let view = locks::lock(&view).clone();
+        assert_eq!(
+            (view.shown, view.editor, view.no_editor),
+            (0, plughost::remote::EditorId(7), false)
+        );
+    }
+
+    #[test]
+    fn the_plugin_that_takes_the_removed_ones_place_shows_its_editor() {
+        let view = chain_view(&["Delay", "Meter", "Reverb"], 0);
+
+        remove_from(&mut locks::lock(&view), 0);
+        let shown = show_or_first(&view, 0, |_| opened(8));
+
+        assert!(shown.is_ok());
+        let view = locks::lock(&view).clone();
+        assert_eq!(
+            (view.shown, view.editor, view.no_editor),
+            (0, plughost::remote::EditorId(8), false)
+        );
+        assert_eq!(view.plugins[0].title, "Meter");
+    }
+
+    #[test]
+    fn removing_a_slot_before_the_shown_one_keeps_its_editor_shown() {
+        let view = chain_view(&["Delay", "Meter", "Reverb"], 2);
+
+        remove_from(&mut locks::lock(&view), 1);
+
+        let view = locks::lock(&view).clone();
+        assert_eq!(
+            (view.shown, view.editor, view.no_editor),
+            (1, plughost::remote::EditorId(7), false)
+        );
+        assert_eq!(view.plugins[view.shown].title, "Reverb");
+    }
+
+    #[test]
+    fn another_slots_editor_that_does_not_show_leaves_the_shown_one() {
+        let view = chain_view(&["Delay", "Meter"], 0);
+
+        assert!(show_in(&view, 1, no_remote_editor).is_err());
+
+        let view = locks::lock(&view).clone();
+        assert_eq!(
+            (view.shown, view.editor, view.no_editor),
+            (0, plughost::remote::EditorId(7), false)
+        );
     }
 
     /// The preview through real plugins in the helper, with Apple's AUPeakLimiter, which every Mac has and which has
@@ -986,6 +1254,7 @@ mod tests {
                 }],
                 shown: 0,
                 editor: EditorId(0),
+                no_editor: false,
                 audio: false,
                 stereo_from,
                 layout: None,

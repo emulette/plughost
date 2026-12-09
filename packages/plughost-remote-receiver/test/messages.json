@@ -26,6 +26,7 @@
         false
       ],
       "editor": 7,
+      "noEditor": true,
       "plugins": [
         "Vendor Plugin"
       ],

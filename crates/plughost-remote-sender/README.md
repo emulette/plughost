@@ -31,8 +31,11 @@ A session goes like this:
 1. **Open.** The application's server calls `POST /sessions` with the chain: each slot's plugin, an
    optional reference to the state it starts in, and whether it is bypassed. The sender asks the
    application for those states and the preview's first file, then takes a free session display,
-   starts the helper, loads the chain and shows the first plugin's editor. The answer holds the
-   session's number, its region size and its idle limit.
+   starts the helper, loads the chain and shows the editor of the first plugin that has one a
+   viewer can see. A plugin without an editor, with an Audio Unit v3 editor or with one that draws
+   only in its own window is passed over, so the chain's `shown` slot need not be 0, and a chain
+   in which no plugin has such an editor does not open. The answer holds the chain, the session's
+   number, its region size and its idle limit.
 2. **Join.** The application's server asks `POST /sessions/{id}/token` for each connection and
    hands the token and ICE servers to its page. The receiver posts its offer to the signaling
    endpoint with the token, which admits that one offer.
@@ -195,7 +198,11 @@ see the key. Requests and answers are JSON, described by the JSON Schema
 | `POST /sessions/{id}/confirm` | Saves every slot's state where `{states: [reference, …]}` says, and answers each state's plugin, size, SHA-256 and bypass |
 | `POST /sessions/{id}/token` | A token for one viewer connection, with its ICE servers |
 
-A change answers with the chain as it then stands. A refusal answers `{"error": message}`, with
+A change answers with the chain as it then stands. When the shown slot is removed or replaced and
+the plugin that takes its place has no editor a viewer can see, the first slot whose editor opens
+is shown instead. When none opens, the chain holds `"noEditor": true` and no editor is shown until
+one is: by `POST /sessions/{id}/editor`, or by an insert or replace whose plugin's editor opens.
+Showing a slot without such an editor answers 502. A refusal answers `{"error": message}`, with
 an optional `code`, and for a refused layout the slot and its main input and output:
 
 - 400: opening a chain of no plugin or too many, a slot or stereo start the chain does not have,
@@ -262,7 +269,7 @@ receiver can force TURN with `iceTransportPolicy: "relay"`, to test a relay.
 | --- | --- |
 | The sender does not start: no session display | No active display besides the built-in and main ones. Plug in a dummy, hold a virtual display, or check `SenderConfig::displays` |
 | Opening answers 502 `START_FAILED` | The error it gives; Screen Recording for the sender's process |
-| The session opens but no picture comes, with a `VIDEO_NOT_STARTED` warning | The warning's detail, such as an H.264 encoder VideoToolbox did not make |
+| The session opens but no picture comes, with a `VIDEO_NOT_STARTED` warning | The warning's detail, such as an H.264 encoder VideoToolbox did not make. A viewer that joins later gets the warning too; the sender tries again when the captured picture changes size or a viewer joins or asks for a key frame |
 | Moving the Mac's own mouse changes the editor | Accessibility for the process that starts the helper |
 | A plugin's load hangs | A permission prompt, such as Documents folder access, waiting at the Mac |
 | Viewers outside the network do not connect | An ICE provider with TURN; try `relay` to check the TURN server alone |

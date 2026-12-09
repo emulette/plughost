@@ -57,6 +57,11 @@ pub struct ChainBody {
     pub plugins: Vec<SlotBody>,
     /// The slot whose editor is shown.
     pub shown: usize,
+    /// No editor is shown: the shown slot's editor closed, as when the shown slot was removed or replaced, and no
+    /// slot's editor opened in its place. `shown` is then the slot whose editor was to be shown. Left out while an
+    /// editor is shown.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_editor: bool,
     /// Whether the preview runs.
     pub audio: bool,
     /// The slot whose plugin turns a mono chain stereo.

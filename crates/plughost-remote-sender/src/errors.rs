@@ -25,6 +25,10 @@ pub(crate) const NOT_UNDONE: &str = "a refused change was not undone";
 pub(crate) const NO_UNDO_STATE: &str =
     "the plugin's state was not saved, so undoing the change loads it as it loads";
 pub(crate) const PREVIEW_NOT_STARTED: &str = "the preview did not start again";
+pub(crate) const NO_REMOTE_EDITOR: &str =
+    "the plugin has no editor that opens remotely, so the session passes over its slot";
+pub(crate) const NO_EDITOR_IN_PLACE: &str =
+    "no other slot's editor was shown in place of the one that closed";
 
 pub(crate) const UNAUTHORIZED: &str = "the management key is missing or wrong";
 pub(crate) const NO_PLUGIN: &str = "a plugin of the chain is not installed";
@@ -49,6 +53,7 @@ const HTTP_CLIENT: &str = "the HTTP client for Cloudflare's TURN service could n
 const CAPTURE_NOT_LISTED: &str =
     "the helper's editor window was not listed for capture within 5 seconds";
 const PANEL_FOLDER: &str = "the folder file panels answer from could not be made";
+const NO_EDITOR: &str = "no plugin of the chain has an editor that opens remotely";
 const THREAD: &str = "a thread of the session could not start";
 
 const TURN_UNREACHABLE: &str = "Cloudflare could not be reached for TURN credentials";
@@ -114,6 +119,8 @@ pub(crate) enum SessionError {
     Capture(CaptureError),
     /// The window server did not list the editor's window in time.
     NotListed,
+    /// No plugin of the chain has an editor that opens remotely.
+    NoEditor,
     PanelFolder(io::Error),
     Thread(io::Error),
 }
@@ -124,6 +131,7 @@ impl fmt::Display for SessionError {
             Self::Plugin(error) => error.fmt(f),
             Self::Capture(error) => error.fmt(f),
             Self::NotListed => f.write_str(CAPTURE_NOT_LISTED),
+            Self::NoEditor => f.write_str(NO_EDITOR),
             Self::PanelFolder(error) => write!(f, "{PANEL_FOLDER}: {error}"),
             Self::Thread(error) => write!(f, "{THREAD}: {error}"),
         }

@@ -229,8 +229,8 @@ pub(crate) struct Confirm {
 }
 
 /// The chain as the management API tells it: each slot's plugin, whether it is off and the main input and output it
-/// is prepared with (none while the chain is not prepared), the shown editor, whether the preview runs, the stereo
-/// start, and what a plugin refused when the chain could not be prepared for the preview.
+/// is prepared with (none while the chain is not prepared), the shown editor or that none is, whether the preview runs,
+/// the stereo start, and what a plugin refused when the chain could not be prepared for the preview.
 pub fn chain(view: &View) -> ChainBody {
     let plugins = view
         .plugins
@@ -259,6 +259,7 @@ pub fn chain(view: &View) -> ChainBody {
     ChainBody {
         plugins,
         shown: view.shown,
+        no_editor: view.no_editor,
         audio: view.audio,
         stereo_from: view.stereo_from,
         refused: view.refused.map(|refusal| RefusedBody {
@@ -702,6 +703,7 @@ mod tests {
             ],
             shown: 1,
             editor: EditorId(7),
+            no_editor: false,
             audio: true,
             stereo_from: Some(1),
             layout: Some(ChainLayout::widened(Layout::Mono, 2, 1, Layout::Stereo)),
@@ -713,6 +715,7 @@ mod tests {
         contract::assert_matches(&contract::management("chainResponse"), &told);
         assert_eq!(told["stereoFrom"], json!(1));
         assert_eq!(told["refused"], Value::Null);
+        assert_eq!(told.get("noEditor"), None);
         assert_eq!(told["plugins"][0]["bypass"], json!(true));
         assert_eq!(
             (&told["plugins"][0]["input"], &told["plugins"][0]["output"]),
@@ -733,6 +736,7 @@ mod tests {
             ],
             shown: 1,
             editor: EditorId(7),
+            no_editor: false,
             audio: false,
             stereo_from: None,
             layout: Some(ChainLayout::uniform(Layout::Stereo, 1)),
@@ -752,11 +756,32 @@ mod tests {
     }
 
     #[test]
+    fn a_chain_that_shows_no_editor_tells_it() {
+        let view = View {
+            plugins: vec![plugin("FabFilter Pro-Q 4", false)],
+            shown: 0,
+            editor: EditorId(7),
+            no_editor: true,
+            audio: true,
+            stereo_from: None,
+            layout: Some(ChainLayout::uniform(Layout::Stereo, 1)),
+            refused: None,
+        };
+
+        let told = crate::contract::json(&chain(&view));
+
+        contract::assert_matches(&contract::management("chainResponse"), &told);
+        assert_eq!(told["shown"], json!(0));
+        assert_eq!(told["noEditor"], json!(true));
+    }
+
+    #[test]
     fn a_chain_not_prepared_tells_what_was_refused() {
         let view = View {
             plugins: vec![plugin("FabFilter Pro-Q 4", false)],
             shown: 0,
             editor: EditorId(7),
+            no_editor: false,
             audio: false,
             stereo_from: Some(0),
             layout: None,
@@ -783,6 +808,7 @@ mod tests {
             plugins: vec![plugin("FabFilter Pro-Q 4", false)],
             shown: 0,
             editor: EditorId(7),
+            no_editor: false,
             audio: true,
             stereo_from: None,
             layout: Some(ChainLayout::uniform(Layout::Mono, 1)),

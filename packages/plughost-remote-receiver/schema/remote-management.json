@@ -164,6 +164,10 @@
           "description": "Whether the preview runs.",
           "type": "boolean"
         },
+        "noEditor": {
+          "description": "No editor is shown: the shown slot's editor closed, as when the shown slot was removed or replaced, and no\nslot's editor opened in its place. `shown` is then the slot whose editor was to be shown. Left out while an\neditor is shown.",
+          "type": "boolean"
+        },
         "plugins": {
           "description": "The slots, in order.",
           "items": {
@@ -663,6 +667,10 @@
           "minimum": 0,
           "type": "integer"
         },
+        "noEditor": {
+          "description": "No editor is shown: the shown slot's editor closed, as when the shown slot was removed or replaced, and no\nslot's editor opened in its place. `shown` is then the slot whose editor was to be shown. Left out while an\neditor is shown.",
+          "type": "boolean"
+        },
         "plugins": {
           "description": "The slots, in order.",
           "items": {
@@ -1017,6 +1025,10 @@
           "properties": {
             "audio": {
               "description": "Whether the preview runs.",
+              "type": "boolean"
+            },
+            "noEditor": {
+              "description": "No editor is shown: the shown slot's editor closed, as when the shown slot was removed or replaced, and no\nslot's editor opened in its place. `shown` is then the slot whose editor was to be shown. Left out while an\neditor is shown.",
               "type": "boolean"
             },
             "plugins": {

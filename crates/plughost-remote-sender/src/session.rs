@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use plughost::remote::{self, EditorId, Notice, PanelRequest, Rect, Region};
+use plughost::remote::{self, EditorId, Notice, Opened, PanelRequest, Rect, Region};
 use plughost::{
     Chain, ChainCanceller, ChainLayout, ChainSlot, HelperMonitor, HostIdentity, PluginId,
     PluginRef, PluginState, SpawnOptions, Timeouts,
@@ -132,10 +132,15 @@ impl Plugin {
 pub struct View {
     /// The plugins, in slot order.
     pub plugins: Vec<Plugin>,
-    /// The slot whose editor is shown.
+    /// The slot whose editor is shown. A session starts showing the first slot whose plugin has an editor that opens
+    /// remotely, which need not be slot 0.
     pub shown: usize,
     /// The shown editor, which a viewer's input goes to.
     pub editor: EditorId,
+    /// Whether no editor is shown: the shown slot's editor closed, as when the shown slot was removed or replaced,
+    /// and no slot's editor opened in its place. `shown` is then the slot whose editor was to be shown and `editor`
+    /// the editor that closed, which input does not reach, until a slot's editor is shown.
+    pub no_editor: bool,
     /// Whether the preview runs.
     pub audio: bool,
     /// The slot whose plugin turns a mono chain stereo.
@@ -159,6 +164,7 @@ impl View {
             stereo_from: self.stereo_from,
             shown: self.shown,
             editor: self.editor.0,
+            no_editor: self.no_editor,
             audio: self.audio,
         }
     }
@@ -195,7 +201,7 @@ pub struct RemoteSession {
     input: Arc<AtomicU64>,
     /// When a viewer last gave input, or the session started.
     last_input: Mutex<Instant>,
-    encoder: Arc<Mutex<Option<Encoder>>>,
+    video: Arc<Mutex<Video<Encoder>>>,
     latest: Arc<Mutex<Latest>>,
     /// Why the helper's connection was lost, once it was; the sender then ends the session.
     failure: Arc<Mutex<Option<String>>>,
@@ -333,14 +339,134 @@ fn start_capture(
     }
 }
 
+/// Opens, with `open`, the editor of the first of the chain's `slots` plugins that has one a viewer can see, as
+/// [`worker::first_editor`] picks it, and returns that slot and its editor.
+///
+/// # Errors
+///
+/// Fails with [`SessionError::NoEditor`] when no plugin has such an editor, and with [`SessionError::Plugin`] when the
+/// helper or a plugin fails otherwise.
+fn first_editor(
+    slots: usize,
+    open: impl FnMut(usize) -> Result<Opened, plughost::Error>,
+) -> Result<(usize, Opened), SessionError> {
+    worker::first_editor(0..slots, open)?.ok_or(SessionError::NoEditor)
+}
+
+/// The size of the frames a video encoder takes.
+trait FrameEncoder {
+    fn width(&self) -> usize;
+    fn height(&self) -> usize;
+}
+
+impl FrameEncoder for Encoder {
+    fn width(&self) -> usize {
+        Encoder::width(self)
+    }
+
+    fn height(&self) -> usize {
+        Encoder::height(self)
+    }
+}
+
+/// Why the last encoder was not made, and the frame size it was for.
+struct NotMade {
+    width: usize,
+    height: usize,
+    detail: String,
+}
+
+/// A session's video: the encoder for the capture's frames, and why the last one was not made. An encoder that cannot
+/// be made at a size, as when the machine's hardware encoding sessions run out, is not tried again for each frame of
+/// that size: that would take as long and warn the viewers with every frame.
+struct Video<E> {
+    encoder: Option<E>,
+    /// Why the last encoder was not made; cleared once one is made, or the one there is fits the frames again.
+    not_made: Option<NotMade>,
+    /// A viewer asked for a key frame since the last encoder was not made, so the next frame tries again at any size.
+    retry: bool,
+}
+
+impl<E: FrameEncoder> Video<E> {
+    fn new() -> Self {
+        Self {
+            encoder: None,
+            not_made: None,
+            retry: false,
+        }
+    }
+
+    /// The encoder for a frame of `width` by `height` pixels, made by `make` when the one there is is for another
+    /// size or there is none. When `make` fails, `warn` takes why, and frames of that size go unencoded without trying
+    /// again until a viewer asks for a key frame; a frame of another size tries again at once.
+    fn encoder_for<M: std::fmt::Display>(
+        &mut self,
+        width: usize,
+        height: usize,
+        make: impl FnOnce() -> Result<E, M>,
+        warn: impl FnOnce(&str),
+    ) -> Option<&E> {
+        let fits = |encoder: &E| encoder.width() == width && encoder.height() == height;
+        if self.encoder.as_ref().is_some_and(fits) {
+            // Frames of a size another encoder was refused for are gone: the video plays again.
+            self.not_made = None;
+            self.retry = false;
+            return self.encoder.as_ref();
+        }
+        let refused = self
+            .not_made
+            .as_ref()
+            .is_some_and(|not_made| not_made.width == width && not_made.height == height);
+        if refused && !self.retry {
+            return None;
+        }
+        self.retry = false;
+        match make() {
+            Ok(made) => {
+                self.not_made = None;
+                self.encoder = Some(made);
+                self.encoder.as_ref()
+            }
+            Err(error) => {
+                let detail = error.to_string();
+                warn(&detail);
+                self.not_made = Some(NotMade {
+                    width,
+                    height,
+                    detail,
+                });
+                None
+            }
+        }
+    }
+
+    /// Notes a viewer's request for a key frame, which tries again to make an encoder that was not made, and returns
+    /// the encoder there is to encode one.
+    fn key_frame(&mut self) -> Option<&E> {
+        if self.not_made.is_some() {
+            self.retry = true;
+        }
+        self.encoder.as_ref()
+    }
+
+    /// The warning that tells a viewer that joins why the last encoder was not made, until one is.
+    fn warning(&self) -> Option<ToViewer> {
+        self.not_made
+            .as_ref()
+            .map(|not_made| protocol::warning(WarningCode::VideoNotStarted, &not_made.detail))
+    }
+}
+
 impl RemoteSession {
-    /// Starts the session; blocks while the chain loads and the editor of its first plugin opens.
+    /// Starts the session; blocks while the chain loads and the editor of its first plugin that has one opens, as
+    /// [`first_editor`] picks it.
     ///
     /// # Errors
     ///
-    /// Fails when the helper or a plugin refuses the chain, its region or its editor, when the capture
-    /// does not start or the window server does not list the editor's window in time, when the panel
-    /// folder cannot be made, or when a thread does not start.
+    /// Fails when the helper or a plugin refuses the chain or its region, when no plugin's editor opens
+    /// remotely, when the helper or a plugin fails opening one, when the capture does not start or the
+    /// window server does not list the editor's window in time, when the panel folder cannot be made, or
+    /// when a thread does not start.
     pub(crate) fn start(setup: Setup) -> Result<Arc<Self>, SessionError> {
         let mut options = SpawnOptions::new(setup.host.clone(), setup.timeouts);
         options.remote = true;
@@ -348,7 +474,8 @@ impl RemoteSession {
         let mut chain = Chain::spawn(&setup.helper, &slots, &options)?;
         let tile = Region::new(setup.display, setup.tile_rect);
         chain.set_remote_region(tile)?;
-        let opened = chain.open_remote_editor(0)?;
+        let (shown, opened) =
+            first_editor(setup.chain.len(), |slot| chain.open_remote_editor(slot))?;
         let rect = worker::editor_region(setup.tile_rect, opened.width, opened.height);
         let region = Region::new(setup.display, rect);
         chain.set_remote_region(region)?;
@@ -356,8 +483,9 @@ impl RemoteSession {
         let (out, _) = broadcast::channel(BACKLOG);
         let view = Arc::new(Mutex::new(View {
             plugins: setup.chain.iter().map(Plugin::of).collect(),
-            shown: 0,
+            shown,
             editor: opened.editor,
+            no_editor: false,
             audio: false,
             stereo_from: setup.stereo_from,
             layout: None,
@@ -415,37 +543,29 @@ impl RemoteSession {
         }
 
         let input = Arc::new(AtomicU64::new(0));
-        let encoder: Arc<Mutex<Option<Encoder>>> = Arc::new(Mutex::new(None));
+        let video: Arc<Mutex<Video<Encoder>>> = Arc::new(Mutex::new(Video::new()));
         let bit_rate = setup.bit_rate;
         let on_frame = {
-            let encoder = Arc::clone(&encoder);
+            let video = Arc::clone(&video);
             let input = Arc::clone(&input);
             let out = out.clone();
             move |frame: Frame| {
-                let mut encoder = locks::lock(&encoder);
-                let fits = encoder.as_ref().is_some_and(|encoder| {
-                    encoder.width() == frame.width() && encoder.height() == frame.height()
-                });
-                if !fits {
+                let mut video = locks::lock(&video);
+                let (width, height) = (frame.width(), frame.height());
+                let make = || {
                     let sink = out.clone();
-                    let created = Encoder::try_new(
-                        frame.width(),
-                        frame.height(),
+                    Encoder::try_new(
+                        width,
+                        height,
                         bit_rate,
                         Box::new(move |encoded| {
                             // No viewer is connected when the send fails.
                             let _ = sink.send(Out::Video(Arc::new(encoded)));
                         }),
-                    );
-                    match created {
-                        Ok(created) => *encoder = Some(created),
-                        Err(error) => {
-                            warn(&out, WarningCode::VideoNotStarted, &error.to_string());
-                            return;
-                        }
-                    }
-                }
-                if let Some(encoder) = encoder.as_ref() {
+                    )
+                };
+                let warned = |detail: &str| warn(&out, WarningCode::VideoNotStarted, detail);
+                if let Some(encoder) = video.encoder_for(width, height, make, warned) {
                     encoder.encode(&frame, input.load(Ordering::Relaxed));
                 }
             }
@@ -483,7 +603,7 @@ impl RemoteSession {
             out: out.clone(),
             input,
             last_input: Mutex::new(started),
-            encoder,
+            video,
             latest,
             failure,
             requests: Mutex::new(Some(requests)),
@@ -764,9 +884,14 @@ impl RemoteSession {
     /// current state. The `hello` tells the viewer the state that follows replaces what it holds.
     pub(crate) fn welcome(&self) -> Vec<ToViewer> {
         let region = self.region();
-        let scale = locks::lock(&self.encoder)
-            .as_ref()
-            .map_or(1.0, |encoder| encoder.width() as f64 / region.width);
+        let (scale, video) = {
+            let video = locks::lock(&self.video);
+            let scale = video
+                .encoder
+                .as_ref()
+                .map_or(1.0, |encoder| encoder.width() as f64 / region.width);
+            (scale, video.warning())
+        };
         let idle = Instant::now().saturating_duration_since(*locks::lock(&self.last_input));
         let mut messages = vec![
             hello(
@@ -791,6 +916,8 @@ impl RemoteSession {
                 .cloned()
                 .map(|panel| ToViewer::Panel { panel }),
         );
+        // The capture starts before any viewer joins, so the viewers told when the encoder was not made may be none.
+        messages.extend(video);
         messages
     }
 
@@ -838,16 +965,18 @@ impl RemoteSession {
         None
     }
 
-    /// Encodes the picture again as a key frame, for a viewer that has just joined or lost frames.
+    /// Encodes the picture again as a key frame, for a viewer that has just joined or lost frames. While the last
+    /// encoder was not made, the next frame tries to make one again, whatever its size.
     pub(crate) fn key_frame(&self) {
-        if let Some(encoder) = locks::lock(&self.encoder).as_ref() {
+        if let Some(encoder) = locks::lock(&self.video).key_frame() {
             encoder.key_frame();
         }
     }
 
     /// The encoder's totals, as the `stats` message viewers show.
     pub(crate) fn stats(&self) -> ToViewer {
-        let totals: Totals = locks::lock(&self.encoder)
+        let totals: Totals = locks::lock(&self.video)
+            .encoder
             .as_ref()
             .map(Encoder::totals)
             .unwrap_or_default();
@@ -891,6 +1020,7 @@ fn stats(totals: &Totals, uptime: Duration) -> ToViewer {
 
 #[cfg(test)]
 mod tests {
+    use plughost::FailureKind;
     use serde_json::json;
 
     use super::*;
@@ -942,6 +1072,7 @@ mod tests {
             }],
             shown: 0,
             editor: EditorId(7),
+            no_editor: false,
             audio: true,
             stereo_from: None,
             layout: None,
@@ -974,6 +1105,155 @@ mod tests {
         assert_eq!(told["scale"], json!(2.0));
         assert_eq!(told["idleLimitMs"], json!(300_000));
         assert_eq!(told["idleLeftMs"], json!(60_000));
+    }
+
+    fn failed(kind: FailureKind) -> plughost::Error {
+        plughost::Error::Operation {
+            slot: None,
+            failure: plughost::Failure::new(kind, "refused"),
+        }
+    }
+
+    fn opened(editor: u64) -> Opened {
+        Opened::new(EditorId(editor), 400.0, 300.0)
+    }
+
+    #[test]
+    fn a_session_starts_on_the_first_slot_whose_editor_opens() {
+        let mut asked = Vec::new();
+
+        let first = first_editor(3, |slot| {
+            asked.push(slot);
+            match slot {
+                0 => Err(failed(FailureKind::Unsupported)),
+                _ => Ok(opened(4)),
+            }
+        });
+
+        assert!(matches!(first, Ok((1, first)) if first.editor == EditorId(4)));
+        assert_eq!(asked, [0, 1]);
+    }
+
+    #[test]
+    fn a_session_whose_plugins_have_no_editor_that_opens_does_not_start() {
+        let first = first_editor(2, |_| Err(failed(FailureKind::Unsupported)));
+
+        assert!(matches!(first, Err(SessionError::NoEditor)));
+    }
+
+    #[test]
+    fn an_editor_that_fails_otherwise_fails_the_start() {
+        let mut asked = Vec::new();
+
+        let first = first_editor(2, |slot| {
+            asked.push(slot);
+            Err(failed(FailureKind::Load))
+        });
+
+        assert!(matches!(first, Err(SessionError::Plugin(_))));
+        assert_eq!(asked, [0]);
+    }
+
+    /// An encoder that only knows its size.
+    struct Fixed(usize, usize);
+
+    impl FrameEncoder for Fixed {
+        fn width(&self) -> usize {
+            self.0
+        }
+
+        fn height(&self) -> usize {
+            self.1
+        }
+    }
+
+    #[test]
+    fn an_encoder_refused_at_a_size_is_tried_and_warned_once_and_told_to_viewers_that_join() {
+        let mut video = Video::<Fixed>::new();
+        let (mut tries, mut warnings) = (0, 0);
+
+        for _ in 0..5 {
+            let encoder = video.encoder_for(
+                1000,
+                600,
+                || {
+                    tries += 1;
+                    Err("no hardware session")
+                },
+                |_| warnings += 1,
+            );
+            assert!(encoder.is_none());
+        }
+
+        assert_eq!((tries, warnings), (1, 1));
+        let told = contract::json(
+            &video
+                .warning()
+                .expect("the failure, for a viewer that joins"),
+        );
+        contract::assert_matches(&contract::viewer("serverMessage"), &told);
+        assert_eq!(told["code"], json!("VIDEO_NOT_STARTED"));
+        assert_eq!(told["detail"], json!("no hardware session"));
+
+        let encoder = video.encoder_for(
+            1000,
+            640,
+            || Ok::<_, &str>(Fixed(1000, 640)),
+            |_| panic!("no warning"),
+        );
+        assert!(encoder.is_some_and(|encoder| encoder.height() == 640));
+        assert!(video.warning().is_none());
+    }
+
+    #[test]
+    fn a_size_refused_after_one_that_encodes_is_forgotten_once_the_size_comes_back() {
+        let mut video = Video::<Fixed>::new();
+        let made = || Ok::<_, &str>(Fixed(1000, 600));
+        assert!(video.encoder_for(1000, 600, made, |_| {}).is_some());
+        let refused = video.encoder_for(1000, 640, || Err("no hardware session"), |_| {});
+        assert!(refused.is_none());
+        assert!(video.warning().is_some());
+
+        let encoder = video.encoder_for(
+            1000,
+            600,
+            || -> Result<Fixed, &str> { panic!("the encoder there is fits") },
+            |_| panic!("no warning"),
+        );
+
+        assert!(encoder.is_some_and(|encoder| encoder.height() == 600));
+        assert!(video.warning().is_none());
+    }
+
+    #[test]
+    fn a_key_frame_request_tries_a_refused_size_again() {
+        let mut video = Video::<Fixed>::new();
+        let refuse = || Err("no hardware session");
+        assert!(video.encoder_for(1000, 600, refuse, |_| {}).is_none());
+
+        let mut warnings = 0;
+        assert!(video.key_frame().is_none());
+        assert!(
+            video
+                .encoder_for(1000, 600, refuse, |_| warnings += 1)
+                .is_none()
+        );
+        assert!(
+            video
+                .encoder_for(1000, 600, refuse, |_| warnings += 1)
+                .is_none()
+        );
+        assert_eq!(warnings, 1);
+
+        assert!(video.key_frame().is_none());
+        let encoder = video.encoder_for(
+            1000,
+            600,
+            || Ok::<_, &str>(Fixed(1000, 600)),
+            |_| panic!("no warning"),
+        );
+        assert!(encoder.is_some());
+        assert!(video.warning().is_none());
     }
 
     #[test]

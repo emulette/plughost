@@ -308,6 +308,10 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "minimum": 0,
           "type": "integer"
         },
+        "noEditor": {
+          "description": "No editor is shown: the shown slot's editor closed, as when the shown slot was removed or replaced, and no\nslot's editor opened in its place. `shown` is then the slot whose editor was to be shown and `editor` the\neditor that closed, which input does not reach. Left out while an editor is shown.",
+          "type": "boolean"
+        },
         "plugins": {
           "description": "Each slot's plugin title, in slot order.",
           "items": {
@@ -394,6 +398,10 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "noEditor": {
+          "description": "No editor is shown: the shown slot's editor closed, as when the shown slot was removed or replaced, and no\nslot's editor opened in its place. `shown` is then the slot whose editor was to be shown and `editor` the\neditor that closed, which input does not reach. Left out while an editor is shown.",
+          "type": "boolean"
         },
         "plugins": {
           "description": "Each slot's plugin title, in slot order.",

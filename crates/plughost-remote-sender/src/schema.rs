@@ -217,6 +217,7 @@ fn every_server_message() -> Vec<ToViewer> {
         stereo_from: None,
         shown: 0,
         editor: 7,
+        no_editor: false,
         audio: true,
     };
     let item = MenuItemTold {
@@ -241,6 +242,7 @@ fn every_server_message() -> Vec<ToViewer> {
         ToViewer::Chain {
             chain: ChainTold {
                 stereo_from: Some(0),
+                no_editor: true,
                 ..chain
             },
         },
@@ -430,6 +432,7 @@ fn every_management_answer_is_one_its_schema_takes() {
     let chain = ChainBody {
         plugins: Vec::new(),
         shown: 0,
+        no_editor: true,
         audio: false,
         stereo_from: None,
         refused: None,

@@ -75,6 +75,12 @@ export type ServerMessage =
        */
       idleLimitMs: number;
       /**
+       * No editor is shown: the shown slot's editor closed, as when the shown slot was removed or replaced, and no
+       * slot's editor opened in its place. `shown` is then the slot whose editor was to be shown and `editor` the
+       * editor that closed, which input does not reach. Left out while an editor is shown.
+       */
+      noEditor?: boolean;
+      /**
        * Each slot's plugin title, in slot order.
        */
       plugins: string[];
@@ -117,6 +123,12 @@ export type ServerMessage =
        * The shown editor's number, which changes when another editor is shown.
        */
       editor: number;
+      /**
+       * No editor is shown: the shown slot's editor closed, as when the shown slot was removed or replaced, and no
+       * slot's editor opened in its place. `shown` is then the slot whose editor was to be shown and `editor` the
+       * editor that closed, which input does not reach. Left out while an editor is shown.
+       */
+      noEditor?: boolean;
       /**
        * Each slot's plugin title, in slot order.
        */
@@ -640,6 +652,12 @@ export interface ChainResponse {
    */
   audio: boolean;
   /**
+   * No editor is shown: the shown slot's editor closed, as when the shown slot was removed or replaced, and no
+   * slot's editor opened in its place. `shown` is then the slot whose editor was to be shown. Left out while an
+   * editor is shown.
+   */
+  noEditor?: boolean;
+  /**
    * The slots, in order.
    */
   plugins: ChainSlot[];
@@ -781,6 +799,12 @@ export interface OpenResponse {
   height: number;
   idleLimitMs: number;
   /**
+   * No editor is shown: the shown slot's editor closed, as when the shown slot was removed or replaced, and no
+   * slot's editor opened in its place. `shown` is then the slot whose editor was to be shown. Left out while an
+   * editor is shown.
+   */
+  noEditor?: boolean;
+  /**
    * The slots, in order.
    */
   plugins: ChainSlot[];
@@ -875,6 +899,12 @@ export interface SessionInfo {
    * Whether the preview runs.
    */
   audio: boolean;
+  /**
+   * No editor is shown: the shown slot's editor closed, as when the shown slot was removed or replaced, and no
+   * slot's editor opened in its place. `shown` is then the slot whose editor was to be shown. Left out while an
+   * editor is shown.
+   */
+  noEditor?: boolean;
   /**
    * The slots, in order.
    */
