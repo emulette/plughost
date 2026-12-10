@@ -1,6 +1,7 @@
 #requires -Version 7.0
 # Windows counterpart of verify-macos.sh: builds the test assets and helper, then runs every test,
-# formatting, Clippy, documentation and dependency check. Stops at the first failure.
+# Clippy and documentation. Formatting and the dependency check do not depend on the platform, so
+# verify-macos.sh alone runs them. Stops at the first failure.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 
@@ -30,12 +31,10 @@ try {
             '--skip', 'the_run_reports_the_processing_time_of_a_plugin_that_takes_long')
     }
     Invoke-Step 'cargo' (@('test', '--workspace', '--locked', '--', '--include-ignored') + $skip)
-    Invoke-Step 'cargo' @('fmt', '--all', '--', '--check')
     Invoke-Step 'cargo' @('clippy', '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings')
     $env:RUSTDOCFLAGS = '-D warnings'
     Invoke-Step 'cargo' @('doc', '--workspace', '--no-deps', '--locked')
     Remove-Item Env:RUSTDOCFLAGS
-    Invoke-Step 'cargo' @('deny', '--locked', '--all-features', 'check', 'licenses', 'bans', 'sources')
 }
 finally {
     Pop-Location

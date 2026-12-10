@@ -67,6 +67,10 @@ are the source of truth: where they say something more specific than this file, 
   neighboring tests.
 - Keep tests deterministic: no network, no fixed sleeps, no reliance on test order or timing.
 - Do not add trivial tests for coverage.
+- Test each behavior once, at the level closest to it. Do not assert it again in another test
+  file, layer, language binding or the package consumer check.
+- Test what this project does, not the platform, a dependency or the CI configuration.
+- Assert error kinds or codes, not message text, unless the text is the contract.
 - A performance claim needs benchmark results from before and after the change.
 
 ## Documentation and changelog
@@ -79,6 +83,16 @@ are the source of truth: where they say something more specific than this file, 
 - A user-visible change gets an entry under `Unreleased` in `CHANGELOG.md`, in
   [Keep a Changelog](https://keepachangelog.com/) form (Added, Changed, Deprecated, Removed,
   Fixed, Security) and written for users. Internal changes get none.
+
+## CI and process
+
+- Do as much verification as well-maintained open-source projects in the same field do, and no
+  more. CI is one workflow that builds, tests and lints each push and pull request. The release
+  workflow checks that the tag matches the version, then builds and publishes.
+- Do not add scheduled or maintenance workflows, gates on other workflows' results, post-publish
+  checks, or matrix entries for platforms and versions that do not behave differently.
+- Do not add consistency checkers, evidence records, measurement logs, progress tables, or
+  checklist items for what CI already enforces. Git history and the CHANGELOG are the record.
 
 ## Dependencies and security
 

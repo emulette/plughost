@@ -17,38 +17,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # A commit that passed CI already, as a branch fast-forwarded into main has, is not verified
-  # again when it is pushed to main; the inputs are the same.
-  verified:
-    name: Find an earlier CI pass of the pushed commit
-    if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-    outputs:
-      passed: ${{ steps.find.outputs.passed }}
-    steps:
-      - name: Look for a successful CI run of the commit
-        id: find
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          COMMIT: ${{ github.sha }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          passed="$(gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&status=success&per_page=100" \
-            --jq "[.workflow_runs[] | select(.id != $RUN_ID) | .html_url] | first // empty")"
-          if [ -n "$passed" ]; then
-            printf 'CI passed on this commit in %s\n' "$passed"
-            echo passed=true >> "$GITHUB_OUTPUT"
-          else
-            echo passed=false >> "$GITHUB_OUTPUT"
-          fi
-
   verify:
-    needs: verified
-    if: ${{ !cancelled() && needs.verified.outputs.passed != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -56,10 +25,8 @@ jobs:
           # Apple Silicon; the tests open editor windows in the runner's desktop session.
           - os: macos-15
             verify: scripts/verify-macos.sh
-            python: python3
           - os: windows-2022
             verify: pwsh -NoProfile -File scripts/verify-windows.ps1
-            python: python
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:
@@ -69,17 +36,33 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Cache the VST3 SDK sample plugins built from the pinned SDK
+        id: vst3-plugins
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vst3sdk/plugins-3.8.1-build-84
+          key: vst3-plugins-3.8.1-build-84-${{ runner.os }}-${{ hashFiles('scripts/build-test-plugins.sh', 'scripts/build-test-plugins.ps1') }}
+      # The fixture script needs the SDK only to build the sample plugins.
       - name: Cache the pinned VST3 SDK archive
+        if: steps.vst3-plugins.outputs.cache-hit != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vst3sdk/vst-sdk.zip
           key: vst3-sdk-3.8.1-build-84
+      # Licenses, bans, sources, advisories and formatting do not depend on the platform; macOS
+      # checks them.
       - uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
+        if: runner.os == 'macOS'
         with:
           tool: cargo-deny@0.20.2
           fallback: none
       - name: Build fixtures and helper, test, lint, document, check dependencies
         run: ${{ matrix.verify }}
+      # A new advisory arrives without a change to the commit, so it reports without failing.
+      - name: Check dependencies against advisories
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: cargo deny --locked --all-features check advisories
       - name: Lint VST3-only targets
         run: cargo clippy -p plughost-formats --all-targets --locked --no-default-features --features vst3 -- -D warnings
       - name: Lint CLAP-only targets
@@ -96,14 +79,10 @@ jobs:
         run: cargo test -p plughost --locked --features realtime-audit --test realtime_audit -- --include-ignored
         env:
           RTSAN_ENABLE: 1
-      - name: Render with a clean app and helper built from cargo package artifacts
-        run: ${{ matrix.python }} scripts/package-consumer.py
 
   # The browser package needs no native toolchain; Linux runs it.
   receiver:
     name: Receiver package
-    needs: verified
-    if: ${{ !cancelled() && needs.verified.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -134,5 +113,7 @@ jobs:
         run: npm test
       - name: Check dependency licenses against deny.toml
         run: node scripts/check-licenses.mjs
-      - name: Use the packed package from a clean project
-        run: node scripts/package-consumer.mjs
+      # A new advisory arrives without a change to the commit, so it reports without failing.
+      - name: Check dependencies against advisories
+        continue-on-error: true
+        run: npm audit

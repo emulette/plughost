@@ -193,14 +193,6 @@ fn the_receivers_schemas_are_the_ones_the_types_make() {
 }
 
 #[test]
-fn the_receiver_is_released_with_the_sender() {
-    let manifest =
-        std::fs::read_to_string(folder().join("../package.json")).expect("the package manifest");
-    let manifest: Value = serde_json::from_str(&manifest).expect("the package manifest as JSON");
-    assert_eq!(manifest["version"], json!(env!("CARGO_PKG_VERSION")));
-}
-
-#[test]
 fn the_receivers_samples_are_the_ones_the_sender_makes() {
     assert_kept(&folder().join("../test/messages.json"), &samples());
 }

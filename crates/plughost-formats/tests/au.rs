@@ -210,12 +210,20 @@ fn an_instrument_plays_notes_from_their_offset() {
     assert!(peak(&played, 100..512) > 1e-3);
 }
 
+fn audio_config(layout: Layout) -> plughost_core::AudioConfig {
+    let bus = plughost_core::AudioBusConfig::new(0, layout, true);
+    plughost_core::AudioConfig::new(48_000.0, 512, SampleFormat::F32, vec![bus], vec![bus])
+}
+
 #[test]
-fn surround_layouts_pass_each_channel_through() {
-    for layout in Layout::ALL
+fn layouts_pass_each_channel_through_in_speaker_order_and_reject_f64() {
+    // Stereo, 5.1 and the largest layout stand for the rest; the unit tests check every layout's
+    // native channel order.
+    let largest = Layout::ALL
         .into_iter()
-        .filter(|layout| layout.channels() > 2)
-    {
+        .max_by_key(|layout| layout.channels())
+        .unwrap();
+    for layout in [Layout::Stereo, Layout::Surround51, largest] {
         // SAFETY: the tests load only the repository's fixtures and Apple's own units.
         let mut plugin = unsafe { Plugin::new(AU_DELAY) }.unwrap();
         plugin
@@ -227,8 +235,7 @@ fn surround_layouts_pass_each_channel_through() {
             })
             .unwrap_or_else(|error| panic!("{layout:?}: {error}"));
         plugin.set_parameter(WET_DRY_MIX, 0.0).unwrap();
-        // A different constant per channel shows whether channels come back in place. The unit
-        // tests check the native channel orders themselves.
+        // A different constant per channel shows whether channels come back in place.
         let input: Vec<Vec<f32>> = (0..layout.channels())
             .map(|ch| vec![0.1 * (ch + 1) as f32; 512])
             .collect();
@@ -253,20 +260,7 @@ fn surround_layouts_pass_each_channel_through() {
                 "{layout:?} channel {channel}"
             );
         }
-    }
-}
 
-fn audio_config(layout: Layout) -> plughost_core::AudioConfig {
-    let bus = plughost_core::AudioBusConfig::new(0, layout, true);
-    plughost_core::AudioConfig::new(48_000.0, 512, SampleFormat::F32, vec![bus], vec![bus])
-}
-
-#[test]
-fn bus_api_keeps_speaker_order_and_rejects_f64() {
-    for layout in Layout::ALL
-        .into_iter()
-        .filter(|&layout| layout != Layout::None)
-    {
         // SAFETY: the tests load only the repository's fixtures and Apple's own units.
         let mut plugin = unsafe { Plugin::new(AU_DELAY) }.unwrap();
         let config = audio_config(layout);
@@ -281,7 +275,8 @@ fn bus_api_keeps_speaker_order_and_rejects_f64() {
                         && bus.layout == Some(layout)
                         && bus.channels as usize == layout.channels()
                         && bus.f64 == plughost_core::Support::Unsupported
-                })
+                }),
+            "{layout:?}"
         );
         assert!(plugin.audio_configurations().unwrap().is_empty());
         plugin.set_parameter(WET_DRY_MIX, 0.0).unwrap();
@@ -292,7 +287,8 @@ fn bus_api_keeps_speaker_order_and_rejects_f64() {
                     value.sample_format = SampleFormat::F64;
                     value
                 })
-                .is_err()
+                .is_err(),
+            "{layout:?}"
         );
         let input: Vec<Vec<f32>> = (0..layout.channels())
             .map(|channel| {
@@ -316,7 +312,7 @@ fn bus_api_keeps_speaker_order_and_rejects_f64() {
             )
             .unwrap();
         for (actual, expected) in output.iter().flatten().zip(input.iter().flatten()) {
-            assert!((actual - expected).abs() < 1e-4);
+            assert!((actual - expected).abs() < 1e-4, "{layout:?}");
         }
     }
 }

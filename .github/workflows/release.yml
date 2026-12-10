@@ -3,7 +3,6 @@ name: Release
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,99 +12,64 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release-ref:
-    name: Validate the release contract
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+  # macOS builds every crate and the AU fixture the consumer checks; the packaged sources are the
+  # same on Windows, where CI builds them.
+  package-crates:
+    name: Use the packaged crates from a clean application
+    runs-on: macos-15
+    timeout-minutes: 90
     steps:
-      - name: Reject refs that are not a vMAJOR.MINOR.PATCH tag
-        env:
-          RELEASE_REF: ${{ github.ref }}
-        run: |
-          case "$RELEASE_REF" in
-            refs/tags/v[0-9]*.[0-9]*.[0-9]*) ;;
-            *) printf 'not a release tag: %s\n' "$RELEASE_REF" >&2; exit 1 ;;
-          esac
-
       - name: Check out exact release revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show
+      - name: Cache the VST3 SDK sample plugins built from the pinned SDK
+        id: vst3-plugins
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vst3sdk/plugins-3.8.1-build-84
+          key: vst3-plugins-3.8.1-build-84-${{ runner.os }}-${{ hashFiles('scripts/build-test-plugins.sh', 'scripts/build-test-plugins.ps1') }}
+      # The fixture script needs the SDK only to build the sample plugins.
+      - name: Cache the pinned VST3 SDK archive
+        if: steps.vst3-plugins.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vst3sdk/vst-sdk.zip
+          key: vst3-sdk-3.8.1-build-84
+      - name: Build the test plugins
+        run: scripts/build-test-plugins.sh
+      - name: Render with a clean app and helper built from cargo package artifacts
+        run: python3 scripts/package-consumer.py
 
-      # Publishing reads the version from the manifests, not from the tag, so a tag that disagrees
-      # with them would ship the wrong version under the right name. crates.io never lets a
-      # version number be reused, so nothing downstream can undo that.
-      - name: Require the tag to match the workspace version
-        env:
-          RELEASE_REF: ${{ github.ref }}
-        run: |
-          tagged="${RELEASE_REF#refs/tags/v}"
-          declared="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          if [ "$tagged" != "$declared" ]; then
-            printf '::error::tag v%s does not match the workspace version %s\n' \
-              "$tagged" "$declared"
-            exit 1
-          fi
-          printf 'releasing version %s\n' "$declared"
-
-      - name: Require the tag to match the receiver package's version
-        env:
-          RELEASE_REF: ${{ github.ref }}
-        run: |
-          tagged="${RELEASE_REF#refs/tags/v}"
-          declared="$(jq -r .version packages/plughost-remote-receiver/package.json)"
-          if [ "$tagged" != "$declared" ]; then
-            printf '::error::tag v%s does not match the receiver package version %s\n' \
-              "$tagged" "$declared"
-            exit 1
-          fi
-
-      # The GitHub release notes are this section, so an undated or missing entry fails here
-      # instead of after the crates are already on the registry.
-      - name: Require a dated changelog entry for the version
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          version="${RELEASE_TAG#v}"
-          if ! grep -Eq "^## \[${version//./\\.}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}\$" CHANGELOG.md; then
-            printf '::error::CHANGELOG.md has no dated "## [%s] - YYYY-MM-DD" heading\n' "$version"
-            exit 1
-          fi
-
-  # CI and Maintenance ran on this commit with the inputs a run here would have, so the release
-  # requires that they passed instead of repeating them.
-  verified:
-    name: Require CI and Maintenance to have passed on the tagged commit
-    needs: release-ref
+  package-receiver:
+    name: Use the packed receiver from a clean project
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/plughost-remote-receiver
     steps:
-      - name: Find a successful CI run and a successful Maintenance run of the tagged commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          COMMIT: ${{ github.sha }}
-        run: |
-          for workflow in ci.yml maintenance.yml; do
-            passed="$(gh api "repos/$REPOSITORY/actions/workflows/$workflow/runs?head_sha=$COMMIT&status=success&per_page=1" --jq .total_count)"
-            if [ "$passed" -eq 0 ]; then
-              printf '::error::%s has not passed on %s; run this workflow again once it has\n' "$workflow" "$COMMIT"
-              exit 1
-            fi
-          done
+      - name: Check out exact release revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install the locked development dependencies
+        run: npm ci
+      - name: Use the packed package from a clean project
+        run: node scripts/package-consumer.mjs
 
   # The environment is where a required reviewer belongs: an upload cannot be undone.
-  #
-  # Re-run safe: each crate is skipped when crates.io already serves this version, so a rerun of a
-  # partially published tag finishes the remaining crates instead of failing on the first one.
   #
   # macOS, not Linux: `cargo publish` builds each package before uploading it, and the crates do
   # not compile outside macOS and Windows.
   publish-crates-io:
     name: Publish the crates to crates.io
-    needs: verified
+    needs: [package-crates, package-receiver]
     runs-on: macos-15
     timeout-minutes: 45
     environment: crates-io
@@ -118,6 +82,19 @@ jobs:
         with:
           persist-credentials: false
 
+      # Publishing reads the versions from the manifests, not from the tag.
+      - name: Require the tag to match the crate and receiver versions
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          crates="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          receiver="$(jq -r .version packages/plughost-remote-receiver/package.json)"
+          if [ "$crates" != "$version" ] || [ "$receiver" != "$version" ]; then
+            printf '::error::tag %s, crates %s, receiver %s\n' "$RELEASE_TAG" "$crates" "$receiver"
+            exit 1
+          fi
+
       - name: Install the pinned toolchain
         run: rustup show
 
@@ -127,36 +104,14 @@ jobs:
         id: crates-io-auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
 
-      # Each crate requires the exact version of the ones before it, so the order is load bearing.
-      # plughost-capture follows plughost, which its tests require; plughost-remote-sender requires
-      # both; plughost-cli comes last.
-      # A probe failure leaves the crate unpublished: publishing stays the authoritative act and at
-      # worst reproduces the duplicate-version error.
-      - name: Publish in dependency order
+      # Cargo publishes the members in dependency order and waits for each to reach the index.
+      - name: Publish the workspace
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          version="${RELEASE_TAG#v}"
-          for crate in plughost-core plughost-formats plughost-helper plughost plughost-capture plughost-remote-sender plughost-cli; do
-            if response="$(curl --fail --silent --show-error \
-              --header 'User-Agent: plughost-release (https://github.com/emulette/plughost)' \
-              "https://crates.io/api/v1/crates/$crate/versions")" &&
-              printf '%s' "$response" | jq --exit-status --arg version "$version" \
-                'any(.versions[]; .num == $version)' >/dev/null; then
-              printf '%s %s is already on crates.io; skipping\n' "$crate" "$version"
-              continue
-            fi
-            printf '::group::%s\n' "$crate"
-            cargo publish --locked --package "$crate"
-            printf '::endgroup::\n'
-          done
+        run: cargo publish --workspace --locked
 
-  # After the crates, so a release whose crates fail leaves npm untouched. The environment holds the
-  # reviewer, as for the crates.
-  #
-  # Re-run safe: skipped when npm already serves this version. npm's Trusted Publishing exchanges
-  # this job's OIDC identity for the upload, and the package's provenance names this run.
+  # After the crates, so a release whose crates fail leaves npm untouched. npm's Trusted Publishing
+  # exchanges this job's OIDC identity for the upload, and the package's provenance names this run.
   publish-npm:
     name: Publish the receiver to npm
     needs: publish-crates-io
@@ -180,9 +135,7 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
-      # npm exchanges the job's OIDC identity for a publishing credential only from 11.5.1. An npm
-      # that cannot publishes without credentials, the registry answers E404, and a dry run never
-      # authenticates, so only a real release would show it. Pinned rather than taken from Node.
+      # npm exchanges the job's OIDC identity for a publishing credential only from 11.5.1.
       - name: Install an npm that publishes through trusted publishing
         run: npm install -g npm@11.19.1
 
@@ -191,17 +144,8 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Publish with provenance
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          version="${RELEASE_TAG#v}"
-          if [ "$(npm view "plughost-remote-receiver@$version" version 2>/dev/null)" = "$version" ]; then
-            printf 'plughost-remote-receiver %s is already on npm; skipping\n' "$version"
-            exit 0
-          fi
-          npm publish --provenance --access public
+        run: npm publish --provenance --access public
 
-  # A GitHub release can be edited or deleted, unlike a registry upload, so it needs no reviewer.
   github-release:
     name: Publish the GitHub release
     needs: publish-npm
@@ -220,10 +164,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            printf 'release %s already exists; skipping\n' "$RELEASE_TAG"
-            exit 0
-          fi
           version="${RELEASE_TAG#v}"
           awk -v heading="## [$version]" '
             index($0, heading) == 1 { capture = 1; next }

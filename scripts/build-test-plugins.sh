@@ -114,32 +114,53 @@ package "$root/target/release/libplughost_test_routing.dylib" plughost-test-rout
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-no-controller vst3
 
 vst3sdk="$root/.vst3sdk"
-sdk="${VST3_SDK_DIR:-$vst3sdk/VST_SDK/vst3sdk}"
-if [ -z "${VST3_SDK_DIR:-}" ] && [ ! -f "$sdk/CMakeLists.txt" ]; then
-    # A cached archive is reused only while it matches the pinned hash; anything else, such as an
-    # interrupted download, is replaced.
-    mkdir -p "$vst3sdk"
-    archive="$vst3sdk/vst-sdk.zip"
-    sha256=64965f1b74e08a6d4087a35af7a716f4dcff5852c66ad7ee13f1c47e79c1ab77
-    if [ ! -f "$archive" ] || [ "$(shasum -a 256 "$archive" | cut -d ' ' -f 1)" != "$sha256" ]; then
-        curl --fail --location --output "$archive.part" https://download.steinberg.net/sdk_downloads/vst-sdk_3.8.1_build-84_2026-08-11.zip
-        if [ "$(shasum -a 256 "$archive.part" | cut -d ' ' -f 1)" != "$sha256" ]; then
-            rm -f "$archive.part"
-            echo 'The downloaded VST3 SDK archive does not match the pinned SHA256.' >&2
-            exit 1
+samples="again again-simple adelay note-expression-synth host-checker utf16-name"
+# The sample plugins built from the pinned SDK are kept here and reused while every one is present;
+# an SDK that VST3_SDK_DIR names is always built.
+built="$vst3sdk/plugins-3.8.1-build-84"
+missing=
+for plugin in $samples; do
+    [ -d "$built/$plugin.vst3" ] || missing=1
+done
+if [ -n "${VST3_SDK_DIR:-}" ] || [ -n "$missing" ]; then
+    sdk="${VST3_SDK_DIR:-$vst3sdk/VST_SDK/vst3sdk}"
+    if [ -z "${VST3_SDK_DIR:-}" ] && [ ! -f "$sdk/CMakeLists.txt" ]; then
+        # A cached archive is reused only while it matches the pinned hash; anything else, such as
+        # an interrupted download, is replaced.
+        mkdir -p "$vst3sdk"
+        archive="$vst3sdk/vst-sdk.zip"
+        sha256=64965f1b74e08a6d4087a35af7a716f4dcff5852c66ad7ee13f1c47e79c1ab77
+        if [ ! -f "$archive" ] || [ "$(shasum -a 256 "$archive" | cut -d ' ' -f 1)" != "$sha256" ]; then
+            curl --fail --location --output "$archive.part" https://download.steinberg.net/sdk_downloads/vst-sdk_3.8.1_build-84_2026-08-11.zip
+            if [ "$(shasum -a 256 "$archive.part" | cut -d ' ' -f 1)" != "$sha256" ]; then
+                rm -f "$archive.part"
+                echo 'The downloaded VST3 SDK archive does not match the pinned SHA256.' >&2
+                exit 1
+            fi
+            mv "$archive.part" "$archive"
         fi
-        mv "$archive.part" "$archive"
+        ditto -x -k "$archive" "$vst3sdk"
     fi
-    ditto -x -k "$archive" "$vst3sdk"
+    build="$vst3sdk/build-macos"
+    cmake -S "$sdk" -B "$build" -G Xcode -DSMTG_CREATE_PLUGIN_LINK=OFF -DSMTG_RUN_VST_VALIDATOR=OFF > /dev/null
+    xcodebuild -project "$build/vstsdk.xcodeproj" -configuration Release -target again \
+        -target again-simple -target adelay -target note-expression-synth -target host-checker \
+        -target utf16-name -quiet
+    if [ -n "${VST3_SDK_DIR:-}" ]; then
+        built="$build/VST3/Release"
+    else
+        # Kept only once complete, so an interrupted copy is built again.
+        rm -rf "$built" "$built.part"
+        mkdir -p "$built.part"
+        for plugin in $samples; do
+            cp -R "$build/VST3/Release/$plugin.vst3" "$built.part/$plugin.vst3"
+        done
+        mv "$built.part" "$built"
+    fi
 fi
-build="$vst3sdk/build-macos"
-cmake -S "$sdk" -B "$build" -G Xcode -DSMTG_CREATE_PLUGIN_LINK=OFF -DSMTG_RUN_VST_VALIDATOR=OFF > /dev/null
-xcodebuild -project "$build/vstsdk.xcodeproj" -configuration Release -target again \
-    -target again-simple -target adelay -target note-expression-synth -target host-checker \
-    -target utf16-name -quiet
-for plugin in again again-simple adelay note-expression-synth host-checker utf16-name; do
+for plugin in $samples; do
     rm -rf "$out/$plugin.vst3"
-    cp -R "$build/VST3/Release/$plugin.vst3" "$out/$plugin.vst3"
+    cp -R "$built/$plugin.vst3" "$out/$plugin.vst3"
     codesign --force --sign - "$out/$plugin.vst3"
 done
 echo "$out"

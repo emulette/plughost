@@ -1,19 +1,29 @@
 version: 2
+# Each ecosystem's updates arrive as one pull request, so CI runs once per ecosystem and round.
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns: ["*"]
 
   - package-ecosystem: cargo
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
+    groups:
+      cargo:
+        patterns: ["*"]
 
   - package-ecosystem: npm
     directory: /packages/plughost-remote-receiver
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
+    groups:
+      npm:
+        patterns: ["*"]

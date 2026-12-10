@@ -74,8 +74,8 @@ def main() -> None:
     (consumer / "helper/src/main.rs").write_text(
         "fn main() -> std::process::ExitCode { plughost_helper::run() }\n", encoding="utf-8"
     )
-    # Start from the repository's lockfile so CI does not take dependency releases it has not
-    # tested; Maintenance checks fresh resolutions. Cargo adds only the consumer's own packages.
+    # Start from the repository's lockfile so the consumer builds the dependency versions CI
+    # tested. Cargo adds only the consumer's own packages.
     shutil.copyfile(root / "Cargo.lock", consumer / "Cargo.lock")
     resolved = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--format-version", "1"], cwd=consumer
@@ -84,7 +84,14 @@ def main() -> None:
         package = next(p for p in resolved["packages"] if p["name"] == name)
         assert package["source"] is None
         assert Path(package["manifest_path"]).resolve().is_relative_to(consumer / "crates")
-    build = output / "build"
+    # Kept between runs, so the registry dependencies compile once.
+    # Extracted files carry the archives' fixed timestamps, which would let Cargo reuse the build
+    # of earlier sources, so the packaged crates are always compiled again.
+    build = root / "target" / "package-consumer-build"
+    clean = ["cargo", "clean", "--release", "--locked", "--target-dir", str(build)]
+    for name in names:
+        clean += ["-p", name]
+    run(clean, consumer)
     run(["cargo", "build", "--workspace", "--release", "--locked", "--target-dir", str(build)], consumer)
     suffix = ".exe" if os.name == "nt" else ""
     helper = build / "release" / f"package-helper{suffix}"
