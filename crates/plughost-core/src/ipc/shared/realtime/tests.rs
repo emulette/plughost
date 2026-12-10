@@ -303,25 +303,30 @@ fn completions_sum_their_times_and_keep_the_longest() {
     let completions = owner.completions();
     assert_eq!(completions.count, 2);
     assert_eq!(completions.late, 0);
-    assert!(completions.longest >= clock::ticks(std::time::Duration::from_millis(5)));
-    assert!(completions.ticks > completions.longest);
-    // The processing leaves out the wait before the worker took the quantum.
-    let processing = completions.longest_processing;
-    assert!(processing >= clock::ticks(std::time::Duration::from_millis(3)));
-    assert!(processing + clock::ticks(std::time::Duration::from_millis(2)) <= completions.longest);
-    assert!(completions.processing >= processing && completions.processing < completions.ticks);
     let mut output = vec![vec![0.0; 8]; 2];
     let read = owner
         .read::<f32>(1, 1, &mut views(&mut output), 1, &mut Events::for_block())
         .unwrap();
-    assert!(
-        matches!(
-            read,
-            Some((Outcome::Done { processing: quantum, elapsed, .. }, 0))
-                if quantum == processing && elapsed == completions.longest
-        ),
-        "{read:?}"
-    );
+    let Some((
+        Outcome::Done {
+            processing,
+            elapsed,
+            ..
+        },
+        0,
+    )) = read
+    else {
+        panic!("{read:?}");
+    };
+    // Quantum 1's processing leaves out the wait before the worker took it. Quantum 2 waited for
+    // nothing, but a busy machine may hold it up as long.
+    let ms = |ms| clock::ticks(std::time::Duration::from_millis(ms));
+    assert!(processing >= ms(3));
+    assert!(elapsed - processing >= ms(2));
+    assert!(completions.longest >= elapsed);
+    assert!(completions.longest_processing >= processing);
+    assert!(completions.ticks > completions.longest);
+    assert!(completions.processing > processing && completions.processing < completions.ticks);
 }
 
 #[test]

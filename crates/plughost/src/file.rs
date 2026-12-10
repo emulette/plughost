@@ -156,8 +156,11 @@ pub struct FileOptions {
     pub layout: Option<Layout>,
     /// The tempo, in quarter notes a minute, before the MIDI file's first tempo, so throughout
     /// a render without a MIDI file or with one that sets none; 120 by default. It is rounded to
-    /// the whole microseconds a quarter note that a Standard MIDI File holds, from 1 to
-    /// 16 777 215: tempos from about 3.58 to 60 000 000 quarter notes a minute.
+    /// the nearest whole microseconds a quarter note, as a Standard MIDI File holds it, which
+    /// must come to from 1 to 16 777 215, and the render plays at the tempo of those
+    /// microseconds. So tempos above about 3.5763 and up to 120 000 000 quarter notes a minute
+    /// are accepted, and play at from about 3.5763 to 60 000 000: 90 000 000, for instance,
+    /// plays at 60 000 000.
     pub tempo: f64,
 }
 

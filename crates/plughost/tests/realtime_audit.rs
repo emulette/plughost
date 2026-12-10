@@ -3,7 +3,9 @@
 //! and its ramps, missed outputs and the crossfade back, a full ring and a callback of another
 //! size, a resync and the note offs that follow it, an earlier slot's output events, those of a
 //! missed output too, delivered late or given up at a new generation, and on macOS, notes taken
-//! from a MIDI input port's queue and output events given to a MIDI output port's. Run it
+//! from a MIDI input port's queue and output events given to a MIDI output port's; a VST3 effect
+//! reading notes, a mapped controller and automation, with an unassigned controller passed to its
+//! MIDI learn; and the times of the output each callback played, collected after it. Run it
 //! with the `realtime-audit` feature; on macOS, building with `RTSAN_ENABLE=1` also makes
 //! RealtimeSanitizer abort on any allocation, lock or system call the callback makes. Build the
 //! helper and the test plugins first (see `support`).
@@ -27,7 +29,8 @@ use support::{delay, delay_variant, prepare, routing, spawn, spawn_with, stereo_
 #[global_allocator]
 static ALLOCATOR: plughost_core::audit::Allocator = plughost_core::audit::Allocator;
 
-/// One callback of `frames` frames on `inputs` input channels, after the pace.
+/// One callback of `frames` frames on `inputs` input channels, after the pace, that collects the
+/// times of the output it played, inside the audit.
 fn call(
     endpoint: &mut RealtimeEndpoint,
     inputs: usize,
@@ -41,7 +44,8 @@ fn call(
     let mut output = vec![vec![0.0f32; frames]; 2];
     let mut output: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
     let mut produced = Events::for_block();
-    endpoint
+    let _audit = plughost_core::audit::processing();
+    let played = endpoint
         .process_audio_f32(
             &BlockContext::new(frames),
             &input,
@@ -50,11 +54,13 @@ fn call(
             events,
             &mut produced,
         )
-        .unwrap()
+        .unwrap();
+    std::hint::black_box((endpoint.last_processing(), endpoint.last_completion()));
+    played
 }
 
 #[test]
-#[ignore = "needs helper and the delay, synth, routing and stall-in-process fixtures (.ps1 or .sh build scripts)"]
+#[ignore = "needs helper and the delay, synth, routing, stall-in-process and midi-learn fixtures (.ps1 or .sh build scripts)"]
 fn the_realtime_callback_allocates_nothing() {
     let processed = RealtimeOutput::Processed;
     let fallback = RealtimeOutput::Fallback;
@@ -348,6 +354,40 @@ fn the_realtime_callback_allocates_nothing() {
         processed
     );
     chain.stop_realtime().unwrap();
+
+    // A VST3 effect reads notes, a mapped controller and automation, and with MIDI learn on the
+    // helper passes a controller its MIDI mapping does not assign to its MIDI learn.
+    let mut chain = spawn(&[delay_variant(PluginFormat::Vst3, "midi-learn", 0x2C)]);
+    prepare(&mut chain);
+    let config = RealtimeConfig::new(QUANTUM).with_midi_learn(true);
+    let mut endpoint = chain.realtime_endpoint(&config).unwrap();
+    chain.start_realtime().unwrap();
+    // Controller 7 is mapped to the delay's gain; controller 20 is not.
+    let controllers = Events::from_iter([
+        Event::note_on(0, 0, 60, 100),
+        Event::control_change(0, 0, 7, 64),
+        Event::control_change(1, 3, 20, 10),
+        Event::note_off(64, 0, 60, 0),
+    ]);
+    let automation = [AutomationEvent::new(0, ParameterChange::new(0, 32, 0.5))];
+    assert_eq!(
+        call(&mut endpoint, 2, QUANTUM, &automation, &controllers),
+        fallback(FallbackReason::Priming)
+    );
+    for _ in 0..4 {
+        assert_eq!(
+            call(&mut endpoint, 2, QUANTUM, &automation, &controllers),
+            processed
+        );
+    }
+    chain.stop_realtime().unwrap();
+    // Taking the parameter events has the helper idle the plugin, which hands it what the
+    // worker queued for its MIDI learn; the fixture saves what it was given.
+    let _ = chain.take_parameter_events(0).unwrap();
+    let state = chain
+        .save_state(0, plughost::StatePurpose::Project)
+        .unwrap();
+    assert!(!state.controller().unwrap_or_default().is_empty());
 
     #[cfg(target_os = "macos")]
     midi_ports::notes_from_an_input_port_go_through_the_chain_to_an_output_port();

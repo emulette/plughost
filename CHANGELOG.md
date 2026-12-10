@@ -25,7 +25,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 ### Changed
 
-- `PluginKind::Effect` is an audio effect: Audio Unit MIDI processors and music effects and CLAP plugins with the `note-effect` feature are no longer `Effect` but `MidiEffect` or `MusicEffect`, so an application that picks effects by `PluginKind::Effect` no longer finds them there.
+- `PluginKind::Effect` is an audio effect: Audio Unit MIDI processors and music effects and CLAP plugins with the `note-effect` feature are no longer `Effect` but `MidiEffect` or `MusicEffect`, so an application that picks effects by `PluginKind::Effect` no longer finds them there. For the same plugins, `plughost check --json` reports `kind` as `"midi-effect"` or `"music-effect"` instead of `"effect"`, so a reader that picks reports whose `kind` is `"effect"` no longer gets them.
 - Scan caches written by earlier versions are not read: the first scan loads every bundle again to find its kind, and bundles excluded after failing twice are tried again.
 - Helper protocol 56.
 - `plughost run` reports as processing the time the helper spent processing a quantum, with its 99th and 99.9th percentiles, and as completion the time from a quantum's submission to its completion, which it reported as processing and which includes the time the helper took to wake up. In `run --json`, `measurements` has the times in `processing` (`mean_ms`, `mean_percent`, `longest_ms`, `longest_percent`, `p99_ms`, `p99_percent`, `p99_9_ms` and `p99_9_percent`) and `completion` (the same but the percentiles) instead of `mean_ms`, `mean_percent`, `longest_ms` and `longest_percent` of its own.
