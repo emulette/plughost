@@ -49,10 +49,11 @@ pub enum Variant {
     Resizable,
     RefuseWrites,
     Unrecoverable,
+    BlockStartAutomation,
 }
 
 /// Module file name (without extension), class ID suffix, and plugin name of each variant.
-const VARIANTS: [(Variant, &str, u32, &str); 41] = [
+const VARIANTS: [(Variant, &str, u32, &str); 42] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -298,6 +299,12 @@ const VARIANTS: [(Variant, &str, u32, &str); 41] = [
         "plughost-test-unrecoverable",
         0x79000029,
         "plughost test unrecoverable",
+    ),
+    (
+        Variant::BlockStartAutomation,
+        "plughost-test-block-start-automation",
+        0x7900002A,
+        "plughost test block start automation",
     ),
 ];
 

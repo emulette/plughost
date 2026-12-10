@@ -45,7 +45,9 @@
 //! `setParamNormalized`, as some commercial plugins do, and take changes only through the
 //! processor. `unrecoverable` makes the CLAP side crash in every state save after its first and
 //! refuse every state it is given to restore, so a helper that saved it once dies at the next
-//! save and none can take its place from that state.
+//! save and none can take its place from that state. The CLAP side of `block-start-automation`
+//! takes each gain change from the start of the block that holds it, so its output depends on the
+//! block sizes only while the gain changes within blocks.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is

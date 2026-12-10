@@ -114,6 +114,8 @@ pub(crate) struct State {
     pub(crate) midi_output: Option<MidiOutput>,
     /// The MIDI the MIDI processor received for its next render, with its offset into it.
     received: Vec<(u32, Vec<u8>)>,
+    /// Gain changes scheduled within the next render, with their offsets into it.
+    scheduled_gains: Vec<(u32, f32)>,
     inputs: [Vec<f32>; 2],
     outputs: [Vec<f32>; 2],
     /// One ring per channel, long enough for the largest latency.
@@ -190,6 +192,7 @@ pub(crate) fn new(
             source: Source::Silence,
             midi_output: None,
             received: Vec::new(),
+            scheduled_gains: Vec::new(),
             inputs: [Vec::new(), Vec::new()],
             outputs: [Vec::new(), Vec::new()],
             delay: [vec![0.0; ring], vec![0.0; ring]],
@@ -369,6 +372,7 @@ unsafe extern "C-unwind" fn reset(this: NonNull<c_void>, _: AudioUnitScope, _: u
         ring.fill(0.0);
     }
     state.received.clear();
+    state.scheduled_gains.clear();
     0
 }
 
@@ -507,6 +511,19 @@ unsafe extern "C-unwind" fn schedule_parameters(
             RAMP => f32::from_bits(event.values[3]),
             _ => continue,
         };
+        // An immediate gain change takes effect at its offset into the next render.
+        if event.kind == IMMEDIATE
+            && event.scope == kAudioUnitScope_Global
+            && event.parameter == GAIN
+            && event.values[0] > 0
+        {
+            // SAFETY: the component manager passes the instance `new` made.
+            let mut state = unsafe { state(this) };
+            state
+                .scheduled_gains
+                .push((event.values[0], value.clamp(0.0, 2.0)));
+            continue;
+        }
         if event.scope == kAudioUnitScope_Global {
             // SAFETY: the component manager passes the instance `new` made.
             let status = apply(unsafe { state(this) }, event.parameter, value);
@@ -752,7 +769,17 @@ unsafe fn process(
     };
     let ring = state.delay[0].len();
     let start = state.position;
-    let (latency, gain) = (state.latency_samples() as usize, state.gain);
+    let latency = state.latency_samples() as usize;
+    let mut scheduled = std::mem::take(&mut state.scheduled_gains);
+    scheduled.sort_by_key(|&(offset, _)| offset);
+    let gain_at = |index: usize, gain: f32| {
+        scheduled
+            .iter()
+            .take_while(|&&(offset, _)| offset as usize <= index)
+            .last()
+            .map_or(gain, |&(_, value)| value)
+    };
+    let gain = state.gain;
     for (channel, output) in outputs.iter_mut().enumerate() {
         if output.mData.is_null() {
             // A null buffer asks the unit for its own.
@@ -769,13 +796,18 @@ unsafe fn process(
         };
         let delay = &mut state.delay[channel];
         let mut position = start;
-        for (sample, out) in source.iter().zip(target) {
+        for (index, (sample, out)) in source.iter().zip(target).enumerate() {
             delay[position] = *sample;
-            *out = gain * delay[(position + ring - latency) % ring];
+            *out = gain_at(index, gain) * delay[(position + ring - latency) % ring];
             position = (position + 1) % ring;
         }
     }
     state.position = (start + count) % ring;
+    if let Some(&(_, value)) = scheduled.last() {
+        state.gain = value;
+    }
+    scheduled.clear();
+    state.scheduled_gains = scheduled;
     let received = std::mem::take(&mut state.received);
     let midi_output = state.midi_output;
     // The host's callback may call into the unit.

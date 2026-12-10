@@ -299,6 +299,39 @@ fn output_that_depends_on_block_sizes_or_harms_ears_is_reported() {
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn output_that_depends_on_block_sizes_only_under_automation_is_reported() {
+    for bundle in ["plughost-test-delay.vst3", "plughost-test-delay.clap"] {
+        let (_, report) = report(bundle);
+        assert_eq!(
+            statuses(&report, "block automation"),
+            ["passed"],
+            "{bundle}: {report:#}"
+        );
+    }
+    // Output that depends on the block sizes without automation warns once, in `block sizes`.
+    let (_, steps) = report("plughost-test-block-steps.clap");
+    assert_eq!(statuses(&steps, "block sizes"), ["warning"], "{steps:#}");
+    assert_eq!(
+        statuses(&steps, "block automation"),
+        ["skipped"],
+        "{steps:#}"
+    );
+    let (code, report) = report("plughost-test-block-start-automation.clap");
+    assert_eq!(code, 0, "{report:#}");
+    assert_eq!(statuses(&report, "block sizes"), ["passed"], "{report:#}");
+    assert_eq!(
+        statuses(&report, "block automation"),
+        ["warning"],
+        "{report:#}"
+    );
+    assert!(
+        detail(&report, "block automation").contains("\"Gain\""),
+        "{report:#}"
+    );
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn strict_fails_a_check_with_a_warning_and_keeps_the_item_a_warning() {
     let (code, strict) = report_with("plughost-test-block-steps.clap", &["--strict"]);
     assert_eq!(code, 1, "{strict:#}");

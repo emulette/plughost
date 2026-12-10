@@ -1105,7 +1105,13 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
             if let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event()
                 && change.param_id() == Some(GAIN)
             {
-                gains[change.header().time() as usize..].fill(change.value() as f32);
+                // The `block-start-automation` variant takes a change from the start of its block.
+                let from = if variant() == Variant::BlockStartAutomation {
+                    0
+                } else {
+                    change.header().time() as usize
+                };
+                gains[from..].fill(change.value() as f32);
             }
         }
         self.shared.apply(events.input);

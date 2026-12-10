@@ -13,6 +13,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 ### Added
 
 - `plughost check --strict` counts warnings as failures: a check with a warning exits with code 1 and its report's `passed` is `false`. Items keep their `"warning"` status, and without `--strict` warnings still pass.
+- `plughost check` item `block automation`: the block sizes of `block sizes`, with the first automatable parameter changed twice within blocks, so output that depends on where a change falls in its block, as from a plugin that takes a change from the start of its block, warns. The item is skipped for a class without an automatable parameter, and when `block sizes` already warned. `block sizes` also processes blocks of sizes from 1 to 512 frames.
 
 ### Fixed
 

@@ -6,8 +6,8 @@ use std::path::Path;
 use crate::errors::LATENCY_TOO_LONG;
 
 use plughost::{
-    AudioBusRole, AudioDirection, BlockContext, Chain, Error, Event, Events, Layout, PluginRef,
-    RenderOptions, SpawnOptions, TailPolicy, render,
+    AudioBusRole, AudioDirection, AutomationEvent, BlockContext, Chain, Error, Event, Events,
+    Layout, ParameterChange, PluginRef, RenderOptions, SpawnOptions, TailPolicy, render,
 };
 
 pub const BLOCK: usize = 1024;
@@ -215,7 +215,8 @@ pub fn stream(
 
 /// Processes `frames` of `input`, or for an instrument middle C for the first half, block by
 /// block in the sizes of `sizes` over and over, without aligning latency, and returns the output.
-/// The notes fall in the blocks that hold their frames, at offsets within those blocks.
+/// The notes, and `automation`, whose offsets count from the first frame, fall in the blocks that
+/// hold their frames, at offsets within those blocks.
 pub fn process_blocks(
     chain: &mut Chain,
     buses: (Layout, Layout),
@@ -223,6 +224,7 @@ pub fn process_blocks(
     input: &[Vec<f32>],
     frames: usize,
     sizes: &[usize],
+    automation: &[AutomationEvent],
 ) -> Result<Vec<Vec<f32>>, Error> {
     let mut output = vec![vec![0.0f32; frames]; buses.1.channels()];
     let mut start = 0;
@@ -244,11 +246,22 @@ pub fn process_blocks(
             notes.push(Event::note_off(frames / 2 - start, 0, 60, 0));
         }
         let notes = Events::from_iter(notes);
+        let changes: Vec<AutomationEvent> = automation
+            .iter()
+            .filter(|event| (start..end).contains(&event.change.offset))
+            .map(|event| {
+                let change = event.change;
+                AutomationEvent::new(
+                    event.slot,
+                    ParameterChange::new(change.id, change.offset - start, change.value),
+                )
+            })
+            .collect();
         chain.process_audio_f32(
             &BlockContext::new(end - start),
             &inputs,
             &mut outputs,
-            &[],
+            &changes,
             &notes,
             &mut Events::for_block(),
         )?;

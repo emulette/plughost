@@ -180,7 +180,11 @@ fn check_class(
         let result = items::host_bypass(&mut session);
         record(&mut session, "host bypass", None, result);
         let result = blocks::block_sizes(&mut session);
+        let block_size_dependent =
+            matches!(&result, Ok(outcome) if outcome.status == Status::Warning);
         record(&mut session, "block sizes", None, result);
+        let result = blocks::block_automation(&mut session, block_size_dependent);
+        record(&mut session, "block automation", None, result);
         let result = output::output(&mut session);
         record(&mut session, "output", None, result);
         let result = items::parameters(&mut session);

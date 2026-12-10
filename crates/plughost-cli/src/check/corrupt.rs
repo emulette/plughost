@@ -139,7 +139,7 @@ pub fn corrupt_state(session: &mut Session, info: &PluginInfo) -> Result<Outcome
             .map_err(ItemError::from)
             .and_then(|()| prepare(&mut fresh, buses, RATE))
             .and_then(|()| {
-                process_blocks(&mut fresh, buses, instrument, &input, frames, &[BLOCK])
+                process_blocks(&mut fresh, buses, instrument, &input, frames, &[BLOCK], &[])
                     .map_err(ItemError::from)
             });
         match processed {

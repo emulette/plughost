@@ -46,7 +46,8 @@ Runs each class of the target through its format's own API:
 | `parameters` | Automatable parameters read back what was written |
 | `editor` | Opened and closed 5 times without taking the focus; when it takes host sizes, asked for a tiny and a huge size to see that it reports the size it took, then asked for the size it opened at before it closes |
 | `corrupt state` | The saved state, emptied, cut in half and with bytes flipped, restored into new instances |
-| `block sizes` | The same input in blocks of 1024, of 64 and of a size that changes every block |
+| `block sizes` | The same input in blocks of 1024, of 64, of a size that changes every block and of sizes from 1 to 512 frames |
+| `block automation` | The block sizes of `block sizes`, with a parameter changed within blocks |
 | `output` | Output level, DC offset and noise after the tail |
 | `state file` | With `--state`: a state file an earlier build saved |
 
@@ -58,6 +59,12 @@ Runs each class of the target through its format's own API:
   that had a value in its range is left without one.
 - **block sizes** warns when the outputs differ by more than float rounding; NaN or infinite
   output fails.
+- **block automation** changes the first automatable parameter, continuous ones first, twice
+  within blocks, at the same frames for every block size. It warns and fails as `block sizes`
+  does, here for output that depends on where a change falls in its block, as from a plugin that
+  takes a change from the start of its block or smooths it once a block. It is skipped for a class
+  without an automatable parameter, and when `block sizes` warned, as the output then depends on
+  the block sizes without a change.
 - **output** fails a peak at +24 dBFS or above. It warns of a channel whose mean is 0.01 (-40 dBFS)
   or more away from zero, and of output above -80 dBFS in the second of silence after the reported
   tail (not checked for an infinite tail or one over ten seconds).

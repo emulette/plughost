@@ -5,6 +5,7 @@
 //! dictionary, and `kAudioUnitProperty_CocoaUI` names a view factory for its editor. It also has
 //! what `auval` requires of an effect: render notifications, a present preset (a named user
 //! preset; there are no factory presets), and a notification when the maximum block size changes.
+//! An immediate gain change scheduled for a render takes effect at its offset into the render.
 //!
 //! One binary serves every bundle. A bundle's `Info.plist` registers the unit under one subtype,
 //! and the subtype picks the variant: `ptau` is the working unit, `ptcr` crashes as it renders,

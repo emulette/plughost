@@ -14,6 +14,8 @@ pub const BYPASS_CHANGED: &str = "the host-bypassed output differs from the inpu
 pub const EDITOR_SIZE_MISMATCH: &str =
     "the editor reports another size than the one it took from the host";
 pub const BLOCK_SIZE_DEPENDENT: &str = "the output depends on the block sizes";
+pub const AUTOMATION_BLOCK_DEPENDENT: &str =
+    "the output depends on the block sizes when a parameter changes within a block";
 pub const NON_FINITE: &str = "the plugin output NaN or infinite samples";
 pub const TOO_LOUD: &str = "the output peaks at +24 dBFS or above";
 pub const DC_OFFSET: &str = "the output has a DC offset";

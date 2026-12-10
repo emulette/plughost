@@ -126,7 +126,7 @@ fn value(parameters: &[(ParameterInfo, Option<f64>)], id: u64) -> Option<f64> {
 }
 
 /// A value away from `before`, on the parameter's steps.
-fn edited_value(parameter: &ParameterInfo, before: Option<f64>) -> f64 {
+pub fn edited_value(parameter: &ParameterInfo, before: Option<f64>) -> f64 {
     let requested = if before.is_some_and(|before| before > 0.5) {
         0.25
     } else {
@@ -139,7 +139,9 @@ fn edited_value(parameter: &ParameterInfo, before: Option<f64>) -> f64 {
 }
 
 /// Parameters a user could edit, continuous ones first.
-fn editable(parameters: Vec<(ParameterInfo, Option<f64>)>) -> Vec<(ParameterInfo, Option<f64>)> {
+pub fn editable(
+    parameters: Vec<(ParameterInfo, Option<f64>)>,
+) -> Vec<(ParameterInfo, Option<f64>)> {
     let mut editable: Vec<_> = parameters
         .into_iter()
         .filter(|(parameter, _)| {

@@ -80,7 +80,7 @@ pub fn output(session: &mut Session) -> Result<Outcome, ItemError> {
         Some(_) => {
             let frames = (RATE * AFTER_TAIL_SECONDS) as usize;
             let silence = vec![vec![0.0; frames]; buses.0.channels()];
-            let output = process_blocks(&mut chain, buses, false, &silence, frames, &[BLOCK])?;
+            let output = process_blocks(&mut chain, buses, false, &silence, frames, &[BLOCK], &[])?;
             if !finite(&output) {
                 return Ok(Outcome::failed(format!("{NON_FINITE} after its tail")));
             }

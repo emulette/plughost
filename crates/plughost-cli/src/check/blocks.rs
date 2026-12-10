@@ -1,19 +1,100 @@
-//! The `block sizes` item: the same input processed in blocks of different sizes, each in a new
-//! instance, must come out the same, as a host's varying blocks expect.
+//! The `block sizes` and `block automation` items: the same input processed in blocks of different
+//! sizes, each in a new instance, must come out the same, as a host's varying blocks expect; for
+//! `block automation`, with a parameter changing within blocks, which a plugin that splits its
+//! blocks at events processes in other pieces.
 
-use super::items::{BYPASS_TOLERANCE, Outcome, RATE};
+use plughost::{AutomationEvent, ParameterChange};
+
+use super::items::{BYPASS_TOLERANCE, Outcome, RATE, editable, edited_value};
 use super::session::{ItemError, Session, difference, finite, prepare, process_blocks, tones};
-use crate::errors::{BLOCK_SIZE_DEPENDENT, NON_FINITE};
+use crate::errors::{AUTOMATION_BLOCK_DEPENDENT, BLOCK_SIZE_DEPENDENT, NON_FINITE};
 
 /// The block sizes processed, each over and over: the prepared largest, a small one, and sizes
-/// that change at every block, odd and single frames among them.
-const SEQUENCES: [(&str, &[usize]); 3] = [
+/// that change at every block, odd and single frames among them, and lengths from 1 to 512, all
+/// but the last odd.
+const SEQUENCES: [(&str, &[usize]); 4] = [
     ("1024", &[1024]),
     ("64", &[64]),
     ("irregular", &[1, 17, 333, 1024, 5, 128, 999, 2, 640, 31]),
+    ("1 to 512", &[1, 3, 7, 13, 37, 113, 257, 512]),
 ];
 
+/// The frames at which `block automation` changes its parameter, away from the edges of blocks of
+/// 1024 and of 64.
+const CHANGES: [usize; 2] = [12_345, 34_567];
+
+/// What processing every sequence came to.
+enum Comparison {
+    /// A sequence failed or output NaN or infinite samples.
+    Failed(Outcome),
+    /// The latency changed while processing the named sequence, so the outputs do not line up.
+    LatencyChanged(&'static str),
+    /// Whether every sequence came out within float rounding of blocks of 1024, and the largest
+    /// difference of each.
+    Compared { within: bool, detail: String },
+}
+
 pub fn block_sizes(session: &mut Session) -> Result<Outcome, ItemError> {
+    Ok(match compare(session, &[]) {
+        Comparison::Failed(outcome) => outcome,
+        Comparison::LatencyChanged(name) => Outcome::passed(format!(
+            "processed every block size; the latency changed while processing blocks of {name}, so the outputs are not compared"
+        )),
+        Comparison::Compared {
+            within: true,
+            detail,
+        } => Outcome::passed(detail),
+        Comparison::Compared { detail, .. } => {
+            Outcome::warning(format!("{BLOCK_SIZE_DEPENDENT}: {detail}"))
+        }
+    })
+}
+
+/// The block sizes of `block sizes`, with the first parameter a user could edit, continuous ones
+/// first, changed twice within blocks. Output that already depends on the block sizes without
+/// a change, as `block_size_dependent` says, is left to `block sizes`, so it does not warn twice.
+pub fn block_automation(
+    session: &mut Session,
+    block_size_dependent: bool,
+) -> Result<Outcome, ItemError> {
+    if block_size_dependent {
+        return Ok(Outcome::skipped(
+            "the output depends on the block sizes without a parameter change, as block sizes reports"
+                .to_owned(),
+        ));
+    }
+    let chain = session.prepare(RATE)?;
+    let Some((parameter, before)) = editable(chain.parameters(0)?).into_iter().next() else {
+        return Ok(Outcome::skipped("no automatable parameter".to_owned()));
+    };
+    let edited = edited_value(&parameter, before);
+    let values = [edited, edited_value(&parameter, Some(edited))];
+    let automation: Vec<_> = CHANGES
+        .iter()
+        .zip(values)
+        .map(|(&frame, value)| {
+            AutomationEvent::new(0, ParameterChange::new(parameter.id, frame, value))
+        })
+        .collect();
+    let title = &parameter.title;
+    Ok(match compare(session, &automation) {
+        Comparison::Failed(outcome) => outcome,
+        Comparison::LatencyChanged(name) => Outcome::passed(format!(
+            "changed \"{title}\" within every block size; the latency changed while processing blocks of {name}, so the outputs are not compared"
+        )),
+        Comparison::Compared {
+            within: true,
+            detail,
+        } => Outcome::passed(format!("changed \"{title}\" within blocks; {detail}")),
+        Comparison::Compared { detail, .. } => Outcome::warning(format!(
+            "{AUTOMATION_BLOCK_DEPENDENT}: changed \"{title}\"; {detail}"
+        )),
+    })
+}
+
+/// Processes a second of tones, or of an instrument's note, with `automation`, in each of
+/// [`SEQUENCES`], and compares the outputs with blocks of 1024.
+fn compare(session: &mut Session, automation: &[AutomationEvent]) -> Comparison {
     let (buses, instrument) = (session.buses, session.instrument);
     let frames = RATE as usize;
     let input = tones(buses.0.channels(), RATE, frames);
@@ -26,7 +107,9 @@ pub fn block_sizes(session: &mut Session) -> Result<Outcome, ItemError> {
             .map_err(ItemError::from)
             .and_then(|mut chain| {
                 prepare(&mut chain, buses, RATE)?;
-                let output = process_blocks(&mut chain, buses, instrument, &input, frames, sizes)?;
+                let output = process_blocks(
+                    &mut chain, buses, instrument, &input, frames, sizes, automation,
+                )?;
                 let changed = chain
                     .take_changes()?
                     .changes
@@ -37,14 +120,16 @@ pub fn block_sizes(session: &mut Session) -> Result<Outcome, ItemError> {
         let (output, changed) = match processed {
             Ok(processed) => processed,
             Err(error) => {
-                return Ok(Outcome::failed(format!(
+                return Comparison::Failed(Outcome::failed(format!(
                     "blocks of {name}: {}",
                     error.describe()
                 )));
             }
         };
         if !finite(&output) {
-            return Ok(Outcome::failed(format!("{NON_FINITE} in blocks of {name}")));
+            return Comparison::Failed(Outcome::failed(format!(
+                "{NON_FINITE} in blocks of {name}"
+            )));
         }
         if changed {
             latency_changed.get_or_insert(name);
@@ -53,9 +138,7 @@ pub fn block_sizes(session: &mut Session) -> Result<Outcome, ItemError> {
     }
     // The outputs are compared without aligning latency, which holds while it stays.
     if let Some(name) = latency_changed {
-        return Ok(Outcome::passed(format!(
-            "processed every block size; the latency changed while processing blocks of {name}, so the outputs are not compared"
-        )));
+        return Comparison::LatencyChanged(name);
     }
     let ((_, reference), others) = outputs.split_first().expect("SEQUENCES is not empty");
     let differences: Vec<_> = others
@@ -67,15 +150,10 @@ pub fn block_sizes(session: &mut Session) -> Result<Outcome, ItemError> {
         .map(|(name, difference)| format!("blocks of {name} {difference:.2e}"))
         .collect::<Vec<_>>()
         .join(", ");
-    let detail = format!("largest difference from blocks of 1024: {detail}");
-    Ok(
-        if differences
+    Comparison::Compared {
+        within: differences
             .iter()
-            .all(|(_, difference)| *difference <= BYPASS_TOLERANCE)
-        {
-            Outcome::passed(detail)
-        } else {
-            Outcome::warning(format!("{BLOCK_SIZE_DEPENDENT}: {detail}"))
-        },
-    )
+            .all(|(_, difference)| *difference <= BYPASS_TOLERANCE),
+        detail: format!("largest difference from blocks of 1024: {detail}"),
+    }
 }
