@@ -107,7 +107,8 @@ its arguments, starting with the helper executable.
   stop message, a system exclusive message, or a note on, note off or note expression, with an
   optional note ID. `EventPortInfo` tells what a port takes (`midi`, `sysex`, `system`,
   `note_expression`, `mpe`): system messages reach CLAP note ports with a MIDI dialect and Audio
-  Units that take MIDI events, and come back from them; VST3 has no event for them. Each slot's
+  Units that take MIDI events, and come back from them; VST3 has no event for them. A version 2
+  Audio Unit takes system exclusive data at the start of the block, whatever its offset. Each slot's
   routes take events from the chain's event inputs or the previous slot's collected outputs
   (`SlotEventConfig`). The chain's event outputs, in `produced`, are the last slot's.
   `RoutedChainConfig::with_event_output_slots` chooses earlier slots, such as a MIDI effect before
@@ -125,7 +126,8 @@ its arguments, starting with the helper executable.
   input, the output's rate and sample format, and the tail. The output replaces its path only once
   complete. `render_midi` plays a type 0 or 1 Standard MIDI File through a chain, such as an
   instrument, into a WAV file: every track's channel messages and complete system exclusive
-  messages go to event input port 0 at the samples of the file's tempo map, with a playing
+  messages go to event input port 0 at the samples of the file's tempo map (system exclusive at
+  the start of each block for a version 2 Audio Unit), with a playing
   transport carrying its tempo, time signature and position; `MidiOptions` sets the output's rate
   and format (24-bit by default) and the tail. `render_midi_with_events` also writes output events
   to a type 1 Standard MIDI File of the input's division and tempo map, a track for each port:

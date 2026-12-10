@@ -98,6 +98,9 @@ pub enum EventData<'a> {
     /// [`EventPortInfo::system`](crate::EventPortInfo::system).
     Midi([u8; 3]),
     /// A complete system exclusive message, from its F0 to its F7.
+    ///
+    /// A version 2 Audio Unit takes system exclusive data without a time, at the start of the
+    /// block, whatever the event's offset.
     SysEx(&'a [u8]),
     /// Starts a note with normalized velocity and an optional independent note ID.
     NoteOn(Note),

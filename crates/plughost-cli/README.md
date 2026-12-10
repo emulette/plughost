@@ -232,8 +232,9 @@ which `render` and `run --input` also read.
 **MIDI through an instrument.** An input ending in `.mid` or `.midi` is a Standard MIDI File of
 type 0 or 1. Its tracks play together: channel messages and complete system exclusive messages
 reach the instrument on their own channels, timed by the file's tempo map (120 quarter notes a
-minute until its first tempo), with a playing transport that carries the file's tempo, time
-signature and position. The song lasts until its last track ends, and the tail follows as above.
+minute until its first tempo; a version 2 Audio Unit takes system exclusive messages at the start
+of each block), with a playing transport that carries the file's tempo, time signature and
+position. The song lasts until its last track ends, and the tail follows as above.
 The [REAPER script](https://github.com/emulette/plughost/blob/v0.3.1/scripts/reaper/render-midi.lua)
 renders the same file in REAPER to compare the two; its tail lasts a set time, and REAPER starts
 the instrument from its default preset.

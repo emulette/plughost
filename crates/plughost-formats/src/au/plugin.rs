@@ -1069,7 +1069,9 @@ impl Engine {
             for event in events {
                 // The block takes complete MIDI messages, each at its own length, system
                 // exclusive included. Notes and pressure go in their MIDI 1.0 form; other
-                // expressions have none.
+                // expressions have none. A version 2 unit gets system exclusive through
+                // `MusicDeviceSysEx`, which carries no time, so it lands at the start of the block
+                // whatever its offset.
                 let midi = event.data.to_midi();
                 let bytes = match (event.data, &midi) {
                     (EventData::SysEx(bytes), _) => bytes,
