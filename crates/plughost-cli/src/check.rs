@@ -45,6 +45,10 @@ pub struct Arguments {
     /// the class it belongs to
     #[arg(long, value_name = "FILE")]
     state: Option<PathBuf>,
+    /// Count warnings as failures in the exit code and the report's `passed`; items keep their
+    /// statuses
+    #[arg(long)]
+    strict: bool,
 }
 
 pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
@@ -95,7 +99,12 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
             check_class(helper, plugin, info, &options, state)
         })
         .collect();
-    let report = Report::new(arguments.target.to_string(), scan, classes);
+    let report = Report::new(
+        arguments.target.to_string(),
+        scan,
+        classes,
+        arguments.strict,
+    );
     let written = if arguments.json {
         write_json(&report, out)
     } else {

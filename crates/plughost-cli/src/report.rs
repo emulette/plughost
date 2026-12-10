@@ -16,7 +16,7 @@ pub const SCHEMA: u32 = 2;
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Passed,
-    /// Past a limit some correct plugins pass too; it does not fail the check.
+    /// Past a limit some correct plugins pass too; it fails the check only with `--strict`.
     Warning,
     Failed,
     Skipped,
@@ -61,12 +61,12 @@ pub struct Report {
 }
 
 impl Report {
-    pub fn new(target: String, scan: Item, classes: Vec<ClassReport>) -> Report {
-        let passed = scan.status != Status::Failed
-            && classes
-                .iter()
-                .flat_map(|class| &class.items)
-                .all(|item| item.status != Status::Failed);
+    /// A report that passes when no item failed, and with `strict` when no item warned either.
+    pub fn new(target: String, scan: Item, classes: Vec<ClassReport>, strict: bool) -> Report {
+        let fails = |item: &Item| {
+            item.status == Status::Failed || (strict && item.status == Status::Warning)
+        };
+        let passed = !fails(&scan) && !classes.iter().flat_map(|class| &class.items).any(fails);
         Report {
             schema: SCHEMA,
             stable: true,
@@ -151,6 +151,7 @@ mod tests {
             "plugin.clap".to_owned(),
             item("scan", None, Status::Passed),
             vec![class],
+            false,
         );
         let mut written = Vec::new();
         write_json(&report, &mut written).unwrap();

@@ -20,8 +20,15 @@ fn check(arguments: &[&str]) -> Output {
 
 /// Checks a test plugin and returns the exit code and the JSON report.
 fn report(bundle: &str) -> (i32, Value) {
+    report_with(bundle, &[])
+}
+
+/// Checks a test plugin with more options and returns the exit code and the JSON report.
+fn report_with(bundle: &str, options: &[&str]) -> (i32, Value) {
     let path = plugins().join(bundle);
-    let output = check(&[path.to_str().unwrap(), "--json", "--timeout", "3"]);
+    let mut arguments = vec![path.to_str().unwrap(), "--json", "--timeout", "3"];
+    arguments.extend_from_slice(options);
+    let output = check(&arguments);
     let report = serde_json::from_slice(&output.stdout).unwrap();
     (output.status.code().unwrap(), report)
 }
@@ -288,6 +295,15 @@ fn output_that_depends_on_block_sizes_or_harms_ears_is_reported() {
     let (code, hot) = report("plughost-test-hot.clap");
     assert_eq!(code, 1, "{hot:#}");
     assert_eq!(statuses(&hot, "output"), ["failed"]);
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn strict_fails_a_check_with_a_warning_and_keeps_the_item_a_warning() {
+    let (code, strict) = report_with("plughost-test-block-steps.clap", &["--strict"]);
+    assert_eq!(code, 1, "{strict:#}");
+    assert_eq!(strict["passed"], false);
+    assert_eq!(statuses(&strict, "block sizes"), ["warning"], "{strict:#}");
 }
 
 #[test]

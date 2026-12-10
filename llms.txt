@@ -26,9 +26,9 @@ docs.rs; this file covers behaviour that spans several types.
   one JSON object on stdout: `check`'s report, schema 2 and `stable: true`; or what `render`
   wrote and what `run --seconds <n>` measured, each in its own schema 1 and `stable: false`, so
   any release may change them. With `--json`, `render` and `run` also print a failure as an `error` object.
-  Exit codes: 0 when the command passed, 1 when a `check` item failed or, in `run`, the output
-  device stopped or no new helper could replace a crashed or stalled one, and 2 when the command
-  could not run.
+  Exit codes: 0 when the command passed, 1 when a `check` item failed (or warned, with
+  `check --strict`) or, in `run`, the output device stopped or no new helper could replace a
+  crashed or stalled one, and 2 when the command could not run.
 
 ## Docs
 

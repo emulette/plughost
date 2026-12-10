@@ -30,7 +30,7 @@ every option.
 ## check
 
 ```sh
-plughost check <target> [--class <ID>] [--json] [--timeout <seconds>] [--state <file>]
+plughost check <target> [--class <ID>] [--json] [--timeout <seconds>] [--state <file>] [--strict]
 ```
 
 Runs each class of the target through its format's own API:
@@ -68,15 +68,17 @@ Runs each class of the target through its format's own API:
 
 A warning is past a limit that some correct plugins pass too, such as a plugin that updates once a
 block, saturates asymmetrically or reports a wrong tail: it is reported and does not fail the
-check.
+check. `--strict` counts warnings as failures in the exit code and `passed`; the items keep their
+`"warning"` status.
 
 By default a helper may take 10 seconds to process a block and 60 seconds for a control call such
 as saving state, and a scan may go 30 seconds without progress; `--timeout` sets all of these. The
 helper stays in the background and takes no focus, so a plugin that waits for an answer to a
 dialog fails the scan.
 
-Exit codes: 0 when no item failed (warnings included), 1 when an item failed, 2 when the command
-could not run (no such bundle or class, or no helper), which prints no report.
+Exit codes: 0 when no item failed (warnings included, unless `--strict`), 1 when an item failed or,
+with `--strict`, warned, 2 when the command could not run (no such bundle or class, or no helper),
+which prints no report.
 
 `--json` prints the report as one JSON object:
 
@@ -87,7 +89,7 @@ could not run (no such bundle or class, or no helper), which prints no report.
 | `target` | The target as given |
 | `scan` | An item for finding the target's classes, named `scan` |
 | `classes` | One object for each class checked, empty when the scan failed |
-| `passed` | `true` when no item failed, as exit code 0 says |
+| `passed` | `true` when no item failed (or, with `--strict`, warned), as exit code 0 says |
 
 Each class has `id` (its class ID), `format` (`"vst3"`, `"clap"` or `"audio-unit"`), `name`,
 `vendor`, `version`, `kind` (`"effect"` or `"instrument"`) and `items`, in the order they ran. Each

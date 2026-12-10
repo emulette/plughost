@@ -10,6 +10,10 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 ## [Unreleased]
 
+### Added
+
+- `plughost check --strict` counts warnings as failures: a check with a warning exits with code 1 and its report's `passed` is `false`. Items keep their `"warning"` status, and without `--strict` warnings still pass.
+
 ### Fixed
 
 - On macOS 27, an editor's window shows and hides at once again, without the animation the system now gives it: a remote editor hidden for another no longer stays on screen, in a session's frames, while it shrinks out, and a local editor's window is at its size as soon as it shows.
