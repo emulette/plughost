@@ -260,10 +260,20 @@ fn the_editor_item_closes_a_resized_editor_at_its_initial_size() {
         let start = detail.find(label).map(|at| at + label.len());
         start.map(|start| detail[start..].split([',', ';']).next().unwrap().to_owned())
     };
-    let initial = after("initial size ");
-    let restored = after("restored to ");
-    assert!(initial.is_some(), "{detail}");
-    assert_eq!(initial, restored, "{detail}");
+    let size = |label: &str| {
+        let text = after(label).unwrap_or_else(|| panic!("no {label:?} in {detail}"));
+        let (width, height) = text.split_once('x').unwrap();
+        (
+            width.parse::<u32>().unwrap(),
+            height.parse::<u32>().unwrap(),
+        )
+    };
+    // The Windows build of the editor starts narrower than a captioned window can be, so the
+    // initial size comes back as far as the system lets a window shrink: the size it took for 1x1.
+    let initial = size("initial size ");
+    let smallest = size("asked 1x1, took ");
+    let expected = (initial.0.max(smallest.0), initial.1.max(smallest.1));
+    assert_eq!(size("restored to "), expected, "{detail}");
 }
 
 /// The detail of the report's first item with this name.
