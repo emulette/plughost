@@ -1,8 +1,12 @@
 //! The event list a processor fills during `process`. Each event becomes a portable event as it
 //! arrives, while the plugin's data (system exclusive bytes) is still valid, within the block's
 //! prepared budgets: notes, poly pressure and note expression values as notes and expressions,
-//! and system exclusive data and legacy controller output as MIDI.
+//! and system exclusive data and legacy controller output as MIDI. The plugin adds events without
+//! an OS lock. A call waits while another of the plugin's calls holds the list, and fails
+//! (`kResultFalse`, a count of 0) while the host takes or discards the block's events, which
+//! happens outside `process`.
 use super::*;
+use crate::exclusive::Exclusive;
 use crate::vst3::errors::Vst3Error;
 use crate::vst3::note_expression;
 use plughost_core::{
@@ -46,7 +50,7 @@ impl Output {
 }
 
 pub(crate) struct OutputEventList {
-    output: Mutex<Output>,
+    output: Exclusive<Output>,
 }
 impl Class for OutputEventList {
     type Interfaces = (IEventList,);
@@ -60,7 +64,7 @@ impl OutputEventList {
             .try_reserve(2 * MAX_BLOCK_EVENTS)
             .map_err(|_| Vst3Error::EventStorage)?;
         Ok(Self {
-            output: Mutex::new(Output {
+            output: Exclusive::new(Output {
                 events: Events::try_for_block().map_err(|_| Vst3Error::EventStorage)?,
                 sysex: 0,
                 overflow: false,
@@ -74,7 +78,7 @@ impl OutputEventList {
     /// on its last frame. Fails when the plugin exceeded the block's budgets, whose events are
     /// discarded.
     pub fn take(&self, into: &mut Events, frames: usize) -> Result<(), Vst3Error> {
-        let mut output = lock(&self.output);
+        let mut output = self.output.claim_as_host();
         output.sysex = 0;
         if std::mem::take(&mut output.overflow) {
             output.events.clear();
@@ -92,18 +96,18 @@ impl OutputEventList {
     }
     /// Drops the events of a block that failed.
     pub fn discard(&self) {
-        let mut output = lock(&self.output);
+        let mut output = self.output.claim_as_host();
         output.events.clear();
         output.sysex = 0;
         output.overflow = false;
     }
     /// Forgets the plugin's notes, which a reset ended.
     pub fn forget_notes(&self) {
-        lock(&self.output).sounding.clear();
+        self.output.claim_as_host().sounding.clear();
     }
     /// Events that had no portable form, since the last call.
     pub fn take_unconvertible(&self) -> u64 {
-        std::mem::take(&mut lock(&self.output).unconvertible)
+        std::mem::take(&mut self.output.claim_as_host().unconvertible)
     }
     pub fn ptr(list: &ComWrapper<Self>) -> *mut IEventList {
         list.as_com_ref::<IEventList>()
@@ -285,7 +289,9 @@ fn follow(sounding: &mut Sounding, event: &Event, delivered: Option<&EventData>)
 impl IEventListTrait for OutputEventList {
     unsafe fn getEventCount(&self) -> int32 {
         let _audit = plughost_core::audit::callback();
-        lock(&self.output).events.len() as i32
+        self.output
+            .claim_as_callback()
+            .map_or(0, |output| output.events.len() as i32)
     }
     /// Converted events are not handed back to the plugin.
     unsafe fn getEvent(&self, _index: int32, _event: *mut Event) -> tresult {
@@ -297,7 +303,9 @@ impl IEventListTrait for OutputEventList {
         if event.is_null() {
             return kInvalidArgument;
         }
-        let mut output = lock(&self.output);
+        let Some(mut output) = self.output.claim_as_callback() else {
+            return kResultFalse;
+        };
         // SAFETY: `event` is not null, checked above, and points to the Event the plugin passes for
         // the call.
         let event = unsafe { &*event };

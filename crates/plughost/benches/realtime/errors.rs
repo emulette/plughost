@@ -19,6 +19,8 @@ pub const LATE: &str = "fail: the helper completed quanta later than the endpoin
 pub const RESYNC: &str = "fail: the endpoint resynchronized";
 pub const CALLBACK: &str = "fail: callbacks at p99.9 took longer than the limit";
 pub const DEADLINE: &str = "fail: a callback took longer than its quantum";
+pub const EVENT_PORTS: &str = "an event chain plugin lacks the event port or main bus it needs";
+pub const NO_EVENTS: &str = "fail: no slot produced output events";
 
 pub fn fail(message: &'static str) -> BenchError {
     std::io::Error::other(message).into()

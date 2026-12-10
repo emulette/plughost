@@ -11,7 +11,7 @@ use plughost::{
 };
 use plughost_core::ipc::shared::clock;
 
-use crate::{GAIN, driver};
+use crate::{GAIN, POINTS, driver, events};
 
 /// What the callback thread measured.
 pub struct Measured {
@@ -27,6 +27,9 @@ pub struct Measured {
     pub fallbacks: [u64; 4],
     /// The shortest quantum the callbacks had to finish within.
     pub shortest: Duration,
+    /// Events the processed callbacks received: the chain's event outputs, and the earlier
+    /// slots' outputs.
+    pub produced: [u64; 2],
 }
 
 /// The rate and quantum of a callback profile.
@@ -53,6 +56,10 @@ pub struct Handover {
 pub struct Inputs {
     /// Eight gain points per quantum.
     pub automation: bool,
+    /// The slot whose gain the points move.
+    pub automated: usize,
+    /// Events per quantum through the event chain; none without it.
+    pub events: Option<usize>,
     /// One block of more events than a block may hold whenever `Shared::overflow` is set.
     pub overflow: bool,
 }
@@ -104,12 +111,12 @@ fn noise(frames: usize) -> Vec<Vec<f32>> {
         .collect()
 }
 
-/// `points` points on the gain of slot 0 across a quantum.
-fn automation(quantum: usize, points: usize) -> Vec<AutomationEvent> {
+/// `points` points on the gain of `slot` across a quantum.
+fn automation(quantum: usize, points: usize, slot: usize) -> Vec<AutomationEvent> {
     (0..points)
         .map(|point| {
             AutomationEvent::new(
-                0,
+                slot,
                 ParameterChange::new(
                     GAIN,
                     point * quantum / points,
@@ -128,6 +135,7 @@ struct Lane {
     input: Vec<Vec<f32>>,
     output: Vec<Vec<f32>>,
     points: Vec<AutomationEvent>,
+    events: Events,
     /// An over-budget block's events, with `--overflow`.
     excess: Vec<AutomationEvent>,
     /// The grid's first slot, and the slot the next callback is due at.
@@ -140,13 +148,21 @@ impl Lane {
         let Handover { endpoint, profile } = handover;
         let period = clock::ticks(profile.duration());
         driver::schedule(period);
+        let points = automation(
+            profile.quantum,
+            if inputs.automation { POINTS } else { 0 },
+            inputs.automated,
+        );
         Lane {
             endpoint,
             profile,
             period,
             input: noise(profile.quantum),
             output: noise(profile.quantum),
-            points: automation(profile.quantum, if inputs.automation { 8 } else { 0 }),
+            events: inputs
+                .events
+                .map_or_else(Events::new, |count| events::load(profile.quantum, count)),
+            points,
             excess: automation(
                 profile.quantum,
                 if inputs.overflow {
@@ -154,6 +170,7 @@ impl Lane {
                 } else {
                     0
                 },
+                inputs.automated,
             ),
             start: clock::now() + period,
             slot: 0,
@@ -179,6 +196,7 @@ pub fn drive(
         skipped: 0,
         fallbacks: [0; 4],
         shortest: lane.profile.duration(),
+        produced: [0; 2],
     };
     let mut processed = 0;
     for _ in 0..callbacks {
@@ -212,7 +230,7 @@ pub fn drive(
             &[input_left, input_right],
             &mut [left, right],
             points,
-            &Events::new(),
+            &lane.events,
             &mut produced,
         );
         let done = clock::now();
@@ -221,6 +239,13 @@ pub fn drive(
         match played {
             Ok(RealtimeOutput::Processed) => {
                 measured.completions.extend(lane.endpoint.last_completion());
+                measured.produced[0] += produced.len() as u64;
+                measured.produced[1] += lane
+                    .endpoint
+                    .slot_events()
+                    .iter()
+                    .map(|events| events.len() as u64)
+                    .sum::<u64>();
                 processed += 1;
                 shared.processed.store(processed, Ordering::Relaxed);
             }

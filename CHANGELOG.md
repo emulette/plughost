@@ -23,6 +23,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - `PluginKind::Effect` is an audio effect: Audio Unit MIDI processors and music effects and CLAP plugins with the `note-effect` feature are no longer `Effect` but `MidiEffect` or `MusicEffect`, so an application that picks effects by `PluginKind::Effect` no longer finds them there.
 - Scan caches written by earlier versions are not read: the first scan loads every bundle again to find its kind, and bundles excluded after failing twice are tried again.
 - Helper protocol 56.
+- The events and parameter changes a VST3 plugin reads and adds during `process`, and the MIDI an Audio Unit sends from its render, pass the processing thread without a lock. Calls from several of the plugin's threads at once still wait for each other. A call made outside `process` or the render, while the host fills the block's events and parameter changes or collects the plugin's, fails instead of waiting: VST3 gets `kResultFalse`, a count of 0 or no queue, and the Audio Unit's MIDI is dropped with `kAudioUnitErr_CannotDoInCurrentContext`.
 
 ### Fixed
 

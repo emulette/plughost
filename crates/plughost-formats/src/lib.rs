@@ -28,6 +28,8 @@ mod audio_thread;
 #[cfg(feature = "clap")]
 pub mod clap;
 mod errors;
+#[cfg(any(feature = "vst3", all(feature = "au", target_os = "macos")))]
+mod exclusive;
 #[cfg(any(
     feature = "clap",
     feature = "vst3",

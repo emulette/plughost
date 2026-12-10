@@ -1,5 +1,9 @@
 //! Prepared COM queues share bounded point storage instead of allocating per parameter/block.
+//! The plugin reaches the storage through its callbacks without an OS lock. A callback waits while
+//! another of the plugin's callbacks holds the storage, and fails (`kResultFalse`, a count of 0 or
+//! no queue) while the host fills or reads it, which happens outside `process`.
 use super::*;
+use crate::exclusive::{Claim, Exclusive};
 use crate::vst3::errors::Vst3Error;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -63,6 +67,36 @@ impl Points {
         self.sorted = true;
     }
 
+    /// Adds a point to queue `slot`, replacing one at the same offset, or the queue's point when
+    /// it keeps only its latest, and returns its index in the queue; `None` when the storage is
+    /// full.
+    fn add(&mut self, slot: usize, offset: i32, value: f64) -> Option<usize> {
+        self.sort();
+        let start = self.values.partition_point(|point| point.queue < slot);
+        let at = self
+            .values
+            .partition_point(|point| (point.queue, point.offset) < (slot, offset));
+        if self.latest_only && at > start {
+            self.values[start] = self.point(slot, offset, value);
+            return Some(0);
+        }
+        let latest_only = self.latest_only;
+        if let Some(point) = self.values.get_mut(at)
+            && point.queue == slot
+            && (point.offset == offset || latest_only)
+        {
+            point.offset = offset;
+            point.value = value;
+        } else {
+            if self.values.len() == self.limit {
+                return None;
+            }
+            let point = self.point(slot, offset, value);
+            self.values.insert(at, point);
+        }
+        Some(at - start)
+    }
+
     fn point(&mut self, queue: usize, offset: i32, value: f64) -> Point {
         let order = self.next_order;
         self.next_order += 1;
@@ -77,7 +111,7 @@ impl Points {
 struct ParamValueQueue {
     id: AtomicU32,
     slot: usize,
-    points: Arc<Mutex<Points>>,
+    points: Arc<Exclusive<Points>>,
 }
 impl Class for ParamValueQueue {
     type Interfaces = (IParamValueQueue,);
@@ -89,7 +123,9 @@ impl IParamValueQueueTrait for ParamValueQueue {
     }
     unsafe fn getPointCount(&self) -> int32 {
         let _audit = plughost_core::audit::callback();
-        let mut points = lock(&self.points);
+        let Some(mut points) = self.points.claim_as_callback() else {
+            return 0;
+        };
         points.sort();
         let start = points
             .values
@@ -104,7 +140,9 @@ impl IParamValueQueueTrait for ParamValueQueue {
         if index < 0 || offset.is_null() || value.is_null() {
             return kInvalidArgument;
         }
-        let mut points = lock(&self.points);
+        let Some(mut points) = self.points.claim_as_callback() else {
+            return kResultFalse;
+        };
         points.sort();
         let start = points
             .values
@@ -124,40 +162,16 @@ impl IParamValueQueueTrait for ParamValueQueue {
     }
     unsafe fn addPoint(&self, offset: int32, value: ParamValue, index: *mut int32) -> tresult {
         let _audit = plughost_core::audit::callback();
-        let mut points = lock(&self.points);
-        points.sort();
-        let start = points
-            .values
-            .partition_point(|point| point.queue < self.slot);
-        let at = points
-            .values
-            .partition_point(|point| (point.queue, point.offset) < (self.slot, offset));
-        let latest_only = points.latest_only;
-        if latest_only && at > start {
-            points.values[start] = points.point(self.slot, offset, value);
-            if !index.is_null() {
-                // SAFETY: `index` is not null, checked here, and points to the caller's result.
-                unsafe { *index = 0 };
-            }
-            return kResultOk;
-        }
-        if let Some(point) = points.values.get_mut(at)
-            && point.queue == self.slot
-            && (point.offset == offset || latest_only)
-        {
-            point.offset = offset;
-            point.value = value;
-        } else {
-            if points.values.len() == points.limit {
-                return kResultFalse;
-            }
-            let point = points.point(self.slot, offset, value);
-            points.values.insert(at, point);
-        }
+        let Some(mut points) = self.points.claim_as_callback() else {
+            return kResultFalse;
+        };
+        let Some(at) = points.add(self.slot, offset, value) else {
+            return kResultFalse;
+        };
         if !index.is_null() {
             // SAFETY: `index` is not null, checked here, and points to the caller's result.
             unsafe {
-                *index = (at - start) as i32;
+                *index = at as i32;
             }
         }
         kResultOk
@@ -166,8 +180,8 @@ impl IParamValueQueueTrait for ParamValueQueue {
 
 pub(crate) struct ParameterChanges {
     queues: Vec<ComWrapper<ParamValueQueue>>,
-    used: Mutex<Used>,
-    points: Arc<Mutex<Points>>,
+    used: Exclusive<Used>,
+    points: Arc<Exclusive<Points>>,
 }
 
 /// The queues in use, by parameter.
@@ -191,11 +205,12 @@ impl Used {
     }
 }
 
-/// Holds queue locks only while the host assembles a block. Drop before calling the plugin.
+/// Claims the queues only while the host assembles a block. Drop before calling the plugin, whose
+/// callbacks fail meanwhile.
 pub(crate) struct ParameterInput<'a> {
     queues: &'a [ComWrapper<ParamValueQueue>],
-    used: std::sync::MutexGuard<'a, Used>,
-    points: std::sync::MutexGuard<'a, Points>,
+    used: Claim<'a, Used>,
+    points: Claim<'a, Points>,
 }
 impl ParameterInput<'_> {
     pub fn slot(&mut self, id: ParamID) -> Option<usize> {
@@ -234,7 +249,7 @@ impl ParameterChanges {
         values
             .try_reserve_exact(point_limit)
             .map_err(|_| Vst3Error::EventStorage)?;
-        let points = Arc::new(Mutex::new(Points {
+        let points = Arc::new(Exclusive::new(Points {
             values,
             limit: point_limit,
             latest_only,
@@ -258,24 +273,24 @@ impl ParameterChanges {
         }
         Ok(Self {
             queues,
-            used: Mutex::new(Used { count: 0, slots }),
+            used: Exclusive::new(Used { count: 0, slots }),
             points,
         })
     }
     pub fn clear(&self) {
-        let mut used = lock(&self.used);
+        let mut used = self.used.claim_as_host();
         used.count = 0;
         used.slots.clear();
-        let mut points = lock(&self.points);
+        let mut points = self.points.claim_as_host();
         points.values.clear();
         points.sorted = true;
         points.next_order = 0;
     }
     pub fn begin_input(&self) -> ParameterInput<'_> {
-        let mut used = lock(&self.used);
+        let mut used = self.used.claim_as_host();
         used.count = 0;
         used.slots.clear();
-        let mut points = lock(&self.points);
+        let mut points = self.points.claim_as_host();
         debug_assert!(!points.latest_only);
         points.values.clear();
         points.sorted = true;
@@ -292,22 +307,20 @@ impl ParameterChanges {
         let Some(slot) = self.slot(id) else {
             return;
         };
-        let mut points = lock(&self.points);
+        let mut points = self.points.claim_as_host();
         if points.latest_only {
-            drop(points);
-            // SAFETY: a null index pointer is allowed and nothing else is read.
-            unsafe { self.queues[slot].addPoint(offset, value, std::ptr::null_mut()) };
+            points.add(slot, offset, value);
             return;
         }
         points.push(slot, offset, value);
     }
     /// The queue of parameter `id`, taken from the unused ones for a new parameter.
     fn slot(&self, id: ParamID) -> Option<usize> {
-        lock(&self.used).slot(&self.queues, id)
+        self.used.claim_as_host().slot(&self.queues, id)
     }
     /// Calls `each` with every queue's parameter and last value.
     pub fn each_last_value(&self, mut each: impl FnMut(ParamID, ParamValue)) {
-        let mut points = lock(&self.points);
+        let mut points = self.points.claim_as_host();
         points.sort();
         for (index, point) in points.values.iter().enumerate() {
             if points
@@ -331,11 +344,15 @@ impl ParameterChanges {
 impl IParameterChangesTrait for ParameterChanges {
     unsafe fn getParameterCount(&self) -> int32 {
         let _audit = plughost_core::audit::callback();
-        lock(&self.used).count as i32
+        self.used
+            .claim_as_callback()
+            .map_or(0, |used| used.count as i32)
     }
     unsafe fn getParameterData(&self, index: int32) -> *mut IParamValueQueue {
         let _audit = plughost_core::audit::callback();
-        let used = lock(&self.used).count;
+        let Some(used) = self.used.claim_as_callback().map(|used| used.count) else {
+            return std::ptr::null_mut();
+        };
         if index < 0 || index as usize >= used {
             return std::ptr::null_mut();
         }
@@ -352,10 +369,14 @@ impl IParameterChangesTrait for ParameterChanges {
         if id.is_null() {
             return std::ptr::null_mut();
         }
-        // SAFETY: `id` is not null, checked above, and points to the caller's parameter ID.
-        let Some(slot) = self.slot(unsafe { *id }) else {
+        let Some(mut used) = self.used.claim_as_callback() else {
             return std::ptr::null_mut();
         };
+        // SAFETY: `id` is not null, checked above, and points to the caller's parameter ID.
+        let Some(slot) = used.slot(&self.queues, unsafe { *id }) else {
+            return std::ptr::null_mut();
+        };
+        drop(used);
         if !index.is_null() {
             // SAFETY: `index` is not null, checked here, and points to the caller's result.
             unsafe {
@@ -370,7 +391,7 @@ impl IParameterChangesTrait for ParameterChanges {
 
 /// Input events for one block, which the host keeps within the limit.
 pub(crate) struct EventList {
-    events: Mutex<Vec<Event>>,
+    events: Exclusive<Vec<Event>>,
     limit: usize,
 }
 impl Class for EventList {
@@ -383,20 +404,21 @@ impl EventList {
             .try_reserve_exact(limit)
             .map_err(|_| Vst3Error::EventStorage)?;
         Ok(Self {
-            events: Mutex::new(events),
+            events: Exclusive::new(events),
             limit,
         })
     }
     pub fn clear(&self) {
-        lock(&self.events).clear();
+        self.events.claim_as_host().clear();
     }
     pub fn limit(&self) -> usize {
         self.limit
     }
-    pub fn push(&self, mut event: Event) {
-        // SAFETY: `event` is a local, valid for the call.
-        unsafe {
-            self.addEvent(&mut event);
+    /// Adds the host's event; an event beyond the limit is dropped.
+    pub fn push(&self, event: Event) {
+        let mut events = self.events.claim_as_host();
+        if events.len() < self.limit {
+            events.push(event);
         }
     }
     pub fn ptr(list: &ComWrapper<Self>) -> *mut IEventList {
@@ -407,11 +429,16 @@ impl EventList {
 impl IEventListTrait for EventList {
     unsafe fn getEventCount(&self) -> int32 {
         let _audit = plughost_core::audit::callback();
-        lock(&self.events).len() as i32
+        self.events
+            .claim_as_callback()
+            .map_or(0, |events| events.len() as i32)
     }
     unsafe fn getEvent(&self, index: int32, event: *mut Event) -> tresult {
         let _audit = plughost_core::audit::callback();
-        match lock(&self.events).get(index as usize) {
+        let Some(events) = self.events.claim_as_callback() else {
+            return kResultFalse;
+        };
+        match events.get(index as usize) {
             Some(value) if !event.is_null() => {
                 // SAFETY: `event` is not null, checked here, and points to the caller's Event.
                 unsafe {
@@ -427,7 +454,9 @@ impl IEventListTrait for EventList {
         if event.is_null() {
             return kInvalidArgument;
         }
-        let mut events = lock(&self.events);
+        let Some(mut events) = self.events.claim_as_callback() else {
+            return kResultFalse;
+        };
         if events.len() == self.limit {
             return kResultFalse;
         }

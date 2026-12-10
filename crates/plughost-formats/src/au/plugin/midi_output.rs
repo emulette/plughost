@@ -1,16 +1,20 @@
 //! MIDI the unit sends through its `MIDIOutputEventBlock` while it renders, split into messages
-//! within the block's budgets, while the unit's bytes are still valid.
+//! within the block's budgets, while the unit's bytes are still valid. The unit reaches the
+//! collected events without an OS lock. A call waits while another of the unit's calls collects;
+//! one made while the host starts or takes the block's events, which happens outside the unit's
+//! render, is dropped and answered with `kAudioUnitErr_CannotDoInCurrentContext`.
 use std::ptr::NonNull;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 
 use block2::RcBlock;
-use objc2_audio_toolbox::{AUAudioUnit, AUEventSampleTime};
+use objc2_audio_toolbox::{AUAudioUnit, AUEventSampleTime, kAudioUnitErr_CannotDoInCurrentContext};
 use objc2_foundation::NSInteger;
 use plughost_core::internal::midi_length;
 use plughost_core::{Event, EventData, Events, MAX_BLOCK_EVENTS, MAX_BLOCK_SYSEX_BYTES};
 
 use super::super::errors::AuError;
+use crate::exclusive::Exclusive;
 
 type OutputEvent = dyn Fn(AUEventSampleTime, u8, NSInteger, NonNull<u8>) -> i32;
 
@@ -80,14 +84,8 @@ impl Collected {
 }
 
 pub(super) struct Output {
-    collected: Arc<Mutex<Collected>>,
+    collected: Arc<Exclusive<Collected>>,
     _block: RcBlock<OutputEvent>,
-}
-
-fn lock(collected: &Mutex<Collected>) -> std::sync::MutexGuard<'_, Collected> {
-    collected
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 impl Output {
@@ -103,7 +101,7 @@ impl Output {
             .iter()
             .map(|_| Partial::reserved())
             .collect::<Result<_, _>>()?;
-        let collected = Arc::new(Mutex::new(Collected {
+        let collected = Arc::new(Exclusive::new(Collected {
             start: 0,
             frames: 0,
             partial,
@@ -121,7 +119,9 @@ impl Output {
                 };
                 // SAFETY: the unit passes `length` readable bytes, valid during this call.
                 let bytes = unsafe { std::slice::from_raw_parts(bytes.as_ptr(), length) };
-                let mut collected = lock(&sink);
+                let Some(mut collected) = sink.claim_as_callback() else {
+                    return kAudioUnitErr_CannotDoInCurrentContext;
+                };
                 let Some(index) = collected
                     .cables
                     .iter()
@@ -160,7 +160,7 @@ impl Output {
 
     /// Starts collecting the block rendered at `start` for `frames` samples.
     pub fn begin(&self, start: f64, frames: usize) {
-        let mut collected = lock(&self.collected);
+        let mut collected = self.collected.claim_as_host();
         collected.start = start as AUEventSampleTime;
         collected.frames = frames;
         collected.events.clear();
@@ -170,7 +170,8 @@ impl Output {
 
     /// Forgets the system exclusive messages the unit started before it was reset.
     pub fn reset(&self) {
-        lock(&self.collected)
+        self.collected
+            .claim_as_host()
             .partial
             .iter_mut()
             .for_each(Partial::close);
@@ -179,7 +180,7 @@ impl Output {
     /// Moves the block's events into `into` in offset order, keeping the unit's order at equal
     /// offsets; fails when the unit exceeded the block's budgets, whose events are discarded.
     pub fn take(&self, into: &mut Events) -> Result<(), AuError> {
-        let mut collected = lock(&self.collected);
+        let mut collected = self.collected.claim_as_host();
         if collected.overflow {
             collected.events.clear();
             return Err(AuError::OutputEventCapacity);

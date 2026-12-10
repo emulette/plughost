@@ -161,3 +161,59 @@ fn full_event_lists_refuse_events_and_clear_retains_a_usable_list() {
         plughost_core::FailureKind::Configuration
     );
 }
+
+#[test]
+fn callbacks_while_the_host_uses_the_storage_fail_without_waiting() {
+    let changes = ParameterChanges::new(2, 2).unwrap();
+    {
+        let mut input = changes.begin_input();
+        input.push(3, 0, 0.5);
+        // SAFETY: the arguments are literals or null.
+        assert_eq!(unsafe { changes.getParameterCount() }, 0);
+        // SAFETY: the arguments are literals or null.
+        assert!(unsafe { changes.getParameterData(0) }.is_null());
+        // SAFETY: the arguments are literals or null.
+        assert!(unsafe { changes.addParameterData(&4, std::ptr::null_mut()) }.is_null());
+        // SAFETY: `changes` keeps the queue alive, and the arguments are literals or null.
+        assert_eq!(unsafe { changes.queues[0].getPointCount() }, 0);
+        // SAFETY: `changes` keeps the queue alive, and the arguments are literals or null.
+        let added = unsafe { changes.queues[0].addPoint(1, 0.1, std::ptr::null_mut()) };
+        assert_eq!(added, kResultFalse);
+    }
+    // SAFETY: the arguments are literals or null.
+    assert_eq!(unsafe { changes.getParameterCount() }, 1);
+    assert_eq!(last_values(&changes), [(3, 0.5)]);
+
+    let events = EventList::new(2).unwrap();
+    // SAFETY: Event is plain C data.
+    let mut event: Event = unsafe { std::mem::zeroed() };
+    {
+        let _host = events.events.claim_as_host();
+        // SAFETY: `events` is a live list, and the arguments are locals.
+        assert_eq!(unsafe { events.addEvent(&mut event) }, kResultFalse);
+        // SAFETY: `events` is a live list, and the arguments are locals.
+        assert_eq!(unsafe { events.getEvent(0, &mut event) }, kResultFalse);
+        // SAFETY: `events` is a live list.
+        assert_eq!(unsafe { events.getEventCount() }, 0);
+    }
+    // SAFETY: `events` is a live list, and the arguments are locals.
+    assert_eq!(unsafe { events.addEvent(&mut event) }, kResultOk);
+    // SAFETY: `events` is a live list.
+    assert_eq!(unsafe { events.getEventCount() }, 1);
+}
+
+#[test]
+fn a_callback_waits_for_another_threads_callback_and_succeeds() {
+    let events = EventList::new(2).unwrap();
+    events.push(
+        // SAFETY: Event is plain C data.
+        unsafe { std::mem::zeroed() },
+    );
+    std::thread::scope(|scope| {
+        let callback = events.events.claim_as_callback().unwrap();
+        // SAFETY: `events` is a live list.
+        let count = scope.spawn(|| unsafe { events.getEventCount() });
+        drop(callback);
+        assert_eq!(count.join().unwrap(), 1);
+    });
+}

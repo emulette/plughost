@@ -55,6 +55,21 @@ p99.9 exceed `--callback-limit`, or a callback exceeds its quantum.
 and `--rate-change` inject faults that the control thread recovers from, and `--reconfigure`
 replaces the plugin under the running endpoint; these runs also fail when a recovery fails.
 
+`--events N` runs a chain of the Audio Unit MIDI processor (macOS), then the routing fixture as
+VST3 and as CLAP, and gives each callback N notes on and off, up to a block's budget less any
+`--automation` points (`--events max`). Every slot sends the notes on to the next, the earlier
+slots' outputs reach the application too, and the run also fails when no slot produces events.
+It goes with `--load` and `--automation` only.
+
+The callback's own work on the events, validating them, following the notes and reading the
+slots' outputs, grows with their number, so `--events max` needs a higher `--callback-limit`: at
+`--quantum 128` its callbacks take well over the default, within the 2.67 ms quantum, while 64
+events stay within it. A run at a block's budget:
+
+```sh
+cargo bench -p plughost --bench realtime --locked -- --quantum 128 --events max --automation --callback-limit 2500
+```
+
 The remote sender's preview plays a file through a realtime endpoint one quantum ahead, as a
 session does. Its tests compare what plays with an offline render, so they run here too, on the
 same hardware, and not in CI:

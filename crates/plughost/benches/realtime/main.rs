@@ -5,6 +5,7 @@
 mod callback;
 mod driver;
 mod errors;
+mod events;
 mod faults;
 mod usage;
 
@@ -26,7 +27,8 @@ use callback::{Feed, Handover, Inputs, Profile, Shared};
 use errors::Result;
 use faults::{Fault, Faults, Hang};
 
-const USAGE: &str = "cargo bench -p plughost --bench realtime -- [--seconds 600] [--quantum 128] [--latency 1] [--load] [--automation] [--control] [--stall] [--stall-ms 100] [--crash | --hang | --overflow | --rate-change] [--reconfigure] [--fault-interval 20] [--faults N] [--hang-ms 100] [--callback-limit 200] [--helper FILE] [--assets DIR]\n\
+const USAGE: &str = "cargo bench -p plughost --bench realtime -- [--seconds 600] [--quantum 128] [--latency 1] [--load] [--automation] [--events N] [--control] [--stall] [--stall-ms 100] [--crash | --hang | --overflow | --rate-change] [--reconfigure] [--fault-interval 20] [--faults N] [--hang-ms 100] [--callback-limit 200] [--helper FILE] [--assets DIR]\n\
+--events N passes N events per quantum, at most 4096 less the automation points, through the event chain; --events max passes that most.\n\
 --callback-limit is in microseconds at p99.9. Build the repository test plugins and the helper first.";
 const RATE: f64 = 48_000.0;
 /// The rate `--rate-change` alternates to, with a quantum of one and a half.
@@ -38,6 +40,8 @@ const HANGS: u64 = 10;
 const GRACE: f64 = 60.0;
 /// The routing fixture's gain parameter, which the stall fixture also has.
 const GAIN: u64 = 0;
+/// The gain points per quantum with `--automation`.
+const POINTS: usize = 8;
 
 macro_rules! out {
     ($($arg:tt)*) => {{
@@ -51,6 +55,8 @@ struct Options {
     latency: usize,
     load: bool,
     automation: bool,
+    /// With `--events`, the events per quantum the event chain passes through every slot.
+    events: Option<usize>,
     control: bool,
     /// How long the stall fixture holds up its process call, with `--stall`.
     stall: Option<Duration>,
@@ -82,6 +88,7 @@ fn options() -> Result<Option<Options>> {
         latency: 1,
         load: false,
         automation: false,
+        events: None,
         control: false,
         stall: None,
         fault: None,
@@ -99,6 +106,7 @@ fn options() -> Result<Option<Options>> {
         assets: target.join("test-plugins"),
     };
     let mut stall_ms = 100;
+    let mut events: Option<Option<usize>> = None;
     let mut stall = false;
     let mut faults = Vec::new();
     let mut arguments = std::env::args().skip(1);
@@ -125,6 +133,13 @@ fn options() -> Result<Option<Options>> {
                     "--quantum" => options.quantum = value.parse().map_err(invalid)?,
                     "--latency" => options.latency = value.parse().map_err(invalid)?,
                     "--stall-ms" => stall_ms = value.parse().map_err(invalid)?,
+                    "--events" => {
+                        events = Some(if value == "max" {
+                            None
+                        } else {
+                            Some(value.parse().map_err(invalid)?)
+                        });
+                    }
                     "--fault-interval" => {
                         options.fault_interval =
                             Duration::try_from_secs_f64(value.parse().map_err(invalid)?)
@@ -149,13 +164,22 @@ fn options() -> Result<Option<Options>> {
         return Err(invalid(()));
     }
     // One fault per run, which neither the stall nor the control thread's edits go along with, and
-    // no replacements either.
+    // no replacements either. The event chain goes with load and automation only.
     if faults.len() > 1
         || ((!faults.is_empty() || options.reconfigure) && (stall || options.control))
         || (!faults.is_empty() && options.reconfigure)
+        || (events.is_some()
+            && (stall || options.control || options.reconfigure || !faults.is_empty()))
     {
         return Err(invalid(()));
     }
+    let most = events::most(if options.automation { POINTS } else { 0 });
+    options.events = match events {
+        Some(Some(count)) if (2..=most).contains(&count) => Some(count),
+        Some(Some(_)) => return Err(invalid(())),
+        Some(None) => Some(most),
+        None => None,
+    };
     options.fault = faults.pop();
     options.stall = stall.then(|| Duration::from_millis(stall_ms));
     Ok(Some(options))
@@ -260,12 +284,22 @@ fn run(options: &Options) -> Result<()> {
             None,
         ),
     };
+    let plugins = if options.events.is_some() {
+        events::plugins(&options.assets)
+    } else {
+        vec![plugin]
+    };
+    let entries: Vec<_> = plugins.into_iter().map(Into::into).collect();
     let mut chain = Chain::spawn(
         &options.helper,
-        &[plugin.into()],
+        &entries,
         &SpawnOptions::new(identity.clone(), Timeouts::default()),
     )?;
-    let config = chain.main_bus_config(RATE, options.quantum, Layout::Stereo, &[Layout::Stereo])?;
+    let config = if options.events.is_some() {
+        events::config(&mut chain, RATE, options.quantum)?
+    } else {
+        chain.main_bus_config(RATE, options.quantum, Layout::Stereo, &[Layout::Stereo])?
+    };
     chain.prepare_audio(&config)?;
     // What a crash or a hang is recovered from, taken before the stall fixture can hang.
     let snapshot = matches!(options.fault, Some(Fault::Crash | Fault::Hang))
@@ -318,6 +352,12 @@ fn run(options: &Options) -> Result<()> {
             let shared = Arc::clone(&shared);
             let inputs = Inputs {
                 automation: options.automation,
+                automated: if options.events.is_some() {
+                    events::first_routing_slot()
+                } else {
+                    0
+                },
+                events: options.events,
                 overflow: options.fault == Some(Fault::Overflow),
             };
             move || callback::drive(first, callbacks, inputs, &shared, feed)
@@ -416,13 +456,25 @@ fn run(options: &Options) -> Result<()> {
         match (options.stall, options.fault) {
             (Some(hold), _) => format!("stall fixture held {} ms", hold.as_millis()),
             (None, Some(Fault::Hang)) => "stall fixture held until recovered".into(),
+            (None, _) if options.events.is_some() && cfg!(target_os = "macos") =>
+                "AU MIDI processor, VST3 and CLAP routing fixtures".into(),
+            (None, _) if options.events.is_some() => "VST3 and CLAP routing fixtures".into(),
             (None, _) => "routing fixture".into(),
         }
     );
     if options.automation || options.control {
         out!(
             "automation points per quantum {} | control edits {edits} | state saves {saves}",
-            if options.automation { 8 } else { 0 }
+            if options.automation { POINTS } else { 0 }
+        );
+    }
+    if let Some(count) = options.events {
+        let processed = shared.processed().max(1);
+        out!(
+            "events per quantum: in {} | out per processed quantum: chain {:.0}, earlier slots {:.0}",
+            events::load(options.quantum, count).len(),
+            measured.produced[0] as f64 / processed as f64,
+            measured.produced[1] as f64 / processed as f64
         );
     }
     if options.reconfigure {
@@ -506,6 +558,12 @@ fn run(options: &Options) -> Result<()> {
         && !(stalled.is_finished() && stalled.join().unwrap_or(false))
     {
         return Err(errors::fail(errors::STALL));
+    }
+    if options.events.is_some()
+        && shared.processed() > 0
+        && measured.produced.iter().all(|&n| n == 0)
+    {
+        return Err(errors::fail(errors::NO_EVENTS));
     }
     if callback > options.callback_limit {
         return Err(errors::fail(errors::CALLBACK));

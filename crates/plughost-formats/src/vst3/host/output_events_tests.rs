@@ -108,7 +108,7 @@ fn past_the_budget_events_are_not_converted_but_note_offs_are_followed() {
     // budget it is not converted at all.
     assert_eq!(add(tuning(9999)), kResultFalse);
     assert_eq!(add(note_off(60, 5)), kResultFalse);
-    assert!(lock(&list.output).sounding.is_empty());
+    assert!(list.output.claim_as_host().sounding.is_empty());
     let mut taken = Events::for_block();
     assert!(matches!(
         list.take(&mut taken, 1),
@@ -116,6 +116,21 @@ fn past_the_budget_events_are_not_converted_but_note_offs_are_followed() {
     ));
     assert!(taken.is_empty());
     assert_eq!(list.take_unconvertible(), 0);
+}
+
+#[test]
+fn an_event_added_while_the_host_takes_the_block_is_refused_without_waiting() {
+    let list = OutputEventList::new().unwrap();
+    {
+        let _host = list.output.claim_as_host();
+        let mut event = note_on(60, -1, 0.0);
+        // SAFETY: `event` is a local.
+        assert_eq!(unsafe { list.addEvent(&mut event) }, kResultFalse);
+        // SAFETY: `list` is a live list.
+        assert_eq!(unsafe { list.getEventCount() }, 0);
+    }
+    let (taken, unconvertible) = block(&list, &[note_on(60, -1, 0.0)]);
+    assert_eq!((taken.len(), unconvertible), (1, 0));
 }
 
 #[test]
