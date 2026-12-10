@@ -72,10 +72,27 @@ jobs:
             exit 1
           fi
 
-  core:
-    name: macOS and Windows verification
+  # CI ran on this commit with the pinned toolchain and the committed lockfile, the same inputs a
+  # run here would have, so the release requires that run instead of repeating it.
+  ci-passed:
+    name: Require CI to have passed on the tagged commit
     needs: release-ref
-    uses: ./.github/workflows/ci.yml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Find a successful CI run of the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          passed="$(gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&status=success&per_page=1" --jq .total_count)"
+          if [ "$passed" -eq 0 ]; then
+            printf '::error::CI has not passed on %s; run this workflow again once it has\n' "$COMMIT"
+            exit 1
+          fi
 
   # The environment is where a required reviewer belongs: an upload cannot be undone.
   #
@@ -86,7 +103,7 @@ jobs:
   # not compile outside macOS and Windows.
   publish-crates-io:
     name: Publish the crates to crates.io
-    needs: core
+    needs: ci-passed
     runs-on: macos-15
     timeout-minutes: 45
     environment: crates-io
