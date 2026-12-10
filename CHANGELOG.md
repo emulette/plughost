@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 Every release that changes the internal helper protocol needs the helper rebuilt and shipped with
 the application; mismatched versions fail the handshake with `Error::ProtocolVersion`.
 
+## [Unreleased]
+
+### Fixed
+
+- On macOS 27, an editor's window shows and hides at once again, without the animation the system now gives it: a remote editor hidden for another no longer stays on screen, in a session's frames, while it shrinks out, and a local editor's window is at its size as soon as it shows.
+
 ## [0.3.1] - 2026-12-09
 
 ### Added

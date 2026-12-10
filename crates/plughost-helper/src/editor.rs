@@ -13,8 +13,8 @@ mod platform {
     use objc2::runtime::ProtocolObject;
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{
-        NSApplication, NSBackingStoreType, NSWindow, NSWindowNumberListOptions, NSWindowStyleMask,
-        NSWindowWillCloseNotification,
+        NSApplication, NSBackingStoreType, NSWindow, NSWindowAnimationBehavior,
+        NSWindowNumberListOptions, NSWindowStyleMask, NSWindowWillCloseNotification,
     };
     use objc2_foundation::{
         NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
@@ -418,6 +418,9 @@ mod platform {
             // SAFETY: the window is kept in this value until it drops, so AppKit must not release
             // it.
             unsafe { window.setReleasedWhenClosed(false) };
+            // Shown and hidden at once, so the window list and a remote session's capture never
+            // hold a window growing in or shrinking out.
+            window.setAnimationBehavior(NSWindowAnimationBehavior::None);
             window.setTitle(&NSString::from_str(&plugin.info().name));
             let closed = Rc::new(Cell::new(false));
             let flag = Rc::clone(&closed);
