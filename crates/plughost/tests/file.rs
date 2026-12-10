@@ -4,16 +4,18 @@
 
 use std::path::Path;
 
+use midly::MetaMessage;
 use midly::num::u4;
 use midly::{MidiMessage, Smf, TrackEventKind};
 use plughost::file::{
-    MidiOptions, OutputEvents, WavFormat, WavOptions, render_midi, render_midi_with_events,
-    render_wav,
+    FileInputs, FileOptions, MidiOptions, OutputEvents, WavFormat, WavOptions,
+    render_files_with_events, render_midi, render_midi_with_events, render_wav,
 };
 use plughost::{
-    AudioBusConfig, AudioDirection, AudioInputRoute, AudioSource, Chain, EventInputRoute,
-    EventSource, Layout, PluginFormat, RenderOptions, RenderStatus, RoutedChainConfig,
-    SampleFormat, SlotAudioConfig, SlotEventConfig, Tail, TailPolicy,
+    AudioBusConfig, AudioDirection, AudioInputRoute, AudioSource, AutomationEvent, BlockContext,
+    Chain, Event, EventInputRoute, EventSource, Events, Layout, ParameterChange, PluginFormat,
+    RenderOptions, RenderStatus, RoutedChainConfig, SampleFormat, SlotAudioConfig, SlotEventConfig,
+    Tail, TailPolicy,
 };
 
 mod support;
@@ -436,4 +438,264 @@ fn a_midi_render_writes_output_events_at_the_ticks_of_their_processing_time_past
     let left = &plughost::file::read_wav(&output, 48_000).unwrap()[0];
     assert!(left[..12_000].iter().all(|sample| *sample == 0.0));
     assert!(left[12_000] != 0.0);
+}
+
+/// The chain's audio input through the CLAP routing fixture and its event input to it: alone,
+/// so that its audio and events are the chain's, or before the synth, which it plays, so that
+/// its audio goes nowhere and its events are its slot's.
+fn routing_chain(with_synth: bool) -> Chain {
+    let plugins = if with_synth {
+        vec![routing(PluginFormat::Clap), synth(PluginFormat::Clap)]
+    } else {
+        vec![routing(PluginFormat::Clap)]
+    };
+    let mut chain = spawn(&plugins);
+    let effect_output = event_port(&mut chain, 0, AudioDirection::Output);
+    // The CLAP routing fixture's main buses.
+    let (main_in, main_out) = (
+        AudioBusConfig::new(21, Layout::Stereo, true),
+        AudioBusConfig::new(31, Layout::Stereo, true),
+    );
+    let mut slots = vec![
+        SlotAudioConfig::new(
+            vec![AudioInputRoute::new(
+                main_in,
+                AudioSource::External { bus: 0 },
+            )],
+            vec![main_out],
+        )
+        .with_events(SlotEventConfig::new(
+            vec![EventInputRoute::new(
+                event_port(&mut chain, 0, AudioDirection::Input),
+                EventSource::External { port: 0 },
+            )],
+            vec![effect_output],
+        )),
+    ];
+    if with_synth {
+        slots.push(
+            SlotAudioConfig::new(
+                Vec::new(),
+                vec![AudioBusConfig::new(0, Layout::Stereo, true)],
+            )
+            .with_events(SlotEventConfig::new(
+                vec![EventInputRoute::new(
+                    event_port(&mut chain, 1, AudioDirection::Input),
+                    EventSource::Previous {
+                        port: effect_output,
+                    },
+                )],
+                Vec::new(),
+            )),
+        );
+    }
+    let config = RoutedChainConfig::new(
+        48_000.0,
+        512,
+        SampleFormat::F32,
+        vec![Layout::Stereo],
+        slots,
+    )
+    .with_event_inputs(1)
+    .with_event_output_slots(if with_synth { vec![0] } else { Vec::new() });
+    chain.prepare_audio(&config).unwrap();
+    chain
+}
+
+/// The tick of `conductor`'s tempo map nearest `sample` at 48 kHz.
+fn conductor_tick(sample: u64) -> u64 {
+    let nearest = |samples: u64, per_tick: u64| (2 * samples + per_tick) / (2 * per_tick);
+    match sample {
+        ..48_000 => nearest(sample, 250),
+        48_000..156_000 => 192 + nearest(sample - 48_000, 375),
+        _ => 480 + nearest(sample - 156_000, 150),
+    }
+}
+
+/// The ID and value of the parameter titled `title` of the plugin in `slot`.
+fn parameter(chain: &mut Chain, slot: usize, title: &str) -> (u64, f64) {
+    let (info, value) = chain
+        .parameters(slot)
+        .unwrap()
+        .into_iter()
+        .find(|(info, _)| info.title == title)
+        .unwrap();
+    (info.id, value.unwrap())
+}
+
+#[test]
+#[ignore = "needs helper, the routing and synth fixtures (.ps1 or .sh build scripts)"]
+fn audio_a_midi_file_and_automation_render_as_the_same_inputs_block_by_block() {
+    let directory = tempfile::tempdir().unwrap();
+    let audio = directory.path().join("in.wav");
+    let midi = directory.path().join("song.mid");
+    let output = directory.path().join("out.wav");
+    let events = directory.path().join("events.mid");
+    // A 440 Hz tone, longer than the song, which ends at sample 159_001.
+    const FRAMES: usize = 170_000;
+    let tone: Vec<f32> = (0..FRAMES)
+        .map(|frame| {
+            (0.25 * (std::f64::consts::TAU * 440.0 * frame as f64 / 48_000.0).sin()) as f32
+        })
+        .collect();
+    let inverted: Vec<f32> = tone.iter().map(|sample| -sample).collect();
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: 48_000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(&audio, spec).unwrap();
+    for sample in &tone {
+        writer.write_sample(*sample).unwrap();
+        writer.write_sample(-sample).unwrap();
+    }
+    writer.finalize().unwrap();
+    write_midi(&midi, &[conductor(), notes()]);
+    // The song's messages at their samples.
+    let messages: [(usize, [u8; 3]); 4] = [
+        (12_000, [0x90, 57, 100]),
+        (24_000, [0x80, 57, 0]),
+        (51_000, [0x90, 50, 90]),
+        (159_000, [0x80, 50, 0]),
+    ];
+    let mut options = FileOptions::default();
+    options.format = Some(WavFormat::Float32);
+    options.render = RenderOptions::new(TailPolicy::Reported, 0.0);
+
+    for with_synth in [false, true] {
+        let mut chain = routing_chain(with_synth);
+        let (gain, initial) = parameter(&mut chain, 0, "Gain");
+        let automation = [
+            AutomationEvent::new(0, ParameterChange::new(gain, 30_000, 0.5)),
+            AutomationEvent::new(0, ParameterChange::new(gain, 100_000, 0.25)),
+        ];
+        let inputs = {
+            let mut inputs = FileInputs::default();
+            inputs.audio = Some(&audio);
+            inputs.midi = Some(&midi);
+            inputs.automation = &automation;
+            inputs
+        };
+        let source = if with_synth {
+            OutputEvents::Slot(0)
+        } else {
+            OutputEvents::Chain
+        };
+        let rendered =
+            render_files_with_events(&mut chain, &inputs, &output, &events, source, &options)
+                .unwrap();
+        assert_eq!(rendered.frames, FRAMES as u64);
+        assert_eq!(rendered.latency, 0);
+        let rendered_audio = plughost::file::read_wav(&output, 48_000).unwrap();
+
+        // The same audio, messages and automation, 512 frames at a time through a new chain.
+        let mut chain = routing_chain(with_synth);
+        let mut expected = [Vec::new(), Vec::new()];
+        let mut produced_at = Vec::new();
+        for start in (0..FRAMES).step_by(512) {
+            let frames = (FRAMES - start).min(512);
+            let block_events = Events::from_iter(
+                messages
+                    .iter()
+                    .filter(|(sample, _)| (start..start + frames).contains(sample))
+                    .map(|(sample, bytes)| Event::midi(sample - start, *bytes)),
+            );
+            let block_automation: Vec<AutomationEvent> = automation
+                .iter()
+                .filter(|point| (start..start + frames).contains(&point.change.offset))
+                .map(|point| {
+                    AutomationEvent::new(
+                        0,
+                        ParameterChange::new(gain, point.change.offset - start, point.change.value),
+                    )
+                })
+                .collect();
+            let (mut left, mut right) = (vec![0.0; frames], vec![0.0; frames]);
+            let mut produced = Events::for_block();
+            chain
+                .process_audio_f32(
+                    &BlockContext::new(frames),
+                    &[
+                        &tone[start..start + frames],
+                        &inverted[start..start + frames],
+                    ],
+                    &mut [&mut left, &mut right],
+                    &block_automation,
+                    &block_events,
+                    &mut produced,
+                )
+                .unwrap();
+            expected[0].extend(left);
+            expected[1].extend(right);
+            let block_produced = if with_synth {
+                &chain.slot_events()[0]
+            } else {
+                &produced
+            };
+            for event in block_produced {
+                produced_at.push((start + event.offset) as u64);
+            }
+        }
+        assert_eq!(rendered_audio, expected, "with the synth: {with_synth}");
+        if with_synth {
+            assert!(expected[0][12_000] != 0.0);
+        } else {
+            // The routing fixture's audio is the tone times its gain, which the automation sets
+            // from its samples.
+            assert!(initial > 0.9, "the gain starts at {initial}");
+            for (frame, sample) in rendered_audio[0].iter().enumerate() {
+                let gain = match frame {
+                    ..30_000 => initial,
+                    30_000..100_000 => 0.5,
+                    _ => 0.25,
+                };
+                let wanted = f64::from(tone[frame]) * gain;
+                assert!(
+                    (f64::from(*sample) - wanted).abs() < 1e-6,
+                    "frame {frame}: {sample} instead of {wanted}"
+                );
+            }
+        }
+
+        // The routing fixture's events at the ticks of their samples, by the song's tempo map,
+        // which the events file has.
+        let ticks: Vec<u64> = track_messages(&events, 1)
+            .iter()
+            .map(|(tick, _)| *tick)
+            .collect();
+        assert_eq!(
+            ticks,
+            produced_at
+                .iter()
+                .map(|sample| conductor_tick(*sample))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(track_messages(&events, 1), routed());
+        let bytes = std::fs::read(&events).unwrap();
+        let smf = Smf::parse(&bytes).unwrap();
+        let mut tick = 0;
+        let metas: Vec<(u64, MetaMessage<'_>)> = smf.tracks[0]
+            .iter()
+            .filter_map(|event| {
+                tick += u64::from(event.delta.as_int());
+                match event.kind {
+                    TrackEventKind::Meta(
+                        meta @ (MetaMessage::Tempo(_) | MetaMessage::TimeSignature(..)),
+                    ) => Some((tick, meta)),
+                    _ => None,
+                }
+            })
+            .collect();
+        assert_eq!(
+            metas,
+            [
+                (0, MetaMessage::Tempo(500_000.into())),
+                (0, MetaMessage::TimeSignature(4, 2, 24, 8)),
+                (192, MetaMessage::Tempo(750_000.into())),
+                (384, MetaMessage::TimeSignature(3, 2, 24, 8)),
+                (480, MetaMessage::Tempo(300_000.into())),
+            ]
+        );
+    }
 }

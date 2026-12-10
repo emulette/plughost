@@ -1,5 +1,7 @@
 use super::*;
-use crate::{BlockContext, EventData, RenderOptions, RenderStatus, Tail, TailPolicy};
+use crate::{
+    BlockContext, Event, EventData, Events, RenderOptions, RenderStatus, Tail, TailPolicy,
+};
 
 /// `value` as a variable-length quantity.
 fn varlen(value: u32) -> Vec<u8> {
@@ -100,7 +102,7 @@ fn snapshot(
 #[test]
 fn a_song_puts_every_track_s_messages_at_the_samples_of_its_tempo_map() {
     // At 48 kHz a tick is 50 samples at 120 a minute and 40 at 150.
-    let song = Song::read(&song(), 48_000).unwrap();
+    let song = Song::read(&song(), 48_000, DEFAULT_TEMPO).unwrap();
     assert_eq!(
         song.events,
         vec![
@@ -129,7 +131,7 @@ fn ticks_round_to_the_nearest_sample_without_drift() {
     // At 44.1 kHz and 120 a minute a tick of 480 a quarter note is 45.9375 samples.
     let mut track: Vec<(u32, Vec<u8>)> = (0..4800).map(|_| (1, vec![0xB0, 1, 0])).collect();
     track.push((0, end()));
-    let song = Song::read(&smf(0, 480, &[track]), 44_100).unwrap();
+    let song = Song::read(&smf(0, 480, &[track]), 44_100, DEFAULT_TEMPO).unwrap();
     let samples: Vec<u64> = song.events.iter().map(|(sample, _)| *sample).collect();
     assert_eq!(samples[..3], [46, 92, 138]);
     // Tick 8 is 367.5 samples.
@@ -153,7 +155,7 @@ fn a_time_signature_on_a_bar_line_continues_the_count_and_the_last_tempo_at_a_ti
             vec![(0, tempo(600_000)), (0, end())],
         ],
     );
-    let song = Song::read(&file, 1000).unwrap();
+    let song = Song::read(&file, 1000, DEFAULT_TEMPO).unwrap();
     assert_eq!(
         song.transport,
         vec![
@@ -168,9 +170,14 @@ fn a_time_signature_on_a_bar_line_continues_the_count_and_the_last_tempo_at_a_ti
 fn smpte_ticks_are_lengths_of_frames() {
     // 25 frames of 40 ticks a second, and 29.97 of 100.
     let track = vec![(1000, vec![0x90, 60, 1]), (0, end())];
-    let song = Song::read(&smf(0, 0xE728, std::slice::from_ref(&track)), 44_100).unwrap();
+    let song = Song::read(
+        &smf(0, 0xE728, std::slice::from_ref(&track)),
+        44_100,
+        DEFAULT_TEMPO,
+    )
+    .unwrap();
     assert_eq!(song.events[0].0, 44_100);
-    let song = Song::read(&smf(0, 0xE364, &[track]), 48_000).unwrap();
+    let song = Song::read(&smf(0, 0xE364, &[track]), 48_000, DEFAULT_TEMPO).unwrap();
     // 1000 ticks of 1001 / 3_000_000 seconds.
     assert_eq!(song.events[0].0, 16_016);
     assert_eq!(song.transport[0].1.beat_position, Some(0.0));
@@ -180,7 +187,7 @@ fn smpte_ticks_are_lengths_of_frames() {
 fn smpte_quarter_notes_follow_the_tempo() {
     // 1000 ticks a second: 2 quarter notes in the first at 120 a minute, 1 in the next at 60.
     let track = vec![(1000, tempo(1_000_000)), (1000, meter(3, 2)), (0, end())];
-    let song = Song::read(&smf(0, 0xE728, &[track]), 1000).unwrap();
+    let song = Song::read(&smf(0, 0xE728, &[track]), 1000, DEFAULT_TEMPO).unwrap();
     let quarters: Vec<Option<f64>> = song
         .transport
         .iter()
@@ -192,7 +199,7 @@ fn smpte_quarter_notes_follow_the_tempo() {
 #[test]
 fn a_file_that_holds_no_one_song_is_refused() {
     let track = vec![(0, end())];
-    let refused = |file: Vec<u8>| match Song::read(&file, 48_000) {
+    let refused = |file: Vec<u8>| match Song::read(&file, 48_000, DEFAULT_TEMPO) {
         Err(FileError::Midi(error)) => error.to_string(),
         other => panic!("read {other:?}"),
     };
@@ -201,7 +208,7 @@ fn a_file_that_holds_no_one_song_is_refused() {
     assert!(refused(smf(0, 96, &[vec![(0, tempo(0)), (0, end())]])).contains("tempo"));
     assert!(refused(smf(0, 96, &[vec![(0, meter(4, 16)), (0, end())]])).contains("4 and 16"));
     assert!(matches!(
-        Song::read(b"RIFF", 48_000),
+        Song::read(b"RIFF", 48_000, DEFAULT_TEMPO),
         Err(FileError::Midi(_))
     ));
 }
@@ -218,7 +225,7 @@ fn a_track_damaged_partway_plays_up_to_the_damage_and_escapes_are_left_out() {
     ];
     let whole = vec![(40, vec![0x91, 67, 1]), (0, end())];
     // At one tick a quarter note, a tick is half a second.
-    let song = Song::read(&smf(1, 1, &[damaged, whole]), 1000).unwrap();
+    let song = Song::read(&smf(1, 1, &[damaged, whole]), 1000, DEFAULT_TEMPO).unwrap();
     assert_eq!(
         song.events,
         vec![
@@ -265,7 +272,7 @@ fn rmid(smf: &[u8]) -> Vec<u8> {
 fn a_division_of_minus_128_frames_a_second_is_refused() {
     let file = smf(0, 0x8001, &[vec![(0, end())]]);
     for file in [rmid(&file), file] {
-        match Song::read(&file, 48_000) {
+        match Song::read(&file, 48_000, DEFAULT_TEMPO) {
             Err(FileError::Midi(error)) => {
                 assert!(error.to_string().contains("frame rate"), "{error}");
             }
@@ -278,12 +285,15 @@ fn a_division_of_minus_128_frames_a_second_is_refused() {
         0xE701,
         &[vec![(25, vec![0x90, 60, 1]), (0, end())]],
     ));
-    assert_eq!(Song::read(&file, 1000).unwrap().events[0].0, 1000);
+    assert_eq!(
+        Song::read(&file, 1000, DEFAULT_TEMPO).unwrap().events[0].0,
+        1000
+    );
 }
 
 #[test]
 fn a_song_past_the_quarter_notes_or_bars_a_transport_counts_is_refused() {
-    let refused = |file: Vec<u8>| match Song::read(&file, 1000) {
+    let refused = |file: Vec<u8>| match Song::read(&file, 1000, DEFAULT_TEMPO) {
         Err(FileError::Midi(error)) => error.to_string(),
         other => panic!("read {other:?}"),
     };
@@ -404,7 +414,7 @@ fn a_render_sounds_each_note_at_its_sample_with_the_transport_of_its_tempo_map()
         .collect();
     assert_eq!(sounding, [(0, 100.0 / 128.0), (74_400, 90.0 / 128.0)]);
     assert_eq!(instrument.notes, [0, 48_000, 74_400]);
-    let song = Song::read(&song(), 48_000).unwrap();
+    let song = Song::read(&song(), 48_000, DEFAULT_TEMPO).unwrap();
     for (sample, transport) in &song.transport {
         let block = instrument
             .transports
@@ -476,7 +486,7 @@ fn a_sample_comes_back_to_the_tick_nearest_it() {
     // At 44.1 kHz and 120 a minute a tick of 480 a quarter note is 45.9375 samples, and at 150,
     // from tick 1440, 36.75.
     let track = vec![(1440, tempo(400_000)), (1000, end())];
-    let song = Song::read(&smf(0, 480, &[track]), 44_100).unwrap();
+    let song = Song::read(&smf(0, 480, &[track]), 44_100, DEFAULT_TEMPO).unwrap();
     let clock = &song.map.clock;
     for tick in 0..3000 {
         assert_eq!(clock.tick(clock.sample(tick).unwrap()).unwrap(), tick);
@@ -486,7 +496,7 @@ fn a_sample_comes_back_to_the_tick_nearest_it() {
     assert_eq!(clock.tick(69).unwrap(), 2);
     // 29.97 frames of 100 ticks a second.
     let track = vec![(1000, vec![0x90, 60, 1]), (0, end())];
-    let song = Song::read(&smf(0, 0xE364, &[track]), 48_000).unwrap();
+    let song = Song::read(&smf(0, 0xE364, &[track]), 48_000, DEFAULT_TEMPO).unwrap();
     assert_eq!(song.map.clock.tick(16_016).unwrap(), 1000);
 }
 
@@ -796,7 +806,7 @@ fn events_further_apart_than_a_track_event_counts_have_empty_text_events_between
             vec![(max, vec![0x90, 60, 1]), (1000, meter(3, 2)), (0, end())],
         ],
     );
-    let song = Song::read(&input, 1000).unwrap();
+    let song = Song::read(&input, 1000, DEFAULT_TEMPO).unwrap();
     // Sample 20 is tick 655_340_000: twice 2^28 - 1 and 118_469_090.
     let recorder = Recorder {
         slot: None,

@@ -31,8 +31,9 @@
 //! `render::<f32, _>` or `render::<f64, _>` so Rust can infer the output precision.
 //!
 //! With the `file` feature, the `file` module renders WAV files through a chain, converting their
-//! sample rate, and plays Standard MIDI Files through a chain into WAV files, writing the chain's
-//! output events to another Standard MIDI File if asked.
+//! sample rate, and plays Standard MIDI Files through a chain into WAV files, also together with
+//! a WAV file and automation, writing the chain's output events to another Standard MIDI File if
+//! asked.
 //!
 //! The [overview](https://github.com/emulette/plughost/blob/v0.3.1/llms.txt) summarizes the
 //! isolation, threading and failure model.

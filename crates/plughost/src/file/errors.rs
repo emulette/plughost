@@ -32,6 +32,7 @@ const LENGTH: &str =
 const WAV_LENGTH: &str = "the MIDI file lasts longer than an RF64 file of the output's channels and format holds, whose sizes are counted in 64 bits";
 const EVENT_SLOT: &str = "the chain does not deliver the output events of this slot, which is not one of its event output slots:";
 const EVENTS_OVER_OUTPUT: &str = "the events file is the output file";
+const TEMPO_OPTION: &str = "the tempo is not one a Standard MIDI File holds, from 1 to 16 777 215 whole microseconds a quarter note: it is, in quarter notes a minute,";
 
 /// Failures in reading, converting, rendering or writing audio files.
 #[derive(Debug)]
@@ -79,6 +80,10 @@ pub enum FileError {
     /// chain does not deliver: it is not one of the prepared
     /// [`RoutedChainConfig::event_output_slots`](crate::RoutedChainConfig::event_output_slots).
     EventSlot(usize),
+    /// [`FileOptions::tempo`](super::FileOptions::tempo), in quarter notes a minute, is not a
+    /// tempo a Standard MIDI File holds: it does not round to from 1 to 16 777 215 microseconds a
+    /// quarter note.
+    Tempo(f64),
 }
 
 impl fmt::Display for FileError {
@@ -100,6 +105,7 @@ impl fmt::Display for FileError {
             FileError::Render(_) => f.write_str(RENDER),
             FileError::Midi(_) => f.write_str(MIDI),
             FileError::EventSlot(slot) => write!(f, "{EVENT_SLOT} {slot}"),
+            FileError::Tempo(tempo) => write!(f, "{TEMPO_OPTION} {tempo}"),
         }
     }
 }

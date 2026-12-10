@@ -2,27 +2,26 @@
 //! transport changes at samples, [`render`] plays them through a chain into a WAV file, and
 //! [`Recorder`] writes the chain's output events as a Standard MIDI File by the song's ticks.
 
-use std::cell::RefCell;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use midly::num::{u4, u7, u14, u28};
+use midly::num::{u4, u7, u14, u15, u24, u28};
 use midly::{
     Format, Fps, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind,
 };
 
-use super::errors::{EventsOverOutput, MidiProblem};
-use super::resample::Resample;
-use super::{
-    BLOCK, FileError, MidiOptions, OutputEvents, Sink, WavRendered, complete, temporary_beside, wav,
-};
+use super::errors::MidiProblem;
+use super::{FileError, FileInputs, FileOptions, MidiOptions, OutputEvents, WavRendered};
 use crate::{
-    BarPosition, Delivery, Error, Event, EventData, Events, Process, RenderInput, RenderSchedule,
-    RenderSession, TimeSignature, Transport, TransportChange,
+    BarPosition, ChannelAdaptation, Delivery, Error, EventData, Process, TimeSignature, Transport,
 };
 
-/// Microseconds per quarter note before a file's first tempo: 120 quarter notes a minute.
-const DEFAULT_TEMPO: u32 = 500_000;
+/// Microseconds per quarter note before a Standard MIDI File's first tempo: 120 quarter notes a
+/// minute.
+pub(super) const DEFAULT_TEMPO: u32 = 500_000;
+/// The division of the events file of a render without a Standard MIDI File, in ticks per quarter
+/// note.
+const FIXED_DIVISION: u16 = 960;
 /// Quarter notes within which a position is on a bar line. Positions fall on ticks, which are
 /// never shorter than a 32767th of a quarter note, or with SMPTE frames, a 128000th at the
 /// slowest tempo, so a position this close to a bar line is on it and only the rounding of the
@@ -64,8 +63,10 @@ pub(super) struct TempoMap {
 }
 
 impl Song {
-    /// Reads the Standard MIDI File `bytes` at `rate` samples a second.
-    pub fn read(bytes: &[u8], rate: u32) -> Result<Song, FileError> {
+    /// Reads the Standard MIDI File `bytes` at `rate` samples a second, at `tempo` microseconds
+    /// per quarter note before its first tempo. The tempo map of a `tempo` other than
+    /// [`DEFAULT_TEMPO`] holds it at tick 0 unless the file sets a tempo there.
+    pub fn read(bytes: &[u8], rate: u32, tempo: u32) -> Result<Song, FileError> {
         // midly reads an SMPTE division's frame rate by negating its byte as an `i8`, which
         // overflows for -128 and panics where overflow checks are on.
         if division_byte(bytes) == Some(0x80) {
@@ -94,7 +95,7 @@ impl Song {
                 _ => None,
             })
             .collect();
-        let metas = timed
+        let mut metas: Vec<(u64, MetaMessage<'static>)> = timed
             .iter()
             .filter_map(|(tick, kind)| match *kind {
                 TrackEventKind::Meta(MetaMessage::Tempo(tempo)) => {
@@ -106,7 +107,10 @@ impl Song {
                 _ => None,
             })
             .collect();
-        let clock = Clock::new(smf.header.timing, rate, &tempos)?;
+        if tempo != DEFAULT_TEMPO && tempos.first().is_none_or(|(tick, _)| *tick > 0) {
+            metas.insert(0, (0, MetaMessage::Tempo(u24::new(tempo))));
+        }
+        let clock = Clock::new(smf.header.timing, rate, tempo, &tempos)?;
 
         let mut events = Vec::new();
         for (tick, kind) in &timed {
@@ -135,13 +139,36 @@ impl Song {
             None => 0,
         };
         let frames = clock.sample(end)?.max(after_last);
-        let transport = transport(&timed, &clock, end)?;
+        let transport = transport(&timed, &clock, tempo, end)?;
         Ok(Song {
             events,
             transport,
             frames,
             map: TempoMap {
                 timing: smf.header.timing,
+                metas,
+                clock,
+            },
+        })
+    }
+
+    /// A song without messages or length at `rate` samples a second, at `tempo` microseconds per
+    /// quarter note in 4/4 throughout, whose tempo map has [`FIXED_DIVISION`] ticks a quarter
+    /// note and holds a `tempo` other than [`DEFAULT_TEMPO`] at tick 0.
+    pub fn fixed(rate: u32, tempo: u32) -> Result<Song, FileError> {
+        let timing = Timing::Metrical(u15::new(FIXED_DIVISION));
+        let clock = Clock::new(timing, rate, tempo, &[])?;
+        let metas = if tempo == DEFAULT_TEMPO {
+            Vec::new()
+        } else {
+            vec![(0, MetaMessage::Tempo(u24::new(tempo)))]
+        };
+        Ok(Song {
+            events: Vec::new(),
+            transport: transport(&[], &clock, tempo, 0)?,
+            frames: 0,
+            map: TempoMap {
+                timing,
                 metas,
                 clock,
             },
@@ -219,12 +246,14 @@ fn bar_holding(
 }
 
 /// The transport at the start and at each tempo or time signature change: playing, at the
-/// change's sample and quarter note, in the bar that holds it. A time signature change starts a
-/// bar; bars count from 0. Changes that fall on one sample give the last of them. The song's
-/// blocks carry the transport on to the song's `end` tick, which a transport must hold too.
+/// change's sample and quarter note, in the bar that holds it, at `tempo` microseconds per
+/// quarter note before the first tempo change. A time signature change starts a bar; bars count
+/// from 0. Changes that fall on one sample give the last of them. The song's blocks carry the
+/// transport on to the song's `end` tick, which a transport must hold too.
 fn transport(
     timed: &[(u64, TrackEventKind<'_>)],
     clock: &Clock,
+    tempo: u32,
     end: u64,
 ) -> Result<Vec<(u64, Transport)>, FileError> {
     let mut points: Vec<u64> = timed
@@ -240,7 +269,7 @@ fn transport(
     points.insert(0, 0);
     points.dedup();
 
-    let mut tempo = DEFAULT_TEMPO;
+    let mut tempo = tempo;
     let mut meter = TimeSignature::new(4, 4);
     let mut bar = BarPosition::new(0.0, 0);
     let mut metas = timed.iter().peekable();
@@ -336,7 +365,14 @@ struct Clock {
 }
 
 impl Clock {
-    fn new(timing: Timing, rate: u32, tempos: &[(u64, u32)]) -> Result<Clock, FileError> {
+    /// The clock of `timing` at `rate`, at `tempo` microseconds per quarter note before the
+    /// first of `tempos`.
+    fn new(
+        timing: Timing,
+        rate: u32,
+        tempo: u32,
+        tempos: &[(u64, u32)],
+    ) -> Result<Clock, FileError> {
         let ticks = match timing {
             Timing::Metrical(ticks) if ticks.as_int() > 0 => {
                 Ticks::PerQuarter(u128::from(ticks.as_int()))
@@ -358,7 +394,7 @@ impl Clock {
             rate: u128::from(rate),
             segments: vec![Segment {
                 tick: 0,
-                tempo: DEFAULT_TEMPO,
+                tempo,
                 elapsed: 0,
                 quarters: 0.0,
             }],
@@ -522,7 +558,7 @@ pub(super) struct EventFile<'a> {
 
 /// The output events of one source a render delivers, at their samples on the processing
 /// timeline from the start of the song.
-struct Recorder {
+pub(super) struct Recorder {
     /// The index of the recorded events in [`Delivery::slot_events`], or `None` for
     /// [`Delivery::events`].
     slot: Option<usize>,
@@ -533,7 +569,7 @@ struct Recorder {
 }
 
 impl Recorder {
-    fn new(file: &EventFile<'_>) -> Result<Recorder, FileError> {
+    pub(super) fn new(file: &EventFile<'_>) -> Result<Recorder, FileError> {
         let slot = match file.source {
             OutputEvents::Chain => None,
             OutputEvents::Slot(slot) => Some(
@@ -552,7 +588,7 @@ impl Recorder {
 
     /// Records the delivery's events, whose offsets count from `start`. Events without a MIDI
     /// 1.0 form are left out.
-    fn record(&mut self, start: u64, delivery: &Delivery<'_, f32>) {
+    pub(super) fn record(&mut self, start: u64, delivery: &Delivery<'_, f32>) {
         let events = match self.slot {
             None => Some(delivery.events),
             Some(index) => delivery.slot_events.get(index),
@@ -611,7 +647,7 @@ impl Recorder {
 
     /// Writes the events to `file`, making each filler as it is written rather than holding them
     /// all.
-    fn write(&self, map: &TempoMap, file: &std::fs::File) -> Result<(), FileError> {
+    pub(super) fn write(&self, map: &TempoMap, file: &std::fs::File) -> Result<(), FileError> {
         let tracks = self.tracks(map)?;
         let header = Header::new(Format::Parallel, map.timing);
         let mut writer = std::io::BufWriter::new(file);
@@ -659,7 +695,7 @@ fn track_event<'a>(last: &mut u64, tick: u64, kind: TrackEventKind<'a>) -> (u64,
 /// Whether `a` and `b`, whose directories exist, name one file: the same existing file, or, where
 /// neither exists, the same name in the same directory, without regard to case where file systems
 /// usually ignore it.
-fn one_file(a: &Path, b: &Path) -> bool {
+pub(super) fn one_file(a: &Path, b: &Path) -> bool {
     if let (Ok(a), Ok(b)) = (a.canonicalize(), b.canonicalize()) {
         return a == b;
     }
@@ -688,127 +724,20 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
     events: Option<&EventFile<'_>>,
     options: &MidiOptions,
 ) -> Result<WavRendered, FileError> {
-    processor.begin_render().map_err(FileError::Render)?;
-    let outputs = processor.output_channels();
-    if outputs == 0 {
-        return Err(FileError::NoOutput);
-    }
-    super::output_layout(options.layout, outputs)?;
-    let recorder = RefCell::new(events.map(Recorder::new).transpose()?);
-    let record = |start: u64, delivery: &Delivery<'_, f32>| {
-        if let Some(recorder) = recorder.borrow_mut().as_mut() {
-            recorder.record(start, delivery);
-        }
+    let inputs = FileInputs {
+        audio: None,
+        midi: Some(input),
+        automation: &[],
     };
-    let chain_rate = super::whole_rate(processor.sample_rate())?;
-    let inputs = processor.input_channels();
-    let bytes = std::fs::read(input).map_err(|error| FileError::Midi(Box::new(error)))?;
-    let song = Song::read(&bytes, chain_rate)?;
-    let sample_rate = options.sample_rate.unwrap_or(chain_rate);
-    let at_output = u128::from(song.frames) * u128::from(sample_rate) / u128::from(chain_rate);
-    if !u64::try_from(at_output).is_ok_and(|frames| options.format.holds(outputs, frames)) {
-        return Err(MidiProblem::WavLength.into());
-    }
-    let temporary = temporary_beside(output)?;
-    let sink = RefCell::new(Sink {
-        resample: Resample::new(chain_rate, sample_rate, outputs)?,
-        writer: wav::Writer::new(
-            temporary.as_file(),
-            outputs,
-            options.layout,
-            sample_rate,
-            options.format,
-        )?,
-        failure: None,
-    });
-    // Made now, so an events path that cannot be written fails before the chain renders.
-    let events_temporary = events.map(|file| temporary_beside(file.path)).transpose()?;
-    // Both directories exist now that each has a temporary file.
-    if events.is_some_and(|file| one_file(file.path, output)) {
-        return Err(FileError::Write(Box::new(EventsOverOutput)));
-    }
-
-    let mut session = RenderSession::new(processor).map_err(FileError::Render)?;
-    let silence = vec![0.0; BLOCK];
-    let mut input_events = Events::new();
-    let mut changes = Vec::new();
-    let (mut next_event, mut next_change, mut start) = (0, 0, 0);
-    loop {
-        // At most BLOCK, so a usize.
-        let frames = (song.frames - start).min(BLOCK as u64) as usize;
-        let end = start + frames as u64;
-        let last = end == song.frames;
-        input_events.clear();
-        while let Some((sample, message)) = song.events.get(next_event)
-            && *sample < end
-        {
-            let offset = (sample - start) as usize;
-            let event = match message {
-                Message::Midi(bytes) => Event::midi(offset, *bytes),
-                Message::SysEx(bytes) => Event::sysex(offset, bytes),
-            };
-            input_events
-                .push(event)
-                .map_err(|error| FileError::Render(Error::Input { slot: None, error }))?;
-            next_event += 1;
-        }
-        changes.clear();
-        // A change at the end of the song is the tail's transport.
-        while let Some((sample, transport)) = song.transport.get(next_change)
-            && (*sample < end || last && *sample == end)
-        {
-            changes.push(TransportChange::new(
-                (sample - start) as usize,
-                Some(*transport),
-            ));
-            next_change += 1;
-        }
-        let audio = vec![&silence[..frames]; inputs];
-        let schedule = RenderSchedule::default().with_transport(&changes);
-        session
-            .push(
-                RenderInput::new(&audio, frames, &input_events).with_schedule(schedule),
-                |delivery| {
-                    sink.borrow_mut().accept(delivery.audio);
-                    record(start, &delivery);
-                },
-                || sink.borrow().failure.is_some(),
-            )
-            .map_err(FileError::Render)?;
-        sink.borrow_mut().check()?;
-        start = end;
-        if last {
-            break;
-        }
-    }
-    // The flush after the song counts its offsets from the song's end.
-    let (frames, tail, progress) = complete(session, sink, &options.render, |delivery| {
-        record(song.frames, delivery);
-    })?;
-    // Both files are complete before either replaces its path.
-    let written = match (events, recorder.into_inner(), events_temporary) {
-        (Some(file), Some(recorder), Some(events_temporary)) => {
-            recorder.write(&song.map, events_temporary.as_file())?;
-            Some((file.path, events_temporary))
-        }
-        _ => None,
+    let options = FileOptions {
+        channels: ChannelAdaptation::Exact,
+        sample_rate: options.sample_rate,
+        format: Some(options.format),
+        render: options.render,
+        layout: options.layout,
+        tempo: 60e6 / f64::from(DEFAULT_TEMPO),
     };
-    temporary
-        .persist(output)
-        .map_err(|error| FileError::Write(Box::new(error.error)))?;
-    if let Some((path, events_temporary)) = written {
-        events_temporary
-            .persist(path)
-            .map_err(|error| FileError::Write(Box::new(error.error)))?;
-    }
-    Ok(WavRendered {
-        frames,
-        tail,
-        sample_rate,
-        format: options.format,
-        latency: progress.latency,
-        status: progress.status,
-    })
+    super::combined::render(processor, &inputs, output, events, &options)
 }
 
 #[cfg(test)]

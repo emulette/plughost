@@ -1,8 +1,9 @@
 //! WAV files in and out of a chain, and Standard MIDI Files played through one, with the `file`
 //! feature: [`render_wav`] renders a WAV file through a prepared chain into another file,
 //! [`render_midi`] plays a MIDI file through a chain, such as an instrument, into a WAV file,
-//! [`render_midi_with_events`] also writes the chain's output events to another MIDI file, and
-//! [`read_wav`] reads a file at the rate an application plays at.
+//! [`render_midi_with_events`] also writes the chain's output events to another MIDI file,
+//! [`render_files`] and [`render_files_with_events`] play a WAV file, a MIDI file and automation
+//! through a chain together, and [`read_wav`] reads a file at the rate an application plays at.
 //!
 //! WAV files are read as RIFF files, whose sizes are counted in 32 bits, or as RF64 files, whose
 //! `ds64` chunk counts them in 64. An output whose data fits a RIFF file, up to 4 GiB, is written
@@ -16,6 +17,7 @@
 //! is aligned with the input, and the tail after the input is rendered by
 //! [`RenderSession::finish`]'s rules.
 
+mod combined;
 mod errors;
 #[cfg(any(test, fuzzing))]
 pub(crate) mod fuzz;
@@ -29,8 +31,8 @@ use std::path::Path;
 pub use errors::FileError;
 
 use crate::{
-    Chain, ChannelAdaptation, Delivery, Error, Events, Layout, Process, RenderInput, RenderOptions,
-    RenderProgress, RenderSession, RenderStatus,
+    AutomationEvent, Chain, ChannelAdaptation, Delivery, Error, Events, Layout, Process,
+    RenderInput, RenderOptions, RenderProgress, RenderSession, RenderStatus,
 };
 use resample::Resample;
 
@@ -113,7 +115,67 @@ impl Default for MidiOptions {
     }
 }
 
-/// Which of a chain's output events [`render_midi_with_events`] writes.
+/// What [`render_files`] and [`render_files_with_events`] play through a chain: a WAV file, a
+/// Standard MIDI File and automation, each of which may be left out. The default has none of
+/// them.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct FileInputs<'a> {
+    /// The WAV file whose audio feeds the chain's input, read as [`render_wav`] reads it; `None`,
+    /// the default, for silence.
+    pub audio: Option<&'a Path>,
+    /// The Standard MIDI File whose messages go to the chain's event input port 0 and whose tempo
+    /// map times the render, read as [`render_midi`] reads it; `None`, the default, for no
+    /// messages and [`FileOptions::tempo`] throughout.
+    pub midi: Option<&'a Path>,
+    /// Automation points, each offset a sample at the chain's rate counted from the start of the
+    /// render, in nondecreasing offset order and before the end of the longer of the audio and
+    /// the song; empty by default. A point holds its value until the next point for its
+    /// parameter, as in [`RenderSchedule::automation`](crate::RenderSchedule::automation).
+    pub automation: &'a [AutomationEvent],
+}
+
+/// How [`render_files`] and [`render_files_with_events`] read, render and write.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct FileOptions {
+    /// How the audio file's channels feed the chain's input channels, as
+    /// [`WavOptions::channels`]; [`ChannelAdaptation::Exact`] by default. Without an audio file
+    /// the chain's input takes silence.
+    pub channels: ChannelAdaptation,
+    /// The output's sample rate; when `None`, the default, the audio file's, or the chain's
+    /// without one.
+    pub sample_rate: Option<u32>,
+    /// The output's sample format; when `None`, the default, the audio file's, or
+    /// [`WavFormat::Int24`] without one. Integer formats round to the nearest step, without
+    /// dither, and clip at full scale.
+    pub format: Option<WavFormat>,
+    /// The tail rendered after the input; [`RenderOptions::default`] by default.
+    pub render: RenderOptions,
+    /// The layout of the chain's output, as [`WavOptions::layout`].
+    pub layout: Option<Layout>,
+    /// The tempo, in quarter notes a minute, before the MIDI file's first tempo, so throughout
+    /// a render without a MIDI file or with one that sets none; 120 by default. It is rounded to
+    /// the whole microseconds a quarter note that a Standard MIDI File holds, from 1 to
+    /// 16 777 215: tempos from about 3.58 to 60 000 000 quarter notes a minute.
+    pub tempo: f64,
+}
+
+impl Default for FileOptions {
+    fn default() -> FileOptions {
+        FileOptions {
+            channels: ChannelAdaptation::Exact,
+            sample_rate: None,
+            format: None,
+            render: RenderOptions::default(),
+            layout: None,
+            tempo: 120.0,
+        }
+    }
+}
+
+/// Which of a chain's output events [`render_midi_with_events`] and [`render_files_with_events`]
+/// write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum OutputEvents {
@@ -127,11 +189,13 @@ pub enum OutputEvents {
     Slot(usize),
 }
 
-/// What [`render_wav`], [`render_midi`] or [`render_midi_with_events`] wrote.
+/// What [`render_wav`], [`render_midi`], [`render_midi_with_events`], [`render_files`] or
+/// [`render_files_with_events`] wrote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct WavRendered {
-    /// Frames in the output file: the input's or the song's, and the tail's, at the output's rate.
+    /// Frames in the output file: the input's or the song's, the longer of them for
+    /// [`render_files`], and the tail's, at the output's rate.
     pub frames: u64,
     /// The frames of [`frames`](Self::frames) after the input or the song ends: the tail, at the
     /// output's rate. Rounding to the output's rate counts a frame the end falls within as the
@@ -295,6 +359,100 @@ pub fn render_midi_with_events(
     source: OutputEvents,
     options: &MidiOptions,
 ) -> Result<WavRendered, FileError> {
+    let (chosen, ports) = event_sources(chain, source);
+    let file = midi::EventFile {
+        path: events,
+        source,
+        chosen: &chosen,
+        ports,
+    };
+    midi::render(chain, input, output, Some(&file), options)
+}
+
+/// Plays the files and automation of `inputs` through `chain` together into the WAV file
+/// `output`, and returns what it wrote.
+///
+/// The chain must be prepared for `f32` audio at a whole-number sample rate, and is not reset
+/// first. The audio file feeds the chain's input as in [`render_wav`], converted to the chain's
+/// rate and its channels fed as `options.channels` says; without one, audio inputs the chain has
+/// take silence. The MIDI file's messages go to the chain's event input port 0 as in
+/// [`render_midi`], each on the sample nearest its time by the file's tempo map, which runs at
+/// `options.tempo` before its first tempo. The transport plays throughout, from sample 0 of the
+/// audio and the song, and gives each block its sample, quarter note, bar, tempo and time
+/// signature by that tempo map; without a MIDI file it is at `options.tempo` in 4/4 throughout.
+/// Each automation point applies from its sample. The input lasts as long as the longer of the
+/// audio and the song; the shorter goes on as silence or without messages, and the tail follows
+/// it by `options.render`. The chain's latency is removed, so the output is aligned with the
+/// audio and each message's sound starts at its time. The output, the chain's output channels,
+/// is converted to `options.sample_rate` and written in `options.format`, to a temporary file
+/// next to `output` that replaces `output` once complete, so a failed render leaves `output` as
+/// it was, and `output` may be the audio file.
+///
+/// # Errors
+///
+/// Before the render starts: [`FileError::NoOutput`] for a chain without audio outputs,
+/// [`FileError::OutputLayout`] for an output layout of other than its output channels,
+/// [`FileError::SampleRate`] for a rate that cannot be converted, [`FileError::Tempo`] for an
+/// `options.tempo` a Standard MIDI File does not hold, [`FileError::Read`],
+/// [`FileError::Format`] and [`FileError::Channels`] for an audio file [`render_wav`] refuses,
+/// [`FileError::Midi`] for a MIDI file [`render_midi`] refuses, [`FileError::Render`] with
+/// [`InputError::Automation`](crate::InputError::Automation) for automation out of order or
+/// at or past the end of the input, [`FileError::Render`] with
+/// [`InputError::Transport`](crate::InputError::Transport) for an input longer than the
+/// transport counts in quarter notes or bars at its tempo map, and [`FileError::Render`] with the
+/// chain's error for
+/// automation it does not take, such as a parameter that is not automatable. While it renders,
+/// [`FileError::Read`] for an audio file damaged past its header, [`FileError::Render`]
+/// for the chain's errors, among them messages and automation points on one sample past
+/// [`MAX_BLOCK_EVENTS`](crate::MAX_BLOCK_EVENTS) or
+/// [`MAX_BLOCK_SYSEX_BYTES`](crate::MAX_BLOCK_SYSEX_BYTES) system exclusive bytes, and
+/// [`FileError::Write`] for an output that cannot be written or grows longer than an RF64 file
+/// holds.
+pub fn render_files(
+    chain: &mut Chain,
+    inputs: &FileInputs<'_>,
+    output: &Path,
+    options: &FileOptions,
+) -> Result<WavRendered, FileError> {
+    combined::render(chain, inputs, output, None, options)
+}
+
+/// [`render_files`], also writing the chain's output events that `source` names to the Standard
+/// MIDI File `events`.
+///
+/// The file is written as [`render_midi_with_events`] writes it, with the render's tempo map:
+/// the MIDI file's division, its tempo and time signature events, from every track, and, for an
+/// `options.tempo` other than 120 quarter notes a minute and a MIDI file that sets no tempo at
+/// its start, a tempo event of `options.tempo` at tick 0. Without a MIDI file the division is
+/// 960 ticks a quarter note. Events stay on the processing timeline, as [`Delivery`] gives
+/// them, counted from the start of the input and not moved by the latency removed from the
+/// audio, each at the tick nearest its sample. Like the output, the file is written to a
+/// temporary file next to `events`, made before the render starts, that replaces `events` once
+/// the render is complete, after `output` is replaced.
+///
+/// # Errors
+///
+/// As [`render_files`], and as [`render_midi_with_events`] for the events file and its source.
+pub fn render_files_with_events(
+    chain: &mut Chain,
+    inputs: &FileInputs<'_>,
+    output: &Path,
+    events: &Path,
+    source: OutputEvents,
+    options: &FileOptions,
+) -> Result<WavRendered, FileError> {
+    let (chosen, ports) = event_sources(chain, source);
+    let file = midi::EventFile {
+        path: events,
+        source,
+        chosen: &chosen,
+        ports,
+    };
+    combined::render(chain, inputs, output, Some(&file), options)
+}
+
+/// The prepared chain's event output slots, and the output ports `source` collects.
+fn event_sources(chain: &Chain, source: OutputEvents) -> (Vec<usize>, usize) {
     let config = chain.prepared_config();
     let chosen = config.map_or_else(Vec::new, |config| config.event_output_slots.clone());
     let ports = config.map_or(0, |config| match source {
@@ -304,13 +462,7 @@ pub fn render_midi_with_events(
             .get(slot)
             .map_or(0, |slot| slot.events.outputs.len()),
     });
-    let file = midi::EventFile {
-        path: events,
-        source,
-        chosen: &chosen,
-        ports,
-    };
-    midi::render(chain, input, output, Some(&file), options)
+    (chosen, ports)
 }
 
 /// Reads the WAV file at `path` as planar audio, one vector per channel, converted to
@@ -340,6 +492,26 @@ pub fn read_wav(path: &Path, sample_rate: u32) -> Result<Vec<Vec<f32>>, FileErro
     Ok(audio)
 }
 
+/// Checks that a file of `file` channels feeds a chain's `chain` input channels with
+/// `adaptation`.
+fn fits_channels(
+    adaptation: ChannelAdaptation,
+    file: usize,
+    chain: usize,
+) -> Result<(), FileError> {
+    let fits = match adaptation {
+        ChannelAdaptation::Exact => file == chain,
+        ChannelAdaptation::MonoToStereo => file == 1 && chain == 2,
+        ChannelAdaptation::StereoToMono => file == 2 && chain == 1,
+        _ => false,
+    };
+    if fits {
+        Ok(())
+    } else {
+        Err(FileError::Channels { file, chain })
+    }
+}
+
 /// Checks that `layout`, if any, has the chain's `outputs` channels.
 fn output_layout(layout: Option<Layout>, outputs: usize) -> Result<(), FileError> {
     match layout {
@@ -364,18 +536,7 @@ fn render_with<P: Process<f32, Error = Error>>(
     let mut reader = wav::Reader::open(input)?;
     let file_channels = reader.channels();
     let inputs = processor.input_channels();
-    let fits = match options.channels {
-        ChannelAdaptation::Exact => file_channels == inputs,
-        ChannelAdaptation::MonoToStereo => file_channels == 1 && inputs == 2,
-        ChannelAdaptation::StereoToMono => file_channels == 2 && inputs == 1,
-        _ => false,
-    };
-    if !fits {
-        return Err(FileError::Channels {
-            file: file_channels,
-            chain: inputs,
-        });
-    }
+    fits_channels(options.channels, file_channels, inputs)?;
     let outputs = processor.output_channels();
     if outputs == 0 {
         return Err(FileError::NoOutput);
