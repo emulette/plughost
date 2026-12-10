@@ -30,6 +30,7 @@ use super::host::{
     ComponentHandler, HostApplication, MemoryStream, StateKind, stream_ptr, wide_string,
 };
 use super::instance::{Instance, midi_assignments};
+use super::midi_learn::MidiLearn;
 use super::module::Module;
 use super::parameter_cache::ParameterCache;
 use super::preset::Preset;
@@ -55,6 +56,8 @@ pub struct Plugin {
     handler: ComWrapper<ComponentHandler>,
     parameters: RefCell<Arc<ParameterCache>>,
     engine: Shared,
+    /// The controller's MIDI learn, when it implements `IMidiLearn`.
+    midi_learn: Option<MidiLearn>,
     audio: AudioCalls,
     editor: Option<Editor>,
     _host: ComWrapper<HostApplication>,
@@ -89,6 +92,7 @@ impl Plugin {
             name: identity.name.clone(),
         });
         let instance = Instance::create(module, &cid, &host)?;
+        let midi_learn = MidiLearn::new(&instance.controller);
         Ok(Plugin {
             info,
             controller: instance.controller.clone(),
@@ -98,7 +102,9 @@ impl Plugin {
                 instance: Some(Arc::new(instance)),
                 prepared: None,
                 restart_deferred: false,
+                midi_learn: midi_learn.as_ref().map(|learn| Arc::clone(&learn.queue)),
             })),
+            midi_learn,
             audio: AudioCalls::default(),
             editor: None,
             _host: host,
@@ -156,7 +162,10 @@ impl Plugin {
     /// active bus channel in native bus order, all of the same length, at most the prepared block
     /// size. `changes` take effect at their sample offsets and hold until the next change.
     /// `events` go to the event input as notes and, through the controller's MIDI mapping, as
-    /// parameter changes; MIDI messages without an assignment are dropped.
+    /// parameter changes; MIDI messages without an assignment are dropped, or, with MIDI learn
+    /// enabled (see [`BlockProcessor::set_midi_learn`]), queued for the controller's MIDI learn.
+    ///
+    /// [`BlockProcessor::set_midi_learn`]: crate::BlockProcessor::set_midi_learn
     ///
     /// # Errors
     ///
@@ -505,10 +514,13 @@ impl Plugin {
     }
 
     /// Serves what the controller needs from the owning thread: values the processing thread
-    /// handed back, and new MIDI controller assignments after it reports them. Call it regularly
-    /// from that thread.
+    /// handed back, the controllers queued for its MIDI learn, and new MIDI controller
+    /// assignments after it reports them. Call it regularly from that thread.
     pub(crate) fn idle(&mut self) {
         self.sync_controller();
+        if let Some(learn) = &self.midi_learn {
+            learn.deliver();
+        }
         if self.handler.take_midi_mapping_changed() {
             let parameters = self.parameter_cache();
             let inputs = lock(&self.engine)

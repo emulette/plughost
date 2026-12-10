@@ -399,6 +399,20 @@ pub trait BlockProcessor: sealed::Sealed + Send {
     fn defer_restart(&self, deferred: bool) {
         let _ = deferred;
     }
+    /// Passes the MIDI controllers in later blocks' events that a VST3 plugin's MIDI mapping
+    /// does not assign to its MIDI learn (`IMidiLearn::onLiveMIDIControllerInput`), as input a
+    /// player gives live: enable it for events from a MIDI input device, not for events from a
+    /// sequence, which a plugin in MIDI learn mode would learn too. The processing thread queues each
+    /// controller (control changes, channel pressure and pitch bend, by VST3 controller number)
+    /// without allocating, and [`HostedPlugin::idle`] passes them on the
+    /// thread that owns the plugin, once for each event bus, channel and controller that came
+    /// since the last call. Controllers beyond the 256 a queue holds between two idle calls are
+    /// dropped, and counted in a warning of [`HostedPlugin::take_diagnostics`]. The setting is
+    /// the plugin's: every processor of the same plugin shares it. Off until enabled; plugins
+    /// without MIDI learn and other formats ignore it.
+    fn set_midi_learn(&self, enabled: bool) {
+        let _ = enabled;
+    }
 }
 
 /// Loads the plugin class `plugin` names, in this process.
@@ -642,6 +656,9 @@ impl BlockProcessor for vst3::Processor {
     }
     fn defer_restart(&self, deferred: bool) {
         vst3::Processor::defer_restart(self, deferred);
+    }
+    fn set_midi_learn(&self, enabled: bool) {
+        vst3::Processor::set_midi_learn(self, enabled);
     }
 }
 

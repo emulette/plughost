@@ -22,7 +22,9 @@ use plughost_core::{
     AudioBusInfo, AudioConfig, AudioDirection, EventData, ExpressionKind, Layout, Message,
     ParameterChange, PluginTiming, ProcessConfig, ProcessMode, Sample, SampleFormat,
 };
-use vst3::Steinberg::Vst::ControllerNumbers_::{kAfterTouch, kCtrlProgramChange, kPitchBend};
+use vst3::Steinberg::Vst::ControllerNumbers_::{
+    kAfterTouch, kCountCtrlNumber, kCtrlProgramChange, kPitchBend,
+};
 use vst3::Steinberg::Vst::DataEvent_::DataTypes_;
 use vst3::Steinberg::Vst::Event_::{EventTypes, EventTypes_};
 use vst3::Steinberg::Vst::ProcessContext_::StatesAndFlags_;
@@ -40,6 +42,7 @@ use super::errors::Vst3Error;
 use super::host::{ComponentHandler, EventList, OutputEventList, ParameterChanges, ParameterInput};
 use super::input_notes::InputNotes;
 use super::instance::{Instance, MidiAssignment, midi_assignments};
+use super::midi_learn::LiveControllers;
 use super::note_expression;
 use super::parameter_cache::ParameterCache;
 
@@ -52,6 +55,9 @@ pub(crate) struct Engine {
     pub prepared: Option<Prepared>,
     /// Blocks go on while a restart request waits (see `BlockProcessor::defer_restart`).
     pub restart_deferred: bool,
+    /// Where blocks queue the controllers no MIDI mapping assigns, for a controller that
+    /// implements MIDI learn (see `BlockProcessor::set_midi_learn`).
+    pub midi_learn: Option<Arc<LiveControllers>>,
 }
 
 pub(crate) struct Prepared {
@@ -93,7 +99,7 @@ pub(crate) struct Prepared {
     output_events: ComWrapper<OutputEventList>,
     /// Per event input port, whether it is active; events reach only active ports.
     pub event_inputs: Vec<bool>,
-    /// Event input buses the plugin declares. A controller-only port beyond them takes mapped
+    /// Event input buses the plugin declares. A controller-only port beyond them takes
     /// controllers alone.
     event_buses: usize,
     /// MIDI controller assignments by (event bus, channel, controller number).
@@ -349,6 +355,7 @@ impl Engine {
         if !self.restart_deferred && flags & RESTART_REQUIRED != 0 {
             return Err(Vst3Error::RestartRequired(flags));
         }
+        let learn = self.midi_learn.as_deref();
         let prepared = self.prepared.as_mut().ok_or(Vst3Error::NotPrepared)?;
         if S::FORMAT != prepared.config.sample_format {
             return Err(Vst3Error::Input(
@@ -395,7 +402,7 @@ impl Engine {
             let changes = prepared.changes.clone();
             let mut input = changes.begin_input();
             prepared.begin(&instance.handler, &mut input);
-            prepared.push_inputs(&mut input);
+            prepared.push_inputs(&mut input, learn);
         }
         let result = call_process(instance, prepared, context);
         prepared.buffers.clear();
@@ -612,6 +619,12 @@ impl Processor {
         lock(&self.engine).restart_deferred = deferred;
     }
 
+    pub(crate) fn set_midi_learn(&self, enabled: bool) {
+        if let Some(learn) = &lock(&self.engine).midi_learn {
+            learn.set_enabled(enabled);
+        }
+    }
+
     /// The plugin asked to be prepared again (changed buses or a reload request).
     pub(crate) fn restart_required(&self) -> bool {
         lock(&self.engine)
@@ -626,6 +639,9 @@ enum NativeInput {
     /// A note expression value without an ID, for the notes on this channel and key.
     KeyExpression(Event, i16, i16),
     Parameter(ParamID, i32, f64),
+    /// A MIDI controller the MIDI mapping does not assign: event bus, channel and VST3
+    /// controller number.
+    Unassigned(u8, u8, u8),
 }
 
 const NOTE_ON: u32 = EventTypes_::kNoteOnEvent as u32;
@@ -730,8 +746,9 @@ impl Prepared {
     }
 
     /// Queues the staged automation and inputs in offset order; automation goes first at equal
-    /// offsets.
-    fn push_inputs(&mut self, changes: &mut ParameterInput<'_>) {
+    /// offsets. Controllers the MIDI mapping does not assign go to `learn`, which queues them
+    /// while enabled.
+    fn push_inputs(&mut self, changes: &mut ParameterInput<'_>, learn: Option<&LiveControllers>) {
         let mut staged = 0;
         for input in 0..self.inputs.len() {
             let (event_offset, event) = self.inputs[input];
@@ -762,6 +779,11 @@ impl Prepared {
                         None => {
                             changes.push(id, offset, value);
                         }
+                    }
+                }
+                NativeInput::Unassigned(bus, channel, controller) => {
+                    if let Some(learn) = learn {
+                        learn.push(bus, channel, controller);
                     }
                 }
             }
@@ -824,7 +846,7 @@ impl Prepared {
                         .ids(expression.busIndex, channel, pitch)
                         .count();
                 }
-                NativeInput::Parameter(..) => {}
+                NativeInput::Parameter(..) | NativeInput::Unassigned(..) => {}
             }
         }
         count
@@ -904,11 +926,15 @@ impl Prepared {
     }
 
     /// The native form of a validated event on an active port. A controller-only port passes
-    /// mapped controllers alone, since it has no bus to carry notes or data.
+    /// controllers alone, since it has no bus to carry notes or data.
     fn translate(&self, event: &plughost_core::Event) -> Option<NativeInput> {
         let native = self.native(event)?;
-        (event.port < self.event_buses || matches!(native, NativeInput::Parameter(..)))
-            .then_some(native)
+        (event.port < self.event_buses
+            || matches!(
+                native,
+                NativeInput::Parameter(..) | NativeInput::Unassigned(..)
+            ))
+        .then_some(native)
     }
 
     /// The native form of an event. System exclusive data points into `event`, which outlives
@@ -1043,12 +1069,21 @@ impl Prepared {
             }
             Some(_) | None => return None,
         };
-        self.midi_assignments
-            .get(&(event.port as u8, channel, controller))
-            .map(|assignment| {
-                let normalized = (f64::from(value) / assignment.full_scale).clamp(0.0, 1.0);
-                NativeInput::Parameter(assignment.id, event.offset as i32, normalized)
-            })
+        let bus = event.port as u8;
+        Some(
+            match self.midi_assignments.get(&(bus, channel, controller)) {
+                Some(assignment) => {
+                    let normalized = (f64::from(value) / assignment.full_scale).clamp(0.0, 1.0);
+                    NativeInput::Parameter(assignment.id, event.offset as i32, normalized)
+                }
+                // A program change, numbered `kCountCtrlNumber`, is beyond the controller numbers
+                // a controller takes as input.
+                None if i32::from(controller) < kCountCtrlNumber as i32 => {
+                    NativeInput::Unassigned(bus, channel, controller)
+                }
+                None => return None,
+            },
+        )
     }
 }
 

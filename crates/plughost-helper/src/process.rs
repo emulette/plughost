@@ -58,6 +58,9 @@ pub struct Pipeline {
     /// The realtime worker runs: blocks go on with the current activations while a plugin's
     /// restart request waits, which is still reported.
     pub restart_deferred: bool,
+    /// The realtime worker runs for an endpoint that passes live MIDI controllers to the
+    /// plugins' MIDI learn.
+    pub midi_learn: bool,
     pub changes: Changes,
     /// Each slot's host bypass, installed with the prepared chain.
     pub host_bypass: bypass::HostBypass,
@@ -186,6 +189,9 @@ impl Pipeline {
                 // The running worker defers the new instance's restart requests too.
                 if self.restart_deferred {
                     replace.processor.defer_restart(true);
+                }
+                if self.midi_learn {
+                    replace.processor.set_midi_learn(true);
                 }
                 swap(&mut self.processors[replace.slot], &mut replace.processor);
                 if let (Some(retime), Some(alignment)) = (&mut replace.retime, &mut self.alignment)

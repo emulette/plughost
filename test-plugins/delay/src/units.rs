@@ -2,7 +2,7 @@
 use super::*;
 use vst3::Steinberg::Vst::{IUnitInfoTrait, ProgramListInfo, UnitInfo};
 
-impl IUnitInfoTrait for Delay {
+impl<L: Learn> IUnitInfoTrait for Delay<L> {
     unsafe fn getUnitCount(&self) -> i32 {
         2
     }

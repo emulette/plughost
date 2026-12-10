@@ -135,6 +135,7 @@ impl Chain {
             |tokens| Request::RealtimeInstall {
                 ring: descriptor,
                 tokens,
+                midi_learn: config.midi_learn,
             },
             self.timeouts.control,
         )?;

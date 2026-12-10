@@ -9,9 +9,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use plughost::{
-    AutomationEvent, BlockContext, Chain, Error, Events, FailureKind, Fallback, FallbackReason,
-    ParameterChange, PluginFormat, PluginRef, RealtimeConfig, RealtimeEndpoint, RealtimeOutput,
-    StatePurpose, Timeouts,
+    AutomationEvent, BlockContext, Chain, Error, Event, Events, FailureKind, Fallback,
+    FallbackReason, ParameterChange, PluginFormat, PluginRef, RealtimeConfig, RealtimeEndpoint,
+    RealtimeOutput, StatePurpose, Timeouts,
 };
 
 mod support;
@@ -640,4 +640,84 @@ fn paced_callbacks_play_the_offline_output() {
         previous = played;
     }
     assert!(chain.realtime_status().unwrap().processed > 0);
+}
+
+/// The controllers the `midi-learn` fixture's MIDI learn was given, as it saves them: event bus,
+/// channel, controller number, and whether on the helper's main thread. Taking the parameter
+/// events first has the helper idle its plugins, which delivers what the worker queued.
+fn learned(chain: &mut Chain) -> Vec<(i32, i16, i16, bool)> {
+    let _ = chain.take_parameter_events(0).unwrap();
+    let state = chain.save_state(0, StatePurpose::Project).unwrap();
+    state
+        .controller()
+        .unwrap_or_default()
+        .chunks_exact(9)
+        .map(|record| {
+            (
+                i32::from_le_bytes(record[..4].try_into().unwrap()),
+                i16::from_le_bytes(record[4..6].try_into().unwrap()),
+                i16::from_le_bytes(record[6..8].try_into().unwrap()),
+                record[8] == 1,
+            )
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "needs helper and the midi-learn fixture (.ps1 or .sh build scripts)"]
+fn only_an_endpoint_with_midi_learn_passes_unassigned_controllers_to_it() {
+    // Controller 7 is mapped to the delay's gain; controller 20 is not.
+    let controllers = Events::from_iter([
+        Event::control_change(0, 0, 7, 64),
+        Event::control_change(1, 3, 20, 10),
+    ]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Vst3, "midi-learn", 0x2C)]);
+    prepare(&mut chain);
+    let offline = |chain: &mut Chain| {
+        let input = sine(0);
+        let mut output = silence(QUANTUM);
+        let [left, right] = &mut output;
+        chain
+            .process_audio_f32(
+                &BlockContext::new(QUANTUM),
+                &[&input[0], &input[1]],
+                &mut [left, right],
+                &[],
+                &controllers,
+                &mut Events::for_block(),
+            )
+            .unwrap();
+    };
+    let live = |chain: &mut Chain, config: &RealtimeConfig| {
+        let mut endpoint = started(chain, config);
+        let mut output = silence(QUANTUM);
+        let [left, right] = &mut output;
+        let input = sine(0);
+        endpoint
+            .process_audio_f32(
+                &BlockContext::new(QUANTUM),
+                &[&input[0], &input[1]],
+                &mut [left, right],
+                &[],
+                &controllers,
+                &mut Events::for_block(),
+            )
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while chain.realtime_status().unwrap().completions == 0 {
+            assert!(Instant::now() < deadline, "the quantum did not complete");
+            thread::yield_now();
+        }
+        let learned = learned(chain);
+        chain.stop_realtime().unwrap();
+        learned
+    };
+    offline(&mut chain);
+    assert!(learned(&mut chain).is_empty());
+    assert!(live(&mut chain, &RealtimeConfig::new(QUANTUM)).is_empty());
+    let config = RealtimeConfig::new(QUANTUM).with_midi_learn(true);
+    assert_eq!(live(&mut chain, &config), [(0, 3, 20, true)]);
+    // Blocks processed after the endpoint stopped are not live input.
+    offline(&mut chain);
+    assert_eq!(learned(&mut chain), [(0, 3, 20, true)]);
 }

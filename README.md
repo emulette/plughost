@@ -185,6 +185,10 @@ fn process(
 [examples/realtime.rs](https://github.com/emulette/plughost/blob/v0.3.1/crates/plughost/examples/realtime.rs) runs the whole cycle on the
 default output device, recovery included.
 
+When `events` come from a MIDI input device, `RealtimeConfig::new(QUANTUM).with_midi_learn(true)`
+lets a VST3 plugin learn a knob: the MIDI controllers its MIDI mapping does not assign reach its
+MIDI learn. Leave it off for events from a sequence.
+
 ## Shipping an app
 
 The example above uses its own executable as the helper. A signed and notarized macOS app ships

@@ -387,7 +387,11 @@ impl Host {
             Request::RemoteSession { .. } => {
                 Response::failed(None, FailureKind::Unsupported, crate::errors::NOT_REMOTE)
             }
-            Request::RealtimeInstall { ring, tokens } => self.install_realtime(ring, &tokens),
+            Request::RealtimeInstall {
+                ring,
+                tokens,
+                midi_learn,
+            } => self.install_realtime(ring, &tokens, midi_learn),
             Request::RealtimeStart => self.start_realtime(),
             Request::RealtimeStop => self.stop_realtime(),
             Request::RealtimeResync => self.resync_realtime(),

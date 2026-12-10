@@ -42,16 +42,27 @@ pub struct RealtimeConfig {
     pub latency: usize,
     /// What plays while the helper's output is missing.
     pub fallback: Fallback,
+    /// Passes the MIDI controllers in the callbacks' events (control changes, channel pressure
+    /// and pitch bend) that a VST3 plugin's MIDI mapping does not assign to the
+    /// plugin's MIDI learn (`IMidiLearn`), as input a player gives live, instead of dropping
+    /// them. Turn it on for events from a MIDI input device; off, as by default, events from a
+    /// sequence do not reach a plugin's MIDI learn. The helper's main thread passes each event
+    /// bus, channel and controller once per idle tick, about every 10 ms; controllers beyond the
+    /// 256 it queues between two ticks are dropped and counted in a warning from
+    /// [`crate::Chain::take_diagnostics`]. Offline processing never passes them.
+    pub midi_learn: bool,
 }
 
 impl RealtimeConfig {
-    /// Quanta of `quantum` frames with one quantum of added latency and a silent fallback.
+    /// Quanta of `quantum` frames with one quantum of added latency, a silent fallback, and
+    /// MIDI learn off.
     #[must_use]
     pub const fn new(quantum: usize) -> RealtimeConfig {
         RealtimeConfig {
             quantum,
             latency: 1,
             fallback: Fallback::Silence,
+            midi_learn: false,
         }
     }
 
@@ -66,6 +77,14 @@ impl RealtimeConfig {
     #[must_use]
     pub const fn with_fallback(mut self, fallback: Fallback) -> RealtimeConfig {
         self.fallback = fallback;
+        self
+    }
+
+    /// Sets whether unassigned MIDI controllers reach the plugins' MIDI learn (see
+    /// [`RealtimeConfig::midi_learn`]).
+    #[must_use]
+    pub const fn with_midi_learn(mut self, midi_learn: bool) -> RealtimeConfig {
+        self.midi_learn = midi_learn;
         self
     }
 }

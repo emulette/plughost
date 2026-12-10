@@ -11,7 +11,12 @@ use crate::process::realtime::{Realtime, Transport};
 use plughost_core::ipc::shared::realtime::RingDescriptor;
 
 impl Host {
-    pub(super) fn install_realtime(&mut self, ring: RingDescriptor, tokens: &[u64]) -> Response {
+    pub(super) fn install_realtime(
+        &mut self,
+        ring: RingDescriptor,
+        tokens: &[u64],
+        midi_learn: bool,
+    ) -> Response {
         // Received first, so that a refused ring's handles are not left behind.
         // SAFETY: the application transfers its ring's handles with this request, once.
         let received = unsafe { self.transfer.receive_ring(ring, tokens) };
@@ -38,7 +43,7 @@ impl Host {
         {
             return Response::failed(None, FailureKind::Configuration, REALTIME_RING);
         }
-        let transport = match Transport::new(ring) {
+        let transport = match Transport::new(ring, midi_learn) {
             Ok(transport) => transport,
             Err(error) => return Response::failed(None, FailureKind::Host, error.to_string()),
         };

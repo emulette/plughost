@@ -49,7 +49,9 @@
 //! takes each gain change from the start of the block that holds it, so its output depends on the
 //! block sizes only while the gain changes within blocks. The CLAP side of `unseeded-noise` adds
 //! noise of [`NOISE_LEVEL`] from a generator seeded from the process's random hasher keys and
-//! never seeded again, so no two renders are the same, reset or not.
+//! never seeded again, so no two renders are the same, reset or not. The VST3 side of
+//! `midi-learn` also implements `IMidiLearn` and saves the live MIDI controllers it was given as
+//! its controller state (`midi_learn.rs`).
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is
@@ -91,6 +93,7 @@ mod errors;
 mod mapping_probe;
 #[cfg(target_os = "macos")]
 mod metal_layer;
+mod midi_learn;
 mod stall;
 mod state_payload;
 mod system_timer;
@@ -98,6 +101,7 @@ mod timers;
 mod units;
 mod variant;
 
+use midi_learn::{Learn, NoLearn};
 use variant::{Variant, variant};
 
 /// The delay, and the latency the plugin reports, in samples (for CLAP, at 48 kHz).
@@ -210,7 +214,7 @@ fn copy_wide(text: &str, out: &mut [TChar]) {
     }
 }
 
-struct Delay {
+struct Delay<L: Learn = NoLearn> {
     mapping_probe: mapping_probe::Probe,
     host_name: Mutex<String>,
     lines: Mutex<Vec<VecDeque<f64>>>,
@@ -236,14 +240,16 @@ struct Delay {
     queries_while_processing: AtomicU32,
     /// The thread that created the plugin, the only one VST3 lets call the edit controller.
     owner: std::thread::ThreadId,
+    /// What the `midi-learn` variant's MIDI learn was given.
+    learn: L,
 }
 
 // SAFETY: the component handler is only called from the thread the host calls the controller on.
-unsafe impl Send for Delay {}
+unsafe impl<L: Learn> Send for Delay<L> {}
 // SAFETY: as for Send: every field shared between threads is a mutex, an atomic or immutable.
-unsafe impl Sync for Delay {}
+unsafe impl<L: Learn> Sync for Delay<L> {}
 
-impl Delay {
+impl<L: Learn> Delay<L> {
     /// A query VST3 allows only while the processor does not process. The `thread-check`
     /// variant stays in it a little, so a query a host makes beside `process` overlaps it.
     fn queried(&self) {
@@ -257,7 +263,7 @@ impl Delay {
         }
     }
 
-    fn new() -> Delay {
+    fn new() -> Delay<L> {
         Delay {
             mapping_probe: mapping_probe::Probe::default(),
             host_name: Mutex::new(String::new()),
@@ -273,6 +279,7 @@ impl Delay {
             processing: std::sync::atomic::AtomicBool::new(false),
             queries_while_processing: AtomicU32::new(0),
             owner: std::thread::current().id(),
+            learn: L::default(),
         }
     }
 
@@ -446,7 +453,7 @@ impl Class for Delay {
     );
 }
 
-impl IPluginBaseTrait for Delay {
+impl<L: Learn> IPluginBaseTrait for Delay<L> {
     unsafe fn initialize(&self, context: *mut FUnknown) -> tresult {
         let Some(host) =
             // SAFETY: the host passes its context, or null, for the duration of the call; null
@@ -476,7 +483,7 @@ impl IPluginBaseTrait for Delay {
     }
 }
 
-impl IComponentTrait for Delay {
+impl<L: Learn> IComponentTrait for Delay<L> {
     unsafe fn getControllerClassId(&self, _classId: *mut TUID) -> tresult {
         kNotImplemented
     }
@@ -554,11 +561,11 @@ impl IComponentTrait for Delay {
 
     unsafe fn setState(&self, state: *mut IBStream) -> tresult {
         // SAFETY: the host passes a valid stream, or null, for the duration of the call.
-        let Some(gain) = (unsafe { Delay::read_gain(state) }) else {
+        let Some(gain) = (unsafe { Self::read_gain(state) }) else {
             return kResultFalse;
         };
         // SAFETY: as above.
-        let project = if unsafe { Delay::is_project_state(state) } {
+        let project = if unsafe { Self::is_project_state(state) } {
             1.0
         } else {
             0.0
@@ -607,7 +614,7 @@ impl IComponentTrait for Delay {
     }
 }
 
-impl IAudioProcessorTrait for Delay {
+impl<L: Learn> IAudioProcessorTrait for Delay<L> {
     unsafe fn setBusArrangements(
         &self,
         inputs: *mut SpeakerArrangement,
@@ -701,10 +708,10 @@ impl IAudioProcessorTrait for Delay {
     }
 }
 
-impl IEditControllerTrait for Delay {
+impl<L: Learn> IEditControllerTrait for Delay<L> {
     unsafe fn setComponentState(&self, state: *mut IBStream) -> tresult {
         // SAFETY: the host passes a valid stream, or null, for the duration of the call.
-        if let Some(gain) = unsafe { Delay::read_gain(state) } {
+        if let Some(gain) = unsafe { Self::read_gain(state) } {
             lock(&self.values)[GAIN as usize] = gain;
         }
         kResultOk
@@ -712,7 +719,7 @@ impl IEditControllerTrait for Delay {
 
     unsafe fn setState(&self, state: *mut IBStream) -> tresult {
         // SAFETY: the host passes a valid stream, or null, for the duration of the call.
-        if let Some(value) = unsafe { Delay::read_gain(state) } {
+        if let Some(value) = unsafe { Self::read_gain(state) } {
             lock(&self.values)[GAIN as usize] = value;
             if value < 0.0 {
                 return kResultFalse;
@@ -721,8 +728,25 @@ impl IEditControllerTrait for Delay {
         kResultOk
     }
 
-    unsafe fn getState(&self, _state: *mut IBStream) -> tresult {
-        kResultOk
+    unsafe fn getState(&self, state: *mut IBStream) -> tresult {
+        let saved = self.learn.saved();
+        if saved.is_empty() {
+            return kResultOk;
+        }
+        // SAFETY: the host passes a valid stream, or null, for the duration of the call; null gives
+        // `None`.
+        let Some(stream) = (unsafe { ComRef::from_raw(state) }) else {
+            return kInvalidArgument;
+        };
+        let mut written = 0;
+        // SAFETY: `stream` is live and only reads `saved`, whose length is passed.
+        unsafe {
+            stream.write(
+                saved.as_ptr().cast_mut().cast(),
+                saved.len() as i32,
+                &mut written,
+            )
+        }
     }
 
     unsafe fn getParameterCount(&self) -> int32 {
@@ -934,7 +958,7 @@ impl IEditControllerTrait for Delay {
     }
 }
 
-impl IMidiMappingTrait for Delay {
+impl<L: Learn> IMidiMappingTrait for Delay<L> {
     unsafe fn getMidiControllerAssignment(
         &self,
         bus: int32,
@@ -1006,7 +1030,12 @@ impl IPluginFactoryTrait for Factory {
         if variant() == Variant::SlowLoad {
             std::thread::sleep(LOAD);
         }
-        let Some(instance) = ComWrapper::new(Delay::new()).to_com_ptr::<FUnknown>() else {
+        let instance = if variant() == Variant::MidiLearn {
+            ComWrapper::new(Delay::<midi_learn::Learned>::new()).to_com_ptr::<FUnknown>()
+        } else {
+            ComWrapper::new(Delay::<NoLearn>::new()).to_com_ptr::<FUnknown>()
+        };
+        let Some(instance) = instance else {
             return kResultFalse;
         };
         let ptr = instance.as_ptr();
@@ -1094,13 +1123,13 @@ extern "system" fn GetPluginFactory() -> *mut IPluginFactory {
         .map_or(std::ptr::null_mut(), |factory| factory.into_raw())
 }
 
-impl IProcessContextRequirementsTrait for Delay {
+impl<L: Learn> IProcessContextRequirementsTrait for Delay<L> {
     unsafe fn getProcessContextRequirements(&self) -> u32 {
         (1 << 1) | (1 << 2) | (1 << 6) | (1 << 7) | (1 << 10)
     }
 }
 
-impl Delay {
+impl<L: Learn> Delay<L> {
     /// Processes one block of `data`.
     ///
     /// # Safety

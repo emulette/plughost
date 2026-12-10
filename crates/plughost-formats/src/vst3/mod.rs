@@ -13,6 +13,7 @@ mod event_ports;
 mod host;
 mod input_notes;
 mod instance;
+mod midi_learn;
 mod module;
 mod no_controller;
 mod note_expression;

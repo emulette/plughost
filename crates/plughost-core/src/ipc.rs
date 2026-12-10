@@ -321,10 +321,13 @@ pub enum Request<'a> {
         menu_timeout_ms: u64,
     },
     /// Installs the realtime ring the transfers `tokens` name, for the prepared chain, replacing
-    /// one installed before. Preparing the chain again removes it.
+    /// one installed before. Preparing the chain again removes it. With `midi_learn`, the
+    /// running worker passes the MIDI controllers the plugins' MIDI mappings do not assign to
+    /// their MIDI learn.
     RealtimeInstall {
         ring: shared::realtime::RingDescriptor,
         tokens: Vec<u64>,
+        midi_learn: bool,
     },
     /// Starts the installed ring's worker at the generation the application stored in the ring.
     RealtimeStart,

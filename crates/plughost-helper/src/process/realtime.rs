@@ -22,16 +22,19 @@ use schedule::Schedule;
 /// The installed ring and the worker's local copy of the quantum it processes.
 pub(crate) struct Transport {
     ring: Ring,
+    /// The worker passes the controllers no MIDI mapping assigns to the plugins' MIDI learn.
+    midi_learn: bool,
     input: AudioSamples,
     automation: Vec<AutomationEvent>,
     events: Events,
 }
 
 impl Transport {
-    pub fn new(ring: Ring) -> io::Result<Transport> {
+    pub fn new(ring: Ring, midi_learn: bool) -> io::Result<Transport> {
         let input = ring.descriptor().config.input_storage()?;
         Ok(Transport {
             ring,
+            midi_learn,
             input,
             automation: Vec::with_capacity(MAX_BLOCK_EVENTS),
             events: Events::for_block(),
@@ -71,8 +74,10 @@ pub(super) fn run(
     let control = transport.ring.control();
     let (generation, deadline) = transport.ring.started();
     let quantum = transport.ring.descriptor().config.max_frames as f64 / config.sample_rate;
+    let midi_learn = transport.midi_learn;
     let schedule = Schedule::enter(Duration::from_secs_f64(quantum), deadline, responder);
     defer_restarts(pipeline, true);
+    pass_live_controllers(pipeline, midi_learn);
     if !handed_back.send(start) {
         return false;
     }
@@ -86,6 +91,7 @@ pub(super) fn run(
         responder,
     );
     defer_restarts(pipeline, false);
+    pass_live_controllers(pipeline, false);
     // Blocks from now on switch host bypass from their first frame.
     pipeline.host_bypass.settle();
     connected
@@ -97,6 +103,14 @@ fn defer_restarts(pipeline: &mut Pipeline, deferred: bool) {
     pipeline.restart_deferred = deferred;
     for processor in &pipeline.processors {
         processor.defer_restart(deferred);
+    }
+}
+
+/// MIDI learn takes live input only: the quanta of an endpoint that enabled it, not blocks.
+fn pass_live_controllers(pipeline: &mut Pipeline, enabled: bool) {
+    pipeline.midi_learn = enabled;
+    for processor in &pipeline.processors {
+        processor.set_midi_learn(enabled);
     }
 }
 
@@ -169,6 +183,7 @@ fn quantum(pipeline: &mut Pipeline, schedule: &Schedule, generation: u64, sequen
         input,
         automation,
         events,
+        ..
     } = &mut *transport;
     let taken = match input {
         AudioSamples::F32(input) => ring.take(generation, sequence, input, automation, events),

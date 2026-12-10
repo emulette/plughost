@@ -46,6 +46,7 @@ const SET_STATE: &str = "the plugin failed to restore its state";
 const PRESET: &str = "not a valid .vstpreset file";
 const EDITOR_ATTACH: &str = "the plugin's editor failed to attach";
 const PARAMETER_GROUPS: &str = "the plugin returned an invalid parameter group hierarchy";
+const MIDI_LEARN_DROPPED: &str = "live MIDI controllers beyond what the plugin's MIDI learn takes between idle calls were not delivered:";
 
 /// The diagnostic for output events with no MIDI form since the last report.
 pub(crate) fn unconvertible_output_events(count: u64) -> String {
@@ -55,6 +56,12 @@ pub(crate) fn unconvertible_output_events(count: u64) -> String {
 /// The diagnostic for MIDI system messages, which VST3 has no event for, since the last report.
 pub(crate) fn undelivered_system_messages(count: u64) -> String {
     format!("{UNDELIVERED_SYSTEM_MESSAGES} {count}")
+}
+
+/// The diagnostic for live MIDI controllers dropped before they reached the plugin's MIDI learn,
+/// since the last report.
+pub(crate) fn midi_learn_dropped(count: u64) -> String {
+    format!("{MIDI_LEARN_DROPPED} {count}")
 }
 
 /// VST3 loading, lifecycle, processing, state, and editor failures.
