@@ -63,6 +63,13 @@ same hardware, and not in CI:
 cargo test -p plughost-remote-sender --locked -- --ignored real_chain
 ```
 
+The realtime tests that compare an endpoint's output with the offline output also require that
+no quantum completes late, so they run here as well:
+
+```sh
+cargo test -p plughost --locked --test realtime -- --ignored realtime_output_is_the_offline_output_latency_quanta_later
+```
+
 ## Realtime audit
 
 `scripts/build-helper.sh --audit` (Windows: `build-helper.ps1 -Audit`) builds a helper that

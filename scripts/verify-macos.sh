@@ -21,8 +21,9 @@ if [ -z "${PLUGHOST_TEST_DISPLAY:-}" ]; then
     skip_display="--skip a_dialog_opened_on_another_display_moves_into_the_region --skip a_viewer_sees_hears_and_works_a_session_the_application_opened_and_stores"
 fi
 # The remote sender's tests that play a file play it through a realtime endpoint one quantum ahead,
-# which a loaded machine misses; they run with the realtime gate on real hardware.
-skip_realtime="--skip a_file_previewed_sounds_as_its_render --skip a_file_at_another_rate_is_previewed_at_its_rate_and_heard_at_48_khz --skip the_whole_chain_bypassed_is_the_file_itself --skip bypassing_the_chain_while_it_plays_keeps_the_place_in_the_file"
+# and the realtime offline-equivalence tests allow no late quantum; a loaded machine misses both, so
+# they run with the realtime gate on real hardware.
+skip_realtime="--skip realtime_output_is_the_offline_output_latency_quanta_later --skip a_file_previewed_sounds_as_its_render --skip a_file_at_another_rate_is_previewed_at_its_rate_and_heard_at_48_khz --skip the_whole_chain_bypassed_is_the_file_itself --skip bypassing_the_chain_while_it_plays_keeps_the_place_in_the_file"
 # shellcheck disable=SC2086 # the skips are words or none
 run cargo test --workspace --locked -- --include-ignored $skip_display $skip_realtime
 run cargo fmt --all -- --check

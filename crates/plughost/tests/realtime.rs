@@ -77,14 +77,14 @@ fn offline(plugin: &PluginRef, callbacks: usize) -> Vec<Stereo> {
 }
 
 #[test]
-#[ignore = "needs helper and the delay and routing fixtures (.ps1 or .sh build scripts)"]
+#[ignore = "needs helper, fixtures and no late quantum; run with the realtime gate on real hardware"]
 fn clap_realtime_output_is_the_offline_output_latency_quanta_later() {
     offline_equivalence(delay(PluginFormat::Clap), LATENCY);
     offline_equivalence(routing(PluginFormat::Clap), 0);
 }
 
 #[test]
-#[ignore = "needs helper and the delay and routing fixtures (.ps1 or .sh build scripts)"]
+#[ignore = "needs helper, fixtures and no late quantum; run with the realtime gate on real hardware"]
 fn vst3_realtime_output_is_the_offline_output_latency_quanta_later() {
     offline_equivalence(delay(PluginFormat::Vst3), LATENCY);
     offline_equivalence(routing(PluginFormat::Vst3), 0);

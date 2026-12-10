@@ -120,14 +120,15 @@ jobs:
       # Runners have one display, and the test of a dialog that opens on another display and the
       # remote sender's session test need a second; verify-macos.sh skips them the same way.
       # Windows runners have no audio output device, which the plughost run tests that play need;
-      # verify-windows.ps1 skips them the same way. The remote sender's tests that play a file
-      # through a realtime endpoint run with the realtime gate on real hardware; verify-macos.sh
-      # skips them too.
+      # verify-windows.ps1 skips them the same way. The realtime offline-equivalence tests and the
+      # remote sender's tests that play a file through a realtime endpoint run with the realtime
+      # gate on real hardware; the verify scripts skip them too.
       - name: Test the resolved dependencies on the minimum supported Rust version
         run: >-
           cargo test --workspace --locked -- --include-ignored
           --skip a_dialog_opened_on_another_display_moves_into_the_region
           --skip a_viewer_sees_hears_and_works_a_session_the_application_opened_and_stores
+          --skip realtime_output_is_the_offline_output_latency_quanta_later
           --skip a_file_previewed_sounds_as_its_render
           --skip a_file_at_another_rate_is_previewed_at_its_rate_and_heard_at_48_khz
           --skip the_whole_chain_bypassed_is_the_file_itself
