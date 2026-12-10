@@ -140,7 +140,7 @@ fn format_name(format: WavFormat) -> &'static str {
 }
 
 /// A layout with channels, named as [`Layout::name`] gives it.
-fn layout(name: &str) -> Result<Layout, String> {
+pub fn layout(name: &str) -> Result<Layout, String> {
     Layout::from_name(name)
         .filter(|layout| *layout != Layout::None)
         .ok_or_else(|| {

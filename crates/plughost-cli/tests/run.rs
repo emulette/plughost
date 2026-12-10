@@ -343,6 +343,38 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_it_as_json
     assert!(number("quanta") > 0.0, "{measurements}");
 }
 
+/// A run in a layout of more channels than the device may have plays on it all the same. Its name
+/// begins with the plain timed run's, so that skipping the runs that play skips it too.
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
+fn a_timed_run_ends_after_its_seconds_and_saves_the_state_in_the_layout_given() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("routing.plughost-state");
+    let output = run(
+        "plughost-test-routing.clap",
+        &["--layout", "surround51", "--seconds", "1", "--json"],
+        &state,
+    );
+    let people = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{people}");
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["layout"], "surround51");
+    let channels = json["device_channels"].as_u64().unwrap();
+    assert!(channels > 0, "{json}");
+    let mut line = format!("in surround51, on {channels} device channels");
+    if channels < 6 {
+        line.push_str(&format!(
+            "; the device plays the first {channels} of the layout's 6"
+        ));
+    }
+    assert!(people.contains(&format!("{line}\n")), "{people}");
+    assert_eq!(json["passed"], true);
+    assert!(
+        json["measurements"]["quanta"].as_u64().unwrap() > 0,
+        "{json}"
+    );
+}
+
 /// A timed run whose helper crashes and is lost, as no new helper can replace it, ends then, saves
 /// the state of the last snapshot and fails. Its name begins with the plain timed run's, so that
 /// skipping the runs that play skips it too.

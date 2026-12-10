@@ -68,6 +68,11 @@ pub struct Arguments {
     /// Frames per callback asked of the device
     #[arg(long, default_value_t = 256)]
     quantum: usize,
+    /// The plugin's main output layout, and an effect's input layout, such as `mono`, `stereo`
+    /// or `surround51`. The device plays its first channels, as many as it has, and silence on
+    /// any more
+    #[arg(long, value_name = "NAME", default_value = "stereo", value_parser = crate::render::layout)]
+    layout: Layout,
     /// Leave the editor closed
     #[arg(long)]
     no_editor: bool,
@@ -117,6 +122,10 @@ struct Ran {
     sample_rate: u32,
     /// Frames per callback of the device.
     quantum: usize,
+    /// The plugin's main output layout, and an effect's input layout.
+    layout: &'static str,
+    /// The device's channels, which play the layout's first channels and silence on any more.
+    device_channels: usize,
     /// The plugin's latency, in frames at `sample_rate`.
     latency: u32,
     tempo: f64,
@@ -258,7 +267,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         _ if instrument && ports.plays() => Source::Played,
         _ if instrument => Source::Note,
         Some(path) => Source::File {
-            audio: audio::read_wav(path, 2, rate)?,
+            audio: audio::read_wav(path, arguments.layout.channels(), rate)?,
             position: 0,
         },
         None => Source::Tone,
@@ -266,13 +275,10 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
 
     let mut chain = Chain::spawn(helper, &[slot], &SpawnOptions::default())
         .map_err(|error| chain_error(&error))?;
-    let input = if instrument {
-        Layout::None
-    } else {
-        Layout::Stereo
-    };
+    let layout = arguments.layout;
+    let input = if instrument { Layout::None } else { layout };
     let mut config = chain
-        .main_bus_config(f64::from(rate), quantum, input, &[Layout::Stereo])
+        .main_bus_config(f64::from(rate), quantum, input, &[layout])
         .map_err(|error| chain_error(&error))?;
     config.mode = ProcessMode::Realtime;
     chain
@@ -288,8 +294,8 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     let mut callback = Callback::new(
         endpoint,
         Arc::clone(&processed),
-        quantum,
-        f64::from(rate),
+        (quantum, f64::from(rate)),
+        layout,
         source,
         transport(arguments),
         midi,
@@ -326,6 +332,8 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         },
         sample_rate: rate,
         quantum,
+        layout: layout.name(),
+        device_channels: channels,
         latency,
         tempo: arguments.tempo,
         time_signature: format!(
@@ -361,6 +369,14 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         "playing at {rate} Hz in quanta of {quantum} frames, latency {latency} frames, at {} BPM in {}",
         arguments.tempo, ran.time_signature
     ));
+    let mut layout_line = format!("in {layout}, on {channels} device channels");
+    if channels < layout.channels() {
+        layout_line.push_str(&format!(
+            "; the device plays the first {channels} of the layout's {}",
+            layout.channels()
+        ));
+    }
+    lines.push(layout_line);
     lines.extend(ports.lines());
     if !arguments.no_editor {
         #[cfg(target_os = "macos")]
@@ -851,6 +867,8 @@ mod tests {
             },
             sample_rate: 48_000,
             quantum: 256,
+            layout: "surround51",
+            device_channels: 2,
             latency: 480,
             tempo: 90.0,
             time_signature: "7/8".to_owned(),
@@ -915,6 +933,8 @@ mod tests {
                 "state": {"path": "class.plughost-state", "restored": true, "saved": false},
                 "sample_rate": 48000,
                 "quantum": 256,
+                "layout": "surround51",
+                "device_channels": 2,
                 "latency": 480,
                 "tempo": 90.0,
                 "time_signature": "7/8",

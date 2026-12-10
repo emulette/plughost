@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use plughost::{BlockContext, Event, Events, RealtimeEndpoint, Transport};
+use plughost::{BlockContext, Event, Events, Layout, RealtimeEndpoint, Transport};
 
 use super::histogram::Histogram;
 use super::midi::Midi;
@@ -15,6 +15,8 @@ use crate::errors::INPUT_FILE;
 /// The tone effects hear without a file, and the instruments' note.
 const PITCH: f64 = 220.0;
 const KEY: u8 = 57;
+/// The channels the callback passes the chain, in each direction: the most any layout has.
+const MOST_CHANNELS: usize = 25;
 
 /// The chain's input: a file looped, a tone, or for an instrument a note held one second of every
 /// two, or nothing but what a MIDI input port plays.
@@ -51,10 +53,12 @@ pub struct Callback {
     pub quantum: usize,
     pub sample_rate: f64,
     pub source: Source,
-    pub output: [Vec<f32>; 2],
+    /// The chain's output channels, of which the device plays as many as it has.
+    pub output: Vec<Vec<f32>>,
     /// Frames of `output` already given to the device.
     pub played: usize,
-    pub input: [Vec<f32>; 2],
+    /// The chain's input channels; none for an instrument.
+    pub input: Vec<Vec<f32>>,
     /// Quanta processed, which time the tone and the notes.
     pub quanta: u64,
     /// The quantum's notes and the events the chain produced, in room reserved up front.
@@ -67,24 +71,31 @@ pub struct Callback {
 }
 
 impl Callback {
+    /// A callback of quanta of `quantum` frames at `sample_rate`, for a chain whose main output is
+    /// in `layout`, and its input too unless the source is an instrument's.
     pub fn new(
         endpoint: RealtimeEndpoint,
         processed: Arc<Histogram>,
-        quantum: usize,
-        sample_rate: f64,
+        (quantum, sample_rate): (usize, f64),
+        layout: Layout,
         source: Source,
         transport: Transport,
         midi: Midi,
     ) -> Callback {
+        let inputs = if matches!(source, Source::Note | Source::Played) {
+            0
+        } else {
+            layout.channels()
+        };
         Callback {
             endpoint,
             processed,
             quantum,
             sample_rate,
             source,
-            output: [vec![0.0; quantum], vec![0.0; quantum]],
+            output: vec![vec![0.0; quantum]; layout.channels()],
             played: quantum,
-            input: [vec![0.0; quantum], vec![0.0; quantum]],
+            input: vec![vec![0.0; quantum]; inputs],
             quanta: 0,
             notes: Events::for_block(),
             produced: Events::for_block(),
@@ -94,7 +105,8 @@ impl Callback {
     }
 
     /// Fills an interleaved device buffer of `channels` channels, from a callback that started at
-    /// `start`. A quantum that starts within the buffer starts as many frames after `start`.
+    /// `start`, with the chain's first output channels and silence on any channels past them. A
+    /// quantum that starts within the buffer starts as many frames after `start`.
     pub fn fill(&mut self, data: &mut [f32], channels: usize, start: Instant) {
         for (index, frame) in data.chunks_mut(channels).enumerate() {
             if self.played == self.quantum {
@@ -125,12 +137,15 @@ impl Callback {
                 }
             }
             Source::Tone => {
-                let [left, right] = &mut self.input;
-                for (frame, sample) in left.iter_mut().enumerate() {
-                    let time = (start + frame as u64) as f64 / self.sample_rate;
-                    *sample = 0.1 * (time * PITCH * std::f64::consts::TAU).sin() as f32;
+                if let Some((first, others)) = self.input.split_first_mut() {
+                    for (frame, sample) in first.iter_mut().enumerate() {
+                        let time = (start + frame as u64) as f64 / self.sample_rate;
+                        *sample = 0.1 * (time * PITCH * std::f64::consts::TAU).sin() as f32;
+                    }
+                    for other in others {
+                        other.copy_from_slice(first);
+                    }
                 }
-                right.copy_from_slice(left);
             }
             Source::Played => {}
             Source::Note => {
@@ -154,26 +169,27 @@ impl Callback {
         self.feed();
         self.midi
             .take(start, self.quantum, self.sample_rate, &mut self.notes);
-        let [left_input, right_input] = &self.input;
-        let input: [&[f32]; 2] = [left_input, right_input];
-        let input = if matches!(self.source, Source::Note | Source::Played) {
-            &[][..]
-        } else {
-            &input[..]
-        };
-        let [left, right] = &mut self.output;
+        // The channels go to the chain as slices on the stack, so that nothing allocates.
+        let input: [&[f32]; MOST_CHANNELS] =
+            std::array::from_fn(|channel| self.input.get(channel).map_or(&[][..], Vec::as_slice));
+        let inputs = self.input.len().min(MOST_CHANNELS);
+        let outputs = self.output.len().min(MOST_CHANNELS);
+        let mut channels = self.output.iter_mut();
+        let mut output: [&mut [f32]; MOST_CHANNELS] =
+            std::array::from_fn(|_| channels.next().map_or(&mut [][..], Vec::as_mut_slice));
         let played = self.endpoint.process_audio_f32(
             &BlockContext::new(self.quantum).with_transport(self.transport),
-            input,
-            &mut [left, right],
+            &input[..inputs],
+            &mut output[..outputs],
             &[],
             &self.notes,
             &mut self.produced,
         );
         // Invalid buffers leave the output as it was; play silence instead.
         if played.is_err() {
-            left.fill(0.0);
-            right.fill(0.0);
+            for channel in &mut self.output {
+                channel.fill(0.0);
+            }
         } else {
             self.midi
                 .give(start, self.quantum, self.sample_rate, &self.produced);
@@ -188,5 +204,17 @@ impl Callback {
         }
         self.quanta += 1;
         self.played = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_layout_fits_the_channels_the_callback_passes() {
+        for layout in Layout::ALL {
+            assert!(layout.channels() <= MOST_CHANNELS, "{layout}");
+        }
     }
 }

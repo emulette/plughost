@@ -156,12 +156,19 @@ instruments play a note held one second of every two, unless `--midi-input` play
 transport plays from bar 0 at `--tempo` in `--time-signature`, and its position runs on when a WAV
 file loops.
 
+The plugin processes every channel of `--layout`. The device plays the layout's first channels, as
+many as it has, and silence on any channels past them, so a surround layout runs, and can be
+measured, on a stereo device. A WAV file of fewer channels than the layout repeats its last
+channel on the rest, and one of more feeds the layout its first channels; a tone sounds on every
+channel.
+
 | Option | Meaning | Default |
 |---|---|---|
 | `--class <ID>` | Class to play | the first class |
 | `--input <file.wav>` | Input for an effect | a tone |
 | `--state <file>` | State file to restore and save | `<class ID>.plughost-state` in the current directory |
 | `--quantum <frames>` | Frames per callback asked of the device | 256 |
+| `--layout <name>` | The plugin's main output layout, and an effect's input layout, by the names `render --layout` takes | `stereo` |
 | `--no-editor` | Play without opening the editor | |
 | `--keep-in-front` | macOS: keep the editor and its plugin's windows in front of other apps' windows, so an editor that stops drawing while covered draws on | |
 | `--frames` | macOS: count how often the editor's window changes, in frames a second; needs screen recording permission for the terminal | |
@@ -227,6 +234,8 @@ usage error. The object has these fields:
 | `state` | `path` (the state file), `restored` (`true` when the run started from it) and `saved` (`true` when the run saved the plugin's state to it) |
 | `sample_rate` | The device's rate, which the plugin runs at, in Hz |
 | `quantum` | Frames per callback of the device |
+| `layout` | `--layout`, the plugin's main output layout and an effect's input layout |
+| `device_channels` | The device's channels, which play the layout's first channels and silence on any past them |
 | `latency` | The plugin's latency, in frames at `sample_rate` |
 | `tempo` | `--tempo` |
 | `time_signature` | `--time-signature`, as `"<beats>/<note value>"` |
