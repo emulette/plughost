@@ -88,6 +88,21 @@ impl MidiSender {
     }
 }
 
+impl std::fmt::Debug for MidiOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MidiOutput")
+            .field("port", &self.name)
+            .field("dropped", &self.ring.dropped())
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for MidiSender {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MidiSender").finish_non_exhaustive()
+    }
+}
+
 impl MidiOutput {
     /// Opens the output port named `port`, as [`crate::output_ports`] names it, the first of
     /// that name if several have it.

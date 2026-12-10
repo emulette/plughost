@@ -27,56 +27,147 @@ fn on_client_thread<T>(make: impl FnOnce() -> Result<T, Error>) -> Result<T, Err
 fn on_client_thread<T: Send + 'static>(
     make: impl FnOnce() -> Result<T, Error> + Send + 'static,
 ) -> Result<T, Error> {
-    use std::sync::{OnceLock, mpsc};
+    use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
 
-    type Job = Box<dyn FnOnce() + Send>;
-    static JOBS: OnceLock<Option<mpsc::Sender<Job>>> = OnceLock::new();
-    let jobs = JOBS.get_or_init(|| {
-        let (jobs, taken) = mpsc::channel::<Job>();
-        std::thread::Builder::new()
-            .name("plughost-device CoreMIDI".to_owned())
-            .spawn(move || run_loop::run(&taken))
-            .ok()
-            .map(|_| jobs)
-    });
-    let jobs = jobs.as_ref().ok_or(Error::Unavailable)?;
+    static THREAD: OnceLock<run_loop::ClientThread> = OnceLock::new();
+    static STARTING: Mutex<()> = Mutex::new(());
+    let thread = match THREAD.get() {
+        Some(thread) => thread,
+        None => {
+            // A thread that failed to start is tried again on the next call.
+            let _starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+            match THREAD.get() {
+                Some(thread) => thread,
+                None => {
+                    let started = run_loop::ClientThread::start()?;
+                    THREAD.get_or_init(|| started)
+                }
+            }
+        }
+    };
     let (made, receiving) = mpsc::channel();
-    jobs.send(Box::new(move || {
+    thread.run(Box::new(move || {
         let _ = made.send(make());
-    }))
-    .map_err(|_| Error::Unavailable)?;
+    }))?;
     receiving.recv().map_err(|_| Error::Unavailable)?
 }
 
 #[cfg(target_os = "macos")]
 mod run_loop {
+    use std::ffi::c_void;
     use std::sync::mpsc;
-    use std::time::Duration;
 
+    use core_foundation_sys::base::kCFAllocatorDefault;
     use core_foundation_sys::runloop::{
-        CFRunLoopRunInMode, kCFRunLoopDefaultMode, kCFRunLoopRunFinished,
+        CFRunLoopAddSource, CFRunLoopGetCurrent, CFRunLoopRef, CFRunLoopRunInMode,
+        CFRunLoopSourceContext, CFRunLoopSourceCreate, CFRunLoopSourceRef, CFRunLoopSourceSignal,
+        CFRunLoopWakeUp, kCFRunLoopDefaultMode,
     };
 
-    /// How long the run loop runs between looks for a client to make.
-    const TURN: f64 = 0.01;
+    use crate::Error;
 
-    /// Makes the clients `jobs` asks for, and runs the thread's run loop in between.
-    pub fn run(jobs: &mpsc::Receiver<Box<dyn FnOnce() + Send>>) {
-        loop {
-            match jobs.try_recv() {
-                Ok(job) => job(),
-                Err(mpsc::TryRecvError::Empty) => {
-                    // SAFETY: `kCFRunLoopDefaultMode` is a constant string Core Foundation
-                    // defines, and running the current thread's run loop has no other
-                    // precondition.
-                    let ended = unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, TURN, 0) };
-                    // A run loop without sources, before the first client, returns at once.
-                    if ended == kCFRunLoopRunFinished {
-                        std::thread::sleep(Duration::from_secs_f64(TURN));
-                    }
-                }
-                Err(mpsc::TryRecvError::Disconnected) => return,
+    type Job = Box<dyn FnOnce() + Send>;
+
+    /// How long one run of the run loop lasts, in seconds; within it the run loop wakes for its
+    /// sources, CoreMIDI's and the one that tells of a client to make, and sleeps otherwise.
+    const TURN: f64 = 1e9;
+
+    /// The thread that makes the clients and runs its run loop for good, and the run loop
+    /// source that wakes it for a client to make.
+    pub struct ClientThread {
+        jobs: mpsc::Sender<Job>,
+        run_loop: CFRunLoopRef,
+        source: CFRunLoopSourceRef,
+    }
+
+    // SAFETY: `run_loop` and `source` are only passed to `CFRunLoopSourceSignal` and
+    // `CFRunLoopWakeUp`, which Core Foundation allows from any thread, and both live as long as
+    // the thread, which never ends once it sent them.
+    unsafe impl Send for ClientThread {}
+    // SAFETY: as for `Send`; `jobs` is `Sync` itself.
+    unsafe impl Sync for ClientThread {}
+
+    impl ClientThread {
+        /// Starts the thread and waits until its run loop has the source.
+        pub fn start() -> Result<ClientThread, Error> {
+            let (jobs, taken) = mpsc::channel();
+            let (ready, readied) = mpsc::channel();
+            std::thread::Builder::new()
+                .name("plughost-device CoreMIDI".to_owned())
+                .spawn(move || run(&taken, &ready))
+                .map_err(Error::Thread)?;
+            let Source(run_loop, source) = readied.recv().map_err(|_| Error::Unavailable)?;
+            Ok(ClientThread {
+                jobs,
+                run_loop,
+                source,
+            })
+        }
+
+        /// Has the thread run `job`.
+        pub fn run(&self, job: Job) -> Result<(), Error> {
+            self.jobs.send(job).map_err(|_| Error::Unavailable)?;
+            // SAFETY: both live as long as the thread, which does not end; Core Foundation
+            // allows signalling a source and waking a run loop from any thread.
+            unsafe {
+                CFRunLoopSourceSignal(self.source);
+                CFRunLoopWakeUp(self.run_loop);
             }
+            Ok(())
+        }
+    }
+
+    /// The thread's run loop and the source added to it, sent to the thread that started it.
+    struct Source(CFRunLoopRef, CFRunLoopSourceRef);
+
+    // SAFETY: see `ClientThread`.
+    unsafe impl Send for Source {}
+
+    /// Runs the jobs `info`, a `mpsc::Receiver<Job>`, has.
+    extern "C" fn perform(info: *const c_void) {
+        // SAFETY: `info` is the receiver `run` keeps on its stack, which it never leaves once
+        // the source is added.
+        let jobs = unsafe { &*info.cast::<mpsc::Receiver<Job>>() };
+        while let Ok(job) = jobs.try_recv() {
+            job();
+        }
+    }
+
+    /// Adds a source that runs the jobs `jobs` has to the thread's run loop, sends it to `ready`,
+    /// and runs the run loop for good.
+    fn run(jobs: &mpsc::Receiver<Job>, ready: &mpsc::Sender<Source>) {
+        let mut context = CFRunLoopSourceContext {
+            version: 0,
+            info: std::ptr::from_ref(jobs).cast_mut().cast(),
+            retain: None,
+            release: None,
+            copyDescription: None,
+            equal: None,
+            hash: None,
+            schedule: None,
+            cancel: None,
+            perform,
+        };
+        // SAFETY: the context is a version 0 context with no callbacks but `perform`, whose
+        // `info` outlives the source, as `perform` needs; Core Foundation copies the context.
+        let source = unsafe { CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &mut context) };
+        if source.is_null() {
+            // Dropping `ready` unsent tells the starting thread.
+            return;
+        }
+        // SAFETY: the current thread's run loop, the source just made and a mode string Core
+        // Foundation defines.
+        let run_loop = unsafe {
+            let run_loop = CFRunLoopGetCurrent();
+            CFRunLoopAddSource(run_loop, source, kCFRunLoopDefaultMode);
+            run_loop
+        };
+        let _ = ready.send(Source(run_loop, source));
+        loop {
+            // SAFETY: `kCFRunLoopDefaultMode` is a constant string Core Foundation defines, and
+            // running the current thread's run loop has no other precondition. The source keeps
+            // it from returning at once.
+            unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, TURN, 0) };
         }
     }
 }

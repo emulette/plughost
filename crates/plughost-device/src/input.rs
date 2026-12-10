@@ -151,6 +151,21 @@ impl MidiInput {
     }
 }
 
+impl std::fmt::Debug for MidiInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MidiInput")
+            .field("port", &self.name)
+            .field("dropped", &self.dropped())
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for MidiReceiver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MidiReceiver").finish_non_exhaustive()
+    }
+}
+
 impl Drop for MidiInput {
     fn drop(&mut self) {
         drop(self.stop.take());
@@ -163,13 +178,14 @@ impl Drop for MidiInput {
 type Open = MidiInputConnection<Writer<MidiMessage>>;
 
 /// Connects `input` to `port`, its messages pushed into `ring` with their arrival. On a failure,
-/// the client back and the system's reason.
+/// the client back and the system's reason; one that finds the writer of the connection before
+/// still held, as by a handler the system has not released yet, has no reason.
 fn connect(
     mut input: midir::MidiInput,
     port: &MidiInputPort,
     ring: &Arc<Ring<MidiMessage>>,
 ) -> Result<Open, (midir::MidiInput, String)> {
-    // The writer of a connection that closed or failed to open was dropped with it.
+    // The writer of a connection that was dropped or failed to open goes with its handler.
     let Some(writer) = ring.writer() else {
         return Err((input, String::new()));
     };
@@ -192,11 +208,11 @@ fn connect(
         })
 }
 
-/// The connection, with its port and the port's system ID, read while the port was there; or the
-/// client and that ID while the port is away.
+/// The connection, with its port and the port's system ID, read while the port was there; or that
+/// ID while the port is away.
 enum Connection {
     Open(Open, MidiInputPort, String),
-    Closed(midir::MidiInput, String),
+    Closed(String),
 }
 
 /// What the watching thread holds besides the connection.
@@ -219,25 +235,30 @@ impl Watch {
                     Connection::Open(open, port, id)
                 }
                 Connection::Open(open, _, id) => {
-                    let (input, _writer) = open.close();
+                    // Dropped, not closed: midir's `close` on macOS takes the writer from the
+                    // handler while the port can still call it, which a message arriving then
+                    // panics on. Dropping disposes of the port first, and the writer goes with
+                    // the handler, which lets `connect` take it again.
+                    drop(open);
                     let _ = self.changed.send(PortChange::Disconnected);
-                    Connection::Closed(input, id)
+                    Connection::Closed(id)
                 }
-                Connection::Closed(input, id) => {
+                Connection::Closed(id) => {
                     let back = self
                         .watcher
                         .find_port_by_id(&id)
                         .or_else(|| find(&self.watcher, &self.name));
-                    match back {
-                        Some(port) => match connect(input, &port, &self.ring) {
-                            Ok(open) => {
-                                let _ = self.changed.send(PortChange::Connected);
-                                let id = port.id();
-                                Connection::Open(open, port, id)
-                            }
-                            Err((input, _)) => Connection::Closed(input, id),
-                        },
-                        None => Connection::Closed(input, id),
+                    let reconnected = back.and_then(|port| {
+                        let open = connect(client::input().ok()?, &port, &self.ring).ok()?;
+                        Some((open, port))
+                    });
+                    match reconnected {
+                        Some((open, port)) => {
+                            let _ = self.changed.send(PortChange::Connected);
+                            let id = port.id();
+                            Connection::Open(open, port, id)
+                        }
+                        None => Connection::Closed(id),
                     }
                 }
             };

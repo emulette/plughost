@@ -14,6 +14,7 @@ pub enum Error {
     /// The system's MIDI service could not be reached.
     Unavailable,
     /// No port of the direction asked for has the name.
+    #[non_exhaustive]
     NoPort {
         /// The name asked for.
         name: String,
@@ -21,6 +22,7 @@ pub enum Error {
         ports: Vec<String>,
     },
     /// The port refused the connection.
+    #[non_exhaustive]
     Connect {
         /// The port's name.
         name: String,

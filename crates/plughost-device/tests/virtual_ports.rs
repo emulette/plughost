@@ -143,7 +143,10 @@ fn output_tells_when_its_port_leaves_and_comes_back() {
 fn a_port_that_is_not_there_is_an_error_that_lists_those_there_are() {
     let name = unique("listed");
     let _source = source(&name);
-    let Err(Error::NoPort { name: asked, ports }) = MidiInput::open(&unique("absent")) else {
+    let Err(Error::NoPort {
+        name: asked, ports, ..
+    }) = MidiInput::open(&unique("absent"))
+    else {
         panic!("opened a port that is not there");
     };
     assert_eq!(asked, unique("absent"));

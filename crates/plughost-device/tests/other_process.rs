@@ -6,6 +6,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use midir::os::unix::VirtualOutput;
@@ -28,9 +29,22 @@ fn source(name: &str) -> Child {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut lines = BufReader::new(child.stdout.as_mut().unwrap()).lines();
-    // The test harness may have begun the line with the test's name.
-    while !lines.next().unwrap().unwrap().ends_with(READY) {}
+    // Read on a thread of its own, which reads to the end, so that a process that stalls fails
+    // the test.
+    let stdout = child.stdout.take().unwrap();
+    let (ready, readied) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            // The test harness may have begun the line with the test's name.
+            if line.ends_with(READY) {
+                let _ = ready.send(());
+            }
+        }
+    });
+    if readied.recv_timeout(WAIT).is_err() {
+        let _ = child.kill();
+        panic!("the other process did not make its source");
+    }
     child
 }
 
