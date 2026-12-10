@@ -270,6 +270,30 @@ pub fn start_preview(
     Ok((preview, (rate, layout)))
 }
 
+/// Resets the plugins under the chain's running endpoint when the preview asks, before it plays a file from its start,
+/// or when the endpoint waits for it, as after the helper fell behind or a plugin announced another latency, and
+/// tells the preview the endpoint's latency. A reset the endpoint waited for that failed sets `reset_failed`, and the
+/// endpoint's wait alone does not reset again while it is set.
+fn resync_chain(
+    chain: &mut Chain,
+    timing: &Timing,
+    reset_failed: &mut bool,
+) -> Result<(), plughost::Error> {
+    let asked = timing.reset_wanted.load(Ordering::Acquire);
+    let waiting = !*reset_failed && chain.realtime_status().is_some_and(|status| status.resync);
+    if !asked && !waiting {
+        return Ok(());
+    }
+    let reset = chain.resync_realtime();
+    *reset_failed = reset.is_err();
+    if let Ok(latency) = reset {
+        timing.latency.store(latency as usize, Ordering::Relaxed);
+    }
+    // The preview reads the latency once the ask is cleared.
+    timing.reset_wanted.store(false, Ordering::Release);
+    reset.map(|_| ())
+}
+
 /// Where the item at `index` goes when the item at `from` moves to `to`.
 fn shifted(index: usize, from: usize, to: usize) -> usize {
     if index == from {
@@ -449,31 +473,11 @@ impl Worker {
         drop(self.chain);
     }
 
-    /// Resets the plugins under the running endpoint when the preview asks, before it plays a file from its start,
-    /// or when the endpoint waits for it, as after a plugin announced another latency.
+    /// Resets the plugins as [`resync_chain`] does, logging a reset that failed.
     fn resync_when_wanted(&mut self) {
-        let asked = self.timing.reset_wanted.load(Ordering::Acquire);
-        let waiting = !self.reset_failed
-            && self
-                .chain
-                .realtime_status()
-                .is_some_and(|status| status.resync);
-        if !asked && !waiting {
-            return;
+        if let Err(error) = resync_chain(&mut self.chain, &self.timing, &mut self.reset_failed) {
+            tracing::warn!(session = self.session, %error, "{}", errors::NOT_RESET);
         }
-        match self.chain.resync_realtime() {
-            Ok(latency) => {
-                self.timing
-                    .latency
-                    .store(latency as usize, Ordering::Relaxed);
-                self.reset_failed = false;
-            }
-            Err(error) => {
-                tracing::warn!(session = self.session, %error, "{}", errors::NOT_RESET);
-                self.reset_failed = true;
-            }
-        }
-        self.timing.reset_wanted.store(false, Ordering::Release);
     }
 
     /// Logs what the helper and its plugins reported since last asked, debugging and status left out: such as the
@@ -1212,11 +1216,14 @@ mod tests {
     }
 
     /// The preview through real plugins in the helper, with Apple's AUPeakLimiter, which every Mac has and which has
-    /// latency. They need the helper built by `scripts/build-helper.sh`, so they are ignored unless asked for
+    /// latency, and with the delay test plugin. They need the helper and the test plugins built by
+    /// `scripts/build-helper.sh` and `scripts/build-test-plugins.sh`, so they are ignored unless asked for
     /// (`cargo test -p plughost-remote-sender -- --include-ignored`). The ones that play a file play it through a
     /// realtime endpoint that is one quantum ahead, as a session does: a machine too loaded to keep up misses
     /// quanta and changes what they hear, so they run with the realtime gate on real hardware, not in CI.
     mod real_chain {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
         use std::path::PathBuf;
         use std::time::Instant;
 
@@ -1259,6 +1266,17 @@ mod tests {
             apple_effect("lmtr")
         }
 
+        /// A variant of the delay fixture as a CLAP plugin: the bundle `plughost-test-<name>` with class ID
+        /// `0x79000000 + variant`.
+        fn delay_variant(name: &str, variant: u32) -> PluginRef {
+            PluginRef::clap(
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+                    "../../target/test-plugins/plughost-test-{name}.clap"
+                )),
+                format!("com.studio.plughost.test-delay.{:x}", 0x7900_0000 + variant),
+            )
+        }
+
         /// The limiter with its pre-gain near the top of its range, so it holds a loud tone down.
         fn limiting() -> ChainSlot {
             let mut chain = Chain::spawn(&helper(), &[limiter().into()], &SpawnOptions::default())
@@ -1299,17 +1317,28 @@ mod tests {
 
         /// The limiter's render of `samples` at `rate`, as a batch renders a file: offline, aligned to its input.
         fn rendered(samples: &[f32], rate: u32) -> Vec<f32> {
+            rendered_by(limiting(), Layout::Mono, &[samples], rate)
+        }
+
+        /// The left side of `slot`'s render of `channels` in `layout` at `rate`, as a batch renders a file: offline,
+        /// aligned to its input.
+        fn rendered_by(
+            slot: ChainSlot,
+            layout: Layout,
+            channels: &[&[f32]],
+            rate: u32,
+        ) -> Vec<f32> {
             let mut chain =
-                Chain::spawn(&helper(), &[limiting()], &SpawnOptions::default()).expect("a chain");
+                Chain::spawn(&helper(), &[slot], &SpawnOptions::default()).expect("a chain");
             let config = chain
-                .main_bus_config(f64::from(rate), 8_192, Layout::Mono, &[Layout::Mono])
+                .main_bus_config(f64::from(rate), 8_192, layout, &[layout])
                 .expect("a configuration");
             chain.prepare_audio(&config).expect("prepared");
             let events = Events::new();
             let mut output = Vec::new();
             render_stream(
                 &mut chain,
-                RenderInput::new(&[samples], samples.len(), &events),
+                RenderInput::new(channels, channels[0].len(), &events),
                 &RenderOptions::new(TailPolicy::Reported, 0.0),
                 |delivery| output.extend_from_slice(delivery.audio[0]),
                 || false,
@@ -1381,19 +1410,33 @@ mod tests {
             })
         }
 
-        /// Plays `loaded` once through the limiter as a session's preview does, the chain's thread doing the reset
-        /// the preview asks for, and returns the left side of what the viewer gets.
+        /// Plays `loaded` once through the limiter as [`played`] does.
         fn previewed(loaded: Arc<PreviewAudio>, bypass: Bypass) -> Vec<f32> {
             let mut chain =
                 Chain::spawn(&helper(), &[limiting()], &SpawnOptions::default()).expect("a chain");
             let view = view(&limiter(), "AUPeakLimiter", None);
             let playback: SharedPlayback = Arc::new(Mutex::new(Playback::new(loaded, 0, 1)));
+            played(&mut chain, &view, &playback, bypass, |_| {})
+        }
+
+        /// Plays `playback` once through `chain` as a session's preview does, the chain's thread doing the resets
+        /// the preview asks for and the endpoint waits for as a session's does, and returns the left side of what
+        /// the viewer gets. `before` has the chain once the preview runs, before it plays.
+        fn played(
+            chain: &mut Chain,
+            view: &Mutex<View>,
+            playback: &SharedPlayback,
+            bypass: Bypass,
+            before: impl FnOnce(&Chain),
+        ) -> Vec<f32> {
             let timing = Arc::new(Timing::default());
+            let mut reset_failed = false;
             let (out, mut received) = broadcast::channel(16_384);
-            let (preview, _) = start_preview(&mut chain, &view, &playback, &timing, &out)
-                .expect("the preview starts");
+            let (preview, _) =
+                start_preview(chain, view, playback, &timing, &out).expect("the preview starts");
+            before(chain);
             {
-                let mut playback = locks::lock(&playback);
+                let mut playback = locks::lock(playback);
                 playback.set_bypass(matches!(bypass, Bypass::Always));
                 playback.play();
             }
@@ -1405,13 +1448,9 @@ mod tests {
                 if let Bypass::After(frames) = bypass
                     && left.len() >= frames
                 {
-                    locks::lock(&playback).set_bypass(true);
+                    locks::lock(playback).set_bypass(true);
                 }
-                if timing.reset_wanted.load(Ordering::Acquire) {
-                    let latency = chain.resync_realtime().expect("reset");
-                    timing.latency.store(latency as usize, Ordering::Relaxed);
-                    timing.reset_wanted.store(false, Ordering::Release);
-                }
+                resync_chain(chain, &timing, &mut reset_failed).expect("reset");
                 match received.try_recv() {
                     Ok(Out::Audio(block)) => {
                         left.extend(block[1..].as_chunks::<4>().0.iter().map(|frame| {
@@ -1471,6 +1510,78 @@ mod tests {
 
             let previewed = previewed(loaded(samples, 48_000), Bypass::Never);
 
+            let (worst, compared) = difference(&previewed, &expected);
+            assert!(compared >= 47_000, "{compared} frames compared");
+            assert!(worst < CLOSE, "{worst}");
+        }
+
+        #[test]
+        #[ignore = "plays through a realtime endpoint; run with the realtime gate on real hardware"]
+        fn a_file_previewed_sounds_as_its_render_once_the_helper_that_fell_behind_is_resynchronized()
+         {
+            let samples = tone(48_000);
+            let expected = rendered_by(
+                delay_variant("delay", 1).into(),
+                Layout::Stereo,
+                &[&samples, &samples],
+                48_000,
+            );
+            // The stall variant holds up its ninth process call until the test releases it, at the address the
+            // host's name gives.
+            let barrier = TcpListener::bind(("127.0.0.1", 0)).expect("a barrier");
+            barrier.set_nonblocking(true).expect("a barrier");
+            let mut options = SpawnOptions::default();
+            options.host.name = barrier.local_addr().expect("its address").to_string();
+            let stalling = delay_variant("stall-in-process", 0x18);
+            let mut chain =
+                Chain::spawn(&helper(), &[stalling.clone().into()], &options).expect("a chain");
+            let view = view(&stalling, "stall in process", None);
+            let frames = samples.len();
+            let audio = PreviewAudio::new(
+                "tone".to_owned(),
+                48_000,
+                vec![samples.clone(), samples],
+                frames,
+            )
+            .expect("preview audio");
+            let playback: SharedPlayback =
+                Arc::new(Mutex::new(Playback::new(Arc::new(audio), 0, 1)));
+            // Playing on from a position after the start, the preview asks for no reset: only the endpoint waits
+            // for one.
+            locks::lock(&playback).seek(0.01);
+
+            let previewed = played(&mut chain, &view, &playback, Bypass::Never, |chain| {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                let mut held = loop {
+                    match barrier.accept() {
+                        Ok((held, _)) => break held,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            assert!(Instant::now() < deadline, "the plugin did not stall");
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        Err(error) => panic!("{error}"),
+                    }
+                };
+                held.set_nonblocking(false).expect("blocking");
+                held.set_read_timeout(Some(Duration::from_secs(10)))
+                    .expect("a timeout");
+                let mut entered = [0];
+                held.read_exact(&mut entered).expect("the plugin stalls");
+                // The callbacks go on while the helper is held up and find every lane taken.
+                while chain
+                    .realtime_status()
+                    .is_none_or(|status| status.overflows == 0 || !status.resync)
+                {
+                    assert!(Instant::now() < deadline, "the helper did not fall behind");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                held.write_all(&[0]).expect("released");
+            });
+
+            assert!(
+                previewed.iter().any(|sample| sample.abs() > 0.05),
+                "the preview stayed silent"
+            );
             let (worst, compared) = difference(&previewed, &expected);
             assert!(compared >= 47_000, "{compared} frames compared");
             assert!(worst < CLOSE, "{worst}");
