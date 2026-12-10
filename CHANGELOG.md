@@ -13,6 +13,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 ### Fixed
 
 - On macOS 27, an editor's window shows and hides at once again, without the animation the system now gives it: a remote editor hidden for another no longer stays on screen, in a session's frames, while it shrinks out, and a local editor's window is at its size as soon as it shows.
+- A capture's frames are sRGB on every display. On a display in another color space, such as a Mac's built-in Display P3 display, they were in that display's color space, so a remote session showed the editor's colors shifted.
 
 ## [0.3.1] - 2026-12-09
 

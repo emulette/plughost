@@ -14,6 +14,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, Message, define_class, msg_send};
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
+use objc2_core_graphics::kCGColorSpaceSRGB;
 use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_core_video::{CVPixelBuffer, CVPixelBufferGetHeight, CVPixelBufferGetWidth};
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSString};
@@ -693,6 +694,9 @@ fn configuration(
         config.setWidth((rect.width * scale).round() as usize);
         config.setHeight((rect.height * scale).round() as usize);
         config.setShowsCursor(false);
+        // Without it the frames are in the display's color space, which is Display P3 on a
+        // Mac's built-in display.
+        config.setColorSpaceName(kCGColorSpaceSRGB);
         config.setPixelFormat(options.pixel_format.code());
         config.setQueueDepth(options.queue_depth as isize);
         config.setMinimumFrameInterval(CMTime::with_seconds(1.0 / options.max_fps, 600));

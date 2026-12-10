@@ -231,8 +231,15 @@ pub fn frontmost() -> Option<i32> {
             .unwrap()
     };
     let front = lsappinfo(&["front"]);
-    lsappinfo(&["info", "-only", "pid", &front])
-        .strip_prefix("\"pid\"=")?
+    let info = lsappinfo(&["info", "-only", "pid", &front]);
+    if let Some(pid) = info.strip_prefix("\"pid\"=") {
+        return pid.parse().ok();
+    }
+    // macOS 27 ignores `-only` and prints every field, the process as `pid = <pid>`.
+    info.lines()
+        .find_map(|line| line.trim_start().strip_prefix("pid = "))?
+        .split_whitespace()
+        .next()?
         .parse()
         .ok()
 }
