@@ -226,6 +226,23 @@ fn an_editor_that_reports_another_size_than_it_took_fails() {
     assert_eq!(statuses(&lying, "editor"), ["failed"]);
 }
 
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts) and a display"]
+fn the_editor_item_closes_a_resized_editor_at_its_initial_size() {
+    let (code, report) = report("plughost-test-resizable.clap");
+    assert_eq!(code, 0, "{report:#}");
+    let detail = detail(&report, "editor");
+    let after = |label: &str| {
+        let start = detail.find(label).map(|at| at + label.len());
+        start.map(|start| detail[start..].split([',', ';']).next().unwrap().to_owned())
+    };
+    let initial = after("initial size ");
+    let restored = after("restored to ");
+    assert!(initial.is_some(), "{detail}");
+    assert_eq!(initial, restored, "{detail}");
+}
+
 /// The detail of the report's first item with this name.
 fn detail(report: &Value, name: &str) -> String {
     report["classes"][0]["items"]

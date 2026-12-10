@@ -44,7 +44,7 @@ Runs each class of the target through its format's own API:
 | `reset` | Reset leaves no audio above the plugin's idle output |
 | `host bypass` | The host bypass |
 | `parameters` | Automatable parameters read back what was written |
-| `editor` | Opened and closed 5 times without taking the focus; when it takes host sizes, asked for a tiny and a huge size to see that it reports the size it took |
+| `editor` | Opened and closed 5 times without taking the focus; when it takes host sizes, asked for a tiny and a huge size to see that it reports the size it took, then asked for the size it opened at before it closes |
 | `corrupt state` | The saved state, emptied, cut in half and with bytes flipped, restored into new instances |
 | `block sizes` | The same input in blocks of 1024, of 64 and of a size that changes every block |
 | `output` | Output level, DC offset and noise after the tail |
