@@ -116,13 +116,14 @@ fn a_hang_while_scanning_fails_the_scan_after_the_timeout() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn midi_effects_have_kinds_of_their_own() {
-    for (bundle, kind) in [
+    let bundles: &[(&str, &str)] = &[
         ("plughost-test-routing-note-effect.clap", "midi-effect"),
         #[cfg(target_os = "macos")]
         ("plughost-test-au-midi.component", "midi-effect"),
         #[cfg(target_os = "macos")]
         ("plughost-test-au-music.component", "music-effect"),
-    ] {
+    ];
+    for &(bundle, kind) in bundles {
         let (_, report) = report(bundle);
         assert_eq!(report["classes"][0]["kind"], kind, "{bundle}: {report:#}");
     }
