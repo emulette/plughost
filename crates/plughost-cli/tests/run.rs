@@ -289,6 +289,45 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_it_as_json
     assert!(number("quanta") > 0.0, "{measurements}");
 }
 
+/// A timed run whose helper crashes and is lost, as no new helper can replace it, ends then, saves
+/// the state of the last snapshot and fails. Its name begins with the plain timed run's, so that
+/// skipping the runs that play skips it too.
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
+fn a_timed_run_ends_after_its_seconds_and_saves_the_state_or_fails_on_a_lost_helper() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("unrecoverable.plughost-state");
+    // The fixture saves its state for the snapshot the run takes as it starts playing, crashes in
+    // the next snapshot, and refuses the first one's state in the new helper.
+    let output = run(
+        "plughost-test-unrecoverable.clap",
+        &["--seconds", "30", "--json"],
+        &state,
+    );
+    let people = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{people}");
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        (&json["recoveries"], &json["passed"]),
+        (&0.into(), &false.into())
+    );
+    assert!(json["recovery_failed"].is_string(), "{json}");
+    assert_eq!(json.get("device_stopped"), None);
+    assert_eq!(json["state"]["saved"], true);
+    assert!(
+        people.contains(&format!(
+            "the last snapshot's state saved to {}",
+            state.display()
+        )),
+        "{people}"
+    );
+    let saved = PluginState::from_bytes(&std::fs::read(&state).unwrap()).unwrap();
+    assert_eq!(
+        saved.id().class_id().as_str(),
+        json["class"]["id"].as_str().unwrap()
+    );
+}
+
 #[test]
 fn a_json_run_needs_its_seconds() {
     let directory = tempfile::tempdir().unwrap();

@@ -16,6 +16,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - A capture's frames are sRGB on every display. On a display in another color space, such as a Mac's built-in Display P3 display, they were in that display's color space, so a remote session showed the editor's colors shifted.
 - `plughost::file::render_wav` and `render_midi` follow a RIFF output's data of odd length, such as 8-bit samples or 24-bit samples in an odd number of channels and frames, with the RIFF pad byte and count it in the RIFF size, as an RF64 output already did; such an output is one byte longer than in 0.3.1. Data whose pad byte would take it past what a RIFF output holds is written as RF64. Outputs of even length are the same files as before.
 - `plughost check` closes an editor that takes host sizes at the size it opened at, also when the `editor` item fails partway while the plugin still runs, and its `editor` item tells both sizes. It closed the editor at the largest size it had asked for, so a plugin that keeps its last editor size for every new instance opened that large afterwards.
+- `plughost run` ends, saving the state of the last snapshot, and exits with code 1 when no new helper can replace one that crashed or stalled, as when the plugin refuses the snapshot's state, instead of exiting with code 2 without saving the state. `run --json` prints what the run did, with the failure in the new `recovery_failed`, instead of an `error` object.
 
 ## [0.3.1] - 2026-12-09
 

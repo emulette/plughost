@@ -43,7 +43,9 @@
 //! not there is input; and `crash-on-truncated-state` crashes on a state too short to hold the
 //! gain. `refuse-writes` makes the VST3 controller answer `kResultFalse` to every
 //! `setParamNormalized`, as some commercial plugins do, and take changes only through the
-//! processor.
+//! processor. `unrecoverable` makes the CLAP side crash in every state save after its first and
+//! refuse every state it is given to restore, so a helper that saved it once dies at the next
+//! save and none can take its place from that state.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is
@@ -151,7 +153,10 @@ fn class_id() -> TUID {
 fn fail() {
     if matches!(
         variant(),
-        Variant::CrashInProcess | Variant::CrashOnScan | Variant::CrashOnTruncatedState
+        Variant::CrashInProcess
+            | Variant::CrashOnScan
+            | Variant::CrashOnTruncatedState
+            | Variant::Unrecoverable
     ) {
         std::process::abort();
     }

@@ -56,7 +56,8 @@ impl Command {
 
 /// How a command ended, as its exit code: 0 when everything passed, 1 when an item failed, and 2
 /// when the command could not run, which with `render --json` or `run --json` prints an `error`
-/// object. `run` fails when the output device stops during the run, after it saves the state.
+/// object. `run` fails, after it saves the state, when the output device stops during the run or
+/// no new helper can replace one that crashed or stalled.
 pub enum Exit {
     Passed,
     Failed,

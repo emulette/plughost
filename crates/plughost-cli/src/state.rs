@@ -54,10 +54,18 @@ pub fn slot(plugin: &PluginRef, path: &Path) -> Result<(ChainSlot, bool), ToolEr
 /// Saves the plugin's project state to `path`, and says whether it did: a plugin that saves no
 /// state leaves no file.
 pub fn save(chain: &mut Chain, path: &Path) -> Result<bool, ToolError> {
-    let state = match chain.save_state(0, StatePurpose::Project) {
-        Ok(state) => state,
-        Err(error) if error.kind() == FailureKind::Unsupported => return Ok(false),
-        Err(error) => return Err(ToolError::new(STATE_SAVE, &error)),
+    match chain.save_state(0, StatePurpose::Project) {
+        Ok(state) => write(Some(&state), path),
+        Err(error) if error.kind() == FailureKind::Unsupported => Ok(false),
+        Err(error) => Err(ToolError::new(STATE_SAVE, &error)),
+    }
+}
+
+/// Writes `state`, as a snapshot holds it, to `path`, and says whether it did: no state, as of a
+/// plugin that saves none, leaves no file.
+pub fn write(state: Option<&PluginState>, path: &Path) -> Result<bool, ToolError> {
+    let Some(state) = state else {
+        return Ok(false);
     };
     fs::write(path, state.to_bytes()).map_err(|error| ToolError::new(STATE_WRITE, &error))?;
     Ok(true)

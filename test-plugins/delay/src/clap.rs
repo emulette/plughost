@@ -895,9 +895,15 @@ impl PluginMainThreadParams for MainThread<'_> {
     }
 }
 
+/// Whether the `unrecoverable` variant saved its state, which it does once.
+static SAVED_ONCE: AtomicBool = AtomicBool::new(false);
+
 impl PluginStateImpl for MainThread<'_> {
     fn save(&self, output: &mut OutputStream) -> Result<(), PluginError> {
         self.check("state.save");
+        if variant() == Variant::Unrecoverable && SAVED_ONCE.swap(true, Ordering::Relaxed) {
+            crate::fail();
+        }
         output.write_all(&self.shared.gain().to_le_bytes())?;
         if variant() == Variant::LargeState {
             state_payload::write(self.shared.gain(), |bytes| {
@@ -941,6 +947,9 @@ impl PluginStateImpl for MainThread<'_> {
 
     fn load(&self, input: &mut InputStream) -> Result<(), PluginError> {
         self.check("state.load");
+        if variant() == Variant::Unrecoverable {
+            return Err(PluginError::Message(crate::errors::UNRECOVERABLE_STATE));
+        }
         let mut bytes = [0; 8];
         let read = input.read_exact(&mut bytes);
         if read.is_err() && variant() == Variant::CrashOnTruncatedState {

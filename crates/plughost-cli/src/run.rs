@@ -2,10 +2,11 @@
 //! Effects process a WAV file, looped, or a tone; instruments play a repeating note. The editor
 //! opens in the helper's window. Enter ends the run and saves the plugin's state to a file, which
 //! the next run with that file restores. A helper that crashes or stalls is replaced by a new one
-//! from the last snapshot while the device keeps playing. An output device that stops ends the
-//! run as Enter does, and the run fails. While it plays, it reports how long the
-//! helper takes to process each quantum and how much CPU time it uses, and on macOS with
-//! `--frames`, how often the editor's window changes. With `--json` the reports go to stderr, the
+//! from the last snapshot while the device keeps playing; one that cannot be replaced ends the
+//! run with the last snapshot's state saved, and the run fails. An output device that stops ends
+//! the run as Enter does, and the run fails. While it plays, it reports how long the helper takes
+//! to process each quantum and how much CPU time it uses, and on macOS with `--frames`, how often
+//! the editor's window changes. With `--json` the reports go to stderr, the
 //! time alone ends the run, and one JSON object of what the run did follows its end.
 
 mod audio;
@@ -19,8 +20,8 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use plughost::{
-    BarPosition, Chain, Layout, PluginKind, ProcessMode, RealtimeConfig, SpawnOptions,
-    TimeSignature, Transport,
+    BarPosition, Chain, ChainSnapshot, Layout, PluginKind, ProcessMode, RealtimeConfig,
+    SpawnOptions, TimeSignature, Transport,
 };
 use serde::Serialize;
 
@@ -123,6 +124,9 @@ struct Ran {
     /// The device's error that stopped it, or that it stopped calling back, and the run with it.
     #[serde(skip_serializing_if = "Option::is_none")]
     device_stopped: Option<String>,
+    /// Why no new helper could replace one that crashed or stalled, which ended the run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_failed: Option<String>,
     /// Other things the run told people, such as an editor it could not keep in front.
     notes: Vec<String>,
     passed: bool,
@@ -314,6 +318,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         xruns: 0,
         device_errors: Vec::new(),
         device_stopped: None,
+        recovery_failed: None,
         notes: Vec::new(),
         passed: false,
     };
@@ -394,7 +399,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     }
     let _ = people.flush();
 
-    let mut chain = play(
+    let (mut chain, snapshot) = play(
         chain,
         measure,
         (&reports, &stream_errors),
@@ -402,17 +407,32 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         &mut ran,
         people,
     )?;
-    ran.state.saved = state::save(&mut chain, &state_path)?;
-    let saved = if ran.state.saved {
+    let recovered = ran.recovery_failed.is_none();
+    ran.state.saved = if recovered {
+        state::save(&mut chain, &state_path)?
+    } else {
+        // The chain's helper died or hung, so the state is the one it last saved.
+        let state = snapshot.slots.first().and_then(|slot| slot.state.as_ref());
+        state::write(state, &state_path)?
+    };
+    let saved = if ran.state.saved && recovered {
         format!("state saved to {}", state_path.display())
+    } else if ran.state.saved {
+        format!(
+            "the last snapshot's state saved to {}",
+            state_path.display()
+        )
     } else {
         "the plugin saves no state; no state file written".to_owned()
     };
     let _ = writeln!(people, "{saved}");
     // The stream owns the endpoint; dropping it stops the callbacks before the chain stops.
     drop(stream);
-    chain.stop_realtime().map_err(|error| chain_error(&error))?;
-    ran.passed = ran.device_stopped.is_none();
+    // A helper that died or hung would fail or hold up the stop; dropping the chain ends it.
+    if recovered {
+        chain.stop_realtime().map_err(|error| chain_error(&error))?;
+    }
+    ran.passed = ran.device_stopped.is_none() && recovered;
     if arguments.json {
         json::write(SCHEMA, &ran, out).map_err(|error| ToolError::new(WRITE, &error))?;
     }
@@ -572,9 +592,10 @@ impl Liveness {
 /// Keeps the chain playing until Enter, when `stdin` is read, or for `seconds`, or until the
 /// output device stops, by an error or by no longer calling back: resynchronizes the endpoint
 /// after a resynchronization, snapshots the chain while it is well, moves the endpoint to a new
-/// helper from the last snapshot when the helper exits or its processing stalls, and reports the
-/// device's `errors` each second and the measurements every [`REPORT_EVERY`] seconds and at the
-/// end, to `out` and into `ran`.
+/// helper from the last snapshot when the helper exits or its processing stalls, or until no new
+/// helper can take its place, and reports the device's `errors` each second and the measurements
+/// every [`REPORT_EVERY`] seconds and at the end, to `out` and into `ran`. Returns the chain with
+/// the last snapshot taken of it.
 fn play(
     mut chain: Chain,
     mut measure: Measure,
@@ -582,7 +603,7 @@ fn play(
     (seconds, stdin): (Option<u32>, bool),
     ran: &mut Ran,
     out: &mut dyn Write,
-) -> Result<Chain, ToolError> {
+) -> Result<(Chain, ChainSnapshot), ToolError> {
     let (enter, entered) = mpsc::channel();
     if stdin {
         std::thread::spawn(move || {
@@ -651,11 +672,20 @@ fn play(
                 let _ = writeln!(out, "{note}");
             }
             ran.notes.extend(notes);
-            // The endpoint moves to the new chain; the callback keeps it.
-            chain = chain
-                .recover_realtime(&snapshot.slots)
-                .map_err(|error| ToolError::new(RECOVERY, &error))?;
-            ran.recoveries += 1;
+            // The endpoint moves to the new chain; the callback keeps it. On a failure it stays
+            // with this chain, playing its fallback.
+            match chain.recover_realtime(&snapshot.slots) {
+                Ok(recovered) => {
+                    chain = recovered;
+                    ran.recoveries += 1;
+                }
+                Err(error) => {
+                    let failed = describe(&error);
+                    let _ = writeln!(out, "{RECOVERY}: {failed}");
+                    ran.recovery_failed = Some(failed);
+                    break;
+                }
+            }
         } else if second.is_multiple_of(SNAPSHOT_EVERY)
             && !status.resync
             && status.stalled < HANG_AFTER / 10
@@ -675,7 +705,7 @@ fn play(
         let _ = writeln!(out, "{}", summary.summary_line());
         ran.measurements = Some(summary);
     }
-    Ok(chain)
+    Ok((chain, snapshot))
 }
 
 #[cfg(test)]
@@ -814,6 +844,7 @@ mod tests {
             xruns: 4,
             device_errors: vec!["the default device changed".to_owned()],
             device_stopped: Some("the device is no longer available".to_owned()),
+            recovery_failed: Some("the plugin refused its state".to_owned()),
             notes: vec!["a note".to_owned()],
             passed: false,
         };
@@ -857,6 +888,7 @@ mod tests {
                 "xruns": 4,
                 "device_errors": ["the default device changed"],
                 "device_stopped": "the device is no longer available",
+                "recovery_failed": "the plugin refused its state",
                 "notes": ["a note"],
                 "passed": false,
             })
