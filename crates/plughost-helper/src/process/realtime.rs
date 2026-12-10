@@ -1,8 +1,10 @@
 //! The realtime worker. While the application's endpoint runs, the processing thread waits on the
 //! ring's doorbell instead of the queue. Each wake it first runs the commands the main thread
 //! queued, which ring the doorbell too, and then processes every submitted quantum in order into
-//! its lane. A quantum's failure is reported in its lane; the worker goes on with the next. A
-//! resync command switches it to a new generation between quanta, without leaving its loop.
+//! its lane, with the time the chain spent on it after its input was copied in and before its
+//! output was published. A quantum's failure is reported in its lane; the worker goes on with the
+//! next. A resync command switches it to a new generation between quanta, without leaving its
+//! loop.
 
 mod schedule;
 
@@ -209,7 +211,7 @@ fn quantum(pipeline: &mut Pipeline, schedule: &Schedule, generation: u64, sequen
                 ring.fail(
                     generation,
                     sequence,
-                    Some(quantum.submitted_at),
+                    Some(&quantum),
                     None,
                     FailureKind::Protocol,
                 )
@@ -232,7 +234,7 @@ impl Lane<'_> {
         self.ring.fail(
             quantum.generation,
             quantum.sequence,
-            Some(quantum.submitted_at),
+            Some(quantum),
             slot,
             kind,
         )

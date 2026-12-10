@@ -88,6 +88,8 @@ pub struct RealtimeEndpoint {
     last: Vec<f64>,
     /// Ticks from submission to completion of the output the last callback played.
     completion: Option<u64>,
+    /// Ticks the helper spent processing the output the last callback played.
+    processing: Option<u64>,
     dry: Option<Box<DryDelay>>,
     /// The chain latency of the generation's first output. A replacement that changes it waits
     /// for a new generation rather than go on in this one's timeline.
@@ -154,6 +156,8 @@ impl RealtimeEndpoint {
             .map(|&slot| (slot, chain.slots[slot].events.outputs.len()))
             .collect();
         let blocks = || output_slots.iter().map(|_| Events::for_block()).collect();
+        // The system's tick rate, read here, spares the callback's conversions a system call.
+        clock::duration(0);
         RealtimeEndpoint {
             ring: Box::new(ring),
             state,
@@ -176,6 +180,7 @@ impl RealtimeEndpoint {
             crossfade: false,
             last: vec![0.0; output_channels],
             completion: None,
+            processing: None,
             dry,
             planned: None,
             notes: Notes::new(),
@@ -441,7 +446,10 @@ impl RealtimeEndpoint {
         match read {
             Ok(Some((
                 Outcome::Done {
-                    latency, elapsed, ..
+                    latency,
+                    elapsed,
+                    processing,
+                    ..
                 },
                 dropped,
             ))) => {
@@ -479,6 +487,7 @@ impl RealtimeEndpoint {
                     self.notes.record(slot, events);
                 }
                 self.completion = Some(elapsed);
+                self.processing = Some(processing);
                 self.state
                     .dropped_events
                     .fetch_add(dropped, Ordering::Relaxed);
@@ -518,10 +527,21 @@ impl RealtimeEndpoint {
     }
 
     /// How long the helper took to complete the output the last callback played, from its
-    /// submission; `None` when the callback played the fallback. Call it outside the callback, or
-    /// keep the value for later: the conversion reads the system's timebase.
+    /// submission; `None` when the callback played the fallback. The callback may call it: it
+    /// allocates nothing and makes no system call.
     pub fn last_completion(&self) -> Option<Duration> {
         self.completion.map(clock::duration)
+    }
+
+    /// How long the helper spent processing the output the last callback played, after the
+    /// quantum's input was copied in from shared memory and before the output was published:
+    /// the chain's own processing, without the time the helper took to wake, and a part of
+    /// [`RealtimeEndpoint::last_completion`]. `None` when the callback played the fallback, so
+    /// collecting it after each callback leaves out the outputs it missed, which
+    /// [`crate::RealtimeStatus::longest_processing`] counts. The callback may call it: it
+    /// allocates nothing and makes no system call.
+    pub fn last_processing(&self) -> Option<Duration> {
+        self.processing.map(clock::duration)
     }
 
     /// Follows a new generation, whose quanta start again from 1, in the ring of the chain that
@@ -577,6 +597,7 @@ impl RealtimeEndpoint {
         self.wet = false;
         self.crossfade = reason == FallbackReason::Missed;
         self.completion = None;
+        self.processing = None;
         RealtimeOutput::Fallback(reason)
     }
 

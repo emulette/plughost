@@ -137,6 +137,13 @@ pub struct RealtimeStatus {
     pub completion_time: Duration,
     /// The longest of those times. One longer than `latency` quanta is late.
     pub longest_completion: Duration,
+    /// The time the helper spent processing those quanta, each after its input was copied in from
+    /// shared memory and before its output was published, summed: divided by `completions`, the
+    /// mean. It is the chain's own processing, without the time the helper's worker took to wake,
+    /// so it is a part of `completion_time`.
+    pub processing_time: Duration,
+    /// The longest of those processing times.
+    pub longest_processing: Duration,
     /// Callbacks that played the chain's output with a NaN or infinite sample in it, which the
     /// device received as is. Rendering fails on such output with
     /// [`crate::RenderError::NonFiniteOutput`]; the endpoint plays it and counts it, from the
@@ -264,6 +271,8 @@ impl State {
             completions: completions.count,
             completion_time: clock::duration(completions.ticks),
             longest_completion: clock::duration(completions.longest),
+            processing_time: clock::duration(completions.processing),
+            longest_processing: clock::duration(completions.longest_processing),
             non_finite_outputs: load(&self.non_finite_outputs),
             dropped_events: load(&self.dropped_events),
             latency: self.latency.load(Ordering::Relaxed).saturating_add(added),

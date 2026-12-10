@@ -52,10 +52,11 @@ pub enum Variant {
     BlockStartAutomation,
     UnseededNoise,
     MidiLearn,
+    BusyProcess,
 }
 
 /// Module file name (without extension), class ID suffix, and plugin name of each variant.
-const VARIANTS: [(Variant, &str, u32, &str); 44] = [
+const VARIANTS: [(Variant, &str, u32, &str); 45] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -319,6 +320,12 @@ const VARIANTS: [(Variant, &str, u32, &str); 44] = [
         "plughost-test-midi-learn",
         0x7900002C,
         "plughost test midi learn",
+    ),
+    (
+        Variant::BusyProcess,
+        "plughost-test-busy-process",
+        0x7900002D,
+        "plughost test busy process",
     ),
 ];
 

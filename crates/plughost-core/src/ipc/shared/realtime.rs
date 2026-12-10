@@ -11,11 +11,11 @@
 //!
 //! The control mapping also holds the start generation, the last submitted and completed
 //! sequences, the doorbell counter, the worker's heartbeat, and its completion counts: how many
-//! quanta it completed, late or in all, and how long they took from submission. Each
-//! side writes one of the sequences: the callback the submitted one, the worker the completed
-//! one. A start resets both while neither runs; a resync under a running worker resets each on
-//! its own side, the submitted one while the callback is held off and the completed one as the
-//! worker adopts the new generation.
+//! quanta it completed, late or in all, how long they took from submission, and how long the
+//! worker spent processing them. Each side writes one of the sequences: the callback the
+//! submitted one, the worker the completed one. A start resets both while neither runs; a resync
+//! under a running worker resets each on its own side, the submitted one while the callback is
+//! held off and the completed one as the worker adopts the new generation.
 
 use std::io;
 use std::ptr;
@@ -35,7 +35,7 @@ use crate::{AutomationEvent, BlockContext, Events, FailureKind, Transport};
 /// The most lanes a ring has: a latency of three quanta plus two.
 pub const MAX_LANES: usize = 5;
 /// Changes whenever the control mapping's layout changes; the helper refuses another.
-const FORMAT: u64 = 3;
+const FORMAT: u64 = 4;
 
 const VERSION: usize = 0;
 const GENERATION_WORD: usize = 64;
@@ -48,6 +48,8 @@ const LATE: usize = 384;
 const COMPLETIONS: usize = 392;
 const COMPLETION_TICKS: usize = 400;
 const LONGEST_COMPLETION: usize = 408;
+const PROCESSING_TICKS: usize = 416;
+const LONGEST_PROCESSING: usize = 424;
 const DEADLINE: usize = 448;
 const HEADERS: usize = 512;
 /// Each lane has an input header and an output header of this size.
@@ -64,9 +66,11 @@ const STAMP: usize = 40;
 const STATUS: usize = 48;
 const SLOT: usize = 56;
 const LATENCY: usize = 64;
-const PAYLOAD_LENGTH: usize = 72;
+/// The output's processing time in [`clock`] ticks.
+const PROCESSING: usize = 72;
+const PAYLOAD_LENGTH: usize = 80;
 /// Postcard bytes: the input's transport, or the output's tail and failure kind.
-const PAYLOAD: usize = 80;
+const PAYLOAD: usize = 88;
 const PAYLOAD_BYTES: usize = HEADER_BYTES - PAYLOAD;
 
 const STATUS_DONE: u64 = 1;
@@ -112,6 +116,11 @@ pub struct Completions {
     pub ticks: u64,
     /// The most ticks one of them took.
     pub longest: u64,
+    /// The ticks the worker spent processing them, each after its input was copied in and before
+    /// its output was published, summed.
+    pub processing: u64,
+    /// The most ticks the worker spent processing one of them.
+    pub longest_processing: u64,
 }
 
 impl Completions {
@@ -123,6 +132,8 @@ impl Completions {
             late: self.late + later.late,
             ticks: self.ticks + later.ticks,
             longest: self.longest.max(later.longest),
+            processing: self.processing + later.processing,
+            longest_processing: self.longest_processing.max(later.longest_processing),
         }
     }
 }
@@ -131,11 +142,13 @@ impl Completions {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outcome {
     /// The output holds the quantum; `latency` and `tail` are the chain's afterwards. The worker
-    /// completed it `elapsed` [`clock`] ticks after its submission.
+    /// completed it `elapsed` [`clock`] ticks after its submission, `processing` of them spent
+    /// processing it.
     Done {
         latency: u32,
         tail: Tail,
         elapsed: u64,
+        processing: u64,
     },
     /// The quantum failed in `slot`, or in the chain, with `kind`.
     Failed {
@@ -166,6 +179,9 @@ pub struct Quantum {
     pub context: BlockContext,
     /// When the application submitted it, in [`clock`] ticks.
     pub submitted_at: u64,
+    /// When the worker had copied its input in, in [`clock`] ticks: its processing starts then,
+    /// and ends as the worker begins to publish its output or failure.
+    pub taken_at: u64,
 }
 
 /// The control mapping, shared by everything that rings the doorbell.
@@ -240,6 +256,8 @@ impl Control {
             late: load(LATE),
             ticks: load(COMPLETION_TICKS),
             longest: load(LONGEST_COMPLETION),
+            processing: load(PROCESSING_TICKS),
+            longest_processing: load(LONGEST_PROCESSING),
         }
     }
 
@@ -503,13 +521,20 @@ impl Ring {
             sequence,
             context,
             submitted_at,
+            taken_at: clock::now(),
         })
     }
 
-    /// Publishes the lane's result. One submitted at `submitted_at` counts among the completions,
-    /// and late after the deadline; one the worker could not take, with no submission time, does
-    /// not count.
-    fn finish(&self, header: usize, generation: u64, sequence: u64, submitted_at: Option<u64>) {
+    /// Publishes the lane's result. A quantum the worker took counts among the completions, with
+    /// the time from its submission and the `processing` ticks it took, and late after the
+    /// deadline; one the worker could not take does not count.
+    fn finish(
+        &self,
+        header: usize,
+        generation: u64,
+        sequence: u64,
+        taken: Option<(&Quantum, u64)>,
+    ) {
         let control = &self.control;
         control
             .word(header + HEADER_GENERATION)
@@ -519,8 +544,8 @@ impl Ring {
         control
             .word(header + SEQUENCE)
             .store(sequence, Ordering::Release);
-        if let Some(submitted_at) = submitted_at {
-            let ticks = now.saturating_sub(submitted_at);
+        if let Some((quantum, processing)) = taken {
+            let ticks = now.saturating_sub(quantum.submitted_at);
             control.word(COMPLETIONS).fetch_add(1, Ordering::Relaxed);
             control
                 .word(COMPLETION_TICKS)
@@ -528,6 +553,12 @@ impl Ring {
             control
                 .word(LONGEST_COMPLETION)
                 .fetch_max(ticks, Ordering::Relaxed);
+            control
+                .word(PROCESSING_TICKS)
+                .fetch_add(processing, Ordering::Relaxed);
+            control
+                .word(LONGEST_PROCESSING)
+                .fetch_max(processing, Ordering::Relaxed);
             if ticks > control.word(DEADLINE).load(Ordering::Relaxed) {
                 control.word(LATE).fetch_add(1, Ordering::Relaxed);
             }
@@ -537,7 +568,7 @@ impl Ring {
     }
 
     /// Publishes a quantum's output and events, with the events of each slot output region in
-    /// `slot_events`, and completes it.
+    /// `slot_events`, and completes it. Its processing ends as this begins.
     pub fn complete<T: crate::Sample>(
         &mut self,
         quantum: &Quantum,
@@ -547,6 +578,7 @@ impl Ring {
         latency: u32,
         tail: Tail,
     ) -> io::Result<()> {
+        let processing = clock::now().saturating_sub(quantum.taken_at);
         let sequence = quantum.sequence;
         let lane = self.lane(sequence);
         let header = self.control.header(lane, true);
@@ -575,25 +607,30 @@ impl Ring {
         control
             .word(header + EVENT_COUNT)
             .store(events.len() as u64, Ordering::Relaxed);
+        control
+            .word(header + PROCESSING)
+            .store(processing, Ordering::Relaxed);
         self.finish(
             header,
             quantum.generation,
             sequence,
-            Some(quantum.submitted_at),
+            Some((quantum, processing)),
         );
         Ok(())
     }
 
-    /// Reports that quantum `sequence` failed in `slot`, or in the chain, with `kind`; with no
-    /// `submitted_at` when the worker could not take it.
+    /// Reports that quantum `sequence` failed in `slot`, or in the chain, with `kind`; with the
+    /// quantum the worker took, whose processing ends as this begins, or `None` when the worker
+    /// could not take it.
     pub fn fail(
         &mut self,
         generation: u64,
         sequence: u64,
-        submitted_at: Option<u64>,
+        taken: Option<&Quantum>,
         slot: Option<usize>,
         kind: FailureKind,
     ) -> io::Result<()> {
+        let taken = taken.map(|quantum| (quantum, clock::now().saturating_sub(quantum.taken_at)));
         let header = self.control.header(self.lane(sequence), true);
         let control = &self.control;
         control.write_payload(header, &Report::Failed(kind))?;
@@ -603,7 +640,7 @@ impl Ring {
         control
             .word(header + SLOT)
             .store(slot.map_or(0, |slot| slot as u64 + 1), Ordering::Relaxed);
-        self.finish(header, generation, sequence, submitted_at);
+        self.finish(header, generation, sequence, taken);
         Ok(())
     }
 
@@ -722,6 +759,7 @@ impl Ring {
                     latency,
                     tail,
                     elapsed,
+                    processing: control.word(header + PROCESSING).load(Ordering::Relaxed),
                 }
             }
             (STATUS_FAILED, Report::Failed(kind)) => {

@@ -5,11 +5,12 @@
 //! from the last snapshot while the device keeps playing; one that cannot be replaced ends the
 //! run with the last snapshot's state saved, and the run fails. An output device that stops ends
 //! the run as Enter does, and the run fails. While it plays, it reports how long the helper takes
-//! to process each quantum and how much CPU time it uses, and on macOS with `--frames`, how often
-//! the editor's window changes. With `--json` the reports go to stderr, the
+//! to process each quantum and to complete it, and how much CPU time it uses, and on macOS with
+//! `--frames`, how often the editor's window changes. With `--json` the reports go to stderr, the
 //! time alone ends the run, and one JSON object of what the run did follows its end.
 
 mod audio;
+mod histogram;
 mod measure;
 
 use std::io::{BufRead, Write};
@@ -33,6 +34,7 @@ use crate::json::{self, Class};
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, describe, state};
 use audio::{Callback, Source};
+use histogram::Histogram;
 use measure::{Measure, Measurements};
 
 /// The schema of `run --json`'s output, counted apart from the other commands' schemas.
@@ -266,8 +268,10 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     let latency = chain
         .start_realtime()
         .map_err(|error| chain_error(&error))?;
+    let processed = Arc::new(Histogram::new());
     let mut callback = Callback::new(
         endpoint,
+        Arc::clone(&processed),
         quantum,
         f64::from(rate),
         source,
@@ -388,7 +392,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     let frames = false;
     let quantum_time = Duration::from_secs_f64(quantum as f64 / f64::from(rate));
     let mut notes = Vec::new();
-    let measure = Measure::start(&mut chain, quantum_time, frames, &mut notes);
+    let measure = Measure::start(&mut chain, quantum_time, processed, frames, &mut notes);
     lines.extend(notes.iter().cloned());
     ran.notes.extend(notes);
     lines.push(format!(
@@ -830,10 +834,24 @@ mod tests {
             measurements: Some(Measurements {
                 seconds: 10.0,
                 quanta: 1875,
-                mean_ms: None,
-                mean_percent: None,
-                longest_ms: 1.0,
-                longest_percent: 18.75,
+                processing: measure::Processing {
+                    times: measure::Times {
+                        mean_ms: Some(0.5),
+                        mean_percent: Some(9.375),
+                        longest_ms: 1.0,
+                        longest_percent: 18.75,
+                    },
+                    p99_ms: Some(0.75),
+                    p99_percent: Some(14.0625),
+                    p99_9_ms: Some(0.9),
+                    p99_9_percent: Some(16.875),
+                },
+                completion: measure::Times {
+                    mean_ms: Some(0.6),
+                    mean_percent: Some(11.25),
+                    longest_ms: 2.0,
+                    longest_percent: 37.5,
+                },
                 late: 0,
                 missed: 3,
                 overflows: 0,
@@ -877,8 +895,22 @@ mod tests {
                 "measurements": {
                     "seconds": 10.0,
                     "quanta": 1875,
-                    "longest_ms": 1.0,
-                    "longest_percent": 18.75,
+                    "processing": {
+                        "mean_ms": 0.5,
+                        "mean_percent": 9.375,
+                        "longest_ms": 1.0,
+                        "longest_percent": 18.75,
+                        "p99_ms": 0.75,
+                        "p99_percent": 14.0625,
+                        "p99_9_ms": 0.9,
+                        "p99_9_percent": 16.875,
+                    },
+                    "completion": {
+                        "mean_ms": 0.6,
+                        "mean_percent": 11.25,
+                        "longest_ms": 2.0,
+                        "longest_percent": 37.5,
+                    },
                     "late": 0,
                     "missed": 3,
                     "overflows": 0,

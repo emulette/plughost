@@ -231,6 +231,7 @@ fn outputs_with_non_finite_samples_play_and_are_counted() {
         sequence: 1,
         context: BlockContext::new(QUANTUM),
         submitted_at: clock::now(),
+        taken_at: clock::now(),
     };
     ring.complete::<f32>(
         &quantum,
@@ -290,6 +291,7 @@ fn a_missed_quantums_events_go_out_with_the_first_callback_after_it_completed() 
         sequence: 1,
         context: BlockContext::new(QUANTUM),
         submitted_at: clock::now(),
+        taken_at: clock::now(),
     };
     let silence = [0.0f32; QUANTUM];
     endpoint
@@ -352,6 +354,7 @@ fn chosen_slot_events_arrive_late_and_end_their_notes_apart_from_the_chain_outpu
             sequence,
             context: BlockContext::new(QUANTUM),
             submitted_at: clock::now(),
+            taken_at: clock::now(),
         };
         let silence = [0.0f32; QUANTUM];
         endpoint
@@ -468,6 +471,7 @@ fn a_new_generation_counts_the_events_of_a_missed_quantum_it_drops() {
         sequence: 1,
         context: BlockContext::new(QUANTUM),
         submitted_at: clock::now(),
+        taken_at: clock::now(),
     };
     let silence = [0.0f32; QUANTUM];
     endpoint
@@ -540,6 +544,7 @@ fn a_new_generation_counts_a_chosen_slots_events_of_a_missed_quantum_it_drops() 
         sequence: 1,
         context: BlockContext::new(QUANTUM),
         submitted_at: clock::now(),
+        taken_at: clock::now(),
     };
     let silence = [0.0f32; QUANTUM];
     endpoint

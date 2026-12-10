@@ -196,6 +196,49 @@ fn the_run_reports_the_processing_time_of_a_plugin_that_takes_long() {
     assert!(measured(&delay, "helper CPU ") > 0.0, "{delay}");
 }
 
+/// A timed run reports the plugin's processing time apart from the completion time, which adds
+/// the helper's wake-up. Its name begins with the plain timed run's, so that skipping the runs
+/// that play skips it too.
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
+fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_the_processing_time() {
+    /// The fixture spins this long in every process call, well within a quantum of 256 frames.
+    const BUSY_MS: f64 = 1.0;
+    let directory = tempfile::tempdir().unwrap();
+    let output = run(
+        "plughost-test-busy-process.clap",
+        &["--seconds", "2", "--json"],
+        &directory.path().join("busy.plughost-state"),
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let measurements = &json["measurements"];
+    let number = |times: &str, field: &str| measurements[times][field].as_f64().unwrap();
+    // The percentiles are within 1% of the times they stand for. A loaded machine can hold up a
+    // few quanta, but not the mean, nor the 99th percentile by as much as the fixture spins.
+    let mean = number("processing", "mean_ms");
+    assert!((BUSY_MS..2.0 * BUSY_MS).contains(&mean), "{measurements}");
+    assert!(
+        (0.99 * BUSY_MS..2.0 * BUSY_MS).contains(&number("processing", "p99_ms")),
+        "{measurements}"
+    );
+    assert!(
+        number("processing", "p99_9_ms") >= 0.99 * BUSY_MS
+            && number("processing", "p99_9_ms") >= number("processing", "p99_ms"),
+        "{measurements}"
+    );
+    assert!(
+        number("processing", "longest_ms") >= BUSY_MS,
+        "{measurements}"
+    );
+    // The completion adds the helper's wake-up to the processing.
+    assert!(number("completion", "mean_ms") > mean, "{measurements}");
+}
+
 /// A timed run with `--json` reads no input and prints one JSON object on standard output, with
 /// the lines for people on standard error: the object says what the lines say. Its name begins
 /// with the plain timed run's, so that skipping the runs that play skips it too.
@@ -265,17 +308,28 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_it_as_json
         .find(|line| line.starts_with("over "))
         .unwrap_or_else(|| panic!("no summary in {people}"));
     let measurements = &json["measurements"];
-    let number = |field: &str| measurements[field].as_f64().unwrap();
+    let number = |field: &str| {
+        field
+            .split('.')
+            .fold(measurements, |value, key| &value[key])
+            .as_f64()
+            .unwrap()
+    };
+    let (processing, completion) = summary.split_once("; completion").unwrap();
     // The lines round to the digits they show.
-    for (field, before, step) in [
-        ("seconds", "over ", 0.1),
-        ("mean_ms", "mean ", 0.01),
-        ("mean_percent", " ms (", 1.0),
-        ("longest_ms", "longest ", 0.01),
-        ("helper_cpu_percent", "helper CPU ", 0.1),
+    for (field, line, before, step) in [
+        ("seconds", processing, "over ", 0.1),
+        ("processing.mean_ms", processing, "mean ", 0.01),
+        ("processing.mean_percent", processing, " ms (", 1.0),
+        ("processing.p99_ms", processing, "p99 ", 0.01),
+        ("processing.p99_9_ms", processing, "p99.9 ", 0.01),
+        ("processing.longest_ms", processing, "longest ", 0.01),
+        ("completion.mean_ms", completion, "mean ", 0.01),
+        ("completion.longest_ms", completion, "longest ", 0.01),
+        ("helper_cpu_percent", completion, "helper CPU ", 0.1),
     ] {
         assert!(
-            (number(field) - measured(summary, before)).abs() <= step / 2.0 + 1e-9,
+            (number(field) - measured(line, before)).abs() <= step / 2.0 + 1e-9,
             "{field}: {measurements} against {summary}"
         );
     }

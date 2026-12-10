@@ -1,6 +1,8 @@
 //! The clock the application and the helper both stamp realtime quanta with: mach absolute time
-//! on macOS and the performance counter on Windows, which every process reads alike.
+//! on macOS and the performance counter on Windows, which every process reads alike. The tick
+//! rate is read from the system once, so conversions after the first make no system call.
 
+use std::sync::OnceLock;
 use std::time::Duration;
 
 /// The current time in ticks.
@@ -9,9 +11,15 @@ pub fn now() -> u64 {
     platform::now()
 }
 
+/// Ticks per nanosecond as a fraction.
+fn ticks_per_nanosecond() -> (u64, u64) {
+    static RATE: OnceLock<(u64, u64)> = OnceLock::new();
+    *RATE.get_or_init(platform::ticks_per_nanosecond)
+}
+
 /// Ticks in `duration`, rounded down.
 pub fn ticks(duration: Duration) -> u64 {
-    let (numerator, denominator) = platform::ticks_per_nanosecond();
+    let (numerator, denominator) = ticks_per_nanosecond();
     (duration.as_nanos() * u128::from(numerator) / u128::from(denominator))
         .try_into()
         .unwrap_or(u64::MAX)
@@ -19,7 +27,7 @@ pub fn ticks(duration: Duration) -> u64 {
 
 /// The duration of `ticks`, rounded down.
 pub fn duration(ticks: u64) -> Duration {
-    let (numerator, denominator) = platform::ticks_per_nanosecond();
+    let (numerator, denominator) = ticks_per_nanosecond();
     let nanoseconds = u128::from(ticks) * u128::from(denominator) / u128::from(numerator);
     Duration::from_nanos(nanoseconds.try_into().unwrap_or(u64::MAX))
 }

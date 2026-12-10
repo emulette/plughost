@@ -1071,6 +1071,12 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                     std::thread::sleep(crate::SLOW_FOR);
                 }
             }
+            Variant::BusyProcess => {
+                let started = std::time::Instant::now();
+                while started.elapsed() < crate::BUSY_FOR {
+                    std::hint::spin_loop();
+                }
+            }
             _ => {}
         }
         let count = audio.frames_count() as u64;

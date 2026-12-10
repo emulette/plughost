@@ -2,9 +2,11 @@
 //! read and converted to the device's rate before the stream starts, so the callback only copies.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use plughost::{BlockContext, Event, Events, RealtimeEndpoint, Transport};
 
+use super::histogram::Histogram;
 use crate::ToolError;
 use crate::errors::INPUT_FILE;
 
@@ -38,9 +40,10 @@ pub fn read_wav(
 }
 
 /// The audio callback's state, all reserved before the stream starts: the endpoint, the quantum
-/// it played last, and the input it is fed.
+/// it played last, the input it is fed, and the processing times of the quanta it played.
 pub struct Callback {
     pub endpoint: RealtimeEndpoint,
+    pub processed: Arc<Histogram>,
     /// Frames per quantum: each endpoint call processes one.
     pub quantum: usize,
     pub sample_rate: f64,
@@ -61,6 +64,7 @@ pub struct Callback {
 impl Callback {
     pub fn new(
         endpoint: RealtimeEndpoint,
+        processed: Arc<Histogram>,
         quantum: usize,
         sample_rate: f64,
         source: Source,
@@ -68,6 +72,7 @@ impl Callback {
     ) -> Callback {
         Callback {
             endpoint,
+            processed,
             quantum,
             sample_rate,
             source,
@@ -157,6 +162,9 @@ impl Callback {
         if played.is_err() {
             left.fill(0.0);
             right.fill(0.0);
+        }
+        if let Some(processing) = self.endpoint.last_processing() {
+            self.processed.record(processing);
         }
         // A transport that would leave the range plugins can represent, after many years of
         // playing, stays at its last position.

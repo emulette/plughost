@@ -220,13 +220,7 @@ fn a_failed_quantum_reports_its_slot_and_kind() {
         .unwrap();
     let (quantum, _, _) = take(&mut worker, 2, 1);
     worker
-        .fail(
-            2,
-            1,
-            Some(quantum.submitted_at),
-            Some(3),
-            FailureKind::Processing,
-        )
+        .fail(2, 1, Some(&quantum), Some(3), FailureKind::Processing)
         .unwrap();
     let mut output = vec![vec![0.0; 8]; 2];
     assert_eq!(
@@ -280,7 +274,8 @@ fn completions_after_their_deadline_are_counted_late() {
 fn completions_sum_their_times_and_keep_the_longest() {
     let (mut owner, mut worker) = pair(3);
     owner.start(1, u64::MAX);
-    for (sequence, pause) in [(1, 3), (2, 0)] {
+    // Milliseconds before the worker takes each quantum, and while it processes it.
+    for (sequence, waiting, pause) in [(1, 2, 3), (2, 0, 0)] {
         owner
             .submit::<f32>(
                 1,
@@ -291,6 +286,7 @@ fn completions_sum_their_times_and_keep_the_longest() {
                 &Events::new(),
             )
             .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(waiting));
         let (quantum, _, _) = take(&mut worker, 1, sequence);
         std::thread::sleep(std::time::Duration::from_millis(pause));
         worker
@@ -307,8 +303,25 @@ fn completions_sum_their_times_and_keep_the_longest() {
     let completions = owner.completions();
     assert_eq!(completions.count, 2);
     assert_eq!(completions.late, 0);
-    assert!(completions.longest >= clock::ticks(std::time::Duration::from_millis(3)));
+    assert!(completions.longest >= clock::ticks(std::time::Duration::from_millis(5)));
     assert!(completions.ticks > completions.longest);
+    // The processing leaves out the wait before the worker took the quantum.
+    let processing = completions.longest_processing;
+    assert!(processing >= clock::ticks(std::time::Duration::from_millis(3)));
+    assert!(processing + clock::ticks(std::time::Duration::from_millis(2)) <= completions.longest);
+    assert!(completions.processing >= processing && completions.processing < completions.ticks);
+    let mut output = vec![vec![0.0; 8]; 2];
+    let read = owner
+        .read::<f32>(1, 1, &mut views(&mut output), 1, &mut Events::for_block())
+        .unwrap();
+    assert!(
+        matches!(
+            read,
+            Some((Outcome::Done { processing: quantum, elapsed, .. }, 0))
+                if quantum == processing && elapsed == completions.longest
+        ),
+        "{read:?}"
+    );
 }
 
 #[test]
@@ -318,12 +331,16 @@ fn completions_of_a_later_ring_add_to_an_earlier_one() {
         late: 1,
         ticks: 30,
         longest: 20,
+        processing: 12,
+        longest_processing: 8,
     };
     let later = Completions {
         count: 3,
         late: 0,
         ticks: 15,
         longest: 9,
+        processing: 6,
+        longest_processing: 3,
     };
     assert_eq!(
         earlier.and(later),
@@ -332,6 +349,8 @@ fn completions_of_a_later_ring_add_to_an_earlier_one() {
             late: 1,
             ticks: 45,
             longest: 20,
+            processing: 18,
+            longest_processing: 8,
         }
     );
 }

@@ -185,10 +185,17 @@ until it is rebuilt, and is reported on macOS, whose stream follows the new devi
 The exit code is 0 when the run ended by Enter or `--seconds`, 1 when the output device stopped or
 stopped calling for audio or a helper could not be replaced, and 2 when the command could not run.
 
-Every 5 seconds, and for the whole run when it ends, `run` reports how long the helper took to
-complete a quantum (mean and longest, in milliseconds and as a share of the quantum), how many
+Every 5 seconds, and for the whole run when it ends, `run` reports, in milliseconds and as a share
+of the quantum, how long the helper spent processing a quantum (mean, 99th and 99.9th percentiles,
+and longest) and how long it took to complete one from its submission (mean and longest), how many
 quanta were late, how many outputs the device missed, how often the helper fell a whole ring
-behind, and the helper's CPU time as a share of one core, editor drawing included.
+behind, and the helper's CPU time as a share of one core, editor drawing included. The processing
+time is the plugin's own: the time the helper spent on the quantum after copying its input in and
+before publishing its output.
+The completion time adds the time the helper took to wake up for the quantum, which varies with
+the system's scheduling, so compare plugins and their versions by processing time. The percentiles
+are of the quanta whose output the device played, within 1% of the times they stand for; the
+means and the longest times count missed quanta too.
 
 `--json` prints one JSON object on stdout when the run ends, and sends the lines above to stderr.
 It does not read stdin, so `--seconds` alone ends the run, and a run without `--seconds` is a
@@ -219,13 +226,16 @@ usage error. The object has these fields:
 | `passed` | `true` unless the device stopped or a helper could not be replaced, as exit code 0 says |
 
 `measurements` has `seconds` (how long it measured), `quanta` (quanta the helper completed),
-`mean_ms` and `mean_percent` (the mean time the helper took to complete a quantum, in
-milliseconds and in percent of the quantum's duration; absent when no quantum completed),
-`longest_ms` and `longest_percent` (the longest, alike), `late`, `missed` and `overflows` (quanta
+`processing` and `completion` (the times above), `late`, `missed` and `overflows` (quanta
 completed late, outputs the device missed and times the helper fell a whole ring behind),
 `helper_cpu_percent` (the helpers' CPU time in percent of one core) and, with `--frames` on
 macOS, `editor_frames`: `per_second`, the changes of the editor's window a second, or `stopped`,
-why their counting stopped. The lines for people round these numbers; the JSON does not.
+why their counting stopped. `processing` and `completion` each have `mean_ms` and `mean_percent`
+(the mean time, in milliseconds and in percent of the quantum's duration; absent when no quantum
+completed) and `longest_ms` and `longest_percent` (the longest, alike); `processing` also has
+`p99_ms`, `p99_percent`, `p99_9_ms` and `p99_9_percent` (the 99th and 99.9th percentiles, alike;
+absent when the device played no output). The lines for people round these numbers; the JSON does
+not.
 
 A failure that keeps the command from running, exit code 2, prints an object of `schema`,
 `stable` and `error`, whose `message` is the text stderr shows too. A usage error, such as a

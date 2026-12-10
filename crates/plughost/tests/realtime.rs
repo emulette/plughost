@@ -501,6 +501,63 @@ fn the_completion_times_count_the_quanta_the_callback_missed() {
 }
 
 #[test]
+#[ignore = "needs helper and the busy-process fixture (.ps1 or .sh build scripts)"]
+fn the_processing_time_is_the_plugins_and_leaves_out_the_helpers_wake_up() {
+    /// The fixture spins this long in every process call.
+    const BUSY_FOR: Duration = Duration::from_millis(1);
+    /// Longer than the fixture's processing, so outputs are seldom missed.
+    const BUSY_PACE: Duration = Duration::from_millis(4);
+    const CALLBACKS: usize = 200;
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "busy-process", 0x2D)]);
+    prepare(&mut chain);
+    let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
+    let (mut processing, mut completion) = (Vec::new(), Vec::new());
+    for index in 0..CALLBACKS {
+        // Spun, not slept, as the slow fixture's test paces its callbacks.
+        let paced = Instant::now() + BUSY_PACE;
+        while Instant::now() < paced {
+            std::hint::spin_loop();
+        }
+        if serve(&mut endpoint, &sine(index)).0 != RealtimeOutput::Processed {
+            assert_eq!(endpoint.last_processing(), None);
+            continue;
+        }
+        let (processed, completed) = (
+            endpoint.last_processing().unwrap(),
+            endpoint.last_completion().unwrap(),
+        );
+        // However late the helper woke or was held up, the spin is a part of the processing,
+        // and the processing a part of the completion.
+        assert!(
+            processed >= BUSY_FOR && processed < completed,
+            "{processed:?} against {completed:?}"
+        );
+        processing.push(processed);
+        completion.push(completed);
+    }
+    assert!(!processing.is_empty());
+    // A loaded machine can hold up a few quanta, but not most of them.
+    let median = |times: &mut Vec<Duration>| {
+        times.sort();
+        times[times.len() / 2]
+    };
+    let (processing, completion) = (median(&mut processing), median(&mut completion));
+    assert!(processing < 2 * BUSY_FOR, "{processing:?}");
+    assert!(
+        processing < completion,
+        "{processing:?} against {completion:?}"
+    );
+    let status = chain.realtime_status().unwrap();
+    assert!(status.longest_processing >= BUSY_FOR, "{status:?}");
+    assert!(
+        status.longest_processing < status.longest_completion
+            && status.processing_time < status.completion_time,
+        "{status:?}"
+    );
+    chain.stop_realtime().unwrap();
+}
+
+#[test]
 #[ignore = "needs helper and the stall-in-process fixture (.ps1 or .sh build scripts)"]
 fn a_stalled_plugin_misses_overflows_and_recovers_after_a_restart() {
     let mut stall = support::stall::Stall::new();

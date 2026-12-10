@@ -1,19 +1,26 @@
 //! What `plughost run` measures from the host's side, alike for any plugin: how long the helper
-//! took to complete each quantum, the helper's CPU time, and on macOS with `--frames`, how often
-//! the editor's window changed.
+//! spent processing each quantum, and how long it took to complete it from its submission, waking
+//! included, the helper's CPU time, and on macOS with `--frames`, how often the editor's window
+//! changed.
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use plughost::{Chain, RealtimeStatus};
 use serde::Serialize;
 
+use super::histogram::{Counts, Histogram};
+
 /// The counts at one moment, from the start of playing on.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Sample {
     at: Instant,
     completions: u64,
     completion_time: Duration,
+    processing_time: Duration,
+    /// The processing times of the quanta the device played.
+    processed: Counts,
     /// The CPU time of every helper the run has had.
     cpu: Duration,
     /// The changes of the editor's window counted.
@@ -24,6 +31,8 @@ struct Sample {
 /// The measurements of a run, which go on across recoveries.
 pub struct Measure {
     quantum: Duration,
+    /// The processing times of the quanta the device played, which the audio callback counts.
+    processed: Arc<Histogram>,
     first: Sample,
     last: Sample,
     /// The CPU time of the helpers that recoveries replaced.
@@ -35,12 +44,13 @@ pub struct Measure {
 }
 
 impl Measure {
-    /// Starts measuring the chain, which starts playing now, with quanta of `quantum`. With
-    /// `frames`, it counts the changes of the window of the editor open in slot 0, or notes why
-    /// it cannot.
+    /// Starts measuring the chain, which starts playing now, with quanta of `quantum` whose
+    /// processing times the audio callback counts in `processed`. With `frames`, it counts the
+    /// changes of the window of the editor open in slot 0, or notes why it cannot.
     pub fn start(
         chain: &mut Chain,
         quantum: Duration,
+        processed: Arc<Histogram>,
         frames: bool,
         notes: &mut Vec<String>,
     ) -> Measure {
@@ -57,14 +67,17 @@ impl Measure {
             at: Instant::now(),
             completions: 0,
             completion_time: Duration::ZERO,
+            processing_time: Duration::ZERO,
+            processed: Counts::zero(),
             cpu: helper_cpu,
             #[cfg(target_os = "macos")]
             frames: 0,
         };
         Measure {
             quantum,
+            processed,
+            last: first.clone(),
             first,
-            last: first,
             replaced_cpu: Duration::ZERO,
             helper_cpu,
             #[cfg(target_os = "macos")]
@@ -80,6 +93,8 @@ impl Measure {
             at: Instant::now(),
             completions: status.completions,
             completion_time: status.completion_time,
+            processing_time: status.processing_time,
+            processed: self.processed.counts(),
             cpu: self.replaced_cpu + self.helper_cpu,
             #[cfg(target_os = "macos")]
             frames: self.frames.as_ref().map_or(0, frames::Frames::count),
@@ -117,23 +132,44 @@ impl Measure {
         self.between(&self.first, &now, status)
     }
 
-    /// The measurements between `from` and `to`: the mean completion time between them, the
-    /// longest and the counts so far, the helper's share of a core between them, and how often
-    /// the editor's window changed.
+    /// The measurements between `from` and `to`: the mean processing and completion times
+    /// between them, the processing times' percentiles between them, the longest times and the
+    /// counts so far, the helper's share of a core between them, and how often the editor's
+    /// window changed.
     fn between(&self, from: &Sample, to: &Sample, status: &RealtimeStatus) -> Measurements {
-        let quantum = self.quantum.as_secs_f64();
+        let quantum = self.quantum;
         let seconds = (to.at - from.at).as_secs_f64();
         let quanta = to.completions - from.completions;
-        let mean = (quanta > 0)
-            .then(|| (to.completion_time - from.completion_time).as_secs_f64() / quanta as f64);
-        let longest = status.longest_completion.as_secs_f64();
+        let mean = |sum: Duration| (quanta > 0).then(|| sum.as_secs_f64() / quanta as f64);
+        // A bucket's middle may lie beyond the longest time in it.
+        let percentile = |quantile| {
+            let time = to.processed.quantile_since(&from.processed, quantile);
+            Time::of(
+                time.map(|time| time.min(status.longest_processing)),
+                quantum,
+            )
+        };
+        let p99 = percentile(0.99);
+        let p99_9 = percentile(0.999);
         Measurements {
             seconds,
             quanta,
-            mean_ms: mean.map(|mean| mean * 1000.0),
-            mean_percent: mean.map(|mean| 100.0 * mean / quantum),
-            longest_ms: longest * 1000.0,
-            longest_percent: 100.0 * longest / quantum,
+            processing: Processing {
+                times: Times::new(
+                    mean(to.processing_time - from.processing_time),
+                    status.longest_processing,
+                    quantum,
+                ),
+                p99_ms: p99.map(|time| time.ms),
+                p99_percent: p99.map(|time| time.percent),
+                p99_9_ms: p99_9.map(|time| time.ms),
+                p99_9_percent: p99_9.map(|time| time.percent),
+            },
+            completion: Times::new(
+                mean(to.completion_time - from.completion_time),
+                status.longest_completion,
+                quantum,
+            ),
             late: status.late,
             missed: status.missed,
             overflows: status.overflows,
@@ -165,21 +201,20 @@ impl Measure {
 }
 
 /// What a run measured over a span of its playing, as its reports for people and its JSON
-/// output say it. The quanta, their mean completion time and the helpers' CPU time cover the span;
-/// the longest completion and the late, missed and overflow counts cover the run so far.
+/// output say it. The quanta, their mean times, the processing times' percentiles and the
+/// helpers' CPU time cover the span; the longest times and the late, missed and overflow counts
+/// cover the run so far.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Measurements {
     /// How long the span lasted.
     pub seconds: f64,
     /// The quanta the helper completed in the span.
     pub quanta: u64,
-    /// The mean time the helper took to complete a quantum, when it completed one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mean_ms: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mean_percent: Option<f64>,
-    pub longest_ms: f64,
-    pub longest_percent: f64,
+    /// How long the helper spent processing a quantum: the plugin's own time.
+    pub processing: Processing,
+    /// How long the helper took to complete a quantum from its submission: its processing and
+    /// the time the helper took to wake.
+    pub completion: Times,
     /// Quanta the helper completed later than one quantum after their submission.
     pub late: u64,
     /// Callbacks of the device whose output the helper had not completed in time.
@@ -191,6 +226,68 @@ pub struct Measurements {
     /// How often the editor's window changed, when counted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor_frames: Option<EditorFrames>,
+}
+
+/// Times of the quanta, in milliseconds and in percent of a quantum's duration: the mean, when
+/// the helper completed a quantum, and the longest.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Times {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mean_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mean_percent: Option<f64>,
+    pub longest_ms: f64,
+    pub longest_percent: f64,
+}
+
+impl Times {
+    /// The times of a `mean` in seconds, if any, and of the `longest`, in quanta of `quantum`.
+    fn new(mean: Option<f64>, longest: Duration, quantum: Duration) -> Times {
+        let mean = mean.map(|mean| Time::new(mean, quantum));
+        let longest = Time::new(longest.as_secs_f64(), quantum);
+        Times {
+            mean_ms: mean.map(|time| time.ms),
+            mean_percent: mean.map(|time| time.percent),
+            longest_ms: longest.ms,
+            longest_percent: longest.percent,
+        }
+    }
+}
+
+/// The processing times, with the 99th and 99.9th percentiles of the quanta the device played,
+/// when it played one.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Processing {
+    #[serde(flatten)]
+    pub times: Times,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub p99_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub p99_percent: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub p99_9_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub p99_9_percent: Option<f64>,
+}
+
+/// A time in milliseconds and in percent of a quantum's duration.
+#[derive(Clone, Copy)]
+struct Time {
+    ms: f64,
+    percent: f64,
+}
+
+impl Time {
+    fn new(seconds: f64, quantum: Duration) -> Time {
+        Time {
+            ms: seconds * 1000.0,
+            percent: 100.0 * seconds / quantum.as_secs_f64(),
+        }
+    }
+
+    fn of(time: Option<Duration>, quantum: Duration) -> Option<Time> {
+        time.map(|time| Time::new(time.as_secs_f64(), quantum))
+    }
 }
 
 /// The changes of the editor's window a second, or why their counting stopped: one of the two.
@@ -209,25 +306,51 @@ impl Measurements {
     }
 }
 
+/// Writes `name` and `times`, with the `percentiles` there are before the longest.
+fn write_times(
+    f: &mut fmt::Formatter<'_>,
+    name: &str,
+    times: &Times,
+    percentiles: &[(&str, Option<f64>, Option<f64>)],
+) -> fmt::Result {
+    f.write_str(name)?;
+    match (times.mean_ms, times.mean_percent) {
+        (Some(mean), Some(percent)) => {
+            write!(f, " mean {mean:.2} ms ({percent:.0}% of a quantum)")?;
+        }
+        _ => f.write_str(" no quanta completed")?,
+    }
+    for (name, ms, percent) in percentiles {
+        if let (Some(ms), Some(percent)) = (ms, percent) {
+            write!(f, ", {name} {ms:.2} ms ({percent:.0}%)")?;
+        }
+    }
+    write!(
+        f,
+        ", longest {:.2} ms ({:.0}%)",
+        times.longest_ms, times.longest_percent
+    )
+}
+
 /// The line for people that reports the span.
 impl fmt::Display for Measurements {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("processing ")?;
-        match (self.mean_ms, self.mean_percent) {
-            (Some(mean), Some(percent)) => {
-                write!(f, "mean {mean:.2} ms ({percent:.0}% of a quantum)")?;
-            }
-            _ => f.write_str("no quanta completed")?,
-        }
+        let processing = &self.processing;
+        write_times(
+            f,
+            "processing",
+            &processing.times,
+            &[
+                ("p99", processing.p99_ms, processing.p99_percent),
+                ("p99.9", processing.p99_9_ms, processing.p99_9_percent),
+            ],
+        )?;
+        f.write_str("; ")?;
+        write_times(f, "completion", &self.completion, &[])?;
         write!(
             f,
-            ", longest {:.2} ms ({:.0}%), late {}, missed {}, overflows {}; helper CPU {:.1}%",
-            self.longest_ms,
-            self.longest_percent,
-            self.late,
-            self.missed,
-            self.overflows,
-            self.helper_cpu_percent,
+            "; late {}, missed {}, overflows {}; helper CPU {:.1}%",
+            self.late, self.missed, self.overflows, self.helper_cpu_percent,
         )?;
         match &self.editor_frames {
             Some(EditorFrames {
@@ -251,10 +374,24 @@ mod tests {
         Measurements {
             seconds: 4.98,
             quanta: 931,
-            mean_ms: Some(0.5),
-            mean_percent: Some(9.4),
-            longest_ms: 2.25,
-            longest_percent: 42.3,
+            processing: Processing {
+                times: Times {
+                    mean_ms: Some(0.5),
+                    mean_percent: Some(9.4),
+                    longest_ms: 2.25,
+                    longest_percent: 42.3,
+                },
+                p99_ms: Some(0.61),
+                p99_percent: Some(11.4),
+                p99_9_ms: Some(0.7),
+                p99_9_percent: Some(13.1),
+            },
+            completion: Times {
+                mean_ms: Some(0.8),
+                mean_percent: Some(15.0),
+                longest_ms: 3.1,
+                longest_percent: 58.1,
+            },
             late: 2,
             missed: 1,
             overflows: 0,
@@ -271,18 +408,32 @@ mod tests {
         let measured = measurements();
         assert_eq!(
             measured.summary_line(),
-            "over 5.0 s: processing mean 0.50 ms (9% of a quantum), longest 2.25 ms (42%), \
-             late 2, missed 1, overflows 0; helper CPU 3.0%; editor 59.9 frames/s"
+            "over 5.0 s: processing mean 0.50 ms (9% of a quantum), p99 0.61 ms (11%), \
+             p99.9 0.70 ms (13%), longest 2.25 ms (42%); completion mean 0.80 ms (15% of a \
+             quantum), longest 3.10 ms (58%); late 2, missed 1, overflows 0; helper CPU 3.0%; \
+             editor 59.9 frames/s"
         );
         assert_eq!(
             serde_json::to_value(&measured).unwrap(),
             serde_json::json!({
                 "seconds": 4.98,
                 "quanta": 931,
-                "mean_ms": 0.5,
-                "mean_percent": 9.4,
-                "longest_ms": 2.25,
-                "longest_percent": 42.3,
+                "processing": {
+                    "mean_ms": 0.5,
+                    "mean_percent": 9.4,
+                    "longest_ms": 2.25,
+                    "longest_percent": 42.3,
+                    "p99_ms": 0.61,
+                    "p99_percent": 11.4,
+                    "p99_9_ms": 0.7,
+                    "p99_9_percent": 13.1,
+                },
+                "completion": {
+                    "mean_ms": 0.8,
+                    "mean_percent": 15.0,
+                    "longest_ms": 3.1,
+                    "longest_percent": 58.1,
+                },
                 "late": 2,
                 "missed": 1,
                 "overflows": 0,
@@ -290,10 +441,25 @@ mod tests {
                 "editor_frames": {"per_second": 59.94},
             })
         );
-        let idle = Measurements {
-            quanta: 0,
+        let none = Times {
             mean_ms: None,
             mean_percent: None,
+            ..measured.completion.clone()
+        };
+        let idle = Measurements {
+            quanta: 0,
+            processing: Processing {
+                times: Times {
+                    longest_ms: 2.25,
+                    longest_percent: 42.3,
+                    ..none.clone()
+                },
+                p99_ms: None,
+                p99_percent: None,
+                p99_9_ms: None,
+                p99_9_percent: None,
+            },
+            completion: none,
             editor_frames: Some(EditorFrames {
                 per_second: None,
                 stopped: Some("the window closed".to_owned()),
@@ -302,16 +468,23 @@ mod tests {
         };
         assert_eq!(
             idle.to_string(),
-            "processing no quanta completed, longest 2.25 ms (42%), late 2, missed 1, \
-             overflows 0; helper CPU 3.0%; editor frames stopped: the window closed"
+            "processing no quanta completed, longest 2.25 ms (42%); completion no quanta \
+             completed, longest 3.10 ms (58%); late 2, missed 1, overflows 0; helper CPU 3.0%; \
+             editor frames stopped: the window closed"
         );
         let idle = serde_json::to_value(Measurements {
             editor_frames: None,
             ..idle
         })
         .unwrap();
-        assert_eq!(idle.get("mean_ms"), None);
-        assert_eq!(idle.get("mean_percent"), None);
+        assert_eq!(
+            idle["processing"],
+            serde_json::json!({"longest_ms": 2.25, "longest_percent": 42.3})
+        );
+        assert_eq!(
+            idle["completion"],
+            serde_json::json!({"longest_ms": 3.1, "longest_percent": 58.1})
+        );
         assert_eq!(idle.get("editor_frames"), None);
     }
 }
