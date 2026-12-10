@@ -45,7 +45,7 @@ pub fn editor(session: &mut Session) -> Result<Outcome, ItemError> {
     details.push(format!("initial size {}", size(initial)));
     let mut took = false;
     let resized = resize(chain, &mut took, &mut details);
-    let restored = restore(chain, took.then_some(initial));
+    let restored = restore(chain, took.then_some(initial).and_then(restorable));
     let mismatches = resized?;
     if mismatches.is_empty() {
         if let Some(restored) = restored? {
@@ -107,6 +107,13 @@ fn reopened_size(chain: &mut Chain) -> Result<Option<String>, ItemError> {
     }))
 }
 
+/// The size to ask an editor that took other sizes for when it closes: `initial`, unless it is
+/// one [`Chain::resize_editor`] refuses, as a CLAP editor that reports a size of zero gives.
+fn restorable(initial: (u32, u32)) -> Option<(u32, u32)> {
+    let fits = |length: u32| length > 0 && i32::try_from(length).is_ok();
+    (fits(initial.0) && fits(initial.1)).then_some(initial)
+}
+
 /// Closes the editor, first asking it for `initial` when given, opening it if it is closed.
 /// Returns the size it reports then.
 fn restore(chain: &mut Chain, initial: Option<(u32, u32)>) -> Result<Option<(u32, u32)>, Error> {
@@ -123,4 +130,20 @@ fn restore(chain: &mut Chain, initial: Option<(u32, u32)>) -> Result<Option<(u32
     let restored = chain.editor_size(0)?;
     chain.close_editor(0)?;
     Ok(restored)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::restorable;
+
+    #[test]
+    fn restores_only_sizes_resize_editor_takes() {
+        assert_eq!(restorable((640, 480)), Some((640, 480)));
+        assert_eq!(restorable((1, 1)), Some((1, 1)));
+        assert_eq!(restorable((0, 0)), None);
+        assert_eq!(restorable((640, 0)), None);
+        assert_eq!(restorable((0, 480)), None);
+        assert_eq!(restorable((1 << 31, 480)), None);
+        assert_eq!(restorable((i32::MAX as u32, 1)), Some((i32::MAX as u32, 1)));
+    }
 }

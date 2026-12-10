@@ -218,25 +218,25 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_the_proces
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let measurements = &json["measurements"];
     let number = |times: &str, field: &str| measurements[times][field].as_f64().unwrap();
-    // The percentiles are within 1% of the times they stand for. A loaded machine can hold up a
-    // few quanta, but not the mean, nor the 99th percentile by as much as the fixture spins.
+    // The percentiles are within 1% of the times they stand for, so no lower than the fixture
+    // spins. A loaded machine can hold up a few quanta, which can take the percentiles of a run
+    // this short anywhere above that, but not the mean by as much as the fixture spins.
     let mean = number("processing", "mean_ms");
     assert!((BUSY_MS..2.0 * BUSY_MS).contains(&mean), "{measurements}");
+    let p99 = number("processing", "p99_ms");
+    let p99_9 = number("processing", "p99_9_ms");
+    let longest = number("processing", "longest_ms");
     assert!(
-        (0.99 * BUSY_MS..2.0 * BUSY_MS).contains(&number("processing", "p99_ms")),
+        0.99 * BUSY_MS <= p99 && p99 <= p99_9 && p99_9 <= longest,
         "{measurements}"
     );
-    assert!(
-        number("processing", "p99_9_ms") >= 0.99 * BUSY_MS
-            && number("processing", "p99_9_ms") >= number("processing", "p99_ms"),
-        "{measurements}"
-    );
-    assert!(
-        number("processing", "longest_ms") >= BUSY_MS,
-        "{measurements}"
-    );
-    // The completion adds the helper's wake-up to the processing.
+    assert!(longest >= BUSY_MS, "{measurements}");
+    // The completion adds the helper's wake-up to the processing of each quantum.
     assert!(number("completion", "mean_ms") > mean, "{measurements}");
+    assert!(
+        number("completion", "longest_ms") >= longest,
+        "{measurements}"
+    );
 }
 
 /// A timed run with `--json` reads no input and prints one JSON object on standard output, with

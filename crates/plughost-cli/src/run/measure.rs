@@ -35,10 +35,8 @@ pub struct Measure {
     processed: Arc<Histogram>,
     first: Sample,
     last: Sample,
-    /// The CPU time of the helpers that recoveries replaced.
-    replaced_cpu: Duration,
-    /// The current helper's CPU time when last read.
-    helper_cpu: Duration,
+    /// The CPU time of every helper the run has had.
+    cpu: HelperCpu,
     #[cfg(target_os = "macos")]
     frames: Option<frames::Frames>,
 }
@@ -61,7 +59,8 @@ impl Measure {
             .and_then(|started| started.map_err(|error| notes.push(error)).ok());
         #[cfg(not(target_os = "macos"))]
         let _ = (frames, notes);
-        let helper_cpu = chain.helper_monitor().cpu_time().unwrap_or_default();
+        let mut cpu = HelperCpu::default();
+        let helper_cpu = cpu.read(chain);
         // The CPU time the helper took to start and load the plugin is left out.
         let first = Sample {
             at: Instant::now(),
@@ -78,24 +77,20 @@ impl Measure {
             processed,
             last: first.clone(),
             first,
-            replaced_cpu: Duration::ZERO,
-            helper_cpu,
+            cpu,
             #[cfg(target_os = "macos")]
             frames,
         }
     }
 
     fn sample(&mut self, chain: &Chain, status: &RealtimeStatus) -> Sample {
-        if let Some(cpu) = chain.helper_monitor().cpu_time() {
-            self.helper_cpu = cpu;
-        }
         Sample {
             at: Instant::now(),
             completions: status.completions,
             completion_time: status.completion_time,
             processing_time: status.processing_time,
             processed: self.processed.counts(),
-            cpu: self.replaced_cpu + self.helper_cpu,
+            cpu: self.cpu.read(chain),
             #[cfg(target_os = "macos")]
             frames: self.frames.as_ref().map_or(0, frames::Frames::count),
         }
@@ -105,11 +100,7 @@ impl Measure {
     /// time adds to the next helper's, and the editor the recovery closes ends the counting of
     /// its frames.
     pub fn replacing(&mut self, chain: &Chain, notes: &mut Vec<String>) {
-        if let Some(cpu) = chain.helper_monitor().cpu_time() {
-            self.helper_cpu = cpu;
-        }
-        self.replaced_cpu += self.helper_cpu;
-        self.helper_cpu = Duration::ZERO;
+        self.cpu.replacing(chain);
         #[cfg(target_os = "macos")]
         if self.frames.take().is_some() {
             notes.push(crate::errors::FRAMES_RECOVERY.to_owned());
@@ -197,6 +188,51 @@ impl Measure {
     #[cfg(not(target_os = "macos"))]
     fn frame_rate(&self, _from: &Sample, _to: &Sample, _seconds: f64) -> Option<EditorFrames> {
         None
+    }
+}
+
+/// The CPU time of the helpers a run has had, each counted once.
+#[derive(Default)]
+struct HelperCpu {
+    /// The CPU time of the helpers that recoveries replaced.
+    replaced: Duration,
+    /// The process ID of the helper last replaced, whose CPU time is in `replaced`. A recovery
+    /// that fails leaves the chain with it.
+    replaced_helper: Option<u32>,
+    /// The current helper's CPU time when last read.
+    current: Duration,
+}
+
+impl HelperCpu {
+    /// The CPU time of the helpers so far, reading the chain's helper's.
+    fn read(&mut self, chain: &Chain) -> Duration {
+        let monitor = chain.helper_monitor();
+        self.read_helper(monitor.process_id(), monitor.cpu_time())
+    }
+
+    /// The CPU time of the helpers so far, with `cpu` read from the helper of process ID
+    /// `helper`, if the OS could tell.
+    fn read_helper(&mut self, helper: u32, cpu: Option<Duration>) -> Duration {
+        if self.replaced_helper != Some(helper)
+            && let Some(cpu) = cpu
+        {
+            self.current = cpu;
+        }
+        self.replaced + self.current
+    }
+
+    /// Adds the CPU time of the chain's helper, which a recovery is to replace, to the replaced
+    /// helpers'.
+    fn replacing(&mut self, chain: &Chain) {
+        let monitor = chain.helper_monitor();
+        self.replacing_helper(monitor.process_id(), monitor.cpu_time());
+    }
+
+    fn replacing_helper(&mut self, helper: u32, cpu: Option<Duration>) {
+        self.read_helper(helper, cpu);
+        self.replaced += self.current;
+        self.replaced_helper = Some(helper);
+        self.current = Duration::ZERO;
     }
 }
 
@@ -369,6 +405,28 @@ impl fmt::Display for Measurements {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replaced_helper_counts_once_when_its_recovery_fails() {
+        let mut cpu = HelperCpu::default();
+        let second = Duration::from_secs(1);
+        assert_eq!(cpu.read_helper(7, Some(second)), second);
+        cpu.replacing_helper(7, Some(2 * second));
+        // The recovery failed: the chain still has helper 7, which goes on running.
+        assert_eq!(cpu.read_helper(7, Some(3 * second)), 2 * second);
+        assert_eq!(cpu.read_helper(7, None), 2 * second);
+    }
+
+    #[test]
+    fn helpers_that_recoveries_replaced_add_up() {
+        let mut cpu = HelperCpu::default();
+        let second = Duration::from_secs(1);
+        cpu.replacing_helper(7, Some(2 * second));
+        assert_eq!(cpu.read_helper(8, Some(second)), 3 * second);
+        // A helper whose exit is observed has no CPU time: its last reading counts.
+        cpu.replacing_helper(8, None);
+        assert_eq!(cpu.read_helper(9, Some(second)), 4 * second);
+    }
 
     fn measurements() -> Measurements {
         Measurements {
