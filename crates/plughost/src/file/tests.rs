@@ -225,7 +225,7 @@ fn rendered_bytes(channels: usize, layout: Option<Layout>, format: WavFormat) ->
     std::fs::read(&output).unwrap()
 }
 
-/// RIFF files of each header hound writes, one of them of odd length.
+/// RIFF files of each header hound writes, one of them with data of odd length and its pad byte.
 const RIFF: [(&str, usize, Option<Layout>, WavFormat); 4] = [
     ("riff-int8-mono.wav", 1, None, WavFormat::Int8),
     ("riff-int16-stereo.wav", 2, None, WavFormat::Int16),
@@ -244,8 +244,8 @@ const RIFF: [(&str, usize, Option<Layout>, WavFormat); 4] = [
 ];
 
 #[test]
-fn output_that_fits_riff_sizes_is_the_riff_file_hound_writes() {
-    // The RIFF files hound writes for these renders.
+fn output_that_fits_riff_sizes_is_the_expected_riff_file() {
+    // The RIFF files hound writes for these renders, with the pad byte after data of odd length.
     let expected: [&[u8]; 4] = [
         include_bytes!("corpus/wav/riff-int8-mono.wav"),
         include_bytes!("corpus/wav/riff-int16-stereo.wav"),
@@ -257,6 +257,35 @@ fn output_that_fits_riff_sizes_is_the_riff_file_hound_writes() {
             rendered_bytes(channels, layout, format) == expected,
             "{name}"
         );
+    }
+}
+
+#[test]
+fn riff_output_of_odd_length_ends_with_a_pad_byte_and_is_read_back() {
+    // 101 frames of mono 8-bit and 24-bit samples: data of odd length.
+    for (format, sample_bytes, scale) in [
+        (WavFormat::Int8, 1, 128.0),
+        (WavFormat::Int24, 3, 8_388_608.0),
+    ] {
+        let bytes = rendered_bytes(1, None, format);
+        let data = 101 * sample_bytes;
+        assert_eq!(bytes.last(), Some(&0), "{format:?}");
+        let riff = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+        assert_eq!(riff as usize, bytes.len() - 8, "{format:?}");
+        let data_size =
+            u32::from_le_bytes(bytes[bytes.len() - data - 5..][..4].try_into().unwrap());
+        assert_eq!(data_size as usize, data, "{format:?}");
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("out.wav");
+        std::fs::write(&path, &bytes).unwrap();
+        let hound: Vec<f32> = hound::WavReader::open(&path)
+            .unwrap()
+            .samples::<i32>()
+            .map(|sample| sample.unwrap() as f32 / scale)
+            .collect();
+        assert_eq!(hound.len(), 101, "{format:?}");
+        assert_eq!(read_wav(&path, 48_000).unwrap(), [hound], "{format:?}");
     }
 }
 

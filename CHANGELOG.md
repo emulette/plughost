@@ -14,6 +14,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 - On macOS 27, an editor's window shows and hides at once again, without the animation the system now gives it: a remote editor hidden for another no longer stays on screen, in a session's frames, while it shrinks out, and a local editor's window is at its size as soon as it shows.
 - A capture's frames are sRGB on every display. On a display in another color space, such as a Mac's built-in Display P3 display, they were in that display's color space, so a remote session showed the editor's colors shifted.
+- `plughost::file::render_wav` and `render_midi` follow a RIFF output's data of odd length, such as 8-bit samples or 24-bit samples in an odd number of channels and frames, with the RIFF pad byte and count it in the RIFF size, as an RF64 output already did; such an output is one byte longer than in 0.3.1. Data whose pad byte would take it past what a RIFF output holds is written as RF64. Outputs of even length are the same files as before.
 
 ## [0.3.1] - 2026-12-09
 

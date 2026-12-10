@@ -13,12 +13,14 @@ use crate::Layout;
 /// WAVEFORMATEXTENSIBLE header hound writes for more than two channels or 16 bits.
 const HEADER_BYTES: u32 = 60;
 
-/// Data bytes a writer leaves in the RIFF file hound writes; past them, it writes an RF64 file.
+/// Data bytes a writer leaves in a RIFF file, the pad byte after data of odd length included;
+/// past them, it writes an RF64 file.
 #[cfg(not(test))]
 const RIFF_DATA: u64 = (u32::MAX - HEADER_BYTES) as u64;
 /// Lowered so that a unit test renders past it quickly; the other unit tests' outputs stay below.
+/// Odd, as the limit outside tests is, so that a pad byte takes data of this length past it.
 #[cfg(test)]
-pub(super) const RIFF_DATA: u64 = 1 << 20;
+pub(super) const RIFF_DATA: u64 = (1 << 20) + 1;
 
 /// An RF64 file's `ds64` chunk with an empty table, its header included: what an RF64 file adds
 /// to the header of the RIFF file it was written as.
@@ -563,8 +565,9 @@ enum Data<'a> {
     Rf64(BufWriter<&'a File>),
 }
 
-/// A WAV file being written into `file`, a frame at a time: a RIFF file, as hound writes it, for
-/// data that fits its 32-bit sizes, and an RF64 file for longer data.
+/// A WAV file being written into `file`, a frame at a time: a RIFF file, as hound writes it with
+/// the pad byte after data of odd length added, for data that fits its 32-bit sizes, and an RF64
+/// file for longer data.
 pub(super) struct Writer<'a> {
     data: Data<'a>,
     file: &'a File,
@@ -621,7 +624,7 @@ impl<'a> Writer<'a> {
         if !self.format.holds(self.channels, total) {
             return Err(FileError::Write(Box::new(OutputLength)));
         }
-        if matches!(self.data, Data::Riff(_)) && total * self.frame_bytes() > RIFF_DATA {
+        if matches!(self.data, Data::Riff(_)) && padded(total * self.frame_bytes()) > RIFF_DATA {
             self.move_to_rf64()?;
         }
         let format = self.format;
@@ -667,7 +670,12 @@ impl<'a> Writer<'a> {
     pub(super) fn finalize(self) -> Result<u64, FileError> {
         let bytes = self.frames * self.frame_bytes();
         match self.data {
-            Data::Riff(writer) => writer.finalize().map_err(write_error)?,
+            Data::Riff(writer) => {
+                writer.finalize().map_err(write_error)?;
+                if bytes % 2 == 1 {
+                    pad_riff(self.file).map_err(io_write)?;
+                }
+            }
             Data::Rf64(writer) => {
                 let sized = writer
                     .into_inner()
@@ -689,6 +697,23 @@ impl<'a> Writer<'a> {
         written.map_err(io_write)?;
         Ok(self.frames)
     }
+}
+
+/// Bytes data of `bytes` bytes takes in its chunk: a chunk of odd length is followed by a pad
+/// byte.
+fn padded(bytes: u64) -> u64 {
+    bytes + bytes % 2
+}
+
+/// Follows the data of odd length of the RIFF file hound wrote into `file` with the pad byte,
+/// which hound leaves out, and counts it in the file's RIFF size.
+fn pad_riff(mut file: &File) -> io::Result<()> {
+    let end = file.seek(SeekFrom::End(0))?;
+    file.write_all(&[0])?;
+    // A writer keeps data in a RIFF file only while its padded length fits the 32-bit size.
+    let size = u32::try_from(end + 1 - 8).map_err(io::Error::other)?;
+    file.seek(SeekFrom::Start(4))?;
+    file.write_all(&size.to_le_bytes())
 }
 
 /// Turns the RIFF file hound wrote into `file`, whose data starts at `data`, into an RF64 file
@@ -785,7 +810,7 @@ mod tests {
         let file = create(&path);
         let mut writer = Writer::new(&file, 1, None, 48_000, WavFormat::Int8).unwrap();
         // An odd number of one-byte samples past the limit, in pieces that cross it inside one.
-        let frames = RIFF_DATA as usize + 1001;
+        let frames = RIFF_DATA as usize + 1000;
         let samples: Vec<f32> = (0..frames)
             .map(|frame| (frame % 256) as f32 / 128.0 - 1.0)
             .collect();
@@ -793,7 +818,7 @@ mod tests {
             writer.write(&[piece]).unwrap();
             assert_eq!(
                 matches!(writer.data, Data::Rf64(_)),
-                writer.frames > RIFF_DATA
+                padded(writer.frames) > RIFF_DATA
             );
         }
         assert_eq!(writer.finalize().unwrap(), frames as u64);
@@ -822,6 +847,18 @@ mod tests {
             read.extend_from_slice(&block[0]);
         }
         assert_eq!(read, samples);
+    }
+
+    #[test]
+    fn data_whose_pad_byte_takes_it_past_riff_sizes_moves_to_rf64() {
+        assert_eq!(RIFF_DATA % 2, 1);
+        let file = tempfile::tempfile().unwrap();
+        let mut writer = Writer::new(&file, 1, None, 48_000, WavFormat::Int8).unwrap();
+        let silence = vec![0.0; RIFF_DATA as usize - 1];
+        writer.write(&[&silence]).unwrap();
+        assert!(matches!(writer.data, Data::Riff(_)));
+        writer.write(&[&[0.0]]).unwrap();
+        assert!(matches!(writer.data, Data::Rf64(_)));
     }
 
     #[test]
