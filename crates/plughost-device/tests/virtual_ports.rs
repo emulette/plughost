@@ -1,0 +1,152 @@
+//! MIDI input and output through CoreMIDI virtual ports the test makes, which need no hardware.
+//! Windows has no virtual ports; the queues and the time conversion have tests without a device.
+#![cfg(target_os = "macos")]
+
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use midir::os::unix::{VirtualInput, VirtualOutput};
+use plughost_device::{Error, MidiInput, MidiOutput, PortChange, input_ports, output_ports};
+
+/// How long a test waits for what it expects before it fails.
+const WAIT: Duration = Duration::from_secs(10);
+
+/// A port name no other test or process uses.
+fn unique(name: &str) -> String {
+    format!("plughost-device {name} {}", std::process::id())
+}
+
+/// A virtual source, which the system lists as an input port.
+fn source(name: &str) -> midir::MidiOutputConnection {
+    midir::MidiOutput::new("test")
+        .unwrap()
+        .create_virtual(name)
+        .unwrap()
+}
+
+/// A virtual destination, which the system lists as an output port, and the messages it receives
+/// with when each came.
+fn destination(
+    name: &str,
+) -> (
+    midir::MidiInputConnection<()>,
+    mpsc::Receiver<(Instant, Vec<u8>)>,
+) {
+    let (received, receiving) = mpsc::channel();
+    let connection = midir::MidiInput::new("test")
+        .unwrap()
+        .create_virtual(
+            name,
+            move |_, bytes, ()| {
+                let _ = received.send((Instant::now(), bytes.to_vec()));
+            },
+            (),
+        )
+        .unwrap();
+    (connection, receiving)
+}
+
+#[test]
+fn input_takes_a_source_s_messages_with_their_arrival() {
+    let name = unique("input");
+    let mut sending = source(&name);
+    assert!(input_ports().unwrap().contains(&name));
+    let (input, mut receiver) = MidiInput::open(&name).unwrap();
+    assert_eq!(input.port(), name);
+    let sent = Instant::now();
+    sending.send(&[0x90, 60, 100]).unwrap();
+    sending.send(&[0xF0, 0x7D, 0x01, 0xF7]).unwrap();
+    sending.send(&[0xC0, 5]).unwrap();
+    let mut messages = Vec::new();
+    let deadline = Instant::now() + WAIT;
+    while messages.len() < 2 {
+        assert!(Instant::now() < deadline, "{messages:?}");
+        messages.extend(receiver.pop_before(Instant::now()));
+        std::thread::yield_now();
+    }
+    let taken = Instant::now();
+    let bytes: Vec<&[u8]> = messages.iter().map(|message| message.bytes()).collect();
+    // System exclusive messages are not received.
+    assert_eq!(bytes, [&[0x90, 60, 100][..], &[0xC0, 5]]);
+    for message in &messages {
+        assert!(sent <= message.arrival() && message.arrival() <= taken);
+    }
+    assert!(messages[0].arrival() <= messages[1].arrival());
+    assert_eq!(input.dropped(), 0);
+}
+
+#[test]
+fn output_sends_each_message_once_it_is_due() {
+    let name = unique("output");
+    let (_destination, received) = destination(&name);
+    assert!(output_ports().unwrap().contains(&name));
+    let (output, mut sender) = MidiOutput::open(&name).unwrap();
+    assert_eq!(output.port(), name);
+    let start = Instant::now();
+    let times = [
+        start + Duration::from_millis(30),
+        start + Duration::from_millis(60),
+    ];
+    assert!(sender.send(times[0], &[0x90, 60, 100]));
+    assert!(sender.send(times[1], &[0x80, 60, 0]));
+    for (time, bytes) in times.iter().zip([[0x90, 60, 100], [0x80, 60, 0]]) {
+        let (arrival, message) = received.recv_timeout(WAIT).unwrap();
+        assert_eq!(message, bytes);
+        assert!(arrival >= *time, "{:?} early", *time - arrival);
+    }
+    assert_eq!(output.dropped(), 0);
+}
+
+#[test]
+fn input_tells_when_its_port_leaves_and_comes_back() {
+    let name = unique("input reconnect");
+    let sending = source(&name);
+    let (input, mut receiver) = MidiInput::open(&name).unwrap();
+    assert_eq!(input.next_change(Duration::ZERO), None);
+    drop(sending);
+    assert_eq!(input.next_change(WAIT), Some(PortChange::Disconnected));
+    let mut sending = source(&name);
+    assert_eq!(input.next_change(WAIT), Some(PortChange::Connected));
+    sending.send(&[0x90, 64, 1]).unwrap();
+    let deadline = Instant::now() + WAIT;
+    let message = loop {
+        if let Some(message) = receiver.pop_before(Instant::now()) {
+            break message;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    };
+    assert_eq!(message.bytes(), [0x90, 64, 1]);
+}
+
+#[test]
+fn output_tells_when_its_port_leaves_and_comes_back() {
+    let name = unique("output reconnect");
+    let (receiving, _) = destination(&name);
+    let (output, mut sender) = MidiOutput::open(&name).unwrap();
+    drop(receiving);
+    assert_eq!(output.next_change(WAIT), Some(PortChange::Disconnected));
+    // Due while the port is away: dropped.
+    assert!(sender.send(Instant::now(), &[0x90, 60, 100]));
+    let deadline = Instant::now() + WAIT;
+    while output.dropped() == 0 {
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    let (_destination, received) = destination(&name);
+    assert_eq!(output.next_change(WAIT), Some(PortChange::Connected));
+    assert!(sender.send(Instant::now(), &[0x90, 62, 100]));
+    assert_eq!(received.recv_timeout(WAIT).unwrap().1, [0x90, 62, 100]);
+}
+
+#[test]
+fn a_port_that_is_not_there_is_an_error_that_lists_those_there_are() {
+    let name = unique("listed");
+    let _source = source(&name);
+    let Err(Error::NoPort { name: asked, ports }) = MidiInput::open(&unique("absent")) else {
+        panic!("opened a port that is not there");
+    };
+    assert_eq!(asked, unique("absent"));
+    assert!(ports.contains(&name));
+    assert!(matches!(MidiOutput::open(&name), Err(Error::NoPort { .. })));
+}

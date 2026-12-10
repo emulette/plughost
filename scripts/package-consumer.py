@@ -27,8 +27,8 @@ def main() -> None:
         ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"], cwd=root
     ))
     libraries = [
-        "plughost-core", "plughost-formats", "plughost-helper", "plughost", "plughost-capture",
-        "plughost-remote-sender",
+        "plughost-core", "plughost-device", "plughost-formats", "plughost-helper", "plughost",
+        "plughost-capture", "plughost-remote-sender",
     ]
     names = libraries + ["plughost-cli"]
     version = next(p["version"] for p in metadata["packages"] if p["name"] == "plughost")

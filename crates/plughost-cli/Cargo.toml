@@ -25,6 +25,7 @@ workspace = true
 clap.workspace = true
 cpal.workspace = true
 plughost = { workspace = true, features = ["file"] }
+plughost-device.workspace = true
 plughost-helper.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -36,3 +37,6 @@ hound.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 plist.workspace = true
 plughost-capture.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+midir.workspace = true

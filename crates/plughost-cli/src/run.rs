@@ -1,5 +1,6 @@
 //! `plughost run`: plays a plugin through the default output device, with the plugin in a helper.
-//! Effects process a WAV file, looped, or a tone; instruments play a repeating note. The editor
+//! Effects process a WAV file, looped, or a tone; instruments play a repeating note, or a MIDI input
+//! port plays either, and a MIDI output port takes the events the plugin outputs. The editor
 //! opens in the helper's window. Enter ends the run and saves the plugin's state to a file, which
 //! the next run with that file restores. A helper that crashes or stalls is replaced by a new one
 //! from the last snapshot while the device keeps playing; one that cannot be replaced ends the
@@ -12,6 +13,7 @@
 mod audio;
 mod histogram;
 mod measure;
+mod midi;
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -36,6 +38,7 @@ use crate::{Exit, ToolError, describe, state};
 use audio::{Callback, Source};
 use histogram::Histogram;
 use measure::{Measure, Measurements};
+use midi::Ports;
 
 /// The schema of `run --json`'s output, counted apart from the other commands' schemas.
 pub const SCHEMA: u32 = 1;
@@ -88,6 +91,14 @@ pub struct Arguments {
     /// Time signature of the playing transport, as `<beats>/<note value>`
     #[arg(long, value_name = "N/D", default_value = "4/4", value_parser = time_signature)]
     time_signature: TimeSignature,
+    /// MIDI input port whose messages go to the plugin a quantum after they arrive; an instrument
+    /// then plays them in place of its note
+    #[arg(long, value_name = "PORT")]
+    midi_input: Option<String>,
+    /// MIDI output port the events the plugin outputs go to, a quantum after the plugin produces
+    /// them
+    #[arg(long, value_name = "PORT")]
+    midi_output: Option<String>,
     /// Print what the run did, or the failure, as JSON once it ends, with the reports on stderr;
     /// needs `--seconds`, which alone ends the run, as stdin is not read
     #[arg(long, requires = "seconds")]
@@ -239,7 +250,12 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         quantum = quantum.clamp(min as usize, max as usize);
         stream_config.buffer_size = cpal::BufferSize::Fixed(quantum as u32);
     }
+    let (ports, midi) = Ports::open(
+        arguments.midi_input.as_deref(),
+        arguments.midi_output.as_deref(),
+    )?;
     let source = match &arguments.input {
+        _ if instrument && ports.plays() => Source::Played,
         _ if instrument => Source::Note,
         Some(path) => Source::File {
             audio: audio::read_wav(path, 2, rate)?,
@@ -276,6 +292,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         f64::from(rate),
         source,
         transport(arguments),
+        midi,
     );
     // A device that stops calling back leaves the endpoint's status as it was, so the stream's
     // callbacks are counted and its errors go to the control loop, which tells those that stopped
@@ -289,7 +306,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         .build_output_stream::<f32, _, _>(
             stream_config,
             move |data, _| {
-                callback.fill(data, channels);
+                callback.fill(data, channels, Instant::now());
                 called.callbacks.fetch_add(1, Ordering::Relaxed);
             },
             move |error: cpal::Error| reporting.error(error, &device_errors),
@@ -344,6 +361,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         "playing at {rate} Hz in quanta of {quantum} frames, latency {latency} frames, at {} BPM in {}",
         arguments.tempo, ran.time_signature
     ));
+    lines.extend(ports.lines());
     if !arguments.no_editor {
         #[cfg(target_os = "macos")]
         if (arguments.keep_in_front || arguments.frames)
@@ -407,10 +425,15 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         chain,
         measure,
         (&reports, &stream_errors),
+        &ports,
         (arguments.seconds, !arguments.json),
         &mut ran,
         people,
     )?;
+    for line in ports.dropped() {
+        let _ = writeln!(people, "{line}");
+        ran.notes.push(line);
+    }
     let recovered = ran.recovery_failed.is_none();
     ran.state.saved = if recovered {
         state::save(&mut chain, &state_path)?
@@ -597,13 +620,14 @@ impl Liveness {
 /// output device stops, by an error or by no longer calling back: resynchronizes the endpoint
 /// after a resynchronization, snapshots the chain while it is well, moves the endpoint to a new
 /// helper from the last snapshot when the helper exits or its processing stalls, or until no new
-/// helper can take its place, and reports the device's `errors` each second and the measurements
-/// every [`REPORT_EVERY`] seconds and at the end, to `out` and into `ran`. Returns the chain with
-/// the last snapshot taken of it.
+/// helper can take its place, and reports the device's `errors` and the MIDI `ports`' changes
+/// each second and the measurements every [`REPORT_EVERY`] seconds and at the end, to `out` and
+/// into `ran`. Returns the chain with the last snapshot taken of it.
 fn play(
     mut chain: Chain,
     mut measure: Measure,
     (reports, errors): (&StreamReports, &mpsc::Receiver<cpal::Error>),
+    ports: &Ports,
     (seconds, stdin): (Option<u32>, bool),
     ran: &mut Ran,
     out: &mut dyn Write,
@@ -650,6 +674,10 @@ fn play(
             }
             Err(error) => Some(describe(&error)),
         };
+        for line in ports.changes() {
+            let _ = writeln!(out, "{line}");
+            ran.notes.push(line);
+        }
         if let Some(stopped) = stopped {
             let _ = writeln!(out, "{DEVICE}: {stopped}");
             ran.device_stopped = Some(stopped);

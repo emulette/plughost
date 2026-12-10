@@ -1,0 +1,27 @@
+[package]
+name = "plughost-device"
+description = "MIDI input and output devices timed to an application's audio callback"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+repository.workspace = true
+documentation = "https://docs.rs/plughost-device"
+publish = true
+include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+keywords = ["audio", "midi", "realtime", "device"]
+categories = ["multimedia::audio"]
+
+[package.metadata.docs.rs]
+default-target = "aarch64-apple-darwin"
+targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"]
+
+[lints]
+workspace = true
+
+[dependencies]
+midir.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation-sys.workspace = true

@@ -152,8 +152,9 @@ plughost run <target> [options]
 
 Plays the plugin through the default output device with its editor open. Effects process the
 `--input` WAV file, looped and converted to the device's sample rate, or a tone without one;
-instruments play a note held one second of every two. The transport plays from bar 0 at
-`--tempo` in `--time-signature`, and its position runs on when a WAV file loops.
+instruments play a note held one second of every two, unless `--midi-input` plays them. The
+transport plays from bar 0 at `--tempo` in `--time-signature`, and its position runs on when a WAV
+file loops.
 
 | Option | Meaning | Default |
 |---|---|---|
@@ -167,6 +168,8 @@ instruments play a note held one second of every two. The transport plays from b
 | `--seconds <n>` | Also end the run after this many seconds | Enter ends it |
 | `--tempo <BPM>` | Transport tempo | 120 |
 | `--time-signature <N/D>` | Transport time signature | 4/4 |
+| `--midi-input <port>` | MIDI input port that plays the plugin | |
+| `--midi-output <port>` | MIDI output port the plugin's output events go to | |
 | `--json` | Print what the run did as JSON when it ends; needs `--seconds` | |
 
 Enter, or `--seconds`, ends the run and saves the plugin's state to the state file, which the next
@@ -176,6 +179,19 @@ crashes or stalls is replaced by a new one from the last snapshot while the devi
 this closes the editor, which ends `--frames` counting. When no new helper can take its place, as
 when the plugin refuses the snapshot's state, the run ends with the last snapshot's state saved,
 and the run fails.
+
+**MIDI ports.** `--midi-input` names a MIDI input port, such as a keyboard's, and `--midi-output`
+an output port, as the system names them; a name no port has is an error that lists the ports
+there are. Messages from the input port reach the plugin's first event input in the quantum after
+the one they arrived in, at the offset where they arrived, so they keep their spacing a quantum
+late; when the device calls back late, those that arrived past a quantum's length go at its last
+frame. The events the plugin outputs go to the output port a quantum after the quantum it produced
+them in, at their offsets, never before and up to about a millisecond after, plus the system's sleep precision. Both ports carry channel messages
+and song position, clock, start, continue and stop; system exclusive messages, and note
+expressions other than pressure, are left out. A port that leaves the system, as a device
+unplugged does, is reported and the run plays on; when it comes back it is connected again and
+reported: on macOS the same port, on Windows the first port of its name. Messages that come faster than the plugin or the output port takes
+them are dropped, and their count is reported when the run ends. These reports are in `notes` too.
 
 An output device that stops, as one unplugged does, ends the run like Enter, with the state saved,
 and the run fails. So does a device that stops calling for audio for 2 seconds, whatever error it

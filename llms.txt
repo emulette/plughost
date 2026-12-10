@@ -22,7 +22,8 @@ docs.rs; this file covers behaviour that spans several types.
   `.component` bundle or `au:<class ID>`. Apple's AUDelay is `au:6175667864656C796170706C` on
   every Mac. To open a plugin for someone to look at and operate, use `edit`: it opens the editor
   with nothing playing and no audio device, and ends when its window closes, even with stdin
-  closed. `run` plays the plugin through the default output device, to hear it. `--json` prints
+  closed. `run` plays the plugin through the default output device, to hear it, and with
+  `--midi-input <port>` and `--midi-output <port>` from and to MIDI ports. `--json` prints
   one JSON object on stdout: `check`'s report, schema 2 and `stable: true`; or what `render`
   wrote and what `run --seconds <n>` measured, each in its own schema 1 and `stable: false`, so
   any release may change them. With `--json`, `render` and `run` also print a failure as an `error` object.
@@ -37,6 +38,7 @@ docs.rs; this file covers behaviour that spans several types.
 - [plughost-core](https://docs.rs/plughost-core/0.3.1/plughost_core/): shared types and the offline renderer
 - [plughost-formats](https://docs.rs/plughost-formats/0.3.1/plughost_formats/): in-process formats
 - [plughost-helper](https://docs.rs/plughost-helper/0.3.1/plughost_helper/): helper runtime
+- [plughost-device](https://docs.rs/plughost-device/0.3.1/plughost_device/): MIDI input and output devices timed to an audio callback, independent of the host
 - [plughost-capture](https://docs.rs/plughost-capture/0.3.1/plughost_capture/): remote editor capture (macOS)
 - [plughost-remote-sender](https://docs.rs/plughost-remote-sender/0.3.1/plughost_remote_sender/): remote editor sessions in a browser over WebRTC (macOS)
 - [Remote editing guide](https://github.com/emulette/plughost/blob/v0.3.1/crates/plughost-remote-sender/README.md): how a remote editor session runs, preparing the Mac, session displays, the management API, network and troubleshooting
@@ -129,6 +131,15 @@ its arguments, starting with the helper executable.
   `ParameterEvent::LatencyChanged`, recorded when a VST3 plugin, a CLAP plugin or a version 2 Audio
   Unit announces a new latency. The latency a CLAP plugin announces as it activates within a
   successful preparation is in the chain's timing instead, without this event.
+- **MIDI devices.** `plughost-device` opens MIDI ports (midir: CoreMIDI, WinMM) and does not
+  depend on plughost; the application converts between its message bytes and `Event`s. In the
+  audio callback, read `Instant::now()` once a quantum, take `MidiReceiver::pop_before(start)` and
+  place each message at `quantum_offset(arrival, previous_start, quantum, rate)`, one quantum
+  late; give output events to `MidiSender::send(message_time(start, offset, quantum, rate), bytes)`,
+  which a thread sends when due. Both allocate nothing; full queues drop and count. `next_change`
+  reports a port leaving and coming back, which the port follows on its own. On macOS, an
+  application that made its own CoreMIDI client first must run a run loop on that thread, or new
+  ports go unseen.
 - **Files.** The `file` feature adds `plughost::file`: `render_wav` renders a WAV file through a
   chain prepared for `f32` into another WAV file a block at a time, converting it to the chain's
   rate and back with an aligned FFT resampler, removing the latency and rendering the tail by

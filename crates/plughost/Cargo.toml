@@ -54,6 +54,10 @@ cpal.workspace = true
 hound.workspace = true
 plughost-formats.workspace = true
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+midir.workspace = true
+plughost-device.workspace = true
+
 [target.'cfg(target_os = "windows")'.dev-dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 

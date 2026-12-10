@@ -3,10 +3,12 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use plughost::{BlockContext, Event, Events, RealtimeEndpoint, Transport};
 
 use super::histogram::Histogram;
+use super::midi::Midi;
 use crate::ToolError;
 use crate::errors::INPUT_FILE;
 
@@ -15,7 +17,7 @@ const PITCH: f64 = 220.0;
 const KEY: u8 = 57;
 
 /// The chain's input: a file looped, a tone, or for an instrument a note held one second of every
-/// two.
+/// two, or nothing but what a MIDI input port plays.
 pub enum Source {
     File {
         audio: Vec<Vec<f32>>,
@@ -23,6 +25,7 @@ pub enum Source {
     },
     Tone,
     Note,
+    Played,
 }
 
 /// The file's audio at `sample_rate` on `channels` channels: a channel the file lacks repeats its
@@ -59,6 +62,8 @@ pub struct Callback {
     pub produced: Events,
     /// The transport at the next quantum: playing, from the first frame on.
     pub transport: Transport,
+    /// The MIDI ports' messages in and out.
+    pub midi: Midi,
 }
 
 impl Callback {
@@ -69,6 +74,7 @@ impl Callback {
         sample_rate: f64,
         source: Source,
         transport: Transport,
+        midi: Midi,
     ) -> Callback {
         Callback {
             endpoint,
@@ -83,14 +89,17 @@ impl Callback {
             notes: Events::for_block(),
             produced: Events::for_block(),
             transport,
+            midi,
         }
     }
 
-    /// Fills an interleaved device buffer of `channels` channels.
-    pub fn fill(&mut self, data: &mut [f32], channels: usize) {
-        for frame in data.chunks_mut(channels) {
+    /// Fills an interleaved device buffer of `channels` channels, from a callback that started at
+    /// `start`. A quantum that starts within the buffer starts as many frames after `start`.
+    pub fn fill(&mut self, data: &mut [f32], channels: usize, start: Instant) {
+        for (index, frame) in data.chunks_mut(channels).enumerate() {
             if self.played == self.quantum {
-                self.next();
+                let after = Duration::from_secs_f64(index as f64 / self.sample_rate);
+                self.next(start + after);
             }
             for (channel, sample) in frame.iter_mut().enumerate() {
                 *sample = self
@@ -123,6 +132,7 @@ impl Callback {
                 }
                 right.copy_from_slice(left);
             }
+            Source::Played => {}
             Source::Note => {
                 let second = (self.sample_rate / self.quantum as f64) as u64;
                 let note = match self.quanta % (2 * second) {
@@ -138,13 +148,15 @@ impl Callback {
         }
     }
 
-    /// Processes the next quantum.
-    fn next(&mut self) {
+    /// Processes the next quantum, which starts at `start`.
+    fn next(&mut self, start: Instant) {
         self.notes.clear();
         self.feed();
+        self.midi
+            .take(start, self.quantum, self.sample_rate, &mut self.notes);
         let [left_input, right_input] = &self.input;
         let input: [&[f32]; 2] = [left_input, right_input];
-        let input = if matches!(self.source, Source::Note) {
+        let input = if matches!(self.source, Source::Note | Source::Played) {
             &[][..]
         } else {
             &input[..]
@@ -162,6 +174,9 @@ impl Callback {
         if played.is_err() {
             left.fill(0.0);
             right.fill(0.0);
+        } else {
+            self.midi
+                .give(start, self.quantum, self.sample_rate, &self.produced);
         }
         if let Some(processing) = self.endpoint.last_processing() {
             self.processed.record(processing);

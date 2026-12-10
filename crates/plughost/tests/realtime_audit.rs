@@ -1,8 +1,9 @@
 //! The realtime endpoint's callback allocates and frees nothing in any path it takes, through real
 //! helper processes: stopped, priming and processing with events and automation, the dry fallback
 //! and its ramps, missed outputs and the crossfade back, a full ring and a callback of another
-//! size, a resync and the note offs that follow it, and an earlier slot's output events, those of
-//! a missed output too, delivered late or given up at a new generation. Run it
+//! size, a resync and the note offs that follow it, an earlier slot's output events, those of a
+//! missed output too, delivered late or given up at a new generation, and on macOS, notes taken
+//! from a MIDI input port's queue and output events given to a MIDI output port's. Run it
 //! with the `realtime-audit` feature; on macOS, building with `RTSAN_ENABLE=1` also makes
 //! RealtimeSanitizer abort on any allocation, lock or system call the callback makes. Build the
 //! helper and the test plugins first (see `support`).
@@ -348,7 +349,122 @@ fn the_realtime_callback_allocates_nothing() {
     );
     chain.stop_realtime().unwrap();
 
+    #[cfg(target_os = "macos")]
+    midi_ports::notes_from_an_input_port_go_through_the_chain_to_an_output_port();
+
     assert_eq!(plughost_core::audit::processing_allocations(), (0, 0));
+}
+
+/// A callback that joins MIDI ports to the endpoint, through CoreMIDI virtual ports the test makes.
+#[cfg(target_os = "macos")]
+mod midi_ports {
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use midir::os::unix::{VirtualInput, VirtualOutput};
+    use plughost::{
+        BlockContext, Event, Events, FallbackReason, PluginFormat, RealtimeConfig,
+        RealtimeEndpoint, RealtimeOutput,
+    };
+    use plughost_device::{MidiInput, MidiReceiver, MidiSender, message_time, quantum_offset};
+
+    use super::support::realtime::{PACE, QUANTUM};
+    use super::support::{prepare, routing, spawn};
+
+    /// The ports' sides the callback holds, and when its previous quantum started.
+    struct Midi {
+        receiver: MidiReceiver,
+        sender: MidiSender,
+        previous: Option<Instant>,
+    }
+
+    /// One callback, after the pace, that takes the messages that arrived into the quantum's
+    /// events and gives the chain's output events to the output port, inside the audit.
+    fn call(endpoint: &mut RealtimeEndpoint, midi: &mut Midi) -> RealtimeOutput {
+        thread::sleep(PACE);
+        let input = vec![vec![0.25f32; QUANTUM]; 2];
+        let input: Vec<&[f32]> = input.iter().map(Vec::as_slice).collect();
+        let mut output = vec![vec![0.0f32; QUANTUM]; 2];
+        let mut output: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
+        let mut events = Events::for_block();
+        let mut produced = Events::for_block();
+        let _audit = plughost_core::audit::processing();
+        let start = Instant::now();
+        let previous = midi.previous.replace(start);
+        while let Some(message) = midi.receiver.pop_before(start) {
+            let offset = previous.map_or(0, |previous| {
+                quantum_offset(message.arrival(), previous, QUANTUM, 48_000.0)
+            });
+            let mut bytes = [0; 3];
+            bytes[..message.bytes().len()].copy_from_slice(message.bytes());
+            let _ = events.push(Event::midi(offset, bytes));
+        }
+        let played = endpoint
+            .process_audio_f32(
+                &BlockContext::new(QUANTUM),
+                &input,
+                &mut output,
+                &[],
+                &events,
+                &mut produced,
+            )
+            .unwrap();
+        for event in &produced {
+            if let Some(bytes) = event.data.to_midi() {
+                let time = message_time(start, event.offset, QUANTUM, 48_000.0);
+                midi.sender.send(time, &bytes);
+            }
+        }
+        played
+    }
+
+    pub fn notes_from_an_input_port_go_through_the_chain_to_an_output_port() {
+        let name = |direction: &str| format!("plughost audit {direction} {}", std::process::id());
+        let mut source = midir::MidiOutput::new("test")
+            .unwrap()
+            .create_virtual(&name("input"))
+            .unwrap();
+        let (received, receiving) = mpsc::channel();
+        let _destination = midir::MidiInput::new("test")
+            .unwrap()
+            .create_virtual(
+                &name("output"),
+                move |_, bytes, ()| {
+                    let _ = received.send(bytes.to_vec());
+                },
+                (),
+            )
+            .unwrap();
+        let (_input, receiver) = MidiInput::open(&name("input")).unwrap();
+        let (_output, sender) = plughost_device::MidiOutput::open(&name("output")).unwrap();
+        let mut midi = Midi {
+            receiver,
+            sender,
+            previous: None,
+        };
+        let mut chain = spawn(&[routing(PluginFormat::Clap)]);
+        prepare(&mut chain);
+        let mut endpoint = chain
+            .realtime_endpoint(&RealtimeConfig::new(QUANTUM))
+            .unwrap();
+        chain.start_realtime().unwrap();
+        assert_eq!(
+            call(&mut endpoint, &mut midi),
+            RealtimeOutput::Fallback(FallbackReason::Priming)
+        );
+        source.send(&[0x90, 60, 100]).unwrap();
+        // The fixture sends the note back an octave up.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            assert!(Instant::now() < deadline, "the note did not come back");
+            call(&mut endpoint, &mut midi);
+            if receiving.try_iter().any(|bytes| bytes == [0x90, 72, 100]) {
+                break;
+            }
+        }
+        chain.stop_realtime().unwrap();
+    }
 }
 
 #[test]

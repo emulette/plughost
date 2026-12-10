@@ -382,6 +382,92 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_or_fails_on_a_lost_hel
     );
 }
 
+/// A run of the `routing` fixture, which sends each note it takes back an octave up, from a
+/// virtual source the test makes to a virtual destination it makes, whose source leaves while it
+/// plays.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
+fn midi_from_an_input_port_plays_the_plugin_and_its_output_goes_to_an_output_port() {
+    use std::io::BufRead;
+
+    use midir::os::unix::{VirtualInput, VirtualOutput};
+
+    const WAIT: Duration = Duration::from_secs(10);
+    let name = |direction: &str| format!("plughost run {direction} {}", std::process::id());
+    let mut source = midir::MidiOutput::new("test")
+        .unwrap()
+        .create_virtual(&name("input"))
+        .unwrap();
+    let (received, receiving) = std::sync::mpsc::channel();
+    let _destination = midir::MidiInput::new("test")
+        .unwrap()
+        .create_virtual(
+            &name("output"),
+            move |_, bytes, ()| {
+                let _ = received.send(bytes.to_vec());
+            },
+            (),
+        )
+        .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("routing.plughost-state");
+    let mut run = Command::new(env!("CARGO_BIN_EXE_plughost"))
+        .arg("run")
+        .arg(plugins().join("plughost-test-routing.clap"))
+        .args(["--no-editor", "--seconds", "4", "--json"])
+        .args([
+            "--midi-input",
+            &name("input"),
+            "--midi-output",
+            &name("output"),
+        ])
+        .arg("--state")
+        .arg(&state)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The lines for people go to stderr; the last before playing says how the run reports.
+    let mut people = std::io::BufReader::new(run.stderr.take().unwrap()).lines();
+    let mut opening = Vec::new();
+    while !opening
+        .last()
+        .is_some_and(|line: &String| line.starts_with("reporting every"))
+    {
+        opening.push(people.next().unwrap().unwrap());
+    }
+    assert!(
+        opening.contains(&format!(
+            "playing MIDI from {:?}, a quantum after it arrives",
+            name("input")
+        )),
+        "{opening:?}"
+    );
+    source.send(&[0x90, 60, 100]).unwrap();
+    let deadline = Instant::now() + WAIT;
+    let mut echoed = Vec::new();
+    while !echoed.contains(&vec![0x90, 72, 100]) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        echoed.push(receiving.recv_timeout(left).unwrap());
+    }
+    drop(source);
+    let rest: Vec<String> = people.map(Result::unwrap).collect();
+    let output = run.wait_with_output().unwrap();
+    assert!(output.status.success(), "{rest:?}");
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let disconnected = format!("MIDI input {:?} disconnected", name("input"));
+    assert!(
+        json["notes"]
+            .as_array()
+            .unwrap()
+            .contains(&disconnected.clone().into()),
+        "{json}"
+    );
+    assert!(rest.contains(&disconnected), "{rest:?}");
+}
+
 #[test]
 fn a_json_run_needs_its_seconds() {
     let directory = tempfile::tempdir().unwrap();

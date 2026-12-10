@@ -75,6 +75,7 @@ prints the report. `render --json` and `run --json --seconds <n>` print their re
 too, in a format not yet stable. `edit` opens the plugin's editor to look at and operate with
 nothing playing and no audio device, until you close its window. `run` plays the plugin through
 the default output device with its editor open and saves the plugin's state when you press Enter;
+`--midi-input` and `--midi-output` play it from a MIDI port and send what it outputs to another.
 `render --state <file>` renders with that state. `render` also plays a `.mid` file through an instrument, and `--events <file>`
 writes the events the instrument outputs to another one. The
 [command's README](https://github.com/emulette/plughost/blob/v0.3.1/crates/plughost-cli/README.md) lists every option.
@@ -189,6 +190,12 @@ When `events` come from a MIDI input device, `RealtimeConfig::new(QUANTUM).with_
 lets a VST3 plugin learn a knob: the MIDI controllers its MIDI mapping does not assign reach its
 MIDI learn. Leave it off for events from a sequence.
 
+[plughost-device](https://crates.io/crates/plughost-device) opens MIDI input and output ports for
+the callback without depending on plughost: each callback takes the messages that arrived during
+the previous quantum, places each with `quantum_offset` at the offset where it arrived, and gives
+`produced` to an output port with `message_time`, one quantum later. `plughost run --midi-input`
+joins the two this way.
+
 ## Shipping an app
 
 The example above uses its own executable as the helper. A signed and notarized macOS app ships
@@ -236,6 +243,7 @@ Most apps need only `plughost`, plus `plughost-helper` for the helper.
 | [plughost-cli](https://crates.io/crates/plughost-cli) | The `plughost` command |
 | [plughost-core](https://crates.io/crates/plughost-core) | Types shared by plughost and its helper, and the offline renderer |
 | [plughost-formats](https://crates.io/crates/plughost-formats) | VST3, Audio Unit and CLAP hosting inside your own process |
+| [plughost-device](https://crates.io/crates/plughost-device) | MIDI input and output devices timed to your audio callback, without the host |
 | [plughost-capture](https://crates.io/crates/plughost-capture) | macOS: capture a plugin editor's window, for example to stream it to a remote user |
 | [plughost-remote-sender](https://crates.io/crates/plughost-remote-sender) | macOS: serve remote editor sessions to a browser over WebRTC, with a management API |
 | [plughost-remote-receiver](https://www.npmjs.com/package/plughost-remote-receiver) (npm) | Work a remote editor session in the browser |
