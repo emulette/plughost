@@ -1,8 +1,8 @@
 name: Maintenance
 
 # Manual only. Fresh dependencies, the latest stable Rust and the advisory database are inputs we
-# do not control, so a push tier would redden unchanged commits and an unchanged tag could stop
-# publishing. Dispatch it before tagging a release.
+# do not control, so a push tier would redden unchanged commits. Dispatch it on the commit to be
+# tagged: the Release workflow publishes only a commit it passed.
 on:
   workflow_dispatch:
 

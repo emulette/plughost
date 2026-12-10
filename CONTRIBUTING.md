@@ -118,10 +118,11 @@ it:
 ## Releases
 
 The maintainer cuts releases. The workspace version and every place that names it move together,
-the `Unreleased` changelog section becomes a dated `## [X.Y.Z] - YYYY-MM-DD` heading, and the
-Maintenance workflow runs against fresh dependencies and advisories. Pushing the tag `vX.Y.Z` runs
-the Release workflow, which requires CI to have passed on the tagged revision, publishes the crates
-to crates.io in dependency order and creates the GitHub release from the changelog section.
+the `Unreleased` changelog section becomes a dated `## [X.Y.Z] - YYYY-MM-DD` heading, and CI and the
+Maintenance workflow, which runs against fresh dependencies and advisories, pass on the commit to be
+tagged. Pushing the tag `vX.Y.Z` runs the Release workflow, which requires those two runs to have
+passed on the tagged commit, publishes the crates to crates.io in dependency order and creates the
+GitHub release from the changelog section.
 
 ## License
 

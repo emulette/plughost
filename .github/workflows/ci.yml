@@ -17,7 +17,38 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # A commit that passed CI already, as a branch fast-forwarded into main has, is not verified
+  # again when it is pushed to main; the inputs are the same.
+  verified:
+    name: Find an earlier CI pass of the pushed commit
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.find.outputs.passed }}
+    steps:
+      - name: Look for a successful CI run of the commit
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          passed="$(gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&status=success&per_page=100" \
+            --jq "[.workflow_runs[] | select(.id != $RUN_ID) | .html_url] | first // empty")"
+          if [ -n "$passed" ]; then
+            printf 'CI passed on this commit in %s\n' "$passed"
+            echo passed=true >> "$GITHUB_OUTPUT"
+          else
+            echo passed=false >> "$GITHUB_OUTPUT"
+          fi
+
   verify:
+    needs: verified
+    if: ${{ !cancelled() && needs.verified.outputs.passed != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -71,6 +102,8 @@ jobs:
   # The browser package needs no native toolchain; Linux runs it.
   receiver:
     name: Receiver package
+    needs: verified
+    if: ${{ !cancelled() && needs.verified.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
