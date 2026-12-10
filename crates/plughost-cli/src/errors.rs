@@ -10,6 +10,8 @@ pub const SCAN_CACHE: &str = "could not create a temporary scan cache";
 pub const WRITE: &str = "could not write the report";
 pub const NO_EDIT_RESTORED: &str = "no edited parameter was restored";
 pub const NOT_CLEARED: &str = "reset left audio above the plugin's idle output";
+pub const NOT_DETERMINISTIC: &str =
+    "the output differs between two renders of the same input, each after a reset";
 pub const BYPASS_CHANGED: &str = "the host-bypassed output differs from the input";
 pub const EDITOR_SIZE_MISMATCH: &str =
     "the editor reports another size than the one it took from the host";

@@ -1204,6 +1204,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                         Variant::Endless => {
                             out + crate::HUM_LEVEL * (hum * std::f64::consts::TAU).sin() as f32
                         }
+                        Variant::UnseededNoise => out + crate::NOISE_LEVEL * noise(),
                         _ => out,
                     }
                 };
@@ -1252,6 +1253,25 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
             }
         }
     }
+}
+
+/// The `unseeded-noise` variant's noise, uniform in -1 to 1, from one generator for the process,
+/// which reset leaves running.
+fn noise() -> f32 {
+    use std::hash::{BuildHasher, Hasher};
+    static STATE: AtomicU64 = AtomicU64::new(0);
+    let mut state = STATE.load(Ordering::Relaxed);
+    if state == 0 {
+        state = std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish()
+            | 1;
+    }
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    STATE.store(state, Ordering::Relaxed);
+    (state >> 40) as f32 / (1u32 << 23) as f32 - 1.0
 }
 
 impl Processor<'_> {

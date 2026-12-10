@@ -14,6 +14,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 - `plughost check --strict` counts warnings as failures: a check with a warning exits with code 1 and its report's `passed` is `false`. Items keep their `"warning"` status, and without `--strict` warnings still pass.
 - `plughost check` item `block automation`: the block sizes of `block sizes`, with the first automatable parameter changed twice within blocks, so output that depends on where a change falls in its block, as from a plugin that takes a change from the start of its block, warns. The item is skipped for a class without an automatable parameter, and when `block sizes` already warned. `block sizes` also processes blocks of sizes from 1 to 512 frames.
+- `plughost check` item `determinism`: the same input rendered twice, each after a reset, must come out the same in every bit, so output that changes from render to render, as from unseeded random numbers, the clock, or an LFO whose phase reset leaves running, warns. The item is skipped when `reset` failed.
 
 ### Fixed
 

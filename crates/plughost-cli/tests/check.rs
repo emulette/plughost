@@ -332,6 +332,35 @@ fn output_that_depends_on_block_sizes_only_under_automation_is_reported() {
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn output_that_differs_between_renders_after_a_reset_is_reported() {
+    for bundle in [
+        "plughost-test-delay.vst3",
+        "plughost-test-delay.clap",
+        "plughost-test-synth.vst3",
+        "plughost-test-latency-change.vst3",
+    ] {
+        let (_, report) = report(bundle);
+        assert_eq!(
+            statuses(&report, "determinism"),
+            ["passed"],
+            "{bundle}: {report:#}"
+        );
+    }
+    // A reset that failed fails once, in `reset`.
+    let (_, failing) = report("plughost-test-reset-failure.vst3");
+    assert_eq!(statuses(&failing, "reset"), ["failed"], "{failing:#}");
+    assert_eq!(
+        statuses(&failing, "determinism"),
+        ["skipped"],
+        "{failing:#}"
+    );
+    let (code, report) = report("plughost-test-unseeded-noise.clap");
+    assert_eq!(code, 0, "{report:#}");
+    assert_eq!(statuses(&report, "determinism"), ["warning"], "{report:#}");
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn strict_fails_a_check_with_a_warning_and_keeps_the_item_a_warning() {
     let (code, strict) = report_with("plughost-test-block-steps.clap", &["--strict"]);
     assert_eq!(code, 1, "{strict:#}");

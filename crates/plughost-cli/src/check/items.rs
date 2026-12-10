@@ -9,7 +9,8 @@ use super::session::{
     ItemError, Session, difference, peak, prepare, render_input, render_signal, stream, tones,
 };
 use crate::errors::{
-    BYPASS_CHANGED, NO_EDIT_RESTORED, NOT_CLEARED, READ_BACK, STATE_CHANGED, STATE_NOT_RESTORED,
+    BYPASS_CHANGED, NO_EDIT_RESTORED, NOT_CLEARED, NOT_DETERMINISTIC, READ_BACK, STATE_CHANGED,
+    STATE_NOT_RESTORED,
 };
 use crate::report::Status;
 
@@ -282,6 +283,58 @@ pub fn reset(session: &mut Session) -> Result<Outcome, ItemError> {
     } else {
         Outcome::failed(format!("{NOT_CLEARED}: {detail}"))
     })
+}
+
+/// The same second of tones, or of the instrument's note, rendered twice, each after a reset,
+/// comes out the same in every bit. Each format's reset starts processing over, so output that
+/// changes from one render to the next comes from unseeded random numbers, the clock, or state
+/// such as an LFO's phase that reset leaves running. The render removes the latency and renders
+/// no tail, so both outputs are as long as the input. A reset that failed, as `reset_failed`
+/// says, is left to `reset`, so it does not fail twice.
+pub fn determinism(session: &mut Session, reset_failed: bool) -> Result<Outcome, ItemError> {
+    if reset_failed {
+        return Ok(Outcome::skipped(
+            "reset failed, as the reset item reports".to_owned(),
+        ));
+    }
+    let (buses, instrument) = (session.buses, session.instrument);
+    let chain = session.prepare(RATE)?;
+    let frames = RATE as usize;
+    let input = tones(buses.0.channels(), RATE, frames);
+    // The first render after preparing is the first audio since the plugin was activated and
+    // started processing, which a plugin may fade in from; it is left out, so both compared
+    // renders start from a reset alone.
+    let mut renders = Vec::new();
+    for _ in 0..3 {
+        // Reset also applies a latency the plugin changed while processing, which the render
+        // removes.
+        chain.reset()?;
+        renders.push(render_input(chain, &input, frames, instrument)?);
+    }
+    renders.remove(0);
+    let (first, second) = (&renders[0], &renders[1]);
+    let differing: Vec<usize> = first
+        .iter()
+        .zip(second)
+        .flat_map(|(a, b)| {
+            a.iter()
+                .zip(b)
+                .enumerate()
+                .filter(|(_, (a, b))| a.to_bits() != b.to_bits())
+                .map(|(frame, _)| frame)
+        })
+        .collect();
+    let samples: usize = first.iter().map(Vec::len).sum();
+    let Some(&earliest) = differing.iter().min() else {
+        return Ok(Outcome::passed(format!(
+            "two renders after a reset are the same in all {samples} samples"
+        )));
+    };
+    Ok(Outcome::warning(format!(
+        "{NOT_DETERMINISTIC}: {} of {samples} samples differ, the first at frame {earliest}, by up to {:.2e}",
+        differing.len(),
+        difference(first, second)
+    )))
 }
 
 /// With the host bypass on, the main output is the main input delayed by the latency, which a

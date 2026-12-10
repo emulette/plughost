@@ -176,7 +176,9 @@ fn check_class(
         let result = corrupt::corrupt_state(&mut session, info);
         record(&mut session, "corrupt state", None, result);
         let result = items::reset(&mut session);
-        record(&mut session, "reset", None, result);
+        let reset_failed = record(&mut session, "reset", None, result);
+        let result = items::determinism(&mut session, reset_failed);
+        record(&mut session, "determinism", None, result);
         let result = items::host_bypass(&mut session);
         record(&mut session, "host bypass", None, result);
         let result = blocks::block_sizes(&mut session);

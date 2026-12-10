@@ -42,6 +42,7 @@ Runs each class of the target through its format's own API:
 | `latency` | The reported latency and tail, and a latency change reported while processing |
 | `state (project)`, `state (preset)` | State saved and restored into a new instance |
 | `reset` | Reset leaves no audio above the plugin's idle output |
+| `determinism` | The same input rendered twice, each after a reset, comes out the same in every bit |
 | `host bypass` | The host bypass |
 | `parameters` | Automatable parameters read back what was written |
 | `editor` | Opened and closed 5 times without taking the focus; when it takes host sizes, asked for a tiny and a huge size to see that it reports the size it took, then asked for the size it opened at before it closes |
@@ -57,6 +58,13 @@ Runs each class of the target through its format's own API:
   and keeps processing; it fails on a crash, a hang, or NaN or infinite output. An Audio Unit
   restored through `AUAudioUnit` cannot report a refusal, so it fails when a writable parameter
   that had a value in its range is left without one.
+- **determinism** warns when the two renders differ in any bit, as from unseeded random numbers,
+  the clock, or modulation such as an LFO whose phase reset leaves running: a reset asks the plugin
+  to start processing over (CLAP's names oscillators, envelopes and LFOs; a VST3 plugin is
+  deactivated and activated again). A plugin with deliberate noise, such as an analog emulation or
+  dither, warns too. A first render after a reset, the first audio since the plugin started
+  processing, is left out of the comparison. The renders remove the latency and render no tail, so
+  both are as long as the input. It is skipped when `reset` failed.
 - **block sizes** warns when the outputs differ by more than float rounding; NaN or infinite
   output fails.
 - **block automation** changes the first automatable parameter, continuous ones first, twice

@@ -47,7 +47,9 @@
 //! refuse every state it is given to restore, so a helper that saved it once dies at the next
 //! save and none can take its place from that state. The CLAP side of `block-start-automation`
 //! takes each gain change from the start of the block that holds it, so its output depends on the
-//! block sizes only while the gain changes within blocks.
+//! block sizes only while the gain changes within blocks. The CLAP side of `unseeded-noise` adds
+//! noise of [`NOISE_LEVEL`] from a generator seeded from the process's random hasher keys and
+//! never seeded again, so no two renders are the same, reset or not.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is
@@ -117,6 +119,8 @@ pub const DC_OFFSET: f32 = 0.05;
 /// The pitch and level of the hum the `endless` variant's CLAP side adds, input or not.
 pub const HUM_PITCH: f64 = 50.0;
 pub const HUM_LEVEL: f32 = 1e-3;
+/// The peak of the noise the `unseeded-noise` variant's CLAP side adds, input or not.
+pub const NOISE_LEVEL: f32 = 1e-3;
 
 /// VST3 parameters: the output gain, whether the last restored state was marked as project
 /// state (read-only), and the MIDI controller mapped to the gain (0: volume, 1: expression).
