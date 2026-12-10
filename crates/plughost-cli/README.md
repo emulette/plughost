@@ -107,16 +107,19 @@ which prints no report.
 | `passed` | `true` when no item failed (or, with `--strict`, warned), as exit code 0 says |
 
 Each class has `id` (its class ID), `format` (`"vst3"`, `"clap"` or `"audio-unit"`), `name`,
-`vendor`, `version`, `kind` (`"effect"` or `"instrument"`) and `items`, in the order they ran. Each
+`vendor`, `version`, `kind` and `items`, in the order they ran. `kind` is `"effect"`,
+`"instrument"`, `"midi-effect"` (a CLAP `note-effect` without `audio-effect`, or an Audio Unit MIDI
+processor, `aumi`) or `"music-effect"` (a CLAP `audio-effect` that is also a `note-effect`, or an
+Audio Unit music effect, `aumf`); a VST3 MIDI effect is an `"effect"`. Each
 item has `name` (as in the table above), `sample_rate` (in Hz, on `process` items only), `status`
 (`"passed"`, `"warning"`, `"failed"` or `"skipped"`) and `detail`, a text for people that any
 release may word differently.
 
-Within schema 2 the report only gains fields and items; ignore the ones you do not know. Removing
-or renaming a field or an item, changing a field's type or what a value means, or adding a status
-takes a new schema, and comes only in a release that changes plughost-cli's minor version while it
-is 0.x, and its major version from 1.0 on. Whitespace and the order of fields are not part of the
-format: parse the JSON rather than match its text.
+Within schema 2 the report only gains fields, items and kinds; ignore the ones you do not know.
+Removing or renaming a field or an item, changing a field's type or what a value means, or adding a
+status takes a new schema, and comes only in a release that changes plughost-cli's minor version
+while it is 0.x, and its major version from 1.0 on. Whitespace and the order of fields are not part
+of the format: parse the JSON rather than match its text.
 
 ## edit
 

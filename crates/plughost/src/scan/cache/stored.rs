@@ -35,6 +35,8 @@ struct StoredClass {
 enum StoredPluginKind {
     Effect,
     Instrument,
+    MidiEffect,
+    MusicEffect,
 }
 
 /// The failure categories, by name.
@@ -125,6 +127,8 @@ impl From<&PluginInfo> for StoredClass {
             sdk_version: info.sdk_version.clone(),
             kind: match info.kind {
                 PluginKind::Instrument => StoredPluginKind::Instrument,
+                PluginKind::MidiEffect => StoredPluginKind::MidiEffect,
+                PluginKind::MusicEffect => StoredPluginKind::MusicEffect,
                 // As for failures: the core crate's version names all of its kinds.
                 _ => StoredPluginKind::Effect,
             },
@@ -138,6 +142,8 @@ impl From<StoredClass> for PluginInfo {
         let kind = match class.kind {
             StoredPluginKind::Effect => PluginKind::Effect,
             StoredPluginKind::Instrument => PluginKind::Instrument,
+            StoredPluginKind::MidiEffect => PluginKind::MidiEffect,
+            StoredPluginKind::MusicEffect => PluginKind::MusicEffect,
         };
         let mut info = PluginInfo::new(class.id, class.name, kind);
         info.vendor = class.vendor;

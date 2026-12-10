@@ -113,6 +113,21 @@ fn a_hang_while_scanning_fails_the_scan_after_the_timeout() {
     assert_eq!(report["classes"], serde_json::json!([]));
 }
 
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn midi_effects_have_kinds_of_their_own() {
+    for (bundle, kind) in [
+        ("plughost-test-routing-note-effect.clap", "midi-effect"),
+        #[cfg(target_os = "macos")]
+        ("plughost-test-au-midi.component", "midi-effect"),
+        #[cfg(target_os = "macos")]
+        ("plughost-test-au-music.component", "music-effect"),
+    ] {
+        let (_, report) = report(bundle);
+        assert_eq!(report["classes"][0]["kind"], kind, "{bundle}: {report:#}");
+    }
+}
+
 /// A state file in the repository: `delay.plughost-state`, which the CLAP delay saved with its
 /// gain at 0.25, or `delay-unreadable.plughost-state`, of the same class with the gain as a
 /// 32-bit float, which the delay cannot read.

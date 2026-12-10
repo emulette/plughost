@@ -29,8 +29,17 @@ fn outcomes_read_back_from_the_cache_form() {
     instrument.version = "1.2.3".into();
     instrument.sdk_version = "VST 3.7".into();
     instrument.categories = vec!["Instrument".into(), "Synth".into()];
+    let mut midi_effect = entry_info("midi effect");
+    midi_effect.kind = plughost_core::PluginKind::MidiEffect;
+    let mut music_effect = entry_info("music effect");
+    music_effect.kind = plughost_core::PluginKind::MusicEffect;
     for outcome in [
-        ScanOutcome::Found(vec![instrument, entry_info("effect")]),
+        ScanOutcome::Found(vec![
+            instrument,
+            entry_info("effect"),
+            midi_effect,
+            music_effect,
+        ]),
         ScanOutcome::Failed(plughost_core::Failure::new(
             plughost_core::FailureKind::TimedOut,
             "stalled",

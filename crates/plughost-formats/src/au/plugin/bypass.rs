@@ -7,7 +7,10 @@ use plughost_core::{BypassState, PluginKind, Support};
 use super::{AuError, Plugin};
 
 fn support(unit: &AUAudioUnit, kind: PluginKind) -> Support {
-    if kind != PluginKind::Effect {
+    if !matches!(
+        kind,
+        PluginKind::Effect | PluginKind::MidiEffect | PluginKind::MusicEffect
+    ) {
         return Support::Unsupported;
     }
     let Some(bridge) = unit.downcast_ref::<AUAudioUnitV2Bridge>() else {

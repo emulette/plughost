@@ -1104,6 +1104,8 @@ remote!(PluginInfoDef, crate::PluginInfo);
 pub(super) enum PluginKindDef {
     Effect,
     Instrument,
+    MidiEffect,
+    MusicEffect,
 }
 remote!(PluginKindDef, crate::PluginKind);
 

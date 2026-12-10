@@ -96,7 +96,11 @@ its arguments, starting with the helper executable.
 - **Discovery.** `Scanner::discover` reads metadata and the cache without loading code;
   `scan`, `retry` and `inspect` load bundles in helpers. Two consecutive failures of an
   unchanged bundle exclude it until `retry`. Persist a `PluginId`, not a path, and resolve it
-  with `Catalog::resolve`.
+  with `Catalog::resolve`. `PluginInfo::kind` comes from metadata: `Instrument`, `Effect`,
+  `MidiEffect` (CLAP `note-effect` without `audio-effect`, Audio Unit `aumi`) or `MusicEffect`
+  (CLAP `audio-effect` with `note-effect`, Audio Unit `aumf`); a CLAP `instrument` is always an
+  `Instrument`. VST3 names no MIDI effects, so a VST3 MIDI effect is an `Effect`. Match it with a
+  wildcard arm.
 - **Audio.** `Chain::prepare_audio` takes a `RoutedChainConfig`; `Chain::main_bus_config`
   builds the common serial stereo case. Process blocks with `Chain::process_audio_*`, render
   offline with `render`, or play in realtime through `Chain::realtime_endpoint`. A slot may have

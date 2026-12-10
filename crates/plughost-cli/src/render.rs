@@ -229,7 +229,9 @@ pub fn render(
         (false, PluginKind::Instrument) => {
             return Err(ToolError::message(INSTRUMENT_RENDER.to_owned()));
         }
-        (true, PluginKind::Effect) => return Err(ToolError::message(EFFECT_MIDI.to_owned())),
+        (true, kind) if kind != PluginKind::Instrument => {
+            return Err(ToolError::message(EFFECT_MIDI.to_owned()));
+        }
         _ => {}
     }
     let slot = match &arguments.state {

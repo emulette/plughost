@@ -12,9 +12,16 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 ### Added
 
+- `PluginKind::MidiEffect` and `PluginKind::MusicEffect`, so an application can pick MIDI effects from a scan or the cache without loading them. A CLAP plugin with the `note-effect` feature and without `audio-effect`, and an Audio Unit MIDI processor (`aumi`), are MIDI effects; an audio effect that also takes notes, an Audio Unit music effect (`aumf`) or a CLAP plugin with both `audio-effect` and `note-effect` such as a vocoder, is a music effect. A CLAP plugin with the `instrument` feature is an instrument whatever else it declares. The kind still comes from metadata alone; VST3 has no sub-category for MIDI effects, so a VST3 MIDI effect is still an `Effect`. `plughost check` names them, and its JSON report's `kind` is `"midi-effect"` or `"music-effect"` for them: schema 2 gains these values, so a reader of the report should accept kinds it does not know.
 - `plughost check --strict` counts warnings as failures: a check with a warning exits with code 1 and its report's `passed` is `false`. Items keep their `"warning"` status, and without `--strict` warnings still pass.
 - `plughost check` item `block automation`: the block sizes of `block sizes`, with the first automatable parameter changed twice within blocks, so output that depends on where a change falls in its block, as from a plugin that takes a change from the start of its block, warns. The item is skipped for a class without an automatable parameter, and when `block sizes` already warned. `block sizes` also processes blocks of sizes from 1 to 512 frames.
 - `plughost check` item `determinism`: the same input rendered twice, each after a reset, must come out the same in every bit, so output that changes from render to render, as from unseeded random numbers, the clock, or an LFO whose phase reset leaves running, warns. The item is skipped when `reset` failed.
+
+### Changed
+
+- `PluginKind::Effect` is an audio effect: Audio Unit MIDI processors and music effects and CLAP plugins with the `note-effect` feature are no longer `Effect` but `MidiEffect` or `MusicEffect`, so an application that picks effects by `PluginKind::Effect` no longer finds them there.
+- Scan caches written by earlier versions are not read: the first scan loads every bundle again to find its kind, and bundles excluded after failing twice are tried again.
+- Helper protocol 56.
 
 ### Fixed
 

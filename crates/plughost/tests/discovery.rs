@@ -111,7 +111,7 @@ fn static_metadata_never_substitutes_for_native_inspection_or_native_cache() {
     assert_eq!(fs::read(&cache).unwrap(), saved);
     // A cache of an earlier schema is not read; even successes must be rechecked.
     let mut legacy: serde_json::Value = serde_json::from_slice(&saved).unwrap();
-    legacy["schema"] = 2.into();
+    legacy["schema"] = 3.into();
     fs::write(&cache, serde_json::to_vec(&legacy).unwrap()).unwrap();
     assert_eq!(scanner.discover().bundles[0].source, Source::ModuleInfo);
     assert_eq!(
@@ -141,6 +141,69 @@ fn static_metadata_never_substitutes_for_native_inspection_or_native_cache() {
         classes(&retried.outcome)[0].id.class_id().as_str(),
         ROUTING_ID
     );
+}
+
+/// Scans copies of the fixtures `expected` names and checks each class's kind as scanned and as
+/// read back from the cache.
+fn assert_kinds(expected: &[(&str, plughost::PluginKind)]) {
+    let directory = tempfile::tempdir().unwrap();
+    for (name, _) in expected {
+        let bundle = directory.path().join(name);
+        #[cfg(target_os = "windows")]
+        if name.ends_with(".vst3") {
+            // The Windows fixture is a single module; use the standard directory bundle layout.
+            let native = bundle.join("Contents/x86_64-win").join(name);
+            fs::create_dir_all(native.parent().unwrap()).unwrap();
+            copy(&plugins().join(name), &native);
+            continue;
+        }
+        copy(&plugins().join(name), &bundle);
+    }
+    let kinds = |catalog: &plughost::Catalog, source: Source| {
+        for (name, kind) in expected {
+            let scan = catalog
+                .bundles
+                .iter()
+                .find(|scan| scan.path.file_name() == Some(name.as_ref()))
+                .unwrap();
+            assert_eq!(scan.source, source, "{name}");
+            let kinds: Vec<_> = classes(&scan.outcome).iter().map(|c| c.kind).collect();
+            assert_eq!(kinds, [*kind], "{name}");
+        }
+    };
+    let scanner = Scanner::new(&helper(), &directory.path().join("cache.json"))
+        .directories(vec![directory.path().to_owned()]);
+    kinds(&scanner.scan(&|_| {}).unwrap(), Source::Loaded);
+    kinds(&scanner.discover(), Source::Cache);
+}
+
+#[test]
+#[ignore = "needs helper and routing VST3/CLAP fixtures"]
+fn a_clap_note_effect_is_a_midi_effect_and_a_vst3_one_an_effect() {
+    assert_kinds(&[
+        (
+            "plughost-test-routing-note-effect.clap",
+            plughost::PluginKind::MidiEffect,
+        ),
+        // VST3 has no sub-category for MIDI effects.
+        ("plughost-test-routing.vst3", plughost::PluginKind::Effect),
+    ]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs helper and AU fixtures"]
+fn audio_unit_midi_processors_and_music_effects_have_kinds_of_their_own() {
+    assert_kinds(&[
+        (
+            "plughost-test-au-midi.component",
+            plughost::PluginKind::MidiEffect,
+        ),
+        (
+            "plughost-test-au-music.component",
+            plughost::PluginKind::MusicEffect,
+        ),
+    ]);
 }
 
 #[test]

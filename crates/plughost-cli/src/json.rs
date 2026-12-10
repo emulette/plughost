@@ -75,10 +75,11 @@ impl Class {
             name: info.name.clone(),
             vendor: info.vendor.clone(),
             version: info.version.clone(),
-            kind: if info.kind == PluginKind::Instrument {
-                "instrument"
-            } else {
-                "effect"
+            kind: match info.kind {
+                PluginKind::Instrument => "instrument",
+                PluginKind::MidiEffect => "midi-effect",
+                PluginKind::MusicEffect => "music-effect",
+                _ => "effect",
             },
         }
     }

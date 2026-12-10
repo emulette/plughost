@@ -188,14 +188,25 @@ impl PluginRef {
     }
 }
 
-/// Broad native classification used in discovery results.
+/// Broad native classification used in discovery results, from the class's metadata: an Audio
+/// Unit's component type, a CLAP plugin's features or a VST3 class's sub-categories.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PluginKind {
-    /// An audio or MIDI effect.
+    /// An audio effect. VST3 has no sub-category for MIDI effects, so a VST3 MIDI effect is an
+    /// `Effect` too.
     Effect,
-    /// A sound-generating instrument.
+    /// A sound-generating instrument. A CLAP plugin with the `instrument` feature is one whatever
+    /// other features it has.
     Instrument,
+    /// An effect that processes notes or MIDI rather than audio: a CLAP plugin with the
+    /// `note-effect` feature and without `audio-effect`, or an Audio Unit MIDI processor
+    /// (`aumi`).
+    MidiEffect,
+    /// An audio effect that also takes notes or MIDI: a CLAP plugin with both the `audio-effect`
+    /// and `note-effect` features, such as a vocoder or harmonizer, or an Audio Unit music effect
+    /// (`aumf`).
+    MusicEffect,
 }
 
 /// A plugin class as its format describes it.

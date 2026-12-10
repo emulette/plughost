@@ -97,15 +97,20 @@ pub(crate) fn plugin_info(
         .map_or((String::new(), full_name.to_owned()), |(v, n)| {
             (v.to_owned(), n.to_owned())
         });
-    let instrument = description.componentType == kAudioUnitType_MusicDevice;
+    let kind = [
+        (kAudioUnitType_MusicDevice, PluginKind::Instrument),
+        (kAudioUnitType_MIDIProcessor, PluginKind::MidiEffect),
+        (kAudioUnitType_MusicEffect, PluginKind::MusicEffect),
+    ]
+    .into_iter()
+    .find_map(|(component_type, kind)| {
+        (description.componentType == component_type).then_some(kind)
+    })
+    .unwrap_or(PluginKind::Effect);
     let mut plugin_info = PluginInfo::new(
         PluginId::new(PluginFormat::AudioUnit, class_id(description)),
         name,
-        if instrument {
-            PluginKind::Instrument
-        } else {
-            PluginKind::Effect
-        },
+        kind,
     );
     plugin_info.vendor = vendor;
     plugin_info.version = format!(
@@ -115,7 +120,14 @@ pub(crate) fn plugin_info(
         version & 0xFF
     );
     plugin_info.sdk_version = if v3 { "AUv3" } else { "AUv2" }.to_owned();
-    plugin_info.categories = vec![if instrument { "Instrument" } else { "Fx" }.to_owned()];
+    plugin_info.categories = vec![
+        if kind == PluginKind::Instrument {
+            "Instrument"
+        } else {
+            "Fx"
+        }
+        .to_owned(),
+    ];
     plugin_info
 }
 
@@ -162,9 +174,7 @@ mod tests {
 
     #[test]
     fn midi_processor_registration_is_visible_without_instantiation() {
-        use objc2_audio_toolbox::{
-            AudioComponentPlugInInterface, AudioComponentRegister, kAudioUnitType_MIDIProcessor,
-        };
+        use objc2_audio_toolbox::{AudioComponentPlugInInterface, AudioComponentRegister};
         use std::sync::atomic::{AtomicUsize, Ordering};
         static INSTANTIATIONS: AtomicUsize = AtomicUsize::new(0);
         extern "C-unwind" fn factory(
@@ -203,7 +213,7 @@ mod tests {
         assert_eq!(info.name, "MIDI registration fixture");
         assert_eq!(info.vendor, "plughost");
         assert_eq!(info.version, "1.2.3");
-        assert_eq!(info.kind, PluginKind::Effect);
+        assert_eq!(info.kind, PluginKind::MidiEffect);
         let direct = super::component(desc).unwrap();
         assert_eq!(direct.id.class_id().as_str(), info.id.class_id().as_str());
         assert_eq!(direct.name, info.name);

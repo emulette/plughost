@@ -93,6 +93,7 @@ component plughost-test-au-crash aufx ptcr "plughost: test AU crash"
 component plughost-test-au-hang aufx pthg "plughost: test AU hang"
 component plughost-test-au-keep aufx ptkp "plughost: test AU keep"
 component plughost-test-au-midi aumi ptmi "plughost: test AU MIDI"
+component plughost-test-au-music aumf ptmf "plughost: test AU music"
 
 cargo build --release --locked -p plughost-test-synth --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
 for extension in vst3 clap; do
@@ -111,6 +112,7 @@ package "$root/target/release/libplughost_test_routing.dylib" plughost-test-rout
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-fixed-ports clap
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-counts clap
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-restart-on-activate clap
+package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-note-effect clap
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-strict vst3
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-no-controller vst3
 

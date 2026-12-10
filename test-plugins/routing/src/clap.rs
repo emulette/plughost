@@ -88,7 +88,11 @@ impl Plugin for Fixture {
 impl DefaultPluginFactory for Fixture {
     fn get_descriptor() -> PluginDescriptor {
         PluginDescriptor::new("com.studio.plughost.test-routing", "plughost test routing")
-            .with_features([clack_plugin::plugin::features::AUDIO_EFFECT])
+            .with_features([if NOTE_EFFECT.load(std::sync::atomic::Ordering::Relaxed) {
+                clack_plugin::plugin::features::NOTE_EFFECT
+            } else {
+                clack_plugin::plugin::features::AUDIO_EFFECT
+            }])
     }
     fn new_shared(_host: HostSharedHandle<'_>) -> Result<Shared, PluginError> {
         Ok(Shared {
@@ -272,6 +276,8 @@ static COUNTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 /// restarted each time it activates.
 static RESTART_ON_ACTIVATE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+/// The `routing-note-effect` bundle declares the `note-effect` feature instead of `audio-effect`.
+static NOTE_EFFECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub struct RoutingEntry(SinglePluginEntry<Fixture>);
 impl Entry for RoutingEntry {
@@ -293,6 +299,10 @@ impl Entry for RoutingEntry {
         );
         RESTART_ON_ACTIVATE.store(
             named(b"routing-restart-on-activate"),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        NOTE_EFFECT.store(
+            named(b"routing-note-effect"),
             std::sync::atomic::Ordering::Relaxed,
         );
         SinglePluginEntry::new(path).map(Self)

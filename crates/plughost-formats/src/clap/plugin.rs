@@ -51,6 +51,24 @@ use crate::hosted::{EditorRequest, EditorView, ResizeRequest};
 use parameter_cache::ParameterCache;
 
 const INSTRUMENT: &str = "instrument";
+const AUDIO_EFFECT: &str = "audio-effect";
+const NOTE_EFFECT: &str = "note-effect";
+
+/// The kind a plugin's features declare: an instrument whatever else it declares, a music effect
+/// when it processes audio and takes notes, as a vocoder or harmonizer does, and a MIDI effect
+/// when it takes notes only.
+fn kind(features: &[String]) -> PluginKind {
+    let has = |feature| features.iter().any(|f| f == feature);
+    if has(INSTRUMENT) {
+        PluginKind::Instrument
+    } else if has(NOTE_EFFECT) && has(AUDIO_EFFECT) {
+        PluginKind::MusicEffect
+    } else if has(NOTE_EFFECT) {
+        PluginKind::MidiEffect
+    } else {
+        PluginKind::Effect
+    }
+}
 
 fn text(value: Option<&std::ffi::CStr>) -> String {
     value
@@ -67,11 +85,7 @@ pub(super) fn info(descriptor: &PluginDescriptor) -> Option<PluginInfo> {
         let mut plugin_info = PluginInfo::new(
             PluginId::new(PluginFormat::Clap, descriptor.id()?.to_str().ok()?),
             text(descriptor.name()),
-            if categories.iter().any(|c| c == INSTRUMENT) {
-                PluginKind::Instrument
-            } else {
-                PluginKind::Effect
-            },
+            kind(&categories),
         );
         plugin_info.vendor = text(descriptor.vendor());
         plugin_info.version = text(descriptor.version());
@@ -985,6 +999,29 @@ mod layout_tests {
                 .map(clap_speaker)
                 .collect();
             assert_eq!(surround_order(layout), speakers.as_deref(), "{layout:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod kind_tests {
+    use super::*;
+
+    #[test]
+    fn features_declare_the_kind() {
+        for (features, expected) in [
+            (&["audio-effect"][..], PluginKind::Effect),
+            (&["note-effect"], PluginKind::MidiEffect),
+            (&["audio-effect", "note-effect"], PluginKind::MusicEffect),
+            (&["instrument", "note-effect"], PluginKind::Instrument),
+            (
+                &["instrument", "audio-effect", "note-effect"],
+                PluginKind::Instrument,
+            ),
+            (&[], PluginKind::Effect),
+        ] {
+            let features: Vec<String> = features.iter().map(|f| (*f).to_owned()).collect();
+            assert_eq!(kind(&features), expected, "{features:?}");
         }
     }
 }

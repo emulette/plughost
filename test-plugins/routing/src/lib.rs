@@ -17,6 +17,8 @@
 //! no CLAP audio port activation, and the `routing-counts` bundle reports `u32::MAX` CLAP
 //! parameters, note outputs and audio port configurations. The `routing-restart-on-activate`
 //! bundle reports changed CLAP parameter values and asks to be restarted each time it activates.
+//! The `routing-note-effect` bundle declares the CLAP `note-effect` feature instead of
+//! `audio-effect`.
 //! Notes and their expressions on `EXPRESSION_PORT` leave unchanged: CLAP note and note
 //! expression events, and VST3 notes, poly pressure and note expression values.
 //! The VST3 processor and controller are separate COM objects. Preparation requires a two-way
