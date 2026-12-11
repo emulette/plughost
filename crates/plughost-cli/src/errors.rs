@@ -107,5 +107,8 @@ pub const MCP_ARGUMENTS: &str = "the arguments are not the command's";
 pub const MCP_SESSIONS: &str = "no more chains may be open at once than";
 pub const MCP_TASK: &str = "the tool's work ended without a result";
 pub const NO_HANDLE: &str = "no open chain has the handle";
+pub const MCP_ARGUMENTS_WITH_HANDLE: &str =
+    "a call on a handle takes the tool's own fields; `arguments` are for a call without one";
+pub const MCP_FIELDS_WITHOUT_HANDLE: &str = "a call without a handle takes the command's options in `arguments`; the tool's other fields need a `handle`";
 pub const MCP_NO_SLOT: &str = "the handle's chain has no slot";
 pub const MCP_NO_OUT: &str = "a picture of a handle's editor needs `out`, the PNG file to write";

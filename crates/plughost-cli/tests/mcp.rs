@@ -144,6 +144,26 @@ fn arguments_that_are_not_the_command_s_and_handles_never_opened_fail_in_the_too
         client.fail(tool, json!({"handle": 7}), schema);
     }
     client.fail("params", json!({"handle": 7, "get": ["0"]}), "params");
+    // A call either works on a handle with the tool's fields or runs the command with its
+    // arguments; one that mixes them is refused, not left half read.
+    let mixed = [
+        ("params", json!({"arguments": ["x.clap"], "set": ["0=0.9"]})),
+        (
+            "state",
+            json!({"handle": 7, "arguments": ["x.clap", "--save", "x.state"]}),
+        ),
+        (
+            "preset",
+            json!({"arguments": ["x.clap"], "export": "x.vstpreset"}),
+        ),
+        (
+            "screenshot",
+            json!({"arguments": ["x.clap"], "out": "x.png"}),
+        ),
+    ];
+    for (tool, arguments) in mixed {
+        client.fail(tool, arguments, tool);
+    }
     client.fail("edit", json!({"handle": 7, "open": true}), "mcp-edit");
 }
 

@@ -23,8 +23,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::errors::{
-    CHAIN, EDITOR, MCP_ARGUMENTS, MCP_NO_OUT, MCP_NO_SLOT, MCP_SERVE, MCP_SESSIONS, MCP_TASK,
-    NO_HANDLE, SLOTS_IT_HAS, STATE_RESTORE,
+    CHAIN, EDITOR, MCP_ARGUMENTS, MCP_ARGUMENTS_WITH_HANDLE, MCP_FIELDS_WITHOUT_HANDLE, MCP_NO_OUT,
+    MCP_NO_SLOT, MCP_SERVE, MCP_SESSIONS, MCP_TASK, NO_HANDLE, SLOTS_IT_HAS, STATE_RESTORE,
 };
 use crate::json::{self, Class, Output};
 use crate::open::Plugin;
@@ -149,17 +149,16 @@ struct EditRequest {
 struct ParamsRequest {
     /// A handle `open` returned, to work on its chain; the command's `arguments` otherwise
     handle: Option<u64>,
-    /// The slot, counted from 0
-    #[serde(default)]
-    slot: usize,
-    /// Parameters to read, by ID or title; all of them when empty
+    /// With `handle`: the slot, counted from 0; 0 when not given
+    slot: Option<usize>,
+    /// With `handle`: parameters to read, by ID or title; all of them when empty
     #[serde(default)]
     get: Vec<String>,
-    /// Values to write, as `<ID or title>=<value>`, the value normalized, `plain:<number>` or
+    /// With `handle`: values to write, as `<ID or title>=<value>`, the value normalized, `plain:<number>` or
     /// `text:<text>`
     #[serde(default)]
     set: Vec<String>,
-    /// The command's arguments without a handle
+    /// Without `handle`: the command's arguments; the other fields then stay out
     #[serde(default)]
     arguments: Vec<String>,
 }
@@ -168,17 +167,15 @@ struct ParamsRequest {
 struct StateRequest {
     /// A handle `open` returned, to work on its chain; the command's `arguments` otherwise
     handle: Option<u64>,
-    /// The slot, counted from 0
-    #[serde(default)]
-    slot: usize,
-    /// Restore the plugin from this state file first
+    /// With `handle`: the slot, counted from 0; 0 when not given
+    slot: Option<usize>,
+    /// With `handle`: restore the plugin from this state file first
     load: Option<PathBuf>,
-    /// Save the plugin's state to this file
+    /// With `handle`: save the plugin's state to this file
     save: Option<PathBuf>,
-    /// The state restored and saved: `project`, or `preset`
-    #[serde(default)]
-    purpose: Purpose,
-    /// The command's arguments without a handle
+    /// With `handle`: the state restored and saved, `project`, the default, or `preset`
+    purpose: Option<Purpose>,
+    /// Without `handle`: the command's arguments; the other fields then stay out
     #[serde(default)]
     arguments: Vec<String>,
 }
@@ -187,16 +184,15 @@ struct StateRequest {
 struct PresetRequest {
     /// A handle `open` returned, to work on its chain; the command's `arguments` otherwise
     handle: Option<u64>,
-    /// The slot, counted from 0
-    #[serde(default)]
-    slot: usize,
-    /// Select the factory preset or program with this name
+    /// With `handle`: the slot, counted from 0; 0 when not given
+    slot: Option<usize>,
+    /// With `handle`: select the factory preset or program with this name
     factory: Option<String>,
-    /// Load this native preset file
+    /// With `handle`: load this native preset file
     import: Option<PathBuf>,
-    /// Save the plugin's preset as a native preset file
+    /// With `handle`: save the plugin's preset as a native preset file
     export: Option<PathBuf>,
-    /// The command's arguments without a handle
+    /// Without `handle`: the command's arguments; the other fields then stay out
     #[serde(default)]
     arguments: Vec<String>,
 }
@@ -205,21 +201,72 @@ struct PresetRequest {
 struct ScreenshotRequest {
     /// A handle `open` returned, to work on its chain; the command's `arguments` otherwise
     handle: Option<u64>,
-    /// The slot, counted from 0
-    #[serde(default)]
-    slot: usize,
-    /// The PNG file to write
+    /// With `handle`: the slot, counted from 0; 0 when not given
+    slot: Option<usize>,
+    /// With `handle`: the PNG file to write
     out: Option<PathBuf>,
-    /// How long a closed editor draws, once opened, before the picture, in milliseconds
-    #[serde(default = "default_wait")]
-    wait: u64,
-    /// The command's arguments without a handle
+    /// With `handle`: how long a closed editor draws, once opened, before the picture, in
+    /// milliseconds; 1000 when not given
+    wait: Option<u64>,
+    /// Without `handle`: the command's arguments; the other fields then stay out
     #[serde(default)]
     arguments: Vec<String>,
 }
 
-fn default_wait() -> u64 {
-    1000
+/// How long a closed editor draws before its picture, in milliseconds, when no `wait` is given.
+const WAIT: u64 = 1000;
+
+/// Whether a request gives a field that only a call on a handle reads.
+trait HandleFields {
+    fn handle_fields(&self) -> bool;
+}
+
+impl HandleFields for ParamsRequest {
+    fn handle_fields(&self) -> bool {
+        self.slot.is_some() || !self.get.is_empty() || !self.set.is_empty()
+    }
+}
+
+impl HandleFields for StateRequest {
+    fn handle_fields(&self) -> bool {
+        self.slot.is_some() || self.load.is_some() || self.save.is_some() || self.purpose.is_some()
+    }
+}
+
+impl HandleFields for PresetRequest {
+    fn handle_fields(&self) -> bool {
+        self.slot.is_some()
+            || self.factory.is_some()
+            || self.import.is_some()
+            || self.export.is_some()
+    }
+}
+
+impl HandleFields for ScreenshotRequest {
+    fn handle_fields(&self) -> bool {
+        self.slot.is_some() || self.out.is_some() || self.wait.is_some()
+    }
+}
+
+/// The handle of a call on one, `None` for a call with the command's arguments, or the failure of
+/// a call that mixes the two, so that no field goes unread.
+fn handle_of(
+    output: Output,
+    handle: Option<u64>,
+    request: &impl HandleFields,
+    arguments: &[String],
+) -> Result<Option<u64>, CallToolResult> {
+    let refused = |message: &str| {
+        Err(failure(
+            Some(output),
+            &ToolError::message(message.to_owned()),
+        ))
+    };
+    match handle {
+        Some(_) if !arguments.is_empty() => refused(MCP_ARGUMENTS_WITH_HANDLE),
+        None if request.handle_fields() => refused(MCP_FIELDS_WITHOUT_HANDLE),
+        _ => Ok(handle),
+    }
 }
 
 #[derive(Serialize)]
@@ -453,11 +500,14 @@ impl Server {
         description = "List, read and write a plugin's parameters: of a handle's slot, or with `plughost params`'s arguments"
     )]
     async fn params(&self, Parameters(request): Parameters<ParamsRequest>) -> CallToolResult {
-        let Some(handle) = request.handle else {
-            return self.command("params", request.arguments).await;
+        let handle = match handle_of(params::OUTPUT, request.handle, &request, &request.arguments) {
+            Ok(Some(handle)) => handle,
+            Ok(None) => return self.command("params", request.arguments).await,
+            Err(refused) => return refused,
         };
+        let slot = request.slot.unwrap_or_default();
         self.on(params::OUTPUT, handle, move |session| {
-            let class = session.slot(request.slot)?;
+            let class = session.slot(slot)?;
             let addresses = parse::<Address>(&request.get)?
                 .into_iter()
                 .map(|address| address.0)
@@ -467,15 +517,15 @@ impl Server {
                 .map(|setting| setting.0)
                 .collect::<Vec<ParameterSetting>>();
             if !settings.is_empty() {
-                let written = params::write(&mut session.chain, request.slot, &settings);
+                let written = params::write(&mut session.chain, slot, &settings);
                 let kept = session.keep();
                 written?;
                 kept?;
             }
             Ok(params::Listing {
                 class,
-                slot: request.slot,
-                parameters: params::read(&mut session.chain, request.slot, &addresses)?,
+                slot,
+                parameters: params::read(&mut session.chain, slot, &addresses)?,
                 kept: None,
             })
         })
@@ -486,27 +536,31 @@ impl Server {
         description = "Restore a plugin from a state file and save its state to one: of a handle's slot, or with `plughost state`'s arguments"
     )]
     async fn state(&self, Parameters(request): Parameters<StateRequest>) -> CallToolResult {
-        let Some(handle) = request.handle else {
-            return self.command("state", request.arguments).await;
+        let handle = match handle_of(state::OUTPUT, request.handle, &request, &request.arguments) {
+            Ok(Some(handle)) => handle,
+            Ok(None) => return self.command("state", request.arguments).await,
+            Err(refused) => return refused,
         };
+        let slot = request.slot.unwrap_or_default();
+        let purpose = request.purpose.unwrap_or_default();
         self.on(state::OUTPUT, handle, move |session| {
-            let class = session.slot(request.slot)?;
+            let class = session.slot(slot)?;
             if let Some(path) = &request.load {
-                let plugin = &session.chain.references()[request.slot];
+                let plugin = &session.chain.references()[slot];
                 let loaded = state::load(plugin, path)?;
                 session
                     .chain
-                    .restore_state(request.slot, &loaded, request.purpose.into())
+                    .restore_state(slot, &loaded, purpose.into())
                     .map_err(|error| ToolError::new(STATE_RESTORE, &error))?;
                 session.keep()?;
             }
             state::stated(
                 &mut session.chain,
-                request.slot,
+                slot,
                 class,
                 request.load.as_deref(),
                 request.save.as_deref(),
-                request.purpose,
+                purpose,
             )
         })
         .await
@@ -516,15 +570,18 @@ impl Server {
         description = "List a plugin's factory presets, select one, and load or save a native preset file: of a handle's slot, or with `plughost preset`'s arguments"
     )]
     async fn preset(&self, Parameters(request): Parameters<PresetRequest>) -> CallToolResult {
-        let Some(handle) = request.handle else {
-            return self.command("preset", request.arguments).await;
+        let handle = match handle_of(preset::OUTPUT, request.handle, &request, &request.arguments) {
+            Ok(Some(handle)) => handle,
+            Ok(None) => return self.command("preset", request.arguments).await,
+            Err(refused) => return refused,
         };
+        let slot = request.slot.unwrap_or_default();
         self.on(preset::OUTPUT, handle, move |session| {
-            let class = session.slot(request.slot)?;
+            let class = session.slot(slot)?;
             let changes = request.factory.is_some() || request.import.is_some();
             let presets = preset::on_chain(
                 &mut session.chain,
-                request.slot,
+                slot,
                 class,
                 &preset::Request {
                     factory: request.factory.as_deref(),
@@ -551,21 +608,29 @@ impl Server {
         &self,
         Parameters(request): Parameters<ScreenshotRequest>,
     ) -> CallToolResult {
-        let Some(handle) = request.handle else {
-            return self.command("screenshot", request.arguments).await;
+        let handle = match handle_of(
+            screenshot::OUTPUT,
+            request.handle,
+            &request,
+            &request.arguments,
+        ) {
+            Ok(Some(handle)) => handle,
+            Ok(None) => return self.command("screenshot", request.arguments).await,
+            Err(refused) => return refused,
         };
+        let slot = request.slot.unwrap_or_default();
         self.on(screenshot::OUTPUT, handle, move |session| {
-            let class = session.slot(request.slot)?;
+            let class = session.slot(slot)?;
             let out = request
                 .out
                 .ok_or_else(|| ToolError::message(MCP_NO_OUT.to_owned()))?;
             let file = screenshot::create(&out)?;
             screenshot::on_chain(
                 &mut session.chain,
-                request.slot,
+                slot,
                 class,
                 (file, &out),
-                Duration::from_millis(request.wait),
+                Duration::from_millis(request.wait.unwrap_or(WAIT)),
             )
         })
         .await
