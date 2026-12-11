@@ -288,15 +288,16 @@ impl Ring {
         let written = self.written.load(Ordering::Relaxed);
         // A ring with room whose next record the consumer is still taking is not full: taking
         // another record would drop it for nothing. Only the record at the slot this write
-        // needs is taken, so a consumer that takes it meanwhile leaves the next one queued.
-        if written.saturating_sub(self.taken.load(Ordering::Acquire)) >= self.records.len()
-            && let Some((position, oldest, ..)) = self.take(written + 1 - self.records.len())
-        {
-            match oldest {
-                METADATA_CHANGED => self.metadata_lost.store(position + 1, Ordering::Release),
-                LATENCY_CHANGED => self.latency_lost.store(position + 1, Ordering::Release),
-                _ => {
-                    self.dropped.fetch_add(1, Ordering::Release);
+        // needs is taken, so a consumer that takes it meanwhile leaves the next one queued, and
+        // the write takes the slot once the consumer has freed it.
+        if written.saturating_sub(self.taken.load(Ordering::Acquire)) >= self.records.len() {
+            if let Some((position, oldest, ..)) = self.take(written + 1 - self.records.len()) {
+                match oldest {
+                    METADATA_CHANGED => self.metadata_lost.store(position + 1, Ordering::Release),
+                    LATENCY_CHANGED => self.latency_lost.store(position + 1, Ordering::Release),
+                    _ => {
+                        self.dropped.fetch_add(1, Ordering::Release);
+                    }
                 }
             }
             if self.push(kind, id, value) {
