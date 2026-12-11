@@ -1,4 +1,4 @@
-//! What `params`, `state`, `preset` and `analyze` work on: a class of a bundle or of
+//! What `params`, `state`, `preset`, `analyze` and `screenshot` work on: a class of a bundle or of
 //! the system's Audio Unit registry, or a slot of a chain definition whose plugins the scan cache
 //! finds.
 

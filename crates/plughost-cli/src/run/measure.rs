@@ -561,11 +561,10 @@ mod frames {
 
     use crate::describe;
     use crate::errors::{FRAMES_NOT_COUNTED, NO_EDITOR_WINDOW};
+    use crate::screenshot::LISTED;
 
     /// More frames a second than any display shows, so the display's own rate limits them.
     const MAX_FPS: f64 = 1000.0;
-    /// How long the window server may take to list a window that just opened.
-    const LISTED: Duration = Duration::from_secs(2);
 
     pub struct Frames {
         count: Arc<AtomicU64>,

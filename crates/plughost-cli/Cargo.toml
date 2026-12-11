@@ -28,6 +28,7 @@ ebur128.workspace = true
 plughost = { workspace = true, features = ["file"] }
 plughost-device.workspace = true
 plughost-helper.workspace = true
+png.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
@@ -38,6 +39,9 @@ tempfile.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 plist.workspace = true
 plughost-capture.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 midir.workspace = true

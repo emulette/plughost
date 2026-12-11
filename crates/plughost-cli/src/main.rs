@@ -14,6 +14,7 @@ mod preset;
 mod render;
 mod report;
 mod run;
+mod screenshot;
 mod state;
 mod target;
 
@@ -62,6 +63,8 @@ enum Command {
     /// Measure a WAV file's loudness and peaks, null it against another, and measure a plugin's
     /// latency
     Analyze(analyze::Arguments),
+    /// Open a plugin's editor and save a picture of its window as a PNG file
+    Screenshot(screenshot::Arguments),
 }
 
 impl Command {
@@ -78,6 +81,7 @@ impl Command {
             Command::State(arguments) => arguments.json().then_some(state::SCHEMA),
             Command::Preset(arguments) => arguments.json().then_some(preset::SCHEMA),
             Command::Analyze(arguments) => arguments.json().then_some(analyze::SCHEMA),
+            Command::Screenshot(arguments) => arguments.json().then_some(screenshot::SCHEMA),
         }
     }
 }
@@ -147,6 +151,9 @@ fn main() -> ExitCode {
             }
             Command::Analyze(arguments) => {
                 analyze::analyze(&helper, arguments, &mut io::stdout().lock())
+            }
+            Command::Screenshot(arguments) => {
+                screenshot::screenshot(&helper, arguments, &mut io::stdout().lock())
             }
         });
     match result {

@@ -16,7 +16,12 @@ use objc2::{AnyThread, DefinedClass, Message, define_class, msg_send};
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::kCGColorSpaceSRGB;
 use objc2_core_media::{CMSampleBuffer, CMTime};
-use objc2_core_video::{CVPixelBuffer, CVPixelBufferGetHeight, CVPixelBufferGetWidth};
+use objc2_core_video::{
+    CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow,
+    CVPixelBufferGetDataSize, CVPixelBufferGetHeight, CVPixelBufferGetPixelFormatType,
+    CVPixelBufferGetWidth, CVPixelBufferIsPlanar, CVPixelBufferLockBaseAddress,
+    CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
+};
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSString};
 use objc2_screen_capture_kit::{
     SCContentFilter, SCDisplay, SCScreenshotManager, SCShareableContent, SCStream,
@@ -26,7 +31,7 @@ use objc2_screen_capture_kit::{
 use plughost_core::remote::{Rect, Region};
 
 use crate::errors::{
-    NO_ANSWER, NO_DISPLAY, NO_HELPER, NO_WINDOW, PERMISSION, REGION, START, STOPPED,
+    NO_ANSWER, NO_DISPLAY, NO_HELPER, NO_WINDOW, PERMISSION, REGION, START, STOPPED, UNREADABLE,
 };
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -134,6 +139,113 @@ impl Frame {
     pub fn time(&self) -> Duration {
         self.time
     }
+}
+
+/// One picture of a window, its title bar included, at the display's backing scale.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Screenshot {
+    /// The width in pixels.
+    pub width: usize,
+    /// The height in pixels.
+    pub height: usize,
+    /// Pixels per point.
+    pub scale: f64,
+    /// The red, green, blue and alpha bytes of each pixel, in sRGB, row by row from the top.
+    /// Every pixel is opaque: the window's see-through corners are black.
+    pub rgba: Vec<u8>,
+}
+
+/// Takes one picture of the window with the `CGWindowID` `window`, as
+/// `plughost::Chain::editor_window` gives an editor's: the whole window, its title bar
+/// included, at its size, also where other windows cover it, on the display that holds most of
+/// it, black past that display's edges. An editor that stops drawing while covered shows what
+/// it last drew. The window server lists a window a while after it opens; until then the call
+/// fails as [`CaptureError::NoWindow`], and may be made again.
+///
+/// # Errors
+///
+/// Fails with [`CaptureError::NoWindow`] when no window on screen has the ID or the window is on
+/// no display, and [`CaptureError::PermissionDenied`], [`CaptureError::Failed`] or
+/// [`CaptureError::NoAnswer`] as permission and ScreenCaptureKit allow.
+pub fn screenshot_window(window: u32) -> Result<Screenshot, CaptureError> {
+    let (display, found, rect) = located(window)?;
+    let filter = window_filter(&display, &found);
+    // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
+    let scale = f64::from(unsafe { filter.pointPixelScale() });
+    let config = configuration(&rect, scale, &CaptureOptions::default());
+    let (send, receive) = mpsc::channel();
+    let handler = RcBlock::new(move |buffer: *mut CMSampleBuffer, error: *mut NSError| {
+        // SAFETY: ScreenCaptureKit passes each argument as a live object or null, which gives
+        // `None`.
+        let result = match (unsafe { buffer.as_ref() }, unsafe { error.as_ref() }) {
+            (Some(buffer), _) => picture(buffer, scale),
+            (None, Some(error)) => Err(failed(error)),
+            (None, None) => Err(CaptureError::NoAnswer),
+        };
+        let _ = send.send(result);
+    });
+    // SAFETY: a live filter and configuration, and a block of the type the call expects, which
+    // ScreenCaptureKit copies.
+    unsafe {
+        SCScreenshotManager::captureSampleBufferWithFilter_configuration_completionHandler(
+            &filter,
+            &config,
+            Some(&handler),
+        )
+    };
+    receive
+        .recv_timeout(ANSWER)
+        .unwrap_or(Err(CaptureError::NoAnswer))
+}
+
+/// The pixels of `buffer`, a sample buffer of one BGRA plane, as an opaque screenshot.
+fn picture(buffer: &CMSampleBuffer, scale: f64) -> Result<Screenshot, CaptureError> {
+    let unreadable = |code: i32| CaptureError::Failed {
+        code: code as isize,
+        message: UNREADABLE.to_owned(),
+    };
+    let frame = frame_of(buffer, scale).ok_or_else(|| unreadable(0))?;
+    let pixels = &frame.buffer;
+    if CVPixelBufferGetPixelFormatType(pixels) != PixelFormat::Bgra.code()
+        || CVPixelBufferIsPlanar(pixels)
+    {
+        return Err(unreadable(0));
+    }
+    let flags = CVPixelBufferLockFlags::ReadOnly;
+    // SAFETY: `pixels` is a live pixel buffer, unlocked below with the same flags.
+    let locked = unsafe { CVPixelBufferLockBaseAddress(pixels, flags) };
+    if locked != 0 {
+        return Err(unreadable(locked));
+    }
+    let (width, height) = (frame.width(), frame.height());
+    let stride = CVPixelBufferGetBytesPerRow(pixels);
+    let base = CVPixelBufferGetBaseAddress(pixels).cast::<u8>();
+    let readable = !base.is_null()
+        && stride >= width * 4
+        && CVPixelBufferGetDataSize(pixels) >= stride * height;
+    let mut rgba = Vec::with_capacity(width * height * 4);
+    if readable {
+        for row in 0..height {
+            // SAFETY: the buffer is locked, holds one plane of at least `height` rows `stride`
+            // bytes apart, and each row starts with `width` four-byte pixels.
+            let line = unsafe { std::slice::from_raw_parts(base.add(row * stride), width * 4) };
+            for pixel in line.chunks_exact(4) {
+                rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
+            }
+        }
+    }
+    // SAFETY: `pixels` was locked above with the same flags.
+    unsafe { CVPixelBufferUnlockBaseAddress(pixels, flags) };
+    if !readable {
+        return Err(unreadable(0));
+    }
+    Ok(Screenshot {
+        width,
+        height,
+        scale,
+        rgba,
+    })
 }
 
 /// Why a capture could not start or change.
@@ -603,6 +715,23 @@ fn screenshot(
 }
 
 /// The on-screen window with the window ID `window`.
+/// The window with the `CGWindowID` `window`, the display that holds most of it, and where it is
+/// on that display.
+fn located(window: u32) -> Result<(Retained<SCDisplay>, Retained<SCWindow>, Rect), CaptureError> {
+    // A window's filter needs the process's connection to the window server, which an
+    // application has and a command-line tool makes on its first use of it; without it, the
+    // process aborts.
+    // SAFETY: CGMainDisplayID takes no argument.
+    let _ = unsafe { CGMainDisplayID() };
+    let Content(content) = shareable_content()?;
+    let found = find_window(&content, window).ok_or(CaptureError::NoWindow)?;
+    // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
+    let size = unsafe { found.frame() }.size;
+    let (display, rect) =
+        placed(&content, &found, size.width, size.height).ok_or(CaptureError::NoWindow)?;
+    Ok((display, found, rect))
+}
+
 fn find_window(content: &SCShareableContent, window: u32) -> Option<Retained<SCWindow>> {
     // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
     unsafe { content.windows() }
@@ -879,17 +1008,9 @@ impl Capture {
         on_frame: impl Fn(Frame) + Send + Sync + 'static,
         on_stop: impl Fn(StopReason) + Send + Sync + 'static,
     ) -> Result<Capture, CaptureError> {
-        // A window's filter needs the process's connection to the window server, which an
-        // application has and a command-line tool makes on its first use of it; without it,
-        // the process aborts.
-        // SAFETY: CGMainDisplayID takes no argument.
-        let _ = unsafe { CGMainDisplayID() };
-        let Content(content) = shareable_content()?;
-        let found = find_window(&content, window).ok_or(CaptureError::NoWindow)?;
+        let (display, found, rect) = located(window)?;
         // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
         let size = unsafe { found.frame() }.size;
-        let (display, rect) =
-            placed(&content, &found, size.width, size.height).ok_or(CaptureError::NoWindow)?;
         let started = start(
             &window_filter(&display, &found),
             &rect,

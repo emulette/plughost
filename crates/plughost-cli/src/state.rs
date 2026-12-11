@@ -1,6 +1,6 @@
 //! The state file `plughost run` restores the plugin from when it opens and saves at the end, and
-//! `plughost render` restores the plugin from, in plughost's persisted state form, and
-//! `plughost state`, which loads and saves it.
+//! `plughost render` and `plughost screenshot` restore the plugin from, in plughost's persisted
+//! state form, and `plughost state`, which loads and saves it.
 
 use std::fs;
 use std::io::{self, Write};
@@ -55,6 +55,18 @@ pub fn slot(plugin: &PluginRef, path: &Path) -> Result<(ChainSlot, bool), ToolEr
         )));
     }
     Ok((ChainSlot::new(plugin.clone()).with_state(state), true))
+}
+
+/// The state in the state file `path`, which must exist and be the plugin's.
+pub fn load(plugin: &PluginRef, path: &Path) -> Result<PluginState, ToolError> {
+    let (slot, exists) = slot(plugin, path)?;
+    match (exists, slot.state) {
+        (true, Some(state)) => Ok(state),
+        _ => Err(ToolError::message(format!(
+            "{NO_STATE_FILE} {}",
+            path.display()
+        ))),
+    }
 }
 
 /// Saves the plugin's project state to `path`, and says whether it did: a plugin that saves no
@@ -150,16 +162,7 @@ struct Stated {
 pub fn state(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
     let found = arguments.plugin.find(helper)?;
     let loaded = match &arguments.load {
-        Some(path) => {
-            let (slot, exists) = slot(found.plugin(), path)?;
-            if !exists {
-                return Err(ToolError::message(format!(
-                    "{NO_STATE_FILE} {}",
-                    path.display()
-                )));
-            }
-            slot.state
-        }
+        Some(path) => Some(load(found.plugin(), path)?),
         None => None,
     };
     let mut opened = found.open(helper, loaded, &[])?;

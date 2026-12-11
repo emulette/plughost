@@ -8,7 +8,8 @@ identifier break when one of them ends its stream.
 
 It also reads one window alone, such as a local editor's, whose ID `Chain::editor_window` gives,
 also while other windows cover it, through the display that holds most of the window: a part of
-the window past that display's edges is black.
+the window past that display's edges is black. `screenshot_window` takes one picture of such a
+window, as RGBA pixels.
 
 The capturing application needs screen recording permission. The helper does not.
 

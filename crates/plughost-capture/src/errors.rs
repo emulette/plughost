@@ -11,3 +11,4 @@ pub(crate) const NO_WINDOW: &str =
 pub(crate) const START: &str = "ScreenCaptureKit could not start the capture";
 pub(crate) const NO_ANSWER: &str = "ScreenCaptureKit did not answer in time";
 pub(crate) const STOPPED: &str = "ScreenCaptureKit stopped the capture";
+pub(crate) const UNREADABLE: &str = "the picture's pixels could not be read";

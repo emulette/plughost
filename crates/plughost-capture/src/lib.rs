@@ -2,8 +2,8 @@
 //! with only its helper's windows: menus and dialogs of the helper come with it, and other
 //! sessions' windows next to it do not. Frames go to the application, which encodes and sends
 //! them. It also reads one window alone, such as a local editor's window, whose ID
-//! `plughost::Chain::editor_window` gives. macOS only, with ScreenCaptureKit; on other platforms
-//! the crate is empty.
+//! `plughost::Chain::editor_window` gives, as a stream or as one picture. macOS only, with
+//! ScreenCaptureKit; on other platforms the crate is empty.
 //!
 //! Run every capture in one process of the application. When processes with the same code
 //! signing identifier capture at once and one of them ends its stream, the others' streams
@@ -19,4 +19,7 @@ mod capture;
 mod errors;
 
 #[cfg(target_os = "macos")]
-pub use capture::{Capture, CaptureError, CaptureOptions, Frame, PixelFormat, StopReason};
+pub use capture::{
+    Capture, CaptureError, CaptureOptions, Frame, PixelFormat, Screenshot, StopReason,
+    screenshot_window,
+};

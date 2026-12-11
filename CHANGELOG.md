@@ -25,6 +25,8 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - `plughost check` checks a plugin without audio buses, such as a MIDI effect, by the events it outputs for a note, and skips the items that compare audio.
 - `plughost params` lists a plugin's parameters and values, reads those named by ID or title, and writes normalized, plain or text values, keeping them in the chain definition or the `--state` file. `plughost state` loads and saves a plugin's state file, and `plughost preset` lists factory presets, selects one, imports and exports native preset files and saves the state that results. Each works on a target or on a slot of a chain definition (`--chain`, `--slot`).
 - `plughost analyze` measures a WAV file's EBU R 128 loudness, true peak and sample peak, compares it with another to see whether they null, and measures a plugin's or a chain's latency, reported and from an impulse.
+- `plughost screenshot` opens a plugin's editor and writes a picture of its window as a PNG file: on Windows drawn by the editor itself, on macOS through ScreenCaptureKit, with screen recording permission.
+- `plughost_capture::screenshot_window` takes one picture of a window, such as an editor's that `Chain::editor_window` names, as RGBA pixels in a `Screenshot`.
 - `plughost run --midi-learn` passes the MIDI controllers a VST3 plugin's MIDI mapping does not assign to its MIDI learn.
 
 ### Changed

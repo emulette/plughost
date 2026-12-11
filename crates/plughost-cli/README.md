@@ -485,4 +485,26 @@ class reported. The file and the latency may be measured in one call.
 `difference_db`, `null` when it is 0, and `null`) and `latency` (`class`, `slot`, `sample_rate`,
 `reported` and `measured`, `null` when not measured), each `null` when not asked for.
 
+## screenshot
+
+```sh
+plughost screenshot <target> | --chain <file> [--slot <index>] --out <file.png> [--state <file>]
+    [--wait <ms>] [--json]
+```
+
+Opens the plugin's editor without taking the keyboard focus, waits `--wait` milliseconds, 1000 by
+default, for it to draw, and writes a picture of the editor's window as an 8-bit RGBA PNG file in pixels:
+on Windows the inside of the window without its title bar, and on macOS the whole window with it. `--state` restores the plugin from a
+state file first; a chain definition restores its own. A plugin that opens a window of its own
+instead of drawing in plughost's has no window to picture, and the command fails.
+
+On Windows the editor draws into the picture itself, also where other windows cover it. On macOS
+the picture comes from ScreenCaptureKit, and the process that runs the command needs screen
+recording permission (System Settings, Privacy & Security). An editor that draws only while it can
+be seen shows what it last drew. The output file is created before the plugin opens, and removed
+when no picture is written to it.
+
+`--json` prints one object, schema 1 with `stable` `false`, with `class`, `slot`, `path`, and the
+picture's `width` and `height` in pixels.
+
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.
