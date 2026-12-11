@@ -93,7 +93,7 @@ pub fn slot_classes(
 }
 
 /// The message for a plugin a chain names that the catalog does not have.
-fn not_found(id: &PluginId) -> String {
+pub fn not_found(id: &PluginId) -> String {
     let format = match id.format() {
         plughost::PluginFormat::Vst3 => "vst3",
         plughost::PluginFormat::Clap => "clap",

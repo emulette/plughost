@@ -20,6 +20,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - `file::RenderJob`, a render through a chain that the command line and an agent share as a file: a `ChainDefinition`, or the path of its file, with the audio and MIDI files it plays, automation points (`AutomationPoint`) at a sample or a beat (`AutomationTime`), by the MIDI file's tempo map or the job's tempo, the output, the events file and the slot whose events it holds (`JobEvents`), such as a MIDI effect before an instrument, the sample rates, format and tail. `RenderJob::read` and `parse` read JSON5 of schema `RENDER_JOB_SCHEMA` (1), refusing unknown fields and later schemas with `JobError`, and `RenderJob::render` prepares a chain opened from the definition, with stereo main buses where its slots have them unless the definition gives a layout, and renders it with `render_files`.
 - `plughost scan` scans the platform's plugin folders, or the `--folder`s given, into a scan cache in the platform's cache folder, or the `--cache` file, and `plughost list` lists the classes the cache and the bundles' metadata name without loading plugin code; both print JSON with `--json`.
 - `plughost render --job` renders a render job file: a chain of plugins, found by their IDs in the scan cache, with its audio and MIDI files, automation, output and events.
+- `plughost run --chain` plays the one slot of a chain definition, its plugin found in the scan cache, with its parameter values and host bypass, and saves its state to `--state`.
 
 ### Changed
 

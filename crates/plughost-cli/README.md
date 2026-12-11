@@ -148,6 +148,7 @@ a display, or whose helper failed.
 
 ```sh
 plughost run <target> [options]
+plughost run --chain <chain.json> [--folder <dir>]... [--cache <file>] [options]
 ```
 
 Plays the plugin through the default output device with its editor open. Effects process the
@@ -178,6 +179,12 @@ channel.
 | `--midi-input <port>` | MIDI input port that plays the plugin | |
 | `--midi-output <port>` | MIDI output port the plugin's output events go to | |
 | `--json` | Print what the run did as JSON when it ends; needs `--seconds` | |
+
+**A chain definition.** `--chain` plays the one slot of a chain definition file, as `render --job`
+reads one, in place of a target: its plugin, found in the scan cache as `plughost list` lists it,
+takes its parameter values and its host bypass, and its state unless `--state` names a file that
+exists. The state is saved to `--state`, so the values stay in it. A definition of more slots is
+an error.
 
 Enter, or `--seconds`, ends the run and saves the plugin's state to the state file, which the next
 `run`, `edit --state` or `render --state` restores. A plugin that saves no state leaves no file.

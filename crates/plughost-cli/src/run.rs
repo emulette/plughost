@@ -23,14 +23,15 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use plughost::{
-    BarPosition, Chain, ChainSnapshot, Layout, PluginKind, ProcessMode, RealtimeConfig,
-    SpawnOptions, TimeSignature, Transport,
+    BarPosition, Chain, ChainDefinition, ChainSnapshot, Layout, PluginKind, ProcessMode,
+    RealtimeConfig, SlotState, SpawnOptions, TimeSignature, Transport,
 };
 use serde::Serialize;
 
+use crate::catalog::{Folders, not_found};
 use crate::errors::{
-    CHAIN, DEVICE, DEVICE_REPORTED, DEVICE_SILENT, DEVICE_XRUNS, NO_CLASS, NO_DEVICE, RECOVERY,
-    SCAN_FAILED, TEMPO, TIME_SIGNATURE, WRITE,
+    CHAIN, CHAIN_FILE, CHAIN_SLOTS, DEVICE, DEVICE_REPORTED, DEVICE_SILENT, DEVICE_XRUNS, NO_CLASS,
+    NO_DEVICE, NO_TARGET_OR_CHAIN, RECOVERY, SCAN_FAILED, TEMPO, TIME_SIGNATURE, WRITE,
 };
 use crate::json::{self, Class};
 use crate::target::{Dialogs, Discovery, Target, discover};
@@ -54,10 +55,18 @@ const HANG_AFTER: Duration = Duration::from_millis(500);
 #[derive(clap::Args)]
 pub struct Arguments {
     /// A `.vst3`, `.clap`, or `.component` bundle, or `au:<class ID>` for a registered Audio Unit
-    target: Target,
+    #[arg(required_unless_present = "chain")]
+    target: Option<Target>,
     /// Play the class with this ID; the first class otherwise
     #[arg(long, value_name = "ID")]
     class: Option<String>,
+    /// Play the one slot of this chain definition instead of a target: its plugin, found in the
+    /// scan cache as `plughost list` lists it, with its parameter values and host bypass, and
+    /// its state unless `--state` names a file that exists
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["target", "class"])]
+    chain: Option<PathBuf>,
+    #[command(flatten)]
+    folders: Folders,
     /// WAV file effects process, looped; a tone without one
     #[arg(long, value_name = "WAV")]
     input: Option<PathBuf>,
@@ -108,6 +117,14 @@ pub struct Arguments {
     /// needs `--seconds`, which alone ends the run, as stdin is not read
     #[arg(long, requires = "seconds")]
     pub json: bool,
+}
+
+/// How the run starts its plugin.
+enum Start {
+    /// The target's class, with the state file.
+    Target,
+    /// The definition's one slot, with the state file in place of its own state.
+    Definition(ChainDefinition),
 }
 
 /// What a run did, as its JSON output says it; its lines for people say the same as it plays.
@@ -217,24 +234,49 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     } else {
         &mut *out
     };
-    let discovery = discover(
-        helper,
-        &arguments.target,
-        arguments.class.as_deref(),
-        None,
-        Dialogs::Answered,
-    )?;
-    let classes = match discovery {
-        Discovery::Found(classes) => classes,
-        Discovery::Failed(detail) => {
-            return Err(ToolError::message(format!("{SCAN_FAILED}: {detail}")));
+    let (start, plugin, info, count) = match (&arguments.chain, &arguments.target) {
+        (Some(path), _) => {
+            let definition =
+                ChainDefinition::read(path).map_err(|error| ToolError::new(CHAIN_FILE, &error))?;
+            if definition.slots.len() != 1 {
+                return Err(ToolError::message(format!(
+                    "{CHAIN_SLOTS} {}",
+                    definition.slots.len()
+                )));
+            }
+            let catalog = arguments.folders.catalog(helper)?;
+            let (plugin, info) = catalog
+                .plugins()
+                .into_iter()
+                .find(|(plugin, _)| *plugin.id() == definition.slots[0].plugin)
+                .map(|(plugin, info)| (plugin, info.clone()))
+                .ok_or_else(|| ToolError::message(not_found(&definition.slots[0].plugin)))?;
+            (Start::Definition(definition), plugin, info, 1)
         }
+        (None, Some(target)) => {
+            let discovery = discover(
+                helper,
+                target,
+                arguments.class.as_deref(),
+                None,
+                Dialogs::Answered,
+            )?;
+            let classes = match discovery {
+                Discovery::Found(classes) => classes,
+                Discovery::Failed(detail) => {
+                    return Err(ToolError::message(format!("{SCAN_FAILED}: {detail}")));
+                }
+            };
+            let count = classes.len();
+            let (plugin, info) = classes
+                .into_iter()
+                .next()
+                .ok_or_else(|| ToolError::message(NO_CLASS.to_owned()))?;
+            (Start::Target, plugin, info, count)
+        }
+        // Clap requires a target without `--chain`.
+        (None, None) => return Err(ToolError::message(NO_TARGET_OR_CHAIN.to_owned())),
     };
-    let count = classes.len();
-    let (plugin, info) = classes
-        .into_iter()
-        .next()
-        .ok_or_else(|| ToolError::message(NO_CLASS.to_owned()))?;
     let instrument = info.kind == PluginKind::Instrument;
     let state_path = arguments
         .state
@@ -273,8 +315,23 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         None => Source::Tone,
     };
 
-    let mut chain = Chain::spawn(helper, &[slot], &SpawnOptions::default())
-        .map_err(|error| chain_error(&error))?;
+    let mut chain = match start {
+        Start::Target => Chain::spawn(helper, &[slot], &SpawnOptions::default())
+            .map_err(|error| chain_error(&error))?,
+        Start::Definition(mut definition) => {
+            // The state file, when it exists, takes the place of the definition's state.
+            if let Some(state) = &slot.state {
+                definition.slots[0].state = Some(SlotState::Inline(state.clone()));
+            }
+            definition
+                .open(
+                    helper,
+                    |id| (id == plugin.id()).then(|| plugin.clone()),
+                    &SpawnOptions::default(),
+                )
+                .map_err(|error| ToolError::new(CHAIN, &error))?
+        }
+    };
     let layout = arguments.layout;
     let input = if instrument { Layout::None } else { layout };
     let mut config = chain
@@ -322,7 +379,10 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         .map_err(|error| ToolError::new(DEVICE, &error))?;
 
     let mut ran = Ran {
-        target: arguments.target.to_string(),
+        target: match (&arguments.chain, &arguments.target) {
+            (Some(path), _) => path.display().to_string(),
+            (None, target) => target.as_ref().map(ToString::to_string).unwrap_or_default(),
+        },
         class: Class::new(&plugin, &info),
         classes: count,
         state: StateFile {

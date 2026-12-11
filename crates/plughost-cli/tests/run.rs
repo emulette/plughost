@@ -593,3 +593,73 @@ fn presenting(arguments: &[&str]) -> Presenting {
         summary,
     }
 }
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
+fn a_chain_definition_s_values_play_and_stay_in_the_saved_state() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().join("plugins");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::copy(
+        plugins().join("plughost-test-delay.clap"),
+        folder.join("plughost-test-delay.clap"),
+    )
+    .unwrap();
+    let state = directory.path().join("delay.plughost-state");
+    let chain = directory.path().join("chain.json");
+    std::fs::write(
+        &chain,
+        r#"{schema: 1, slots: [{
+            plugin: {format: "clap", class_id: "com.studio.plughost.test-delay.79000001"},
+            parameters: [{title: "Gain", normalized: 0.25}],
+        }]}"#,
+    )
+    .unwrap();
+    let plughost = |arguments: &[&std::ffi::OsStr]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_plughost"))
+            .args(arguments)
+            .arg("--folder")
+            .arg(&folder)
+            .arg("--cache")
+            .arg(directory.path().join("scan-cache.json"))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    plughost(&["scan".as_ref()]);
+    plughost(&[
+        "run".as_ref(),
+        "--chain".as_ref(),
+        chain.as_os_str(),
+        "--state".as_ref(),
+        state.as_os_str(),
+        "--no-editor".as_ref(),
+        "--seconds".as_ref(),
+        "1".as_ref(),
+    ]);
+
+    // The saved state restores the definition's value.
+    let saved = PluginState::from_bytes(&std::fs::read(&state).unwrap()).unwrap();
+    let plugin = plughost::PluginRef::clap(
+        folder.join("plughost-test-delay.clap"),
+        "com.studio.plughost.test-delay.79000001",
+    );
+    let mut restored = plughost::Chain::spawn(
+        Path::new(env!("CARGO_BIN_EXE_plughost")),
+        &[plughost::ChainSlot::new(plugin).with_state(saved)],
+        &plughost::SpawnOptions::default(),
+    )
+    .unwrap();
+    let gain = restored
+        .parameters(0)
+        .unwrap()
+        .into_iter()
+        .find(|(info, _)| info.title == "Gain")
+        .and_then(|(_, value)| value);
+    assert_eq!(gain, Some(0.25));
+}
