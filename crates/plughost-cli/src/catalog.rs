@@ -1,0 +1,272 @@
+//! `plughost scan` and `plughost list`: the plugins installed in the platform's plugin folders, or
+//! in the folders given, scanned into a cache that `list` reads without loading plugin code.
+
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use plughost::{BundleScan, Catalog, PluginInfo, PluginRef, ScanOutcome, Scanner};
+use serde::Serialize;
+
+use crate::errors::{CACHE_DIRECTORY, NO_CACHE_DIRECTORY, SCAN, WRITE};
+use crate::json::{self, Class};
+use crate::{Exit, ToolError};
+
+/// The schema of `scan --json`'s output, counted apart from the other commands' schemas.
+pub const SCAN_SCHEMA: u32 = 1;
+/// The schema of `list --json`'s output, counted apart from the other commands' schemas.
+pub const LIST_SCHEMA: u32 = 1;
+
+/// The cache file's name in the platform's cache folder.
+const CACHE_FILE: &str = "scan-cache.json";
+
+/// Where the scan cache is and which folders are scanned.
+#[derive(clap::Args, Clone, Debug, Default)]
+pub struct Folders {
+    /// The scan cache file; `plughost/scan-cache.json` in the platform's cache folder by default
+    #[arg(long, value_name = "FILE")]
+    pub cache: Option<PathBuf>,
+    /// A folder to look for plugins in, in place of the platform's standard folders; give it
+    /// once for each folder
+    #[arg(long = "folder", value_name = "DIR")]
+    pub folders: Vec<PathBuf>,
+}
+
+impl Folders {
+    /// The cache file.
+    fn cache(&self) -> Result<PathBuf, ToolError> {
+        match &self.cache {
+            Some(cache) => Ok(cache.clone()),
+            None => {
+                default_cache().ok_or_else(|| ToolError::message(NO_CACHE_DIRECTORY.to_owned()))
+            }
+        }
+    }
+
+    /// A scanner of the folders that keeps its results in the cache.
+    pub fn scanner(&self, helper: &Path) -> Result<(Scanner, PathBuf), ToolError> {
+        let cache = self.cache()?;
+        let mut scanner = Scanner::new(helper, &cache);
+        if !self.folders.is_empty() {
+            scanner = scanner.directories(self.folders.clone());
+        }
+        Ok((scanner, cache))
+    }
+}
+
+/// `plughost/scan-cache.json` in the platform's per-user cache folder.
+fn default_cache() -> Option<PathBuf> {
+    let variable = |name| std::env::var_os(name).map(PathBuf::from);
+    let folder = if cfg!(windows) {
+        variable("LOCALAPPDATA")
+    } else if cfg!(target_os = "macos") {
+        variable("HOME").map(|home| home.join("Library/Caches"))
+    } else {
+        variable("XDG_CACHE_HOME").or_else(|| variable("HOME").map(|home| home.join(".cache")))
+    };
+    folder.map(|folder| folder.join("plughost").join(CACHE_FILE))
+}
+
+#[derive(clap::Args)]
+pub struct ScanArguments {
+    #[command(flatten)]
+    folders: Folders,
+    /// Print the result, or the failure, as JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(clap::Args)]
+pub struct ListArguments {
+    #[command(flatten)]
+    folders: Folders,
+    /// Print the result, or the failure, as JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// A bundle as `scan` reports it.
+#[derive(Debug, Serialize)]
+struct Bundle {
+    path: String,
+    /// `found`, `not_inspected`, `blocked`, `unsupported_architecture`, `invalid_bundle`,
+    /// `failed`, `crashed`, `timed_out`, `cancelled` or `skipped`.
+    outcome: &'static str,
+    /// Why a failed, crashed scan failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<String>,
+    /// Failed scans in a row of the unchanged bundle.
+    failures: u32,
+    /// Skipped by later scans, having failed too often.
+    excluded: bool,
+    classes: Vec<Class>,
+}
+
+/// What `scan` found.
+#[derive(Debug, Serialize)]
+struct Scanned {
+    cache: String,
+    bundles: Vec<Bundle>,
+    /// The Audio Units in the system registry; on macOS alone.
+    audio_units: Vec<Class>,
+}
+
+/// A class as `list` gives it, with its bundle, if it has one.
+#[derive(Debug, Serialize)]
+struct Listed {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
+    class: Class,
+}
+
+/// What `list` found.
+#[derive(Debug, Serialize)]
+struct Listing {
+    cache: String,
+    plugins: Vec<Listed>,
+    /// Bundles whose classes are known only once `scan` loads them.
+    not_inspected: Vec<String>,
+}
+
+/// The outcome's name and detail.
+fn outcome(outcome: &ScanOutcome) -> (&'static str, Option<String>) {
+    match outcome {
+        ScanOutcome::Found(_) => ("found", None),
+        ScanOutcome::NotInspected => ("not_inspected", None),
+        ScanOutcome::Cancelled => ("cancelled", None),
+        ScanOutcome::Skipped => ("skipped", None),
+        ScanOutcome::Blocked => ("blocked", None),
+        ScanOutcome::UnsupportedArchitecture => ("unsupported_architecture", None),
+        ScanOutcome::InvalidBundle => ("invalid_bundle", None),
+        ScanOutcome::Failed(failure) => ("failed", Some(failure.message.clone())),
+        ScanOutcome::Crashed(status) => ("crashed", Some(status.clone())),
+        ScanOutcome::TimedOut => ("timed_out", None),
+        _ => ("other", None),
+    }
+}
+
+fn classes(plugins: Vec<(PluginRef, &PluginInfo)>) -> Vec<Class> {
+    plugins
+        .iter()
+        .map(|(plugin, info)| Class::new(plugin, info))
+        .collect()
+}
+
+fn bundle(scan: &BundleScan) -> Bundle {
+    let (outcome, detail) = outcome(&scan.outcome);
+    Bundle {
+        path: scan.path.display().to_string(),
+        outcome,
+        detail,
+        failures: scan.failures,
+        excluded: scan.excluded,
+        classes: classes(scan.plugins()),
+    }
+}
+
+fn audio_units(catalog: &Catalog) -> Vec<Class> {
+    match &catalog.audio_units {
+        ScanOutcome::Found(found) => found
+            .iter()
+            .map(|info| Class::new(&PluginRef::audio_unit(info.id.class_id().as_str()), info))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Scans the folders' bundles, loading each changed one in a helper, and keeps the results in
+/// the cache.
+pub fn scan(
+    helper: &Path,
+    arguments: &ScanArguments,
+    out: &mut dyn Write,
+) -> Result<Exit, ToolError> {
+    let (scanner, cache) = arguments.folders.scanner(helper)?;
+    if let Some(folder) = cache.parent() {
+        std::fs::create_dir_all(folder).map_err(|error| ToolError::new(CACHE_DIRECTORY, &error))?;
+    }
+    let catalog = scanner
+        .scan(&|_| {})
+        .map_err(|error| ToolError::new(SCAN, &error))?;
+    let scanned = Scanned {
+        cache: cache.display().to_string(),
+        bundles: catalog.bundles.iter().map(bundle).collect(),
+        audio_units: audio_units(&catalog),
+    };
+    let written = if arguments.json {
+        json::write(SCAN_SCHEMA, &scanned, out)
+    } else {
+        write_scanned(&scanned, out)
+    };
+    written.map_err(|error| ToolError::new(WRITE, &error))?;
+    Ok(Exit::Passed)
+}
+
+fn write_scanned(scanned: &Scanned, out: &mut dyn Write) -> io::Result<()> {
+    for bundle in &scanned.bundles {
+        match &bundle.detail {
+            Some(detail) => writeln!(out, "{}: {} ({detail})", bundle.path, bundle.outcome)?,
+            None => writeln!(out, "{}: {}", bundle.path, bundle.outcome)?,
+        }
+        for class in &bundle.classes {
+            writeln!(out, "  {}", class_line(class))?;
+        }
+    }
+    for class in &scanned.audio_units {
+        writeln!(out, "audio unit: {}", class_line(class))?;
+    }
+    writeln!(out, "kept in {}", scanned.cache)
+}
+
+fn class_line(class: &Class) -> String {
+    format!(
+        "{} | {} | {} {} | {}",
+        class.name, class.vendor, class.format, class.id, class.kind
+    )
+}
+
+/// Lists the classes the cache and the bundles' metadata name, without loading plugin code.
+pub fn list(
+    helper: &Path,
+    arguments: &ListArguments,
+    out: &mut dyn Write,
+) -> Result<Exit, ToolError> {
+    let (scanner, cache) = arguments.folders.scanner(helper)?;
+    let catalog = scanner.discover();
+    let listing = Listing {
+        cache: cache.display().to_string(),
+        plugins: catalog
+            .plugins()
+            .iter()
+            .map(|(plugin, info)| Listed {
+                path: plugin.bundle().map(|path| path.display().to_string()),
+                class: Class::new(plugin, info),
+            })
+            .collect(),
+        not_inspected: catalog
+            .bundles
+            .iter()
+            .filter(|scan| scan.outcome == ScanOutcome::NotInspected)
+            .map(|scan| scan.path.display().to_string())
+            .collect(),
+    };
+    let written = if arguments.json {
+        json::write(LIST_SCHEMA, &listing, out)
+    } else {
+        write_listing(&listing, out)
+    };
+    written.map_err(|error| ToolError::new(WRITE, &error))?;
+    Ok(Exit::Passed)
+}
+
+fn write_listing(listing: &Listing, out: &mut dyn Write) -> io::Result<()> {
+    for listed in &listing.plugins {
+        match &listed.path {
+            Some(path) => writeln!(out, "{} | {path}", class_line(&listed.class))?,
+            None => writeln!(out, "{}", class_line(&listed.class))?,
+        }
+    }
+    for path in &listing.not_inspected {
+        writeln!(out, "not inspected, until `plughost scan`: {path}")?;
+    }
+    Ok(())
+}

@@ -345,4 +345,30 @@ A failure, exit code 2, prints an object of `schema`, `stable` and `error`, whos
 text stderr shows too; a usage error prints only its text on stderr. Whitespace and the order of
 fields are not part of the format.
 
+## scan and list
+
+```sh
+plughost scan [--folder <dir>]... [--cache <file>] [--json]
+plughost list [--folder <dir>]... [--cache <file>] [--json]
+```
+
+`scan` looks for VST3 and CLAP bundles, and `.component` bundles on macOS, in the platform's
+standard plugin folders and those in `CLAP_PATH`, or in the `--folder`s given, and loads each new
+or changed bundle in a helper to learn its classes; on macOS it also lists the Audio Units in the
+system registry. It keeps what it found in the scan cache, `plughost/scan-cache.json` in the
+platform's cache folder (`%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS) or the
+`--cache` file, and an unchanged bundle is not loaded again. A bundle that fails to scan twice in
+a row is skipped until it changes. `list` lists the classes the cache and the bundles' metadata
+name without loading any plugin code; a bundle whose classes are known only by loading it is
+listed as not inspected until `scan` loads it.
+
+`--json` prints one object: `schema` 1, counted apart from the other commands' schemas, and
+`stable` `false`, as `render`'s. `scan`'s has `cache`, the cache file, `bundles`, each with its
+`path`, its `outcome` (`found`, `not_inspected`, `blocked`, `unsupported_architecture`,
+`invalid_bundle`, `failed`, `crashed`, `timed_out`, `cancelled` or `skipped`), a `detail` for a
+failed or crashed one, its `failures` in a row, whether it is `excluded` and its `classes`, and
+`audio_units`, the registry's classes. `list`'s has `cache`, `plugins`, each with its bundle's
+`path`, absent for a registered Audio Unit, and its `class`, and `not_inspected`, the bundles to
+scan. A class has the fields of a class in `check`'s report but `items`.
+
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

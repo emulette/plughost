@@ -2,6 +2,7 @@
 //! plugins, each in a helper process. This executable is also that helper: the plughost library
 //! marks the helpers it starts, and a helper start runs only the helper.
 
+mod catalog;
 mod check;
 mod edit;
 mod errors;
@@ -40,6 +41,12 @@ enum Command {
     /// rate and back, aligned with the input and with the plugin's tail after it, or play a MIDI
     /// file through an instrument into a WAV file
     Render(render::Arguments),
+    /// Scan the plugins in the platform's plugin folders, or in the folders given, loading each
+    /// new or changed bundle in a helper, and keep what each holds in the scan cache
+    Scan(catalog::ScanArguments),
+    /// List the plugin classes the scan cache and the bundles' metadata name, without loading
+    /// plugin code
+    List(catalog::ListArguments),
 }
 
 impl Command {
@@ -50,6 +57,8 @@ impl Command {
             Command::Check(_) | Command::Edit(_) => None,
             Command::Run(arguments) => arguments.json.then_some(run::SCHEMA),
             Command::Render(arguments) => arguments.json.then_some(render::SCHEMA),
+            Command::Scan(arguments) => arguments.json.then_some(catalog::SCAN_SCHEMA),
+            Command::List(arguments) => arguments.json.then_some(catalog::LIST_SCHEMA),
         }
     }
 }
@@ -108,6 +117,8 @@ fn main() -> ExitCode {
             Command::Render(arguments) => {
                 render::render(&helper, arguments, &mut io::stdout().lock())
             }
+            Command::Scan(arguments) => catalog::scan(&helper, arguments, &mut io::stdout().lock()),
+            Command::List(arguments) => catalog::list(&helper, arguments, &mut io::stdout().lock()),
         });
     match result {
         Ok(Exit::Passed) => ExitCode::SUCCESS,

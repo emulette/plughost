@@ -27,6 +27,10 @@ pub const CORRUPT_STATE_VALUES: &str = "a broken state the plugin seemed to take
 pub const READ_BACK: &str = "parameters read back other values than written";
 pub const LATENCY_TOO_LONG: &str = "the plugin reports a latency longer than a render makes up for";
 pub const SCAN_FAILED: &str = "scanning the target failed";
+pub const SCAN: &str = "scanning the plugin folders failed";
+pub const CACHE_DIRECTORY: &str = "could not make the scan cache's folder";
+pub const NO_CACHE_DIRECTORY: &str =
+    "the platform's cache folder is not known from the environment; give --cache";
 pub const CHAIN: &str = "the plugin's chain failed";
 pub const NO_DEVICE: &str = "no default output device with 32-bit float samples";
 pub const DEVICE: &str = "the output device failed";
