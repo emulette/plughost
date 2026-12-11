@@ -31,6 +31,8 @@ pub const SCAN: &str = "scanning the plugin folders failed";
 pub const CACHE_DIRECTORY: &str = "could not make the scan cache's folder";
 pub const NO_CACHE_DIRECTORY: &str =
     "the platform's cache folder is not known from the environment; give --cache";
+pub const NOT_IN_CATALOG: &str =
+    "no plugin in the scanned folders has this ID; `plughost scan` finds newly installed ones:";
 pub const CHAIN: &str = "the plugin's chain failed";
 pub const NO_DEVICE: &str = "no default output device with 32-bit float samples";
 pub const DEVICE: &str = "the output device failed";
@@ -58,6 +60,8 @@ pub const INSTRUMENT_RENDER: &str =
 pub const EFFECT_MIDI: &str = "a MIDI file plays through an instrument, not an effect";
 pub const WAV_EVENTS: &str = "--events writes the events a plugin outputs while it plays a .mid or .midi file, not a WAV file";
 pub const RENDER: &str = "rendering the file failed";
+pub const JOB: &str = "could not read the render job";
+pub const ARGUMENTS: &str = "give a target, an input and an output, or --job";
 #[cfg(target_os = "macos")]
 pub const FRAMES_NOT_COUNTED: &str = "the editor's frames are not counted";
 #[cfg(target_os = "macos")]

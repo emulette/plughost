@@ -345,6 +345,37 @@ A failure, exit code 2, prints an object of `schema`, `stable` and `error`, whos
 text stderr shows too; a usage error prints only its text on stderr. Whitespace and the order of
 fields are not part of the format.
 
+**A render job.** `plughost render --job <job.json> [--folder <dir>]... [--cache <file>]`
+renders a chain of plugins as a JSON5 job file says, in place of the target, input and output.
+A job written by hand may have comments:
+
+```json5
+{
+  schema: 1,
+  // A chain definition file, relative to the job's folder, or the definition itself.
+  chain: {schema: 1, slots: [
+    {plugin: {format: "clap", class_id: "com.example.arpeggiator"}},
+    {plugin: {format: "vst3", class_id: "565354..."}, parameters: [{title: "Cutoff", normalized: 0.4}]},
+  ]},
+  midi: "song.mid",          // and/or audio: "in.wav"
+  automation: [{slot: 1, title: "Cutoff", value: 0.8, beat: 8}],  // or id, and sample
+  output: "out.wav",
+  events: {file: "arp.mid", slot: 0},  // the arpeggiator's output events
+  sample_rate: 48000,        // also output_rate, format, tail ("until_silence" or "reported"),
+                             // max_tail_seconds and tempo
+}
+```
+
+The chain's plugins are found by their IDs in the scan cache, as `plughost list` lists them, so
+`plughost scan` the folders first. A slot restores its state, inline as base64 or in a file, then
+takes its parameter values, by ID or title, and its host bypass. Each slot's first event output
+plays the next slot, so a MIDI effect before an instrument plays it; slots take stereo main
+buses where they have them, unless the definition gives its `layout`. Automation values are
+normalized, at a sample of the chain's rate or a beat by the MIDI file's tempo map. With
+`--json` the object has `job`, `slots`, the classes of the chain's slots in order, `output`,
+`sample_rate`, `latency`, `output_rate`, `format`, `frames`, `tail`, `tail_cut` and `events`, as
+above.
+
 ## scan and list
 
 ```sh

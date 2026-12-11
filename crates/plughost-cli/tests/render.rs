@@ -506,3 +506,74 @@ fn a_layout_without_channels_is_not_a_layout_to_render_in() {
         "{stderr}"
     );
 }
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_render_job_plays_a_midi_effect_into_an_instrument_found_in_the_scan_cache() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().join("plugins");
+    std::fs::create_dir(&folder).unwrap();
+    for bundle in [
+        "plughost-test-routing-note-effect.clap",
+        "plughost-test-synth.clap",
+    ] {
+        std::fs::copy(plugins().join(bundle), folder.join(bundle)).unwrap();
+    }
+    let cache = directory.path().join("scan-cache.json");
+    let plughost = |arguments: &[&std::ffi::OsStr]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_plughost"))
+            .args(arguments)
+            .arg("--folder")
+            .arg(&folder)
+            .arg("--cache")
+            .arg(&cache)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        output.stdout
+    };
+    plughost(&["scan".as_ref()]);
+    note_file(&directory.path().join("note.mid"));
+    std::fs::write(
+        directory.path().join("job.json"),
+        r#"{
+            // The effect plays the note an octave up into the synth.
+            schema: 1,
+            chain: {schema: 1, slots: [
+                {plugin: {format: "clap", class_id: "com.studio.plughost.test-routing"}},
+                {plugin: {format: "clap", class_id: "com.studio.plughost.test-synth"}},
+            ]},
+            midi: "note.mid",
+            output: "out.wav",
+            events: {file: "events.mid", slot: 0},
+        }"#,
+    )
+    .unwrap();
+    let job = directory.path().join("job.json");
+    let stdout = plughost(&[
+        "render".as_ref(),
+        "--json".as_ref(),
+        "--job".as_ref(),
+        job.as_os_str(),
+    ]);
+    let result: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
+    assert_eq!(result["schema"], 1);
+    let kinds: Vec<&str> = result["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|class| class["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["midi-effect", "instrument"]);
+    assert_eq!(result["sample_rate"], 44_100);
+    let mut reader = hound::WavReader::open(directory.path().join("out.wav")).unwrap();
+    // The note sounds from half a second in.
+    let first = reader
+        .samples::<i32>()
+        .map(Result::unwrap)
+        .position(|sample| sample != 0)
+        .unwrap();
+    assert_eq!(first / 2, 22_050);
+    let events = std::fs::read(directory.path().join("events.mid")).unwrap();
+    assert!(events.windows(3).any(|bytes| bytes == [0x91, 81, 127]));
+}

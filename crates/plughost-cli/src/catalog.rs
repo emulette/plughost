@@ -1,13 +1,14 @@
 //! `plughost scan` and `plughost list`: the plugins installed in the platform's plugin folders, or
-//! in the folders given, scanned into a cache that `list` reads without loading plugin code.
+//! in the folders given, scanned into a cache that `list`, `render --job` and `run --chain` read
+//! without loading plugin code.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use plughost::{BundleScan, Catalog, PluginInfo, PluginRef, ScanOutcome, Scanner};
+use plughost::{BundleScan, Catalog, PluginId, PluginInfo, PluginRef, ScanOutcome, Scanner};
 use serde::Serialize;
 
-use crate::errors::{CACHE_DIRECTORY, NO_CACHE_DIRECTORY, SCAN, WRITE};
+use crate::errors::{CACHE_DIRECTORY, NO_CACHE_DIRECTORY, NOT_IN_CATALOG, SCAN, WRITE};
 use crate::json::{self, Class};
 use crate::{Exit, ToolError};
 
@@ -51,6 +52,12 @@ impl Folders {
         }
         Ok((scanner, cache))
     }
+
+    /// The classes the cache and the bundles' metadata name, found without loading plugin
+    /// code.
+    pub fn catalog(&self, helper: &Path) -> Result<Catalog, ToolError> {
+        Ok(self.scanner(helper)?.0.discover())
+    }
 }
 
 /// `plughost/scan-cache.json` in the platform's per-user cache folder.
@@ -64,6 +71,35 @@ fn default_cache() -> Option<PathBuf> {
         variable("XDG_CACHE_HOME").or_else(|| variable("HOME").map(|home| home.join(".cache")))
     };
     folder.map(|folder| folder.join("plughost").join(CACHE_FILE))
+}
+
+/// The classes of `definition`'s slots in `catalog`, or a failure naming the first it lacks.
+pub fn slot_classes(
+    catalog: &Catalog,
+    definition: &plughost::ChainDefinition,
+) -> Result<Vec<Class>, ToolError> {
+    let plugins = catalog.plugins();
+    definition
+        .slots
+        .iter()
+        .map(|slot| {
+            plugins
+                .iter()
+                .find(|(plugin, _)| *plugin.id() == slot.plugin)
+                .map(|(plugin, info)| Class::new(plugin, info))
+                .ok_or_else(|| ToolError::message(not_found(&slot.plugin)))
+        })
+        .collect()
+}
+
+/// The message for a plugin a chain names that the catalog does not have.
+fn not_found(id: &PluginId) -> String {
+    let format = match id.format() {
+        plughost::PluginFormat::Vst3 => "vst3",
+        plughost::PluginFormat::Clap => "clap",
+        _ => "audio-unit",
+    };
+    format!("{NOT_IN_CATALOG} {format} {}", id.class_id())
 }
 
 #[derive(clap::Args)]

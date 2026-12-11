@@ -7,15 +7,17 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use plughost::file::{
-    MidiOptions, OutputEvents, WavFormat, WavOptions, render_midi, render_midi_with_events,
-    render_wav, wav_info,
+    MidiOptions, OutputEvents, RenderJob, WavFormat, WavOptions, render_midi,
+    render_midi_with_events, render_wav, wav_info,
 };
 use plughost::{Chain, ChannelAdaptation, Layout, PluginKind, RenderStatus, SpawnOptions};
 use serde::Serialize;
 
+use crate::catalog::{Folders, slot_classes};
 use crate::errors::{
-    CHAIN, EFFECT_MIDI, INPUT_CHANNELS, INPUT_FILE, INSTRUMENT_RENDER, LAYOUT_CHANNELS, NO_CLASS,
-    NO_STATE_FILE, RENDER, SCAN_FAILED, UNKNOWN_LAYOUT, WAV_EVENTS, WRITE,
+    ARGUMENTS, CHAIN, EFFECT_MIDI, INPUT_CHANNELS, INPUT_FILE, INSTRUMENT_RENDER, JOB,
+    LAYOUT_CHANNELS, NO_CLASS, NO_STATE_FILE, RENDER, SCAN_FAILED, UNKNOWN_LAYOUT, WAV_EVENTS,
+    WRITE,
 };
 use crate::json::{self, Class};
 use crate::target::{Dialogs, Discovery, Target, discover};
@@ -41,12 +43,28 @@ enum Format {
 #[derive(clap::Args)]
 pub struct Arguments {
     /// A `.vst3`, `.clap`, or `.component` bundle, or `au:<class ID>` for a registered Audio Unit
-    target: Target,
+    #[arg(required_unless_present = "job")]
+    target: Option<Target>,
     /// The WAV file to render through an effect, or a `.mid` or `.midi` Standard MIDI File to
     /// play through an instrument
-    input: PathBuf,
+    #[arg(required_unless_present = "job")]
+    input: Option<PathBuf>,
     /// The WAV file to write, which may be the input
-    output: PathBuf,
+    #[arg(required_unless_present = "job")]
+    output: Option<PathBuf>,
+    /// Render the render job in this JSON5 file instead: a chain definition, the audio and MIDI
+    /// files it plays, automation, the output and how it is written. Its plugins are found in
+    /// the scan cache, as `plughost list` lists them
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with_all = [
+            "target", "class", "state", "sample_rate", "output_rate", "format", "layout", "events",
+        ]
+    )]
+    job: Option<PathBuf>,
+    #[command(flatten)]
+    folders: Folders,
     /// Render with the class with this ID; the first class otherwise
     #[arg(long, value_name = "ID")]
     class: Option<String>,
@@ -163,13 +181,117 @@ fn adaptation(channels: usize, layout: Layout) -> Option<ChannelAdaptation> {
     }
 }
 
+/// What a render job wrote. Frames are at the output's rate but `latency`, which is at the
+/// chain's.
+#[derive(Debug, Serialize)]
+struct JobRendered {
+    job: String,
+    /// The chain's slots, in order.
+    slots: Vec<Class>,
+    output: String,
+    /// The rate the chain ran at, in Hz.
+    sample_rate: u32,
+    /// The chain's latency removed from the output, in frames at `sample_rate`.
+    latency: u32,
+    output_rate: u32,
+    format: &'static str,
+    frames: u64,
+    tail: u64,
+    tail_cut: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    events: Option<String>,
+}
+
+impl JobRendered {
+    fn write_line(&self, out: &mut dyn Write) -> io::Result<()> {
+        let names: Vec<&str> = self.slots.iter().map(|class| class.name.as_str()).collect();
+        let mut line = format!(
+            "{}\nrendered {} frames at {} Hz to {}, through the chain at {} Hz with its latency of {} frames removed",
+            names.join(" -> "),
+            self.frames,
+            self.output_rate,
+            self.output,
+            self.sample_rate,
+            self.latency,
+        );
+        if let Some(events) = &self.events {
+            line.push_str(&format!("; output events to {events}"));
+        }
+        if self.tail_cut {
+            line.push_str("; the tail was cut at its maximum length before the output fell silent");
+        }
+        writeln!(out, "{line}")
+    }
+}
+
+/// Renders the job in the file at `path`, its plugins found in `folders`.
+fn render_job(
+    helper: &Path,
+    path: &Path,
+    folders: &Folders,
+    json_output: bool,
+    out: &mut dyn Write,
+) -> Result<Exit, ToolError> {
+    let job = RenderJob::read(path).map_err(|error| ToolError::new(JOB, &error))?;
+    let catalog = folders.catalog(helper)?;
+    let slots = slot_classes(&catalog, &job.chain)?;
+    let sample_rate = match (job.sample_rate, &job.audio) {
+        (Some(rate), _) => rate,
+        (None, Some(audio)) => {
+            let audio = path.parent().unwrap_or(Path::new("")).join(audio);
+            wav_info(&audio)
+                .map_err(|error| ToolError::new(INPUT_FILE, &error))?
+                .sample_rate
+        }
+        (None, None) => MIDI_SAMPLE_RATE,
+    };
+    let mut chain = job
+        .chain
+        .open(helper, |id| catalog.resolve(id), &SpawnOptions::default())
+        .map_err(|error| ToolError::new(CHAIN, &error))?;
+    let rendered = job
+        .render(&mut chain)
+        .map_err(|error| ToolError::new(RENDER, &error))?;
+    let directory = path.parent().unwrap_or(Path::new(""));
+    let rendered = JobRendered {
+        job: path.display().to_string(),
+        slots,
+        output: directory.join(&job.output).display().to_string(),
+        sample_rate,
+        latency: rendered.latency,
+        output_rate: rendered.sample_rate,
+        format: format_name(rendered.format),
+        frames: rendered.frames,
+        tail: rendered.tail,
+        tail_cut: rendered.status == RenderStatus::TailLimit,
+        events: job
+            .events
+            .as_ref()
+            .map(|events| directory.join(&events.file).display().to_string()),
+    };
+    if json_output {
+        json::write(SCHEMA, &rendered, out).map_err(|error| ToolError::new(WRITE, &error))?;
+    } else {
+        let _ = rendered.write_line(out);
+    }
+    Ok(Exit::Passed)
+}
+
 pub fn render(
     helper: &Path,
     arguments: &Arguments,
     out: &mut dyn Write,
 ) -> Result<Exit, ToolError> {
-    let midi = arguments
-        .input
+    if let Some(job) = &arguments.job {
+        return render_job(helper, job, &arguments.folders, arguments.json, out);
+    }
+    // Clap requires the three without `--job`.
+    let (Some(target), Some(input), Some(output)) =
+        (&arguments.target, &arguments.input, &arguments.output)
+    else {
+        return Err(ToolError::message(ARGUMENTS.to_owned()));
+    };
+    let midi = input
         .extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| {
@@ -181,12 +303,10 @@ pub fn render(
     // A WAV input's rate and channels; a MIDI file has neither, and is read once the plugin is
     // ready, so one that cannot be opened is reported before the plugin loads.
     let wav = if midi {
-        std::fs::File::open(&arguments.input)
-            .map_err(|error| ToolError::new(INPUT_FILE, &error))?;
+        std::fs::File::open(input).map_err(|error| ToolError::new(INPUT_FILE, &error))?;
         None
     } else {
-        let info =
-            wav_info(&arguments.input).map_err(|error| ToolError::new(INPUT_FILE, &error))?;
+        let info = wav_info(input).map_err(|error| ToolError::new(INPUT_FILE, &error))?;
         let channels = info.channels;
         // A file of more channels names its layout in its channel mask, if it names one.
         let layout = arguments.layout.or(match channels {
@@ -210,7 +330,7 @@ pub fn render(
     );
     let discovery = discover(
         helper,
-        &arguments.target,
+        target,
         arguments.class.as_deref(),
         None,
         Dialogs::Answered,
@@ -275,7 +395,7 @@ pub fn render(
             options.sample_rate = arguments.output_rate;
             options.format = format;
             options.layout = Some(layout);
-            render_wav(&mut chain, &arguments.input, &arguments.output, &options)
+            render_wav(&mut chain, input, output, &options)
         }
         None => {
             let mut options = MidiOptions::default();
@@ -287,23 +407,23 @@ pub fn render(
             match &arguments.events {
                 Some(events) => render_midi_with_events(
                     &mut chain,
-                    &arguments.input,
-                    &arguments.output,
+                    input,
+                    output,
                     events,
                     OutputEvents::Chain,
                     &options,
                 ),
-                None => render_midi(&mut chain, &arguments.input, &arguments.output, &options),
+                None => render_midi(&mut chain, input, output, &options),
             }
         }
     }
     .map_err(|error| ToolError::new(RENDER, &error))?;
 
     let rendered = Rendered {
-        target: arguments.target.to_string(),
+        target: target.to_string(),
         class: Class::new(&plugin, &plugin_info),
-        input: arguments.input.display().to_string(),
-        output: arguments.output.display().to_string(),
+        input: input.display().to_string(),
+        output: output.display().to_string(),
         sample_rate,
         layout: layout.name(),
         latency: rendered.latency,
