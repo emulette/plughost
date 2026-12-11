@@ -352,7 +352,7 @@ impl Host {
                     events: Some(events),
                     parameters,
                     timings,
-                    change_room: process::ChangeRoom::new(self.slots.len()),
+                    change_room: self.change_slots.room(self.slots.len()),
                     host_bypass: process::bypass::HostBypass::new(self.host_bypass.clone()),
                 }))),
         );

@@ -41,6 +41,9 @@ pub struct Host {
     responder: crate::Responder,
     editors: Vec<Option<EditorWindow>>,
     processing: Arc<Processing>,
+    /// The slots the processing thread was given room for, which a batch of its timing changes
+    /// holds.
+    change_slots: crate::process::ChangeSlots,
     /// The prepared routing, each slot's part of it, and the alignment planned for it.
     audio_config: Option<RoutedChainConfig>,
     audio_slots: Vec<AudioConfig>,
@@ -91,6 +94,7 @@ impl Host {
             responder,
             editors: Vec::new(),
             processing,
+            change_slots: Default::default(),
             audio_config: None,
             audio_slots: Vec::new(),
             routes: Vec::new(),
@@ -200,7 +204,7 @@ impl Host {
             } => self.load_discovered_preset(slot, &location, load_key.as_deref()),
             Request::Changes => {
                 self.tick();
-                let batch = crate::process::change_batch(self.slots.len());
+                let batch = self.change_slots.batch();
                 match self.processing.request(Command::Changes(batch)) {
                     Command::Changes(changes) => Response::Changes(changes),
                     _ => unreachable!(),

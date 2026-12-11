@@ -24,7 +24,7 @@ pub(crate) struct Room {
 }
 
 impl Room {
-    pub fn new(slots: usize) -> Room {
+    fn new(slots: usize) -> Room {
         Room {
             snapshot: Vec::with_capacity(slots),
             current: Vec::with_capacity(slots),
@@ -33,13 +33,26 @@ impl Room {
     }
 }
 
-/// A batch with room for every change and the snapshot of `slots` slots, which the processing
-/// thread fills without allocating.
-pub(crate) fn batch(slots: usize) -> ChangeBatch {
-    let mut batch = ChangeBatch::default();
-    batch.changes.reserve_exact(CHANGE_CAPACITY);
-    batch.snapshot.reserve_exact(slots);
-    batch
+/// The most slots the main thread gave room for, which the processing thread's snapshot of their
+/// timings keeps after a chain with fewer slots is prepared.
+#[derive(Default)]
+pub(crate) struct Slots(usize);
+
+impl Slots {
+    /// Room for a chain of `slots` slots.
+    pub fn room(&mut self, slots: usize) -> Room {
+        self.0 = self.0.max(slots);
+        Room::new(slots)
+    }
+
+    /// A batch with room for every change and the snapshot, which the processing thread fills
+    /// without allocating.
+    pub fn batch(&self) -> ChangeBatch {
+        let mut batch = ChangeBatch::default();
+        batch.changes.reserve_exact(CHANGE_CAPACITY);
+        batch.snapshot.reserve_exact(self.0);
+        batch
+    }
 }
 
 impl Changes {
@@ -251,15 +264,9 @@ mod tests {
         assert_eq!(take(&mut pipeline.changes).changes.len(), 1);
     }
 
-    #[test]
-    fn the_processing_thread_keeps_timings_in_the_room_the_main_thread_gave() {
-        let (_processing, _queue, changes) = setup();
-        let mut pipeline = Pipeline {
-            changes,
-            ..Default::default()
-        };
-        pipeline.apply(&mut Command::Load(Box::default()));
-        let mut prepare = Command::Prepare(Box::new(Prepare {
+    /// The preparation of a chain of `slots` slots whose timings are all `timing(1)`.
+    fn prepare(slots: usize, change_room: Room) -> Command {
+        Command::Prepare(Box::new(Prepare {
             processors: None,
             prepared: None,
             transport: None,
@@ -267,11 +274,28 @@ mod tests {
             alignment: None,
             events: None,
             parameters: Vec::new(),
-            timings: vec![timing(1); 3],
-            change_room: Room::new(3),
+            timings: vec![timing(1); slots],
+            change_room,
             host_bypass: Default::default(),
-        }));
-        let mut changes = Command::Changes(batch(3));
+        }))
+    }
+
+    fn pipeline() -> Pipeline {
+        let (_processing, _queue, changes) = setup();
+        let mut pipeline = Pipeline {
+            changes,
+            ..Default::default()
+        };
+        pipeline.apply(&mut Command::Load(Box::default()));
+        pipeline
+    }
+
+    #[test]
+    fn the_processing_thread_keeps_timings_in_the_room_the_main_thread_gave() {
+        let mut pipeline = pipeline();
+        let mut slots = Slots::default();
+        let mut prepare = prepare(3, slots.room(3));
+        let mut changes = Command::Changes(slots.batch());
         let counts = allocation::measure(|| {
             pipeline.apply(&mut prepare);
             pipeline.changes.observe(2, timing(2));
@@ -290,5 +314,20 @@ mod tests {
             *pipeline.changes.observations.lock().unwrap(),
             batch.snapshot
         );
+    }
+
+    #[test]
+    fn a_batch_takes_the_timings_of_a_chain_prepared_before_with_more_slots() {
+        let mut pipeline = pipeline();
+        let mut slots = Slots::default();
+        pipeline.apply(&mut prepare(3, slots.room(3)));
+        pipeline.apply(&mut prepare(1, slots.room(1)));
+        let mut changes = Command::Changes(slots.batch());
+        let counts = allocation::measure(|| pipeline.apply(&mut changes));
+        assert_eq!(counts, [0, 0, 0]);
+        let Command::Changes(batch) = changes else {
+            unreachable!()
+        };
+        assert_eq!(batch.snapshot, [Some(timing(1)); 3]);
     }
 }

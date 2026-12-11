@@ -33,7 +33,7 @@ use crate::Responder;
 use crate::calls::Calls;
 use audio_timing::{Alignment, AudioTiming, DelayReplacement};
 use changes::{Changes, Observations};
-pub(crate) use changes::{Room as ChangeRoom, batch as change_batch};
+pub(crate) use changes::{Room as ChangeRoom, Slots as ChangeSlots};
 pub(crate) use parameters::Parameters;
 
 /// Blocks and commands waiting for the processing thread. The application sends one block at a
