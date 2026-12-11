@@ -6,7 +6,6 @@ pub const NO_CLASS: &str = "the target has no plugin class";
 pub const NO_SUCH_CLASS: &str = "the target has no class with ID";
 pub const NO_AUDIO_UNIT: &str = "no registered Audio Unit has class ID";
 pub const SCAN_CRASHED: &str = "the scan helper crashed";
-pub const SCAN_CACHE: &str = "could not create a temporary scan cache";
 pub const WRITE: &str = "could not write the report";
 pub const NO_EDIT_RESTORED: &str = "no edited parameter was restored";
 pub const NOT_CLEARED: &str = "reset left audio above the plugin's idle output";

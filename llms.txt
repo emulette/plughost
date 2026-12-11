@@ -14,7 +14,8 @@ docs.rs; this file covers behaviour that spans several types.
 - The simplest app is its own helper: its `main` returns `plughost_helper::run()` when
   `plughost_helper::started_as_helper()` is true, and passes `std::env::current_exe()` as the
   helper path.
-- Call flow: `Scanner::new(helper, cache)` -> `inspect`, `retry` or `scan` -> `plugins()` ->
+- Call flow: `Scanner::new(helper, cache)` (or `Scanner::without_cache(helper)` to open a bundle
+  whose path is known) -> `inspect`, `retry` or `scan` -> `plugins()` ->
   `Chain::spawn` -> `main_bus_config` -> `prepare_audio` -> `render` or `file::render_wav`, or
   `realtime_endpoint` + `start_realtime` for realtime.
 - Command line: `cargo install --locked plughost-cli`, then

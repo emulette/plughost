@@ -29,10 +29,10 @@ plughost-device.workspace = true
 plughost-helper.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tempfile.workspace = true
 
 [dev-dependencies]
 hound.workspace = true
+tempfile.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 plist.workspace = true

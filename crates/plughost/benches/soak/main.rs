@@ -120,9 +120,7 @@ fn memory_mib(pid: u32) -> Option<f64> {
 }
 
 fn plugin_ref(helper: &Path, bundle: &Path) -> Result<PluginRef> {
-    let cache = std::env::temp_dir().join(format!("plughost-soak-{}.json", std::process::id()));
-    let scan = Scanner::new(helper, &cache).retry(bundle);
-    let _ = std::fs::remove_file(&cache);
+    let scan = Scanner::without_cache(helper).retry(bundle);
     let ScanOutcome::Found(classes) = scan?.outcome else {
         return Err(errors::fail(errors::NO_CLASS));
     };

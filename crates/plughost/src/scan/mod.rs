@@ -200,7 +200,8 @@ pub fn default_directories() -> Vec<PathBuf> {
 #[derive(Debug)]
 pub struct Scanner {
     helper: PathBuf,
-    cache: PathBuf,
+    /// Where native results are kept; `None` keeps none.
+    cache: Option<PathBuf>,
     directories: Vec<PathBuf>,
     jobs: usize,
     stall_timeout: Duration,
@@ -240,8 +241,20 @@ impl Scanner {
     #[must_use]
     pub fn new(helper: &Path, cache: &Path) -> Scanner {
         Scanner {
+            cache: Some(cache.to_path_buf()),
+            ..Scanner::without_cache(helper)
+        }
+    }
+
+    /// Scans with `helper` as [`Self::new`] does, but keeps no cache: nothing is read or
+    /// written, every native scan loads its bundle, and failures are counted within one call
+    /// alone, so no bundle is excluded. Use it with [`Self::inspect`] or [`Self::retry`] to open
+    /// one bundle whose path is known.
+    #[must_use]
+    pub fn without_cache(helper: &Path) -> Scanner {
+        Scanner {
             helper: helper.to_path_buf(),
-            cache: cache.to_path_buf(),
+            cache: None,
             directories: default_directories(),
             jobs: 1,
             stall_timeout: Duration::from_secs(30),
@@ -324,7 +337,7 @@ impl Scanner {
         control: &ScanControl,
         events: &(dyn Fn(&ScanEvent) + Sync),
     ) -> Catalog {
-        let cache = cache::load(&self.cache);
+        let cache = self.load_cache();
         let paths = bundle::find(&self.directories, &|| control.is_cancelled());
         let mut bundles = Vec::new();
         for path in paths {
@@ -346,9 +359,9 @@ impl Scanner {
     /// native cache results, but static module metadata does not replace native inspection.
     /// Plugins can show dialogs during loading. This does not instantiate every plugin class
     /// or verify DSP capabilities. Audio Units are listed from their registry only.
-    /// Cache access can fail; each bundle's problems are in its outcome. Changed results are
-    /// written to the cache before the completion callback, including when a later bundle is
-    /// interrupted, and synced to stable storage when the scan ends.
+    /// Cache access can fail; each bundle's problems are in its outcome. With a cache, changed
+    /// results are written to it before the completion callback, including when a later bundle
+    /// is interrupted, and synced to stable storage when the scan ends.
     ///
     /// # Errors
     ///
@@ -391,14 +404,14 @@ impl Scanner {
     }
 
     /// Scans one bundle again with a 24-hour stall timeout, even if excluded, so the user can answer
-    /// a dialog the plugin shows: the helper comes to the front. Updates the cache. Explicit
-    /// policy blocks still apply.
+    /// a dialog the plugin shows: the helper comes to the front. Updates the cache, if any.
+    /// Explicit policy blocks still apply.
     ///
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for an invalid host identity, and [`Error::Cache`] when the
-    /// cache cannot be locked, read or written, as when another scan writes it; the bundle's own
-    /// problems are in its outcome.
+    /// scanner's cache cannot be locked, read or written, as when another scan writes it; the
+    /// bundle's own problems are in its outcome.
     pub fn retry(&self, path: &Path) -> Result<BundleScan, Error> {
         self.retry_controlled(path, &ScanControl::default(), &|_| {})
     }
@@ -419,7 +432,8 @@ impl Scanner {
 
     /// Scans one bundle's native code now, even if it is cached or excluded, as
     /// [`Self::retry`] does, but for no one to answer: the helper stays in the background and
-    /// [`Self::stall_timeout`] applies. Updates the cache. Explicit policy blocks still apply.
+    /// [`Self::stall_timeout`] applies. Updates the cache, if any. Explicit policy blocks still
+    /// apply.
     ///
     /// # Errors
     ///
@@ -437,7 +451,7 @@ impl Scanner {
     ) -> Result<BundleScan, Error> {
         self.validate_host()?;
         if control.is_cancelled() {
-            let cache = cache::load(&self.cache);
+            let cache = self.load_cache();
             let scan = self.interrupted(
                 path,
                 cache.bundles.get(path),
@@ -447,8 +461,11 @@ impl Scanner {
             events(&ScanEvent::BundleFinished(scan.clone()));
             return Ok(scan);
         }
-        let mut writer = cache::Writer::open(&self.cache).map_err(Error::Cache)?;
-        let cached = writer.entry(path).cloned();
+        let writer = self.open_cache()?;
+        let cached = writer
+            .as_ref()
+            .and_then(|writer| writer.entry(path))
+            .cloned();
         let Some(work) = control.begin(ScanTarget::Bundle(path.to_path_buf()), events) else {
             let scan = self.interrupted(
                 path,
@@ -460,10 +477,26 @@ impl Scanner {
             return Ok(scan);
         };
         let (scan, entry) = self.scan_bundle(path, cached.as_ref(), mode, &work);
-        writer.update(path, entry).map_err(Error::Cache)?;
-        writer.finish().map_err(Error::Cache)?;
+        if let Some(mut writer) = writer {
+            writer.update(path, entry).map_err(Error::Cache)?;
+            writer.finish().map_err(Error::Cache)?;
+        }
         events(&ScanEvent::BundleFinished(scan.clone()));
         Ok(scan)
+    }
+
+    /// The cache's native results, or none without a cache.
+    fn load_cache(&self) -> cache::Cache {
+        self.cache.as_deref().map(cache::load).unwrap_or_default()
+    }
+
+    /// The cache's writer, or `None` without a cache.
+    fn open_cache(&self) -> Result<Option<cache::Writer>, Error> {
+        self.cache
+            .as_deref()
+            .map(cache::Writer::open)
+            .transpose()
+            .map_err(Error::Cache)
     }
 
     fn validate_host(&self) -> Result<(), Error> {

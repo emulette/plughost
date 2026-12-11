@@ -35,8 +35,7 @@ fn find(
     target: &Path,
     index: usize,
 ) -> Result<Option<(PluginRef, PluginInfo)>, Error> {
-    let cache = std::env::temp_dir().join(format!("plughost-render-{}.json", std::process::id()));
-    let scanner = Scanner::new(helper, &cache);
+    let scanner = Scanner::without_cache(helper);
     let found = if target
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("vst3") || e.eq_ignore_ascii_case("clap"))
@@ -61,7 +60,6 @@ fn find(
             .find(|(plugin, _)| plugin.id() == &id)
             .map(|(plugin, info)| (plugin, info.clone()))
     };
-    let _ = std::fs::remove_file(&cache);
     Ok(found)
 }
 

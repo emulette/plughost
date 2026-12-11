@@ -118,8 +118,7 @@ fn main() -> ExitCode {
 
 fn render(bundle: &Path, input: &Path, output: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let helper = std::env::current_exe()?;
-    let scanner = Scanner::new(&helper, &std::env::temp_dir().join("plughost-cache.json"));
-    let scanned = scanner.inspect(bundle)?;
+    let scanned = Scanner::without_cache(&helper).inspect(bundle)?;
     let (plugin, _info) = scanned.plugins().into_iter().next().ok_or("no plugin in the bundle")?;
 
     let mut chain = Chain::spawn(&helper, &[plugin.into()], &SpawnOptions::default())?;

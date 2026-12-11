@@ -11,15 +11,15 @@ use super::{
 use crate::errors::Error;
 
 struct State {
-    writer: cache::Writer,
+    writer: Option<cache::Writer>,
     results: Vec<Option<BundleScan>>,
     audio_units: Option<ScanOutcome>,
     error: Option<io::Error>,
 }
 
 impl Scanner {
-    /// A cancellable native scan. Changed results are atomically published before BundleFinished
-    /// and synced to stable storage once, when the scan ends.
+    /// A cancellable native scan. With a cache, changed results are atomically published before
+    /// BundleFinished and synced to stable storage once, when the scan ends.
     /// Cancelled/skipped items retain old cache entries/counts; unadmitted items are absent from
     /// the catalog. A cache error stops admissions, reaps active helpers and returns Error::Cache.
     /// One native scan/retry writer may use a cache path at a time; contention returns WouldBlock.
@@ -27,8 +27,8 @@ impl Scanner {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for an invalid host identity, and [`Error::Cache`] when the
-    /// cache cannot be locked, read, published or synced, as when another scan writes it; each
-    /// bundle's problems are in its outcome.
+    /// scanner's cache cannot be locked, read, published or synced, as when another scan writes
+    /// it; each bundle's problems are in its outcome.
     pub fn scan_controlled(
         &self,
         control: &ScanControl,
@@ -42,8 +42,10 @@ impl Scanner {
                 audio_units: self.list_audio_units(control, events, None),
             });
         }
-        let mut writer = cache::Writer::open(&self.cache).map_err(Error::Cache)?;
-        writer.prune(&self.directories).map_err(Error::Cache)?;
+        let mut writer = self.open_cache()?;
+        if let Some(writer) = &mut writer {
+            writer.prune(&self.directories).map_err(Error::Cache)?;
+        }
         let state = Mutex::new(State {
             writer,
             results: vec![None; paths.len()],
@@ -82,7 +84,8 @@ impl Scanner {
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
                             .writer
-                            .entry(path)
+                            .as_ref()
+                            .and_then(|writer| writer.entry(path))
                             .cloned();
                         let (scan, entry) =
                             self.scan_bundle(path, cached.as_ref(), ScanMode::Native, &work);
@@ -91,7 +94,11 @@ impl Scanner {
                             if state.error.is_some() {
                                 break;
                             }
-                            if let Err(error) = state.writer.update(path, entry) {
+                            let updated = match &mut state.writer {
+                                Some(writer) => writer.update(path, entry),
+                                None => Ok(()),
+                            };
+                            if let Err(error) = updated {
                                 state.error = Some(error);
                                 aborted.store(true, Ordering::Release);
                                 break;
@@ -104,7 +111,7 @@ impl Scanner {
             }
         });
         let state = state.into_inner().unwrap_or_else(|e| e.into_inner());
-        let synced = state.writer.finish();
+        let synced = state.writer.map_or(Ok(()), cache::Writer::finish);
         if let Some(error) = state.error {
             return Err(Error::Cache(error));
         }

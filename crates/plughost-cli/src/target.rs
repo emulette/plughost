@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use plughost::{PluginFormat, PluginId, PluginInfo, PluginRef, ScanOutcome, Scanner};
 
-use crate::errors::{NO_AUDIO_UNIT, NO_CLASS, NO_SUCH_CLASS, NO_TARGET, SCAN_CACHE, SCAN_CRASHED};
+use crate::errors::{NO_AUDIO_UNIT, NO_CLASS, NO_SUCH_CLASS, NO_TARGET, SCAN_CRASHED};
 use crate::{ToolError, describe};
 
 const AUDIO_UNIT_PREFIX: &str = "au:";
@@ -56,8 +56,8 @@ pub enum Dialogs {
     Unattended,
 }
 
-/// Scans the target in a helper, with a scan cache of its own that is removed afterwards, and
-/// keeps the class `class_id` alone when one is given.
+/// Scans the target in a helper, without a scan cache, and keeps the class `class_id` alone when
+/// one is given.
 pub fn discover(
     helper: &Path,
     target: &Target,
@@ -65,8 +65,7 @@ pub fn discover(
     stall_timeout: Option<Duration>,
     dialogs: Dialogs,
 ) -> Result<Discovery, ToolError> {
-    let cache = tempfile::tempdir().map_err(|error| ToolError::new(SCAN_CACHE, &error))?;
-    let mut scanner = Scanner::new(helper, &cache.path().join("cache.json"));
+    let mut scanner = Scanner::without_cache(helper);
     if let Some(timeout) = stall_timeout {
         scanner = scanner.stall_timeout(timeout);
     }

@@ -160,9 +160,7 @@ fn plugin_ref(options: &Options) -> Result<PluginRef> {
         out!("plugin: {class_id} | {:?}", PluginFormat::AudioUnit);
         return Ok(PluginRef::audio_unit(class_id));
     }
-    let cache = std::env::temp_dir().join(format!("plughost-compare-{}.json", std::process::id()));
-    let scan = Scanner::new(&options.helper, &cache).retry(&options.plugin);
-    let _ = std::fs::remove_file(&cache);
+    let scan = Scanner::without_cache(&options.helper).retry(&options.plugin);
     let ScanOutcome::Found(classes) = scan?.outcome else {
         return Err(errors::fail(errors::NO_CLASS));
     };

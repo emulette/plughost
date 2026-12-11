@@ -250,6 +250,33 @@ fn discovery_preserves_a_cached_failure_without_retrying_or_incrementing_it() {
 }
 
 #[test]
+#[ignore = "needs helper, the delay CLAP fixture and the crash-on-scan VST3 fixture"]
+fn a_scanner_without_a_cache_finds_classes_and_keeps_no_failure() {
+    let scanner = Scanner::without_cache(&helper());
+    for scan in [
+        scanner.inspect(&plugins().join("plughost-test-delay.clap")),
+        scanner.retry(&plugins().join("plughost-test-delay.clap")),
+    ] {
+        assert!(!scan.unwrap().plugins().is_empty());
+    }
+    // With nothing kept between calls, a bundle that crashes is never excluded, and nothing is
+    // written next to it.
+    let directory = tempfile::tempdir().unwrap();
+    let bundle = directory.path().join("plughost-test-crash-on-scan.vst3");
+    copy(&plugins().join("plughost-test-crash-on-scan.vst3"), &bundle);
+    let scanner = scanner.directories(vec![directory.path().to_owned()]);
+    for _ in 0..2 {
+        let inspected = scanner.inspect(&bundle).unwrap();
+        let scanned = scanner.scan(&|_| {}).unwrap().bundles.remove(0);
+        for crashed in [inspected, scanned] {
+            assert!(matches!(crashed.outcome, ScanOutcome::Crashed(_)));
+            assert_eq!((crashed.failures, crashed.excluded), (1, false));
+        }
+    }
+    assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+}
+
+#[test]
 #[ignore = "needs helper and crash-on-scan VST3 fixture"]
 fn interrupted_rescan_drops_old_failures() {
     let directory = tempfile::tempdir().unwrap();
