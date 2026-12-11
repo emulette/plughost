@@ -289,7 +289,7 @@ impl Ring {
         // A ring with room whose next record the consumer is still taking is not full: taking
         // another record would drop it for nothing.
         if written.saturating_sub(self.taken.load(Ordering::Acquire)) >= self.records.len()
-            && let Some((position, oldest, ..)) = self.take()
+            && let Some((position, oldest, ..)) = self.take(usize::MAX)
         {
             match oldest {
                 METADATA_CHANGED => self.metadata_lost.store(position + 1, Ordering::Release),
@@ -363,10 +363,13 @@ impl Ring {
         false
     }
 
-    /// Takes the oldest record, with its position, if one is there.
-    fn take(&self) -> Option<(usize, u8, u64, u64)> {
+    /// Takes the oldest record, with its position, if one is there before position `end`.
+    fn take(&self, end: usize) -> Option<(usize, u8, u64, u64)> {
         loop {
             let position = self.taken.load(Ordering::Relaxed);
+            if position >= end {
+                return None;
+            }
             let record = self.record(position);
             let sequence = record.sequence.load(Ordering::Acquire);
             if sequence != position + 1 {
@@ -392,17 +395,19 @@ impl Ring {
         }
     }
 
-    /// Moves the records written so far, and the metadata and latency changes the ring did not
-    /// keep among them, into `pending`, as the one consumer.
+    /// Moves the records written before the drain began, and the metadata and latency changes
+    /// the ring did not keep among them, into `pending`, as the one consumer. Records the
+    /// producer writes meanwhile wait for the next drain, so that a drain under the lock ends.
     fn drain(&self, pending: &mut Pending) {
-        while let Some((position, kind, id, value)) = self.take() {
+        let end = self.written.load(Ordering::Acquire);
+        while let Some((position, kind, id, value)) = self.take(end) {
             self.queue_lost(pending, position);
             match decode(kind, id, value) {
                 ParameterEvent::Value { id, normalized } => pending.push_value(id, normalized),
                 event => pending.push(event),
             }
         }
-        self.queue_lost(pending, self.written.load(Ordering::Acquire));
+        self.queue_lost(pending, end);
         let dropped = self.dropped.swap(0, Ordering::Acquire);
         pending.dropped = pending.dropped.saturating_add(dropped);
     }
@@ -823,6 +828,17 @@ mod tests {
         expected.extend([value(1, 0.25), ParameterEvent::MetadataChanged]);
         assert_eq!(Vec::from(pending.events), expected);
         assert_eq!(pending.dropped, 1);
+    }
+
+    #[test]
+    fn a_take_stops_at_the_end_it_is_given() {
+        let ring = Ring::default();
+        ring.write(&ParameterEvent::BeginEdit { id: 1 });
+        ring.write(&ParameterEvent::EndEdit { id: 1 });
+        let taken = |end| ring.take(end).map(|(position, kind, ..)| (position, kind));
+        assert_eq!(taken(1), Some((0, BEGIN_EDIT)));
+        assert_eq!(taken(1), None);
+        assert_eq!(taken(2), Some((1, END_EDIT)));
     }
 
     #[test]
