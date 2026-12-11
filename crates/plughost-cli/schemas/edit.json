@@ -73,7 +73,7 @@
           "$ref": "#/$defs/Class"
         },
         "classes": {
-          "description": "How many classes the target has; the edit opened the first, or the one `--class` names.",
+          "description": "The classes the target has, of which the edit opened the first; 1 with `--class`.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

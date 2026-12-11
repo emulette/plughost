@@ -4,13 +4,19 @@ use std::io::{self, Write};
 
 use serde::Serialize;
 
-use crate::json::Class;
+use crate::json::{Class, Output};
 
 /// The JSON report's schema. Within one schema the report only gains fields and items, which
 /// tools that do not know them ignore. Removing or renaming a field or an item, changing a field's
 /// type or what a value means, or adding a status takes a new schema, in a release of
 /// plughost-cli that Semantic Versioning counts as breaking.
 pub const SCHEMA: u32 = 2;
+
+/// The report's frame: [`SCHEMA`], and stable, keeping to it.
+pub const OUTPUT: Output = Output {
+    schema: SCHEMA,
+    stable: true,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -40,6 +46,7 @@ impl Status {
 pub struct Item {
     pub name: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub sample_rate: Option<f64>,
     pub status: Status,
     pub detail: String,
@@ -47,6 +54,7 @@ pub struct Item {
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
+/// A class checked, with its items.
 pub struct ClassReport {
     #[serde(flatten)]
     pub class: Class,
@@ -72,8 +80,8 @@ impl Report {
         };
         let passed = !fails(&scan) && !classes.iter().flat_map(|class| &class.items).any(fails);
         Report {
-            schema: SCHEMA,
-            stable: true,
+            schema: OUTPUT.schema,
+            stable: OUTPUT.stable,
             target,
             scan,
             classes,

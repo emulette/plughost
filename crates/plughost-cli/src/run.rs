@@ -158,11 +158,14 @@ pub struct Ran {
     tempo: f64,
     time_signature: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     seconds: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     editor: Option<Editor>,
     /// The measurements of the whole run, unless the chain stopped playing.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     measurements: Option<Measurements>,
     /// Helpers replaced by new ones from the last snapshot.
     recoveries: u32,
@@ -172,9 +175,11 @@ pub struct Ran {
     device_errors: Vec<String>,
     /// The device's error that stopped it, or that it stopped calling back, and the run with it.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     device_stopped: Option<String>,
     /// Why no new helper could replace one that crashed or stalled, which ended the run.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     recovery_failed: Option<String>,
     /// Other things the run told people, such as an editor it could not keep in front.
     notes: Vec<String>,
@@ -195,6 +200,7 @@ struct Editor {
     open: bool,
     /// Why it is not open.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     detail: Option<String>,
 }
 

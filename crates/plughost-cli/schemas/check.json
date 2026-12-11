@@ -1,7 +1,7 @@
 {
   "$defs": {
     "ClassReport": {
-      "description": "A class a command ran, as each command's JSON output names it.",
+      "description": "A class checked, with its items.",
       "properties": {
         "format": {
           "type": "string"
@@ -50,10 +50,7 @@
         },
         "sample_rate": {
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "status": {
           "$ref": "#/$defs/Status"
@@ -116,6 +113,6 @@
     "classes",
     "passed"
   ],
-  "title": "Report",
+  "title": "plughost check --json",
   "type": "object"
 }

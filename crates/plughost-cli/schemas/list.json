@@ -50,10 +50,7 @@
           "$ref": "#/$defs/Class"
         },
         "path": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         }
       },
       "required": [

@@ -5,8 +5,8 @@
 
 use std::path::PathBuf;
 
-use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
+use schemars::{JsonSchema, Schema};
 use serde_json::{Map, Value, json};
 
 use crate::json::{Failure, Output};
@@ -34,17 +34,17 @@ fn sent<T: JsonSchema>() -> (Value, Map<String, Value>) {
 /// constants first.
 fn framed<T: JsonSchema>(output: Output, definitions: &mut Map<String, Value>) -> Value {
     let (mut schema, more) = sent::<T>();
-    definitions.extend(more);
+    for (name, definition) in more {
+        let kept = definitions
+            .entry(name.clone())
+            .or_insert(definition.clone());
+        assert_eq!(*kept, definition, "two types named {name} in one output");
+    }
     let properties = schema["properties"]
         .as_object_mut()
         .expect("an output's schema has properties");
-    let mut framed = Map::new();
-    framed.insert("schema".to_owned(), json!({ "const": output.schema }));
-    framed.insert("stable".to_owned(), json!({ "const": output.stable }));
-    for (name, property) in std::mem::take(properties) {
-        framed.entry(name).or_insert(property);
-    }
-    *properties = framed;
+    properties.insert("schema".to_owned(), json!({ "const": output.schema }));
+    properties.insert("stable".to_owned(), json!({ "const": output.stable }));
     let required = schema["required"]
         .as_array_mut()
         .expect("an output's schema has required properties");
@@ -55,18 +55,13 @@ fn framed<T: JsonSchema>(output: Output, definitions: &mut Map<String, Value>) -
 
 /// The schema of a document that is one of `branches`.
 fn document(title: &str, branches: Vec<Value>, definitions: Map<String, Value>) -> Value {
-    let mut document = json!({
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": title,
-    });
+    let mut document = json!({});
     match <[Value; 1]>::try_from(branches) {
-        Ok([only]) => {
-            for (key, value) in only.as_object().expect("an object") {
-                document[key] = value.clone();
-            }
-        }
+        Ok([only]) => document = only,
         Err(branches) => document["oneOf"] = Value::Array(branches),
     }
+    document["$schema"] = json!("https://json-schema.org/draft/2020-12/schema");
+    document["title"] = json!(title);
     if !definitions.is_empty() {
         document["$defs"] = Value::Object(definitions);
     }
@@ -85,15 +80,39 @@ macro_rules! command {
     }};
 }
 
+/// An `Option` the output leaves out when it is none: when it is there, it is not null.
+pub fn never_null(schema: &mut Schema) {
+    if let Some(Value::Array(types)) = schema.get_mut("type") {
+        types.retain(|kind| kind != "null");
+        if let [only] = types.as_slice() {
+            let only = only.clone();
+            schema.insert("type".to_owned(), only);
+        }
+    }
+    if let Some(Value::Array(branches)) = schema.get("anyOf") {
+        let kept: Vec<Value> = branches
+            .iter()
+            .filter(|branch| branch.get("type") != Some(&json!("null")))
+            .cloned()
+            .collect();
+        schema.remove("anyOf");
+        if let [only] = kept.as_slice()
+            && let Value::Object(only) = only
+        {
+            for (key, value) in only {
+                schema.insert(key.clone(), value.clone());
+            }
+        } else {
+            schema.insert("anyOf".to_owned(), Value::Array(kept));
+        }
+    }
+}
+
 /// Each command's schema, by the name of its file.
 fn schemas() -> Vec<(&'static str, Value)> {
     let check = {
         let mut definitions = Map::new();
-        let output = Output {
-            schema: report::SCHEMA,
-            stable: true,
-        };
-        let report = framed::<report::Report>(output, &mut definitions);
+        let report = framed::<report::Report>(report::OUTPUT, &mut definitions);
         document("plughost check --json", vec![report], definitions)
     };
     vec![

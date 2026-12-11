@@ -54,10 +54,7 @@
         },
         "events": {
           "description": "The Standard MIDI File the plugin's output events were written to, if any.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "format": {
           "type": "string"
@@ -137,10 +134,7 @@
       "description": "What a render job wrote. Frames are at the output's rate but `latency`, which is at the\nchain's.",
       "properties": {
         "events": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "format": {
           "type": "string"

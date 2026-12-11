@@ -75,7 +75,7 @@ enum Ended {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Edited {
     class: Class,
-    /// How many classes the target has; the edit opened the first, or the one `--class` names.
+    /// The classes the target has, of which the edit opened the first; 1 with `--class`.
     classes: usize,
     /// The state file restored; `null` without `--state` or when its file did not exist.
     restored: Option<String>,

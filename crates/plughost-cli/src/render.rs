@@ -124,6 +124,7 @@ pub struct Rendered {
     tail_cut: bool,
     /// The Standard MIDI File the plugin's output events were written to, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     events: Option<String>,
 }
 
@@ -205,6 +206,7 @@ pub struct JobRendered {
     tail: u64,
     tail_cut: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     events: Option<String>,
 }
 

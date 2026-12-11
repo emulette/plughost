@@ -149,6 +149,7 @@ struct Bundle {
     outcome: &'static str,
     /// Why a failed, crashed scan failed.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     detail: Option<String>,
     /// Failed scans in a row of the unchanged bundle.
     failures: u32,
@@ -172,6 +173,7 @@ pub struct Scanned {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 struct Listed {
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     path: Option<String>,
     class: Class,
 }

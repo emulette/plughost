@@ -36,10 +36,7 @@
       "properties": {
         "detail": {
           "description": "Why it is not open.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "open": {
           "type": "boolean"
@@ -55,16 +52,10 @@
       "properties": {
         "per_second": {
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "stopped": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         }
       },
       "type": "object"
@@ -88,14 +79,7 @@
           "description": "How long the helper took to complete a quantum from its submission: its processing and\nthe time the helper took to wake."
         },
         "editor_frames": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/EditorFrames"
-            },
-            {
-              "type": "null"
-            }
-          ],
+          "$ref": "#/$defs/EditorFrames",
           "description": "How often the editor's window changed, when counted."
         },
         "helper_cpu_percent": {
@@ -162,45 +146,27 @@
         },
         "mean_ms": {
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "mean_percent": {
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "p99_9_ms": {
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "p99_9_percent": {
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "p99_ms": {
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "p99_percent": {
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         }
       },
       "required": [
@@ -241,17 +207,11 @@
         },
         "mean_ms": {
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "mean_percent": {
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         }
       },
       "required": [
@@ -290,20 +250,10 @@
         },
         "device_stopped": {
           "description": "The device's error that stopped it, or that it stopped calling back, and the run with it.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "editor": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Editor"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/Editor"
         },
         "latency": {
           "description": "The plugin's latency, in frames at `sample_rate`.",
@@ -316,14 +266,7 @@
           "type": "string"
         },
         "measurements": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Measurements"
-            },
-            {
-              "type": "null"
-            }
-          ],
+          "$ref": "#/$defs/Measurements",
           "description": "The measurements of the whole run, unless the chain stopped playing."
         },
         "notes": {
@@ -350,10 +293,7 @@
         },
         "recovery_failed": {
           "description": "Why no new helper could replace one that crashed or stalled, which ended the run.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "sample_rate": {
           "description": "The device's rate, which the plugin runs at, in Hz.",
@@ -367,10 +307,7 @@
         "seconds": {
           "format": "uint32",
           "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
+          "type": "integer"
         },
         "stable": {
           "const": false

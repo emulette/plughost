@@ -262,6 +262,7 @@ pub struct Measurements {
     pub helper_cpu_percent: f64,
     /// How often the editor's window changed, when counted.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub editor_frames: Option<EditorFrames>,
 }
 
@@ -271,8 +272,10 @@ pub struct Measurements {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Times {
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub mean_ms: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub mean_percent: Option<f64>,
     pub longest_ms: f64,
     pub longest_percent: f64,
@@ -300,12 +303,16 @@ pub struct Processing {
     #[serde(flatten)]
     pub times: Times,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub p99_ms: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub p99_percent: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub p99_9_ms: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub p99_9_percent: Option<f64>,
 }
 
@@ -334,8 +341,10 @@ impl Time {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EditorFrames {
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub per_second: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub stopped: Option<String>,
 }
 

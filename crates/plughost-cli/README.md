@@ -29,7 +29,8 @@ every option.
 
 With `--json`, each command prints one object with its `schema` and `stable`, whether it keeps to
 that schema. The JSON Schema of each command's output, its result or its failure, is in the
-crate's `schemas` folder, as `schemas/<command>.json`.
+crate's `schemas` folder, as `schemas/<command>.json`; `check`, which prints no object when it
+cannot run, has its report's alone.
 
 ## check
 
@@ -157,8 +158,8 @@ a display, or whose helper failed.
 What is edited lives in the helper alone until the end saves it. When the helper ends during the
 edit, as when the plugin crashes, the edits are lost and no state is saved.
 
-`--json` prints one object, schema 1 with `stable` `false`: `class`, `classes` (how many the target
-has), `restored` (the state file restored, `null` without one), `ended` (`window`, `enter` or
+`--json` prints one object, schema 1 with `stable` `false`: `class`, `classes` (how many classes the
+target has, of which the edit opened the first; 1 with `--class`), `restored` (the state file restored, `null` without one), `ended` (`window`, `enter` or
 `seconds`) and `saved` (the state file written, `null` without `--state` or when the plugin saves
 no state). A failure prints an `error` object, as the other commands do.
 

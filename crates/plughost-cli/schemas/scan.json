@@ -11,10 +11,7 @@
         },
         "detail": {
           "description": "Why a failed, crashed scan failed.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "excluded": {
           "description": "Skipped by later scans, having failed too often.",

@@ -66,12 +66,17 @@ fn the_editor_stays_open_for_its_seconds_and_the_state_file_restores_and_saves()
     assert_eq!(saved["ended"], "seconds");
     assert_eq!(saved["saved"], state_argument);
     assert!(state.exists());
-    let restored = stdout(&edit(
+    // The lines for people go to stderr then.
+    let output = edit(
         "plughost-test-editor.clap",
-        &["--seconds", "1", "--state", state_argument],
+        &["--seconds", "1", "--state", state_argument, "--json"],
         directory.path(),
-    ));
-    assert!(restored.contains("state restored from"), "{restored}");
+    );
+    let restored = schema::parsed("edit", stdout(&output).as_bytes());
+    assert_eq!(restored["restored"], state_argument);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("state restored from"), "{stderr}");
+    assert!(stderr.contains("state saved to"), "{stderr}");
 }
 
 #[test]
@@ -81,10 +86,11 @@ fn a_plugin_without_an_editor_cannot_be_edited() {
     // The test plugins' VST3 builds have no editor.
     let output = edit(
         "plughost-test-editor.vst3",
-        &["--seconds", "1"],
+        &["--seconds", "1", "--json"],
         directory.path(),
     );
     assert_eq!(output.status.code(), Some(2));
+    assert!(schema::parsed("edit", &output.stdout)["error"].is_object());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("could not open the plugin's editor"),

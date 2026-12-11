@@ -103,6 +103,7 @@ fn a_file_s_peaks_and_its_difference_from_another_are_measured() {
         mono.as_os_str(),
     ]);
     assert_eq!(output.status.code(), Some(2));
+    assert!(schema::parsed("analyze", &output.stdout)["error"].is_object());
 }
 
 #[test]
@@ -146,6 +147,7 @@ fn a_file_with_nan_samples_is_refused() {
         nan.as_os_str(),
     ]);
     assert_eq!(output.status.code(), Some(2));
+    assert!(schema::parsed("analyze", &output.stdout)["error"].is_object());
 }
 
 #[test]
