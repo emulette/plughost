@@ -153,7 +153,8 @@ pub struct Ran {
     layout: &'static str,
     /// The device's channels, which play the layout's first channels and silence on any more.
     device_channels: usize,
-    /// The plugin's latency, in frames at `sample_rate`.
+    /// The whole latency from the device's input to its output, in frames at `sample_rate`: the
+    /// plugin's latency and the quanta the realtime endpoint holds before playing.
     latency: u32,
     tempo: f64,
     time_signature: String,

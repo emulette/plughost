@@ -256,7 +256,7 @@
           "$ref": "#/$defs/Editor"
         },
         "latency": {
-          "description": "The plugin's latency, in frames at `sample_rate`.",
+          "description": "The whole latency from the device's input to its output, in frames at `sample_rate`: the\nplugin's latency and the quanta the realtime endpoint holds before playing.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"

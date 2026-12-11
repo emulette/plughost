@@ -263,7 +263,7 @@ usage error. The object has these fields:
 | `quantum` | Frames per callback of the device |
 | `layout` | `--layout`, the plugin's main output layout and an effect's input layout |
 | `device_channels` | The device's channels, which play the layout's first channels and silence on any past them |
-| `latency` | The plugin's latency, in frames at `sample_rate` |
+| `latency` | The whole latency from the device's input to its output, in frames at `sample_rate`: the plugin's latency and the quanta the realtime endpoint holds before playing, so a plugin without latency has one quantum's |
 | `tempo` | `--tempo` |
 | `time_signature` | `--time-signature`, as `"<beats>/<note value>"` |
 | `seconds` | `--seconds` |
