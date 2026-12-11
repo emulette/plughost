@@ -1,6 +1,7 @@
 //! Helper-owned routing plans and reusable block storage, built on the control thread.
 use std::ops::{Add, Mul, Range};
 
+use plughost_core::internal::ChannelViews;
 use plughost_core::{
     AudioBusInfo, AudioBusRole, AudioDirection, AudioSource, AutomationEvent, ChannelAdaptation,
     Layout, MAX_BLOCK_EVENTS, ParameterChange, PluginTiming, RoutedChainConfig, Sample,
@@ -9,7 +10,6 @@ use plughost_core::{
 
 use super::audio_timing::DelayBank;
 use super::bypass::Fade;
-use super::channel_views::ChannelViews;
 
 pub(crate) enum Prepared {
     F32(Routed<f32>),
@@ -303,7 +303,9 @@ impl<S: Sample + Add<Output = S> + Mul<Output = S> + From<f32>> Slot<S> {
         let changes = &self.changes;
         self.input_views.with_inputs(inputs, |inputs| {
             self.output_views
-                .with_outputs(&mut self.output, |outputs| call(inputs, outputs, changes))
+                .with_outputs(self.output.iter_mut().map(Vec::as_mut_slice), |outputs| {
+                    call(inputs, outputs, changes)
+                })
         })
     }
 

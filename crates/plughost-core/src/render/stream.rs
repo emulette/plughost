@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 use super::Delivery;
+use crate::channel_views::ChannelViews;
 use crate::{Events, Sample};
 
 /// A bounded output stage. Only the unconfirmed silence hold is retained between blocks.
@@ -11,6 +12,8 @@ pub(super) struct Output<S> {
     silence: Option<(f64, usize)>,
     quiet_frames: usize,
     pub emitted: usize,
+    /// The ready channels as a delivery lends them.
+    views: ChannelViews<S>,
 }
 
 impl<S: Sample> Output<S> {
@@ -20,6 +23,7 @@ impl<S: Sample> Output<S> {
             buffers.resize_with(channels, Vec::new);
             buffers.iter_mut().for_each(Vec::clear);
         }
+        self.views.reserve(channels);
         self.silence = silence;
         self.quiet_frames = 0;
         self.emitted = 0;
@@ -100,11 +104,14 @@ impl<S: Sample> Output<S> {
             || !events.is_empty()
             || slot_events.iter().any(|events| !events.is_empty())
         {
-            consume(Delivery {
-                audio: &self.ready.iter().map(Vec::as_slice).collect::<Vec<_>>(),
-                events,
-                slot_events,
-            });
+            self.views
+                .with_inputs(self.ready.iter().map(Vec::as_slice), |audio| {
+                    consume(Delivery {
+                        audio,
+                        events,
+                        slot_events,
+                    });
+                });
             for channel in &mut self.ready {
                 channel.clear();
             }

@@ -10,7 +10,6 @@ mod audio;
 pub(crate) mod audio_timing;
 pub(crate) mod bypass;
 mod changes;
-mod channel_views;
 pub(crate) mod events;
 mod parameters;
 pub(crate) mod prepared;

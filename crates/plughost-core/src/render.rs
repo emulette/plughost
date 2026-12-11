@@ -7,6 +7,7 @@ mod timeline;
 pub use session::{RenderSession, SessionState};
 pub use timeline::{AutomationRamp, RenderSchedule, TransportChange};
 
+use crate::channel_views::ChannelViews;
 use crate::errors::RenderError;
 use crate::event::{Events, events_fit};
 use crate::sample::Sample;
@@ -436,6 +437,9 @@ struct Scratch<S> {
     slot_since: Vec<Events>,
     targets: Vec<crate::AutomationEvent>,
     timeline: timeline::Storage,
+    /// The block's input and output channels as the processor takes them.
+    input_views: ChannelViews<S>,
+    output_views: ChannelViews<S>,
 }
 
 impl<S: Sample> Default for Scratch<S> {
@@ -451,6 +455,8 @@ impl<S: Sample> Default for Scratch<S> {
             slot_since: Vec::new(),
             targets: Vec::new(),
             timeline: timeline::Storage::default(),
+            input_views: ChannelViews::default(),
+            output_views: ChannelViews::default(),
         }
     }
 }
@@ -492,6 +498,8 @@ fn render_reusing<S: Sample, P: Process<S>>(
         slot_since,
         targets,
         timeline: storage,
+        input_views,
+        output_views,
     } = scratch;
     processor.begin_render()?;
     let expected = processor.input_channels();
@@ -558,6 +566,8 @@ fn render_reusing<S: Sample, P: Process<S>>(
     let skip = skip.unwrap_or(latency as usize);
     size(input_block, input.len(), block);
     size(output_block, processor.output_channels(), block);
+    input_views.reserve(input_block.len());
+    output_views.reserve(output_block.len());
     output.start(output_block.len(), silence);
     let mut status = RenderStatus::Complete;
     // Whether the silence hold ended the tail.
@@ -591,8 +601,6 @@ fn render_reusing<S: Sample, P: Process<S>>(
         for buffer in output_block.iter_mut() {
             buffer[..count].fill(S::default());
         }
-        let inputs: Vec<&[S]> = input_block.iter().map(|b| &b[..count]).collect();
-        let mut outputs: Vec<&mut [S]> = output_block.iter_mut().map(|b| &mut b[..count]).collect();
         let due = events.partition_point(|offset| offset < position + count);
         block_events.clear();
         for event in events.iter().skip(pending).take(due - pending) {
@@ -608,14 +616,21 @@ fn render_reusing<S: Sample, P: Process<S>>(
                 .transport_at(position, sample_rate)
                 .map_err(RenderError::Input)?,
         };
-        processor.process(
-            &context,
-            &inputs,
-            &mut outputs,
-            automation,
-            block_events,
-            produced,
-        )?;
+        input_views.with_inputs(input_block.iter().map(|b| &b[..count]), |inputs| {
+            output_views.with_outputs(
+                output_block.iter_mut().map(|b| &mut b[..count]),
+                |outputs| {
+                    processor.process(
+                        &context,
+                        inputs,
+                        outputs,
+                        automation,
+                        block_events,
+                        produced,
+                    )
+                },
+            )
+        })?;
         for event in produced.iter() {
             produced_since
                 .push(event.at(event.offset + position))

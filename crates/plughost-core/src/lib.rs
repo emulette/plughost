@@ -8,6 +8,7 @@
 mod audio;
 mod block;
 mod capabilities;
+mod channel_views;
 pub use audio::{
     AudioBusConfig, AudioBusInfo, AudioBusRole, AudioConfig, AudioConfiguration, AudioDirection,
     AudioInputRoute, AudioSource, BypassState, ChannelAdaptation, MAX_ALIGNMENT_BYTES,
@@ -58,6 +59,7 @@ pub mod audit;
 pub mod internal {
     pub use crate::block::{automation_fits, buffers_fit, validate_block};
     pub use crate::changes::ChangeBuffer;
+    pub use crate::channel_views::ChannelViews;
     pub use crate::diagnostics::DiagnosticBuffer;
     pub use crate::event::{midi_length, validate_event_budget};
     pub use crate::parameter::{

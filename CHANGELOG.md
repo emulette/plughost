@@ -36,6 +36,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 - The helper's processing thread no longer allocates when it first records the timing of a newly prepared chain's plugins or when `Chain::take_changes` takes the timing changes, and flushing host parameter edits to an active CLAP plugin between blocks allocates nothing on the plugin's audio thread.
 - A CLAP plugin's output events with no MIDI 1.0 form are counted without allocating on the processing thread. As for VST3 plugins and Audio Units, `take_diagnostics` reports them in one warning with the count since the last drain, instead of one warning for each block that had them.
+- Offline renders (`render`, `render_with_schedule`, `render_stream` and `RenderSession`) no longer allocate the channel tables they pass to the processor for each block and to the consumer for each delivery, three allocations per block.
 
 ## [0.3.2] - 2026-12-11
 
