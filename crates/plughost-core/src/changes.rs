@@ -161,11 +161,15 @@ mod tests {
         let timing = PluginTiming::new(1, Tail::Samples(0));
         events.observe(1, timing);
         let mut room = Vec::with_capacity(8);
+        let reserved = room.capacity();
         events.reserve(&mut room);
-        assert!(room.capacity() < 8);
+        assert_eq!(events.snapshot.capacity(), reserved);
+        // Less room than the snapshot has is left to its owner.
         let mut smaller = Vec::with_capacity(1);
+        let capacity = smaller.capacity();
         events.reserve(&mut smaller);
-        assert_eq!(smaller.capacity(), 1);
+        assert_eq!(smaller.capacity(), capacity);
+        assert_eq!(events.snapshot.capacity(), reserved);
         let mut batch = ChangeBatch::default();
         events.take_into(&mut batch);
         assert_eq!(batch.snapshot, [None, Some(timing)]);
