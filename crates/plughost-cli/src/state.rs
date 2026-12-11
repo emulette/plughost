@@ -10,7 +10,7 @@ use plughost::{Chain, ChainSlot, FailureKind, PluginInfo, PluginRef, PluginState
 use serde::Serialize;
 
 use crate::errors::{
-    NO_STATE_FILE, STATE_OTHER_PLUGIN, STATE_READ, STATE_SAVE, STATE_WRITE, WRITE,
+    NO_STATE_FILE, STATE_OTHER_PLUGIN, STATE_READ, STATE_RESTORE, STATE_SAVE, STATE_WRITE, WRITE,
 };
 use crate::json::{self, Class, Output};
 use crate::open::Plugin;
@@ -117,12 +117,26 @@ pub const OUTPUT: Output = Output {
 };
 
 /// Which state `state` saves.
-#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+#[derive(
+    Clone, Copy, Debug, Default, clap::ValueEnum, serde::Deserialize, rmcp::schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "rmcp::schemars")]
 pub enum Purpose {
     /// The state a host saves with a project
+    #[default]
     Project,
     /// The state a preset holds, which a plugin may keep smaller than its project state
     Preset,
+}
+
+impl From<Purpose> for StatePurpose {
+    fn from(purpose: Purpose) -> StatePurpose {
+        match purpose {
+            Purpose::Project => StatePurpose::Project,
+            Purpose::Preset => StatePurpose::Preset,
+        }
+    }
 }
 
 #[derive(clap::Args)]
@@ -163,6 +177,55 @@ pub struct Stated {
     bytes: Option<usize>,
 }
 
+/// The state for `purpose` of the plugin in `slot` of `chain`, restored from `loaded` before,
+/// saved to `save` when given.
+pub fn stated(
+    chain: &mut Chain,
+    slot: usize,
+    class: Class,
+    loaded: Option<&Path>,
+    save: Option<&Path>,
+    purpose: Purpose,
+) -> Result<Stated, ToolError> {
+    let state = save_state(chain, slot, purpose.into())?;
+    let saved = match save {
+        Some(path) => write(state.as_ref(), path)?.then(|| path.display().to_string()),
+        None => None,
+    };
+    Ok(Stated {
+        class,
+        slot,
+        loaded: loaded.map(|path| path.display().to_string()),
+        saved,
+        bytes: state.map(|state| state.to_bytes().len()),
+    })
+}
+
+/// Restores the plugin in `slot` of `chain`, which is open, from the state file `path`, which
+/// must exist.
+pub fn restore(
+    chain: &mut Chain,
+    slot: usize,
+    path: &Path,
+    purpose: Purpose,
+) -> Result<(), ToolError> {
+    let state = match fs::read(path) {
+        Ok(bytes) => {
+            PluginState::from_bytes(&bytes).map_err(|error| ToolError::new(STATE_READ, &error))?
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(ToolError::message(format!(
+                "{NO_STATE_FILE} {}",
+                path.display()
+            )));
+        }
+        Err(error) => return Err(ToolError::new(STATE_READ, &error)),
+    };
+    chain
+        .restore_state(slot, &state, purpose.into())
+        .map_err(|error| ToolError::new(STATE_RESTORE, &error))
+}
+
 /// `plughost state`: restores the plugin from a state file, saves its state to one, or both.
 pub fn state(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
     let found = arguments.plugin.find(helper)?;
@@ -171,25 +234,14 @@ pub fn state(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Resul
         None => None,
     };
     let mut opened = found.open(helper, loaded, &[])?;
-    let purpose = match arguments.purpose {
-        Purpose::Project => StatePurpose::Project,
-        Purpose::Preset => StatePurpose::Preset,
-    };
-    let state = save_state(&mut opened.chain, opened.slot, purpose)?;
-    let saved = match &arguments.save {
-        Some(path) => write(state.as_ref(), path)?.then(|| path.display().to_string()),
-        None => None,
-    };
-    let stated = Stated {
-        class: opened.class.clone(),
-        slot: opened.slot,
-        loaded: arguments
-            .load
-            .as_ref()
-            .map(|path| path.display().to_string()),
-        saved,
-        bytes: state.map(|state| state.to_bytes().len()),
-    };
+    let stated = stated(
+        &mut opened.chain,
+        opened.slot,
+        opened.class.clone(),
+        arguments.load.as_deref(),
+        arguments.save.as_deref(),
+        arguments.purpose,
+    )?;
     let written = if arguments.json {
         json::write(OUTPUT, &stated, out)
     } else {

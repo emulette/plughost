@@ -31,9 +31,11 @@ docs.rs; this file covers behaviour that spans several types.
   `check` also print a failure as an `error` object. `scan` then `list` find installed plugins;
   `params`, `state` and `preset` read and write parameters, state files and presets; `analyze`
   measures loudness, peaks, latency and whether two renders null; `screenshot` saves a PNG of the
-  editor. Exit codes: 0 when the command passed, 1 when a `check` item failed (or warned, with
-  `check --strict`) or, in `run`, the output device stopped or no new helper could replace a crashed
-  or stalled one, and 2 when the command could not run.
+  editor. `plughost mcp` serves these commands as the tools of an MCP server on stdio, each result
+  the command's `--json` output, and keeps plugins open as handles between calls. Exit codes: 0 when
+  the command passed, 1 when a `check` item failed (or warned, with `check --strict`) or, in `run`,
+  the output device stopped or no new helper could replace a crashed or stalled one, and 2 when the
+  command could not run.
 
 ## Docs
 

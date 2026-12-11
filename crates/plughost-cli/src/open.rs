@@ -125,7 +125,8 @@ pub struct Found {
     plugin: PluginRef,
     info: PluginInfo,
     slot: usize,
-    class: Class,
+    /// The class of each slot.
+    classes: Vec<Class>,
     resolve: Vec<PluginRef>,
     definition: Option<Definition>,
 }
@@ -133,6 +134,11 @@ pub struct Found {
 impl Found {
     pub fn plugin(&self) -> &PluginRef {
         &self.plugin
+    }
+
+    /// The class of each slot of the chain that opens.
+    pub fn classes(&self) -> &[Class] {
+        &self.classes
     }
 
     /// Opens the chain: the slot takes `state` in place of its own when one is given, then its
@@ -170,7 +176,7 @@ impl Found {
         Ok(Opened {
             chain,
             slot: self.slot,
-            class: self.class,
+            class: self.classes[self.slot].clone(),
             definition: self.definition,
         })
     }
@@ -192,7 +198,7 @@ impl Plugin {
                     )));
                 }
                 let catalog = self.folders.catalog(helper)?;
-                let class = slot_classes(&catalog, &chain)?.swap_remove(slot);
+                let classes = slot_classes(&catalog, &chain)?;
                 let plugins = catalog.plugins();
                 let resolve: Vec<PluginRef> = chain
                     .slots
@@ -213,7 +219,7 @@ impl Plugin {
                     plugin,
                     info,
                     slot,
-                    class,
+                    classes,
                     resolve,
                     definition: Some(Definition {
                         path: path.clone(),
@@ -240,7 +246,7 @@ impl Plugin {
                     .next()
                     .ok_or_else(|| ToolError::message(NO_CLASS.to_owned()))?;
                 Ok(Found {
-                    class: Class::new(&plugin, &info),
+                    classes: vec![Class::new(&plugin, &info)],
                     resolve: vec![plugin.clone()],
                     plugin,
                     info,

@@ -268,16 +268,21 @@ pub fn screenshot(
     out: &mut dyn Write,
 ) -> Result<Exit, ToolError> {
     let file = create(&arguments.out)?;
-    let shot = taken(helper, arguments);
-    let shot = match shot {
-        Ok((picture, taken)) => write_png(&picture, file, &arguments.out).map(|()| taken),
+    let opened = opened(helper, arguments);
+    let taken = match opened {
+        Ok(mut opened) => on_chain(
+            &mut opened.chain,
+            opened.slot,
+            opened.class.clone(),
+            (file, &arguments.out),
+            Duration::from_millis(arguments.wait),
+        )?,
         Err(error) => {
             drop(file);
             let _ = std::fs::remove_file(&arguments.out);
-            Err(error)
+            return Err(error);
         }
     };
-    let taken = shot?;
     let written = if arguments.json {
         json::write(OUTPUT, &taken, out)
     } else {
@@ -296,8 +301,8 @@ pub fn screenshot(
     Ok(Exit::Passed)
 }
 
-/// Opens the plugin, its editor, and takes the picture.
-fn taken(helper: &Path, arguments: &Arguments) -> Result<(Picture, Taken), ToolError> {
+/// Opens the plugin, prepared, with its state file restored.
+fn opened(helper: &Path, arguments: &Arguments) -> Result<crate::open::Opened, ToolError> {
     let found = arguments.plugin.find(helper)?;
     let restored = match &arguments.state {
         Some(path) => Some(state::load(found.plugin(), path)?),
@@ -305,18 +310,51 @@ fn taken(helper: &Path, arguments: &Arguments) -> Result<(Picture, Taken), ToolE
     };
     let mut opened = found.open(helper, restored, &[])?;
     opened.prepare(RATE)?;
-    opened
-        .chain
-        .open_editor_without_focus(opened.slot)
-        .map_err(|error| ToolError::new(EDITOR, &error))?;
-    std::thread::sleep(Duration::from_millis(arguments.wait));
-    let picture = picture(&mut opened.chain, opened.slot)?;
-    let taken = Taken {
-        class: opened.class.clone(),
-        slot: opened.slot,
-        path: arguments.out.display().to_string(),
+    Ok(opened)
+}
+
+/// Takes a picture of the editor of `slot` of `chain` and writes it to `file`, created at its
+/// path. A closed editor opens without taking the focus, draws for `wait`, and closes after the
+/// picture; an open one is taken as it is. The file is removed when no picture is written to it.
+pub fn on_chain(
+    chain: &mut plughost::Chain,
+    slot: usize,
+    class: Class,
+    (file, path): (File, &Path),
+    wait: Duration,
+) -> Result<Taken, ToolError> {
+    let pictured = (|| {
+        let open = chain
+            .editor_open(slot)
+            .map_err(|error| ToolError::new(CHAIN, &error))?;
+        if open {
+            return picture(chain, slot);
+        }
+        chain
+            .open_editor_without_focus(slot)
+            .map_err(|error| ToolError::new(EDITOR, &error))?;
+        std::thread::sleep(wait);
+        let picture = picture(chain, slot);
+        let closed = chain
+            .close_editor(slot)
+            .map_err(|error| ToolError::new(CHAIN, &error));
+        let picture = picture?;
+        closed.map(|()| picture)
+    })();
+    let picture = match pictured {
+        Ok(picture) => picture,
+        Err(error) => {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return Err(error);
+        }
+    };
+    write_png(&picture, file, path)?;
+    Ok(Taken {
+        class,
+        slot,
+        path: path.display().to_string(),
         width: picture.width,
         height: picture.height,
-    };
-    Ok((picture, taken))
+    })
 }

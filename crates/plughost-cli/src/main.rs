@@ -8,6 +8,7 @@ mod check;
 mod edit;
 mod errors;
 mod json;
+mod mcp;
 mod open;
 mod params;
 mod preset;
@@ -22,6 +23,7 @@ mod target;
 
 use std::fmt;
 use std::io::{self, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -67,6 +69,9 @@ enum Command {
     Analyze(analyze::Arguments),
     /// Open a plugin's editor and save a picture of its window as a PNG file
     Screenshot(screenshot::Arguments),
+    /// Serve the commands as the tools of a Model Context Protocol server on stdin and stdout,
+    /// with plugins and chain definitions kept open as handles
+    Mcp(mcp::Arguments),
 }
 
 impl Command {
@@ -75,7 +80,7 @@ impl Command {
     /// its failures to stderr.
     fn json_output(&self) -> Option<json::Output> {
         match self {
-            Command::Check(_) => None,
+            Command::Check(_) | Command::Mcp(_) => None,
             Command::Edit(arguments) => arguments.json.then_some(edit::OUTPUT),
             Command::Run(arguments) => arguments.json.then_some(run::OUTPUT),
             Command::Render(arguments) => arguments.json.then_some(render::OUTPUT),
@@ -130,6 +135,24 @@ pub fn describe(error: &dyn std::error::Error) -> String {
     text
 }
 
+/// Runs `command`, with this executable as the helper, printing to `out`.
+fn execute(helper: &Path, command: &Command, out: &mut dyn Write) -> Result<Exit, ToolError> {
+    match command {
+        Command::Check(arguments) => check::run(helper, arguments, out),
+        Command::Edit(arguments) => edit::edit(helper, arguments, out),
+        Command::Run(arguments) => run::run(helper, arguments, out),
+        Command::Render(arguments) => render::render(helper, arguments, out),
+        Command::Scan(arguments) => catalog::scan(helper, arguments, out),
+        Command::List(arguments) => catalog::list(helper, arguments, out),
+        Command::Params(arguments) => params::params(helper, arguments, out),
+        Command::State(arguments) => state::state(helper, arguments, out),
+        Command::Preset(arguments) => preset::preset(helper, arguments, out),
+        Command::Analyze(arguments) => analyze::analyze(helper, arguments, out),
+        Command::Screenshot(arguments) => screenshot::screenshot(helper, arguments, out),
+        Command::Mcp(_) => mcp::serve(helper),
+    }
+}
+
 fn main() -> ExitCode {
     if plughost_helper::started_as_helper() {
         return plughost_helper::run();
@@ -137,29 +160,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = std::env::current_exe()
         .map_err(|error| ToolError::new(errors::NO_EXECUTABLE, &error))
-        .and_then(|helper| match &cli.command {
-            Command::Check(arguments) => check::run(&helper, arguments, &mut io::stdout().lock()),
-            Command::Edit(arguments) => edit::edit(&helper, arguments, &mut io::stdout()),
-            Command::Run(arguments) => run::run(&helper, arguments, &mut io::stdout()),
-            Command::Render(arguments) => {
-                render::render(&helper, arguments, &mut io::stdout().lock())
-            }
-            Command::Scan(arguments) => catalog::scan(&helper, arguments, &mut io::stdout().lock()),
-            Command::List(arguments) => catalog::list(&helper, arguments, &mut io::stdout().lock()),
-            Command::Params(arguments) => {
-                params::params(&helper, arguments, &mut io::stdout().lock())
-            }
-            Command::State(arguments) => state::state(&helper, arguments, &mut io::stdout().lock()),
-            Command::Preset(arguments) => {
-                preset::preset(&helper, arguments, &mut io::stdout().lock())
-            }
-            Command::Analyze(arguments) => {
-                analyze::analyze(&helper, arguments, &mut io::stdout().lock())
-            }
-            Command::Screenshot(arguments) => {
-                screenshot::screenshot(&helper, arguments, &mut io::stdout().lock())
-            }
-        });
+        .and_then(|helper| execute(&helper, &cli.command, &mut io::stdout()));
     match result {
         Ok(Exit::Passed) => ExitCode::SUCCESS,
         Ok(Exit::Failed) => ExitCode::FAILURE,

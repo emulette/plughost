@@ -139,10 +139,10 @@ pub enum Kept {
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Listing {
-    class: Class,
-    slot: usize,
-    parameters: Vec<Parameter>,
-    kept: Option<Kept>,
+    pub class: Class,
+    pub slot: usize,
+    pub parameters: Vec<Parameter>,
+    pub kept: Option<Kept>,
 }
 
 fn flags(info: &ParameterInfo) -> Vec<&'static str> {
@@ -207,6 +207,33 @@ pub fn read(
             }
         })
         .collect())
+}
+
+/// Writes `settings`, in order, to the plugin in `slot` of `chain`, which is open.
+pub fn write(
+    chain: &mut Chain,
+    slot: usize,
+    settings: &[ParameterSetting],
+) -> Result<(), ToolError> {
+    let chain_error = |error: plughost::Error| ToolError::new(CHAIN, &error);
+    let infos: Vec<ParameterInfo> = chain
+        .parameters(slot)
+        .map_err(chain_error)?
+        .into_iter()
+        .map(|(info, _)| info)
+        .collect();
+    for setting in settings {
+        let id = id(&infos, &setting.parameter)?;
+        let value = match &setting.value {
+            ParameterValue::Normalized(value) => Ok(*value),
+            ParameterValue::Plain(plain) => chain.parameter_to_normalized(slot, id, *plain),
+            ParameterValue::Text(text) => chain.parameter_from_text(slot, id, text),
+            _ => return Err(ToolError::message(PARAMETER_SETTING.to_owned())),
+        }
+        .map_err(chain_error)?;
+        chain.set_parameter(slot, id, value).map_err(chain_error)?;
+    }
+    Ok(())
 }
 
 /// The ID of the parameter `address` names among `infos`.

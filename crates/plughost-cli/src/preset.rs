@@ -101,41 +101,51 @@ pub fn select(
         .map_err(|error| ToolError::new(CHAIN, &error))
 }
 
-pub fn preset(
-    helper: &Path,
-    arguments: &Arguments,
-    out: &mut dyn Write,
-) -> Result<Exit, ToolError> {
-    let mut opened = arguments.plugin.find(helper)?.open(helper, None, &[])?;
-    opened.prepare(RATE)?;
-    let presets = factory(&mut opened.chain, opened.slot)?;
-    if let Some(name) = &arguments.factory {
-        select(&mut opened.chain, opened.slot, &presets, name)?;
+/// What to do with a plugin's presets, in this order.
+pub struct Request<'a> {
+    /// The factory preset to select.
+    pub factory: Option<&'a str>,
+    /// The native preset file to load.
+    pub import: Option<&'a Path>,
+    /// The native preset file to save.
+    pub export: Option<&'a Path>,
+    /// The state file to save.
+    pub state: Option<&'a Path>,
+}
+
+/// Lists the factory presets of the plugin in `slot` of `chain`, which is prepared, and does
+/// what `request` asks.
+pub fn on_chain(
+    chain: &mut Chain,
+    slot: usize,
+    class: Class,
+    request: &Request<'_>,
+) -> Result<Presets, ToolError> {
+    let presets = factory(chain, slot)?;
+    if let Some(name) = request.factory {
+        select(chain, slot, &presets, name)?;
     }
-    if let Some(path) = &arguments.import {
+    if let Some(path) = request.import {
         let bytes = std::fs::read(path).map_err(|error| ToolError::new(PRESET_READ, &error))?;
-        opened
-            .chain
-            .import_preset(opened.slot, &bytes)
+        chain
+            .import_preset(slot, &bytes)
             .map_err(|error| ToolError::new(PRESET_IMPORT, &error))?;
     }
-    if let Some(path) = &arguments.export {
-        let bytes = opened
-            .chain
-            .export_preset(opened.slot)
+    if let Some(path) = request.export {
+        let bytes = chain
+            .export_preset(slot)
             .map_err(|error| ToolError::new(PRESET_EXPORT, &error))?;
         std::fs::write(path, bytes).map_err(|error| ToolError::new(PRESET_WRITE, &error))?;
     }
-    let state = match &arguments.state {
-        Some(path) => {
-            state::save_slot(&mut opened.chain, opened.slot, StatePurpose::Project, path)?
-                .then(|| path.display().to_string())
-        }
+    let state = match request.state {
+        Some(path) => state::save_slot(chain, slot, StatePurpose::Project, path)?
+            .then(|| path.display().to_string()),
         None => None,
     };
-    let presets = Presets {
-        class: opened.class.clone(),
-        slot: opened.slot,
+    let shown = |path: Option<&Path>| path.map(|path| path.display().to_string());
+    Ok(Presets {
+        class,
+        slot,
         factory: presets
             .into_iter()
             .map(|preset| Factory {
@@ -143,17 +153,31 @@ pub fn preset(
                 group: preset.group,
             })
             .collect(),
-        selected: arguments.factory.clone(),
-        imported: arguments
-            .import
-            .as_ref()
-            .map(|path| path.display().to_string()),
-        exported: arguments
-            .export
-            .as_ref()
-            .map(|path| path.display().to_string()),
+        selected: request.factory.map(str::to_owned),
+        imported: shown(request.import),
+        exported: shown(request.export),
         state,
-    };
+    })
+}
+
+pub fn preset(
+    helper: &Path,
+    arguments: &Arguments,
+    out: &mut dyn Write,
+) -> Result<Exit, ToolError> {
+    let mut opened = arguments.plugin.find(helper)?.open(helper, None, &[])?;
+    opened.prepare(RATE)?;
+    let presets = on_chain(
+        &mut opened.chain,
+        opened.slot,
+        opened.class.clone(),
+        &Request {
+            factory: arguments.factory.as_deref(),
+            import: arguments.import.as_deref(),
+            export: arguments.export.as_deref(),
+            state: arguments.state.as_deref(),
+        },
+    )?;
     let written = if arguments.json {
         json::write(OUTPUT, &presets, out)
     } else {
