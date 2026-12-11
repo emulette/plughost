@@ -49,13 +49,17 @@ fn the_editor_stays_open_for_its_seconds_and_the_state_file_restores_and_saves()
 
     let state = directory.path().join("editor.plughost-state");
     let state_argument = state.to_str().unwrap();
-    let saved = stdout(&edit(
+    // With `--json`, what the edit did is one object on stdout.
+    let saved: serde_json::Value = serde_json::from_str(&stdout(&edit(
         "plughost-test-editor.clap",
-        &["--seconds", "1", "--state", state_argument],
+        &["--seconds", "1", "--state", state_argument, "--json"],
         directory.path(),
-    ));
-    assert!(!saved.contains("state restored"), "{saved}");
-    assert!(saved.contains("state saved to"), "{saved}");
+    )))
+    .unwrap();
+    assert_eq!(saved["schema"], 1);
+    assert_eq!(saved["restored"], serde_json::Value::Null);
+    assert_eq!(saved["ended"], "seconds");
+    assert_eq!(saved["saved"], state_argument);
     assert!(state.exists());
     let restored = stdout(&edit(
         "plughost-test-editor.clap",

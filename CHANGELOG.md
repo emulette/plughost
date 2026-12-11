@@ -27,6 +27,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - `plughost analyze` measures a WAV file's EBU R 128 loudness, true peak and sample peak, compares it with another to see whether they null, and measures a plugin's or a chain's latency, reported and from an impulse.
 - `plughost screenshot` opens a plugin's editor and writes a picture of its window as a PNG file: on Windows drawn by the editor itself, on macOS through ScreenCaptureKit, with screen recording permission.
 - `plughost_capture::screenshot_window` takes one picture of a window, such as an editor's that `Chain::editor_window` names, as RGBA pixels in a `Screenshot`.
+- `plughost edit --json` prints what the edit did, the state file restored and saved and what ended it, as one JSON object once it ends.
 - `plughost run --midi-learn` passes the MIDI controllers a VST3 plugin's MIDI mapping does not assign to its MIDI learn.
 
 ### Changed

@@ -1,18 +1,25 @@
 //! `plughost edit`: opens a plugin's editor to look at and operate, with nothing playing. The
 //! plugin is prepared as in a host that is stopped, and processes no audio. Closing the editor's
 //! window, Enter or `--seconds` ends it; with `--state`, a state file restores the plugin when it
-//! exists and takes the plugin's state at the end.
+//! exists and takes the plugin's state at the end. Edits made in the editor live in the helper
+//! alone: when the helper ends during the edit, as when the plugin crashes, they are lost and no
+//! state is saved.
 
-use std::io::{BufRead, Write};
+use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use plughost::{Chain, ChainSlot, PluginKind, ProcessMode, SpawnOptions};
+use serde::Serialize;
 
-use crate::errors::{CHAIN, EDITOR, NO_CLASS, SCAN_FAILED};
+use crate::errors::{CHAIN, EDITOR, NO_CLASS, SCAN_FAILED, WRITE};
+use crate::json::{self, Class};
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, check, state};
+
+/// The schema of `edit --json`'s output, counted apart from the other commands' schemas.
+pub const SCHEMA: u32 = 1;
 
 /// The rate the plugin is prepared at.
 const RATE: f64 = 48_000.0;
@@ -41,6 +48,34 @@ pub struct Arguments {
     /// still ends it before
     #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u32).range(1..))]
     seconds: Option<u32>,
+    /// Print what the edit did as JSON once it ends, with the lines for people on stderr
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// What ended the edit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Ended {
+    /// The editor's window closed.
+    Window,
+    /// A line came on stdin.
+    Enter,
+    /// `--seconds` passed.
+    Seconds,
+}
+
+/// What an edit did, as its JSON output says it.
+#[derive(Debug, Serialize)]
+struct Edited {
+    class: Class,
+    /// How many classes the target has; the edit opened the first, or the one `--class` names.
+    classes: usize,
+    /// The state file restored; `null` without `--state` or when its file did not exist.
+    restored: Option<String>,
+    ended: Ended,
+    /// The state file written; `null` without `--state` or when the plugin saves no state.
+    saved: Option<String>,
 }
 
 fn chain_error(error: &plughost::Error) -> ToolError {
@@ -48,6 +83,18 @@ fn chain_error(error: &plughost::Error) -> ToolError {
 }
 
 pub fn edit(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
+    if arguments.json {
+        let mut lines = io::stderr();
+        let edited = edited(helper, arguments, &mut lines)?;
+        json::write(SCHEMA, &edited, out).map_err(|error| ToolError::new(WRITE, &error))?;
+    } else {
+        edited(helper, arguments, out)?;
+    }
+    Ok(Exit::Passed)
+}
+
+/// Opens the editor until the edit ends, with its lines for people on `out`.
+fn edited(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Edited, ToolError> {
     let discovery = discover(
         helper,
         &arguments.target,
@@ -127,27 +174,39 @@ pub fn edit(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result
     }
     let _ = out.flush();
 
-    let closed = wait(&mut chain, arguments.seconds)?;
-    if closed {
+    let ended = wait(&mut chain, arguments.seconds)?;
+    if ended == Ended::Window {
         let _ = writeln!(out, "the editor's window closed");
     } else {
         chain.close_editor(0).map_err(|error| chain_error(&error))?;
     }
+    let mut saved = None;
     if let Some(path) = &arguments.state {
-        let saved = if state::save(&mut chain, path)? {
+        let line = if state::save(&mut chain, path)? {
+            saved = Some(path.display().to_string());
             format!("state saved to {}", path.display())
         } else {
             "the plugin saves no state; no state file written".to_owned()
         };
-        let _ = writeln!(out, "{saved}");
+        let _ = writeln!(out, "{line}");
     }
-    Ok(Exit::Passed)
+    Ok(Edited {
+        class: Class::new(&plugin, &info),
+        classes: count,
+        restored: arguments
+            .state
+            .as_ref()
+            .filter(|_| restored)
+            .map(|path| path.display().to_string()),
+        ended,
+        saved,
+    })
 }
 
 /// Waits until the editor's window closes, a line comes on stdin, or `seconds` pass, and says
-/// whether the window closed. Input that ends without a line, as from a script or an agent that
-/// opens the editor for someone, leaves the editor open.
-fn wait(chain: &mut Chain, seconds: Option<u32>) -> Result<bool, ToolError> {
+/// which ended it. Input that ends without a line, as from a script or an agent that opens the
+/// editor for someone, leaves the editor open.
+fn wait(chain: &mut Chain, seconds: Option<u32>) -> Result<Ended, ToolError> {
     let (enter, entered) = mpsc::channel();
     std::thread::spawn(move || {
         let read = std::io::stdin().lock().read_line(&mut String::new());
@@ -162,15 +221,15 @@ fn wait(chain: &mut Chain, seconds: Option<u32>) -> Result<bool, ToolError> {
                 .min(LOOK_EVERY)
         });
         match entered.recv_timeout(wait) {
-            Ok(()) => return Ok(false),
+            Ok(()) => return Ok(Ended::Enter),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(wait),
         }
         if end.is_some_and(|end| Instant::now() >= end) {
-            return Ok(false);
+            return Ok(Ended::Seconds);
         }
         if !chain.editor_open(0).map_err(|error| chain_error(&error))? {
-            return Ok(true);
+            return Ok(Ended::Window);
         }
     }
 }

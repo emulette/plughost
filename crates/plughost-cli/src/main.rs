@@ -72,7 +72,8 @@ impl Command {
     /// it. `check`'s report, whose schema promises its fields, leaves its failures to stderr.
     fn json_schema(&self) -> Option<u32> {
         match self {
-            Command::Check(_) | Command::Edit(_) => None,
+            Command::Check(_) => None,
+            Command::Edit(arguments) => arguments.json.then_some(edit::SCHEMA),
             Command::Run(arguments) => arguments.json.then_some(run::SCHEMA),
             Command::Render(arguments) => arguments.json.then_some(render::SCHEMA),
             Command::Scan(arguments) => arguments.json.then_some(catalog::SCAN_SCHEMA),

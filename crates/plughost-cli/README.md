@@ -129,7 +129,7 @@ of the format: parse the JSON rather than match its text.
 ## edit
 
 ```sh
-plughost edit <target> [--class <ID>] [--state <file>] [--seconds <n>] [--keep-in-front]
+plughost edit <target> [--class <ID>] [--state <file>] [--seconds <n>] [--keep-in-front] [--json]
 ```
 
 Opens the plugin's editor to look at and operate, with nothing playing and no audio device
@@ -142,12 +142,21 @@ meters and analyzers stay still; use `run` to hear the plugin.
 | `--state <file>` | State file to restore when it exists and save at the end, as `run` saves it | no state read or saved |
 | `--seconds <n>` | Also end after this many seconds | |
 | `--keep-in-front` | macOS: keep the editor and its plugin's windows in front of other apps' windows | |
+| `--json` | Print what the edit did as JSON once it ends, with the lines for people on stderr | |
 
 Closing the editor's window, Enter, or `--seconds` ends the command, and with `--state` saves the
 plugin's state to the file. Input that ends without a line, as from a script or an agent that
 opens the editor for someone, leaves the editor open until its window closes. The exit code is 0
 when it ended so, and 2 when the command could not run, as for a plugin without an editor, without
 a display, or whose helper failed.
+
+What is edited lives in the helper alone until the end saves it. When the helper ends during the
+edit, as when the plugin crashes, the edits are lost and no state is saved.
+
+`--json` prints one object, schema 1 with `stable` `false`: `class`, `classes` (how many the target
+has), `restored` (the state file restored, `null` without one), `ended` (`window`, `enter` or
+`seconds`) and `saved` (the state file written, `null` without `--state` or when the plugin saves
+no state). A failure prints an `error` object, as the other commands do.
 
 ## run
 
