@@ -1,0 +1,221 @@
+{
+  "$defs": {
+    "Class": {
+      "description": "A class a command ran, as each command's JSON output names it.",
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "format",
+        "name",
+        "vendor",
+        "version",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "Error": {
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "Kept": {
+      "description": "Where written values were kept.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "In the chain definition file.",
+          "properties": {
+            "chain": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "chain"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "In the state file.",
+          "properties": {
+            "state": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Parameter": {
+      "description": "A parameter and its value, as the JSON output gives it.",
+      "properties": {
+        "default": {
+          "description": "The normalized default; `null` when the format does not give one.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "flags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "plain": {
+          "description": "The value in the plugin's units; `null` when the plugin does not convert it.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "short_title": {
+          "type": "string"
+        },
+        "steps": {
+          "description": "The number of steps; 0 for a continuous parameter.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "description": "The value as the plugin shows it; `null` when the plugin does not show it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "units": {
+          "type": "string"
+        },
+        "value": {
+          "description": "The normalized value; `null` when the plugin does not report one.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "short_title",
+        "units",
+        "value",
+        "plain",
+        "text",
+        "default",
+        "steps",
+        "flags"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/Class"
+        },
+        "kept": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Kept"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parameters": {
+          "items": {
+            "$ref": "#/$defs/Parameter"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "const": 1
+        },
+        "slot": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "class",
+        "slot",
+        "parameters",
+        "kept"
+      ],
+      "title": "Listing",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/Error"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "error"
+      ],
+      "title": "Failure",
+      "type": "object"
+    }
+  ],
+  "title": "plughost params --json"
+}

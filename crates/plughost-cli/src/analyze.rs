@@ -50,6 +50,7 @@ impl Arguments {
 
 /// A WAV file's measurements.
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Measured {
     pub path: String,
     pub sample_rate: u32,
@@ -66,6 +67,7 @@ pub struct Measured {
 
 /// Two files compared sample by sample.
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Compared {
     pub against: String,
     /// The largest difference between two samples at the same frame of a channel, the shorter
@@ -79,6 +81,7 @@ pub struct Compared {
 
 /// A plugin's latency.
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Latency {
     pub class: Class,
     pub slot: usize,
@@ -92,6 +95,7 @@ pub struct Latency {
 
 /// What `analyze` measured: each part `None` when not asked for.
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Analysis {
     pub file: Option<Measured>,
     pub compared: Option<Compared>,

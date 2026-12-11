@@ -8,7 +8,7 @@ license.workspace = true
 readme = "README.md"
 repository.workspace = true
 publish = true
-include = ["/src/**", "/tests/**", "/Cargo.toml", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+include = ["/src/**", "/tests/**", "/schemas/**", "/Cargo.toml", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 keywords = ["audio", "plugin", "vst3", "clap", "audio-unit"]
 categories = ["multimedia::audio", "command-line-utilities"]
 
@@ -34,6 +34,8 @@ serde_json.workspace = true
 
 [dev-dependencies]
 hound.workspace = true
+jsonschema.workspace = true
+schemars.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -1,0 +1,150 @@
+{
+  "$defs": {
+    "Bundle": {
+      "description": "A bundle as `scan` reports it.",
+      "properties": {
+        "classes": {
+          "items": {
+            "$ref": "#/$defs/Class"
+          },
+          "type": "array"
+        },
+        "detail": {
+          "description": "Why a failed, crashed scan failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "excluded": {
+          "description": "Skipped by later scans, having failed too often.",
+          "type": "boolean"
+        },
+        "failures": {
+          "description": "Failed scans in a row of the unchanged bundle.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outcome": {
+          "description": "`found`, `not_inspected`, `blocked`, `unsupported_architecture`, `invalid_bundle`,\n`failed`, `crashed`, `timed_out`, `cancelled` or `skipped`.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "outcome",
+        "failures",
+        "excluded",
+        "classes"
+      ],
+      "type": "object"
+    },
+    "Class": {
+      "description": "A class a command ran, as each command's JSON output names it.",
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "format",
+        "name",
+        "vendor",
+        "version",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "Error": {
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "description": "What `scan` found.",
+      "properties": {
+        "audio_units": {
+          "description": "The Audio Units in the system registry; on macOS alone.",
+          "items": {
+            "$ref": "#/$defs/Class"
+          },
+          "type": "array"
+        },
+        "bundles": {
+          "items": {
+            "$ref": "#/$defs/Bundle"
+          },
+          "type": "array"
+        },
+        "cache": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "cache",
+        "bundles",
+        "audio_units"
+      ],
+      "title": "Scanned",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/Error"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "error"
+      ],
+      "title": "Failure",
+      "type": "object"
+    }
+  ],
+  "title": "plughost scan --json"
+}

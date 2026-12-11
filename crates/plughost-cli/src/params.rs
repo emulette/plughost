@@ -106,6 +106,7 @@ impl FromStr for Setting {
 
 /// A parameter and its value, as the JSON output gives it.
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Parameter {
     pub id: u64,
     pub title: String,
@@ -126,6 +127,7 @@ pub struct Parameter {
 
 /// Where written values were kept.
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Kept {
     /// In the chain definition file.
@@ -135,7 +137,8 @@ pub enum Kept {
 }
 
 #[derive(Debug, Serialize)]
-struct Listing {
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Listing {
     class: Class,
     slot: usize,
     parameters: Vec<Parameter>,

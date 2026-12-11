@@ -150,7 +150,8 @@ impl Arguments {
 }
 
 #[derive(Debug, Serialize)]
-struct Stated {
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Stated {
     class: Class,
     slot: usize,
     /// The state file restored.

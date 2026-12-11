@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+mod schema;
+
 fn plugins() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins")
 }
@@ -50,12 +52,15 @@ fn the_editor_stays_open_for_its_seconds_and_the_state_file_restores_and_saves()
     let state = directory.path().join("editor.plughost-state");
     let state_argument = state.to_str().unwrap();
     // With `--json`, what the edit did is one object on stdout.
-    let saved: serde_json::Value = serde_json::from_str(&stdout(&edit(
-        "plughost-test-editor.clap",
-        &["--seconds", "1", "--state", state_argument, "--json"],
-        directory.path(),
-    )))
-    .unwrap();
+    let saved = schema::parsed(
+        "edit",
+        stdout(&edit(
+            "plughost-test-editor.clap",
+            &["--seconds", "1", "--state", state_argument, "--json"],
+            directory.path(),
+        ))
+        .as_bytes(),
+    );
     assert_eq!(saved["schema"], 1);
     assert_eq!(saved["restored"], serde_json::Value::Null);
     assert_eq!(saved["ended"], "seconds");

@@ -1,0 +1,125 @@
+{
+  "$defs": {
+    "Class": {
+      "description": "A class a command ran, as each command's JSON output names it.",
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "format",
+        "name",
+        "vendor",
+        "version",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "Error": {
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "Listed": {
+      "description": "A class as `list` gives it, with its bundle, if it has one.",
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/Class"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "class"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "description": "What `list` found.",
+      "properties": {
+        "cache": {
+          "type": "string"
+        },
+        "not_inspected": {
+          "description": "Bundles whose classes are known only once `scan` loads them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "plugins": {
+          "items": {
+            "$ref": "#/$defs/Listed"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "cache",
+        "plugins",
+        "not_inspected"
+      ],
+      "title": "Listing",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/Error"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "error"
+      ],
+      "title": "Failure",
+      "type": "object"
+    }
+  ],
+  "title": "plughost list --json"
+}

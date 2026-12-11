@@ -14,6 +14,8 @@ mod preset;
 mod render;
 mod report;
 mod run;
+#[cfg(test)]
+mod schema;
 mod screenshot;
 mod state;
 mod target;

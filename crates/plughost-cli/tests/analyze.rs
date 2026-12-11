@@ -7,6 +7,8 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
+mod schema;
+
 fn plugins() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins")
 }
@@ -23,7 +25,7 @@ fn analyze(arguments: &[&std::ffi::OsStr]) -> Output {
 fn analysis(arguments: &[&std::ffi::OsStr]) -> Value {
     let output = analyze(arguments);
     assert!(output.status.success(), "{output:?}");
-    serde_json::from_slice(&output.stdout).unwrap()
+    schema::parsed("analyze", &output.stdout)
 }
 
 /// Writes `channels` of `samples` as a 32-bit float WAV file at 48 kHz.

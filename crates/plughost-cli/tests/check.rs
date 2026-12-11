@@ -6,6 +6,8 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
+mod schema;
+
 fn plugins() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins")
 }
@@ -29,7 +31,7 @@ fn report_with(bundle: &str, options: &[&str]) -> (i32, Value) {
     let mut arguments = vec![path.to_str().unwrap(), "--json", "--timeout", "3"];
     arguments.extend_from_slice(options);
     let output = check(&arguments);
-    let report = serde_json::from_slice(&output.stdout).unwrap();
+    let report = schema::parsed("check", &output.stdout);
     (output.status.code().unwrap(), report)
 }
 

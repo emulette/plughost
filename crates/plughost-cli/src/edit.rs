@@ -59,6 +59,7 @@ pub struct Arguments {
 
 /// What ended the edit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 enum Ended {
     /// The editor's window closed.
@@ -71,7 +72,8 @@ enum Ended {
 
 /// What an edit did, as its JSON output says it.
 #[derive(Debug, Serialize)]
-struct Edited {
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Edited {
     class: Class,
     /// How many classes the target has; the edit opened the first, or the one `--class` names.
     classes: usize,

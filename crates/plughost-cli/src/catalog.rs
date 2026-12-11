@@ -141,6 +141,7 @@ pub struct ListArguments {
 
 /// A bundle as `scan` reports it.
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct Bundle {
     path: String,
     /// `found`, `not_inspected`, `blocked`, `unsupported_architecture`, `invalid_bundle`,
@@ -158,7 +159,8 @@ struct Bundle {
 
 /// What `scan` found.
 #[derive(Debug, Serialize)]
-struct Scanned {
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Scanned {
     cache: String,
     bundles: Vec<Bundle>,
     /// The Audio Units in the system registry; on macOS alone.
@@ -167,6 +169,7 @@ struct Scanned {
 
 /// A class as `list` gives it, with its bundle, if it has one.
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct Listed {
     #[serde(skip_serializing_if = "Option::is_none")]
     path: Option<String>,
@@ -175,7 +178,8 @@ struct Listed {
 
 /// What `list` found.
 #[derive(Debug, Serialize)]
-struct Listing {
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Listing {
     cache: String,
     plugins: Vec<Listed>,
     /// Bundles whose classes are known only once `scan` loads them.

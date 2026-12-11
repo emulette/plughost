@@ -1,0 +1,153 @@
+{
+  "$defs": {
+    "Class": {
+      "description": "A class a command ran, as each command's JSON output names it.",
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "format",
+        "name",
+        "vendor",
+        "version",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "Error": {
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "Factory": {
+      "description": "A factory preset, as the JSON output gives it.",
+      "properties": {
+        "group": {
+          "description": "The program list it belongs to; `null` outside one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "group"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/Class"
+        },
+        "exported": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "factory": {
+          "items": {
+            "$ref": "#/$defs/Factory"
+          },
+          "type": "array"
+        },
+        "imported": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema": {
+          "const": 1
+        },
+        "selected": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "slot": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stable": {
+          "const": false
+        },
+        "state": {
+          "description": "The state file written; `null` without `--state` or when the plugin saves no state.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "class",
+        "slot",
+        "factory",
+        "selected",
+        "imported",
+        "exported",
+        "state"
+      ],
+      "title": "Presets",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/Error"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "error"
+      ],
+      "title": "Failure",
+      "type": "object"
+    }
+  ],
+  "title": "plughost preset --json"
+}

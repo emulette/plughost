@@ -56,6 +56,7 @@ impl Arguments {
 
 /// A factory preset, as the JSON output gives it.
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Factory {
     pub name: String,
     /// The program list it belongs to; `null` outside one.
@@ -63,7 +64,8 @@ pub struct Factory {
 }
 
 #[derive(Debug, Serialize)]
-struct Presets {
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Presets {
     class: Class,
     slot: usize,
     factory: Vec<Factory>,

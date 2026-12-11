@@ -8,6 +8,7 @@ use std::process::Command;
 
 use serde_json::Value;
 
+mod schema;
 mod support;
 
 fn plugins() -> PathBuf {
@@ -26,7 +27,7 @@ fn plughost(arguments: &[&OsStr]) -> Value {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    serde_json::from_slice(&output.stdout).unwrap()
+    schema::parsed(arguments[0].to_str().unwrap(), &output.stdout)
 }
 
 /// The normalized value of the parameter titled `title` in `params --json`'s output.

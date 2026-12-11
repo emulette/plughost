@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod schema;
 mod support;
 
 use support::copy;
@@ -23,7 +24,7 @@ fn run(command: &str, folder: &Path, cache: &Path) -> serde_json::Value {
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    serde_json::from_slice(&output.stdout).unwrap()
+    schema::parsed(command, &output.stdout)
 }
 
 /// The `(format, id)` of each listed class in a bundle, leaving out the Audio Units of the

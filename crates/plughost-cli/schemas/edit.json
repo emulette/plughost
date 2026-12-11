@@ -1,0 +1,139 @@
+{
+  "$defs": {
+    "Class": {
+      "description": "A class a command ran, as each command's JSON output names it.",
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "format",
+        "name",
+        "vendor",
+        "version",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "Ended": {
+      "description": "What ended the edit.",
+      "oneOf": [
+        {
+          "const": "window",
+          "description": "The editor's window closed.",
+          "type": "string"
+        },
+        {
+          "const": "enter",
+          "description": "A line came on stdin.",
+          "type": "string"
+        },
+        {
+          "const": "seconds",
+          "description": "`--seconds` passed.",
+          "type": "string"
+        }
+      ]
+    },
+    "Error": {
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "description": "What an edit did, as its JSON output says it.",
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/Class"
+        },
+        "classes": {
+          "description": "How many classes the target has; the edit opened the first, or the one `--class` names.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ended": {
+          "$ref": "#/$defs/Ended"
+        },
+        "restored": {
+          "description": "The state file restored; `null` without `--state` or when its file did not exist.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "saved": {
+          "description": "The state file written; `null` without `--state` or when the plugin saves no state.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "class",
+        "classes",
+        "restored",
+        "ended",
+        "saved"
+      ],
+      "title": "Edited",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/Error"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "error"
+      ],
+      "title": "Failure",
+      "type": "object"
+    }
+  ],
+  "title": "plughost edit --json"
+}

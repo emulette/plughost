@@ -241,6 +241,7 @@ impl HelperCpu {
 /// helpers' CPU time cover the span; the longest times and the late, missed and overflow counts
 /// cover the run so far.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Measurements {
     /// How long the span lasted.
     pub seconds: f64,
@@ -267,6 +268,7 @@ pub struct Measurements {
 /// Times of the quanta, in milliseconds and in percent of a quantum's duration: the mean, when
 /// the helper completed a quantum, and the longest.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Times {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mean_ms: Option<f64>,
@@ -293,6 +295,7 @@ impl Times {
 /// The processing times, with the 99th and 99.9th percentiles of the quanta the device played,
 /// when it played one.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Processing {
     #[serde(flatten)]
     pub times: Times,
@@ -328,6 +331,7 @@ impl Time {
 
 /// The changes of the editor's window a second, or why their counting stopped: one of the two.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EditorFrames {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub per_second: Option<f64>,

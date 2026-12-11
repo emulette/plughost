@@ -56,6 +56,7 @@ pub struct Picture {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Taken {
     pub class: Class,
     pub slot: usize,

@@ -1,0 +1,251 @@
+{
+  "$defs": {
+    "Class": {
+      "description": "A class a command ran, as each command's JSON output names it.",
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "format",
+        "name",
+        "vendor",
+        "version",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "Compared": {
+      "description": "Two files compared sample by sample.",
+      "properties": {
+        "against": {
+          "type": "string"
+        },
+        "difference": {
+          "description": "The largest difference between two samples at the same frame of a channel, the shorter\nfile taken as silent past its end, linear.",
+          "format": "double",
+          "type": "number"
+        },
+        "difference_db": {
+          "description": "`difference` in dBFS; `null` when it is 0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "null": {
+          "description": "Whether every sample is the same, bit for bit.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "against",
+        "difference",
+        "difference_db",
+        "null"
+      ],
+      "type": "object"
+    },
+    "Error": {
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "Latency": {
+      "description": "A plugin's latency.",
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/Class"
+        },
+        "measured": {
+          "description": "Where an impulse comes out loudest, in samples; `null` for a chain without a main input\nand output, such as an instrument, or one that gives no output for it.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reported": {
+          "description": "The latency the chain reports, in samples.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sample_rate": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "slot": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "class",
+        "slot",
+        "sample_rate",
+        "reported",
+        "measured"
+      ],
+      "type": "object"
+    },
+    "Measured": {
+      "description": "A WAV file's measurements.",
+      "properties": {
+        "channels": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "frames": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "loudness": {
+          "description": "Integrated loudness, EBU R 128, in LUFS; `null` for a file too quiet or shorter than\n400 ms.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "sample_peak": {
+          "description": "The largest sample of any channel, in dBFS; `null` for silence.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sample_rate": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "true_peak": {
+          "description": "The largest true peak of any channel, in dBTP; `null` for silence.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "sample_rate",
+        "channels",
+        "frames",
+        "loudness",
+        "true_peak",
+        "sample_peak"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "description": "What `analyze` measured: each part `None` when not asked for.",
+      "properties": {
+        "compared": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Compared"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Measured"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "latency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Latency"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "file",
+        "compared",
+        "latency"
+      ],
+      "title": "Analysis",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/Error"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "error"
+      ],
+      "title": "Failure",
+      "type": "object"
+    }
+  ],
+  "title": "plughost analyze --json"
+}

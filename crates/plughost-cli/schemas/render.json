@@ -1,0 +1,237 @@
+{
+  "$defs": {
+    "Class": {
+      "description": "A class a command ran, as each command's JSON output names it.",
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "format",
+        "name",
+        "vendor",
+        "version",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "Error": {
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "description": "What a render wrote, as the line for people and the JSON object say it. Frames are at the\noutput's rate but `latency`, which is at the plugin's.",
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/Class"
+        },
+        "events": {
+          "description": "The Standard MIDI File the plugin's output events were written to, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "type": "string"
+        },
+        "frames": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "input": {
+          "type": "string"
+        },
+        "latency": {
+          "description": "The plugin's latency removed from the output, in frames at `sample_rate`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "layout": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "output_rate": {
+          "description": "The output's rate, in Hz.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sample_rate": {
+          "description": "The rate the plugin ran at, in Hz.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        },
+        "tail": {
+          "description": "The frames of `frames` after the input or the song.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tail_cut": {
+          "description": "The tail was cut at its maximum length before the output fell silent.",
+          "type": "boolean"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "target",
+        "class",
+        "input",
+        "output",
+        "sample_rate",
+        "layout",
+        "latency",
+        "output_rate",
+        "format",
+        "frames",
+        "tail",
+        "tail_cut"
+      ],
+      "title": "Rendered",
+      "type": "object"
+    },
+    {
+      "description": "What a render job wrote. Frames are at the output's rate but `latency`, which is at the\nchain's.",
+      "properties": {
+        "events": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "type": "string"
+        },
+        "frames": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "job": {
+          "type": "string"
+        },
+        "latency": {
+          "description": "The chain's latency removed from the output, in frames at `sample_rate`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "output": {
+          "type": "string"
+        },
+        "output_rate": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sample_rate": {
+          "description": "The rate the chain ran at, in Hz.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schema": {
+          "const": 1
+        },
+        "slots": {
+          "description": "The chain's slots, in order.",
+          "items": {
+            "$ref": "#/$defs/Class"
+          },
+          "type": "array"
+        },
+        "stable": {
+          "const": false
+        },
+        "tail": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tail_cut": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "job",
+        "slots",
+        "output",
+        "sample_rate",
+        "latency",
+        "output_rate",
+        "format",
+        "frames",
+        "tail",
+        "tail_cut"
+      ],
+      "title": "JobRendered",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/Error"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "error"
+      ],
+      "title": "Failure",
+      "type": "object"
+    }
+  ],
+  "title": "plughost render --json"
+}

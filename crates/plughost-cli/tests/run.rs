@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use plughost::PluginState;
 
+mod schema;
 mod support;
 
 /// CLAP's transport flags (`clap_transport_flags`).
@@ -217,7 +218,7 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_the_proces
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: serde_json::Value = schema::parsed("run", &output.stdout);
     let measurements = &json["measurements"];
     let number = |times: &str, field: &str| measurements[times][field].as_f64().unwrap();
     // The percentiles are within 1% of the times they stand for, so no lower than the fixture
@@ -257,7 +258,7 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_it_as_json
     let people = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{people}");
     // Standard output holds the JSON alone, and standard error the lines for people.
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: serde_json::Value = schema::parsed("run", &output.stdout);
     assert_eq!(
         (&json["schema"], &json["stable"]),
         (&1.into(), &false.into())
@@ -359,7 +360,7 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_in_the_layout_given() 
     );
     let people = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{people}");
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: serde_json::Value = schema::parsed("run", &output.stdout);
     assert_eq!(json["layout"], "surround51");
     let channels = json["device_channels"].as_u64().unwrap();
     assert!(channels > 0, "{json}");
@@ -394,7 +395,7 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_or_fails_on_a_lost_hel
     );
     let people = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(1), "{people}");
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: serde_json::Value = schema::parsed("run", &output.stdout);
     assert_eq!(
         (&json["recoveries"], &json["passed"]),
         (&0.into(), &false.into())
@@ -490,7 +491,7 @@ fn midi_from_an_input_port_plays_the_plugin_and_its_output_goes_to_an_output_por
     let rest: Vec<String> = people.map(Result::unwrap).collect();
     let output = run.wait_with_output().unwrap();
     assert!(output.status.success(), "{rest:?}");
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: serde_json::Value = schema::parsed("run", &output.stdout);
     let disconnected = format!("MIDI input {:?} disconnected", name("input"));
     assert!(
         json["notes"]
@@ -524,7 +525,7 @@ fn a_json_run_s_failure_is_an_error_object_on_standard_output() {
         &state,
     );
     assert_eq!(output.status.code(), Some(2));
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: serde_json::Value = schema::parsed("run", &output.stdout);
     assert_eq!(
         (&json["schema"], &json["stable"]),
         (&1.into(), &false.into())

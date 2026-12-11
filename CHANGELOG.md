@@ -28,6 +28,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - `plughost screenshot` opens a plugin's editor and writes a picture of its window as a PNG file: on Windows drawn by the editor itself, on macOS through ScreenCaptureKit, with screen recording permission.
 - `plughost_capture::screenshot_window` takes one picture of a window, such as an editor's that `Chain::editor_window` names, as RGBA pixels in a `Screenshot`.
 - `plughost edit --json` prints what the edit did, the state file restored and saved and what ended it, as one JSON object once it ends.
+- JSON Schemas of each command's `--json` output, in the `schemas` folder of plughost-cli.
 - `plughost run --midi-learn` passes the MIDI controllers a VST3 plugin's MIDI mapping does not assign to its MIDI learn.
 
 ### Changed

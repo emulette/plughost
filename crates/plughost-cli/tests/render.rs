@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod schema;
 mod support;
 
 fn plugins() -> PathBuf {
@@ -148,7 +149,7 @@ fn the_json_output_says_what_the_line_for_people_says_with_the_tail() {
         String::from_utf8_lossy(&result.stderr)
     );
     // Standard output holds the JSON alone.
-    let json: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let json: serde_json::Value = schema::parsed("render", &result.stdout);
 
     assert_eq!(
         (&json["schema"], &json["stable"]),
@@ -209,7 +210,7 @@ fn a_failure_with_json_is_an_error_object_on_standard_output() {
         &["--json"],
     );
     assert_eq!(result.status.code(), Some(2));
-    let json: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let json: serde_json::Value = schema::parsed("render", &result.stdout);
     assert_eq!(
         (&json["schema"], &json["stable"]),
         (&1.into(), &false.into())
@@ -315,7 +316,7 @@ fn the_events_a_midi_file_s_instrument_outputs_are_written_by_its_division() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let json: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let json: serde_json::Value = schema::parsed("render", &result.stdout);
     assert_eq!(json["events"], events.display().to_string());
     assert!(output.exists());
     // A type 1 file of 96 ticks a quarter note with the input's tempo map, which is empty, and
@@ -558,7 +559,7 @@ fn a_render_job_plays_a_midi_effect_into_an_instrument_found_in_the_scan_cache()
         "--job".as_ref(),
         job.as_os_str(),
     ]);
-    let result: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
+    let result: serde_json::Value = schema::parsed("render", &stdout);
     assert_eq!(result["schema"], 1);
     let kinds: Vec<&str> = result["slots"]
         .as_array()

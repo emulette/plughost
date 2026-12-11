@@ -1,0 +1,121 @@
+{
+  "$defs": {
+    "ClassReport": {
+      "description": "A class a command ran, as each command's JSON output names it.",
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Item"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "format",
+        "name",
+        "vendor",
+        "version",
+        "kind",
+        "items"
+      ],
+      "type": "object"
+    },
+    "Item": {
+      "description": "One checked behavior: what it is, how it went, and what it saw.",
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "sample_rate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        }
+      },
+      "required": [
+        "name",
+        "status",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "Status": {
+      "oneOf": [
+        {
+          "enum": [
+            "passed",
+            "failed",
+            "skipped"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "warning",
+          "description": "Past a limit some correct plugins pass too; it fails the check only with `--strict`.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "classes": {
+      "items": {
+        "$ref": "#/$defs/ClassReport"
+      },
+      "type": "array"
+    },
+    "passed": {
+      "type": "boolean"
+    },
+    "scan": {
+      "$ref": "#/$defs/Item"
+    },
+    "schema": {
+      "const": 2
+    },
+    "stable": {
+      "const": true
+    },
+    "target": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "stable",
+    "target",
+    "scan",
+    "classes",
+    "passed"
+  ],
+  "title": "Report",
+  "type": "object"
+}

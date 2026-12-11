@@ -103,7 +103,8 @@ pub struct Arguments {
 /// What a render wrote, as the line for people and the JSON object say it. Frames are at the
 /// output's rate but `latency`, which is at the plugin's.
 #[derive(Debug, Serialize)]
-struct Rendered {
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Rendered {
     target: String,
     class: Class,
     input: String,
@@ -188,7 +189,8 @@ fn adaptation(channels: usize, layout: Layout) -> Option<ChannelAdaptation> {
 /// What a render job wrote. Frames are at the output's rate but `latency`, which is at the
 /// chain's.
 #[derive(Debug, Serialize)]
-struct JobRendered {
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct JobRendered {
     job: String,
     /// The chain's slots, in order.
     slots: Vec<Class>,

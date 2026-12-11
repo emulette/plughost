@@ -1,0 +1,443 @@
+{
+  "$defs": {
+    "Class": {
+      "description": "A class a command ran, as each command's JSON output names it.",
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "format",
+        "name",
+        "vendor",
+        "version",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "Editor": {
+      "properties": {
+        "detail": {
+          "description": "Why it is not open.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "open": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "open"
+      ],
+      "type": "object"
+    },
+    "EditorFrames": {
+      "description": "The changes of the editor's window a second, or why their counting stopped: one of the two.",
+      "properties": {
+        "per_second": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "stopped": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Error": {
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "Measurements": {
+      "description": "What a run measured over a span of its playing, as its reports for people and its JSON\noutput say it. The quanta, their mean times, the processing times' percentiles and the\nhelpers' CPU time cover the span; the longest times and the late, missed and overflow counts\ncover the run so far.",
+      "properties": {
+        "completion": {
+          "$ref": "#/$defs/Times",
+          "description": "How long the helper took to complete a quantum from its submission: its processing and\nthe time the helper took to wake."
+        },
+        "editor_frames": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EditorFrames"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How often the editor's window changed, when counted."
+        },
+        "helper_cpu_percent": {
+          "description": "The helpers' CPU time as a share of one core.",
+          "format": "double",
+          "type": "number"
+        },
+        "late": {
+          "description": "Quanta the helper completed later than one quantum after their submission.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missed": {
+          "description": "Callbacks of the device whose output the helper had not completed in time.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "overflows": {
+          "description": "Callbacks that found the helper a whole ring behind.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "processing": {
+          "$ref": "#/$defs/Processing",
+          "description": "How long the helper spent processing a quantum: the plugin's own time."
+        },
+        "quanta": {
+          "description": "The quanta the helper completed in the span.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seconds": {
+          "description": "How long the span lasted.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "seconds",
+        "quanta",
+        "processing",
+        "completion",
+        "late",
+        "missed",
+        "overflows",
+        "helper_cpu_percent"
+      ],
+      "type": "object"
+    },
+    "Processing": {
+      "description": "The processing times, with the 99th and 99.9th percentiles of the quanta the device played,\nwhen it played one.",
+      "properties": {
+        "longest_ms": {
+          "format": "double",
+          "type": "number"
+        },
+        "longest_percent": {
+          "format": "double",
+          "type": "number"
+        },
+        "mean_ms": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mean_percent": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p99_9_ms": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p99_9_percent": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p99_ms": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p99_percent": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "longest_ms",
+        "longest_percent"
+      ],
+      "type": "object"
+    },
+    "StateFile": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "restored": {
+          "type": "boolean"
+        },
+        "saved": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "restored",
+        "saved"
+      ],
+      "type": "object"
+    },
+    "Times": {
+      "description": "Times of the quanta, in milliseconds and in percent of a quantum's duration: the mean, when\nthe helper completed a quantum, and the longest.",
+      "properties": {
+        "longest_ms": {
+          "format": "double",
+          "type": "number"
+        },
+        "longest_percent": {
+          "format": "double",
+          "type": "number"
+        },
+        "mean_ms": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mean_percent": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "longest_ms",
+        "longest_percent"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "description": "What a run did, as its JSON output says it; its lines for people say the same as it plays.",
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/Class"
+        },
+        "classes": {
+          "description": "The classes the target has, of which the run played the first; 1 with `--class`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "device_channels": {
+          "description": "The device's channels, which play the layout's first channels and silence on any more.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "device_errors": {
+          "description": "The device's errors after which it played on.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "device_stopped": {
+          "description": "The device's error that stopped it, or that it stopped calling back, and the run with it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "editor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Editor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "latency": {
+          "description": "The plugin's latency, in frames at `sample_rate`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "layout": {
+          "description": "The plugin's main output layout, and an effect's input layout.",
+          "type": "string"
+        },
+        "measurements": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Measurements"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The measurements of the whole run, unless the chain stopped playing."
+        },
+        "notes": {
+          "description": "Other things the run told people, such as an editor it could not keep in front.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "quantum": {
+          "description": "Frames per callback of the device.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "recoveries": {
+          "description": "Helpers replaced by new ones from the last snapshot.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "recovery_failed": {
+          "description": "Why no new helper could replace one that crashed or stalled, which ended the run.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sample_rate": {
+          "description": "The device's rate, which the plugin runs at, in Hz.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schema": {
+          "const": 1
+        },
+        "seconds": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "stable": {
+          "const": false
+        },
+        "state": {
+          "$ref": "#/$defs/StateFile"
+        },
+        "target": {
+          "type": "string"
+        },
+        "tempo": {
+          "format": "double",
+          "type": "number"
+        },
+        "time_signature": {
+          "type": "string"
+        },
+        "xruns": {
+          "description": "The device's underruns and overruns.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "target",
+        "class",
+        "classes",
+        "state",
+        "sample_rate",
+        "quantum",
+        "layout",
+        "device_channels",
+        "latency",
+        "tempo",
+        "time_signature",
+        "recoveries",
+        "xruns",
+        "device_errors",
+        "notes",
+        "passed"
+      ],
+      "title": "Ran",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/Error"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "error"
+      ],
+      "title": "Failure",
+      "type": "object"
+    }
+  ],
+  "title": "plughost run --json"
+}

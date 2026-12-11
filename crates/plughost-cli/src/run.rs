@@ -138,7 +138,8 @@ enum Start {
 
 /// What a run did, as its JSON output says it; its lines for people say the same as it plays.
 #[derive(Debug, Serialize)]
-struct Ran {
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Ran {
     target: String,
     class: Class,
     /// The classes the target has, of which the run played the first; 1 with `--class`.
@@ -181,6 +182,7 @@ struct Ran {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct StateFile {
     path: String,
     restored: bool,
@@ -188,6 +190,7 @@ struct StateFile {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct Editor {
     open: bool,
     /// Why it is not open.

@@ -27,6 +27,10 @@ bundle need not be installed. Each plugin runs in a helper process, so a plugin 
 hangs fails that item and the next item starts a new helper. `plughost <command> --help` lists
 every option.
 
+With `--json`, each command prints one object with its `schema` and `stable`, whether it keeps to
+that schema. The JSON Schema of each command's output, its result or its failure, is in the
+crate's `schemas` folder, as `schemas/<command>.json`.
+
 ## check
 
 ```sh

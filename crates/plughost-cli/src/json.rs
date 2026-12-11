@@ -39,11 +39,13 @@ pub fn write<T: Serialize>(output: Output, body: &T, out: &mut dyn Write) -> io:
 }
 
 #[derive(Serialize)]
-struct Failure<'a> {
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Failure<'a> {
     error: Error<'a>,
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct Error<'a> {
     message: &'a str,
 }
@@ -70,6 +72,7 @@ pub fn format_name(format: PluginFormat) -> &'static str {
 
 /// A class a command ran, as each command's JSON output names it.
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Class {
     pub id: String,
     pub format: &'static str,
