@@ -67,6 +67,10 @@ pub struct Arguments {
     chain: Option<PathBuf>,
     #[command(flatten)]
     folders: Folders,
+    /// Pass MIDI controllers that a VST3 plugin's MIDI mapping does not assign to its MIDI
+    /// learn, as from a MIDI input port
+    #[arg(long)]
+    midi_learn: bool,
     /// WAV file effects process, looped; a tone without one
     #[arg(long, value_name = "WAV")]
     input: Option<PathBuf>,
@@ -342,7 +346,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         .prepare_audio(&config)
         .map_err(|error| chain_error(&error))?;
     let endpoint = chain
-        .realtime_endpoint(&RealtimeConfig::new(quantum))
+        .realtime_endpoint(&RealtimeConfig::new(quantum).with_midi_learn(arguments.midi_learn))
         .map_err(|error| chain_error(&error))?;
     let latency = chain
         .start_realtime()

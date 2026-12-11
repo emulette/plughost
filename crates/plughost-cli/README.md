@@ -178,6 +178,7 @@ channel.
 | `--time-signature <N/D>` | Transport time signature | 4/4 |
 | `--midi-input <port>` | MIDI input port that plays the plugin | |
 | `--midi-output <port>` | MIDI output port the plugin's output events go to | |
+| `--midi-learn` | Pass the MIDI controllers a VST3 plugin's MIDI mapping does not assign to its MIDI learn, as a player's from `--midi-input` | dropped |
 | `--json` | Print what the run did as JSON when it ends; needs `--seconds` | |
 
 **A chain definition.** `--chain` plays the one slot of a chain definition file, as `render --job`
