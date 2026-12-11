@@ -42,6 +42,8 @@ impl Plugin {
     }
 }
 
+/// The parameter events a plugin outputs from `process` or `flush`, which the queue takes without
+/// a lock or an allocation.
 pub(super) struct ParameterOutput<'a> {
     pub parameters: &'a ParameterCache,
     pub queue: &'a ParameterEventBuffer,
@@ -65,17 +67,17 @@ impl clack_host::events::io::OutputEventBuffer for ParameterOutput<'_> {
                     return Ok(());
                 };
                 let Some(parameter) = parameters.get(id) else {
-                    queue.record(ParameterEvent::ValuesChanged);
+                    queue.record_from_processing(ParameterEvent::ValuesChanged);
                     return Ok(());
                 };
                 // A value past the range by more than rounding is not one of the parameter's:
                 // the application reads the values again.
                 let Some(normalized) = parameter.reported(value.value()) else {
-                    queue.record(ParameterEvent::ValuesChanged);
+                    queue.record_from_processing(ParameterEvent::ValuesChanged);
                     return Ok(());
                 };
                 // A meter reports its value every block; the queue keeps the latest.
-                queue.record_value(id, normalized);
+                queue.record_from_processing(ParameterEvent::Value { id, normalized });
                 return Ok(());
             }
             Some(CoreEventSpace::ParamGestureBegin(value)) => {
@@ -96,7 +98,7 @@ impl clack_host::events::io::OutputEventBuffer for ParameterOutput<'_> {
             }
             _ => return Ok(()),
         };
-        queue.record(notification);
+        queue.record_from_processing(notification);
         Ok(())
     }
 }

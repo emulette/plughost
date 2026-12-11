@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Maximum queued parameter notifications. Past it the oldest record is dropped, but not a
 /// metadata or latency change.
@@ -136,35 +137,11 @@ impl Pending {
         }
         self.events.push_back(event);
     }
-}
 
-/// A bounded producer queue shared by native callbacks and the owning main thread.
-#[derive(Clone, Default)]
-pub struct ParameterEventBuffer(Arc<Mutex<Pending>>);
-
-impl ParameterEventBuffer {
-    /// Merges a producer batch without hiding loss already reported by that producer.
-    pub fn append(&self, batch: ParameterEventBatch) {
-        let mut pending = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        pending.dropped = pending.dropped.saturating_add(batch.dropped);
-        pending.resync_required |= batch.resync_required;
-        for event in batch.events {
-            pending.push(event);
-        }
-    }
-
-    /// Appends one notification, dropping the oldest on capacity overflow.
-    pub fn record(&self, event: ParameterEvent) {
-        let mut pending = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        pending.push(event);
-    }
-
-    /// Records a value the plugin reported for `id`, replacing the one queued for it when no
-    /// gesture of `id` or metadata change came after: a meter that reports every block takes one
-    /// record until the queue is drained, not one per block.
-    pub fn record_value(&self, id: u64, normalized: f64) {
-        let mut pending = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        let last = pending.events.iter_mut().rev().find(|event| {
+    /// Appends a value reported for `id`, replacing the one queued for it when no gesture of
+    /// `id` or metadata change came after.
+    fn push_value(&mut self, id: u64, normalized: f64) {
+        let last = self.events.iter_mut().rev().find(|event| {
             matches!(event,
                 ParameterEvent::Value { id: other, .. }
                 | ParameterEvent::BeginEdit { id: other }
@@ -178,12 +155,316 @@ impl ParameterEventBuffer {
             *queued = normalized;
             return;
         }
-        pending.push(ParameterEvent::Value { id, normalized });
+        self.push(ParameterEvent::Value { id, normalized });
+    }
+}
+
+/// The kinds of [`ParameterEvent`] a ring record holds.
+const VALUE: u8 = 0;
+const BEGIN_EDIT: u8 = 1;
+const END_EDIT: u8 = 2;
+const METADATA_CHANGED: u8 = 3;
+const VALUES_CHANGED: u8 = 4;
+const CLEAN: u8 = 5;
+const DIRTY: u8 = 6;
+const LATENCY_CHANGED: u8 = 7;
+
+/// The value of a record that was taken. It is not a finite value's bits, so a producer that
+/// finds it knows the record is no longer queued.
+const TAKEN: u64 = u64::MAX;
+
+/// One record of the ring. Its sequence is its position plus one while it holds the record
+/// written at that position, and that position plus the ring's length once the record was taken,
+/// when the next round may write it. The fields are atomics so that a producer may replace a
+/// queued value while the consumer takes it.
+struct Record {
+    sequence: AtomicUsize,
+    kind: AtomicU8,
+    id: AtomicU64,
+    value: AtomicU64,
+}
+
+/// The kind, ID and value bits a record holds for `event`.
+fn encode(event: &ParameterEvent) -> (u8, u64, u64) {
+    match *event {
+        ParameterEvent::Value { id, normalized } => (VALUE, id, normalized.to_bits()),
+        ParameterEvent::BeginEdit { id } => (BEGIN_EDIT, id, 0),
+        ParameterEvent::EndEdit { id } => (END_EDIT, id, 0),
+        ParameterEvent::MetadataChanged => (METADATA_CHANGED, 0, 0),
+        ParameterEvent::ValuesChanged => (VALUES_CHANGED, 0, 0),
+        ParameterEvent::Dirty { dirty: false } => (CLEAN, 0, 0),
+        ParameterEvent::Dirty { dirty: true } => (DIRTY, 0, 0),
+        ParameterEvent::LatencyChanged => (LATENCY_CHANGED, 0, 0),
+    }
+}
+
+/// The event a record of `kind`, `id` and `value` bits holds.
+fn decode(kind: u8, id: u64, value: u64) -> ParameterEvent {
+    match kind {
+        VALUE => ParameterEvent::Value {
+            id,
+            normalized: f64::from_bits(value),
+        },
+        BEGIN_EDIT => ParameterEvent::BeginEdit { id },
+        END_EDIT => ParameterEvent::EndEdit { id },
+        METADATA_CHANGED => ParameterEvent::MetadataChanged,
+        VALUES_CHANGED => ParameterEvent::ValuesChanged,
+        CLEAN => ParameterEvent::Dirty { dirty: false },
+        DIRTY => ParameterEvent::Dirty { dirty: true },
+        _ => ParameterEvent::LatencyChanged,
+    }
+}
+
+/// Records the processing thread writes without a lock or an allocation, for the consumer to
+/// move into the pending queue: a bounded ring with one producer at a time, which also takes
+/// the oldest record to make room, and one consumer, the holder of the pending queue's lock.
+struct Ring {
+    records: Box<[Record]>,
+    /// The positions of the next record to take and to write, counted since the ring was made.
+    taken: AtomicUsize,
+    written: AtomicUsize,
+    /// A producer writes; another at the same time records under the lock instead.
+    writing: AtomicBool,
+    /// Records a full ring dropped.
+    dropped: AtomicU64,
+    /// A metadata change, and a latency change, a full ring took out to make room, which the
+    /// consumer queues after the records: neither may be lost.
+    metadata_lost: AtomicBool,
+    latency_lost: AtomicBool,
+}
+
+impl Default for Ring {
+    fn default() -> Self {
+        Self {
+            records: (0..PARAMETER_EVENT_CAPACITY)
+                .map(|position| Record {
+                    sequence: AtomicUsize::new(position),
+                    kind: AtomicU8::new(0),
+                    id: AtomicU64::new(0),
+                    value: AtomicU64::new(0),
+                })
+                .collect(),
+            taken: AtomicUsize::new(0),
+            written: AtomicUsize::new(0),
+            writing: AtomicBool::new(false),
+            dropped: AtomicU64::new(0),
+            metadata_lost: AtomicBool::new(false),
+            latency_lost: AtomicBool::new(false),
+        }
+    }
+}
+
+impl Ring {
+    fn record(&self, position: usize) -> &Record {
+        &self.records[position % self.records.len()]
+    }
+
+    /// Appends `event`, as the one producer writing. A metadata or latency change already
+    /// queued stands for it, as does a values change written last. A full ring replaces the
+    /// value queued last for a value's ID when no gesture of that ID or metadata change came
+    /// after it; otherwise it takes its oldest record out, which is counted as dropped, but a
+    /// metadata or latency change is queued after the others.
+    fn write(&self, event: &ParameterEvent) {
+        let (kind, id, value) = encode(event);
+        let lost = match kind {
+            METADATA_CHANGED => Some(&self.metadata_lost),
+            LATENCY_CHANGED => Some(&self.latency_lost),
+            _ => None,
+        };
+        if lost.is_some_and(|lost| lost.load(Ordering::Acquire))
+            || (lost.is_some() && self.queued().any(|(record, _)| record == kind))
+            || (kind == VALUES_CHANGED
+                && self
+                    .queued()
+                    .next()
+                    .is_some_and(|(record, _)| record == kind))
+        {
+            return;
+        }
+        if self.push(kind, id, value) || (kind == VALUE && self.replace(id, value)) {
+            return;
+        }
+        if let Some((oldest, ..)) = self.take() {
+            match oldest {
+                METADATA_CHANGED => self.metadata_lost.store(true, Ordering::Release),
+                LATENCY_CHANGED => self.latency_lost.store(true, Ordering::Release),
+                _ => {
+                    self.dropped.fetch_add(1, Ordering::Release);
+                }
+            }
+        }
+        // The consumer may still be taking the record in the way.
+        if !self.push(kind, id, value) {
+            self.dropped.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// Writes a record at the producer's position, unless the record there was not taken yet.
+    fn push(&self, kind: u8, id: u64, value: u64) -> bool {
+        let position = self.written.load(Ordering::Relaxed);
+        let record = self.record(position);
+        if record.sequence.load(Ordering::Acquire) != position {
+            return false;
+        }
+        record.kind.store(kind, Ordering::Relaxed);
+        record.id.store(id, Ordering::Relaxed);
+        record.value.store(value, Ordering::Relaxed);
+        record.sequence.store(position + 1, Ordering::Release);
+        self.written.store(position + 1, Ordering::Relaxed);
+        true
+    }
+
+    /// The kinds and records queued, newest first, as the producer sees them.
+    fn queued(&self) -> impl Iterator<Item = (u8, &Record)> {
+        let written = self.written.load(Ordering::Relaxed);
+        let taken = self.taken.load(Ordering::Acquire).min(written);
+        (taken..written).rev().map_while(move |position| {
+            let record = self.record(position);
+            (record.sequence.load(Ordering::Acquire) == position + 1)
+                .then(|| (record.kind.load(Ordering::Relaxed), record))
+        })
+    }
+
+    /// Replaces the value queued last for `id` with `value`, unless a gesture of `id` or a
+    /// metadata change came after it or it was taken.
+    fn replace(&self, id: u64, value: u64) -> bool {
+        for (kind, record) in self.queued() {
+            let same = record.id.load(Ordering::Relaxed) == id;
+            match kind {
+                METADATA_CHANGED => return false,
+                BEGIN_EDIT | END_EDIT if same => return false,
+                VALUE if same => {
+                    let current = record.value.load(Ordering::Acquire);
+                    return current != TAKEN
+                        && record
+                            .value
+                            .compare_exchange(current, value, Ordering::AcqRel, Ordering::Acquire)
+                            .is_ok();
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// Takes the oldest record, if one is there.
+    fn take(&self) -> Option<(u8, u64, u64)> {
+        loop {
+            let position = self.taken.load(Ordering::Relaxed);
+            let record = self.record(position);
+            let sequence = record.sequence.load(Ordering::Acquire);
+            if sequence != position + 1 {
+                // Empty, unless another taker moved on meanwhile.
+                if sequence.wrapping_sub(position + 1) as isize > 0 {
+                    continue;
+                }
+                return None;
+            }
+            if self
+                .taken
+                .compare_exchange_weak(position, position + 1, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+            {
+                let kind = record.kind.load(Ordering::Relaxed);
+                let id = record.id.load(Ordering::Relaxed);
+                let value = record.value.swap(TAKEN, Ordering::AcqRel);
+                record
+                    .sequence
+                    .store(position + self.records.len(), Ordering::Release);
+                return Some((kind, id, value));
+            }
+        }
+    }
+
+    /// Moves the records written so far, and what a full ring lost, into `pending`, as the one
+    /// consumer.
+    fn drain(&self, pending: &mut Pending) {
+        while let Some((kind, id, value)) = self.take() {
+            match decode(kind, id, value) {
+                ParameterEvent::Value { id, normalized } => pending.push_value(id, normalized),
+                event => pending.push(event),
+            }
+        }
+        let dropped = self.dropped.swap(0, Ordering::Acquire);
+        pending.dropped = pending.dropped.saturating_add(dropped);
+        if self.metadata_lost.swap(false, Ordering::AcqRel) {
+            pending.push(ParameterEvent::MetadataChanged);
+        }
+        if self.latency_lost.swap(false, Ordering::AcqRel) {
+            pending.push(ParameterEvent::LatencyChanged);
+        }
+    }
+}
+
+#[derive(Default)]
+struct Shared {
+    pending: Mutex<Pending>,
+    ring: Ring,
+}
+
+/// A bounded producer queue shared by native callbacks and the owning main thread. The
+/// processing thread records into a ring of its own, which the owning thread drains.
+#[derive(Clone, Default)]
+pub struct ParameterEventBuffer(Arc<Shared>);
+
+impl ParameterEventBuffer {
+    /// The pending queue, with what the processing thread recorded so far moved in.
+    fn pending(&self) -> MutexGuard<'_, Pending> {
+        let mut pending = self
+            .0
+            .pending
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        self.0.ring.drain(&mut pending);
+        pending
+    }
+
+    /// Merges a producer batch without hiding loss already reported by that producer.
+    pub fn append(&self, batch: ParameterEventBatch) {
+        let mut pending = self.pending();
+        pending.dropped = pending.dropped.saturating_add(batch.dropped);
+        pending.resync_required |= batch.resync_required;
+        for event in batch.events {
+            pending.push(event);
+        }
+    }
+
+    /// Appends one notification, dropping the oldest on capacity overflow.
+    pub fn record(&self, event: ParameterEvent) {
+        self.pending().push(event);
+    }
+
+    /// Records a value the plugin reported for `id`, replacing the one queued for it when no
+    /// gesture of `id` or metadata change came after: a meter that reports every block takes one
+    /// record until the queue is drained, not one per block.
+    pub fn record_value(&self, id: u64, normalized: f64) {
+        self.pending().push_value(id, normalized);
+    }
+
+    /// Records `event` from the processing thread, without a lock or an allocation: a value as
+    /// [`ParameterEventBuffer::record_value`] does, anything else as
+    /// [`ParameterEventBuffer::record`] does, once the owning thread drains them. Until then the
+    /// records wait in a ring of [`PARAMETER_EVENT_CAPACITY`]. A full ring replaces the value
+    /// queued last for a value's ID when no gesture of that ID or metadata change came after it;
+    /// otherwise it drops its oldest record, which the batch counts as lost and answers with a
+    /// resync, but a metadata or latency change in the way is queued after the others instead. A
+    /// record made while another thread records this way goes through the lock instead.
+    pub fn record_from_processing(&self, event: ParameterEvent) {
+        let ring = &self.0.ring;
+        if ring.writing.swap(true, Ordering::Acquire) {
+            match event {
+                ParameterEvent::Value { id, normalized } => self.record_value(id, normalized),
+                event => self.record(event),
+            }
+            return;
+        }
+        ring.write(&event);
+        ring.writing.store(false, Ordering::Release);
     }
 
     /// Drains notifications and loss counters into an owned batch.
     pub fn take(&self) -> ParameterEventBatch {
-        let mut pending = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        let mut pending = self.pending();
         let dropped = std::mem::take(&mut pending.dropped);
         ParameterEventBatch {
             events: pending.events.drain(..).collect(),
@@ -373,6 +654,116 @@ mod tests {
         );
         assert_eq!(batch.dropped, 0);
         assert!(!batch.resync_required);
+    }
+
+    fn value(id: u64, normalized: f64) -> ParameterEvent {
+        ParameterEvent::Value { id, normalized }
+    }
+
+    #[test]
+    fn the_processing_thread_records_while_the_owning_thread_holds_the_lock() {
+        let buffer = ParameterEventBuffer::default();
+        let producer = buffer.clone();
+        let held = buffer.0.pending.lock().unwrap();
+        let (recorded, finished) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            producer.record_from_processing(ParameterEvent::BeginEdit { id: 7 });
+            producer.record_from_processing(value(7, 0.5));
+            recorded.send(()).unwrap();
+        });
+        finished
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the processing thread waited for the lock");
+        drop(held);
+        thread.join().unwrap();
+        assert_eq!(
+            buffer.take().events,
+            [ParameterEvent::BeginEdit { id: 7 }, value(7, 0.5)]
+        );
+    }
+
+    #[test]
+    fn records_from_processing_keep_their_order_and_merges() {
+        let buffer = ParameterEventBuffer::default();
+        buffer.record_from_processing(value(7, 0.1));
+        buffer.record(ParameterEvent::MetadataChanged);
+        buffer.record_from_processing(value(7, 0.2));
+        buffer.record_from_processing(value(7, 0.3));
+        for _ in 0..3 {
+            buffer.record_from_processing(ParameterEvent::LatencyChanged);
+            buffer.record_from_processing(ParameterEvent::ValuesChanged);
+        }
+        let batch = buffer.take();
+        assert_eq!(
+            batch.events,
+            [
+                value(7, 0.1),
+                ParameterEvent::MetadataChanged,
+                value(7, 0.3),
+                ParameterEvent::LatencyChanged,
+                ParameterEvent::ValuesChanged
+            ]
+        );
+        assert!(!batch.resync_required);
+        assert_eq!(buffer.take(), ParameterEventBatch::default());
+    }
+
+    #[test]
+    fn records_taken_while_the_processing_thread_records_arrive_in_order_or_are_counted() {
+        const RECORDS: u64 = 100_000;
+        let buffer = ParameterEventBuffer::default();
+        let producer = buffer.clone();
+        let thread = std::thread::spawn(move || {
+            for id in 0..RECORDS {
+                producer.record_from_processing(ParameterEvent::BeginEdit { id });
+            }
+        });
+        let mut ids = Vec::new();
+        let mut dropped = 0;
+        let mut take = |batch: ParameterEventBatch| {
+            dropped += batch.dropped;
+            ids.extend(batch.events.into_iter().map(|event| match event {
+                ParameterEvent::BeginEdit { id } => id,
+                other => panic!("unexpected {other:?}"),
+            }));
+        };
+        while !thread.is_finished() {
+            take(buffer.take());
+        }
+        thread.join().unwrap();
+        take(buffer.take());
+        assert!(ids.is_sorted_by(|a, b| a < b));
+        assert_eq!(ids.len() as u64 + dropped, RECORDS);
+    }
+
+    #[test]
+    fn a_full_ring_replaces_queued_values_and_drops_the_oldest_records() {
+        let buffer = ParameterEventBuffer::default();
+        buffer.record_from_processing(ParameterEvent::LatencyChanged);
+        for index in 1..PARAMETER_EVENT_CAPACITY as u64 {
+            buffer.record_from_processing(value(index % 2, 0.25));
+        }
+        buffer.record_from_processing(value(1, 0.75));
+        // Makes room by taking the latency change, which is queued after the others.
+        buffer.record_from_processing(ParameterEvent::BeginEdit { id: 0 });
+        // Makes room by dropping the oldest value.
+        buffer.record_from_processing(ParameterEvent::MetadataChanged);
+        let batch = buffer.take();
+        assert_eq!(
+            batch.events,
+            [
+                value(0, 0.25),
+                value(1, 0.75),
+                ParameterEvent::BeginEdit { id: 0 },
+                ParameterEvent::MetadataChanged,
+                ParameterEvent::LatencyChanged
+            ]
+        );
+        assert_eq!(batch.dropped, 1);
+        assert!(batch.resync_required);
+        // Drained, the ring takes records again.
+        buffer.record_from_processing(ParameterEvent::EndEdit { id: 0 });
+        assert_eq!(buffer.take().events, [ParameterEvent::EndEdit { id: 0 }]);
     }
 
     #[test]

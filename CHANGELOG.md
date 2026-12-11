@@ -30,6 +30,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 ### Changed
 
 - Dependencies: walkdir 3 in `plughost` and in `plughost-formats` with its `clap` feature, and windows-sys 0.101 on Windows in `plughost`, `plughost-core` and `plughost-helper`. Neither appears in the public API.
+- The parameter values, gestures and value changes a CLAP plugin outputs while it processes a block or flushes its parameters pass the processing thread without a lock. They wait in a ring of `PARAMETER_EVENT_CAPACITY` records until the parameter events are next taken; a full ring keeps a parameter's latest value in the record already waiting for it where it can, and otherwise drops its oldest record, which the batch counts in `dropped` with `resync_required`, as the queue does past its capacity.
 
 ### Fixed
 
