@@ -13,12 +13,16 @@ use crate::errors::{
     ANALYZE_NOTHING, FOLDERS_WITHOUT_PLUGIN, INPUT_FILE, LATENCY_TOO_LONG, LOUDNESS,
     NOT_FINITE_FILE, NULL_AND, NULL_CHANNELS, NULL_MISMATCH, WRITE,
 };
-use crate::json::{self, Class};
+use crate::json::{self, Class, Output};
 use crate::open::{BLOCK, Plugin};
 use crate::{Exit, ToolError};
 
-/// The schema of `analyze --json`'s output, counted apart from the other commands' schemas.
-pub const SCHEMA: u32 = 1;
+/// The schema of `analyze --json`'s output, counted apart from the other commands'
+/// schemas, and whether it keeps to it.
+pub const OUTPUT: Output = Output {
+    schema: 1,
+    stable: false,
+};
 
 /// The rate the plugin's latency is measured at.
 const RATE: u32 = 48_000;
@@ -296,7 +300,7 @@ pub fn analyze(
         named.then_some(plugin),
     )?;
     let written = if arguments.json {
-        json::write(SCHEMA, &analysis, out)
+        json::write(OUTPUT, &analysis, out)
     } else {
         write_analysis(&analysis, out)
     };

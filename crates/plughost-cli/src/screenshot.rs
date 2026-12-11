@@ -9,12 +9,16 @@ use std::time::Duration;
 use serde::Serialize;
 
 use crate::errors::{CHAIN, EDITOR, NO_EDITOR_WINDOW, PNG_WRITE, SCREENSHOT, WRITE};
-use crate::json::{self, Class};
+use crate::json::{self, Class, Output};
 use crate::open::Plugin;
 use crate::{Exit, ToolError, state};
 
-/// The schema of `screenshot --json`'s output, counted apart from the other commands' schemas.
-pub const SCHEMA: u32 = 1;
+/// The schema of `screenshot --json`'s output, counted apart from the other commands'
+/// schemas, and whether it keeps to it.
+pub const OUTPUT: Output = Output {
+    schema: 1,
+    stable: false,
+};
 
 /// The rate the plugin is prepared at.
 const RATE: f64 = 48_000.0;
@@ -274,7 +278,7 @@ pub fn screenshot(
     };
     let taken = shot?;
     let written = if arguments.json {
-        json::write(SCHEMA, &taken, out)
+        json::write(OUTPUT, &taken, out)
     } else {
         writeln!(
             out,

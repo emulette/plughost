@@ -19,12 +19,16 @@ use crate::errors::{
     INSTRUMENT_RENDER, JOB, LAYOUT_CHANNELS, NO_CLASS, NO_STATE_FILE, RENDER, SCAN_FAILED,
     UNKNOWN_LAYOUT, WAV_EVENTS, WRITE,
 };
-use crate::json::{self, Class};
+use crate::json::{self, Class, Output};
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, state};
 
-/// The schema of `render --json`'s output, counted apart from the other commands' schemas.
-pub const SCHEMA: u32 = 1;
+/// The schema of `render --json`'s output, counted apart from the other commands'
+/// schemas, and whether it keeps to it.
+pub const OUTPUT: Output = Output {
+    schema: 1,
+    stable: false,
+};
 
 /// Frames the chain processes per call.
 const BLOCK: usize = 1024;
@@ -260,7 +264,7 @@ fn render_job(
             .map(|events| directory.join(&events.file).display().to_string()),
     };
     if json_output {
-        json::write(SCHEMA, &rendered, out).map_err(|error| ToolError::new(WRITE, &error))?;
+        json::write(OUTPUT, &rendered, out).map_err(|error| ToolError::new(WRITE, &error))?;
     } else {
         let _ = rendered.write_line(out);
     }
@@ -429,7 +433,7 @@ pub fn render(
             .map(|events| events.display().to_string()),
     };
     if arguments.json {
-        json::write(SCHEMA, &rendered, out).map_err(|error| ToolError::new(WRITE, &error))?;
+        json::write(OUTPUT, &rendered, out).map_err(|error| ToolError::new(WRITE, &error))?;
     } else {
         let _ = rendered.write_line(out);
     }
@@ -468,7 +472,7 @@ mod tests {
     #[test]
     fn the_json_output_keeps_the_shape_of_its_schema() {
         let mut written = Vec::new();
-        json::write(SCHEMA, &rendered(false), &mut written).unwrap();
+        json::write(OUTPUT, &rendered(false), &mut written).unwrap();
         let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
         assert_eq!(
             written,
@@ -501,7 +505,7 @@ mod tests {
         let mut with_events = rendered(false);
         with_events.events = Some("out.mid".to_owned());
         let mut written = Vec::new();
-        json::write(SCHEMA, &with_events, &mut written).unwrap();
+        json::write(OUTPUT, &with_events, &mut written).unwrap();
         let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
         assert_eq!(written["events"], "out.mid");
     }

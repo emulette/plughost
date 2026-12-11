@@ -9,13 +9,21 @@ use plughost::{BundleScan, Catalog, PluginId, PluginInfo, PluginRef, ScanOutcome
 use serde::Serialize;
 
 use crate::errors::{NO_CACHE_DIRECTORY, NOT_IN_CATALOG, SCAN, WRITE};
-use crate::json::{self, Class};
+use crate::json::{self, Class, Output};
 use crate::{Exit, ToolError};
 
-/// The schema of `scan --json`'s output, counted apart from the other commands' schemas.
-pub const SCAN_SCHEMA: u32 = 1;
-/// The schema of `list --json`'s output, counted apart from the other commands' schemas.
-pub const LIST_SCHEMA: u32 = 1;
+/// The schema of `scan --json`'s output, counted apart from the other commands' schemas, and
+/// whether it keeps to it.
+pub const SCAN_OUTPUT: Output = Output {
+    schema: 1,
+    stable: false,
+};
+/// The schema of `list --json`'s output, counted apart from the other commands' schemas, and
+/// whether it keeps to it.
+pub const LIST_OUTPUT: Output = Output {
+    schema: 1,
+    stable: false,
+};
 
 /// The cache file's name in the platform's cache folder.
 const CACHE_FILE: &str = "scan-cache.json";
@@ -237,7 +245,7 @@ pub fn scan(
         audio_units: audio_units(&catalog),
     };
     let written = if arguments.json {
-        json::write(SCAN_SCHEMA, &scanned, out)
+        json::write(SCAN_OUTPUT, &scanned, out)
     } else {
         write_scanned(&scanned, out)
     };
@@ -294,7 +302,7 @@ pub fn list(
             .collect(),
     };
     let written = if arguments.json {
-        json::write(LIST_SCHEMA, &listing, out)
+        json::write(LIST_OUTPUT, &listing, out)
     } else {
         write_listing(&listing, out)
     };

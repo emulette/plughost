@@ -1,14 +1,21 @@
 //! The JSON output of the commands but `check`: one object in the frame `check`'s report has, a
-//! `schema` that each command counts on its own and `stable: false`, holding the command's result
-//! or the failure that kept it from running.
+//! `schema` that each command counts on its own and `stable`, whether the output keeps to it,
+//! holding the command's result or the failure that kept it from running.
 
 use std::io::{self, Write};
 
 use plughost::{PluginFormat, PluginInfo, PluginKind, PluginRef};
 use serde::Serialize;
 
-/// Neither output keeps to a rule yet: any release may change it, under the same schema.
-const STABLE: bool = false;
+/// The frame of a command's output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Output {
+    /// The schema, counted apart from the other commands' schemas.
+    pub schema: u32,
+    /// Whether the output keeps to its schema: a release changes it only under a new schema.
+    /// Without it, any release may change the output under the same schema.
+    pub stable: bool,
+}
 
 #[derive(Serialize)]
 struct Frame<'a, T> {
@@ -20,10 +27,10 @@ struct Frame<'a, T> {
 
 /// Writes `body`'s fields after `schema` and `stable`, as one pretty-printed object followed by a
 /// newline.
-pub fn write<T: Serialize>(schema: u32, body: &T, out: &mut dyn Write) -> io::Result<()> {
+pub fn write<T: Serialize>(output: Output, body: &T, out: &mut dyn Write) -> io::Result<()> {
     let frame = Frame {
-        schema,
-        stable: STABLE,
+        schema: output.schema,
+        stable: output.stable,
         body,
     };
     serde_json::to_writer_pretty(&mut *out, &frame)?;
@@ -42,9 +49,9 @@ struct Error<'a> {
 }
 
 /// Writes the failure that kept the command from running, `message`, as its output.
-pub fn write_error(schema: u32, message: &str, out: &mut dyn Write) -> io::Result<()> {
+pub fn write_error(output: Output, message: &str, out: &mut dyn Write) -> io::Result<()> {
     write(
-        schema,
+        output,
         &Failure {
             error: Error { message },
         },
@@ -97,7 +104,11 @@ mod tests {
     #[test]
     fn a_failure_is_an_error_object_in_the_frame() {
         let mut written = Vec::new();
-        write_error(1, "no plugin bundle at x", &mut written).unwrap();
+        let output = Output {
+            schema: 1,
+            stable: false,
+        };
+        write_error(output, "no plugin bundle at x", &mut written).unwrap();
         let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
         assert_eq!(
             written,

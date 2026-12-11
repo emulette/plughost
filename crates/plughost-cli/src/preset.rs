@@ -10,12 +10,16 @@ use serde::Serialize;
 use crate::errors::{
     CHAIN, FACTORY_PRESET, PRESET_EXPORT, PRESET_IMPORT, PRESET_READ, PRESET_WRITE, WRITE,
 };
-use crate::json::{self, Class};
+use crate::json::{self, Class, Output};
 use crate::open::Plugin;
 use crate::{Exit, ToolError, state};
 
-/// The schema of `preset --json`'s output, counted apart from the other commands' schemas.
-pub const SCHEMA: u32 = 1;
+/// The schema of `preset --json`'s output, counted apart from the other commands'
+/// schemas, and whether it keeps to it.
+pub const OUTPUT: Output = Output {
+    schema: 1,
+    stable: false,
+};
 
 /// The rate the plugin is prepared at, as some formats select factory presets only once
 /// prepared.
@@ -149,7 +153,7 @@ pub fn preset(
         state,
     };
     let written = if arguments.json {
-        json::write(SCHEMA, &presets, out)
+        json::write(OUTPUT, &presets, out)
     } else {
         write_presets(&presets, out)
     };

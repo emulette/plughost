@@ -68,21 +68,22 @@ enum Command {
 }
 
 impl Command {
-    /// The schema of the command's JSON output when it prints JSON and reports its failures in
-    /// it. `check`'s report, whose schema promises its fields, leaves its failures to stderr.
-    fn json_schema(&self) -> Option<u32> {
+    /// The schema of the command's JSON output, and whether it keeps to it, when it prints JSON
+    /// and reports its failures in it. `check`'s report, whose schema promises its fields, leaves
+    /// its failures to stderr.
+    fn json_output(&self) -> Option<json::Output> {
         match self {
             Command::Check(_) => None,
-            Command::Edit(arguments) => arguments.json.then_some(edit::SCHEMA),
-            Command::Run(arguments) => arguments.json.then_some(run::SCHEMA),
-            Command::Render(arguments) => arguments.json.then_some(render::SCHEMA),
-            Command::Scan(arguments) => arguments.json.then_some(catalog::SCAN_SCHEMA),
-            Command::List(arguments) => arguments.json.then_some(catalog::LIST_SCHEMA),
-            Command::Params(arguments) => arguments.json().then_some(params::SCHEMA),
-            Command::State(arguments) => arguments.json().then_some(state::SCHEMA),
-            Command::Preset(arguments) => arguments.json().then_some(preset::SCHEMA),
-            Command::Analyze(arguments) => arguments.json().then_some(analyze::SCHEMA),
-            Command::Screenshot(arguments) => arguments.json().then_some(screenshot::SCHEMA),
+            Command::Edit(arguments) => arguments.json.then_some(edit::OUTPUT),
+            Command::Run(arguments) => arguments.json.then_some(run::OUTPUT),
+            Command::Render(arguments) => arguments.json.then_some(render::OUTPUT),
+            Command::Scan(arguments) => arguments.json.then_some(catalog::SCAN_OUTPUT),
+            Command::List(arguments) => arguments.json.then_some(catalog::LIST_OUTPUT),
+            Command::Params(arguments) => arguments.json().then_some(params::OUTPUT),
+            Command::State(arguments) => arguments.json().then_some(state::OUTPUT),
+            Command::Preset(arguments) => arguments.json().then_some(preset::OUTPUT),
+            Command::Analyze(arguments) => arguments.json().then_some(analyze::OUTPUT),
+            Command::Screenshot(arguments) => arguments.json().then_some(screenshot::OUTPUT),
         }
     }
 }
@@ -162,8 +163,8 @@ fn main() -> ExitCode {
         Ok(Exit::Failed) => ExitCode::FAILURE,
         Err(error) => {
             let _ = writeln!(io::stderr(), "plughost: {error}");
-            if let Some(schema) = cli.command.json_schema() {
-                let _ = json::write_error(schema, &error.to_string(), &mut io::stdout().lock());
+            if let Some(output) = cli.command.json_output() {
+                let _ = json::write_error(output, &error.to_string(), &mut io::stdout().lock());
             }
             ExitCode::from(2)
         }

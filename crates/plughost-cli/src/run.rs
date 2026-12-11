@@ -34,7 +34,7 @@ use crate::errors::{
     FOLDERS_WITHOUT_CHAIN, NO_CLASS, NO_DEVICE, NO_TARGET_OR_CHAIN, RECOVERY, SCAN_FAILED, TEMPO,
     TIME_SIGNATURE, WRITE,
 };
-use crate::json::{self, Class};
+use crate::json::{self, Class, Output};
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, describe, state};
 use audio::{Callback, Source};
@@ -42,8 +42,12 @@ use histogram::Histogram;
 use measure::{Measure, Measurements};
 use midi::Ports;
 
-/// The schema of `run --json`'s output, counted apart from the other commands' schemas.
-pub const SCHEMA: u32 = 1;
+/// The schema of `run --json`'s output, counted apart from the other commands'
+/// schemas, and whether it keeps to it.
+pub const OUTPUT: Output = Output {
+    schema: 1,
+    stable: false,
+};
 
 /// Seconds between snapshots of a chain that is well.
 const SNAPSHOT_EVERY: u32 = 3;
@@ -543,7 +547,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     }
     ran.passed = ran.device_stopped.is_none() && recovered;
     if arguments.json {
-        json::write(SCHEMA, &ran, out).map_err(|error| ToolError::new(WRITE, &error))?;
+        json::write(OUTPUT, &ran, out).map_err(|error| ToolError::new(WRITE, &error))?;
     }
     Ok(if ran.passed {
         Exit::Passed
@@ -979,7 +983,7 @@ mod tests {
             passed: false,
         };
         let mut written = Vec::new();
-        json::write(SCHEMA, &ran, &mut written).unwrap();
+        json::write(OUTPUT, &ran, &mut written).unwrap();
         let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
         assert_eq!(
             written,

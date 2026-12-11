@@ -12,7 +12,7 @@ use serde::Serialize;
 use crate::errors::{
     NO_STATE_FILE, STATE_OTHER_PLUGIN, STATE_READ, STATE_SAVE, STATE_WRITE, WRITE,
 };
-use crate::json::{self, Class};
+use crate::json::{self, Class, Output};
 use crate::open::Plugin;
 use crate::{Exit, ToolError};
 
@@ -109,8 +109,12 @@ pub fn write(state: Option<&PluginState>, path: &Path) -> Result<bool, ToolError
     Ok(true)
 }
 
-/// The schema of `state --json`'s output, counted apart from the other commands' schemas.
-pub const SCHEMA: u32 = 1;
+/// The schema of `state --json`'s output, counted apart from the other commands'
+/// schemas, and whether it keeps to it.
+pub const OUTPUT: Output = Output {
+    schema: 1,
+    stable: false,
+};
 
 /// Which state `state` saves.
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]
@@ -186,7 +190,7 @@ pub fn state(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Resul
         bytes: state.map(|state| state.to_bytes().len()),
     };
     let written = if arguments.json {
-        json::write(SCHEMA, &stated, out)
+        json::write(OUTPUT, &stated, out)
     } else {
         write_stated(&stated, out)
     };

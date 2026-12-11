@@ -11,12 +11,16 @@ use plughost::{
 use serde::Serialize;
 
 use crate::errors::{CHAIN, CHAIN_WRITE, PARAMETER, PARAMETER_NAME, PARAMETER_SETTING, WRITE};
-use crate::json::{self, Class};
+use crate::json::{self, Class, Output};
 use crate::open::{Definition, Plugin};
 use crate::{Exit, ToolError, state};
 
-/// The schema of `params --json`'s output, counted apart from the other commands' schemas.
-pub const SCHEMA: u32 = 1;
+/// The schema of `params --json`'s output, counted apart from the other commands'
+/// schemas, and whether it keeps to it.
+pub const OUTPUT: Output = Output {
+    schema: 1,
+    stable: false,
+};
 
 #[derive(clap::Args)]
 pub struct Arguments {
@@ -288,7 +292,7 @@ pub fn params(
         kept,
     };
     let written = if arguments.json {
-        json::write(SCHEMA, &listing, out)
+        json::write(OUTPUT, &listing, out)
     } else {
         write_listing(&listing, out)
     };

@@ -14,12 +14,16 @@ use plughost::{Chain, ChainSlot, PluginKind, ProcessMode, SpawnOptions};
 use serde::Serialize;
 
 use crate::errors::{CHAIN, EDITOR, NO_CLASS, SCAN_FAILED, WRITE};
-use crate::json::{self, Class};
+use crate::json::{self, Class, Output};
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, check, state};
 
-/// The schema of `edit --json`'s output, counted apart from the other commands' schemas.
-pub const SCHEMA: u32 = 1;
+/// The schema of `edit --json`'s output, counted apart from the other commands'
+/// schemas, and whether it keeps to it.
+pub const OUTPUT: Output = Output {
+    schema: 1,
+    stable: false,
+};
 
 /// The rate the plugin is prepared at.
 const RATE: f64 = 48_000.0;
@@ -86,7 +90,7 @@ pub fn edit(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result
     if arguments.json {
         let mut lines = io::stderr();
         let edited = edited(helper, arguments, &mut lines)?;
-        json::write(SCHEMA, &edited, out).map_err(|error| ToolError::new(WRITE, &error))?;
+        json::write(OUTPUT, &edited, out).map_err(|error| ToolError::new(WRITE, &error))?;
     } else {
         edited(helper, arguments, out)?;
     }
