@@ -515,8 +515,9 @@ instead of drawing in plughost's has no window to picture, and the command fails
 On Windows the editor draws into the picture itself, also where other windows cover it. On macOS
 the picture comes from ScreenCaptureKit, and the process that runs the command needs screen
 recording permission (System Settings, Privacy & Security). An editor that draws only while it can
-be seen shows what it last drew. The output file is created before the plugin opens, and removed
-when no picture is written to it.
+be seen shows what it last drew. The picture is written to a new file beside the output file,
+created before the plugin opens, which takes the output's name once the picture is in it; when the
+command fails, a file already at the output stays as it was.
 
 `--json` prints one object, schema 1 with `stable` `false`, with `class`, `slot`, `path`, and the
 picture's `width` and `height` in pixels.

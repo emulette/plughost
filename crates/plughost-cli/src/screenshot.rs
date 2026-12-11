@@ -1,14 +1,16 @@
 //! `plughost screenshot`: opens a plugin's editor and saves one picture of its window as a PNG
 //! file.
 
-use std::fs::File;
+use std::ffi::OsString;
+use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::errors::{CHAIN, EDITOR, NO_EDITOR_WINDOW, PNG_WRITE, SCREENSHOT, WRITE};
+use crate::errors::{CHAIN, EDITOR, NO_EDITOR_WINDOW, PNG_PATH, PNG_WRITE, SCREENSHOT, WRITE};
 use crate::json::{self, Class, Output};
 use crate::open::Plugin;
 use crate::{Exit, ToolError, state};
@@ -230,20 +232,56 @@ fn print(
     result
 }
 
-/// Creates the file `path` for a PNG file, before the plugin opens, so that a path that cannot
-/// be written fails at once.
-pub fn create(path: &Path) -> Result<File, ToolError> {
-    File::create(path).map_err(|error| ToolError::new(PNG_WRITE, &error))
+/// A PNG file being written: a new file beside its path, which takes the path once the picture is
+/// in it. A file already at the path stays as it was until then; the new file goes when this does.
+pub struct Png {
+    file: Option<File>,
+    partial: PathBuf,
+    path: PathBuf,
 }
 
-/// Writes `picture` to `file`, created at `path`, as an 8-bit RGBA PNG file, and removes the file
-/// when it cannot.
-pub fn write_png(picture: &Picture, file: File, path: &Path) -> Result<(), ToolError> {
-    let written = encode(picture, file);
-    if written.is_err() {
-        let _ = std::fs::remove_file(path);
+/// Creates the new file for a PNG file at `path`, before the plugin opens, so that a folder that
+/// cannot be written fails at once.
+pub fn create(path: &Path) -> Result<Png, ToolError> {
+    static CREATED: AtomicU64 = AtomicU64::new(0);
+    let mut name = path
+        .file_name()
+        .ok_or_else(|| ToolError::message(format!("{PNG_PATH} {}", path.display())))?
+        .to_owned();
+    let count = CREATED.fetch_add(1, Ordering::Relaxed);
+    name.push(OsString::from(format!(
+        ".{}-{count}.partial",
+        std::process::id()
+    )));
+    let partial = path.with_file_name(name);
+    let file = File::options()
+        .write(true)
+        .create_new(true)
+        .open(&partial)
+        .map_err(|error| ToolError::new(PNG_WRITE, &error))?;
+    Ok(Png {
+        file: Some(file),
+        partial,
+        path: path.to_owned(),
+    })
+}
+
+impl Png {
+    /// Writes `picture` as an 8-bit RGBA PNG file, which then takes the path.
+    fn write(mut self, picture: &Picture) -> Result<(), ToolError> {
+        let Some(file) = self.file.take() else {
+            return Err(ToolError::message(PNG_WRITE.to_owned()));
+        };
+        encode(picture, file)?;
+        fs::rename(&self.partial, &self.path).map_err(|error| ToolError::new(PNG_WRITE, &error))
     }
-    written
+}
+
+impl Drop for Png {
+    fn drop(&mut self) {
+        drop(self.file.take());
+        let _ = fs::remove_file(&self.partial);
+    }
 }
 
 fn encode(picture: &Picture, file: File) -> Result<(), ToolError> {
@@ -267,22 +305,15 @@ pub fn screenshot(
     arguments: &Arguments,
     out: &mut dyn Write,
 ) -> Result<Exit, ToolError> {
-    let file = create(&arguments.out)?;
-    let opened = opened(helper, arguments);
-    let taken = match opened {
-        Ok(mut opened) => on_chain(
-            &mut opened.chain,
-            opened.slot,
-            opened.class.clone(),
-            (file, &arguments.out),
-            Duration::from_millis(arguments.wait),
-        )?,
-        Err(error) => {
-            drop(file);
-            let _ = std::fs::remove_file(&arguments.out);
-            return Err(error);
-        }
-    };
+    let png = create(&arguments.out)?;
+    let mut opened = opened(helper, arguments)?;
+    let taken = on_chain(
+        &mut opened.chain,
+        opened.slot,
+        opened.class.clone(),
+        png,
+        Duration::from_millis(arguments.wait),
+    )?;
     let written = if arguments.json {
         json::write(OUTPUT, &taken, out)
     } else {
@@ -313,14 +344,14 @@ fn opened(helper: &Path, arguments: &Arguments) -> Result<crate::open::Opened, T
     Ok(opened)
 }
 
-/// Takes a picture of the editor of `slot` of `chain` and writes it to `file`, created at its
-/// path. A closed editor opens without taking the focus, draws for `wait`, and closes after the
-/// picture; an open one is taken as it is. The file is removed when no picture is written to it.
+/// Takes a picture of the editor of `slot` of `chain` and writes it to `png`. A closed editor
+/// opens without taking the focus, draws for `wait`, and closes after the picture; an open one is
+/// taken as it is.
 pub fn on_chain(
     chain: &mut plughost::Chain,
     slot: usize,
     class: Class,
-    (file, path): (File, &Path),
+    png: Png,
     wait: Duration,
 ) -> Result<Taken, ToolError> {
     let pictured = (|| {
@@ -339,19 +370,13 @@ pub fn on_chain(
         let _ = chain.close_editor(slot);
         picture
     })();
-    let picture = match pictured {
-        Ok(picture) => picture,
-        Err(error) => {
-            drop(file);
-            let _ = std::fs::remove_file(path);
-            return Err(error);
-        }
-    };
-    write_png(&picture, file, path)?;
+    let picture = pictured?;
+    let path = png.path.display().to_string();
+    png.write(&picture)?;
     Ok(Taken {
         class,
         slot,
-        path: path.display().to_string(),
+        path,
         width: picture.width,
         height: picture.height,
     })

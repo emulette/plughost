@@ -624,12 +624,12 @@ impl Server {
             let out = request
                 .out
                 .ok_or_else(|| ToolError::message(MCP_NO_OUT.to_owned()))?;
-            let file = screenshot::create(&out)?;
+            let png = screenshot::create(&out)?;
             screenshot::on_chain(
                 &mut session.chain,
                 slot,
                 class,
-                (file, &out),
+                png,
                 Duration::from_millis(request.wait.unwrap_or(WAIT)),
             )
         })

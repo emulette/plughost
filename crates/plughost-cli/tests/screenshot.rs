@@ -53,3 +53,26 @@ fn the_editor_s_window_is_saved_as_a_png_file_of_the_size_reported() {
     let pixels = &pixels[..frame.buffer_size()];
     assert!(pixels.chunks_exact(4).any(|pixel| pixel != &pixels[..4]));
 }
+
+#[test]
+fn a_screenshot_that_fails_leaves_the_file_already_at_the_output_and_no_other() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("kept.png");
+    std::fs::write(&file, "an earlier picture").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_plughost"))
+        .arg("screenshot")
+        .arg(directory.path().join("missing.clap"))
+        .arg("--out")
+        .arg(&file)
+        .arg("--json")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(schema::parsed("screenshot", &output.stdout)["error"].is_object());
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "an earlier picture"
+    );
+    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+}

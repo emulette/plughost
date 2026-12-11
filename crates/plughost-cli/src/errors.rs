@@ -101,6 +101,7 @@ pub const TEMPO: &str = "the tempo must be a positive number of quarter notes pe
 pub const TIME_SIGNATURE: &str = "the time signature must be <beats>/<note value>, with beats above zero and a note value that is a power of two";
 pub const SCREENSHOT: &str = "could not take a picture of the editor's window";
 pub const PNG_WRITE: &str = "could not write the PNG file";
+pub const PNG_PATH: &str = "the PNG file's path names no file:";
 pub const STATE_RESTORE: &str = "could not restore the plugin's state";
 pub const MCP_SERVE: &str = "the MCP server could not serve on stdin and stdout";
 pub const MCP_ARGUMENTS: &str = "the arguments are not the command's";
