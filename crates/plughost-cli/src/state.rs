@@ -10,7 +10,7 @@ use plughost::{Chain, ChainSlot, FailureKind, PluginInfo, PluginRef, PluginState
 use serde::Serialize;
 
 use crate::errors::{
-    NO_STATE_FILE, STATE_OTHER_PLUGIN, STATE_READ, STATE_RESTORE, STATE_SAVE, STATE_WRITE, WRITE,
+    NO_STATE_FILE, STATE_OTHER_PLUGIN, STATE_READ, STATE_SAVE, STATE_WRITE, WRITE,
 };
 use crate::json::{self, Class, Output};
 use crate::open::Plugin;
@@ -199,31 +199,6 @@ pub fn stated(
         saved,
         bytes: state.map(|state| state.to_bytes().len()),
     })
-}
-
-/// Restores the plugin in `slot` of `chain`, which is open, from the state file `path`, which
-/// must exist.
-pub fn restore(
-    chain: &mut Chain,
-    slot: usize,
-    path: &Path,
-    purpose: Purpose,
-) -> Result<(), ToolError> {
-    let state = match fs::read(path) {
-        Ok(bytes) => {
-            PluginState::from_bytes(&bytes).map_err(|error| ToolError::new(STATE_READ, &error))?
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(ToolError::message(format!(
-                "{NO_STATE_FILE} {}",
-                path.display()
-            )));
-        }
-        Err(error) => return Err(ToolError::new(STATE_READ, &error)),
-    };
-    chain
-        .restore_state(slot, &state, purpose.into())
-        .map_err(|error| ToolError::new(STATE_RESTORE, &error))
 }
 
 /// `plughost state`: restores the plugin from a state file, saves its state to one, or both.

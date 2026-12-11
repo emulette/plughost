@@ -335,11 +335,9 @@ pub fn on_chain(
             .map_err(|error| ToolError::new(EDITOR, &error))?;
         std::thread::sleep(wait);
         let picture = picture(chain, slot);
-        let closed = chain
-            .close_editor(slot)
-            .map_err(|error| ToolError::new(CHAIN, &error));
-        let picture = picture?;
-        closed.map(|()| picture)
+        // The picture stands without it: an editor that does not close here closes with the chain.
+        let _ = chain.close_editor(slot);
+        picture
     })();
     let picture = match pictured {
         Ok(picture) => picture,

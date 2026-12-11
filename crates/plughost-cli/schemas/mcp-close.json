@@ -1,0 +1,62 @@
+{
+  "$defs": {
+    "Error": {
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "properties": {
+        "handle": {
+          "description": "The handle closed",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "handle"
+      ],
+      "title": "Closed",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/Error"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stable": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "error"
+      ],
+      "title": "Failure",
+      "type": "object"
+    }
+  ],
+  "title": "plughost mcp: close"
+}

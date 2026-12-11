@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use clap::Parser;
@@ -23,8 +23,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::errors::{
-    CHAIN, EDITOR, MCP_ARGUMENTS, MCP_NO_OUT, MCP_SERVE, MCP_SESSIONS, MCP_TASK, NO_HANDLE,
-    NO_SLOT, SLOTS_IT_HAS,
+    CHAIN, EDITOR, MCP_ARGUMENTS, MCP_NO_OUT, MCP_NO_SLOT, MCP_SERVE, MCP_SESSIONS, MCP_TASK,
+    NO_HANDLE, SLOTS_IT_HAS, STATE_RESTORE,
 };
 use crate::json::{self, Class, Output};
 use crate::open::Plugin;
@@ -49,13 +49,13 @@ const RATE: f64 = 48_000.0;
 pub struct Arguments {}
 
 /// Serves the tools on stdin and stdout until the client ends the connection, then closes every
-/// chain still open.
+/// chain no call is working on, and ends with the calls still running.
 pub fn serve(helper: &Path) -> Result<Exit, ToolError> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|error| ToolError::new(MCP_SERVE, &error))?;
-    runtime.block_on(async {
+    let served = runtime.block_on(async {
         let server = Server::new(helper.to_owned());
         let running = server
             .serve(rmcp::transport::stdio())
@@ -66,7 +66,10 @@ pub fn serve(helper: &Path) -> Result<Exit, ToolError> {
             .await
             .map_err(|error| ToolError::new(MCP_SERVE, &error))?;
         Ok(Exit::Passed)
-    })
+    });
+    // Calls still running end with the process; their helpers end when its connections close.
+    runtime.shutdown_background();
+    served
 }
 
 /// A chain kept open, with each slot's class and the snapshot `recover` opens it from.
@@ -80,7 +83,7 @@ impl Session {
     fn slot(&self, slot: usize) -> Result<Class, ToolError> {
         self.classes.get(slot).cloned().ok_or_else(|| {
             ToolError::message(format!(
-                "{NO_SLOT} {slot} {SLOTS_IT_HAS} {}",
+                "{MCP_NO_SLOT} {slot} {SLOTS_IT_HAS} {}",
                 self.classes.len()
             ))
         })
@@ -96,10 +99,19 @@ impl Session {
     }
 }
 
+/// A handle's session, `None` once closed.
+type Shared = Arc<Mutex<Option<Session>>>;
+
 #[derive(Default)]
 struct Sessions {
     next: u64,
-    open: HashMap<u64, Arc<Mutex<Session>>>,
+    /// The chains being opened, counted against the most open at once.
+    pending: usize,
+    open: HashMap<u64, Shared>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[derive(Clone)]
@@ -211,20 +223,29 @@ fn default_wait() -> u64 {
 }
 
 #[derive(Serialize)]
-struct Opened {
+#[cfg_attr(test, derive(::schemars::JsonSchema))]
+pub struct Opened {
+    /// The handle the session tools take
     handle: u64,
+    /// The class of each slot of the chain
     slots: Vec<Class>,
 }
 
 #[derive(Serialize)]
-struct Closed {
+#[cfg_attr(test, derive(::schemars::JsonSchema))]
+pub struct Closed {
+    /// The handle closed
     handle: u64,
 }
 
 #[derive(Serialize)]
-struct Edited {
+#[cfg_attr(test, derive(::schemars::JsonSchema))]
+pub struct Edited {
+    /// The handle
     handle: u64,
+    /// The slot whose editor opened or closed
     slot: usize,
+    /// Whether the editor is now open
     open: bool,
 }
 
@@ -275,17 +296,13 @@ impl Server {
     async fn command(&self, name: &'static str, arguments: Vec<String>) -> CallToolResult {
         let helper = Arc::clone(&self.helper);
         blocking(move || {
-            let line = ["plughost", name]
+            let line = ["plughost", name, "--json"]
                 .into_iter()
                 .map(OsString::from)
-                .chain(arguments.into_iter().map(OsString::from))
-                .chain([OsString::from("--json")]);
+                .chain(arguments.into_iter().map(OsString::from));
             let cli = match Cli::try_parse_from(line) {
                 Ok(cli) => cli,
-                Err(error) => {
-                    let message = format!("{MCP_ARGUMENTS}: {}", error.render());
-                    return failure(output_of(name), &ToolError::message(message));
-                }
+                Err(error) => return failure(crate::output_of(name), &arguments_error(&error)),
             };
             let output = cli.command.json_output();
             let mut written = Vec::new();
@@ -304,42 +321,30 @@ impl Server {
         handle: u64,
         work: impl FnOnce(&mut Session) -> Result<T, ToolError> + Send + 'static,
     ) -> CallToolResult {
-        let session = self
-            .sessions
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .open
-            .get(&handle)
-            .cloned();
-        let Some(session) = session else {
-            return failure(
-                Some(output),
-                &ToolError::message(format!("{NO_HANDLE} {handle}")),
-            );
-        };
+        let session = lock(&self.sessions).open.get(&handle).cloned();
         blocking(move || {
-            let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
-            result(output, work(&mut session))
+            let mut session = session.as_deref().map(lock);
+            match session.as_mut().and_then(|session| session.as_mut()) {
+                Some(session) => result(output, work(session)),
+                None => failure(Some(output), &no_handle(handle)),
+            }
         })
         .await
     }
 }
 
-/// The frame of the JSON output of the command `name`; `None` for `check`, whose report has no
-/// failure object.
-fn output_of(name: &str) -> Option<Output> {
-    match name {
-        "scan" => Some(crate::catalog::SCAN_OUTPUT),
-        "list" => Some(crate::catalog::LIST_OUTPUT),
-        "render" => Some(crate::render::OUTPUT),
-        "run" => Some(crate::run::OUTPUT),
-        "analyze" => Some(crate::analyze::OUTPUT),
-        "params" => Some(params::OUTPUT),
-        "state" => Some(state::OUTPUT),
-        "preset" => Some(preset::OUTPUT),
-        "screenshot" => Some(screenshot::OUTPUT),
-        _ => None,
-    }
+fn no_handle(handle: u64) -> ToolError {
+    ToolError::message(format!("{NO_HANDLE} {handle}"))
+}
+
+/// Why the arguments are not the command's, as the command line says it.
+fn arguments_error(error: &clap::Error) -> ToolError {
+    let rendered = error.render().to_string();
+    let why = rendered
+        .strip_prefix("error: ")
+        .unwrap_or(&rendered)
+        .trim_end();
+    ToolError::message(format!("{MCP_ARGUMENTS}: {why}"))
 }
 
 /// Runs `work` on a thread that may block, and its result.
@@ -388,7 +393,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Open a plugin, or a chain definition with `--chain`, and keep it open as a handle; takes `plughost params`'s arguments for the plugin"
+        description = "Open a plugin, or a chain definition with `--chain`, and keep it open as a handle; takes the arguments that pick the plugin: the target, `--class`, `--chain`, `--folder` and `--cache`"
     )]
     async fn open(&self, Parameters(request): Parameters<CommandArguments>) -> CallToolResult {
         let helper = Arc::clone(&self.helper);
@@ -396,22 +401,10 @@ impl Server {
         blocking(move || result(OUTPUT, open(&helper, &sessions, request.arguments))).await
     }
 
-    #[tool(description = "Close a handle's chain")]
+    #[tool(description = "Close a handle's chain, after the calls on it that started before")]
     async fn close(&self, Parameters(Handle { handle }): Parameters<Handle>) -> CallToolResult {
-        let session = self
-            .sessions
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .open
-            .remove(&handle);
-        let closed = match session {
-            Some(session) => tokio::task::spawn_blocking(move || drop(session))
-                .await
-                .map(|()| Closed { handle })
-                .map_err(|error| ToolError::new(MCP_TASK, &error)),
-            None => Err(ToolError::message(format!("{NO_HANDLE} {handle}"))),
-        };
-        result(OUTPUT, closed)
+        let sessions = Arc::clone(&self.sessions);
+        blocking(move || result(OUTPUT, close(&sessions, handle))).await
     }
 
     #[tool(
@@ -474,8 +467,10 @@ impl Server {
                 .map(|setting| setting.0)
                 .collect::<Vec<ParameterSetting>>();
             if !settings.is_empty() {
-                params::write(&mut session.chain, request.slot, &settings)?;
-                session.keep()?;
+                let written = params::write(&mut session.chain, request.slot, &settings);
+                let kept = session.keep();
+                written?;
+                kept?;
             }
             Ok(params::Listing {
                 class,
@@ -497,7 +492,12 @@ impl Server {
         self.on(state::OUTPUT, handle, move |session| {
             let class = session.slot(request.slot)?;
             if let Some(path) = &request.load {
-                state::restore(&mut session.chain, request.slot, path, request.purpose)?;
+                let plugin = &session.chain.references()[request.slot];
+                let loaded = state::load(plugin, path)?;
+                session
+                    .chain
+                    .restore_state(request.slot, &loaded, request.purpose.into())
+                    .map_err(|error| ToolError::new(STATE_RESTORE, &error))?;
                 session.keep()?;
             }
             state::stated(
@@ -521,6 +521,7 @@ impl Server {
         };
         self.on(preset::OUTPUT, handle, move |session| {
             let class = session.slot(request.slot)?;
+            let changes = request.factory.is_some() || request.import.is_some();
             let presets = preset::on_chain(
                 &mut session.chain,
                 request.slot,
@@ -531,9 +532,14 @@ impl Server {
                     export: request.export.as_deref(),
                     state: None,
                 },
-            )?;
-            session.keep()?;
-            Ok(presets)
+            );
+            if changes {
+                let kept = session.keep();
+                let presets = presets?;
+                kept?;
+                return Ok(presets);
+            }
+            presets
         })
         .await
     }
@@ -580,17 +586,29 @@ fn open(
     sessions: &Mutex<Sessions>,
     arguments: Vec<String>,
 ) -> Result<Opened, ToolError> {
-    if sessions
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .open
-        .len()
-        >= SESSIONS
     {
-        return Err(ToolError::message(format!("{MCP_SESSIONS} {SESSIONS}")));
+        let mut sessions = lock(sessions);
+        if sessions.open.len() + sessions.pending >= SESSIONS {
+            return Err(ToolError::message(format!("{MCP_SESSIONS} {SESSIONS}")));
+        }
+        sessions.pending += 1;
     }
-    let arguments = OpenArguments::try_parse_from(arguments)
-        .map_err(|error| ToolError::message(format!("{MCP_ARGUMENTS}: {}", error.render())))?;
+    let session = session(helper, arguments);
+    let mut sessions = lock(sessions);
+    sessions.pending -= 1;
+    let session = session?;
+    sessions.next += 1;
+    let handle = sessions.next;
+    let slots = session.classes.clone();
+    sessions
+        .open
+        .insert(handle, Arc::new(Mutex::new(Some(session))));
+    Ok(Opened { handle, slots })
+}
+
+fn session(helper: &Path, arguments: Vec<String>) -> Result<Session, ToolError> {
+    let arguments =
+        OpenArguments::try_parse_from(arguments).map_err(|error| arguments_error(&error))?;
     let found = arguments.plugin.find(helper)?;
     let classes = found.classes().to_vec();
     let mut opened = found.open(helper, None, &[])?;
@@ -599,22 +617,24 @@ fn open(
         .chain
         .snapshot()
         .map_err(|error| ToolError::new(CHAIN, &error))?;
-    let session = Session {
+    Ok(Session {
         chain: opened.chain,
-        classes: classes.clone(),
+        classes,
         snapshot,
-    };
-    let mut sessions = sessions.lock().unwrap_or_else(PoisonError::into_inner);
-    if sessions.open.len() >= SESSIONS {
-        return Err(ToolError::message(format!("{MCP_SESSIONS} {SESSIONS}")));
-    }
-    sessions.next += 1;
-    let handle = sessions.next;
-    sessions.open.insert(handle, Arc::new(Mutex::new(session)));
-    Ok(Opened {
-        handle,
-        slots: classes,
     })
+}
+
+/// Closes the handle's chain once the calls on it before have ended; later ones find it closed.
+fn close(sessions: &Mutex<Sessions>, handle: u64) -> Result<Closed, ToolError> {
+    let shared = lock(sessions)
+        .open
+        .get(&handle)
+        .cloned()
+        .ok_or_else(|| no_handle(handle))?;
+    let session = lock(&shared).take().ok_or_else(|| no_handle(handle))?;
+    drop(session);
+    lock(sessions).open.remove(&handle);
+    Ok(Closed { handle })
 }
 
 #[tool_handler]

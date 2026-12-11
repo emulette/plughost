@@ -10,7 +10,7 @@ use schemars::{JsonSchema, Schema};
 use serde_json::{Map, Value, json};
 
 use crate::json::{Failure, Output};
-use crate::{analyze, catalog, edit, params, preset, render, report, run, screenshot, state};
+use crate::{analyze, catalog, edit, mcp, params, preset, render, report, run, screenshot, state};
 
 /// The schema of `T` as it serializes, with its definitions apart.
 fn sent<T: JsonSchema>() -> (Value, Map<String, Value>) {
@@ -177,6 +177,18 @@ fn schemas() -> Vec<(&'static str, Value)> {
                 screenshot::OUTPUT,
                 screenshot::Taken
             ),
+        ),
+        (
+            "mcp-open",
+            command!("plughost mcp: open and recover", mcp::OUTPUT, mcp::Opened),
+        ),
+        (
+            "mcp-close",
+            command!("plughost mcp: close", mcp::OUTPUT, mcp::Closed),
+        ),
+        (
+            "mcp-edit",
+            command!("plughost mcp: edit", mcp::OUTPUT, mcp::Edited),
         ),
     ]
 }

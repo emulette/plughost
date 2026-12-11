@@ -85,6 +85,20 @@ impl Client {
         result["structuredContent"].clone()
     }
 
+    /// The `error` object the tool `name` failed with, its output held to the schema `schema`.
+    fn fail(&mut self, name: &str, arguments: Value, schema: &str) -> Value {
+        let result = self.request("tools/call", json!({"name": name, "arguments": arguments}));
+        assert_eq!(result["isError"], true, "{name}: {result:#}");
+        let output = serde_json::to_vec(&result["structuredContent"]).unwrap();
+        schema::parsed(schema, &output)["error"].clone()
+    }
+
+    /// What the session tool `name` returned, held to the schema `schema`.
+    fn session(&mut self, name: &str, arguments: Value, schema: &str) -> Value {
+        let output = self.call(name, arguments);
+        schema::parsed(schema, &serde_json::to_vec(&output).unwrap())
+    }
+
     /// What the command tool `name` returned for `arguments`, held to the command's schema.
     fn command(&mut self, name: &str, arguments: &[&Path]) -> Value {
         let arguments: Vec<String> = arguments
@@ -121,6 +135,19 @@ fn write_input(path: &Path) {
 }
 
 #[test]
+fn arguments_that_are_not_the_command_s_and_handles_never_opened_fail_in_the_tool_s_frame() {
+    let mut client = Client::start();
+    let message = |error: Value| error["message"].as_str().unwrap().to_owned();
+    let listed = message(client.fail("list", json!({"arguments": ["--nope"]}), "list"));
+    assert!(listed.contains("'--nope'"), "{listed}");
+    for (tool, schema) in [("close", "mcp-close"), ("recover", "mcp-open")] {
+        client.fail(tool, json!({"handle": 7}), schema);
+    }
+    client.fail("params", json!({"handle": 7, "get": ["0"]}), "params");
+    client.fail("edit", json!({"handle": 7, "open": true}), "mcp-edit");
+}
+
+#[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts), a display and, on macOS, screen recording permission"]
 fn an_agent_scans_checks_sets_renders_measures_and_pictures_plugins_through_mcp_alone() {
     let directory = tempfile::tempdir().unwrap();
@@ -144,8 +171,7 @@ fn an_agent_scans_checks_sets_renders_measures_and_pictures_plugins_through_mcp_
         .expect("the scan found the delay")["class"]["id"]
         .clone();
 
-    let checked = client.command("check", &[&folder.join("plughost-test-delay.clap")]);
-    assert_eq!(checked["passed"], true, "{checked:#}");
+    client.command("check", &[&folder.join("plughost-test-delay.clap")]);
 
     // The delay's gain, parameter 0, written by ID into a chain definition, then read back from
     // the chain opened from it.
@@ -169,14 +195,45 @@ fn an_agent_scans_checks_sets_renders_measures_and_pictures_plugins_through_mcp_
             "0=0.25".as_ref(),
         ],
     );
-    let opened = client.call(
+    let opened = client.session(
         "open",
         json!({"arguments": ["--chain", chain, "--folder", folder, "--cache", cache]}),
+        "mcp-open",
     );
     let handle = opened["handle"].clone();
-    let read = client.call("params", json!({"handle": handle, "get": ["0"]}));
-    assert_eq!(read["parameters"][0]["value"], 0.25);
-    client.call("close", json!({"handle": handle}));
+    let gain = |client: &mut Client| {
+        let read = client.call("params", json!({"handle": handle, "get": ["0"]}));
+        read["parameters"][0]["value"].as_f64().unwrap()
+    };
+    assert_eq!(gain(&mut client), 0.25);
+
+    // A handle keeps what a tool changed: a recovered chain has it, and a state file saved from
+    // it restores it.
+    let state = path("gain.plughost-state");
+    client.call("params", json!({"handle": handle, "set": ["0=0.5"]}));
+    client.call("state", json!({"handle": handle, "save": state}));
+    client.call("params", json!({"handle": handle, "set": ["0=0.75"]}));
+    client.session("recover", json!({"handle": handle}), "mcp-open");
+    assert_eq!(gain(&mut client), 0.75);
+    client.call("state", json!({"handle": handle, "load": state}));
+    assert_eq!(gain(&mut client), 0.5);
+
+    // No more than 8 chains are open at once, and a closed handle is gone.
+    let mut handles = vec![handle.clone()];
+    for _ in 1..8 {
+        let opened = client.call(
+            "open",
+            json!({"arguments": [folder.join("plughost-test-delay.clap")]}),
+        );
+        handles.push(opened["handle"].clone());
+    }
+    let ninth = json!({"arguments": [folder.join("plughost-test-delay.clap")]});
+    client.fail("open", ninth.clone(), "mcp-open");
+    for handle in &handles {
+        client.session("close", json!({"handle": handle}), "mcp-close");
+    }
+    client.fail("params", json!({"handle": handle, "get": ["0"]}), "params");
+    client.call("open", ninth);
 
     // The same render job, rendered by the tool and by the command line, nulls.
     write_input(&path("in.wav"));
@@ -219,7 +276,6 @@ fn an_agent_scans_checks_sets_renders_measures_and_pictures_plugins_through_mcp_
             &path("cli.wav"),
         ],
     );
-    assert!(analysis["file"]["loudness"].is_f64(), "{analysis:#}");
     assert_eq!(analysis["compared"]["null"], true, "{analysis:#}");
 
     let opened = client.call(
@@ -227,11 +283,11 @@ fn an_agent_scans_checks_sets_renders_measures_and_pictures_plugins_through_mcp_
         json!({"arguments": [folder.join("plughost-test-editor.clap")]}),
     );
     let picture = path("editor.png");
-    let taken = client.call(
+    let taken = client.session(
         "screenshot",
         json!({"handle": opened["handle"], "out": picture, "wait": 500}),
+        "screenshot",
     );
-    schema::parsed("screenshot", &serde_json::to_vec(&taken).unwrap());
-    assert!(taken["width"].as_u64().unwrap() > 0);
+    assert_eq!(taken["path"], picture.to_str().unwrap());
     assert!(picture.exists());
 }

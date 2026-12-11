@@ -529,29 +529,33 @@ plughost mcp
 
 Serves the commands as the tools of a [Model Context Protocol](https://modelcontextprotocol.io)
 server on stdin and stdout, for an agent to host plugins. A client such as Claude Code starts it as
-a stdio server with the command `plughost mcp`. It ends when the client closes stdin, closing every
-chain still open; what the plugins and helpers log goes to stderr.
+a stdio server with the command `plughost mcp`. It ends when the client closes stdin: the chains no
+call is working on close, and calls still running end with the server, their helpers with them.
+What the plugins and helpers log goes to stderr.
 
-Each tool's result is the JSON the command prints with `--json`, in the same schema, and a failure
-is that JSON's `error` object in a result marked as an error. The command tools `scan`, `list`,
-`check`, `render`, `analyze` and `run` take the command's arguments as a list, `arguments`, without
-`--json`; `run` needs `--seconds`, since nothing is typed to it.
+Each tool's result is the JSON the command prints with `--json`, in the same schema. A failure is
+that JSON's `error` object in a result marked as an error; for `check`, which prints none, it is
+an `error` object alone. A command that ends with exit code 1 still gives its result, not marked as
+an error: a `check` report whose `passed` is `false`, or a `run` whose `device_stopped` or
+`recovery_failed` is there. The command tools `scan`, `list`, `check`, `render`, `analyze` and
+`run` take the command's arguments as a list, `arguments`, without `--json`; `run` needs
+`--seconds`, since nothing is typed to it.
 
 The session tools keep plugins open between calls:
 
 | Tool | Does |
 | --- | --- |
-| `open` | Opens a plugin, or a chain definition with `--chain`, from `params`'s arguments, prepared at 48 kHz, and returns its `handle` and the class of each slot. At most 8 are open at once |
-| `close` | Closes a handle's chain |
-| `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`) and write values (`set`), restore (`load`) and save (`save`) state files, select a factory preset, import and export native preset files, and save a picture of the editor (`out`, `wait`). Without `handle`, they run the command with its `arguments` |
+| `open` | Opens a plugin, prepared at 48 kHz, from the arguments that pick it: the target, `--class`, `--chain` for a chain definition, `--folder` and `--cache`. Returns its `handle` and the class of each slot. At most 8 are open at once |
+| `close` | Closes a handle's chain once the calls on it that started before have ended |
+| `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`) and write values (`set`); restore (`load`) and save (`save`) state files, the `purpose` state, `project` by default, or `preset`; select a factory preset (`factory`) and import and export native preset files; save a picture of the editor (`out`, `wait`). Without `handle`, they run the command with its `arguments` |
 | `edit` | Opens (`open: true`) or closes a slot's editor, for someone to look at and operate |
 | `recover` | Opens a handle's chain again in a new helper, from the state it last kept, after its helper ended |
 
 Calls on one handle run one after another, and calls on different handles at once. A handle keeps
-the state of its chain after each change through a tool, and what someone changed in its editor
-when `edit` closes it. When the helper ends, the handle's calls fail
-until `recover`. The output of `open`, `close`, `recover` and `edit` is schema 1 with `stable`
-`false`: the `handle`, with the `slots` of `open` and `recover`, and the `slot` and whether the
-editor is `open` for `edit`.
+the state of its chain after each change through a tool, also one that then fails, and what
+someone changed in its editor when `edit` closes it. When the helper ends, the handle's calls fail
+until `recover`. The output of `open` and `recover`, `close` and `edit` is schema 1 with `stable`
+`false`, in `schemas/mcp-open.json`, `mcp-close.json` and `mcp-edit.json`: the `handle`, with the
+`slots` of `open` and `recover`, and the `slot` and whether the editor is `open` for `edit`.
 
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

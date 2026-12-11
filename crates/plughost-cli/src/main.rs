@@ -79,19 +79,39 @@ impl Command {
     /// and reports its failures in it. `check`'s report, whose schema promises its fields, leaves
     /// its failures to stderr.
     fn json_output(&self) -> Option<json::Output> {
-        match self {
-            Command::Check(_) | Command::Mcp(_) => None,
-            Command::Edit(arguments) => arguments.json.then_some(edit::OUTPUT),
-            Command::Run(arguments) => arguments.json.then_some(run::OUTPUT),
-            Command::Render(arguments) => arguments.json.then_some(render::OUTPUT),
-            Command::Scan(arguments) => arguments.json.then_some(catalog::SCAN_OUTPUT),
-            Command::List(arguments) => arguments.json.then_some(catalog::LIST_OUTPUT),
-            Command::Params(arguments) => arguments.json().then_some(params::OUTPUT),
-            Command::State(arguments) => arguments.json().then_some(state::OUTPUT),
-            Command::Preset(arguments) => arguments.json().then_some(preset::OUTPUT),
-            Command::Analyze(arguments) => arguments.json().then_some(analyze::OUTPUT),
-            Command::Screenshot(arguments) => arguments.json().then_some(screenshot::OUTPUT),
-        }
+        let (name, json) = match self {
+            Command::Check(_) => ("check", false),
+            Command::Mcp(_) => ("mcp", false),
+            Command::Edit(arguments) => ("edit", arguments.json),
+            Command::Run(arguments) => ("run", arguments.json),
+            Command::Render(arguments) => ("render", arguments.json),
+            Command::Scan(arguments) => ("scan", arguments.json),
+            Command::List(arguments) => ("list", arguments.json),
+            Command::Params(arguments) => ("params", arguments.json()),
+            Command::State(arguments) => ("state", arguments.json()),
+            Command::Preset(arguments) => ("preset", arguments.json()),
+            Command::Analyze(arguments) => ("analyze", arguments.json()),
+            Command::Screenshot(arguments) => ("screenshot", arguments.json()),
+        };
+        json.then(|| output_of(name)).flatten()
+    }
+}
+
+/// The frame of the JSON output of the command `name`, its result's and its failure's; `None` for
+/// `check`, whose report has no failure object.
+fn output_of(name: &str) -> Option<json::Output> {
+    match name {
+        "edit" => Some(edit::OUTPUT),
+        "run" => Some(run::OUTPUT),
+        "render" => Some(render::OUTPUT),
+        "scan" => Some(catalog::SCAN_OUTPUT),
+        "list" => Some(catalog::LIST_OUTPUT),
+        "params" => Some(params::OUTPUT),
+        "state" => Some(state::OUTPUT),
+        "preset" => Some(preset::OUTPUT),
+        "analyze" => Some(analyze::OUTPUT),
+        "screenshot" => Some(screenshot::OUTPUT),
+        _ => None,
     }
 }
 
