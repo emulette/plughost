@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 Every release that changes the internal helper protocol needs the helper rebuilt and shipped with
 the application; mismatched versions fail the handshake with `Error::ProtocolVersion`.
 
+## Unreleased
+
+### Changed
+
+- Dependencies: walkdir 3 in `plughost` and in `plughost-formats` with its `clap` feature, and windows-sys 0.101 on Windows in `plughost`, `plughost-core` and `plughost-helper`. Neither appears in the public API.
+
 ## [0.3.2] - 2026-12-11
 
 ### Added
