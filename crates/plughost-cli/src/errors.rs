@@ -70,6 +70,14 @@ pub const RENDER: &str = "rendering the file failed";
 pub const JOB: &str = "could not read the render job";
 pub const ARGUMENTS: &str = "give a target, an input and an output, or --job";
 pub const NO_TARGET_OR_CHAIN: &str = "give a target or --chain";
+pub const ANALYZE_NOTHING: &str = "give --file, a target or --chain";
+pub const LOUDNESS: &str = "could not measure the loudness or the true peak";
+pub const NULL_MISMATCH: &str = "the files differ in channels or rate";
+pub const NULL_CHANNELS: &str = "channels at";
+pub const NULL_AND: &str = "Hz and";
+pub const NOT_FINITE_FILE: &str = "the file has NaN or infinite samples";
+pub const FOLDERS_WITHOUT_PLUGIN: &str =
+    "--class, --folder and --cache find a plugin: give a target or --chain";
 pub const NO_SLOT: &str = "the chain definition has no slot";
 pub const SLOTS_IT_HAS: &str = "of its";
 pub const PARAMETER_NAME: &str = "name a parameter by its ID or its title";

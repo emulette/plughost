@@ -19,17 +19,18 @@ docs.rs; this file covers behaviour that spans several types.
   `Chain::spawn` -> `main_bus_config` -> `prepare_audio` -> `render` or `file::render_wav`, or
   `realtime_endpoint` + `start_realtime` for realtime.
 - Command line: `cargo install --locked plughost-cli`, then `plughost
-  check|edit|run|render|params|state|preset <target>`, where the target is a `.vst3`, `.clap` or
-  `.component` bundle or `au:<class ID>`. Apple's AUDelay is `au:6175667864656C796170706C` on every
-  Mac. To open a plugin for someone to look at and operate, use `edit`: it opens the editor with
-  nothing playing and no audio device, and ends when its window closes, even with stdin closed.
-  `run` plays the plugin through the default output device, to hear it, and with `--midi-input
-  <port>` and `--midi-output <port>` from and to MIDI ports. `--json` prints one JSON object on
-  stdout: `check`'s report, schema 2 and `stable: true`; or what each other command did, such as
-  what `render` wrote and what `run --seconds <n>` measured, each in its own schema 1 and `stable:
-  false`, so any release may change them. With `--json`, the commands but `check` also print a
-  failure as an `error` object. `scan` then `list` find installed plugins; `params`, `state` and
-  `preset` read and write parameters, state files and presets. Exit codes: 0 when the command
+  check|edit|run|render|params|state|preset|analyze <target>`, where the target is a `.vst3`,
+  `.clap` or `.component` bundle or `au:<class ID>`. Apple's AUDelay is
+  `au:6175667864656C796170706C` on every Mac. To open a plugin for someone to look at and operate,
+  use `edit`: it opens the editor with nothing playing and no audio device, and ends when its window
+  closes, even with stdin closed. `run` plays the plugin through the default output device, to hear
+  it, and with `--midi-input <port>` and `--midi-output <port>` from and to MIDI ports. `--json`
+  prints one JSON object on stdout: `check`'s report, schema 2 and `stable: true`; or what each
+  other command did, such as what `render` wrote and what `run --seconds <n>` measured, each in its
+  own schema 1 and `stable: false`, so any release may change them. With `--json`, the commands but
+  `check` also print a failure as an `error` object. `scan` then `list` find installed plugins;
+  `params`, `state` and `preset` read and write parameters, state files and presets; `analyze`
+  measures loudness, peaks, latency and whether two renders null. Exit codes: 0 when the command
   passed, 1 when a `check` item failed (or warned, with `check --strict`) or, in `run`, the output
   device stopped or no new helper could replace a crashed or stalled one, and 2 when the command
   could not run.

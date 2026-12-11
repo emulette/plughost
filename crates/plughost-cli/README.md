@@ -459,4 +459,30 @@ state) and `bytes`; `preset` adds `factory`, each with its `name` and `group`, a
 `imported`, `exported` and `state`. They exit with 0 when they did what they were asked and 2
 when they could not.
 
+## analyze
+
+```sh
+plughost analyze --file <file.wav> [--against <file.wav>] [--json]
+plughost analyze <target> | --chain <file> [--slot <index>] [--json]
+```
+
+`--file` measures a WAV file: its integrated loudness by EBU R 128 in LUFS, and its largest true
+peak (dBTP) and sample peak (dBFS) of any channel. Channels past the sixth count as surround
+channels, as the back and side channels of 7.1 do. `--against` compares it with another WAV file
+of the same channels and rate, sample by sample, the shorter taken as silent past its end, and
+reports the largest difference and whether the two null, every sample the same bit for bit, as
+two renders of the same job do. A file with NaN or infinite samples is refused.
+
+A target, or a chain definition, measures the whole chain's latency at 48 kHz: the latency it
+reports, and where an impulse on every input channel, one block into processing, comes out
+loudest. A chain without a main input or output, such as an instrument or a MIDI effect, has its
+reported latency alone, and one that reports more than ten seconds is refused. `--slot` names the
+class reported. The file and the latency may be measured in one call.
+
+`--json` prints one object, schema 1 with `stable` `false`, with `file` (`path`, `sample_rate`,
+`channels`, `frames`, `loudness`, `null` for a file too quiet or shorter than 400 ms, and
+`true_peak` and `sample_peak`, `null` for silence), `compared` (`against`, `difference`, linear,
+`difference_db`, `null` when it is 0, and `null`) and `latency` (`class`, `slot`, `sample_rate`,
+`reported` and `measured`, `null` when not measured), each `null` when not asked for.
+
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

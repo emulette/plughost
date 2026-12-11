@@ -24,6 +24,7 @@ workspace = true
 [dependencies]
 clap.workspace = true
 cpal.workspace = true
+ebur128.workspace = true
 plughost = { workspace = true, features = ["file"] }
 plughost-device.workspace = true
 plughost-helper.workspace = true

@@ -25,7 +25,7 @@ use crate::{Exit, ToolError, errors};
 use items::{Outcome, RATES};
 use session::{ItemError, Session};
 
-pub use session::main_layouts;
+pub use session::{MAX_LATENCY_SECONDS, main_layouts, peak, process_blocks};
 
 #[derive(clap::Args)]
 pub struct Arguments {

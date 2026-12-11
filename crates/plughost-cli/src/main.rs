@@ -2,6 +2,7 @@
 //! plugins, each in a helper process. This executable is also that helper: the plughost library
 //! marks the helpers it starts, and a helper start runs only the helper.
 
+mod analyze;
 mod catalog;
 mod check;
 mod edit;
@@ -58,6 +59,9 @@ enum Command {
     /// List a plugin's factory presets, select one, load or save a native preset file, and save
     /// the state that results
     Preset(preset::Arguments),
+    /// Measure a WAV file's loudness and peaks, null it against another, and measure a plugin's
+    /// latency
+    Analyze(analyze::Arguments),
 }
 
 impl Command {
@@ -73,6 +77,7 @@ impl Command {
             Command::Params(arguments) => arguments.json().then_some(params::SCHEMA),
             Command::State(arguments) => arguments.json().then_some(state::SCHEMA),
             Command::Preset(arguments) => arguments.json().then_some(preset::SCHEMA),
+            Command::Analyze(arguments) => arguments.json().then_some(analyze::SCHEMA),
         }
     }
 }
@@ -139,6 +144,9 @@ fn main() -> ExitCode {
             Command::State(arguments) => state::state(&helper, arguments, &mut io::stdout().lock()),
             Command::Preset(arguments) => {
                 preset::preset(&helper, arguments, &mut io::stdout().lock())
+            }
+            Command::Analyze(arguments) => {
+                analyze::analyze(&helper, arguments, &mut io::stdout().lock())
             }
         });
     match result {

@@ -13,7 +13,7 @@ use plughost::{
 pub const BLOCK: usize = 1024;
 /// The longest latency a render makes up for; a plugin reporting more fails the item instead of
 /// rendering for hours.
-const MAX_LATENCY_SECONDS: f64 = 10.0;
+pub const MAX_LATENCY_SECONDS: f64 = 10.0;
 
 /// Why an item ended early: a chain error, or a latency too long to render.
 pub enum ItemError {
