@@ -9,7 +9,7 @@ plugins, reads and writes their states, and supplies the audio the preview plays
 
 macOS only; on other platforms the crate is empty. The browser side is the npm package
 [`plughost-remote-receiver`](https://www.npmjs.com/package/plughost-remote-receiver), from the
-same plughost release. The [remote editor example](https://github.com/emulette/plughost/blob/v0.3.1/examples/remote-editor/README.md)
+same plughost release. The [remote editor example](https://github.com/emulette/plughost/blob/v0.3.2/examples/remote-editor/README.md)
 joins the two end to end and starts with one command.
 
 ## How a session runs

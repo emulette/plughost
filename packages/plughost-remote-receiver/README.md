@@ -8,10 +8,10 @@ keeps the session's state (windows, menus, panels, transport, idle time) for the
 interface to draw. It depends on no UI framework; its one peer dependency is
 [zod](https://zod.dev).
 
-The [sender's README](https://github.com/emulette/plughost/blob/v0.3.1/crates/plughost-remote-sender/README.md)
+The [sender's README](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost-remote-sender/README.md)
 describes the whole system: how a session runs, preparing the Mac, the
 management API and the network. The
-[remote editor example](https://github.com/emulette/plughost/blob/v0.3.1/examples/remote-editor/README.md)
+[remote editor example](https://github.com/emulette/plughost/blob/v0.3.2/examples/remote-editor/README.md)
 uses this package from a plain page.
 
 ## Joining a session

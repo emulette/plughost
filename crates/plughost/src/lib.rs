@@ -35,7 +35,7 @@
 //! a WAV file and automation, writing the chain's output events to another Standard MIDI File if
 //! asked.
 //!
-//! The [overview](https://github.com/emulette/plughost/blob/v0.3.1/llms.txt) summarizes the
+//! The [overview](https://github.com/emulette/plughost/blob/v0.3.2/llms.txt) summarizes the
 //! isolation, threading and failure model.
 //!
 //! # Stereo effect rendering
