@@ -185,11 +185,14 @@ impl Shared {
             .is_empty()
     }
 
-    /// Control-path snapshot; draining retains the producer's prepared capacity.
-    pub fn take_pending(&self) -> Vec<(u32, f64)> {
+    /// Takes the edits, passing each to `take`, without allocating: draining keeps the
+    /// producer's storage.
+    pub fn take_pending(&self, mut take: impl FnMut(u32, f64)) {
         let mut pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
         self.pending_dropped.fetch_add(1, Ordering::Relaxed);
-        pending.drain(..).collect()
+        for (id, value) in pending.drain(..) {
+            take(id, value);
+        }
     }
 
     /// Processing sends the edits without taking them, so that a block that fails leaves them for

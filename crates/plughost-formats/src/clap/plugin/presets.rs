@@ -16,7 +16,7 @@ impl Plugin {
             .extensions()
             .preset_load
             .ok_or(ClapError::PresetUnsupported)?;
-        self.shared().take_pending();
+        self.shared().take_pending(|_, _| {});
         self.shared()
             .preset_load_failed
             .store(false, Ordering::Relaxed);

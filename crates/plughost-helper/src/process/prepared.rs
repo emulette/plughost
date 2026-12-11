@@ -413,4 +413,4 @@ fn adapt<S: Sample + Add<Output = S> + Mul<Output = S> + From<f32>>(
 
 #[cfg(test)]
 #[path = "prepared_tests.rs"]
-mod tests;
+pub(super) mod tests;

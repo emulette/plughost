@@ -2,7 +2,7 @@
 use std::sync::{Arc, Mutex};
 
 use plughost_core::internal::ChangeBuffer;
-use plughost_core::{ChangeBatch, PluginTiming};
+use plughost_core::{CHANGE_CAPACITY, ChangeBatch, PluginTiming};
 
 pub(super) type Observations = Arc<Mutex<Vec<Option<PluginTiming>>>>;
 
@@ -13,6 +13,35 @@ pub(crate) struct Changes {
     pub(super) observations: Observations,
 }
 
+/// Room for a chain's slots in what the processing thread keeps of their timings, which the main
+/// thread allocates and the processing thread takes when it needs it. What it holds after is the
+/// room it replaced, for the main thread to drop.
+#[derive(Default)]
+pub(crate) struct Room {
+    snapshot: Vec<Option<PluginTiming>>,
+    current: Vec<Option<PluginTiming>>,
+    observations: Vec<Option<PluginTiming>>,
+}
+
+impl Room {
+    pub fn new(slots: usize) -> Room {
+        Room {
+            snapshot: Vec::with_capacity(slots),
+            current: Vec::with_capacity(slots),
+            observations: Vec::with_capacity(slots),
+        }
+    }
+}
+
+/// A batch with room for every change and the snapshot of `slots` slots, which the processing
+/// thread fills without allocating.
+pub(crate) fn batch(slots: usize) -> ChangeBatch {
+    let mut batch = ChangeBatch::default();
+    batch.changes.reserve_exact(CHANGE_CAPACITY);
+    batch.snapshot.reserve_exact(slots);
+    batch
+}
+
 impl Changes {
     pub(super) fn new(observations: Observations) -> Self {
         Self {
@@ -21,6 +50,7 @@ impl Changes {
             observations,
         }
     }
+
     pub fn observe(&mut self, slot: usize, timing: PluginTiming) {
         if self.current.get(slot) == Some(&Some(timing)) {
             return;
@@ -31,8 +61,19 @@ impl Changes {
         publish(&mut observations, slot, timing);
     }
 
-    pub fn take(&mut self) -> ChangeBatch {
-        self.buffer.take()
+    /// Takes the room `room` has where it holds more slots, so that observing them allocates
+    /// nothing.
+    pub fn reserve(&mut self, room: &mut Room) {
+        self.buffer.reserve(&mut room.snapshot);
+        adopt(&mut self.current, &mut room.current);
+        adopt(
+            &mut self.observations.lock().unwrap(),
+            &mut room.observations,
+        );
+    }
+
+    pub fn take_into(&mut self, batch: &mut ChangeBatch) {
+        self.buffer.take_into(batch);
     }
 
     /// Forgets every slot's timing and pending change, here and in the sender's cache, so the
@@ -41,6 +82,15 @@ impl Changes {
         self.buffer.clear();
         self.current.clear();
         self.observations.lock().unwrap().clear();
+    }
+}
+
+/// Swaps `room` in for `kept`, with what `kept` holds, when `room` holds more.
+fn adopt(kept: &mut Vec<Option<PluginTiming>>, room: &mut Vec<Option<PluginTiming>>) {
+    if room.capacity() > kept.capacity() {
+        room.clear();
+        room.extend_from_slice(kept);
+        std::mem::swap(kept, room);
     }
 }
 
@@ -58,7 +108,8 @@ pub(super) fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::process::{Command, Pipeline, Processing, Work};
+    use crate::process::prepared::tests::allocation;
+    use crate::process::{Command, Pipeline, Prepare, Processing, Work};
     use plughost_core::SampleFormat;
     use plughost_core::ipc::shared::SlotConfig;
     use plughost_core::ipc::shared::realtime::{Ring, RingDescriptor};
@@ -88,6 +139,12 @@ mod tests {
         PluginTiming::new(0, Tail::Samples(tail))
     }
 
+    fn take(changes: &mut Changes) -> ChangeBatch {
+        let mut batch = ChangeBatch::default();
+        changes.take_into(&mut batch);
+        batch
+    }
+
     fn receive(queue: &Receiver<Work>, changes: &mut Changes, expected: PluginTiming) {
         match queue.try_recv().unwrap() {
             Work::Observe(slot, timing) => {
@@ -111,7 +168,7 @@ mod tests {
         changes.observe(0, timing(2));
         assert!(processing.observe(0, timing(1)));
         receive(&queue, &mut changes, timing(1));
-        assert_eq!(changes.take().snapshot, [Some(timing(1))]);
+        assert_eq!(take(&mut changes).snapshot, [Some(timing(1))]);
     }
 
     #[test]
@@ -128,7 +185,7 @@ mod tests {
         drop(guard);
         assert!(processing.observe(0, timing(3)));
         receive(&queue, &mut changes, timing(3));
-        assert_eq!(changes.take().snapshot, [Some(timing(3))]);
+        assert_eq!(take(&mut changes).snapshot, [Some(timing(3))]);
     }
 
     #[test]
@@ -169,13 +226,13 @@ mod tests {
         pipeline.changes.observe(1, timing(2));
         pipeline.changes.observe(2, timing(3));
         pipeline.apply(&mut Command::Slots(Vec::new()));
-        let batch = pipeline.changes.take();
+        let batch = take(&mut pipeline.changes);
         assert!(batch.changes.is_empty());
         assert!(batch.snapshot.is_empty());
         // The slot that now has number 0 is told again, even with the timing slot 0 had.
         assert!(processing.observe(0, timing(1)));
         receive(&queue, &mut pipeline.changes, timing(1));
-        let batch = pipeline.changes.take();
+        let batch = take(&mut pipeline.changes);
         assert_eq!(batch.changes.len(), 1);
         assert_eq!(batch.snapshot, [Some(timing(1))]);
     }
@@ -191,6 +248,47 @@ mod tests {
         pipeline.apply(&mut Command::Load(Box::default()));
         assert!(processing.observe(0, timing(1)));
         receive(&queue, &mut pipeline.changes, timing(1));
-        assert_eq!(pipeline.changes.take().changes.len(), 1);
+        assert_eq!(take(&mut pipeline.changes).changes.len(), 1);
+    }
+
+    #[test]
+    fn the_processing_thread_keeps_timings_in_the_room_the_main_thread_gave() {
+        let (_processing, _queue, changes) = setup();
+        let mut pipeline = Pipeline {
+            changes,
+            ..Default::default()
+        };
+        pipeline.apply(&mut Command::Load(Box::default()));
+        let mut prepare = Command::Prepare(Box::new(Prepare {
+            processors: None,
+            prepared: None,
+            transport: None,
+            audio_config: None,
+            alignment: None,
+            events: None,
+            parameters: Vec::new(),
+            timings: vec![timing(1); 3],
+            change_room: Room::new(3),
+            host_bypass: Default::default(),
+        }));
+        let mut changes = Command::Changes(batch(3));
+        let counts = allocation::measure(|| {
+            pipeline.apply(&mut prepare);
+            pipeline.changes.observe(2, timing(2));
+            pipeline.apply(&mut changes);
+        });
+        assert_eq!(counts, [0, 0, 0]);
+        let Command::Changes(batch) = changes else {
+            unreachable!()
+        };
+        assert_eq!(batch.changes.len(), 3);
+        assert_eq!(
+            batch.snapshot,
+            [Some(timing(1)), Some(timing(1)), Some(timing(2))]
+        );
+        assert_eq!(
+            *pipeline.changes.observations.lock().unwrap(),
+            batch.snapshot
+        );
     }
 }

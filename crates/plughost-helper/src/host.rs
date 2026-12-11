@@ -200,8 +200,9 @@ impl Host {
             } => self.load_discovered_preset(slot, &location, load_key.as_deref()),
             Request::Changes => {
                 self.tick();
-                match self.processing.request(Command::Changes(None)) {
-                    Command::Changes(Some(changes)) => Response::Changes(changes),
+                let batch = crate::process::change_batch(self.slots.len());
+                match self.processing.request(Command::Changes(batch)) {
+                    Command::Changes(changes) => Response::Changes(changes),
                     _ => unreachable!(),
                 }
             }

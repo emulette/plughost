@@ -1,16 +1,19 @@
-//! Allocation regression against the real routing fixture.
+//! Allocation regressions against the real fixtures.
 #![cfg(feature = "clap")]
 
 mod processing;
 mod support;
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use plughost_core::{
-    AudioBusConfig, AudioConfig, BlockContext, Events, HostIdentity, Layout, SampleFormat,
+    AudioBusConfig, AudioConfig, BlockContext, Events, HostIdentity, Layout, ProcessConfig,
+    SampleFormat,
 };
 use plughost_formats::clap::Plugin;
-use plughost_formats::{BlockProcessor, HostedPlugin};
+use plughost_formats::{AudioThread, BlockProcessor, HostedPlugin};
 use processing::ProcessSample;
 
 /// Loads a fixture's CLAP module.
@@ -65,6 +68,57 @@ fn prepared_native_audio_reuses_storage_across_blocks_and_reconfiguration() {
         .join()
         .unwrap();
     }
+}
+
+/// An audio thread that runs each call on the calling thread and counts its heap requests.
+#[derive(Default)]
+struct Counted {
+    calls: AtomicU64,
+    requests: AtomicU64,
+}
+
+impl AudioThread for Counted {
+    fn run(&self, call: &mut (dyn FnMut() + Send)) {
+        let ((), requests) = support::heap_requests(call);
+        self.calls.fetch_add(1, Ordering::Relaxed);
+        self.requests.fetch_add(requests, Ordering::Relaxed);
+    }
+}
+
+#[test]
+#[ignore = "needs delay test plugin"]
+fn flushing_host_edits_to_an_active_plugin_allocates_nothing_on_its_audio_thread() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-plugins/plughost-test-delay.clap");
+    let mut plugin = Plugin::new(
+        &entry(&path),
+        "com.studio.plughost.test-delay.79000001",
+        &HostIdentity::default(),
+    )
+    .unwrap();
+    plugin
+        .prepare(&ProcessConfig::new(
+            48_000.0,
+            512,
+            SampleFormat::F32,
+            Layout::Stereo,
+            Layout::Stereo,
+        ))
+        .unwrap();
+    let thread = Arc::new(Counted::default());
+    plugin.set_audio_thread(Arc::clone(&thread) as Arc<dyn AudioThread>);
+    for value in [0.25, 0.5] {
+        plugin.set_parameter(0, value).unwrap();
+        // Reading the parameters flushes the queued edit first.
+        let (_, read) = plugin
+            .parameters()
+            .into_iter()
+            .find(|(info, _)| info.id == 0)
+            .unwrap();
+        assert_eq!(read, Some(value));
+    }
+    assert_eq!(thread.calls.load(Ordering::Relaxed), 2);
+    assert_eq!(thread.requests.load(Ordering::Relaxed), 0);
 }
 
 fn blocks<S: ProcessSample>(processor: &dyn BlockProcessor, multiple: bool, value: S) {

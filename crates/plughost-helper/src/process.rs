@@ -34,6 +34,7 @@ use crate::Responder;
 use crate::calls::Calls;
 use audio_timing::{Alignment, AudioTiming, DelayReplacement};
 use changes::{Changes, Observations};
+pub(crate) use changes::{Room as ChangeRoom, batch as change_batch};
 pub(crate) use parameters::Parameters;
 
 /// Blocks and commands waiting for the processing thread. The application sends one block at a
@@ -114,8 +115,9 @@ pub(crate) enum Command {
     Parameters(usize, Parameters),
     /// Checks the complete render's distinct targets using the same metadata as block checks.
     ValidateAutomation(Vec<(usize, u64)>, Option<(usize, InputError)>),
-    /// Takes the timing changes collected so far.
-    Changes(Option<ChangeBatch>),
+    /// Takes the timing changes collected so far into the batch, whose room the main thread
+    /// allocated.
+    Changes(ChangeBatch),
     /// Runs one of a slot's audio-thread calls.
     Run(usize, Call),
     Realtime(realtime::Realtime),
@@ -132,6 +134,8 @@ pub(crate) struct Prepare {
     pub events: Option<(events::EventPlan, events::EventBuffers)>,
     pub parameters: Vec<Parameters>,
     pub timings: Vec<PluginTiming>,
+    /// Room for the timings of the prepared chain's slots.
+    pub change_room: ChangeRoom,
     pub host_bypass: bypass::HostBypass,
 }
 
@@ -180,6 +184,7 @@ impl Pipeline {
                 swap(&mut self.events, &mut prepare.events);
                 swap(&mut self.parameters, &mut prepare.parameters);
                 swap(&mut self.host_bypass, &mut prepare.host_bypass);
+                self.changes.reserve(&mut prepare.change_room);
                 for (slot, timing) in prepare.timings.iter().enumerate() {
                     self.changes.observe(slot, *timing);
                 }
@@ -226,7 +231,7 @@ impl Pipeline {
                     swap(cached, parameters);
                 }
             }
-            Command::Changes(changes) => *changes = Some(self.changes.take()),
+            Command::Changes(batch) => self.changes.take_into(batch),
             Command::ValidateAutomation(targets, failure) => {
                 *failure = targets.iter().find_map(|&(slot, id)| {
                     self.parameters

@@ -31,6 +31,10 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 - Dependencies: walkdir 3 in `plughost` and in `plughost-formats` with its `clap` feature, and windows-sys 0.101 on Windows in `plughost`, `plughost-core` and `plughost-helper`. Neither appears in the public API.
 
+### Fixed
+
+- The helper's processing thread no longer allocates when it first records the timing of a newly prepared chain's plugins or when `Chain::take_changes` takes the timing changes, and flushing host parameter edits to an active CLAP plugin between blocks allocates nothing on the plugin's audio thread.
+
 ## [0.3.2] - 2026-12-11
 
 ### Added

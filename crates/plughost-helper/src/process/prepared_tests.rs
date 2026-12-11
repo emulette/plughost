@@ -456,7 +456,7 @@ fn host_bypass_needs_no_processing_allocations() {
     assert_eq!(prepared.slots[0].output[2], vec![0.25; 8]);
 }
 
-mod allocation {
+pub(crate) mod allocation {
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
     thread_local! {

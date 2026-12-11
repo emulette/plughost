@@ -352,6 +352,7 @@ impl Host {
                     events: Some(events),
                     parameters,
                     timings,
+                    change_room: process::ChangeRoom::new(self.slots.len()),
                     host_bypass: process::bypass::HostBypass::new(self.host_bypass.clone()),
                 }))),
         );
@@ -399,6 +400,7 @@ impl Host {
                     events: None,
                     parameters: Vec::new(),
                     timings: Vec::new(),
+                    change_room: Default::default(),
                     host_bypass: Default::default(),
                 }))),
         );

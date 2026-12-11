@@ -495,7 +495,7 @@ impl Plugin {
         if state.id() != &self.info.id {
             return Err(ClapError::StateMismatch);
         }
-        self.shared().take_pending();
+        self.shared().take_pending(|_, _| {});
         let extension = self
             .shared()
             .extensions()

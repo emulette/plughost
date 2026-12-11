@@ -75,7 +75,8 @@ impl Default for ChangeBuffer {
 }
 
 impl ChangeBuffer {
-    /// Records a changed timing value, coalescing that slot and tracking overflow.
+    /// Records a changed timing value, coalescing that slot and tracking overflow. A slot within
+    /// the room [`ChangeBuffer::reserve`] gave allocates nothing.
     pub fn observe(&mut self, slot: usize, timing: PluginTiming) {
         if self.snapshot.len() <= slot {
             self.snapshot.resize(slot + 1, None);
@@ -92,6 +93,17 @@ impl ChangeBuffer {
         self.pending.push(SlotChange { slot, timing });
     }
 
+    /// Takes `room` for the snapshot when it holds more slots than the snapshot's own, keeping
+    /// what the snapshot holds; `room` is left with the storage it replaced, for its owner to
+    /// drop. The owner allocates the room, so that observing those slots allocates nothing.
+    pub fn reserve(&mut self, room: &mut Vec<Option<PluginTiming>>) {
+        if room.capacity() > self.snapshot.capacity() {
+            room.clear();
+            room.extend_from_slice(&self.snapshot);
+            std::mem::swap(&mut self.snapshot, room);
+        }
+    }
+
     /// Forgets every slot: the pending changes, the overflow and the snapshot.
     pub fn clear(&mut self) {
         self.pending.clear();
@@ -99,16 +111,16 @@ impl ChangeBuffer {
         self.overflow = false;
     }
 
-    /// Drains pending changes and overflow, retaining and returning the latest complete snapshot.
-    pub fn take(&mut self) -> ChangeBatch {
-        // Preserve the producer's reserved storage while returning an owned batch.
-        let changes = self.pending.clone();
+    /// Drains pending changes and overflow into `batch`, replacing what it held, with the latest
+    /// complete snapshot, which this buffer keeps. A batch with room for [`CHANGE_CAPACITY`]
+    /// changes and every observed slot takes them without allocating.
+    pub fn take_into(&mut self, batch: &mut ChangeBatch) {
+        batch.changes.clear();
+        batch.changes.extend_from_slice(&self.pending);
         self.pending.clear();
-        ChangeBatch {
-            changes,
-            resync_required: std::mem::take(&mut self.overflow),
-            snapshot: self.snapshot.clone(),
-        }
+        batch.resync_required = std::mem::take(&mut self.overflow);
+        batch.snapshot.clear();
+        batch.snapshot.extend_from_slice(&self.snapshot);
     }
 }
 
@@ -129,15 +141,34 @@ mod tests {
             events.observe(slot, timing(slot as u32));
         }
         events.observe(0, timing(999));
-        let batch = events.take();
+        let mut batch = ChangeBatch::default();
+        events.take_into(&mut batch);
         assert!(batch.resync_required);
         assert_eq!(batch.changes.len(), CHANGE_CAPACITY);
         assert_eq!(batch.changes.last().unwrap().slot, 0);
         assert_eq!(batch.snapshot[0], Some(timing(999)));
         assert_eq!(batch.snapshot.len(), CHANGE_CAPACITY + 10);
-        let empty = events.take();
+        let mut empty = ChangeBatch::default();
+        events.take_into(&mut empty);
         assert!(!empty.resync_required);
         assert!(empty.changes.is_empty());
         assert_eq!(empty.snapshot, batch.snapshot);
+    }
+
+    #[test]
+    fn reserved_room_keeps_the_snapshot() {
+        let mut events = ChangeBuffer::default();
+        let timing = PluginTiming::new(1, Tail::Samples(0));
+        events.observe(1, timing);
+        let mut room = Vec::with_capacity(8);
+        events.reserve(&mut room);
+        assert!(room.capacity() < 8);
+        let mut smaller = Vec::with_capacity(1);
+        events.reserve(&mut smaller);
+        assert_eq!(smaller.capacity(), 1);
+        let mut batch = ChangeBatch::default();
+        events.take_into(&mut batch);
+        assert_eq!(batch.snapshot, [None, Some(timing)]);
+        assert_eq!(batch.changes, [SlotChange { slot: 1, timing }]);
     }
 }
