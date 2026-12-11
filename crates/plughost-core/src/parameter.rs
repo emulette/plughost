@@ -53,6 +53,45 @@ impl ParameterInfo {
         }
     }
 
+    /// The parameter among `parameters` whose [`title`](Self::title) is `title`, matched
+    /// exactly, case included. Find every title in one listing, such as the one
+    /// `Chain::parameters` returns: finding asks the plugin nothing. The [`id`](Self::id) is the
+    /// address to keep, since plugins can give two parameters one title.
+    ///
+    /// ```
+    /// use plughost_core::ParameterInfo;
+    ///
+    /// // A listing with each parameter's value, as `Chain::parameters` returns it.
+    /// let listing = vec![(ParameterInfo::new(7, "Gain"), Some(0.5))];
+    /// let gain = ParameterInfo::find_by_title(listing.iter().map(|(info, _)| info), "Gain")?;
+    /// assert_eq!(gain.id, 7);
+    /// # Ok::<(), plughost_core::ParameterTitleError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`ParameterTitleError::NotFound`](crate::ParameterTitleError::NotFound) when no
+    /// parameter has the title, and
+    /// [`ParameterTitleError::Ambiguous`](crate::ParameterTitleError::Ambiguous) with the IDs of
+    /// all that have it when more than one does.
+    pub fn find_by_title<'a>(
+        parameters: impl IntoIterator<Item = &'a ParameterInfo>,
+        title: &str,
+    ) -> Result<&'a ParameterInfo, crate::ParameterTitleError> {
+        let mut found = parameters
+            .into_iter()
+            .filter(|parameter| parameter.title == title);
+        let first = found.next().ok_or(crate::ParameterTitleError::NotFound)?;
+        let others: Vec<u64> = found.map(|parameter| parameter.id).collect();
+        if others.is_empty() {
+            Ok(first)
+        } else {
+            Err(crate::ParameterTitleError::Ambiguous {
+                ids: std::iter::once(first.id).chain(others).collect(),
+            })
+        }
+    }
+
     /// Validates a writable, automatable normalized value and rounds discrete steps.
     /// Rejects non-finite values and values outside `0..=1` before quantization.
     ///

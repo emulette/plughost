@@ -100,12 +100,12 @@ pub use plughost_core::{
     NoteExpression, PARAMETER_CHOICE_PAGE_SIZE, PARAMETER_EVENT_CAPACITY, PARAMETER_TEXT_BYTES,
     PRESET_DISCOVERY_TEXT_BYTES, ParameterChange, ParameterChoice, ParameterChoicePage,
     ParameterDetails, ParameterEvent, ParameterEventBatch, ParameterFlags, ParameterGroup,
-    ParameterInfo, PluginFormat, PluginId, PluginInfo, PluginKind, PluginRef, PluginState,
-    PluginTiming, PresetDiscovery, PresetDiscoveryTarget, PresetFileFailure, PresetFileType,
-    PresetFlags, PresetInfo, PresetLocation, PresetLocationInfo, PresetMetadata, PresetPluginId,
-    PresetProviderInfo, PresetSoundpack, ProcessMode, RenderError, RoutedChainConfig, Sample,
-    SampleFormat, SlotAudioConfig, SlotChange, SlotEventConfig, StatePurpose, Support,
-    TimeSignature, Transport,
+    ParameterInfo, ParameterTitleError, PluginFormat, PluginId, PluginInfo, PluginKind, PluginRef,
+    PluginState, PluginTiming, PresetDiscovery, PresetDiscoveryTarget, PresetFileFailure,
+    PresetFileType, PresetFlags, PresetInfo, PresetLocation, PresetLocationInfo, PresetMetadata,
+    PresetPluginId, PresetProviderInfo, PresetSoundpack, ProcessMode, RenderError,
+    RoutedChainConfig, Sample, SampleFormat, SlotAudioConfig, SlotChange, SlotEventConfig,
+    StatePurpose, Support, TimeSignature, Transport,
 };
 pub use preset_paths::{
     PresetDirectory, PresetFile, PresetSearchError, discover_preset_files,

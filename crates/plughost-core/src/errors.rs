@@ -133,6 +133,7 @@ pub const OUTPUT_EVENT_CAPACITY: &str = "the plugin produced more events or syst
 pub const UNKNOWN_EVENT_PORT: &str = "the plugin has no event port with this ID";
 /// Prefix identifying processing-path audit diagnostics.
 pub const AUDIT: &str = "real-time audit:";
+
 /// Diagnostic prefix for output event kinds with no portable representation.
 pub const UNCONVERTIBLE_OUTPUT_EVENTS: &str = "output events with no portable form (chords, scales, choke, text expression, MIDI 2.0) were not delivered:";
 /// Diagnostic prefix for MIDI system messages sent to event ports that do not take them.
@@ -455,3 +456,37 @@ impl std::error::Error for RenderError {
         }
     }
 }
+
+const PARAMETER_TITLE_NOT_FOUND: &str = "no parameter has this title";
+const PARAMETER_TITLE_AMBIGUOUS: &str = "more than one parameter has this title; their IDs:";
+
+/// Why [`ParameterInfo::find_by_title`](crate::ParameterInfo::find_by_title) found no single
+/// parameter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ParameterTitleError {
+    /// No parameter has the title.
+    NotFound,
+    /// More than one parameter has the title.
+    Ambiguous {
+        /// The IDs of the parameters that have it, in listing order.
+        ids: Vec<u64>,
+    },
+}
+
+impl fmt::Display for ParameterTitleError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotFound => f.write_str(PARAMETER_TITLE_NOT_FOUND),
+            Self::Ambiguous { ids } => {
+                f.write_str(PARAMETER_TITLE_AMBIGUOUS)?;
+                for (index, id) in ids.iter().enumerate() {
+                    write!(f, "{}{id}", if index == 0 { " " } else { ", " })?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl std::error::Error for ParameterTitleError {}

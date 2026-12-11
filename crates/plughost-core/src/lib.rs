@@ -37,7 +37,7 @@ pub use config::{ChainLayout, Layout, ProcessConfig, ProcessMode, SampleFormat};
 pub use diagnostics::{
     DIAGNOSTIC_CAPACITY, DIAGNOSTIC_MESSAGE_BYTES, Diagnostic, DiagnosticBatch, DiagnosticSeverity,
 };
-pub use errors::{Failure, FailureKind, InputError, RenderError};
+pub use errors::{Failure, FailureKind, InputError, ParameterTitleError, RenderError};
 
 /// Diagnostic messages shared by the plughost crates. Internal to plughost, plughost-formats, and
 /// plughost-helper; exempt from semver.

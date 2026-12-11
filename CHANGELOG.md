@@ -14,6 +14,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 - `SpawnOptions::environment` and `Scanner::environment`: variables set in a chain's or a scan's helper environment on top of the application's, such as `HOME` (or `APPDATA` and `LOCALAPPDATA` on Windows) to move the support folders and logs of the plugins it loads, so a test can give each chain or scan its own without changing the process's environment. Recovered chains keep them.
 - `Scanner::without_cache`: a scanner that keeps no cache, so an application opens one bundle whose path it knows with `inspect` or `retry`, and takes its classes and their `PluginInfo` from `BundleScan::plugins`, without making a cache file and removing it afterwards. Nothing is read or written, so every native scan loads its bundle and no bundle is excluded.
+- `ParameterInfo::find_by_title` finds a parameter by its title, matched exactly, case included, in a listing taken once, such as the one `Chain::parameters` returns, so an application that addresses parameters by title asks the plugin nothing more. It fails with `ParameterTitleError::NotFound` for a title no parameter has and `ParameterTitleError::Ambiguous` with their IDs for one that more than one has. The ID stays the address to keep.
 
 ### Changed
 
