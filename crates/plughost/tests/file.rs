@@ -8,14 +8,14 @@ use midly::MetaMessage;
 use midly::num::u4;
 use midly::{MidiMessage, Smf, TrackEventKind};
 use plughost::file::{
-    FileInputs, FileOptions, MidiOptions, OutputEvents, WavFormat, WavOptions,
-    render_files_with_events, render_midi, render_midi_with_events, render_wav,
+    FileError, FileInputs, FileOptions, MidiOptions, MidiPorts, OutputEvents, WavFormat,
+    WavOptions, render_files_with_events, render_midi, render_midi_with_events, render_wav,
 };
 use plughost::{
     AudioBusConfig, AudioDirection, AudioInputRoute, AudioSource, AutomationEvent, BlockContext,
-    Chain, Event, EventInputRoute, EventSource, Events, Layout, ParameterChange, PluginFormat,
-    RenderOptions, RenderStatus, RoutedChainConfig, SampleFormat, SlotAudioConfig, SlotEventConfig,
-    Tail, TailPolicy,
+    Chain, Event, EventInputRoute, EventSource, Events, InputError, Layout, ParameterChange,
+    PluginFormat, RenderOptions, RenderStatus, RoutedChainConfig, SampleFormat, SlotAudioConfig,
+    SlotEventConfig, Tail, TailPolicy,
 };
 
 mod support;
@@ -438,6 +438,87 @@ fn a_midi_render_writes_output_events_at_the_ticks_of_their_processing_time_past
     let left = &plughost::file::read_wav(&output, 48_000).unwrap()[0];
     assert!(left[..12_000].iter().all(|sample| *sample == 0.0));
     assert!(left[12_000] != 0.0);
+}
+
+#[test]
+#[ignore = "needs helper and the routing fixture (.ps1 or .sh build scripts)"]
+fn a_midi_file_s_tracks_go_to_ports_of_their_indexes_when_asked() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("song.mid");
+    let output = directory.path().join("song.wav");
+    let events = directory.path().join("events.mid");
+    let first = vec![
+        (48, vec![0x90, 57, 100]),
+        (48, vec![0x80, 57, 0]),
+        (0, end()),
+    ];
+    let second = vec![
+        (200, vec![0x90, 50, 90]),
+        (100, vec![0x80, 50, 0]),
+        (0, end()),
+    ];
+    write_midi(&input, &[conductor(), first, second]);
+    // Renders with the chain's external event input ports routed to the routing fixture's
+    // inputs as `routes` says, as (external, input), and gives the keys its notes leave with: up
+    // an octave from its first input and two from its second.
+    let render = |ports: MidiPorts, external: usize, routes: &[(usize, usize)]| {
+        let mut chain = spawn(&[routing(PluginFormat::Clap)]);
+        let inputs: Vec<u64> = chain
+            .event_ports(0)
+            .unwrap()
+            .into_iter()
+            .filter(|port| port.direction == AudioDirection::Input)
+            .map(|port| port.id)
+            .collect();
+        let mut config = chain
+            .main_bus_config(48_000.0, 512, Layout::Stereo, &[Layout::Stereo])
+            .unwrap()
+            .with_event_inputs(external);
+        config.slots[0].events.inputs = routes
+            .iter()
+            .map(|&(external, input)| {
+                EventInputRoute::new(inputs[input], EventSource::External { port: external })
+            })
+            .collect();
+        chain.prepare_audio(&config).unwrap();
+        let mut options = FileOptions::default();
+        options.render = RenderOptions::new(TailPolicy::Reported, 0.0);
+        options.midi_ports = ports;
+        let mut files = FileInputs::default();
+        files.midi = Some(&input);
+        render_files_with_events(
+            &mut chain,
+            &files,
+            &output,
+            &events,
+            OutputEvents::Chain,
+            &options,
+        )
+        .map(|_| {
+            track_messages(&events, 1)
+                .into_iter()
+                .filter_map(|(_, message)| match message {
+                    MidiMessage::NoteOn { key, .. } => Some(key.as_int()),
+                    _ => None,
+                })
+                .collect::<Vec<u8>>()
+        })
+    };
+    // Track 0, the tempo map, would go to port 0; tracks 1 and 2 to ports 1 and 2.
+    assert_eq!(
+        render(MidiPorts::Tracks, 3, &[(1, 0), (2, 1)]).unwrap(),
+        [69, 74]
+    );
+    // Every track to port 0.
+    assert_eq!(render(MidiPorts::First, 1, &[(0, 0)]).unwrap(), [69, 62]);
+    // Track 2 past the chain's two ports.
+    assert!(matches!(
+        render(MidiPorts::Tracks, 2, &[(1, 0)]),
+        Err(FileError::Render(plughost::Error::Input {
+            error: InputError::EventPort { port: 2 },
+            ..
+        }))
+    ));
 }
 
 /// The chain's audio input through the CLAP routing fixture and its event input to it: alone,

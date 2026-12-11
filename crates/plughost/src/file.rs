@@ -124,9 +124,10 @@ pub struct FileInputs<'a> {
     /// The WAV file whose audio feeds the chain's input, read as [`render_wav`] reads it; `None`,
     /// the default, for silence.
     pub audio: Option<&'a Path>,
-    /// The Standard MIDI File whose messages go to the chain's event input port 0 and whose tempo
-    /// map times the render, read as [`render_midi`] reads it; `None`, the default, for no
-    /// messages and [`FileOptions::tempo`] throughout.
+    /// The Standard MIDI File whose messages go to the chain's event input ports as
+    /// [`FileOptions::midi_ports`] says and whose tempo map times the render, read as
+    /// [`render_midi`] reads it; `None`, the default, for no messages and [`FileOptions::tempo`]
+    /// throughout.
     pub midi: Option<&'a Path>,
     /// Automation points, each offset a sample at the chain's rate counted from the start of the
     /// render, in nondecreasing offset order and before the end of the longer of the audio and
@@ -162,6 +163,23 @@ pub struct FileOptions {
     /// are accepted, and play at from about 3.5763 to 60 000 000: 90 000 000, for instance,
     /// plays at 60 000 000.
     pub tempo: f64,
+    /// Which of the chain's event input ports the MIDI file's messages go to;
+    /// [`MidiPorts::First`], port 0, by default.
+    pub midi_ports: MidiPorts,
+}
+
+/// Which of a chain's event input ports a MIDI file's messages go to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MidiPorts {
+    /// Port 0, from every track.
+    #[default]
+    First,
+    /// The port of each message's track's index, counted from 0 in the file's order: track 0,
+    /// which in a multitrack file usually holds the tempo map alone, to port 0, track 1 to port
+    /// 1, and so on. A chain has at most [`MAX_EVENT_PORTS`](crate::MAX_EVENT_PORTS) event input
+    /// ports, so with a tempo track first, that many less one tracks of messages reach it.
+    Tracks,
 }
 
 impl Default for FileOptions {
@@ -173,6 +191,7 @@ impl Default for FileOptions {
             render: RenderOptions::default(),
             layout: None,
             tempo: 120.0,
+            midi_ports: MidiPorts::First,
         }
     }
 }
@@ -379,7 +398,7 @@ pub fn render_midi_with_events(
 /// first. The audio file feeds the chain's input as in [`render_wav`], converted to the chain's
 /// rate and its channels fed as `options.channels` says; without one, audio inputs the chain has
 /// take silence. The MIDI file's messages go to the chain's event input port 0 as in
-/// [`render_midi`], each on the sample nearest its time by the file's tempo map, which runs at
+/// [`render_midi`], or to the ports `options.midi_ports` says, each on the sample nearest its time by the file's tempo map, which runs at
 /// `options.tempo` before its first tempo. The transport plays throughout, from sample 0 of the
 /// audio and the song, and gives each block its sample, quarter note, bar, tempo and time
 /// signature by that tempo map; without a MIDI file it is at `options.tempo` in 4/4 throughout.
@@ -406,7 +425,10 @@ pub fn render_midi_with_events(
 /// chain's error for
 /// automation it does not take, such as a parameter that is not automatable. While it renders,
 /// [`FileError::Read`] for an audio file damaged past its header, [`FileError::Render`]
-/// for the chain's errors, among them messages and automation points on one sample past
+/// for the chain's errors, among them
+/// [`InputError::EventPort`](crate::InputError::EventPort) for a message on a port the chain
+/// does not have, as from a track past its event input ports with [`MidiPorts::Tracks`], and
+/// messages and automation points on one sample past
 /// [`MAX_BLOCK_EVENTS`](crate::MAX_BLOCK_EVENTS) or
 /// [`MAX_BLOCK_SYSEX_BYTES`](crate::MAX_BLOCK_SYSEX_BYTES) system exclusive bytes, and
 /// [`FileError::Write`] for an output that cannot be written or grows longer than an RF64 file

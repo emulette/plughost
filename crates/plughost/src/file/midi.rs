@@ -44,6 +44,8 @@ pub(super) struct Song {
     /// The messages of every track, at their samples, in time order and, at one time, in the
     /// order of their tracks and then of the track.
     pub events: Vec<(u64, Message)>,
+    /// The track of each of `events`, counted from 0 in the file's order.
+    pub tracks: Vec<usize>,
     /// The transport from each sample on, in increasing sample order, the first at sample 0.
     pub transport: Vec<(u64, Transport)>,
     /// Samples from the start to the end of the track that ends last, and past the last message.
@@ -78,26 +80,26 @@ impl Song {
         }
         let mut timed = Vec::new();
         let mut end = 0;
-        for track in &smf.tracks {
+        for (index, track) in smf.tracks.iter().enumerate() {
             let mut tick = 0u64;
             for event in track {
                 tick += u64::from(event.delta.as_int());
-                timed.push((tick, event.kind));
+                timed.push((tick, event.kind, index));
             }
             end = end.max(tick);
         }
         // Stable, so events at one tick keep the order of their tracks and within them.
-        timed.sort_by_key(|(tick, _)| *tick);
+        timed.sort_by_key(|(tick, _, _)| *tick);
         let tempos: Vec<(u64, u32)> = timed
             .iter()
-            .filter_map(|(tick, kind)| match kind {
+            .filter_map(|(tick, kind, _)| match kind {
                 TrackEventKind::Meta(MetaMessage::Tempo(tempo)) => Some((*tick, tempo.as_int())),
                 _ => None,
             })
             .collect();
         let mut metas: Vec<(u64, MetaMessage<'static>)> = timed
             .iter()
-            .filter_map(|(tick, kind)| match *kind {
+            .filter_map(|(tick, kind, _)| match *kind {
                 TrackEventKind::Meta(MetaMessage::Tempo(tempo)) => {
                     Some((*tick, MetaMessage::Tempo(tempo)))
                 }
@@ -113,7 +115,8 @@ impl Song {
         let clock = Clock::new(smf.header.timing, rate, tempo, &tempos)?;
 
         let mut events = Vec::new();
-        for (tick, kind) in &timed {
+        let mut tracks = Vec::new();
+        for (tick, kind, track) in &timed {
             let message = match *kind {
                 TrackEventKind::Midi { channel, message } => {
                     Message::Midi(channel_message(channel.as_int(), message))
@@ -133,6 +136,7 @@ impl Song {
                 _ => continue,
             };
             events.push((clock.sample(*tick)?, message));
+            tracks.push(*track);
         }
         let after_last = match events.last() {
             Some((sample, _)) => sample.checked_add(1).ok_or(MidiProblem::Length)?,
@@ -142,6 +146,7 @@ impl Song {
         let transport = transport(&timed, &clock, tempo, end)?;
         Ok(Song {
             events,
+            tracks,
             transport,
             frames,
             map: TempoMap {
@@ -165,6 +170,7 @@ impl Song {
         };
         Ok(Song {
             events: Vec::new(),
+            tracks: Vec::new(),
             transport: transport(&[], &clock, tempo, 0)?,
             frames: 0,
             map: TempoMap {
@@ -251,20 +257,20 @@ fn bar_holding(
 /// from 0. Changes that fall on one sample give the last of them. The song's blocks carry the
 /// transport on to the song's `end` tick, which a transport must hold too.
 fn transport(
-    timed: &[(u64, TrackEventKind<'_>)],
+    timed: &[(u64, TrackEventKind<'_>, usize)],
     clock: &Clock,
     tempo: u32,
     end: u64,
 ) -> Result<Vec<(u64, Transport)>, FileError> {
     let mut points: Vec<u64> = timed
         .iter()
-        .filter(|(_, kind)| {
+        .filter(|(_, kind, _)| {
             matches!(
                 kind,
                 TrackEventKind::Meta(MetaMessage::Tempo(_) | MetaMessage::TimeSignature(..))
             )
         })
-        .map(|(tick, _)| *tick)
+        .map(|(tick, _, _)| *tick)
         .collect();
     points.insert(0, 0);
     points.dedup();
@@ -278,7 +284,7 @@ fn transport(
         let quarters = clock.quarters(point);
         bar = bar_holding(bar, meter, quarters)?;
         let mut new_meter = false;
-        while let Some((_, kind)) = metas.next_if(|(tick, _)| *tick <= point) {
+        while let Some((_, kind, _)) = metas.next_if(|(tick, _, _)| *tick <= point) {
             match *kind {
                 TrackEventKind::Meta(MetaMessage::Tempo(value)) => tempo = value.as_int(),
                 TrackEventKind::Meta(MetaMessage::TimeSignature(numerator, power, ..)) => {
@@ -736,6 +742,7 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         render: options.render,
         layout: options.layout,
         tempo: 60e6 / f64::from(DEFAULT_TEMPO),
+        midi_ports: super::MidiPorts::First,
     };
     super::combined::render(processor, &inputs, output, events, &options)
 }

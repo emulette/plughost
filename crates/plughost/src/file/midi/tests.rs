@@ -114,6 +114,7 @@ fn a_song_puts_every_track_s_messages_at_the_samples_of_its_tempo_map() {
             (110_400, Message::SysEx(vec![0xF0, 0x7E, 0x09, 0xF7])),
         ]
     );
+    assert_eq!(song.tracks, [1, 1, 1, 1, 2, 2]);
     // The third track ends at tick 4000, after its last note.
     assert_eq!(song.frames, 174_400);
     assert_eq!(

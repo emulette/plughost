@@ -9,8 +9,8 @@ use super::errors::{EventsOverOutput, MidiProblem};
 use super::midi::{EventFile, Message, Recorder, Song, one_file};
 use super::resample::Resample;
 use super::{
-    BLOCK, FileError, FileInputs, FileOptions, Sink, WavFormat, WavRendered, adapt, complete,
-    fits_channels, output_layout, temporary_beside, wav, whole_rate,
+    BLOCK, FileError, FileInputs, FileOptions, MidiPorts, Sink, WavFormat, WavRendered, adapt,
+    complete, fits_channels, output_layout, temporary_beside, wav, whole_rate,
 };
 use crate::{
     AutomationEvent, Delivery, Error, Event, Events, InputError, Process, RenderInput,
@@ -156,6 +156,10 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
             let event = match message {
                 Message::Midi(bytes) => Event::midi(offset, *bytes),
                 Message::SysEx(bytes) => Event::sysex(offset, bytes),
+            };
+            let event = match options.midi_ports {
+                MidiPorts::First => event,
+                MidiPorts::Tracks => event.on_port(song.tracks[next_event]),
             };
             input_events
                 .push(event)

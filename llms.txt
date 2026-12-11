@@ -166,7 +166,9 @@ its arguments, starting with the helper executable.
   automation together, each optional in `FileInputs` (automation points at samples of the
   chain's rate from the start), for as long as the longer of the audio and the song; the
   transport follows the MIDI file's tempo map, which runs at `FileOptions::tempo` (120 by
-  default) before its first tempo or throughout without one. `render_files_with_events` also
+  default) before its first tempo or throughout without one; with `FileOptions::midi_ports` set
+  to `MidiPorts::Tracks` each track goes to the event input port of its index, not all to port
+  0. `render_files_with_events` also
   writes output events as `render_midi_with_events` does, with that tempo map. All return
   `WavRendered`: the frames written and the tail's among them at the output's rate, and the
   latency removed at the chain's rate.
