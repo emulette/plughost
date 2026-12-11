@@ -143,10 +143,7 @@ fn a_midi_effect_without_audio_passes_by_the_events_it_outputs() {
     assert_eq!(process.len(), 6);
     // The routing fixture plays the note an octave up, with a controller of the key it received.
     for detail in process {
-        assert!(
-            detail.contains("at 0 90 48 64, at 0 B0 14 3C"),
-            "{detail}"
-        );
+        assert!(detail.contains("at 0 90 48 64, at 0 B0 14 3C"), "{detail}");
     }
     assert_eq!(statuses(&report, "determinism"), ["passed"]);
     assert_eq!(statuses(&report, "host bypass"), ["skipped"]);
