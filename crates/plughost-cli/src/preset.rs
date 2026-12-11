@@ -131,15 +131,25 @@ pub fn on_chain(
             .import_preset(slot, &bytes)
             .map_err(|error| ToolError::new(PRESET_IMPORT, &error))?;
     }
-    let state = match request.state {
-        Some(path) => state::save_slot(chain, slot, StatePurpose::Project, path)?
-            .then(|| path.display().to_string()),
+    // Both are taken from the plugin before either file is written, so a plugin that refuses
+    // one, as a CLAP plugin refuses an export, leaves no file.
+    let saved = match request.state {
+        Some(_) => state::save_state(chain, slot, StatePurpose::Project)?,
         None => None,
     };
-    if let Some(path) = request.export {
-        let bytes = chain
-            .export_preset(slot)
-            .map_err(|error| ToolError::new(PRESET_EXPORT, &error))?;
+    let exported = match request.export {
+        Some(_) => Some(
+            chain
+                .export_preset(slot)
+                .map_err(|error| ToolError::new(PRESET_EXPORT, &error))?,
+        ),
+        None => None,
+    };
+    let state = match request.state {
+        Some(path) => state::write(saved.as_ref(), path)?.then(|| path.display().to_string()),
+        None => None,
+    };
+    if let (Some(path), Some(bytes)) = (request.export, exported) {
         std::fs::write(path, bytes).map_err(|error| ToolError::new(PRESET_WRITE, &error))?;
     }
     let shown = |path: Option<&Path>| path.map(|path| path.display().to_string());

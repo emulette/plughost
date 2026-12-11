@@ -249,3 +249,23 @@ fn a_factory_preset_exported_and_imported_again_gives_the_state_its_values() {
     ]);
     assert_eq!(value(&read, "Gain"), 0.25);
 }
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_preset_that_cannot_be_exported_writes_no_state_file_either() {
+    let directory = tempfile::tempdir().unwrap();
+    let preset = directory.path().join("delay.vstpreset");
+    let state = directory.path().join("delay.plughost-state");
+    // A CLAP plugin exports no native preset file.
+    let output = Command::new(env!("CARGO_BIN_EXE_plughost"))
+        .args([
+            "preset".as_ref(),
+            plugins().join("plughost-test-delay.clap").as_os_str(),
+        ])
+        .args(["--state".as_ref(), state.as_os_str()])
+        .args(["--export".as_ref(), preset.as_os_str()])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(!state.exists() && !preset.exists());
+}
