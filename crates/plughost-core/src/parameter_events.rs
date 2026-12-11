@@ -227,10 +227,11 @@ struct Ring {
     writing: AtomicBool,
     /// Records a full ring dropped.
     dropped: AtomicU64,
-    /// A metadata change, and a latency change, a full ring took out to make room, which the
-    /// consumer queues after the records: neither may be lost.
-    metadata_lost: AtomicBool,
-    latency_lost: AtomicBool,
+    /// A metadata change, and a latency change, the ring did not keep, as the position it held or
+    /// would have held plus one, or 0 for none. The consumer queues each where that position
+    /// falls among the records: neither may be lost.
+    metadata_lost: AtomicUsize,
+    latency_lost: AtomicUsize,
 }
 
 impl Default for Ring {
@@ -248,8 +249,8 @@ impl Default for Ring {
             written: AtomicUsize::new(0),
             writing: AtomicBool::new(false),
             dropped: AtomicU64::new(0),
-            metadata_lost: AtomicBool::new(false),
-            latency_lost: AtomicBool::new(false),
+            metadata_lost: AtomicUsize::new(0),
+            latency_lost: AtomicUsize::new(0),
         }
     }
 }
@@ -263,7 +264,7 @@ impl Ring {
     /// queued stands for it, as does a values change written last. A full ring replaces the
     /// value queued last for a value's ID when no gesture of that ID or metadata change came
     /// after it; otherwise it takes its oldest record out, which is counted as dropped, but a
-    /// metadata or latency change is queued after the others.
+    /// metadata or latency change keeps its place.
     fn write(&self, event: &ParameterEvent) {
         let (kind, id, value) = encode(event);
         let lost = match kind {
@@ -271,31 +272,41 @@ impl Ring {
             LATENCY_CHANGED => Some(&self.latency_lost),
             _ => None,
         };
-        if lost.is_some_and(|lost| lost.load(Ordering::Acquire))
-            || (lost.is_some() && self.queued().any(|(record, _)| record == kind))
+        if lost.is_some_and(|lost| lost.load(Ordering::Acquire) != 0)
+            || (lost.is_some() && self.queued().any(|(record, ..)| record == kind))
             || (kind == VALUES_CHANGED
                 && self
                     .queued()
                     .next()
-                    .is_some_and(|(record, _)| record == kind))
+                    .is_some_and(|(record, ..)| record == kind))
         {
             return;
         }
         if self.push(kind, id, value) || (kind == VALUE && self.replace(id, value)) {
             return;
         }
-        if let Some((oldest, ..)) = self.take() {
+        let written = self.written.load(Ordering::Relaxed);
+        // A ring with room whose next record the consumer is still taking is not full: taking
+        // another record would drop it for nothing.
+        if written.saturating_sub(self.taken.load(Ordering::Acquire)) >= self.records.len()
+            && let Some((position, oldest, ..)) = self.take()
+        {
             match oldest {
-                METADATA_CHANGED => self.metadata_lost.store(true, Ordering::Release),
-                LATENCY_CHANGED => self.latency_lost.store(true, Ordering::Release),
+                METADATA_CHANGED => self.metadata_lost.store(position + 1, Ordering::Release),
+                LATENCY_CHANGED => self.latency_lost.store(position + 1, Ordering::Release),
                 _ => {
                     self.dropped.fetch_add(1, Ordering::Release);
                 }
             }
+            if self.push(kind, id, value) {
+                return;
+            }
         }
-        // The consumer may still be taking the record in the way.
-        if !self.push(kind, id, value) {
-            self.dropped.fetch_add(1, Ordering::Release);
+        match lost {
+            Some(lost) => lost.store(written + 1, Ordering::Release),
+            None => {
+                self.dropped.fetch_add(1, Ordering::Release);
+            }
         }
     }
 
@@ -314,21 +325,26 @@ impl Ring {
         true
     }
 
-    /// The kinds and records queued, newest first, as the producer sees them.
-    fn queued(&self) -> impl Iterator<Item = (u8, &Record)> {
+    /// The kinds, positions and records queued, newest first, as the producer sees them.
+    fn queued(&self) -> impl Iterator<Item = (u8, usize, &Record)> {
         let written = self.written.load(Ordering::Relaxed);
         let taken = self.taken.load(Ordering::Acquire).min(written);
         (taken..written).rev().map_while(move |position| {
             let record = self.record(position);
             (record.sequence.load(Ordering::Acquire) == position + 1)
-                .then(|| (record.kind.load(Ordering::Relaxed), record))
+                .then(|| (record.kind.load(Ordering::Relaxed), position, record))
         })
     }
 
     /// Replaces the value queued last for `id` with `value`, unless a gesture of `id` or a
     /// metadata change came after it or it was taken.
     fn replace(&self, id: u64, value: u64) -> bool {
-        for (kind, record) in self.queued() {
+        // A metadata change the ring did not keep still comes after the records before it.
+        let metadata = self.metadata_lost.load(Ordering::Acquire);
+        for (kind, position, record) in self.queued() {
+            if position + 1 < metadata {
+                return false;
+            }
             let same = record.id.load(Ordering::Relaxed) == id;
             match kind {
                 METADATA_CHANGED => return false,
@@ -347,8 +363,8 @@ impl Ring {
         false
     }
 
-    /// Takes the oldest record, if one is there.
-    fn take(&self) -> Option<(u8, u64, u64)> {
+    /// Takes the oldest record, with its position, if one is there.
+    fn take(&self) -> Option<(usize, u8, u64, u64)> {
         loop {
             let position = self.taken.load(Ordering::Relaxed);
             let record = self.record(position);
@@ -371,27 +387,44 @@ impl Ring {
                 record
                     .sequence
                     .store(position + self.records.len(), Ordering::Release);
-                return Some((kind, id, value));
+                return Some((position, kind, id, value));
             }
         }
     }
 
-    /// Moves the records written so far, and what a full ring lost, into `pending`, as the one
-    /// consumer.
+    /// Moves the records written so far, and the metadata and latency changes the ring did not
+    /// keep among them, into `pending`, as the one consumer.
     fn drain(&self, pending: &mut Pending) {
-        while let Some((kind, id, value)) = self.take() {
+        while let Some((position, kind, id, value)) = self.take() {
+            self.queue_lost(pending, position);
             match decode(kind, id, value) {
                 ParameterEvent::Value { id, normalized } => pending.push_value(id, normalized),
                 event => pending.push(event),
             }
         }
+        self.queue_lost(pending, self.written.load(Ordering::Acquire));
         let dropped = self.dropped.swap(0, Ordering::Acquire);
         pending.dropped = pending.dropped.saturating_add(dropped);
-        if self.metadata_lost.swap(false, Ordering::AcqRel) {
-            pending.push(ParameterEvent::MetadataChanged);
-        }
-        if self.latency_lost.swap(false, Ordering::AcqRel) {
-            pending.push(ParameterEvent::LatencyChanged);
+    }
+
+    /// Queues the metadata and latency changes the ring did not keep that came before the record
+    /// at `position`, in their order.
+    fn queue_lost(&self, pending: &mut Pending, position: usize) {
+        let mut lost = [
+            (&self.metadata_lost, ParameterEvent::MetadataChanged),
+            (&self.latency_lost, ParameterEvent::LatencyChanged),
+        ]
+        .map(|(lost, event)| (lost.load(Ordering::Acquire), lost, event));
+        lost.sort_by_key(|(at, ..)| *at);
+        for (at, lost, event) in lost {
+            if at != 0
+                && at - 1 <= position
+                && lost
+                    .compare_exchange(at, 0, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
+            {
+                pending.push(event);
+            }
         }
     }
 }
@@ -447,8 +480,8 @@ impl ParameterEventBuffer {
     /// records wait in a ring of [`PARAMETER_EVENT_CAPACITY`]. A full ring replaces the value
     /// queued last for a value's ID when no gesture of that ID or metadata change came after it;
     /// otherwise it drops its oldest record, which the batch counts as lost and answers with a
-    /// resync, but a metadata or latency change in the way is queued after the others instead. A
-    /// record made while another thread records this way goes through the lock instead.
+    /// resync, but a metadata or latency change in the way keeps its place. A record made while
+    /// another thread records this way goes through the lock instead.
     pub fn record_from_processing(&self, event: ParameterEvent) {
         let ring = &self.0.ring;
         if ring.writing.swap(true, Ordering::Acquire) {
@@ -744,7 +777,7 @@ mod tests {
             buffer.record_from_processing(value(index % 2, 0.25));
         }
         buffer.record_from_processing(value(1, 0.75));
-        // Makes room by taking the latency change, which is queued after the others.
+        // Makes room by taking the latency change, which keeps its place.
         buffer.record_from_processing(ParameterEvent::BeginEdit { id: 0 });
         // Makes room by dropping the oldest value.
         buffer.record_from_processing(ParameterEvent::MetadataChanged);
@@ -752,11 +785,11 @@ mod tests {
         assert_eq!(
             batch.events,
             [
+                ParameterEvent::LatencyChanged,
                 value(0, 0.25),
                 value(1, 0.75),
                 ParameterEvent::BeginEdit { id: 0 },
                 ParameterEvent::MetadataChanged,
-                ParameterEvent::LatencyChanged
             ]
         );
         assert_eq!(batch.dropped, 1);
@@ -764,6 +797,32 @@ mod tests {
         // Drained, the ring takes records again.
         buffer.record_from_processing(ParameterEvent::EndEdit { id: 0 });
         assert_eq!(buffer.take().events, [ParameterEvent::EndEdit { id: 0 }]);
+    }
+
+    #[test]
+    fn a_ring_whose_oldest_record_is_still_being_taken_keeps_a_metadata_change_in_its_place() {
+        let ring = Ring::default();
+        for id in 0..PARAMETER_EVENT_CAPACITY as u64 - 1 {
+            ring.write(&ParameterEvent::BeginEdit { id });
+        }
+        ring.write(&value(1, 0.25));
+        // The consumer claimed the oldest record and has not freed its slot yet.
+        ring.taken.store(1, Ordering::Release);
+        ring.write(&ParameterEvent::MetadataChanged);
+        // The value queued for ID 1 before the metadata change does not take this one, which
+        // finds no room.
+        ring.write(&value(1, 0.5));
+        ring.record(0)
+            .sequence
+            .store(PARAMETER_EVENT_CAPACITY, Ordering::Release);
+        let mut pending = Pending::default();
+        ring.drain(&mut pending);
+        let mut expected: Vec<_> = (1..PARAMETER_EVENT_CAPACITY as u64 - 1)
+            .map(|id| ParameterEvent::BeginEdit { id })
+            .collect();
+        expected.extend([value(1, 0.25), ParameterEvent::MetadataChanged]);
+        assert_eq!(Vec::from(pending.events), expected);
+        assert_eq!(pending.dropped, 1);
     }
 
     #[test]

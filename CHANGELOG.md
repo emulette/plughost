@@ -30,11 +30,11 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 ### Changed
 
 - Dependencies: walkdir 3 in `plughost` and in `plughost-formats` with its `clap` feature, and windows-sys 0.101 on Windows in `plughost`, `plughost-core` and `plughost-helper`. Neither appears in the public API.
-- The parameter values, gestures and value changes a CLAP plugin outputs while it processes a block or flushes its parameters pass the processing thread without a lock. They wait in a ring of `PARAMETER_EVENT_CAPACITY` records until the parameter events are next taken; a full ring keeps a parameter's latest value in the record already waiting for it where it can, and otherwise drops its oldest record, which the batch counts in `dropped` with `resync_required`, as the queue does past its capacity.
 
 ### Fixed
 
 - The helper's processing thread no longer allocates when it first records the timing of a newly prepared chain's plugins or when `Chain::take_changes` takes the timing changes, and flushing host parameter edits to an active CLAP plugin between blocks allocates nothing on the plugin's audio thread.
+- Recording the parameter values, gestures and value changes a CLAP plugin outputs while it processes a block no longer waits for a thread that is taking the plugin's parameter events. Past `PARAMETER_EVENT_CAPACITY` waiting events, the oldest are still dropped and counted in `dropped` with `resync_required`, but a parameter's latest value replaces the one waiting for it where it can, and a metadata or latency change is never dropped.
 - A CLAP plugin's output events with no MIDI 1.0 form are counted without allocating on the processing thread. As for VST3 plugins and Audio Units, `take_diagnostics` reports them in one warning with the count since the last drain, instead of one warning for each block that had them.
 - Offline renders (`render`, `render_with_schedule`, `render_stream` and `RenderSession`) no longer allocate the channel tables they pass to the processor for each block and to the consumer for each delivery, three allocations per block.
 
