@@ -4,13 +4,13 @@
 > in realtime, on aarch64-apple-darwin (macOS 15+) and x86_64-pc-windows-msvc. Plugins run in
 > helper processes the application starts; the application supplies the audio and the timeline.
 
-This file describes plughost 0.3.2 (Rust 1.92 or newer). Types and functions are documented on
+This file describes plughost 0.3.3 (Rust 1.92 or newer). Types and functions are documented on
 docs.rs; this file covers behaviour that spans several types.
 
 ## Start
 
-- Dependencies: `plughost = { version = "=0.3.2", features = ["file"] }` and
-  `plughost-helper = "=0.3.2"`.
+- Dependencies: `plughost = { version = "=0.3.3", features = ["file"] }` and
+  `plughost-helper = "=0.3.3"`.
 - The simplest app is its own helper: its `main` returns `plughost_helper::run()` when
   `plughost_helper::started_as_helper()` is true, and passes `std::env::current_exe()` as the
   helper path.
@@ -39,29 +39,29 @@ docs.rs; this file covers behaviour that spans several types.
 
 ## Docs
 
-- [README](https://github.com/emulette/plughost/blob/v0.3.2/README.md): features, quick start, realtime, shipping an app
-- [plughost](https://docs.rs/plughost/0.3.2/plughost/): application API
-- [plughost-core](https://docs.rs/plughost-core/0.3.2/plughost_core/): shared types and the offline renderer
-- [plughost-formats](https://docs.rs/plughost-formats/0.3.2/plughost_formats/): in-process formats
-- [plughost-helper](https://docs.rs/plughost-helper/0.3.2/plughost_helper/): helper runtime
-- [plughost-device](https://docs.rs/plughost-device/0.3.2/plughost_device/): MIDI input and output devices timed to an audio callback, independent of the host
-- [plughost-capture](https://docs.rs/plughost-capture/0.3.2/plughost_capture/): remote editor capture (macOS)
-- [plughost-remote-sender](https://docs.rs/plughost-remote-sender/0.3.2/plughost_remote_sender/): remote editor sessions in a browser over WebRTC (macOS)
-- [Remote editing guide](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost-remote-sender/README.md): how a remote editor session runs, preparing the Mac, session displays, the management API, network and troubleshooting
-- [plughost-remote-receiver](https://github.com/emulette/plughost/blob/v0.3.2/packages/plughost-remote-receiver/README.md): the browser side, on npm
-- [The plughost command](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost-cli/README.md): options of every command, the JSON output and the MCP server
-- [Changelog](https://github.com/emulette/plughost/blob/v0.3.2/CHANGELOG.md)
+- [README](https://github.com/emulette/plughost/blob/v0.3.3/README.md): features, quick start, realtime, shipping an app
+- [plughost](https://docs.rs/plughost/0.3.3/plughost/): application API
+- [plughost-core](https://docs.rs/plughost-core/0.3.3/plughost_core/): shared types and the offline renderer
+- [plughost-formats](https://docs.rs/plughost-formats/0.3.3/plughost_formats/): in-process formats
+- [plughost-helper](https://docs.rs/plughost-helper/0.3.3/plughost_helper/): helper runtime
+- [plughost-device](https://docs.rs/plughost-device/0.3.3/plughost_device/): MIDI input and output devices timed to an audio callback, independent of the host
+- [plughost-capture](https://docs.rs/plughost-capture/0.3.3/plughost_capture/): remote editor capture (macOS)
+- [plughost-remote-sender](https://docs.rs/plughost-remote-sender/0.3.3/plughost_remote_sender/): remote editor sessions in a browser over WebRTC (macOS)
+- [Remote editing guide](https://github.com/emulette/plughost/blob/v0.3.3/crates/plughost-remote-sender/README.md): how a remote editor session runs, preparing the Mac, session displays, the management API, network and troubleshooting
+- [plughost-remote-receiver](https://github.com/emulette/plughost/blob/v0.3.3/packages/plughost-remote-receiver/README.md): the browser side, on npm
+- [The plughost command](https://github.com/emulette/plughost/blob/v0.3.3/crates/plughost-cli/README.md): options of every command, the JSON output and the MCP server
+- [Changelog](https://github.com/emulette/plughost/blob/v0.3.3/CHANGELOG.md)
 
 ## Examples
 
 Run with `cargo run -p plughost --example <name> -- <arguments>` from a checkout; each file lists
 its arguments, starting with the helper executable.
 
-- [scan.rs](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost/examples/scan.rs): discover and scan plugins
-- [render.rs](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost/examples/render.rs): offline batch render with recovery from a crash or hang
-- [realtime.rs](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost/examples/realtime.rs): realtime playback on the default output device, recovery included
-- [editor.rs](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost/examples/editor.rs): open a plugin's native editor
-- [remote-editor](https://github.com/emulette/plughost/blob/v0.3.2/examples/remote-editor/README.md): work plugin editors from a browser with the remote sender and receiver; `examples/remote-editor/run.sh` (macOS)
+- [scan.rs](https://github.com/emulette/plughost/blob/v0.3.3/crates/plughost/examples/scan.rs): discover and scan plugins
+- [render.rs](https://github.com/emulette/plughost/blob/v0.3.3/crates/plughost/examples/render.rs): offline batch render with recovery from a crash or hang
+- [realtime.rs](https://github.com/emulette/plughost/blob/v0.3.3/crates/plughost/examples/realtime.rs): realtime playback on the default output device, recovery included
+- [editor.rs](https://github.com/emulette/plughost/blob/v0.3.3/crates/plughost/examples/editor.rs): open a plugin's native editor
+- [remote-editor](https://github.com/emulette/plughost/blob/v0.3.3/examples/remote-editor/README.md): work plugin editors from a browser with the remote sender and receiver; `examples/remote-editor/run.sh` (macOS)
 
 ## Deployment
 
@@ -73,8 +73,8 @@ its arguments, starting with the helper executable.
   `plughost_helper::run()`: a background `LSUIElement` application with Hardened Runtime and the
   `disable-library-validation` and `allow-unsigned-executable-memory` entitlements. Pass the
   executable inside `Contents/MacOS`. See the
-  [plughost-helper README](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost-helper/README.md)
-  and [package-app.sh](https://github.com/emulette/plughost/blob/v0.3.2/scripts/macos/package-app.sh).
+  [plughost-helper README](https://github.com/emulette/plughost/blob/v0.3.3/crates/plughost-helper/README.md)
+  and [package-app.sh](https://github.com/emulette/plughost/blob/v0.3.3/scripts/macos/package-app.sh).
 
 ## Model
 
@@ -197,6 +197,6 @@ its arguments, starting with the helper executable.
 
 ## Optional
 
-- [CONTRIBUTING.md](https://github.com/emulette/plughost/blob/v0.3.2/CONTRIBUTING.md): building, testing, fixtures and fuzzing
-- [Benchmark guide](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost/benches/README.md)
-- [REAPER compare script](https://github.com/emulette/plughost/blob/v0.3.2/scripts/reaper/render-midi.lua): renders a MIDI file through an instrument in REAPER to compare with `plughost render`
+- [CONTRIBUTING.md](https://github.com/emulette/plughost/blob/v0.3.3/CONTRIBUTING.md): building, testing, fixtures and fuzzing
+- [Benchmark guide](https://github.com/emulette/plughost/blob/v0.3.3/crates/plughost/benches/README.md)
+- [REAPER compare script](https://github.com/emulette/plughost/blob/v0.3.3/scripts/reaper/render-midi.lua): renders a MIDI file through an instrument in REAPER to compare with `plughost render`

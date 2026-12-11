@@ -11,11 +11,11 @@ live from your own audio callback, on macOS (Apple Silicon) and Windows.
 The `plughost` command does the same from a terminal: check a plugin, play it with its editor
 open, render files through a chain of plugins, or serve all of that to an agent over MCP.
 
-[API docs](https://docs.rs/plughost/0.3.2/plughost/) ·
-[Examples](https://github.com/emulette/plughost/tree/v0.3.2/crates/plughost/examples) ·
-[Command line](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost-cli/README.md) ·
-[Changelog](https://github.com/emulette/plughost/blob/v0.3.2/CHANGELOG.md) ·
-[llms.txt](https://raw.githubusercontent.com/emulette/plughost/v0.3.2/llms.txt)
+[API docs](https://docs.rs/plughost/0.3.3/plughost/) ·
+[Examples](https://github.com/emulette/plughost/tree/v0.3.3/crates/plughost/examples) ·
+[Command line](https://github.com/emulette/plughost/blob/v0.3.3/crates/plughost-cli/README.md) ·
+[Changelog](https://github.com/emulette/plughost/blob/v0.3.3/CHANGELOG.md) ·
+[llms.txt](https://raw.githubusercontent.com/emulette/plughost/v0.3.3/llms.txt)
 
 ## Features
 
@@ -84,14 +84,14 @@ audio and MIDI files and automation. `scan` and `list` find installed plugins; `
 and `preset` read and write parameters, state files and presets; `analyze` measures loudness,
 peaks, latency and whether two renders null; `screenshot` saves the editor as a PNG file; and
 `plughost mcp` serves the commands to an agent as the tools of an MCP server. The
-[command's README](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost-cli/README.md) lists every option.
+[command's README](https://github.com/emulette/plughost/blob/v0.3.3/crates/plughost-cli/README.md) lists every option.
 
 ## Use it from Rust
 
 ```toml
 [dependencies]
-plughost = { version = "=0.3.2", features = ["file"] }
-plughost-helper = "=0.3.2"
+plughost = { version = "=0.3.3", features = ["file"] }
+plughost-helper = "=0.3.3"
 ```
 
 Render a WAV file through a plugin:
@@ -137,8 +137,8 @@ fn render(bundle: &Path, input: &Path, output: &Path) -> Result<(), Box<dyn std:
 
 The app and its helper must be built from the same plughost version, which is why the
 dependencies are pinned with `=`. For instruments, automation, block-by-block processing and
-recovery after a crash, see the [API docs](https://docs.rs/plughost/0.3.2/plughost/) and the
-[examples](https://github.com/emulette/plughost/tree/v0.3.2/crates/plughost/examples): `scan`, `render`, `realtime` and `editor`. From a
+recovery after a crash, see the [API docs](https://docs.rs/plughost/0.3.3/plughost/) and the
+[examples](https://github.com/emulette/plughost/tree/v0.3.3/crates/plughost/examples): `scan`, `render`, `realtime` and `editor`. From a
 checkout, run one with `cargo run -p plughost --example <name> -- <arguments>`; each file lists
 its arguments.
 
@@ -188,7 +188,7 @@ fn process(
 }
 ```
 
-[examples/realtime.rs](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost/examples/realtime.rs) runs the whole cycle on the
+[examples/realtime.rs](https://github.com/emulette/plughost/blob/v0.3.3/crates/plughost/examples/realtime.rs) runs the whole cycle on the
 default output device, recovery included.
 
 When `events` come from a MIDI input device, `RealtimeConfig::new(QUANTUM).with_midi_learn(true)`
@@ -209,7 +209,7 @@ plugins need. Its package depends on `plughost-helper`:
 
 ```toml
 [dependencies]
-plughost-helper = "=0.3.2"
+plughost-helper = "=0.3.3"
 ```
 
 and its `main.rs` is:
@@ -221,7 +221,7 @@ fn main() -> std::process::ExitCode {
 ```
 
 Pass the helper's path to `Scanner::new` and `Chain::spawn`, and build it from the same plughost
-version as the app. The [plughost-helper README](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost-helper/README.md) explains
+version as the app. The [plughost-helper README](https://github.com/emulette/plughost/blob/v0.3.3/crates/plughost-helper/README.md) explains
 how to package it on macOS.
 
 ## Remote editing
@@ -232,9 +232,9 @@ sound over WebRTC, and takes the viewer's pointer and keyboard. A session opens 
 the chain's first plugin that has one a viewer can see, so its shown slot need not be the first;
 a chain in which no plugin has such an editor does not open. The npm package
 `plughost-remote-receiver` is the browser side. The
-[sender's README](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost-remote-sender/README.md) is the
+[sender's README](https://github.com/emulette/plughost/blob/v0.3.3/crates/plughost-remote-sender/README.md) is the
 guide, from preparing the Mac to the management API, and the
-[remote editor example](https://github.com/emulette/plughost/blob/v0.3.2/examples/remote-editor/README.md) starts
+[remote editor example](https://github.com/emulette/plughost/blob/v0.3.3/examples/remote-editor/README.md) starts
 with one command from a checkout.
 
 ## Crates
@@ -262,13 +262,13 @@ Most apps need only `plughost`, plus `plughost-helper` for the helper.
 
 ## Contributing
 
-Build and test instructions are in [CONTRIBUTING.md](https://github.com/emulette/plughost/blob/v0.3.2/CONTRIBUTING.md). When you report a
+Build and test instructions are in [CONTRIBUTING.md](https://github.com/emulette/plughost/blob/v0.3.3/CONTRIBUTING.md). When you report a
 problem with a plugin, attach the output of `plughost check <bundle> --json`.
 
 ## License
 
-Licensed under either the [Apache License, Version 2.0](https://github.com/emulette/plughost/blob/v0.3.2/LICENSE-APACHE)
-or the [MIT license](https://github.com/emulette/plughost/blob/v0.3.2/LICENSE-MIT), at your option.
+Licensed under either the [Apache License, Version 2.0](https://github.com/emulette/plughost/blob/v0.3.3/LICENSE-APACHE)
+or the [MIT license](https://github.com/emulette/plughost/blob/v0.3.3/LICENSE-MIT), at your option.
 Both license texts are included in each published crate.
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
