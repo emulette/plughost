@@ -203,8 +203,9 @@ channel.
 **A chain definition.** `--chain` plays the one slot of a chain definition file, as `render --job`
 reads one, in place of a target: its plugin, found in the scan cache as `plughost list` lists it,
 takes its parameter values and its host bypass, and its state unless `--state` names a file that
-exists. The state is saved to `--state`, so the values stay in it. A definition of more slots is
-an error.
+exists; the default state file is not read in its place. The state is saved to the state file,
+`--state` or the default, so the values stay in it. The definition's `layout` is not used:
+`--layout` sets the layout. A definition of more slots is an error.
 
 Enter, or `--seconds`, ends the run and saves the plugin's state to the state file, which the next
 `run`, `edit --state` or `render --state` restores. A plugin that saves no state leaves no file.

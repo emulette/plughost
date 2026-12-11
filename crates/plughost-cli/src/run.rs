@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use plughost::{
-    BarPosition, Chain, ChainDefinition, ChainSnapshot, Layout, PluginKind, ProcessMode,
+    BarPosition, Chain, ChainDefinition, ChainSlot, ChainSnapshot, Layout, PluginKind, ProcessMode,
     RealtimeConfig, SlotState, SpawnOptions, TimeSignature, Transport,
 };
 use serde::Serialize;
@@ -67,7 +67,7 @@ pub struct Arguments {
     class: Option<String>,
     /// Play the one slot of this chain definition instead of a target: its plugin, found in the
     /// scan cache as `plughost list` lists it, with its parameter values and host bypass, and
-    /// its state unless `--state` names a file that exists
+    /// its state unless `--state` names a file that exists; the state is saved to the state file
     #[arg(long, value_name = "FILE", conflicts_with_all = ["target", "class"])]
     chain: Option<PathBuf>,
     #[command(flatten)]
@@ -132,7 +132,7 @@ pub struct Arguments {
 enum Start {
     /// The target's class, with the state file.
     Target,
-    /// The definition's one slot, with the state file in place of its own state.
+    /// The definition's one slot, with the `--state` file in place of its own state.
     Definition(ChainDefinition),
 }
 
@@ -302,7 +302,11 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         .state
         .clone()
         .unwrap_or_else(|| state::default_path(&info));
-    let (slot, restored) = state::slot(&plugin, &state_path)?;
+    // A definition keeps its own state unless `--state` names a file in its place.
+    let (slot, restored) = match (&start, &arguments.state) {
+        (Start::Definition(_), None) => (ChainSlot::new(plugin.clone()), false),
+        _ => state::slot(&plugin, &state_path)?,
+    };
 
     let device = cpal::default_host().default_output_device();
     let (device, device_config) = device
