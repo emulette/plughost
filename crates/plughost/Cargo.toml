@@ -30,6 +30,7 @@ file = ["dep:hound", "dep:midly", "dep:rubato"]
 realtime-audit = ["plughost-core/realtime-audit"]
 
 [dependencies]
+base64.workspace = true
 hound = { workspace = true, optional = true }
 interprocess.workspace = true
 json5.workspace = true

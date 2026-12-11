@@ -1,6 +1,7 @@
 //! A chain of plugins processed in order in one helper process.
 
 mod audio;
+pub(crate) mod definition;
 mod realtime;
 mod recovery;
 mod shared;

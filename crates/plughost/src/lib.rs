@@ -79,6 +79,10 @@ mod realtime;
 pub mod remote;
 mod scan;
 
+pub use chain::definition::{
+    CHAIN_DEFINITION_SCHEMA, ChainDefinition, DefinitionError, ParameterAddress, ParameterSetting,
+    ParameterValue, SlotDefinition, SlotState,
+};
 pub use chain::{Chain, ChainSlot, ChainSnapshot, SpawnOptions, Timeouts};
 pub use errors::Error;
 pub use helper::{ChainCanceller, HelperMonitor};
