@@ -22,6 +22,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - `plughost scan` scans the platform's plugin folders, or the `--folder`s given, into a scan cache in the platform's cache folder, or the `--cache` file, and `plughost list` lists the classes the cache and the bundles' metadata name without loading plugin code; both print JSON with `--json`.
 - `plughost render --job` renders a render job file: a chain of plugins, found by their IDs in the scan cache, with its audio and MIDI files, automation, output and events.
 - `plughost run --chain` plays the one slot of a chain definition, its plugin found in the scan cache, with its parameter values and host bypass, and saves its state to `--state`.
+- `plughost check` checks a plugin without audio buses, such as a MIDI effect, by the events it outputs for a note, and skips the items that compare audio.
 - `plughost run --midi-learn` passes the MIDI controllers a VST3 plugin's MIDI mapping does not assign to its MIDI learn.
 
 ### Changed

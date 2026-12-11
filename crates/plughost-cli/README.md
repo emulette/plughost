@@ -81,6 +81,11 @@ Runs each class of the target through its format's own API:
   differ, the same output. Use it to check that a new build restores old sessions. A file of
   another plugin is a usage error.
 
+A plugin without audio buses, as a MIDI effect may be, plays middle C and is checked by the events
+it outputs, at the offsets it gives them: `process` reports them, and `determinism`, `state` and
+`state file` compare them where other plugins compare audio. `reset`, `host bypass`, `block
+sizes`, `block automation` and `output` are skipped.
+
 A warning is past a limit that some correct plugins pass too, such as a plugin that updates once a
 block, saturates asymmetrically or reports a wrong tail: it is reported and does not fail the
 check. `--strict` counts warnings as failures in the exit code and `passed`; the items keep their

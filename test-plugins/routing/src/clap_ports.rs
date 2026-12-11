@@ -71,7 +71,12 @@ fn port(
 }
 impl PluginAudioPortsImpl for MainThread<'_> {
     fn count(&self, _input: bool) -> u32 {
-        2
+        // The `routing-note-effect` bundle, a MIDI effect, has no audio.
+        if NOTE_EFFECT.load(std::sync::atomic::Ordering::Relaxed) {
+            0
+        } else {
+            2
+        }
     }
     fn get(&self, index: u32, input: bool, writer: &mut AudioPortInfoWriter) {
         let main = lock(&self.shared.main).clone();
@@ -91,6 +96,8 @@ impl PluginAudioPortsConfigImpl for MainThread<'_> {
     fn count(&self) -> u32 {
         if COUNTS.load(std::sync::atomic::Ordering::Relaxed) {
             u32::MAX
+        } else if NOTE_EFFECT.load(std::sync::atomic::Ordering::Relaxed) {
+            0
         } else {
             4
         }

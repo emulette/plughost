@@ -6,7 +6,7 @@ use plughost::{Event, Events, RenderOptions, Tail, TailPolicy, render};
 
 use super::items::{Outcome, RATE, RESIDUE_LIMIT, tail};
 use super::session::{BLOCK, ItemError, Session, finite, peak, prepare, process_blocks, tones};
-use crate::errors::{DC_OFFSET, ENDLESS_OUTPUT, NON_FINITE, TOO_LOUD};
+use crate::errors::{DC_OFFSET, ENDLESS_OUTPUT, NO_AUDIO, NON_FINITE, TOO_LOUD};
 
 /// The peak that fails, +24 dBFS.
 const LOUDEST: f64 = 15.848_931_924_611_133;
@@ -22,6 +22,9 @@ fn dbfs(level: f64) -> f64 {
 }
 
 pub fn output(session: &mut Session) -> Result<Outcome, ItemError> {
+    if session.events_only {
+        return Ok(Outcome::skipped(NO_AUDIO.to_owned()));
+    }
     let (buses, instrument) = (session.buses, session.instrument);
     // A new instance, so audio an earlier item left in it is not taken for output of its own.
     let mut chain = session.spawn()?;

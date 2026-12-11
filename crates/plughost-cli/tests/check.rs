@@ -129,6 +129,29 @@ fn midi_effects_have_kinds_of_their_own() {
     }
 }
 
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_midi_effect_without_audio_passes_by_the_events_it_outputs() {
+    let (code, report) = report("plughost-test-routing-note-effect.clap");
+    assert_eq!(code, 0, "{report:#}");
+    let items = report["classes"][0]["items"].as_array().unwrap();
+    let process: Vec<&str> = items
+        .iter()
+        .filter(|item| item["name"] == "process")
+        .map(|item| item["detail"].as_str().unwrap())
+        .collect();
+    assert_eq!(process.len(), 6);
+    // The routing fixture plays the note an octave up, with a controller of the key it received.
+    for detail in process {
+        assert!(
+            detail.contains("at 0 90 48 64, at 0 B0 14 3C"),
+            "{detail}"
+        );
+    }
+    assert_eq!(statuses(&report, "determinism"), ["passed"]);
+    assert_eq!(statuses(&report, "host bypass"), ["skipped"]);
+}
+
 /// A state file in the repository: `delay.plughost-state`, which the CLAP delay saved with its
 /// gain at 0.25, or `delay-unreadable.plughost-state`, of the same class with the gain as a
 /// 32-bit float, which the delay cannot read.

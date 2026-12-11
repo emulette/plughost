@@ -41,9 +41,15 @@ pub struct Session<'a> {
     plugin: &'a PluginRef,
     options: SpawnOptions,
     chain: Option<Chain>,
-    /// Main input and output layouts, as the plugin declares them; `None` input for instruments.
+    /// Main input and output layouts, as the plugin declares them; `None` input for instruments,
+    /// and both `None` for a plugin without audio buses.
     pub buses: (Layout, Layout),
+    /// Whether the plugin plays notes, as an instrument or a plugin without audio does, rather
+    /// than process tones.
     pub instrument: bool,
+    /// Whether the plugin has no audio buses, as a MIDI effect may, so that it is checked by the
+    /// events it outputs.
+    pub events_only: bool,
 }
 
 impl<'a> Session<'a> {
@@ -60,6 +66,16 @@ impl<'a> Session<'a> {
             chain: None,
             buses: (Layout::Stereo, Layout::Stereo),
             instrument,
+            events_only: false,
+        }
+    }
+
+    /// What the plugin takes and gives, once loaded.
+    pub fn shape(&self) -> Shape {
+        Shape {
+            buses: self.buses,
+            instrument: self.instrument,
+            events_only: self.events_only,
         }
     }
 
@@ -69,10 +85,18 @@ impl<'a> Session<'a> {
     }
 
     /// Starts the session's chain and reads the main layouts the plugin declares. A layout the
-    /// plugin leaves undeclared is tried as stereo.
+    /// plugin leaves undeclared is tried as stereo; a plugin without audio buses plays notes and
+    /// takes none.
     pub fn load(&mut self) -> Result<(Layout, Layout), Error> {
         let mut chain = self.spawn()?;
-        self.buses = main_layouts(&mut chain, self.instrument)?;
+        let buses = chain.audio_buses(0)?;
+        if buses.is_empty() {
+            self.events_only = true;
+            self.instrument = true;
+            self.buses = (Layout::None, Layout::None);
+        } else {
+            self.buses = layouts_of(&buses, self.instrument);
+        }
         self.chain = Some(chain);
         Ok(self.buses)
     }
@@ -97,7 +121,11 @@ impl<'a> Session<'a> {
 /// The main input and output layouts the plugin of the chain's first slot declares, `None` input
 /// for an instrument. A layout the plugin leaves undeclared is taken as stereo.
 pub fn main_layouts(chain: &mut Chain, instrument: bool) -> Result<(Layout, Layout), Error> {
-    let buses = chain.audio_buses(0)?;
+    Ok(layouts_of(&chain.audio_buses(0)?, instrument))
+}
+
+/// The main input and output layouts among `buses`, as [`main_layouts`] gives them.
+fn layouts_of(buses: &[plughost::AudioBusInfo], instrument: bool) -> (Layout, Layout) {
     let main = |direction| {
         buses
             .iter()
@@ -110,7 +138,7 @@ pub fn main_layouts(chain: &mut Chain, instrument: bool) -> Result<(Layout, Layo
         None => Layout::Stereo,
     };
     let output = main(AudioDirection::Output).unwrap_or(Layout::Stereo);
-    Ok((input, output))
+    (input, output)
 }
 
 /// Prepares the chain at `sample_rate`, and refuses a latency too long to render.
@@ -148,6 +176,23 @@ pub fn render_input(
     frames: usize,
     instrument: bool,
 ) -> Result<Vec<Vec<f32>>, Error> {
+    Ok(render_all(chain, input, frames, instrument)?.channels)
+}
+
+/// Renders middle C for the first half of `frames`, without a tail, and returns the output
+/// events.
+pub fn render_events(chain: &mut Chain, frames: usize) -> Result<Events, Error> {
+    Ok(render_all(chain, &[], frames, true)?.events)
+}
+
+/// Renders `input`, or for an instrument middle C for the first half, without a tail, and
+/// returns the output audio and events.
+fn render_all(
+    chain: &mut Chain,
+    input: &[Vec<f32>],
+    frames: usize,
+    instrument: bool,
+) -> Result<plughost::Rendered<f32>, Error> {
     let notes = if instrument {
         Events::from_iter([
             Event::note_on(0, 0, 60, 100),
@@ -158,11 +203,43 @@ pub fn render_input(
     };
     let slices: Vec<&[f32]> = input.iter().map(Vec::as_slice).collect();
     let options = RenderOptions::new(TailPolicy::Reported, 0.0);
-    Ok(render(chain, &slices, frames, &notes, &options)?.channels)
+    render(chain, &slices, frames, &notes, &options)
+}
+
+/// A second of a plugin's output: its audio, or for a plugin without audio buses, its output
+/// events.
+#[derive(PartialEq)]
+pub enum Output {
+    Audio(Vec<Vec<f32>>),
+    Events(Events),
+}
+
+/// What a session's plugin takes and gives, which says how to render and compare its output.
+#[derive(Clone, Copy)]
+pub struct Shape {
+    buses: (Layout, Layout),
+    instrument: bool,
+    events_only: bool,
+}
+
+/// Renders a second of tones, or of a note, at `sample_rate` into what the plugin's output is
+/// compared by.
+pub fn render_output(chain: &mut Chain, shape: Shape, sample_rate: f64) -> Result<Output, Error> {
+    if shape.events_only {
+        Ok(Output::Events(render_events(chain, sample_rate as usize)?))
+    } else {
+        Ok(Output::Audio(render_signal(
+            chain,
+            shape.buses,
+            shape.instrument,
+            sample_rate,
+            1.0,
+        )?))
+    }
 }
 
 /// Renders `seconds` of tones, or of the instrument's note, at `sample_rate`.
-pub fn render_signal(
+fn render_signal(
     chain: &mut Chain,
     buses: (Layout, Layout),
     instrument: bool,

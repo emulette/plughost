@@ -276,7 +276,8 @@ static COUNTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 /// restarted each time it activates.
 static RESTART_ON_ACTIVATE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
-/// The `routing-note-effect` bundle declares the `note-effect` feature instead of `audio-effect`.
+/// The `routing-note-effect` bundle declares the `note-effect` feature instead of `audio-effect`
+/// and has no audio ports.
 static NOTE_EFFECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub struct RoutingEntry(SinglePluginEntry<Fixture>);

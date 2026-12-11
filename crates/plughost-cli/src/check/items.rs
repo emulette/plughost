@@ -3,14 +3,15 @@
 
 use std::time::Instant;
 
-use plughost::{FailureKind, ParameterInfo, PluginState, StatePurpose, Tail};
+use plughost::{Events, FailureKind, ParameterInfo, PluginState, StatePurpose, Tail};
 
 use super::session::{
-    ItemError, Session, difference, peak, prepare, render_input, render_signal, stream, tones,
+    ItemError, Session, difference, peak, prepare, render_events, render_input, render_output,
+    stream, tones,
 };
 use crate::errors::{
-    BYPASS_CHANGED, NO_EDIT_RESTORED, NOT_CLEARED, NOT_DETERMINISTIC, READ_BACK, STATE_CHANGED,
-    STATE_NOT_RESTORED,
+    BYPASS_CHANGED, EVENTS_NOT_DETERMINISTIC, NO_AUDIO, NO_EDIT_RESTORED, NOT_CLEARED,
+    NOT_DETERMINISTIC, READ_BACK, STATE_CHANGED, STATE_NOT_RESTORED,
 };
 use crate::report::Status;
 
@@ -81,8 +82,18 @@ pub fn load(session: &mut Session) -> Result<Outcome, ItemError> {
 pub fn process(session: &mut Session, sample_rate: f64) -> Result<Outcome, ItemError> {
     let buses = session.buses;
     let instrument = session.instrument;
+    let events_only = session.events_only;
     let chain = session.prepare(sample_rate)?;
     let frames = sample_rate as usize;
+    if events_only {
+        let events = render_events(chain, frames)?;
+        return Ok(Outcome::passed(format!(
+            "latency {} samples, {} output events for a note{}",
+            chain.latency(),
+            events.len(),
+            first_events(&events)
+        )));
+    }
     let input = tones(buses.0.channels(), sample_rate, frames);
     // Rendering fails on NaN or infinite output, so what it returns is finite.
     let output = render_input(chain, &input, frames, instrument)?;
@@ -92,6 +103,28 @@ pub fn process(session: &mut Session, sample_rate: f64) -> Result<Outcome, ItemE
         tail(chain.tail()),
         peak(&output)
     )))
+}
+
+/// The first output events, as `: at <offset> <bytes>, ...`, or nothing for none.
+fn first_events(events: &Events) -> String {
+    const SHOWN: usize = 4;
+    let shown: Vec<String> = events
+        .iter()
+        .take(SHOWN)
+        .map(|event| match event.data.to_midi() {
+            Some([status, first, second]) => {
+                format!("at {} {status:02X} {first:02X} {second:02X}", event.offset)
+            }
+            None => format!("at {} {:?}", event.offset, event.data),
+        })
+        .collect();
+    if shown.is_empty() {
+        String::new()
+    } else if events.len() > SHOWN {
+        format!(": {}, ...", shown.join(", "))
+    } else {
+        format!(": {}", shown.join(", "))
+    }
 }
 
 /// The reported latency and tail, and a latency change the plugin reports while it processes,
@@ -161,7 +194,7 @@ pub fn editable(
 /// Edits a parameter, saves the state for `purpose`, and restores it into a new instance, which
 /// must have the edit: its value, or its output where the controller's value lags.
 pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, ItemError> {
-    let (buses, instrument) = (session.buses, session.instrument);
+    let (buses, shape) = (session.buses, session.shape());
     let chain = session.prepare(RATE)?;
     let unedited = match chain.save_state(0, purpose) {
         Err(error) if error.kind() == FailureKind::Unsupported => {
@@ -178,7 +211,7 @@ pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, It
         ));
     }
     prepare(&mut baseline, buses, RATE)?;
-    let unedited_output = render_signal(&mut baseline, buses, instrument, RATE, 1.0)?;
+    let unedited_output = render_output(&mut baseline, shape, RATE)?;
     drop(baseline);
     for (parameter, before) in candidates.into_iter().take(EDITS) {
         let expected = edited_value(&parameter, before);
@@ -198,12 +231,10 @@ pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, It
         }
         // The controller's value can lag: output that matches the edited instance and differs
         // from the unedited one also shows the edit was restored.
-        let restored_output = render_signal(&mut fresh, buses, instrument, RATE, 1.0)?;
+        let restored_output = render_output(&mut fresh, shape, RATE)?;
         let chain = session.prepare(RATE)?;
-        let edited_output = render_signal(chain, buses, instrument, RATE, 1.0)?;
-        if difference(&edited_output, &restored_output) == 0.0
-            && difference(&restored_output, &unedited_output) > 0.0
-        {
+        let edited_output = render_output(chain, shape, RATE)?;
+        if edited_output == restored_output && restored_output != unedited_output {
             return Ok(Outcome::passed(format!(
                 "\"{}\" restored: the new instance sounds edited",
                 parameter.title
@@ -217,7 +248,7 @@ pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, It
 /// instance's state, and restores it into another, which must be the same: its parameters, or
 /// where they differ, as plugins that store values with reduced precision do, its output.
 pub fn state_file(session: &mut Session, state: &PluginState) -> Result<Outcome, ItemError> {
-    let (buses, instrument) = (session.buses, session.instrument);
+    let (buses, shape) = (session.buses, session.shape());
     let mut restored = session.spawn()?;
     if let Err(error) = restored.restore_state(0, state, StatePurpose::Project) {
         return Ok(Outcome::failed(format!(
@@ -252,10 +283,10 @@ pub fn state_file(session: &mut Session, state: &PluginState) -> Result<Outcome,
             parameters.len()
         )));
     }
-    let first = render_signal(&mut restored, buses, instrument, RATE, 1.0)?;
-    let second = render_signal(&mut again, buses, instrument, RATE, 1.0)?;
+    let first = render_output(&mut restored, shape, RATE)?;
+    let second = render_output(&mut again, shape, RATE)?;
     let differing = differing.join(", ");
-    Ok(if difference(&first, &second) == 0.0 {
+    Ok(if first == second {
         Outcome::passed(format!(
             "restored; {differing} differ after saving and restoring again, the output does not"
         ))
@@ -266,6 +297,9 @@ pub fn state_file(session: &mut Session, state: &PluginState) -> Result<Outcome,
 
 /// Reset clears the audio the plugin holds, down to its own output for silence.
 pub fn reset(session: &mut Session) -> Result<Outcome, ItemError> {
+    if session.events_only {
+        return Ok(Outcome::skipped(NO_AUDIO.to_owned()));
+    }
     let (buses, instrument) = (session.buses, session.instrument);
     let chain = session.prepare(RATE)?;
     // Some plugins make sound of their own with no input (analog noise emulation); a fresh
@@ -289,8 +323,9 @@ pub fn reset(session: &mut Session) -> Result<Outcome, ItemError> {
 /// comes out the same in every bit. Each format's reset starts processing over, so output that
 /// changes from one render to the next comes from unseeded random numbers, the clock, or state
 /// such as an LFO's phase that reset leaves running. The render removes the latency and renders
-/// no tail, so both outputs are as long as the input. A reset that failed, as `reset_failed`
-/// says, is left to `reset`, so it does not fail twice.
+/// no tail, so both outputs are as long as the input. A plugin without audio buses is judged by
+/// the events it outputs for a note, which no latency moves. A reset that failed, as
+/// `reset_failed` says, is left to `reset`, so it does not fail twice.
 pub fn determinism(session: &mut Session, reset_failed: bool) -> Result<Outcome, ItemError> {
     if reset_failed {
         return Ok(Outcome::skipped(
@@ -298,8 +333,31 @@ pub fn determinism(session: &mut Session, reset_failed: bool) -> Result<Outcome,
         ));
     }
     let (buses, instrument) = (session.buses, session.instrument);
+    let events_only = session.events_only;
     let chain = session.prepare(RATE)?;
     let frames = RATE as usize;
+    if events_only {
+        let mut renders = Vec::new();
+        for _ in 0..3 {
+            chain.reset()?;
+            renders.push(render_events(chain, frames)?);
+        }
+        let (first, second) = (&renders[1], &renders[2]);
+        return Ok(if first == second {
+            Outcome::passed(format!(
+                "two renders after a reset output the same {} events",
+                first.len()
+            ))
+        } else {
+            Outcome::warning(format!(
+                "{EVENTS_NOT_DETERMINISTIC}: {} events{}, then {} events{}",
+                first.len(),
+                first_events(first),
+                second.len(),
+                first_events(second)
+            ))
+        });
+    }
     let input = tones(buses.0.channels(), RATE, frames);
     // The first render after preparing is the first audio since the plugin was activated and
     // started processing, which a plugin may fade in from; it is left out, so both compared
@@ -340,6 +398,9 @@ pub fn determinism(session: &mut Session, reset_failed: bool) -> Result<Outcome,
 /// With the host bypass on, the main output is the main input delayed by the latency, which a
 /// render removes.
 pub fn host_bypass(session: &mut Session) -> Result<Outcome, ItemError> {
+    if session.events_only {
+        return Ok(Outcome::skipped(NO_AUDIO.to_owned()));
+    }
     if session.instrument {
         return Ok(Outcome::skipped(
             "instruments have no main input".to_owned(),

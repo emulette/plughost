@@ -7,7 +7,7 @@ use plughost::{AutomationEvent, ParameterChange};
 
 use super::items::{BYPASS_TOLERANCE, Outcome, RATE, editable, edited_value};
 use super::session::{ItemError, Session, difference, finite, prepare, process_blocks, tones};
-use crate::errors::{AUTOMATION_BLOCK_DEPENDENT, BLOCK_SIZE_DEPENDENT, NON_FINITE};
+use crate::errors::{AUTOMATION_BLOCK_DEPENDENT, BLOCK_SIZE_DEPENDENT, NO_AUDIO, NON_FINITE};
 
 /// The block sizes processed, each over and over: the prepared largest, a small one, and sizes
 /// that change at every block, odd and single frames among them, and lengths from 1 to 512, all
@@ -35,6 +35,9 @@ enum Comparison {
 }
 
 pub fn block_sizes(session: &mut Session) -> Result<Outcome, ItemError> {
+    if session.events_only {
+        return Ok(Outcome::skipped(NO_AUDIO.to_owned()));
+    }
     Ok(match compare(session, &[]) {
         Comparison::Failed(outcome) => outcome,
         Comparison::LatencyChanged(name) => Outcome::passed(format!(
@@ -57,6 +60,9 @@ pub fn block_automation(
     session: &mut Session,
     block_size_dependent: bool,
 ) -> Result<Outcome, ItemError> {
+    if session.events_only {
+        return Ok(Outcome::skipped(NO_AUDIO.to_owned()));
+    }
     if block_size_dependent {
         return Ok(Outcome::skipped(
             "the output depends on the block sizes without a parameter change, as block sizes reports"

@@ -9,6 +9,9 @@ pub const SCAN_CRASHED: &str = "the scan helper crashed";
 pub const WRITE: &str = "could not write the report";
 pub const NO_EDIT_RESTORED: &str = "no edited parameter was restored";
 pub const NOT_CLEARED: &str = "reset left audio above the plugin's idle output";
+pub const NO_AUDIO: &str = "the plugin has no audio buses; it is checked by its output events";
+pub const EVENTS_NOT_DETERMINISTIC: &str =
+    "the output events differ between two renders of the same note, each after a reset";
 pub const NOT_DETERMINISTIC: &str =
     "the output differs between two renders of the same input, each after a reset";
 pub const BYPASS_CHANGED: &str = "the host-bypassed output differs from the input";
