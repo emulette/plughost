@@ -8,14 +8,16 @@ use midly::MetaMessage;
 use midly::num::u4;
 use midly::{MidiMessage, Smf, TrackEventKind};
 use plughost::file::{
-    FileError, FileInputs, FileOptions, MidiOptions, MidiPorts, OutputEvents, WavFormat,
-    WavOptions, render_files_with_events, render_midi, render_midi_with_events, render_wav,
+    AutomationPoint, AutomationTime, FileError, FileInputs, FileOptions, JobError, JobEvents,
+    MidiOptions, MidiPorts, OutputEvents, RenderJob, WavFormat, WavOptions,
+    render_files_with_events, render_midi, render_midi_with_events, render_wav,
 };
 use plughost::{
     AudioBusConfig, AudioDirection, AudioInputRoute, AudioSource, AutomationEvent, BlockContext,
-    Chain, Event, EventInputRoute, EventSource, Events, InputError, Layout, ParameterChange,
-    PluginFormat, RenderOptions, RenderStatus, RoutedChainConfig, SampleFormat, SlotAudioConfig,
-    SlotEventConfig, Tail, TailPolicy,
+    Chain, ChainDefinition, DefinitionError, Event, EventInputRoute, EventSource, Events,
+    InputError, Layout, ParameterAddress, ParameterChange, PluginFormat, PluginId, RenderOptions,
+    RenderStatus, RoutedChainConfig, SampleFormat, SlotAudioConfig, SlotDefinition,
+    SlotEventConfig, SpawnOptions, Tail, TailPolicy,
 };
 
 mod support;
@@ -779,4 +781,169 @@ fn audio_a_midi_file_and_automation_render_as_the_same_inputs_block_by_block() {
             ]
         );
     }
+}
+
+#[test]
+fn a_render_job_reads_its_chain_paths_and_automation_and_refuses_what_it_does_not_know() {
+    let directory = tempfile::tempdir().unwrap();
+    let delay = PluginId::new(
+        PluginFormat::Clap,
+        "com.studio.plughost.test-delay.79000001",
+    );
+    ChainDefinition::new(vec![SlotDefinition::new(delay.clone())])
+        .write(&directory.path().join("chain.json"))
+        .unwrap();
+    let job = RenderJob::parse(
+        r#"{
+            // A job written by hand.
+            schema: 1,
+            chain: "chain.json",
+            midi: "song.mid",
+            automation: [
+                {slot: 0, title: "Gain", value: 0, beat: 2.5},
+                {slot: 0, id: 0, value: 1, sample: 0},
+            ],
+            output: "song.wav",
+            events: {file: "events.mid", slot: 0},
+            tail: "reported",
+            max_tail_seconds: 2,
+            format: "float32",
+            tempo: 90,
+        }"#,
+        directory.path(),
+    )
+    .unwrap();
+    assert_eq!(job.chain.slots, [SlotDefinition::new(delay.clone())]);
+    assert_eq!(job.midi.as_deref(), Some(Path::new("song.mid")));
+    assert_eq!(
+        job.automation,
+        [
+            AutomationPoint::new(
+                0,
+                ParameterAddress::Title("Gain".to_owned()),
+                0.0,
+                AutomationTime::Beat(2.5)
+            ),
+            AutomationPoint::new(0, ParameterAddress::Id(0), 1.0, AutomationTime::Sample(0)),
+        ]
+    );
+    assert_eq!(job.events, Some(JobEvents::new("events.mid").with_slot(0)));
+    assert_eq!(job.render, RenderOptions::new(TailPolicy::Reported, 2.0));
+    assert_eq!(
+        (job.format, job.tempo, job.audio),
+        (Some(WavFormat::Float32), 90.0, None)
+    );
+
+    // The chain inline, and defaults for what the job leaves out.
+    let inline = RenderJob::parse(
+        r#"{schema: 1, output: "out.wav", chain: {schema: 1, slots: [
+            {plugin: {format: "clap", class_id: "com.studio.plughost.test-delay.79000001"}},
+        ]}}"#,
+        Path::new(""),
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            inline.automation,
+            inline.events,
+            inline.render,
+            inline.tempo
+        ),
+        (Vec::new(), None, RenderOptions::default(), 120.0)
+    );
+
+    let refused = |text: &str| RenderJob::parse(text, directory.path());
+    let chain = r#"chain: "chain.json", output: "out.wav""#;
+    assert!(matches!(
+        refused(&format!("{{schema: 2, {chain}, mix: true}}")),
+        Err(JobError::Schema(2))
+    ));
+    assert!(matches!(
+        refused(r#"{schema: 1, chain: "missing.json", output: "out.wav"}"#),
+        Err(JobError::Chain(DefinitionError::Read(_)))
+    ));
+    for text in [
+        format!("{{schema: 1, {chain}, mix: true}}"),
+        r#"{schema: 1, chain: "chain.json"}"#.to_owned(),
+        format!("{{schema: 1, {chain}, events: {{file: \"e.mid\", slot: 1}}}}"),
+        format!("{{schema: 1, {chain}, automation: [{{slot: 1, id: 0, value: 0, sample: 0}}]}}"),
+        format!("{{schema: 1, {chain}, automation: [{{slot: 0, id: 0, value: 0}}]}}"),
+        format!(
+            "{{schema: 1, {chain}, automation: [{{slot: 0, id: 0, value: 0, sample: 0, beat: 0}}]}}"
+        ),
+        format!("{{schema: 1, {chain}, automation: [{{slot: 0, value: 0, sample: 0}}]}}"),
+        format!("{{schema: 1, {chain}, tail: \"forever\"}}"),
+        format!("{{schema: 1, {chain}, format: \"int12\"}}"),
+        format!("{{schema: 1, {chain}, tempo: NaN}}"),
+        format!("{{schema: 1, {chain}, tempo: -1}}"),
+        format!("{{schema: 1, {chain}, sample_rate: 0}}"),
+        format!("{{schema: 1, {chain}, max_tail_seconds: -1}}"),
+        format!("{{schema: 1, {chain}, automation: [{{slot: 0, id: 0, value: 2, sample: 0}}]}}"),
+        format!("{{schema: 1, {chain}, automation: [{{slot: 0, id: 0, value: 0, beat: -1}}]}}"),
+    ] {
+        assert!(matches!(refused(&text), Err(JobError::Syntax(_))), "{text}");
+    }
+}
+
+#[test]
+#[ignore = "needs helper, the delay, routing and synth fixtures (.ps1 or .sh build scripts)"]
+fn a_render_job_plays_a_midi_effect_into_an_instrument_with_automation_at_beats() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = |name: &str| directory.path().join(name);
+    write_midi(&path("song.mid"), &[conductor(), notes()]);
+    let effect = support::fixture(
+        PluginFormat::Clap,
+        "plughost-test-routing-note-effect",
+        "com.studio.plughost.test-routing",
+    );
+    let plugins = [effect, synth(PluginFormat::Clap), delay(PluginFormat::Clap)];
+    ChainDefinition::new(
+        plugins
+            .iter()
+            .map(|plugin| SlotDefinition::new(plugin.id().clone()))
+            .collect(),
+    )
+    .write(&path("chain.json"))
+    .unwrap();
+    // The delay's gain to 0 at beat 3: tick 288, sample 84 000 by `conductor`'s tempo map, and
+    // 72 000 at its first tempo alone, while the second note sounds.
+    std::fs::write(
+        path("job.json"),
+        r#"{
+            schema: 1,
+            chain: "chain.json",
+            midi: "song.mid",
+            automation: [{slot: 2, title: "Gain", value: 0, beat: 3}],
+            output: "song.wav",
+            events: {file: "events.mid", slot: 0},
+            sample_rate: 48000,
+            tail: "reported",
+            max_tail_seconds: 0,
+        }"#,
+    )
+    .unwrap();
+    let job = RenderJob::read(&path("job.json")).unwrap();
+    let mut chain = job
+        .chain
+        .open(
+            &support::helper(),
+            |id| plugins.iter().find(|plugin| plugin.id() == id).cloned(),
+            &SpawnOptions::default(),
+        )
+        .unwrap();
+    let rendered = job.render(&mut chain).unwrap();
+    assert_eq!(rendered.latency, LATENCY);
+    // The effect's events, its slot's, as it plays them into the synth.
+    assert_eq!(track_messages(&path("events.mid"), 1), routed());
+    let left = &plughost::file::read_wav(&path("song.wav"), 48_000).unwrap()[0];
+    assert!(left[..12_000].iter().all(|sample| *sample == 0.0));
+    assert!(left[12_000] != 0.0);
+    // The delay's gain applies after its delay line, so with its latency removed the change is
+    // heard that much earlier.
+    assert!(left[80_000..83_000].iter().any(|sample| *sample != 0.0));
+    assert!(
+        left[84_000 - LATENCY as usize..]
+            .iter()
+            .all(|sample| *sample == 0.0)
+    );
 }

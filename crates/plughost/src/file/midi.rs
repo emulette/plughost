@@ -157,6 +157,11 @@ impl Song {
         })
     }
 
+    /// The sample `beat` quarter notes from the start falls on by the song's tempo map.
+    pub fn beat_sample(&self, beat: f64) -> Result<u64, FileError> {
+        Ok(self.map.clock.beat_sample(beat)?)
+    }
+
     /// A song without messages or length at `rate` samples a second, at `tempo` microseconds per
     /// quarter note in 4/4 throughout, whose tempo map has [`FIXED_DIVISION`] ticks a quarter
     /// note and holds a `tempo` other than [`DEFAULT_TEMPO`] at tick 0.
@@ -484,6 +489,31 @@ impl Clock {
             .ok()
             .and_then(|ticks| first.checked_add(ticks))
             .ok_or(MidiProblem::Length)
+    }
+
+    /// The sample `beat` quarter notes from the start falls on, rounded to the nearest; a beat
+    /// past the last tempo change keeps its tempo.
+    fn beat_sample(&self, beat: f64) -> Result<u64, MidiProblem> {
+        let segment = &self.segments[self
+            .segments
+            .partition_point(|segment| segment.quarters <= beat)
+            .max(1)
+            - 1];
+        let start = match self.ticks {
+            Ticks::PerQuarter(per_quarter) => segment.elapsed as f64 / (per_quarter as f64 * 1e6),
+            Ticks::PerSecond {
+                numerator,
+                denominator,
+            } => segment.tick as f64 * denominator as f64 / numerator as f64,
+        };
+        let seconds = start + (beat - segment.quarters) * f64::from(segment.tempo) / 1e6;
+        let sample = (seconds * self.rate as f64).round();
+        // A float past `u64::MAX` saturates in the cast, so it is refused before.
+        if sample.is_finite() && (0.0..u64::MAX as f64).contains(&sample) {
+            Ok(sample as u64)
+        } else {
+            Err(MidiProblem::Length)
+        }
     }
 
     /// The quarter notes before `tick`.

@@ -22,7 +22,7 @@ const MAX_TEMPO: f64 = 16_777_215.0;
 
 /// `tempo` quarter notes a minute as whole microseconds per quarter note, as a Standard MIDI File
 /// holds it.
-fn quarter_length(tempo: f64) -> Result<u32, FileError> {
+pub(super) fn quarter_length(tempo: f64) -> Result<u32, FileError> {
     let micros = (60e6 / tempo).round();
     if tempo.is_finite() && tempo > 0.0 && (1.0..=MAX_TEMPO).contains(&micros) {
         Ok(micros as u32)

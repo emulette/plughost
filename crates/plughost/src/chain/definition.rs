@@ -72,6 +72,15 @@ impl ChainDefinition {
         stored::parse(text, directory)
     }
 
+    /// Reads a definition already parsed from JSON or JSON5, as [`Self::parse`] does.
+    #[cfg(feature = "file")]
+    pub(crate) fn from_value(
+        value: serde_json::Value,
+        directory: &Path,
+    ) -> Result<ChainDefinition, DefinitionError> {
+        stored::from_value(value, directory)
+    }
+
     /// Reads the definition file at `path`, in which a state file's relative path counts from
     /// the file's directory when the chain opens.
     ///

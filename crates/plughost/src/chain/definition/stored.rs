@@ -117,6 +117,13 @@ fn syntax(error: &dyn std::fmt::Display) -> DefinitionError {
 
 pub fn parse(text: &str, directory: &Path) -> Result<ChainDefinition, DefinitionError> {
     let value: serde_json::Value = json5::from_str(text).map_err(|error| syntax(&error))?;
+    from_value(value, directory)
+}
+
+pub fn from_value(
+    value: serde_json::Value,
+    directory: &Path,
+) -> Result<ChainDefinition, DefinitionError> {
     // A later schema is reported as such, before its new fields are refused as unknown.
     let schema = value
         .get("schema")

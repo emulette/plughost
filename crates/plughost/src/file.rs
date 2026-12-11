@@ -21,6 +21,7 @@ mod combined;
 mod errors;
 #[cfg(any(test, fuzzing))]
 pub(crate) mod fuzz;
+mod job;
 mod midi;
 mod resample;
 mod wav;
@@ -29,6 +30,7 @@ use std::cell::RefCell;
 use std::path::Path;
 
 pub use errors::FileError;
+pub use job::{AutomationPoint, AutomationTime, JobError, JobEvents, RENDER_JOB_SCHEMA, RenderJob};
 
 use crate::{
     AutomationEvent, Chain, ChannelAdaptation, Delivery, Error, Events, Layout, Process,

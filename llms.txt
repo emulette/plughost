@@ -172,6 +172,9 @@ its arguments, starting with the helper executable.
   writes output events as `render_midi_with_events` does, with that tempo map. All return
   `WavRendered`: the frames written and the tail's among them at the output's rate, and the
   latency removed at the chain's rate.
+  `RenderJob::read` reads a render job, a JSON5 file holding a chain definition or its path, the
+  audio and MIDI files, automation at samples or beats, the output and an events slot; open
+  `job.chain` and call `job.render(&mut chain)`.
   `read_wav` reads a file at a rate; `wav_info` reads its header. Files are RIFF WAV files or,
   past 4 GiB of data, RF64 files, which are read alike; an output is written as RF64 only when
   its data passes what RIFF's 32-bit sizes count.
