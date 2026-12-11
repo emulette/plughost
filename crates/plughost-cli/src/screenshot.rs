@@ -244,26 +244,30 @@ pub struct Png {
 /// cannot be written fails at once.
 pub fn create(path: &Path) -> Result<Png, ToolError> {
     static CREATED: AtomicU64 = AtomicU64::new(0);
-    let mut name = path
+    let name = path
         .file_name()
-        .ok_or_else(|| ToolError::message(format!("{PNG_PATH} {}", path.display())))?
-        .to_owned();
-    let count = CREATED.fetch_add(1, Ordering::Relaxed);
-    name.push(OsString::from(format!(
-        ".{}-{count}.partial",
-        std::process::id()
-    )));
-    let partial = path.with_file_name(name);
-    let file = File::options()
-        .write(true)
-        .create_new(true)
-        .open(&partial)
-        .map_err(|error| ToolError::new(PNG_WRITE, &error))?;
-    Ok(Png {
-        file: Some(file),
-        partial,
-        path: path.to_owned(),
-    })
+        .ok_or_else(|| ToolError::message(format!("{PNG_PATH} {}", path.display())))?;
+    // A run that was interrupted leaves its file, which a later process of the same ID passes.
+    loop {
+        let count = CREATED.fetch_add(1, Ordering::Relaxed);
+        let mut partial = name.to_owned();
+        partial.push(OsString::from(format!(
+            ".{}-{count}.partial",
+            std::process::id()
+        )));
+        let partial = path.with_file_name(partial);
+        match File::options().write(true).create_new(true).open(&partial) {
+            Ok(file) => {
+                return Ok(Png {
+                    file: Some(file),
+                    partial,
+                    path: path.to_owned(),
+                });
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(ToolError::new(PNG_WRITE, &error)),
+        }
+    }
 }
 
 impl Png {

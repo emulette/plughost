@@ -222,6 +222,7 @@ fn an_agent_scans_checks_sets_renders_measures_and_pictures_plugins_through_mcp_
     // arguments; one that mixes them is refused before it does anything, not left half read.
     let delay_bundle = folder.join("plughost-test-delay.clap");
     let written = path("mixed.out");
+    let other = path("mixed.png");
     let mixed = [
         (
             "state",
@@ -237,12 +238,12 @@ fn an_agent_scans_checks_sets_renders_measures_and_pictures_plugins_through_mcp_
         ),
         (
             "screenshot",
-            json!({"arguments": [delay_bundle], "out": written}),
+            json!({"arguments": [delay_bundle, "--out", other], "out": written}),
         ),
     ];
     for (tool, arguments) in mixed {
         client.fail(tool, arguments, tool);
-        assert!(!written.exists(), "{tool}");
+        assert!(!written.exists() && !other.exists(), "{tool}");
     }
     let unread = json!({"handle": handle, "arguments": [delay_bundle], "set": ["0=0.9"]});
     client.fail("params", unread, "params");
