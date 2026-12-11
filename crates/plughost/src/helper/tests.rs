@@ -13,7 +13,7 @@ fn transferring_to_an_exited_helper_reports_its_exit() {
     let path = target.join("helper/plughost-helper.exe");
     #[cfg(target_os = "macos")]
     let path = target.join("helper/PlughostHelper.app/Contents/MacOS/plughost-helper");
-    let mut helper = Helper::spawn(&path, Mode::Host).unwrap();
+    let mut helper = Helper::spawn(&path, Mode::Host, &[]).unwrap();
     helper
         .send(Request::Shutdown, Duration::from_secs(5))
         .unwrap();
@@ -83,7 +83,7 @@ fn editing_controls_return_timing_in_their_own_response() {
         "helper/plughost-helper.exe"
     });
     let timeout = Duration::from_secs(10);
-    let mut helper = Helper::spawn(&path, Mode::Host).unwrap();
+    let mut helper = Helper::spawn(&path, Mode::Host, &[]).unwrap();
     helper
         .load(
             &HostIdentity::default(),
@@ -152,7 +152,7 @@ fn main_thread_ticks_during_queued_requests() {
     let path = target.join("helper/plughost-helper.exe");
     #[cfg(target_os = "macos")]
     let path = target.join("helper/PlughostHelper.app/Contents/MacOS/plughost-helper");
-    let mut helper = Helper::spawn(&path, Mode::Host).unwrap();
+    let mut helper = Helper::spawn(&path, Mode::Host, &[]).unwrap();
     helper
         .load(
             &HostIdentity::default(),

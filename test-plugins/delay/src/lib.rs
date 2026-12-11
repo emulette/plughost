@@ -1115,8 +1115,36 @@ fn mark_exit() {
     }
 }
 
+/// The `support-folder` variant appends its process ID to `plughost-test/load.log` in its
+/// support folder when its module is loaded, finding the folder from `APPDATA` on Windows and
+/// `HOME` elsewhere, as installed plugins do.
+fn log_support_folder() {
+    if variant() != Variant::SupportFolder {
+        return;
+    }
+    let folder = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(std::path::PathBuf::from)
+    } else {
+        std::env::var_os("HOME")
+            .map(|home| std::path::Path::new(&home).join("Library/Application Support"))
+    };
+    let Some(folder) = folder else {
+        return;
+    };
+    let folder = folder.join("plughost-test");
+    std::fs::create_dir_all(&folder).expect(errors::SUPPORT_FOLDER);
+    let mut log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(folder.join("load.log"))
+        .expect(errors::SUPPORT_FOLDER);
+    std::io::Write::write_all(&mut log, format!("{}\n", std::process::id()).as_bytes())
+        .expect(errors::SUPPORT_FOLDER);
+}
+
 #[unsafe(no_mangle)]
 extern "system" fn GetPluginFactory() -> *mut IPluginFactory {
+    log_support_folder();
     if matches!(variant(), Variant::CrashOnScan | Variant::HangOnScan) {
         fail();
     }

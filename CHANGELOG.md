@@ -10,6 +10,10 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 ## Unreleased
 
+### Added
+
+- `SpawnOptions::environment` and `Scanner::environment`: variables set in a chain's or a scan's helper environment on top of the application's, such as `HOME` (or `APPDATA` and `LOCALAPPDATA` on Windows) to move the support folders and logs of the plugins it loads, so a test can give each chain or scan its own without changing the process's environment. Recovered chains keep them.
+
 ### Changed
 
 - Dependencies: walkdir 3 in `plughost` and in `plughost-formats` with its `clap` feature, and windows-sys 0.101 on Windows in `plughost`, `plughost-core` and `plughost-helper`. Neither appears in the public API.

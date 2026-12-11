@@ -7,6 +7,7 @@ mod shared;
 mod slots;
 mod state;
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -134,6 +135,12 @@ pub struct SpawnOptions {
     /// state, and then the chain's calls as its [`Chain::canceller`] does. `None` leaves the start
     /// bounded by the load timeout alone. Recovered chains do not keep it.
     pub canceller: Option<crate::ChainCanceller>,
+    /// Variables set in the helper's environment on top of the application's, such as `HOME`
+    /// (or `APPDATA` and `LOCALAPPDATA` on Windows) to move the support folders and logs of the
+    /// plugins it loads, without changing the application's own environment. A later entry for
+    /// the same name wins. Recovered chains keep them. A name or value the system refuses, such
+    /// as one with a NUL, fails the start with [`Error::HelperStart`].
+    pub environment: Vec<(OsString, OsString)>,
 }
 
 impl SpawnOptions {
@@ -145,6 +152,7 @@ impl SpawnOptions {
             timeouts,
             remote: false,
             canceller: None,
+            environment: Vec::new(),
         }
     }
 }
@@ -160,6 +168,8 @@ pub struct Chain {
     helper: Helper,
     /// Whether the helper runs in remote mode.
     remote: bool,
+    /// Variables set in the helper's environment, kept for recovery.
+    environment: Vec<(OsString, OsString)>,
     plugins: Vec<PluginRef>,
     infos: Vec<PluginInfo>,
     timeouts: Timeouts,
@@ -213,12 +223,13 @@ impl Chain {
             &options.host,
             options.timeouts,
             options.remote,
+            &options.environment,
             options.canceller.as_ref(),
         )
     }
 
-    /// Starts a separate chain of `slots` with this chain's helper, host identity and timeouts,
-    /// as [`Chain::spawn`] does, and prepares it with this chain's configuration when this chain
+    /// Starts a separate chain of `slots` with this chain's helper, host identity, timeouts,
+    /// remote mode and helper environment, as [`Chain::spawn`] does, and prepares it with this chain's configuration when this chain
     /// has one. Take the slots from [`Chain::snapshot`]: each holds the slot's plugin, its state
     /// saved with [`plughost_core::StatePurpose::Project`], its native bypass and its host
     /// bypass; for the plugins' initial states, take [`Chain::references`]. The slots are not checked against this chain's
@@ -265,6 +276,7 @@ impl Chain {
             &self.identity,
             self.timeouts,
             self.remote,
+            &self.environment,
             canceller,
         )?;
         if let Some(config) = &self.config {
@@ -880,6 +892,7 @@ fn start(
     host: &HostIdentity,
     timeouts: Timeouts,
     remote: bool,
+    environment: &[(OsString, OsString)],
     canceller: Option<&crate::ChainCanceller>,
 ) -> Result<Chain, Error> {
     if remote && !cfg!(target_os = "macos") {
@@ -905,12 +918,13 @@ fn start(
     let mode = if remote { Mode::Remote } else { Mode::Host };
     let mut process = match canceller {
         Some(canceller) => {
-            let process = Helper::spawn_controlled(helper, mode, &|| canceller.is_cancelled())?
-                .ok_or(Error::Cancelled { slot: None })?;
+            let process =
+                Helper::spawn_controlled(helper, mode, environment, &|| canceller.is_cancelled())?
+                    .ok_or(Error::Cancelled { slot: None })?;
             process.cancel_with(canceller);
             process
         }
-        None => Helper::spawn(helper, mode)?,
+        None => Helper::spawn(helper, mode, environment)?,
     };
     let infos = match process.load(host, plugins, timeouts.load)? {
         Response::Loaded(infos) if infos.len() == plugins.len() => infos,
@@ -930,6 +944,7 @@ fn start(
         helper_path: helper.to_path_buf(),
         helper: process,
         remote,
+        environment: environment.to_vec(),
         plugins: plugins.to_vec(),
         infos,
         timeouts,

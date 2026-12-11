@@ -7,6 +7,7 @@ mod tests;
 mod transport;
 pub use process::{ChainCanceller, HelperMonitor};
 
+use std::ffi::OsString;
 use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::path::Path;
@@ -107,15 +108,21 @@ fn exited(
 }
 
 impl Helper {
-    pub fn spawn(path: &Path, mode: Mode) -> Result<Helper, Error> {
+    pub fn spawn(
+        path: &Path,
+        mode: Mode,
+        environment: &[(OsString, OsString)],
+    ) -> Result<Helper, Error> {
         // The non-cancellable entry point cannot produce a cancelled result.
-        Self::spawn_controlled(path, mode, &|| false).map(Option::unwrap)
+        Self::spawn_controlled(path, mode, environment, &|| false).map(Option::unwrap)
     }
 
-    /// Cancellation reaps a child even before connection/handshake completion.
+    /// Cancellation reaps a child even before connection/handshake completion. `environment` is
+    /// set in the helper's environment on top of the application's.
     pub fn spawn_controlled(
         path: &Path,
         mode: Mode,
+        environment: &[(OsString, OsString)],
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Option<Helper>, Error> {
         if cancelled() {
@@ -152,6 +159,7 @@ impl Helper {
             .arg(&name)
             .arg(format!("{token:x}"))
             .arg(std::process::id().to_string())
+            .envs(environment.iter().map(|(name, value)| (name, value)))
             .env(HELPER_VARIABLE, "1")
             .stdin(stdin)
             // Plugins print to standard output; the application may use its own for data.

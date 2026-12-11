@@ -1352,6 +1352,7 @@ pub struct TestEntry(SinglePluginEntry<TestPlugin>);
 
 impl Entry for TestEntry {
     fn new(bundle_path: Option<&CStr>) -> Result<Self, EntryLoadError> {
+        crate::log_support_folder();
         if matches!(variant(), Variant::CrashOnScan | Variant::HangOnScan) {
             crate::fail();
         }

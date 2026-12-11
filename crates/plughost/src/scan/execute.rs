@@ -21,7 +21,12 @@ impl Scanner {
             return Ok(outcome);
         }
         let stopped = || work.stopped().is_some();
-        let mut helper = match Helper::spawn_controlled(&self.helper, Mode::Scan, &stopped)? {
+        let mut helper = match Helper::spawn_controlled(
+            &self.helper,
+            Mode::Scan,
+            &self.environment,
+            &stopped,
+        )? {
             Some(helper) => helper,
             None => return Ok(work.stopped().unwrap()),
         };

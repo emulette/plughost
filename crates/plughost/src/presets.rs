@@ -28,7 +28,7 @@ pub fn preset_providers(
     if bundle.to_str().is_none() {
         return Err(path_encoding());
     }
-    let mut helper = Helper::spawn(helper, Mode::Scan)?;
+    let mut helper = Helper::spawn(helper, Mode::Scan, &[])?;
     match helper.request(
         Request::PresetProviders {
             bundle: bundle.to_owned(),
@@ -64,7 +64,7 @@ pub fn discover_presets(
     target
         .validate()
         .map_err(|error| Error::Input { slot: None, error })?;
-    let mut helper = Helper::spawn(helper, Mode::Scan)?;
+    let mut helper = Helper::spawn(helper, Mode::Scan, &[])?;
     match helper.request(
         Request::DiscoverPresets {
             bundle: bundle.to_owned(),

@@ -81,6 +81,9 @@ its arguments, starting with the helper executable.
   10 seconds by default), and how long a menu that a remote editor's plugin opens stays open without
   a choice (60 seconds). A timeout bounds how long the helper goes without answering, so loading
   a chain renews it per plugin. Scan stall timeouts are set on `Scanner`.
+- **Helper environment.** `SpawnOptions::environment` and `Scanner::environment` set variables in
+  the helper's environment on top of the application's, such as `HOME` or `APPDATA`, to move a
+  plugin's support folders and logs without changing the application's own environment.
 - **Threads.** Chain methods block until the helper answers; call them from control code.
   `RealtimeEndpoint::process_audio_*` is the only call meant for an audio callback: it never
   waits, locks or allocates. Scan callbacks run on scanner workers and must return promptly.

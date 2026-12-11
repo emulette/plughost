@@ -21,3 +21,4 @@ pub const STALL_CONNECT: &str = "the stall fixture could not announce entry to i
 pub const EXIT_MARKER: &str = "could not create the module exit marker";
 #[cfg(target_os = "macos")]
 pub const BITMAP: &str = "AppKit could not create the test cursor's bitmap";
+pub const SUPPORT_FOLDER: &str = "could not write the support folder log";

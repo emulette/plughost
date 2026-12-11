@@ -16,6 +16,7 @@ pub use policy::{ScanAction, ScanPolicy};
 mod run;
 
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -206,6 +207,7 @@ pub struct Scanner {
     exclude_after: u32,
     policy: ScanPolicy,
     host: HostIdentity,
+    environment: Vec<(OsString, OsString)>,
 }
 
 /// A bundle's scan result and the cache entry to keep for it.
@@ -246,6 +248,7 @@ impl Scanner {
             exclude_after: 2,
             policy: ScanPolicy::default(),
             host: HostIdentity::default(),
+            environment: Vec::new(),
         }
     }
 
@@ -257,6 +260,16 @@ impl Scanner {
     #[must_use]
     pub fn host(mut self, host: HostIdentity) -> Scanner {
         self.host = host;
+        self
+    }
+
+    /// Variables set in each scan helper's environment on top of the application's (default:
+    /// none), as [`crate::SpawnOptions::environment`] sets them for a chain's helper. Plugins
+    /// that open their support folders or logs while they load find them from these. Cached
+    /// native results are reused whichever environment inspected them.
+    #[must_use]
+    pub fn environment(mut self, environment: Vec<(OsString, OsString)>) -> Scanner {
+        self.environment = environment;
         self
     }
 

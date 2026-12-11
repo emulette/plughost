@@ -53,10 +53,11 @@ pub enum Variant {
     UnseededNoise,
     MidiLearn,
     BusyProcess,
+    SupportFolder,
 }
 
 /// Module file name (without extension), class ID suffix, and plugin name of each variant.
-const VARIANTS: [(Variant, &str, u32, &str); 45] = [
+const VARIANTS: [(Variant, &str, u32, &str); 46] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -326,6 +327,12 @@ const VARIANTS: [(Variant, &str, u32, &str); 45] = [
         "plughost-test-busy-process",
         0x7900002D,
         "plughost test busy process",
+    ),
+    (
+        Variant::SupportFolder,
+        "plughost-test-support-folder",
+        0x7900002E,
+        "plughost test support folder",
     ),
 ];
 
