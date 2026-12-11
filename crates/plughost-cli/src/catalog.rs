@@ -145,7 +145,8 @@ pub struct ListArguments {
 struct Bundle {
     path: String,
     /// `found`, `not_inspected`, `blocked`, `unsupported_architecture`, `invalid_bundle`,
-    /// `failed`, `crashed`, `timed_out`, `cancelled` or `skipped`.
+    /// `failed`, `crashed`, `timed_out`, `cancelled`, `skipped`, or `other`, for an outcome a
+    /// later plughost library has.
     outcome: &'static str,
     /// Why a failed, crashed scan failed.
     #[serde(skip_serializing_if = "Option::is_none")]

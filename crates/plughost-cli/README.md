@@ -433,8 +433,8 @@ scan. A class has the fields of a class in `check`'s report but `items`.
 
 Both exit with 0 once they have printed what they found, a bundle that failed to scan included:
 `scan` reports its outcome, and `list` leaves it out. `scan` exits with 2 when it cannot run, as
-when the cache cannot be read or written; `list` takes a cache it cannot read as empty, and lists
-its bundles as not inspected. `render --job` and `run --chain` take `--folder` and
+when the cache cannot be read or written; `list` takes a cache it cannot read as empty: it lists
+the classes the bundles' metadata name, and the other bundles as not inspected. `render --job` and `run --chain` take `--folder` and
 `--cache` too, to find their plugins; other calls of `render` and `run` refuse them.
 
 ## params, state and preset
@@ -513,7 +513,8 @@ plughost screenshot (<target> [--class <ID>] [--state <file>] | --chain <file> [
 Opens the plugin's editor without taking the keyboard focus, waits `--wait` milliseconds, 1000 by
 default, for it to draw, and writes a picture of the editor's window as an 8-bit RGBA PNG file in pixels:
 on Windows the inside of the window without its title bar, and on macOS the whole window with it. `--state` restores the plugin from a
-state file first; a chain definition restores its own. A plugin that opens a window of its own
+state file first; a chain definition restores its own, and `--folder` and `--cache` find its
+plugins in the scan cache, as for `params`. A plugin that opens a window of its own
 instead of drawing in plughost's has no window to picture, and the command fails.
 
 On Windows the editor draws into the picture itself, also where other windows cover it. On macOS

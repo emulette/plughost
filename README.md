@@ -71,8 +71,9 @@ Any `.vst3`, `.clap` or `.component` bundle works in place of `au:<class ID>`, f
 `plughost check "C:\Program Files\Common Files\VST3\MyPlugin.vst3"`. `check` tests processing
 at six sample rates, latency, state, reset, bypass, parameters and the editor, and exits 0 when
 everything passed, 1 when something failed and 2 when it could not run, so it fits in CI; `--json`
-prints the report. The other commands print what they did as JSON with `--json` too, in formats
-not yet stable, whose JSON Schemas are in the command's `schemas` folder. `edit` opens the plugin's editor to look at and operate with
+prints the report. The other commands but `mcp` print what they did as JSON with `--json` too
+(`run` with `--seconds <n>`), in formats not yet stable, whose JSON Schemas are in the plughost-cli
+crate's `schemas` folder. `edit` opens the plugin's editor to look at and operate with
 nothing playing and no audio device, until you close its window. `run` plays the plugin through
 the default output device with its editor open and saves the plugin's state when you press Enter;
 `--midi-input` and `--midi-output` play it from a MIDI port and send what it outputs to another.
