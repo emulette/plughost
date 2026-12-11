@@ -144,26 +144,6 @@ fn arguments_that_are_not_the_command_s_and_handles_never_opened_fail_in_the_too
         client.fail(tool, json!({"handle": 7}), schema);
     }
     client.fail("params", json!({"handle": 7, "get": ["0"]}), "params");
-    // A call either works on a handle with the tool's fields or runs the command with its
-    // arguments; one that mixes them is refused, not left half read.
-    let mixed = [
-        ("params", json!({"arguments": ["x.clap"], "set": ["0=0.9"]})),
-        (
-            "state",
-            json!({"handle": 7, "arguments": ["x.clap", "--save", "x.state"]}),
-        ),
-        (
-            "preset",
-            json!({"arguments": ["x.clap"], "export": "x.vstpreset"}),
-        ),
-        (
-            "screenshot",
-            json!({"arguments": ["x.clap"], "out": "x.png"}),
-        ),
-    ];
-    for (tool, arguments) in mixed {
-        client.fail(tool, arguments, tool);
-    }
     client.fail("edit", json!({"handle": 7, "open": true}), "mcp-edit");
 }
 
@@ -236,6 +216,36 @@ fn an_agent_scans_checks_sets_renders_measures_and_pictures_plugins_through_mcp_
     client.session("recover", json!({"handle": handle}), "mcp-open");
     assert_eq!(gain(&mut client), 0.75);
     client.call("state", json!({"handle": handle, "load": state}));
+    assert_eq!(gain(&mut client), 0.5);
+
+    // A call either works on a handle with the tool's fields or runs the command with its
+    // arguments; one that mixes them is refused before it does anything, not left half read.
+    let delay_bundle = folder.join("plughost-test-delay.clap");
+    let written = path("mixed.out");
+    let mixed = [
+        (
+            "state",
+            json!({"handle": handle, "arguments": [delay_bundle, "--save", written]}),
+        ),
+        (
+            "state",
+            json!({"arguments": [delay_bundle], "save": written}),
+        ),
+        (
+            "preset",
+            json!({"arguments": [delay_bundle], "export": written}),
+        ),
+        (
+            "screenshot",
+            json!({"arguments": [delay_bundle], "out": written}),
+        ),
+    ];
+    for (tool, arguments) in mixed {
+        client.fail(tool, arguments, tool);
+        assert!(!written.exists(), "{tool}");
+    }
+    let unread = json!({"handle": handle, "arguments": [delay_bundle], "set": ["0=0.9"]});
+    client.fail("params", unread, "params");
     assert_eq!(gain(&mut client), 0.5);
 
     // No more than 8 chains are open at once, and a closed handle is gone.
