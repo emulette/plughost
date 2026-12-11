@@ -201,8 +201,9 @@ impl Processor {
         }
         let (events, unconvertible) = output_events_buffer.finish();
         if unconvertible > 0 {
-            processor
-                .access_shared_handler(|shared| shared.unconvertible_output_events(unconvertible));
+            processor.access_shared_handler(|shared| {
+                shared.add_unconvertible_output_events(unconvertible)
+            });
         }
         result?;
         events?;

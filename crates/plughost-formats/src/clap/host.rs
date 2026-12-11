@@ -142,6 +142,9 @@ pub struct Shared {
     /// MIDI system messages sent to note ports without a MIDI dialect, not reported yet. The
     /// processing thread counts them without allocating, and the main thread reports them.
     undelivered_system: AtomicU64,
+    /// Output events with no MIDI 1.0 form, not reported yet, counted as the undelivered system
+    /// messages are.
+    unconvertible: AtomicU64,
 }
 
 impl Shared {
@@ -170,6 +173,7 @@ impl Shared {
             pending: Mutex::new(Vec::with_capacity(plughost_core::MAX_BLOCK_EVENTS)),
             pending_dropped: AtomicU64::new(0),
             undelivered_system: AtomicU64::new(0),
+            unconvertible: AtomicU64::new(0),
         }
     }
 
@@ -287,15 +291,25 @@ impl Shared {
         })
     }
 
-    /// Reports, from the processing thread, output events that have no MIDI 1.0 form.
-    pub fn unconvertible_output_events(&self, count: u64) {
-        self.diagnostics.record(
-            DiagnosticSeverity::Warning,
-            &super::errors::unconvertible_output_events(count),
-            Some(&self.plugin),
-            None,
-            None,
-        );
+    /// Counts, on the processing thread, output events that have no MIDI 1.0 form.
+    pub fn add_unconvertible_output_events(&self, count: u64) {
+        self.unconvertible.fetch_add(count, Ordering::Relaxed);
+    }
+
+    /// The diagnostic for the output events with no MIDI 1.0 form counted since the last report,
+    /// if any.
+    pub fn take_unconvertible_output_events(&self) -> Option<Diagnostic> {
+        let count = self.unconvertible.swap(0, Ordering::Relaxed);
+        (count > 0).then(|| {
+            Diagnostic::new(
+                DiagnosticSeverity::Warning,
+                super::errors::unconvertible_output_events(count),
+                Some(self.plugin.clone()),
+                None,
+                None,
+                false,
+            )
+        })
     }
 
     /// Reports something the plugin did against CLAP's rules, which the host did not follow.

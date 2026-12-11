@@ -121,6 +121,61 @@ fn flushing_host_edits_to_an_active_plugin_allocates_nothing_on_its_audio_thread
     assert_eq!(thread.requests.load(Ordering::Relaxed), 0);
 }
 
+#[test]
+#[ignore = "needs routing CLAP fixture"]
+fn output_events_with_no_midi_form_are_counted_without_allocating() {
+    // Makes the fixture send a note on and a parameter value that have no portable form.
+    const MALFORMED: [u8; 4] = [0xF0, 0x7D, 0x7C, 0xF7];
+    const FRAMES: usize = 32;
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-plugins/plughost-test-routing-faults.clap");
+    let mut plugin = Plugin::new(
+        &entry(&path),
+        "com.studio.plughost.test-routing",
+        &HostIdentity::default(),
+    )
+    .unwrap();
+    plugin
+        .prepare(&ProcessConfig::new(
+            48_000.0,
+            FRAMES,
+            SampleFormat::F32,
+            Layout::Stereo,
+            Layout::Stereo,
+        ))
+        .unwrap();
+    let processor = plugin.processor();
+    let events = Events::from_iter([plughost_core::Event::sysex(0, &MALFORMED)]);
+    let input = [0.0f32; FRAMES];
+    let (mut left, mut right) = ([0.0f32; FRAMES], [0.0f32; FRAMES]);
+    let mut produced = Events::for_block();
+    let mut block = || {
+        produced.clear();
+        support::heap_requests(|| {
+            processor.process_audio_f32(
+                &BlockContext::new(FRAMES),
+                &[&input, &input],
+                &mut [&mut left, &mut right],
+                &[],
+                &events,
+                &mut produced,
+            )
+        })
+    };
+    // Starting native processing is outside the measurement.
+    block().0.unwrap();
+    let _ = plugin.take_diagnostics();
+    for _ in 0..2 {
+        let (result, requests) = block();
+        result.unwrap();
+        assert_eq!(requests, 0);
+    }
+    // One report counts the events of both blocks.
+    let diagnostics = plugin.take_diagnostics().records;
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(diagnostics[0].message.ends_with(" 4"), "{diagnostics:?}");
+}
+
 fn blocks<S: ProcessSample>(processor: &dyn BlockProcessor, multiple: bool, value: S) {
     // Starting native processing and thread-local runtime state is outside steady-state measurement.
     for (index, frames) in [512, 512, 1, 127, 0, 511, 512].into_iter().enumerate() {

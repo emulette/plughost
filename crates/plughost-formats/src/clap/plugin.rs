@@ -239,12 +239,19 @@ impl Plugin {
     }
 
     /// Drains messages from the CLAP host log extension, including initialization messages, and
-    /// reports the MIDI system messages note ports without a MIDI dialect dropped.
+    /// reports the output events with no MIDI 1.0 form and the MIDI system messages note ports
+    /// without a MIDI dialect dropped.
     pub(crate) fn take_diagnostics(&self) -> DiagnosticBatch {
         let mut batch = self.diagnostics.take();
-        if let Some(undelivered) = self.shared().take_undelivered_system_messages() {
-            batch.append(DiagnosticBatch::new(vec![undelivered], 0));
-        }
+        let shared = self.shared();
+        let counted = [
+            shared.take_unconvertible_output_events(),
+            shared.take_undelivered_system_messages(),
+        ];
+        batch.append(DiagnosticBatch::new(
+            counted.into_iter().flatten().collect(),
+            0,
+        ));
         batch
     }
 
