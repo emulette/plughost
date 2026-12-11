@@ -7,6 +7,9 @@ mod check;
 mod edit;
 mod errors;
 mod json;
+mod open;
+mod params;
+mod preset;
 mod render;
 mod report;
 mod run;
@@ -47,6 +50,14 @@ enum Command {
     /// List the plugin classes the scan cache and the bundles' metadata name, without loading
     /// plugin code
     List(catalog::ListArguments),
+    /// List a plugin's parameters with their values, read the ones named, and write values,
+    /// keeping them in the chain definition or the state file
+    Params(params::Arguments),
+    /// Load a plugin's state from a state file, or save it to one
+    State(state::Arguments),
+    /// List a plugin's factory presets, select one, load or save a native preset file, and save
+    /// the state that results
+    Preset(preset::Arguments),
 }
 
 impl Command {
@@ -59,6 +70,9 @@ impl Command {
             Command::Render(arguments) => arguments.json.then_some(render::SCHEMA),
             Command::Scan(arguments) => arguments.json.then_some(catalog::SCAN_SCHEMA),
             Command::List(arguments) => arguments.json.then_some(catalog::LIST_SCHEMA),
+            Command::Params(arguments) => arguments.json().then_some(params::SCHEMA),
+            Command::State(arguments) => arguments.json().then_some(state::SCHEMA),
+            Command::Preset(arguments) => arguments.json().then_some(preset::SCHEMA),
         }
     }
 }
@@ -119,6 +133,13 @@ fn main() -> ExitCode {
             }
             Command::Scan(arguments) => catalog::scan(&helper, arguments, &mut io::stdout().lock()),
             Command::List(arguments) => catalog::list(&helper, arguments, &mut io::stdout().lock()),
+            Command::Params(arguments) => {
+                params::params(&helper, arguments, &mut io::stdout().lock())
+            }
+            Command::State(arguments) => state::state(&helper, arguments, &mut io::stdout().lock()),
+            Command::Preset(arguments) => {
+                preset::preset(&helper, arguments, &mut io::stdout().lock())
+            }
         });
     match result {
         Ok(Exit::Passed) => ExitCode::SUCCESS,

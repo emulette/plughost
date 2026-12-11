@@ -1,0 +1,318 @@
+//! `plughost params`: lists a plugin's parameters with their values, reads the ones asked for,
+//! and writes values, keeping them in the chain definition or the state file.
+
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+use plughost::{
+    Chain, ParameterAddress, ParameterInfo, ParameterSetting, ParameterValue, PluginState,
+};
+use serde::Serialize;
+
+use crate::errors::{CHAIN, CHAIN_WRITE, PARAMETER, PARAMETER_NAME, PARAMETER_SETTING, WRITE};
+use crate::json::{self, Class};
+use crate::open::{Definition, Plugin};
+use crate::{Exit, ToolError, state};
+
+/// The schema of `params --json`'s output, counted apart from the other commands' schemas.
+pub const SCHEMA: u32 = 1;
+
+#[derive(clap::Args)]
+pub struct Arguments {
+    #[command(flatten)]
+    plugin: Plugin,
+    /// Read this parameter alone: its ID when it is digits only, its title otherwise; give it
+    /// once for each parameter. Every parameter is read without one
+    #[arg(long, value_name = "PARAMETER")]
+    get: Vec<Address>,
+    /// Write a value, `PARAMETER=VALUE`: the parameter as `--get` takes it, and a normalized
+    /// value from 0 to 1, `plain:<value>` in the plugin's units, or `text:<text>` as the plugin
+    /// shows it. Values are written in order and kept in the chain definition, which is written
+    /// again as JSON, or in `--state`
+    #[arg(long, value_name = "PARAMETER=VALUE")]
+    set: Vec<Setting>,
+    /// State file restored when it exists, and saved after `--set` writes values
+    #[arg(long, value_name = "FILE", conflicts_with = "chain")]
+    state: Option<PathBuf>,
+    /// Print the result as JSON
+    #[arg(long)]
+    json: bool,
+}
+
+impl Arguments {
+    pub fn json(&self) -> bool {
+        self.json
+    }
+}
+
+/// A parameter as `--get` takes it.
+#[derive(Clone, Debug)]
+pub struct Address(pub ParameterAddress);
+
+impl FromStr for Address {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Address, String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(PARAMETER_NAME.to_owned());
+        }
+        Ok(Address(match text.parse::<u64>() {
+            Ok(id) if text.bytes().all(|byte| byte.is_ascii_digit()) => ParameterAddress::Id(id),
+            _ => ParameterAddress::Title(text.to_owned()),
+        }))
+    }
+}
+
+/// A value to write, as `--set` takes it.
+#[derive(Clone, Debug)]
+pub struct Setting(pub ParameterSetting);
+
+impl FromStr for Setting {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Setting, String> {
+        let (address, value) = text
+            .split_once('=')
+            .ok_or_else(|| PARAMETER_SETTING.to_owned())?;
+        let Address(address) = address.parse()?;
+        let value = if let Some(plain) = value.strip_prefix("plain:") {
+            ParameterValue::Plain(
+                plain
+                    .trim()
+                    .parse()
+                    .map_err(|_| PARAMETER_SETTING.to_owned())?,
+            )
+        } else if let Some(text) = value.strip_prefix("text:") {
+            ParameterValue::Text(text.to_owned())
+        } else {
+            let value: f64 = value
+                .trim()
+                .parse()
+                .map_err(|_| PARAMETER_SETTING.to_owned())?;
+            if !(0.0..=1.0).contains(&value) {
+                return Err(PARAMETER_SETTING.to_owned());
+            }
+            ParameterValue::Normalized(value)
+        };
+        Ok(Setting(ParameterSetting::new(address, value)))
+    }
+}
+
+/// A parameter and its value, as the JSON output gives it.
+#[derive(Debug, Serialize)]
+pub struct Parameter {
+    pub id: u64,
+    pub title: String,
+    pub short_title: String,
+    pub units: String,
+    /// The normalized value; `null` when the plugin does not report one.
+    pub value: Option<f64>,
+    /// The value in the plugin's units; `null` when the plugin does not convert it.
+    pub plain: Option<f64>,
+    /// The value as the plugin shows it; `null` when the plugin does not show it.
+    pub text: Option<String>,
+    /// The normalized default; `null` when the format does not give one.
+    pub default: Option<f64>,
+    /// The number of steps; 0 for a continuous parameter.
+    pub steps: u32,
+    pub flags: Vec<&'static str>,
+}
+
+/// Where written values were kept.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kept {
+    /// In the chain definition file.
+    Chain(String),
+    /// In the state file.
+    State(String),
+}
+
+#[derive(Debug, Serialize)]
+struct Listing {
+    class: Class,
+    slot: usize,
+    parameters: Vec<Parameter>,
+    kept: Option<Kept>,
+}
+
+fn flags(info: &ParameterInfo) -> Vec<&'static str> {
+    let flags = info.flags;
+    [
+        (flags.automatable, "automatable"),
+        (flags.discrete, "discrete"),
+        (flags.list, "list"),
+        (flags.read_only, "read-only"),
+        (flags.hidden, "hidden"),
+        (flags.bypass, "bypass"),
+        (flags.program_change, "program-change"),
+    ]
+    .into_iter()
+    .filter_map(|(set, name)| set.then_some(name))
+    .collect()
+}
+
+/// The parameters `addresses` names in `slot`, or all of them for none, with their values.
+pub fn read(
+    chain: &mut Chain,
+    slot: usize,
+    addresses: &[ParameterAddress],
+) -> Result<Vec<Parameter>, ToolError> {
+    let listing = chain
+        .parameters(slot)
+        .map_err(|error| ToolError::new(CHAIN, &error))?;
+    let infos: Vec<ParameterInfo> = listing.iter().map(|(info, _)| info.clone()).collect();
+    let chosen: Vec<usize> = if addresses.is_empty() {
+        (0..listing.len()).collect()
+    } else {
+        let mut chosen = Vec::with_capacity(addresses.len());
+        for address in addresses {
+            let id = id(&infos, address)?;
+            let index = infos
+                .iter()
+                .position(|info| info.id == id)
+                .expect("`id` finds IDs among `infos`");
+            if !chosen.contains(&index) {
+                chosen.push(index);
+            }
+        }
+        chosen
+    };
+    Ok(chosen
+        .into_iter()
+        .map(|index| {
+            let (info, value) = &listing[index];
+            let plain = value.and_then(|value| chain.parameter_to_plain(slot, info.id, value).ok());
+            let text = value.and_then(|value| chain.parameter_text(slot, info.id, value).ok());
+            Parameter {
+                id: info.id,
+                title: info.title.clone(),
+                short_title: info.short_title.clone(),
+                units: info.units.clone(),
+                value: *value,
+                plain,
+                text,
+                default: info.default_value,
+                steps: info.step_count,
+                flags: flags(info),
+            }
+        })
+        .collect())
+}
+
+/// The ID of the parameter `address` names among `infos`.
+fn id(infos: &[ParameterInfo], address: &ParameterAddress) -> Result<u64, ToolError> {
+    match address {
+        ParameterAddress::Id(id) if infos.iter().any(|info| info.id == *id) => Ok(*id),
+        ParameterAddress::Id(id) => Err(ToolError::message(format!("{PARAMETER}: ID {id}"))),
+        ParameterAddress::Title(title) => ParameterInfo::find_by_title(infos, title)
+            .map(|info| info.id)
+            .map_err(|error| ToolError::new(PARAMETER, &error)),
+        _ => Err(ToolError::message(PARAMETER.to_owned())),
+    }
+}
+
+/// Keeps the values `settings` wrote to `slot` in `definition`'s file, in place of the slot's
+/// earlier values of the same parameters: by ID and normalized, as the parameters now read, or
+/// as given for a parameter that reads no value. The file is written as JSON.
+pub fn keep_in_definition(
+    chain: &mut Chain,
+    slot: usize,
+    definition: &mut Definition,
+    settings: &[ParameterSetting],
+) -> Result<Kept, ToolError> {
+    let listing = chain
+        .parameters(slot)
+        .map_err(|error| ToolError::new(CHAIN, &error))?;
+    let infos: Vec<ParameterInfo> = listing.iter().map(|(info, _)| info.clone()).collect();
+    let parameters = &mut definition.chain.slots[slot].parameters;
+    for setting in settings {
+        let written = id(&infos, &setting.parameter)?;
+        parameters.retain(|kept| id(&infos, &kept.parameter).ok() != Some(written));
+        let value = listing
+            .iter()
+            .find(|(info, _)| info.id == written)
+            .and_then(|(_, value)| *value);
+        parameters.push(match value {
+            Some(value) => ParameterSetting::new(
+                ParameterAddress::Id(written),
+                ParameterValue::Normalized(value),
+            ),
+            None => setting.clone(),
+        });
+    }
+    definition
+        .chain
+        .write(&definition.path)
+        .map_err(|error| ToolError::new(CHAIN_WRITE, &error))?;
+    Ok(Kept::Chain(definition.path.display().to_string()))
+}
+
+pub fn params(
+    helper: &Path,
+    arguments: &Arguments,
+    out: &mut dyn Write,
+) -> Result<Exit, ToolError> {
+    let found = arguments.plugin.find(helper)?;
+    let state: Option<PluginState> = match &arguments.state {
+        Some(path) => state::slot(found.plugin(), path)?.0.state,
+        None => None,
+    };
+    let settings: Vec<ParameterSetting> = arguments.set.iter().map(|set| set.0.clone()).collect();
+    let mut opened = found.open(helper, state, &settings)?;
+    let kept = match (&mut opened.definition, &arguments.state) {
+        _ if settings.is_empty() => None,
+        (Some(definition), _) => Some(keep_in_definition(
+            &mut opened.chain,
+            opened.slot,
+            definition,
+            &settings,
+        )?),
+        (None, Some(path)) => {
+            state::save(&mut opened.chain, path)?.then(|| Kept::State(path.display().to_string()))
+        }
+        (None, None) => None,
+    };
+    let addresses: Vec<ParameterAddress> = arguments
+        .get
+        .iter()
+        .map(|address| address.0.clone())
+        .collect();
+    let parameters = read(&mut opened.chain, opened.slot, &addresses)?;
+    let listing = Listing {
+        class: opened.class.clone(),
+        slot: opened.slot,
+        parameters,
+        kept,
+    };
+    let written = if arguments.json {
+        json::write(SCHEMA, &listing, out)
+    } else {
+        write_listing(&listing, out)
+    };
+    written.map_err(|error| ToolError::new(WRITE, &error))?;
+    Ok(Exit::Passed)
+}
+
+fn write_listing(listing: &Listing, out: &mut dyn Write) -> io::Result<()> {
+    writeln!(
+        out,
+        "{} | {} | {}",
+        listing.class.name, listing.class.vendor, listing.class.id
+    )?;
+    for parameter in &listing.parameters {
+        let value = match (parameter.value, &parameter.text) {
+            (Some(value), Some(text)) => format!("{value:.4} ({text})"),
+            (Some(value), None) => format!("{value:.4}"),
+            (None, _) => "no value".to_owned(),
+        };
+        writeln!(out, "  {:>10}  {}: {value}", parameter.id, parameter.title)?;
+    }
+    match &listing.kept {
+        Some(Kept::Chain(path)) => writeln!(out, "values kept in {path}"),
+        Some(Kept::State(path)) => writeln!(out, "state saved to {path}"),
+        None => Ok(()),
+    }
+}

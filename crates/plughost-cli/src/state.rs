@@ -1,14 +1,20 @@
 //! The state file `plughost run` restores the plugin from when it opens and saves at the end, and
-//! `plughost render` restores the plugin from, in plughost's persisted state form.
+//! `plughost render` restores the plugin from, in plughost's persisted state form, and
+//! `plughost state`, which loads and saves it.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use plughost::{Chain, ChainSlot, FailureKind, PluginInfo, PluginRef, PluginState, StatePurpose};
+use serde::Serialize;
 
-use crate::ToolError;
-use crate::errors::{STATE_OTHER_PLUGIN, STATE_READ, STATE_SAVE, STATE_WRITE};
+use crate::errors::{
+    NO_STATE_FILE, STATE_OTHER_PLUGIN, STATE_READ, STATE_SAVE, STATE_WRITE, WRITE,
+};
+use crate::json::{self, Class};
+use crate::open::Plugin;
+use crate::{Exit, ToolError};
 
 const EXTENSION: &str = "plughost-state";
 
@@ -54,9 +60,29 @@ pub fn slot(plugin: &PluginRef, path: &Path) -> Result<(ChainSlot, bool), ToolEr
 /// Saves the plugin's project state to `path`, and says whether it did: a plugin that saves no
 /// state leaves no file.
 pub fn save(chain: &mut Chain, path: &Path) -> Result<bool, ToolError> {
-    match chain.save_state(0, StatePurpose::Project) {
-        Ok(state) => write(Some(&state), path),
-        Err(error) if error.kind() == FailureKind::Unsupported => Ok(false),
+    save_slot(chain, 0, StatePurpose::Project, path)
+}
+
+/// Saves the state for `purpose` of the plugin in `slot` to `path`, and says whether it did: a
+/// plugin that saves no state for it leaves no file.
+pub fn save_slot(
+    chain: &mut Chain,
+    slot: usize,
+    purpose: StatePurpose,
+    path: &Path,
+) -> Result<bool, ToolError> {
+    write(save_state(chain, slot, purpose)?.as_ref(), path)
+}
+
+/// The state for `purpose` of the plugin in `slot`; `None` when the plugin saves none for it.
+pub fn save_state(
+    chain: &mut Chain,
+    slot: usize,
+    purpose: StatePurpose,
+) -> Result<Option<PluginState>, ToolError> {
+    match chain.save_state(slot, purpose) {
+        Ok(state) => Ok(Some(state)),
+        Err(error) if error.kind() == FailureKind::Unsupported => Ok(None),
         Err(error) => Err(ToolError::new(STATE_SAVE, &error)),
     }
 }
@@ -69,6 +95,119 @@ pub fn write(state: Option<&PluginState>, path: &Path) -> Result<bool, ToolError
     };
     fs::write(path, state.to_bytes()).map_err(|error| ToolError::new(STATE_WRITE, &error))?;
     Ok(true)
+}
+
+/// The schema of `state --json`'s output, counted apart from the other commands' schemas.
+pub const SCHEMA: u32 = 1;
+
+/// Which state `state` saves.
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+pub enum Purpose {
+    /// The state a host saves with a project
+    Project,
+    /// The state a preset holds, which a plugin may keep smaller than its project state
+    Preset,
+}
+
+#[derive(clap::Args)]
+pub struct Arguments {
+    #[command(flatten)]
+    plugin: Plugin,
+    /// Restore the plugin from this state file first
+    #[arg(long, value_name = "FILE")]
+    load: Option<PathBuf>,
+    /// Save the plugin's state to this file
+    #[arg(long, value_name = "FILE")]
+    save: Option<PathBuf>,
+    /// The state `--save` saves
+    #[arg(long, value_enum, default_value = "project")]
+    purpose: Purpose,
+    /// Print the result as JSON
+    #[arg(long)]
+    json: bool,
+}
+
+impl Arguments {
+    pub fn json(&self) -> bool {
+        self.json
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct Stated {
+    class: Class,
+    slot: usize,
+    /// The state file restored.
+    loaded: Option<String>,
+    /// The state file written; `null` without `--save` or when the plugin saves no state.
+    saved: Option<String>,
+    /// The size of the state as a state file holds it, in bytes; `null` when the plugin saves
+    /// none.
+    bytes: Option<usize>,
+}
+
+/// `plughost state`: restores the plugin from a state file, saves its state to one, or both.
+pub fn state(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
+    let found = arguments.plugin.find(helper)?;
+    let loaded = match &arguments.load {
+        Some(path) => {
+            let (slot, exists) = slot(found.plugin(), path)?;
+            if !exists {
+                return Err(ToolError::message(format!(
+                    "{NO_STATE_FILE} {}",
+                    path.display()
+                )));
+            }
+            slot.state
+        }
+        None => None,
+    };
+    let mut opened = found.open(helper, loaded, &[])?;
+    let purpose = match arguments.purpose {
+        Purpose::Project => StatePurpose::Project,
+        Purpose::Preset => StatePurpose::Preset,
+    };
+    let state = save_state(&mut opened.chain, opened.slot, purpose)?;
+    let saved = match &arguments.save {
+        Some(path) => write(state.as_ref(), path)?.then(|| path.display().to_string()),
+        None => None,
+    };
+    let stated = Stated {
+        class: opened.class.clone(),
+        slot: opened.slot,
+        loaded: arguments
+            .load
+            .as_ref()
+            .map(|path| path.display().to_string()),
+        saved,
+        bytes: state.map(|state| state.to_bytes().len()),
+    };
+    let written = if arguments.json {
+        json::write(SCHEMA, &stated, out)
+    } else {
+        write_stated(&stated, out)
+    };
+    written.map_err(|error| ToolError::new(WRITE, &error))?;
+    Ok(Exit::Passed)
+}
+
+fn write_stated(stated: &Stated, out: &mut dyn Write) -> io::Result<()> {
+    writeln!(
+        out,
+        "{} | {} | {}",
+        stated.class.name, stated.class.vendor, stated.class.id
+    )?;
+    if let Some(path) = &stated.loaded {
+        writeln!(out, "state restored from {path}")?;
+    }
+    match stated.bytes {
+        Some(bytes) => writeln!(out, "state of {bytes} bytes")?,
+        None => writeln!(out, "the plugin saves no state")?,
+    }
+    if let Some(path) = &stated.saved {
+        writeln!(out, "state saved to {path}")?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

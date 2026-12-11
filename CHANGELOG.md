@@ -23,6 +23,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - `plughost render --job` renders a render job file: a chain of plugins, found by their IDs in the scan cache, with its audio and MIDI files, automation, output and events.
 - `plughost run --chain` plays the one slot of a chain definition, its plugin found in the scan cache, with its parameter values and host bypass, and saves its state to `--state`.
 - `plughost check` checks a plugin without audio buses, such as a MIDI effect, by the events it outputs for a note, and skips the items that compare audio.
+- `plughost params` lists a plugin's parameters and values, reads those named by ID or title, and writes normalized, plain or text values, keeping them in the chain definition or the `--state` file. `plughost state` loads and saves a plugin's state file, and `plughost preset` lists factory presets, selects one, imports and exports native preset files and saves the state that results. Each works on a target or on a slot of a chain definition (`--chain`, `--slot`).
 - `plughost run --midi-learn` passes the MIDI controllers a VST3 plugin's MIDI mapping does not assign to its MIDI learn.
 
 ### Changed

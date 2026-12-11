@@ -420,4 +420,43 @@ Both exit with 0 once they have printed what they found, a bundle that failed to
 when the cache cannot be read or written. `render --job` and `run --chain` take `--folder` and
 `--cache` too, to find their plugins; other calls of `render` and `run` refuse them.
 
+## params, state and preset
+
+```sh
+plughost params <target> | --chain <file> [--slot <index>] [--get <parameter>]... [--set <parameter>=<value>]... [--state <file>] [--json]
+plughost state  <target> | --chain <file> [--slot <index>] [--load <file>] [--save <file>] [--purpose project|preset] [--json]
+plughost preset <target> | --chain <file> [--slot <index>] [--factory <name>] [--import <file>] [--export <file>] [--state <file>] [--json]
+```
+
+Each works on a target, with `--class` to choose one of its classes, or with `--chain` on the slot
+`--slot` (0 by default) of a chain definition, whose plugins `--folder` and `--cache` find in the
+scan cache as `run --chain` finds them.
+
+`params` lists the plugin's parameters with their ID, title, units, value (normalized, in the
+plugin's units, and as the plugin shows it), default, steps and flags, or with `--get` only the
+ones named. A parameter is named by its ID when the name is digits only, and by its title,
+matched exactly, otherwise; a title two parameters share is an error that names their IDs.
+`--set` writes a value: `Gain=0.5` from 0 to 1, `Gain=plain:-6` in the plugin's units, or
+`Gain=text:-6 dB` as the plugin shows it, in the order given, after the state and the
+definition's own values. The values written are kept: in the chain definition, by ID and
+normalized in place of the slot's earlier values of those parameters, the file written again as
+JSON, so a JSON5 file loses its comments; or, for a target, in the `--state` file, which is also
+restored first when it exists. Without either they are read back and not kept.
+
+`state` restores the plugin from the `--load` state file and saves its state, the project state
+or with `--purpose preset` the preset state, to the `--save` state file, and reports its size.
+
+`preset` lists the plugin's factory presets or programs (VST3 and Audio Units; CLAP plugins have
+none), selects the one named `--factory`, loads the native preset file `--import` (`.vstpreset`
+or `.aupreset`), saves the result as the native preset file `--export` and its project state to
+the `--state` file, in that order; nothing is kept in a chain definition. The plugin is prepared
+at 48 kHz, as some formats select factory presets only once prepared.
+
+`--json` prints one object, in a schema of its own (1) with `stable` `false`, as `render`'s, with
+the `class` and the `slot` worked on: `params` adds `parameters` and `kept` (`{"chain": file}`,
+`{"state": file}` or `null`); `state` adds `loaded`, `saved` (`null` when the plugin saves no
+state) and `bytes`; `preset` adds `factory`, each with its `name` and `group`, and `selected`,
+`imported`, `exported` and `state`. They exit with 0 when they did what they were asked and 2
+when they could not.
+
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

@@ -62,7 +62,7 @@ pub fn format_name(format: PluginFormat) -> &'static str {
 }
 
 /// A class a command ran, as each command's JSON output names it.
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Class {
     pub id: String,
     pub format: &'static str,

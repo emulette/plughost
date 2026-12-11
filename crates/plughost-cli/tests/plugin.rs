@@ -1,0 +1,250 @@
+//! `plughost params`, `plughost state` and `plughost preset` on the repository's test plugins,
+//! with the command serving as its own helper. Build the test plugins with
+//! `scripts/build-test-plugins.sh` (`.ps1` on Windows) first.
+
+use std::ffi::OsStr;
+use std::path::PathBuf;
+use std::process::Command;
+
+use serde_json::Value;
+
+mod support;
+
+fn plugins() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins")
+}
+
+/// The JSON `plughost <arguments> --json` prints, after it succeeds.
+fn plughost(arguments: &[&OsStr]) -> Value {
+    let output = Command::new(env!("CARGO_BIN_EXE_plughost"))
+        .args(arguments)
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+/// The normalized value of the parameter titled `title` in `params --json`'s output.
+fn value(listing: &Value, title: &str) -> f64 {
+    listing["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|parameter| parameter["title"] == title)
+        .unwrap()["value"]
+        .as_f64()
+        .unwrap()
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn params_writes_stay_in_the_state_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("delay.plughost-state");
+    let delay = plugins().join("plughost-test-delay.clap");
+    let written = plughost(&[
+        "params".as_ref(),
+        delay.as_os_str(),
+        "--set".as_ref(),
+        "Gain=text:0.3".as_ref(),
+        "--state".as_ref(),
+        state.as_os_str(),
+    ]);
+    assert_eq!(written["schema"], 1);
+    assert_eq!(written["kept"]["state"], state.display().to_string());
+    assert!((value(&written, "Gain") - 0.3).abs() < 1e-6);
+
+    let read = plughost(&[
+        "params".as_ref(),
+        delay.as_os_str(),
+        "--state".as_ref(),
+        state.as_os_str(),
+        "--get".as_ref(),
+        "0".as_ref(),
+    ]);
+    let parameters = read["parameters"].as_array().unwrap();
+    assert_eq!(parameters.len(), 1);
+    assert_eq!(parameters[0]["title"], "Gain");
+    assert!((parameters[0]["value"].as_f64().unwrap() - 0.3).abs() < 1e-6);
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_title_two_parameters_share_and_a_slot_of_a_target_are_refused() {
+    let delay = plugins().join("plughost-test-delay.clap");
+    // The delay gives two parameters the title "plughost".
+    for arguments in [["--get", "plughost"], ["--slot", "1"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_plughost"))
+            .arg("params")
+            .arg(&delay)
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}: {output:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_saved_preset_state_restores_the_project_state_s_values() {
+    let directory = tempfile::tempdir().unwrap();
+    let project = directory.path().join("project.plughost-state");
+    let preset = directory.path().join("preset.plughost-state");
+    let delay = plugins().join("plughost-test-delay.vst3");
+    plughost(&[
+        "params".as_ref(),
+        delay.as_os_str(),
+        "--set".as_ref(),
+        "Gain=0.5".as_ref(),
+        "--state".as_ref(),
+        project.as_os_str(),
+    ]);
+    let stated = plughost(&[
+        "state".as_ref(),
+        delay.as_os_str(),
+        "--load".as_ref(),
+        project.as_os_str(),
+        "--save".as_ref(),
+        preset.as_os_str(),
+        "--purpose".as_ref(),
+        "preset".as_ref(),
+    ]);
+    assert_eq!(stated["saved"], preset.display().to_string());
+    let read = plughost(&[
+        "params".as_ref(),
+        delay.as_os_str(),
+        "--state".as_ref(),
+        preset.as_os_str(),
+    ]);
+    assert_eq!(value(&read, "Gain"), 0.5);
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn params_writes_replace_the_chain_definition_s_values_of_the_same_parameter() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().join("plugins");
+    std::fs::create_dir(&folder).unwrap();
+    support::copy(
+        &plugins().join("plughost-test-delay.clap"),
+        &folder.join("plughost-test-delay.clap"),
+    );
+    let cache = directory.path().join("scan-cache.json");
+    let chain = directory.path().join("chain.json");
+    std::fs::write(
+        &chain,
+        r#"{schema: 1, slots: [{
+            plugin: {format: "clap", class_id: "com.studio.plughost.test-delay.79000001"},
+            state: {file: "states/first.plughost-state"},
+        }, {
+            plugin: {format: "clap", class_id: "com.studio.plughost.test-delay.79000001"},
+            parameters: [{title: "Gain", normalized: 0.25}],
+        }], layout: {input: "stereo", outputs: ["stereo", "stereo"]}}"#,
+    )
+    .unwrap();
+    std::fs::create_dir(directory.path().join("states")).unwrap();
+    plughost(&[
+        "params".as_ref(),
+        folder.join("plughost-test-delay.clap").as_os_str(),
+        "--set".as_ref(),
+        "Gain=0.5".as_ref(),
+        "--state".as_ref(),
+        directory
+            .path()
+            .join("states/first.plughost-state")
+            .as_os_str(),
+    ]);
+    let folders = [
+        "--folder".as_ref(),
+        folder.as_os_str(),
+        "--cache".as_ref(),
+        cache.as_os_str(),
+    ];
+    plughost(&[&["scan".as_ref()][..], &folders].concat());
+    let written = plughost(
+        &[
+            &[
+                "params".as_ref(),
+                "--chain".as_ref(),
+                chain.as_os_str(),
+                "--slot".as_ref(),
+                "1".as_ref(),
+                "--set".as_ref(),
+                "Gain=0.75".as_ref(),
+            ][..],
+            &folders,
+        ]
+        .concat(),
+    );
+    assert_eq!(written["kept"]["chain"], chain.display().to_string());
+    assert_eq!(value(&written, "Gain"), 0.75);
+
+    let definition: Value =
+        serde_json::from_str(&std::fs::read_to_string(&chain).unwrap()).unwrap();
+    assert_eq!(
+        definition["slots"][1]["parameters"],
+        serde_json::json!([{"id": 0, "normalized": 0.75}])
+    );
+    assert_eq!(
+        definition["slots"][0]["state"],
+        serde_json::json!({"file": "states/first.plughost-state"})
+    );
+    assert_eq!(
+        definition["layout"],
+        serde_json::json!({"input": "stereo", "outputs": ["stereo", "stereo"]})
+    );
+    // The first slot's value came from its state file.
+    let first = plughost(
+        &[
+            &["params".as_ref(), "--chain".as_ref(), chain.as_os_str()][..],
+            &folders,
+        ]
+        .concat(),
+    );
+    assert_eq!(value(&first, "Gain"), 0.5);
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_factory_preset_exported_and_imported_again_gives_the_state_its_values() {
+    let directory = tempfile::tempdir().unwrap();
+    let preset = directory.path().join("quarter.vstpreset");
+    let state = directory.path().join("delay.plughost-state");
+    let delay = plugins().join("plughost-test-delay.vst3");
+    let exported = plughost(&[
+        "preset".as_ref(),
+        delay.as_os_str(),
+        "--factory".as_ref(),
+        "Quarter".as_ref(),
+        "--export".as_ref(),
+        preset.as_os_str(),
+    ]);
+    let names: Vec<&str> = exported["factory"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|preset| preset["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Unity", "Quarter", "Half"]);
+
+    plughost(&[
+        "preset".as_ref(),
+        delay.as_os_str(),
+        "--import".as_ref(),
+        preset.as_os_str(),
+        "--state".as_ref(),
+        state.as_os_str(),
+    ]);
+    let read = plughost(&[
+        "params".as_ref(),
+        delay.as_os_str(),
+        "--state".as_ref(),
+        state.as_os_str(),
+    ]);
+    assert_eq!(value(&read, "Gain"), 0.25);
+}

@@ -1,0 +1,255 @@
+//! What `params`, `state` and `preset` work on: a class of a bundle or of
+//! the system's Audio Unit registry, or a slot of a chain definition whose plugins the scan cache
+//! finds.
+
+use std::path::{Path, PathBuf};
+
+use plughost::{
+    AudioBusRole, AudioDirection, Chain, ChainDefinition, ChainLayout, Layout, ParameterSetting,
+    PluginInfo, PluginKind, PluginRef, PluginState, ProcessMode, SlotDefinition, SlotState,
+    SpawnOptions,
+};
+
+use crate::ToolError;
+use crate::catalog::{Folders, not_found, slot_classes};
+use crate::errors::{
+    CHAIN, CHAIN_FILE, FOLDERS_WITHOUT_CHAIN, NO_CLASS, NO_SLOT, NO_TARGET_OR_CHAIN, SCAN_FAILED,
+    SLOTS_IT_HAS,
+};
+use crate::json::Class;
+use crate::target::{Dialogs, Discovery, Target, discover};
+
+/// The largest block a chain is prepared for.
+pub const BLOCK: usize = 1024;
+
+/// A class of a target, or a slot of a chain definition.
+#[derive(clap::Args, Clone, Debug)]
+pub struct Plugin {
+    /// A `.vst3`, `.clap`, or `.component` bundle, or `au:<class ID>` for a registered Audio Unit
+    pub target: Option<Target>,
+    /// Open the class with this ID; the first class otherwise
+    #[arg(long, value_name = "ID", conflicts_with = "chain")]
+    pub class: Option<String>,
+    /// Open this chain definition instead of a target, its plugins found in the scan cache
+    #[arg(long, value_name = "FILE", conflicts_with = "target")]
+    pub chain: Option<PathBuf>,
+    /// The slot of the chain definition to work on, counting from 0; 0 by default
+    #[arg(
+        long,
+        value_name = "INDEX",
+        requires = "chain",
+        conflicts_with = "target"
+    )]
+    pub slot: Option<usize>,
+    #[command(flatten)]
+    pub folders: Folders,
+}
+
+/// A chain definition read from a file.
+pub struct Definition {
+    pub path: PathBuf,
+    pub chain: ChainDefinition,
+}
+
+/// The plugin, open in a chain of its own or of its definition's slots.
+pub struct Opened {
+    pub chain: Chain,
+    /// The slot worked on.
+    pub slot: usize,
+    /// The slot's class.
+    pub class: Class,
+    /// The definition read, as the file holds it, when the plugin is a slot of one.
+    pub definition: Option<Definition>,
+}
+
+impl Opened {
+    /// Prepares the chain offline at `sample_rate` for blocks of up to [`BLOCK`] frames, in the
+    /// definition's layout, or else with each slot's main buses as its plugin declares them:
+    /// a slot gives its main output when the next slot takes a main input, or it is the last.
+    /// Unlike `check`, which tries a plugin without a main bus as stereo, a slot without one
+    /// takes or gives no audio here, so that a MIDI effect passes its events on in a chain.
+    /// Returns the layout.
+    pub fn prepare(&mut self, sample_rate: f64) -> Result<ChainLayout, ToolError> {
+        let chain_error = |error: plughost::Error| ToolError::new(CHAIN, &error);
+        let layout = match self
+            .definition
+            .as_ref()
+            .and_then(|definition| definition.chain.layout.clone())
+        {
+            Some(layout) => layout,
+            None => {
+                let slots = self.chain.plugins().len();
+                let mut mains = Vec::with_capacity(slots);
+                for slot in 0..slots {
+                    let instrument = self.chain.plugins()[slot].kind == PluginKind::Instrument;
+                    let buses = self.chain.audio_buses(slot).map_err(chain_error)?;
+                    let main = |direction| {
+                        buses
+                            .iter()
+                            .find(|bus| {
+                                bus.direction == direction && bus.role == AudioBusRole::Main
+                            })
+                            .map(|bus| bus.layout.unwrap_or(Layout::Stereo))
+                    };
+                    let input = main(AudioDirection::Input).filter(|_| !instrument);
+                    mains.push((input, main(AudioDirection::Output)));
+                }
+                let mut layout = ChainLayout::uniform(
+                    mains
+                        .first()
+                        .and_then(|(input, _)| *input)
+                        .unwrap_or(Layout::None),
+                    0,
+                );
+                layout.outputs = (0..slots)
+                    .map(|slot| {
+                        let taken = mains.get(slot + 1).is_none_or(|(input, _)| input.is_some());
+                        mains[slot].1.filter(|_| taken).unwrap_or(Layout::None)
+                    })
+                    .collect();
+                layout
+            }
+        };
+        let mut config = self
+            .chain
+            .main_bus_config(sample_rate, BLOCK, layout.input, &layout.outputs)
+            .map_err(chain_error)?;
+        config.mode = ProcessMode::Offline;
+        self.chain.prepare_audio(&config).map_err(chain_error)?;
+        Ok(layout)
+    }
+}
+
+/// The plugin a target or a chain definition names, and the definition that opens it.
+pub struct Found {
+    plugin: PluginRef,
+    info: PluginInfo,
+    slot: usize,
+    class: Class,
+    resolve: Vec<PluginRef>,
+    definition: Option<Definition>,
+}
+
+impl Found {
+    pub fn plugin(&self) -> &PluginRef {
+        &self.plugin
+    }
+
+    /// Opens the chain: the slot takes `state` in place of its own when one is given, then its
+    /// own parameter values, then `settings`.
+    pub fn open(
+        self,
+        helper: &Path,
+        state: Option<PluginState>,
+        settings: &[ParameterSetting],
+    ) -> Result<Opened, ToolError> {
+        let mut definition = match &self.definition {
+            Some(definition) => definition.chain.clone(),
+            None => ChainDefinition::new(vec![
+                SlotDefinition::new(self.plugin.id().clone())
+                    .with_names(self.info.name.clone(), self.info.vendor.clone()),
+            ]),
+        };
+        let slot = &mut definition.slots[self.slot];
+        if let Some(state) = state {
+            slot.state = Some(SlotState::Inline(state));
+        }
+        slot.parameters.extend_from_slice(settings);
+        let chain = definition
+            .open(
+                helper,
+                |id| {
+                    self.resolve
+                        .iter()
+                        .find(|plugin| plugin.id() == id)
+                        .cloned()
+                },
+                &SpawnOptions::default(),
+            )
+            .map_err(|error| ToolError::new(CHAIN, &error))?;
+        Ok(Opened {
+            chain,
+            slot: self.slot,
+            class: self.class,
+            definition: self.definition,
+        })
+    }
+}
+
+impl Plugin {
+    /// Finds the plugin: scans the target, or reads the chain definition and finds its plugins
+    /// in the scan cache.
+    pub fn find(&self, helper: &Path) -> Result<Found, ToolError> {
+        match (&self.chain, &self.target) {
+            (Some(path), _) => {
+                let chain = ChainDefinition::read(path)
+                    .map_err(|error| ToolError::new(CHAIN_FILE, &error))?;
+                let slot = self.slot.unwrap_or(0);
+                if slot >= chain.slots.len() {
+                    return Err(ToolError::message(format!(
+                        "{NO_SLOT} {slot} {SLOTS_IT_HAS} {}",
+                        chain.slots.len()
+                    )));
+                }
+                let catalog = self.folders.catalog(helper)?;
+                let class = slot_classes(&catalog, &chain)?.swap_remove(slot);
+                let plugins = catalog.plugins();
+                let resolve: Vec<PluginRef> = chain
+                    .slots
+                    .iter()
+                    .filter_map(|slot| {
+                        plugins
+                            .iter()
+                            .find(|(plugin, _)| *plugin.id() == slot.plugin)
+                            .map(|(plugin, _)| plugin.clone())
+                    })
+                    .collect();
+                let (plugin, info) = plugins
+                    .iter()
+                    .find(|(plugin, _)| *plugin.id() == chain.slots[slot].plugin)
+                    .map(|(plugin, info)| (plugin.clone(), (*info).clone()))
+                    .ok_or_else(|| ToolError::message(not_found(&chain.slots[slot].plugin)))?;
+                Ok(Found {
+                    plugin,
+                    info,
+                    slot,
+                    class,
+                    resolve,
+                    definition: Some(Definition {
+                        path: path.clone(),
+                        chain,
+                    }),
+                })
+            }
+            (None, Some(target)) => {
+                self.folders.unused(FOLDERS_WITHOUT_CHAIN)?;
+                let classes = match discover(
+                    helper,
+                    target,
+                    self.class.as_deref(),
+                    None,
+                    Dialogs::Answered,
+                )? {
+                    Discovery::Found(classes) => classes,
+                    Discovery::Failed(detail) => {
+                        return Err(ToolError::message(format!("{SCAN_FAILED}: {detail}")));
+                    }
+                };
+                let (plugin, info) = classes
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| ToolError::message(NO_CLASS.to_owned()))?;
+                Ok(Found {
+                    class: Class::new(&plugin, &info),
+                    resolve: vec![plugin.clone()],
+                    plugin,
+                    info,
+                    slot: 0,
+                    definition: None,
+                })
+            }
+            // Clap requires a target without `--chain`.
+            (None, None) => Err(ToolError::message(NO_TARGET_OR_CHAIN.to_owned())),
+        }
+    }
+}
