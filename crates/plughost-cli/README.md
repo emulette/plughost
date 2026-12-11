@@ -410,4 +410,9 @@ failed or crashed one, its `failures` in a row, whether it is `excluded` and its
 `path`, absent for a registered Audio Unit, and its `class`, and `not_inspected`, the bundles to
 scan. A class has the fields of a class in `check`'s report but `items`.
 
+Both exit with 0 once they have printed what they found, a bundle that failed to scan included:
+`scan` reports its outcome, and `list` leaves it out. They exit with 2 when they cannot run, as
+when the cache cannot be read or written. `render --job` and `run --chain` take `--folder` and
+`--cache` too, to find their plugins; other calls of `render` and `run` refuse them.
+
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

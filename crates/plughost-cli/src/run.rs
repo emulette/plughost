@@ -30,8 +30,9 @@ use serde::Serialize;
 
 use crate::catalog::{Folders, not_found};
 use crate::errors::{
-    CHAIN, CHAIN_FILE, CHAIN_SLOTS, DEVICE, DEVICE_REPORTED, DEVICE_SILENT, DEVICE_XRUNS, NO_CLASS,
-    NO_DEVICE, NO_TARGET_OR_CHAIN, RECOVERY, SCAN_FAILED, TEMPO, TIME_SIGNATURE, WRITE,
+    CHAIN, CHAIN_FILE, CHAIN_SLOTS, DEVICE, DEVICE_REPORTED, DEVICE_SILENT, DEVICE_XRUNS,
+    FOLDERS_WITHOUT_CHAIN, NO_CLASS, NO_DEVICE, NO_TARGET_OR_CHAIN, RECOVERY, SCAN_FAILED, TEMPO,
+    TIME_SIGNATURE, WRITE,
 };
 use crate::json::{self, Class};
 use crate::target::{Dialogs, Discovery, Target, discover};
@@ -258,6 +259,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
             (Start::Definition(definition), plugin, info, 1)
         }
         (None, Some(target)) => {
+            arguments.folders.unused(FOLDERS_WITHOUT_CHAIN)?;
             let discovery = discover(
                 helper,
                 target,

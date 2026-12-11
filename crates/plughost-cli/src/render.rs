@@ -15,9 +15,9 @@ use serde::Serialize;
 
 use crate::catalog::{Folders, slot_classes};
 use crate::errors::{
-    ARGUMENTS, CHAIN, EFFECT_MIDI, INPUT_CHANNELS, INPUT_FILE, INSTRUMENT_RENDER, JOB,
-    LAYOUT_CHANNELS, NO_CLASS, NO_STATE_FILE, RENDER, SCAN_FAILED, UNKNOWN_LAYOUT, WAV_EVENTS,
-    WRITE,
+    ARGUMENTS, CHAIN, EFFECT_MIDI, FOLDERS_WITHOUT_JOB, INPUT_CHANNELS, INPUT_FILE,
+    INSTRUMENT_RENDER, JOB, LAYOUT_CHANNELS, NO_CLASS, NO_STATE_FILE, RENDER, SCAN_FAILED,
+    UNKNOWN_LAYOUT, WAV_EVENTS, WRITE,
 };
 use crate::json::{self, Class};
 use crate::target::{Dialogs, Discovery, Target, discover};
@@ -235,16 +235,6 @@ fn render_job(
     let job = RenderJob::read(path).map_err(|error| ToolError::new(JOB, &error))?;
     let catalog = folders.catalog(helper)?;
     let slots = slot_classes(&catalog, &job.chain)?;
-    let sample_rate = match (job.sample_rate, &job.audio) {
-        (Some(rate), _) => rate,
-        (None, Some(audio)) => {
-            let audio = path.parent().unwrap_or(Path::new("")).join(audio);
-            wav_info(&audio)
-                .map_err(|error| ToolError::new(INPUT_FILE, &error))?
-                .sample_rate
-        }
-        (None, None) => MIDI_SAMPLE_RATE,
-    };
     let mut chain = job
         .chain
         .open(helper, |id| catalog.resolve(id), &SpawnOptions::default())
@@ -257,7 +247,7 @@ fn render_job(
         job: path.display().to_string(),
         slots,
         output: directory.join(&job.output).display().to_string(),
-        sample_rate,
+        sample_rate: rendered.chain_rate,
         latency: rendered.latency,
         output_rate: rendered.sample_rate,
         format: format_name(rendered.format),
@@ -285,6 +275,7 @@ pub fn render(
     if let Some(job) = &arguments.job {
         return render_job(helper, job, &arguments.folders, arguments.json, out);
     }
+    arguments.folders.unused(FOLDERS_WITHOUT_JOB)?;
     // Clap requires the three without `--job`.
     let (Some(target), Some(input), Some(output)) =
         (&arguments.target, &arguments.input, &arguments.output)

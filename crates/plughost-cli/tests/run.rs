@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use plughost::PluginState;
 
+mod support;
+
 /// CLAP's transport flags (`clap_transport_flags`).
 const HAS_TEMPO: u32 = 1 << 0;
 const HAS_BEATS_TIMELINE: u32 = 1 << 1;
@@ -600,11 +602,10 @@ fn a_chain_definition_s_values_play_and_stay_in_the_saved_state() {
     let directory = tempfile::tempdir().unwrap();
     let folder = directory.path().join("plugins");
     std::fs::create_dir(&folder).unwrap();
-    std::fs::copy(
-        plugins().join("plughost-test-delay.clap"),
-        folder.join("plughost-test-delay.clap"),
-    )
-    .unwrap();
+    support::copy(
+        &plugins().join("plughost-test-delay.clap"),
+        &folder.join("plughost-test-delay.clap"),
+    );
     let state = directory.path().join("delay.plughost-state");
     let chain = directory.path().join("chain.json");
     std::fs::write(

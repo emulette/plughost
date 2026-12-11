@@ -28,7 +28,6 @@ pub const READ_BACK: &str = "parameters read back other values than written";
 pub const LATENCY_TOO_LONG: &str = "the plugin reports a latency longer than a render makes up for";
 pub const SCAN_FAILED: &str = "scanning the target failed";
 pub const SCAN: &str = "scanning the plugin folders failed";
-pub const CACHE_DIRECTORY: &str = "could not make the scan cache's folder";
 pub const NO_CACHE_DIRECTORY: &str =
     "the platform's cache folder is not known from the environment; give --cache";
 pub const NOT_IN_CATALOG: &str =
@@ -63,6 +62,10 @@ pub const RENDER: &str = "rendering the file failed";
 pub const JOB: &str = "could not read the render job";
 pub const ARGUMENTS: &str = "give a target, an input and an output, or --job";
 pub const NO_TARGET_OR_CHAIN: &str = "give a target or --chain";
+pub const FOLDERS_WITHOUT_JOB: &str =
+    "--folder and --cache find a render job's plugins: give --job";
+pub const FOLDERS_WITHOUT_CHAIN: &str =
+    "--folder and --cache find a chain definition's plugin: give --chain";
 pub const CHAIN_FILE: &str = "could not read the chain definition";
 pub const CHAIN_SLOTS: &str = "run plays a chain definition of one slot, not";
 #[cfg(target_os = "macos")]

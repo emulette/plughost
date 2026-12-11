@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use plughost::{BundleScan, Catalog, PluginId, PluginInfo, PluginRef, ScanOutcome, Scanner};
 use serde::Serialize;
 
-use crate::errors::{CACHE_DIRECTORY, NO_CACHE_DIRECTORY, NOT_IN_CATALOG, SCAN, WRITE};
+use crate::errors::{NO_CACHE_DIRECTORY, NOT_IN_CATALOG, SCAN, WRITE};
 use crate::json::{self, Class};
 use crate::{Exit, ToolError};
 
@@ -33,6 +33,16 @@ pub struct Folders {
 }
 
 impl Folders {
+    /// Fails with `message` when a folder or the cache is given to a command that reads
+    /// neither.
+    pub fn unused(&self, message: &str) -> Result<(), ToolError> {
+        if self.cache.is_none() && self.folders.is_empty() {
+            Ok(())
+        } else {
+            Err(ToolError::message(message.to_owned()))
+        }
+    }
+
     /// The cache file.
     fn cache(&self) -> Result<PathBuf, ToolError> {
         match &self.cache {
@@ -68,7 +78,9 @@ fn default_cache() -> Option<PathBuf> {
     } else if cfg!(target_os = "macos") {
         variable("HOME").map(|home| home.join("Library/Caches"))
     } else {
-        variable("XDG_CACHE_HOME").or_else(|| variable("HOME").map(|home| home.join(".cache")))
+        variable("XDG_CACHE_HOME")
+            .filter(|folder| folder.is_absolute())
+            .or_else(|| variable("HOME").map(|home| home.join(".cache")))
     };
     folder.map(|folder| folder.join("plughost").join(CACHE_FILE))
 }
@@ -94,12 +106,11 @@ pub fn slot_classes(
 
 /// The message for a plugin a chain names that the catalog does not have.
 pub fn not_found(id: &PluginId) -> String {
-    let format = match id.format() {
-        plughost::PluginFormat::Vst3 => "vst3",
-        plughost::PluginFormat::Clap => "clap",
-        _ => "audio-unit",
-    };
-    format!("{NOT_IN_CATALOG} {format} {}", id.class_id())
+    format!(
+        "{NOT_IN_CATALOG} {} {}",
+        json::format_name(id.format()),
+        id.class_id()
+    )
 }
 
 #[derive(clap::Args)]
@@ -217,9 +228,6 @@ pub fn scan(
     out: &mut dyn Write,
 ) -> Result<Exit, ToolError> {
     let (scanner, cache) = arguments.folders.scanner(helper)?;
-    if let Some(folder) = cache.parent() {
-        std::fs::create_dir_all(folder).map_err(|error| ToolError::new(CACHE_DIRECTORY, &error))?;
-    }
     let catalog = scanner
         .scan(&|_| {})
         .map_err(|error| ToolError::new(SCAN, &error))?;

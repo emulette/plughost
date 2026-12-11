@@ -5,6 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod support;
+
 fn plugins() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins")
 }
@@ -517,7 +519,7 @@ fn a_render_job_plays_a_midi_effect_into_an_instrument_found_in_the_scan_cache()
         "plughost-test-routing-note-effect.clap",
         "plughost-test-synth.clap",
     ] {
-        std::fs::copy(plugins().join(bundle), folder.join(bundle)).unwrap();
+        support::copy(&plugins().join(bundle), &folder.join(bundle));
     }
     let cache = directory.path().join("scan-cache.json");
     let plughost = |arguments: &[&std::ffi::OsStr]| {

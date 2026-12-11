@@ -1,4 +1,4 @@
-//! The JSON output of `render` and `run`: one object in the frame `check`'s report has, a
+//! The JSON output of the commands but `check`: one object in the frame `check`'s report has, a
 //! `schema` that each command counts on its own and `stable: false`, holding the command's result
 //! or the failure that kept it from running.
 
@@ -52,6 +52,15 @@ pub fn write_error(schema: u32, message: &str, out: &mut dyn Write) -> io::Resul
     )
 }
 
+/// The name the JSON output gives `format`.
+pub fn format_name(format: PluginFormat) -> &'static str {
+    match format {
+        PluginFormat::Vst3 => "vst3",
+        PluginFormat::Clap => "clap",
+        _ => "audio-unit",
+    }
+}
+
 /// A class a command ran, as each command's JSON output names it.
 #[derive(Debug, Serialize)]
 pub struct Class {
@@ -67,11 +76,7 @@ impl Class {
     pub fn new(plugin: &PluginRef, info: &PluginInfo) -> Class {
         Class {
             id: info.id.class_id().to_string(),
-            format: match plugin.id().format() {
-                PluginFormat::Vst3 => "vst3",
-                PluginFormat::Clap => "clap",
-                _ => "audio-unit",
-            },
+            format: format_name(plugin.id().format()),
             name: info.name.clone(),
             vendor: info.vendor.clone(),
             version: info.version.clone(),

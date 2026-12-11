@@ -5,21 +5,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod support;
+
+use support::copy;
+
 fn plugins() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins")
-}
-
-/// Copies the file or bundle folder `source` to `destination`.
-fn copy(source: &Path, destination: &Path) {
-    if source.is_dir() {
-        std::fs::create_dir_all(destination).unwrap();
-        for entry in std::fs::read_dir(source).unwrap() {
-            let entry = entry.unwrap();
-            copy(&entry.path(), &destination.join(entry.file_name()));
-        }
-    } else {
-        std::fs::copy(source, destination).unwrap();
-    }
 }
 
 /// The JSON `plughost <command> --json` prints for `folder`, keeping its cache in `cache`.
@@ -35,12 +26,14 @@ fn run(command: &str, folder: &Path, cache: &Path) -> serde_json::Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-/// The `(format, id)` of each listed class.
+/// The `(format, id)` of each listed class in a bundle, leaving out the Audio Units of the
+/// system registry.
 fn listed(listing: &serde_json::Value) -> Vec<(String, String)> {
     let mut classes: Vec<(String, String)> = listing["plugins"]
         .as_array()
         .unwrap()
         .iter()
+        .filter(|plugin| plugin.get("path").is_some())
         .map(|plugin| {
             (
                 plugin["class"]["format"].as_str().unwrap().to_owned(),
@@ -90,8 +83,14 @@ fn list_names_what_scan_found_and_keeps_in_its_cache() {
         "com.studio.plughost.test-delay.79000001".to_owned(),
     );
     assert_eq!(listed(&after), [delay]);
+    let bundled: Vec<&serde_json::Value> = after["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|plugin| plugin.get("path").is_some())
+        .collect();
     assert_eq!(
-        after["plugins"][0]["path"],
+        bundled[0]["path"],
         folder
             .join("plughost-test-delay.clap")
             .display()
