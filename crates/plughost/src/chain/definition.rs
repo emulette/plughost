@@ -26,6 +26,9 @@ pub const CHAIN_DEFINITION_SCHEMA: u32 = 1;
 /// comments, and [`Self::to_json`] writes JSON. A file needs its `schema` and each slot its
 /// `plugin`; other fields it leaves out take their defaults, and fields it has that this version
 /// does not know are refused.
+///
+/// Two definitions are equal when their slots, their layouts and the directories their relative
+/// state file paths count from are.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct ChainDefinition {
@@ -100,7 +103,8 @@ impl ChainDefinition {
     /// # Errors
     ///
     /// [`DefinitionError::NonFinite`] for a normalized or plain value that is NaN or infinite,
-    /// and [`DefinitionError::PathEncoding`] for a state file path that is not Unicode.
+    /// [`DefinitionError::PathEncoding`] for a state file path that is not Unicode, and
+    /// [`DefinitionError::LayoutSlots`] for a layout without one output for each slot.
     pub fn to_json(&self) -> Result<String, DefinitionError> {
         stored::to_json(self)
     }

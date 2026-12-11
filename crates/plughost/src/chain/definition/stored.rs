@@ -217,6 +217,14 @@ fn read_parameter(stored: StoredParameter) -> Result<ParameterSetting, Definitio
 }
 
 pub fn to_json(definition: &ChainDefinition) -> Result<String, DefinitionError> {
+    if let Some(layout) = &definition.layout
+        && layout.outputs.len() != definition.slots.len()
+    {
+        return Err(DefinitionError::LayoutSlots {
+            outputs: layout.outputs.len(),
+            slots: definition.slots.len(),
+        });
+    }
     let stored = Stored {
         schema: CHAIN_DEFINITION_SCHEMA,
         layout: definition.layout.as_ref().map(|layout| StoredLayout {

@@ -75,6 +75,16 @@ fn a_definition_reads_back_what_it_writes() {
         unwritable.to_json(),
         Err(DefinitionError::NonFinite { slot: 0 })
     ));
+    // A layout that would not read back is not written.
+    let unreadable = ChainDefinition::new(vec![SlotDefinition::new(clap_delay())])
+        .with_layout(ChainLayout::uniform(Layout::Stereo, 2));
+    assert!(matches!(
+        unreadable.write(&path),
+        Err(DefinitionError::LayoutSlots {
+            outputs: 2,
+            slots: 1
+        })
+    ));
 }
 
 #[test]

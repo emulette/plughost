@@ -714,7 +714,6 @@ fn screenshot(
     };
 }
 
-/// The on-screen window with the window ID `window`.
 /// The window with the `CGWindowID` `window`, the display that holds most of it, and where it is
 /// on that display.
 fn located(window: u32) -> Result<(Retained<SCDisplay>, Retained<SCWindow>, Rect), CaptureError> {
@@ -732,6 +731,7 @@ fn located(window: u32) -> Result<(Retained<SCDisplay>, Retained<SCWindow>, Rect
     Ok((display, found, rect))
 }
 
+/// The on-screen window with the window ID `window`.
 fn find_window(content: &SCShareableContent, window: u32) -> Option<Retained<SCWindow>> {
     // SAFETY: a ScreenCaptureKit getter on a live object, with no other precondition.
     unsafe { content.windows() }

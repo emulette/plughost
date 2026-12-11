@@ -7,6 +7,7 @@ pub(super) const VALUE: &str =
     "a parameter needs exactly one of `normalized`, `plain` and `text`, each a number or text";
 pub(super) const LAYOUT: &str = "unknown layout";
 pub(super) const LAYOUT_SLOTS: &str = "the layout needs one output for each slot";
+const LAYOUT_FOR: &str = "outputs for slots:";
 pub(super) const SCHEMA_FIELD: &str = "`schema` must be a whole number from 1";
 const READ: &str = "could not read the chain definition";
 const WRITE: &str = "could not write the chain definition";
@@ -75,6 +76,13 @@ pub enum DefinitionError {
         /// The zero-based slot.
         slot: usize,
     },
+    /// The layout does not give one output for each slot, so the definition would not read back.
+    LayoutSlots {
+        /// The layout's outputs.
+        outputs: usize,
+        /// The definition's slots.
+        slots: usize,
+    },
 }
 
 impl fmt::Display for DefinitionError {
@@ -84,6 +92,9 @@ impl fmt::Display for DefinitionError {
             Self::Write(_) => f.write_str(WRITE),
             Self::NonFinite { slot } => write!(f, "{NON_FINITE} {slot}"),
             Self::PathEncoding { slot } => write!(f, "{PATH_ENCODING} {slot}"),
+            Self::LayoutSlots { outputs, slots } => {
+                write!(f, "{LAYOUT_SLOTS}: {outputs} {LAYOUT_FOR} {slots}")
+            }
             Self::Syntax(message) => write!(f, "{SYNTAX}: {message}"),
             Self::Schema(schema) => write!(f, "{SCHEMA} {schema}"),
             Self::StateFile { slot, .. } => write!(f, "{STATE_FILE} {slot}"),
@@ -113,7 +124,8 @@ impl std::error::Error for DefinitionError {
             | Self::Schema(_)
             | Self::Plugin { .. }
             | Self::NonFinite { .. }
-            | Self::PathEncoding { .. } => None,
+            | Self::PathEncoding { .. }
+            | Self::LayoutSlots { .. } => None,
         }
     }
 }

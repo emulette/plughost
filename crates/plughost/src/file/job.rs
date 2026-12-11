@@ -37,6 +37,8 @@ const DEFAULT_TEMPO: f64 = 120.0;
 /// hand can have comments. A job needs its `schema`, `chain` and `output`; other fields it leaves
 /// out take their defaults, and fields it has that this version does not know are refused.
 /// `chain` is the path of a chain definition file, or the definition itself as an object.
+///
+/// Two jobs are equal when their fields and the directories their relative paths count from are.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RenderJob {

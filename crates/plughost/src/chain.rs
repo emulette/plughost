@@ -114,9 +114,9 @@ impl From<PluginRef> for ChainSlot {
     }
 }
 
-/// How [`Chain::spawn`] starts a chain: the host identity it presents to plugins, which
-/// recovered chains keep, and its timeouts. Start from [`SpawnOptions::default`] and set the
-/// fields to change.
+/// How [`Chain::spawn`] starts a chain: the host identity it presents to plugins, its timeouts,
+/// remote mode and helper environment, which recovered chains keep, and the canceller that ends
+/// its start. Start from [`SpawnOptions::default`] and set the fields to change.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SpawnOptions {
@@ -230,8 +230,8 @@ impl Chain {
     }
 
     /// Starts a separate chain of `slots` with this chain's helper, host identity, timeouts,
-    /// remote mode and helper environment, as [`Chain::spawn`] does, and prepares it with this chain's configuration when this chain
-    /// has one. Take the slots from [`Chain::snapshot`]: each holds the slot's plugin, its state
+    /// remote mode and helper environment, as [`Chain::spawn`] does, and prepares it with this
+    /// chain's configuration when this chain has one. Take the slots from [`Chain::snapshot`]: each holds the slot's plugin, its state
     /// saved with [`plughost_core::StatePurpose::Project`], its native bypass and its host
     /// bypass; for the plugins' initial states, take [`Chain::references`]. The slots are not checked against this chain's
     /// plugins: other plugins are prepared with this chain's configuration, which can fail or

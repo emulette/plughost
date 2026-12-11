@@ -402,8 +402,8 @@ pub fn render_midi_with_events(
 /// first. The audio file feeds the chain's input as in [`render_wav`], converted to the chain's
 /// rate and its channels fed as `options.channels` says; without one, audio inputs the chain has
 /// take silence. The MIDI file's messages go to the chain's event input port 0 as in
-/// [`render_midi`], or to the ports `options.midi_ports` says, each on the sample nearest its time by the file's tempo map, which runs at
-/// `options.tempo` before its first tempo. The transport plays throughout, from sample 0 of the
+/// [`render_midi`], or to the ports `options.midi_ports` says, each on the sample nearest its
+/// time by the file's tempo map, which runs at `options.tempo` before its first tempo. The transport plays throughout, from sample 0 of the
 /// audio and the song, and gives each block its sample, quarter note, bar, tempo and time
 /// signature by that tempo map; without a MIDI file it is at `options.tempo` in 4/4 throughout.
 /// Each automation point applies from its sample. The input lasts as long as the longer of the
