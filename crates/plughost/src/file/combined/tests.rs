@@ -293,6 +293,7 @@ fn audio_a_song_and_automation_play_together_at_their_samples() {
             sample_rate: 48_000,
             format: WavFormat::Float32,
             latency: 100,
+            chain_rate: 48_000,
             status: RenderStatus::Complete,
         }
     );

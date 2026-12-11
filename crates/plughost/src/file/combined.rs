@@ -264,6 +264,7 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         sample_rate,
         format,
         latency: progress.latency,
+        chain_rate,
         status: progress.status,
     })
 }

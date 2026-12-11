@@ -231,6 +231,8 @@ pub struct WavRendered {
     pub format: WavFormat,
     /// The chain's latency removed from the output, in frames at the chain's rate.
     pub latency: u32,
+    /// The chain's sample rate, which [`latency`](Self::latency) counts at.
+    pub chain_rate: u32,
     /// [`RenderStatus::Complete`], or [`RenderStatus::TailLimit`] when a
     /// [`TailPolicy::UntilSilence`](crate::TailPolicy::UntilSilence) tail reached its maximum.
     pub status: RenderStatus,
@@ -625,6 +627,7 @@ fn render_with<P: Process<f32, Error = Error>>(
         sample_rate,
         format,
         latency: progress.latency,
+        chain_rate,
         status: progress.status,
     })
 }

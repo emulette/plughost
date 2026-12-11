@@ -128,6 +128,7 @@ fn a_file_rendered_at_another_rate_comes_back_at_its_own_aligned_with_the_tail_a
             sample_rate: 44_100,
             format: WavFormat::Float32,
             latency: 480,
+            chain_rate: 48_000,
             status: RenderStatus::Complete,
         }
     );
