@@ -107,5 +107,7 @@ fn allocations(blocks: usize) -> u64 {
 
 #[test]
 fn a_render_of_many_blocks_allocates_as_often_as_one_of_few() {
+    // The first render also counts what the thread and the process set up once.
+    allocations(1);
     assert_eq!(allocations(64), allocations(4));
 }
