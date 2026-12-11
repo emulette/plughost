@@ -82,12 +82,14 @@ impl FromStr for Setting {
             .ok_or_else(|| PARAMETER_SETTING.to_owned())?;
         let Address(address) = address.parse()?;
         let value = if let Some(plain) = value.strip_prefix("plain:") {
-            ParameterValue::Plain(
-                plain
-                    .trim()
-                    .parse()
-                    .map_err(|_| PARAMETER_SETTING.to_owned())?,
-            )
+            let plain: f64 = plain
+                .trim()
+                .parse()
+                .map_err(|_| PARAMETER_SETTING.to_owned())?;
+            if !plain.is_finite() {
+                return Err(PARAMETER_SETTING.to_owned());
+            }
+            ParameterValue::Plain(plain)
         } else if let Some(text) = value.strip_prefix("text:") {
             ParameterValue::Text(text.to_owned())
         } else {
@@ -348,5 +350,18 @@ fn write_listing(listing: &Listing, out: &mut dyn Write) -> io::Result<()> {
         Some(Kept::Chain(path)) => writeln!(out, "values kept in {path}"),
         Some(Kept::State(path)) => writeln!(out, "state saved to {path}"),
         None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Setting;
+
+    #[test]
+    fn a_plain_value_that_is_not_a_finite_number_is_refused() {
+        for text in ["0=plain:nan", "0=plain:inf", "0=plain:-inf"] {
+            assert!(text.parse::<Setting>().is_err(), "{text}");
+        }
+        assert!("0=plain:-6".parse::<Setting>().is_ok());
     }
 }

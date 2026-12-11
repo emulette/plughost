@@ -254,7 +254,6 @@ impl Plugin {
                     definition: None,
                 })
             }
-            // Clap requires a target without `--chain`.
             (None, None) => Err(ToolError::message(NO_TARGET_OR_CHAIN.to_owned())),
         }
     }

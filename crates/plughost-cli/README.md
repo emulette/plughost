@@ -463,8 +463,9 @@ or with `--purpose preset` the preset state, to the `--save` state file, and rep
 
 `preset` lists the plugin's factory presets or programs (VST3 and Audio Units; CLAP plugins have
 none), selects the one named `--factory`, loads the native preset file `--import` (`.vstpreset`
-or `.aupreset`), saves the result as the native preset file `--export` and its project state to
-the `--state` file, in that order; nothing is kept in a chain definition. The plugin is prepared
+or `.aupreset`), and saves the result's project state to the `--state` file and the result as the
+native preset file `--export`, in that order, so a file is written only when all before it are;
+nothing is kept in a chain definition. The plugin is prepared
 at 48 kHz, as some formats select factory presets only once prepared.
 
 `--json` prints one object, in a schema of its own (1) with `stable` `false`, as `render`'s, with
