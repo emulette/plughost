@@ -4,8 +4,8 @@
 [![CI](https://github.com/emulette/plughost/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/emulette/plughost/actions/workflows/ci.yml)
 [![License](https://img.shields.io/crates/l/plughost-cli.svg)](https://github.com/emulette/plughost#license)
 
-Check, edit, play and render VST3, CLAP and Audio Unit plugins from a terminal, on macOS (Apple
-Silicon) and Windows x64. The `plughost` command is built on the
+Check, edit, play, render and analyze VST3, CLAP and Audio Unit plugins from a terminal or an MCP
+client, on macOS (Apple Silicon) and Windows x64. The `plughost` command is built on the
 [plughost](https://crates.io/crates/plughost) library.
 
 ```sh
@@ -43,7 +43,7 @@ Runs each class of the target through its format's own API:
 | Item | What it checks |
 |---|---|
 | `load` | The plugin loads |
-| processing | Processing at 44.1, 48, 88.2, 96, 176.4 and 192 kHz |
+| `process` | Processing at 44.1, 48, 88.2, 96, 176.4 and 192 kHz |
 | `latency` | The reported latency and tail, and a latency change reported while processing |
 | `state (project)`, `state (preset)` | State saved and restored into a new instance |
 | `reset` | Reset leaves no audio above the plugin's idle output |
@@ -402,7 +402,7 @@ buses where they have them, unless the definition gives its `layout`. Automation
 normalized, at a sample of the chain's rate or a beat by the MIDI file's tempo map. With
 `--json` the object has `job`, `slots`, the classes of the chain's slots in order, `output`,
 `sample_rate`, `latency`, `output_rate`, `format`, `frames`, `tail`, `tail_cut` and `events`, as
-above.
+above; `output` and `events` are the paths the job names, from the job file's folder.
 
 ## scan and list
 
@@ -424,23 +424,25 @@ listed as not inspected until `scan` loads it.
 `--json` prints one object: `schema` 1, counted apart from the other commands' schemas, and
 `stable` `false`, as `render`'s. `scan`'s has `cache`, the cache file, `bundles`, each with its
 `path`, its `outcome` (`found`, `not_inspected`, `blocked`, `unsupported_architecture`,
-`invalid_bundle`, `failed`, `crashed`, `timed_out`, `cancelled` or `skipped`), a `detail` for a
+`invalid_bundle`, `failed`, `crashed`, `timed_out`, `cancelled`, `skipped`, or `other`, for an
+outcome a later plughost library has), a `detail` for a
 failed or crashed one, its `failures` in a row, whether it is `excluded` and its `classes`, and
 `audio_units`, the registry's classes. `list`'s has `cache`, `plugins`, each with its bundle's
 `path`, absent for a registered Audio Unit, and its `class`, and `not_inspected`, the bundles to
 scan. A class has the fields of a class in `check`'s report but `items`.
 
 Both exit with 0 once they have printed what they found, a bundle that failed to scan included:
-`scan` reports its outcome, and `list` leaves it out. They exit with 2 when they cannot run, as
-when the cache cannot be read or written. `render --job` and `run --chain` take `--folder` and
+`scan` reports its outcome, and `list` leaves it out. `scan` exits with 2 when it cannot run, as
+when the cache cannot be read or written; `list` takes a cache it cannot read as empty, and lists
+its bundles as not inspected. `render --job` and `run --chain` take `--folder` and
 `--cache` too, to find their plugins; other calls of `render` and `run` refuse them.
 
 ## params, state and preset
 
 ```sh
-plughost params <target> | --chain <file> [--slot <index>] [--get <parameter>]... [--set <parameter>=<value>]... [--state <file>] [--json]
-plughost state  <target> | --chain <file> [--slot <index>] [--load <file>] [--save <file>] [--purpose project|preset] [--json]
-plughost preset <target> | --chain <file> [--slot <index>] [--factory <name>] [--import <file>] [--export <file>] [--state <file>] [--json]
+plughost params (<target> [--class <ID>] [--state <file>] | --chain <file> [--slot <index>]) [--get <parameter>]... [--set <parameter>=<value>]... [--json]
+plughost state  (<target> [--class <ID>] | --chain <file> [--slot <index>]) [--load <file>] [--save <file>] [--purpose project|preset] [--json]
+plughost preset (<target> [--class <ID>] | --chain <file> [--slot <index>]) [--factory <name>] [--import <file>] [--export <file>] [--state <file>] [--json]
 ```
 
 Each works on a target, with `--class` to choose one of its classes, or with `--chain` on the slot
@@ -470,7 +472,7 @@ at 48 kHz, as some formats select factory presets only once prepared.
 
 `--json` prints one object, in a schema of its own (1) with `stable` `false`, as `render`'s, with
 the `class` and the `slot` worked on: `params` adds `parameters` and `kept` (`{"chain": file}`,
-`{"state": file}` or `null`); `state` adds `loaded`, `saved` (`null` when the plugin saves no
+`{"state": file}` or `null`, also on an MCP handle, which keeps the values itself); `state` adds `loaded`, `saved` (`null` when the plugin saves no
 state) and `bytes`; `preset` adds `factory`, each with its `name` and `group`, and `selected`,
 `imported`, `exported` and `state`. They exit with 0 when they did what they were asked and 2
 when they could not.
@@ -504,8 +506,8 @@ class reported. The file and the latency may be measured in one call.
 ## screenshot
 
 ```sh
-plughost screenshot <target> | --chain <file> [--slot <index>] --out <file.png> [--state <file>]
-    [--wait <ms>] [--json]
+plughost screenshot (<target> [--class <ID>] [--state <file>] | --chain <file> [--slot <index>])
+    --out <file.png> [--wait <ms>] [--json]
 ```
 
 Opens the plugin's editor without taking the keyboard focus, waits `--wait` milliseconds, 1000 by

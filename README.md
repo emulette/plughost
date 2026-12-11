@@ -9,7 +9,7 @@ Host VST3, Audio Unit and CLAP plugins from Rust. Render audio through them offl
 live from your own audio callback, on macOS (Apple Silicon) and Windows.
 
 The `plughost` command does the same from a terminal: check a plugin, play it with its editor
-open, or render a file through it.
+open, render files through a chain of plugins, or serve all of that to an agent over MCP.
 
 [API docs](https://docs.rs/plughost/0.3.2/plughost/) ·
 [Examples](https://github.com/emulette/plughost/tree/v0.3.2/crates/plughost/examples) ·
@@ -71,13 +71,18 @@ Any `.vst3`, `.clap` or `.component` bundle works in place of `au:<class ID>`, f
 `plughost check "C:\Program Files\Common Files\VST3\MyPlugin.vst3"`. `check` tests processing
 at six sample rates, latency, state, reset, bypass, parameters and the editor, and exits 0 when
 everything passed, 1 when something failed and 2 when it could not run, so it fits in CI; `--json`
-prints the report. `render --json` and `run --json --seconds <n>` print their results as JSON
-too, in a format not yet stable. `edit` opens the plugin's editor to look at and operate with
+prints the report. The other commands print what they did as JSON with `--json` too, in formats
+not yet stable, whose JSON Schemas are in the command's `schemas` folder. `edit` opens the plugin's editor to look at and operate with
 nothing playing and no audio device, until you close its window. `run` plays the plugin through
 the default output device with its editor open and saves the plugin's state when you press Enter;
 `--midi-input` and `--midi-output` play it from a MIDI port and send what it outputs to another.
-`render --state <file>` renders with that state. `render` also plays a `.mid` file through an instrument, and `--events <file>`
-writes the events the instrument outputs to another one. The
+`render --state <file>` renders with that state. `render` also plays a `.mid` file through an
+instrument, and `--events <file>` writes the events the instrument outputs to another one;
+`render --job <file>` renders a job file: a chain of plugins found in the scan cache, with its
+audio and MIDI files and automation. `scan` and `list` find installed plugins; `params`, `state`
+and `preset` read and write parameters, state files and presets; `analyze` measures loudness,
+peaks, latency and whether two renders null; `screenshot` saves the editor as a PNG file; and
+`plughost mcp` serves the commands to an agent as the tools of an MCP server. The
 [command's README](https://github.com/emulette/plughost/blob/v0.3.2/crates/plughost-cli/README.md) lists every option.
 
 ## Use it from Rust
