@@ -4,6 +4,10 @@
 # picks its behavior from its bundle name. For macOS; use build-test-plugins.ps1 on Windows.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
+# The release profile strips debug information with rust-objcopy, which drops the padding that
+# keeps the symbol string table 8-byte aligned, and dyld on macOS 27 refuses to load a binary
+# whose string table is not aligned; the plugins are built unstripped instead.
+export CARGO_PROFILE_RELEASE_STRIP=none
 out="$root/target/test-plugins"
 mkdir -p "$out"
 

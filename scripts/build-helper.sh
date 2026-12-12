@@ -4,6 +4,10 @@
 # with RealtimeSanitizer, which the build downloads, watching its processing thread.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
+# The release profile strips debug information with rust-objcopy, which drops the padding that
+# keeps the symbol string table 8-byte aligned, and dyld on macOS 27 refuses to load a binary
+# whose string table is not aligned; the helper is built unstripped instead.
+export CARGO_PROFILE_RELEASE_STRIP=none
 features=
 if [ "${1:-}" = "--audit" ]; then
     features="--features realtime-audit"
