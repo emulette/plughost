@@ -1,5 +1,5 @@
 use super::*;
-use plughost::{ScanAction, ScanControl, ScanEvent, ScanPolicy, ScanStage, ScanTarget};
+use plughost::{HoldReason, ScanAction, ScanControl, ScanEvent, ScanPolicy, ScanStage, ScanTarget};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(target_os = "macos")]
@@ -248,4 +248,58 @@ fn changed_binary_resets_automatic_failure_exclusion() {
     let changed = scanner.scan(&|_| {}).unwrap().bundles.remove(0);
     assert_eq!(changed.source, Source::Loaded);
     assert_eq!((changed.failures, changed.excluded), (1, false));
+}
+
+#[test]
+#[ignore = "needs helper and hang-on-scan fixture"]
+fn an_unresponsive_bundle_is_held_after_one_scan_until_it_changes() {
+    let directory = tempfile::tempdir().unwrap();
+    let bundle = directory.path().join("plughost-test-hang-on-scan.vst3");
+    copy(&plugins().join("plughost-test-hang-on-scan.vst3"), &bundle);
+    let scanner = Scanner::new(&helper(), &directory.path().join("cache.json"))
+        .directories(vec![directory.path().to_owned()])
+        .stall_timeout(Duration::from_secs(1));
+    let started = AtomicUsize::new(0);
+    let events = |event: &ScanEvent| {
+        if let ScanEvent::Progress {
+            item,
+            stage: ScanStage::StartingHelper,
+        } = event
+            && matches!(item.target, ScanTarget::Bundle(_))
+        {
+            started.fetch_add(1, Ordering::Relaxed);
+        }
+    };
+    let control = ScanControl::default();
+    let scan = || {
+        scanner
+            .scan_controlled(&control, &events)
+            .unwrap()
+            .bundles
+            .remove(0)
+    };
+    let first = scan();
+    assert_eq!(first.outcome, ScanOutcome::TimedOut);
+    assert_eq!(first.source, Source::Loaded);
+    for held in [&first, &scan()] {
+        assert_eq!(held.held, Some(HoldReason::Unresponsive));
+        assert_eq!((held.failures, held.excluded), (0, false));
+    }
+    assert_eq!(started.load(Ordering::Relaxed), 1);
+
+    #[cfg(target_os = "macos")]
+    let executable = bundle.join("Contents/MacOS/plughost-test-hang-on-scan");
+    #[cfg(target_os = "windows")]
+    let executable = bundle;
+    let modified = fs::metadata(&executable).unwrap().modified().unwrap() + Duration::from_secs(2);
+    fs::File::options()
+        .write(true)
+        .open(&executable)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    let changed = scan();
+    assert_eq!(changed.source, Source::Loaded);
+    assert_eq!(changed.held, Some(HoldReason::Unresponsive));
+    assert_eq!(started.load(Ordering::Relaxed), 2);
 }

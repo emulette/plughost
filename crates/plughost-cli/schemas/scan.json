@@ -23,6 +23,10 @@
           "minimum": 0,
           "type": "integer"
         },
+        "held": {
+          "description": "`unresponsive` for a bundle skipped by later scans since its scan stopped responding.",
+          "type": "string"
+        },
         "outcome": {
           "description": "`found`, `not_inspected`, `blocked`, `unsupported_architecture`, `invalid_bundle`,\n`failed`, `crashed`, `timed_out`, `cancelled`, `skipped`, or `other`, for an outcome a\nlater plughost library has.",
           "type": "string"

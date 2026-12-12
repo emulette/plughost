@@ -121,8 +121,8 @@ pub use realtime::{
     RealtimeStatus,
 };
 pub use scan::{
-    BundleScan, Catalog, ScanAction, ScanControl, ScanEvent, ScanItem, ScanOutcome, ScanPolicy,
-    ScanStage, ScanTarget, Scanner, Source, default_directories,
+    BundleScan, Catalog, HoldReason, ScanAction, ScanControl, ScanEvent, ScanItem, ScanOutcome,
+    ScanPolicy, ScanStage, ScanTarget, Scanner, Source, default_directories,
 };
 
 // Parser entry points for cargo-fuzz; absent from normal builds.

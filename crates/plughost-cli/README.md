@@ -440,7 +440,9 @@ or changed bundle in a helper to learn its classes; on macOS it also lists the A
 system registry. It keeps what it found in the scan cache, `plughost/scan-cache.json` in the
 platform's cache folder (`%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS) or the
 `--cache` file, and an unchanged bundle is not loaded again. A bundle that fails to scan twice in
-a row is skipped until it changes. `list` lists the classes the cache and the bundles' metadata
+a row is skipped until it changes, and so is one whose scan stops responding for 30 seconds, at
+once: such a plugin usually waits for someone to answer a dialog, as a license check does.
+`check` loads it all the same. `list` lists the classes the cache and the bundles' metadata
 name without loading any plugin code; a bundle whose classes are known only by loading it is
 listed as not inspected until `scan` loads it.
 
@@ -449,7 +451,8 @@ listed as not inspected until `scan` loads it.
 `path`, its `outcome` (`found`, `not_inspected`, `blocked`, `unsupported_architecture`,
 `invalid_bundle`, `failed`, `crashed`, `timed_out`, `cancelled`, `skipped`, or `other`, for an
 outcome a later plughost library has), a `detail` for a
-failed or crashed one, its `failures` in a row, whether it is `excluded` and its `classes`, and
+failed or crashed one, its `failures` in a row, whether it is `excluded`, `held`, `unresponsive`,
+absent unless it is, and its `classes`, and
 `audio_units`, the registry's classes. `list`'s has `cache`, `plugins`, each with its bundle's
 `path`, absent for a registered Audio Unit, and its `class`, and `not_inspected`, the bundles to
 scan. A class has the fields of a class in `check`'s report but `items`.

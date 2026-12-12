@@ -1,1 +1,1 @@
-{"schema": 4, "architecture": "aarch64", "bundles": {"fixture.clap": {"fingerprint": [], "outcome": "TimedOut", "failures": 2}}}
+{"schema": 5, "architecture": "aarch64", "bundles": {"fixture.clap": {"fingerprint": [], "outcome": "TimedOut", "failures": 2}}}

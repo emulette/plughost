@@ -12,6 +12,7 @@ fn bundle(path: &str, outcome: ScanOutcome) -> BundleScan {
         source: Source::Cache,
         failures: 0,
         excluded: false,
+        held: None,
     }
 }
 

@@ -1,1 +1,1 @@
-{"schema": 4, "architecture": "x86_64", "bundles": {"fixture.clap": {"fingerprint": [], "outcome": "Unknown", "failures": 2}}}
+{"schema": 5, "architecture": "x86_64", "bundles": {"fixture.clap": {"fingerprint": [], "outcome": "Unknown", "failures": 2}}}

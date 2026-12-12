@@ -50,17 +50,25 @@ pub enum ScanOutcome {
     Failed(Failure),
     /// The helper process died while loading the module, with its exit status.
     Crashed(String),
-    /// The helper made no progress within the stall timeout and was terminated.
+    /// The helper made no progress within the stall timeout and was terminated. Not counted as
+    /// a failure: a plugin that stops responding usually waits for someone to answer a dialog,
+    /// such as a license or a copy protection check, so a scanner with a cache holds the bundle
+    /// ([`HoldReason::Unresponsive`]).
     TimedOut,
 }
 
 impl ScanOutcome {
     fn is_failure(&self) -> bool {
-        matches!(
-            self,
-            ScanOutcome::Failed(_) | ScanOutcome::Crashed(_) | ScanOutcome::TimedOut
-        )
+        matches!(self, ScanOutcome::Failed(_) | ScanOutcome::Crashed(_))
     }
+}
+
+/// Why later scans skip a bundle without loading it, apart from failures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum HoldReason {
+    /// Its scan stopped responding ([`ScanOutcome::TimedOut`]).
+    Unresponsive,
 }
 
 /// How a bundle result was obtained.
@@ -87,10 +95,15 @@ pub struct BundleScan {
     pub outcome: ScanOutcome,
     /// Metadata source or the inspection path selected for this result.
     pub source: Source,
-    /// Consecutive failed scans of this unchanged bundle.
+    /// Consecutive failed scans of this unchanged bundle: errors and crashes, not scans that
+    /// stopped responding, which neither count nor clear them.
     pub failures: u32,
     /// Failed too often; skipped until [`Scanner::retry`].
     pub excluded: bool,
+    /// Held, as a scan that stopped responding holds a bundle: later scans give its cached
+    /// outcome without loading it until it changes, or [`Scanner::retry`] or [`Scanner::inspect`]
+    /// scans it. `None` for a scanner without a cache, which keeps nothing between calls.
+    pub held: Option<HoldReason>,
 }
 
 /// Ordered discovery results for native bundles and the Audio Unit registry.
@@ -519,7 +532,14 @@ impl Scanner {
             source,
             failures,
             excluded: failures >= self.exclude_after,
+            held: None,
         }
+    }
+
+    /// Why later scans skip a bundle whose outcome, kept in the cache, is `outcome`.
+    fn held(&self, outcome: &ScanOutcome) -> Option<HoldReason> {
+        (self.cache.is_some() && *outcome == ScanOutcome::TimedOut)
+            .then_some(HoldReason::Unresponsive)
     }
 
     fn scan_bundle(
@@ -541,8 +561,9 @@ impl Scanner {
                 cached.cloned(),
             );
         }
-        let scan = |outcome, source, failures, excluded| BundleScan {
+        let scan = |outcome: ScanOutcome, source, failures, excluded| BundleScan {
             path: path.to_path_buf(),
+            held: self.held(&outcome),
             outcome,
             source,
             failures,
@@ -636,10 +657,11 @@ impl Scanner {
                 cached.cloned(),
             );
         }
-        let failures = if outcome.is_failure() {
-            unchanged.map_or(0, |entry| entry.failures) + 1
-        } else {
-            0
+        let before = unchanged.map_or(0, |entry| entry.failures);
+        let failures = match outcome {
+            ScanOutcome::TimedOut => before,
+            ref outcome if outcome.is_failure() => before + 1,
+            _ => 0,
         };
         let entry = cache::Entry {
             fingerprint,

@@ -5,7 +5,9 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use plughost::{BundleScan, Catalog, PluginId, PluginInfo, PluginRef, ScanOutcome, Scanner};
+use plughost::{
+    BundleScan, Catalog, HoldReason, PluginId, PluginInfo, PluginRef, ScanOutcome, Scanner,
+};
 use serde::Serialize;
 
 use crate::errors::{NO_CACHE_DIRECTORY, NOT_IN_CATALOG, SCAN, WRITE};
@@ -156,6 +158,10 @@ struct Bundle {
     failures: u32,
     /// Skipped by later scans, having failed too often.
     excluded: bool,
+    /// `unresponsive` for a bundle skipped by later scans since its scan stopped responding.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
+    held: Option<&'static str>,
     classes: Vec<Class>,
 }
 
@@ -221,6 +227,10 @@ fn bundle(scan: &BundleScan) -> Bundle {
         detail,
         failures: scan.failures,
         excluded: scan.excluded,
+        held: scan.held.map(|reason| match reason {
+            HoldReason::Unresponsive => "unresponsive",
+            _ => "other",
+        }),
         classes: classes(scan.plugins()),
     }
 }

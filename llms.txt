@@ -112,7 +112,9 @@ its arguments, starting with the helper executable.
   chain.
 - **Discovery.** `Scanner::discover` reads metadata and the cache without loading code;
   `scan`, `retry` and `inspect` load bundles in helpers. Two consecutive failures of an
-  unchanged bundle exclude it until `retry`. Persist a `PluginId`, not a path, and resolve it
+  unchanged bundle exclude it until `retry`; one scan that stops responding holds it
+  (`BundleScan::held`), as a plugin waiting on a license dialog does, until it changes or `retry`
+  scans it with a day's timeout. Persist a `PluginId`, not a path, and resolve it
   with `Catalog::resolve`. `PluginInfo::kind` comes from metadata: `Instrument`, `Effect`,
   `MidiEffect` (CLAP `note-effect` without `audio-effect`, Audio Unit `aumi`) or `MusicEffect`
   (CLAP `audio-effect` with `note-effect`, Audio Unit `aumf`); a CLAP `instrument` is always an
