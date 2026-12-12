@@ -5,8 +5,6 @@ mod capabilities;
 mod events;
 mod parameters;
 mod programs;
-#[cfg(test)]
-mod timing_tests;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
@@ -231,18 +229,6 @@ impl Plugin {
         let mut engine = lock(&self.engine);
         engine.read_tail();
         engine.timing()
-    }
-
-    /// As [`Plugin::timing`], unless the processing thread holds the engine.
-    pub(crate) fn poll_timing(&self) -> Option<PluginTiming> {
-        let try_lock = || match self.engine.try_lock() {
-            Ok(engine) => Some(engine),
-            Err(std::sync::TryLockError::Poisoned(error)) => Some(error.into_inner()),
-            Err(std::sync::TryLockError::WouldBlock) => None,
-        };
-        let mut engine = try_lock()?;
-        engine.read_tail();
-        engine.timing().ok()
     }
 
     /// The optional VST3 processor's requested context flags, queried on the owning thread

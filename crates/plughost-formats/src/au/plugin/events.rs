@@ -10,9 +10,10 @@ use objc2::rc::Retained;
 use objc2_audio_toolbox::{
     AUAudioUnit, AUAudioUnitV2Bridge, AUParameterAutomationEvent, AUParameterAutomationEventType,
     AUParameterObserverToken, AUParameterTree, AudioUnit, AudioUnitAddPropertyListener,
-    AudioUnitElement, AudioUnitPropertyID, AudioUnitRemovePropertyListenerWithUserData,
-    AudioUnitScope, kAudioUnitProperty_ClassInfo, kAudioUnitProperty_Latency,
-    kAudioUnitProperty_ParameterValueStrings, kAudioUnitProperty_TailTime,
+    AudioUnitElement, AudioUnitGetProperty, AudioUnitPropertyID,
+    AudioUnitRemovePropertyListenerWithUserData, AudioUnitScope, kAudioUnitProperty_ClassInfo,
+    kAudioUnitProperty_Latency, kAudioUnitProperty_ParameterValueStrings,
+    kAudioUnitProperty_TailTime, kAudioUnitScope_Global,
 };
 use objc2_foundation::NSInteger;
 use plughost_core::{ParameterEvent, ParameterEventBatch};
@@ -188,6 +189,38 @@ impl Properties {
     /// kept for the next.
     pub fn take_timing(&self) {
         self.flags.timing.store(false, Ordering::Relaxed);
+    }
+
+    /// The unit's latency and tail in seconds, read with the v2 API, which a v2 unit answers on
+    /// any thread while it renders; 0 for one it refuses, as the bridge reads it.
+    pub fn read_timing(&self) -> (f64, f64) {
+        let seconds = |property| {
+            let mut value = 0.0f64;
+            let mut size = size_of::<f64>() as u32;
+            // SAFETY: the bridge's AudioUnit lives as long as the bridge, which the plugin keeps,
+            // and `value` and `size` are locals of the size given.
+            let status = unsafe {
+                AudioUnitGetProperty(
+                    self.unit,
+                    property,
+                    kAudioUnitScope_Global,
+                    0,
+                    NonNull::from(&mut value).cast(),
+                    NonNull::from(&mut size),
+                )
+            };
+            if status == 0 { value } else { 0.0 }
+        };
+        (
+            seconds(kAudioUnitProperty_Latency),
+            seconds(kAudioUnitProperty_TailTime),
+        )
+    }
+
+    /// Raises the timing announcement as the unit's listener does.
+    #[cfg(test)]
+    pub fn announce_timing(&self) {
+        self.flags.timing.store(true, Ordering::Relaxed);
     }
 }
 

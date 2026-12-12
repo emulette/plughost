@@ -187,18 +187,21 @@ pub trait HostedPlugin: sealed::Sealed {
     /// Fails with `FailureKind::NotPrepared` before the plugin is prepared, and when it cannot
     /// report its timing.
     fn timing(&self) -> Result<PluginTiming, Error>;
-    /// Opportunistically reads timing on the owning thread. `None` means unavailable or not
-    /// implemented. Native hosts do not wait for their processing lock or flush pending edits;
-    /// use [`Self::timing`] when a fresh read or an error is required. CLAP reads native tail
-    /// only after a change notification; VST3 and AU query it on each successful poll.
+    /// The timing a change the plugin announced to this thread brings, read without waiting for
+    /// its processing, which takes it with its next block; `None` when it announced none since
+    /// the timing was last read, or the timing cannot be read. Only version 2 Audio Units
+    /// announce changes so ([`Self::timing_announced`]). A CLAP plugin's tail is read on its
+    /// audio thread after the block in which it announced a change, and a CLAP or VST3 plugin's
+    /// latency change waits for it to be prepared again, so every other plugin answers `None`.
+    /// Use [`Self::timing`] for a fresh read, which the plugin is not asked for otherwise but as
+    /// it is prepared or reset, or given a state.
     fn poll_timing(&self) -> Option<PluginTiming> {
         None
     }
     /// Whether the plugin announced a changed latency or tail since [`Self::timing`] or
-    /// [`Self::poll_timing`] last read the timing, so that a caller polling at a cadence reads
-    /// it now instead of at its next poll. Only version 2 Audio Units announce it this way, with
-    /// `kAudioUnitProperty_Latency` and `kAudioUnitProperty_TailTime` notifications; every other
-    /// plugin answers `false` and is polled as before.
+    /// [`Self::poll_timing`] last read the timing, so that a caller reads it now. Only version 2
+    /// Audio Units announce it this way, with `kAudioUnitProperty_Latency` and
+    /// `kAudioUnitProperty_TailTime` notifications; every other plugin answers `false`.
     fn timing_announced(&self) -> bool {
         false
     }
@@ -566,9 +569,6 @@ impl HostedPlugin for vst3::Plugin {
 
     fn timing(&self) -> Result<PluginTiming, Error> {
         Ok(vst3::Plugin::timing(self)?)
-    }
-    fn poll_timing(&self) -> Option<PluginTiming> {
-        vst3::Plugin::poll_timing(self)
     }
 
     fn parameters(&mut self) -> Vec<(ParameterInfo, Option<f64>)> {
@@ -952,9 +952,6 @@ impl HostedPlugin for clap::Plugin {
 
     fn timing(&self) -> Result<PluginTiming, Error> {
         Ok(clap::Plugin::timing(self)?)
-    }
-    fn poll_timing(&self) -> Option<PluginTiming> {
-        clap::Plugin::poll_timing(self)
     }
 
     fn parameters(&mut self) -> Vec<(ParameterInfo, Option<f64>)> {

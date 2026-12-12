@@ -337,7 +337,7 @@ impl Host {
         self.remove_realtime();
         self.audio_config = Some(config.clone());
         self.timing = Some(plan);
-        self.timing_polls = vec![super::timing::Poll::default(); self.slots.len()];
+        self.unpublished_timings = vec![super::timing::Unpublished::default(); self.slots.len()];
         self.dry_lines = alignment.dry_lines();
         self.dry_paths = dry;
         // Retire the old processor handles, and the rest of the old state, before the old
@@ -387,7 +387,7 @@ impl Host {
         self.audio_slots.clear();
         self.routes.clear();
         self.timing = None;
-        self.timing_polls.clear();
+        self.unpublished_timings.clear();
         self.dry_paths.clear();
         self.dry_lines.clear();
         drop(

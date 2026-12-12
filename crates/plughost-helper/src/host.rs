@@ -51,7 +51,7 @@ pub struct Host {
     audio_slots: Vec<AudioConfig>,
     routes: Vec<audio::Routes>,
     timing: Option<AudioTiming>,
-    timing_polls: Vec<timing::Poll>,
+    unpublished_timings: Vec<timing::Unpublished>,
     /// Each slot's host bypass, which stays with the slot whatever replaces its instance.
     host_bypass: Vec<bool>,
     /// The prepared slots' dry paths, and whether each has a dry line to play them through.
@@ -102,7 +102,7 @@ impl Host {
             audio_slots: Vec::new(),
             routes: Vec::new(),
             timing: None,
-            timing_polls: Vec::new(),
+            unpublished_timings: Vec::new(),
             host_bypass: Vec::new(),
             dry_paths: Vec::new(),
             dry_lines: Vec::new(),
@@ -591,7 +591,7 @@ impl Host {
         self.audio_slots.clear();
         self.routes.clear();
         self.timing = None;
-        self.timing_polls.clear();
+        self.unpublished_timings.clear();
         self.dry_paths.clear();
         self.dry_lines.clear();
         self.host_bypass.clear();
@@ -749,7 +749,7 @@ impl Host {
         };
         for (slot, &timing) in timings.iter().enumerate() {
             if !self.processing.observe(slot, timing) {
-                self.timing_polls[slot].retry();
+                self.unpublished_timings[slot].keep(timing);
             }
         }
         // A slot that waits to be prepared again fails the blocks it would process, not this read.

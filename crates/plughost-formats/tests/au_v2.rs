@@ -1322,12 +1322,14 @@ fn an_announced_latency_is_read_at_once_and_reported() {
 }
 
 #[test]
-fn a_latency_the_unit_does_not_announce_is_polled_but_not_reported() {
+fn a_latency_the_unit_does_not_announce_is_read_with_the_timing_but_not_reported() {
     let mut plugin = prepared();
     let _ = plugin.take_parameter_events();
     make(&mut plugin, SILENT_LATENCY);
     assert!(!plugin.timing_announced());
-    let timing = plugin.poll_timing().unwrap();
+    // Nothing reads it at a cadence.
+    assert_eq!(plugin.poll_timing(), None);
+    let timing = plugin.timing().unwrap();
     assert_eq!((timing.latency, timing.latency_changed), (0, true));
     let events = plugin.take_parameter_events().events;
     assert!(

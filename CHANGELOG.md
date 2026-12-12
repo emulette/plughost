@@ -13,6 +13,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 Upgrading from 0.3:
 
 - Rebuild the helper (protocol 57).
+- Expect a VST3 plugin's tail, and an Audio Unit v3's latency and tail, changed while a realtime endpoint runs to reach `Chain::take_changes` when the chain next reads the timing (as it prepares, resets, loads a state or starts a render) rather than within 100 ms: nothing reads timing at a cadence any more. Call `HostedPlugin::poll_timing` for what a version 2 Audio Unit announced; it answers `None` for every other plugin.
 - Expect a bundle whose scan stops responding (`ScanOutcome::TimedOut`) to be held at once rather than excluded after two scans, and look for `BundleScan::held`: later scans give its cached outcome without loading it until it changes or `Scanner::retry` scans it. The scan cache is rebuilt once, so bundles excluded before are scanned again.
 - Expect note offs and pedal releases at offset 0 of the first block after `Chain::reset` and of the first output after `Chain::resync_realtime`.
 - Expect a slot under host bypass to pass on its input events, late by its latency, instead of its plugin's output events.
@@ -38,6 +39,7 @@ Upgrading from 0.3:
 
 - Helper protocol 57.
 - `preset_providers` and `discover_presets` take a `PresetQueryOptions` instead of the host identity and timeout.
+- The helper no longer reads plugins' timing at a cadence, holding the processing engine's lock as it did every 100 ms. A version 2 Audio Unit's announced latency or tail is read at once on the helper's main thread with the version 2 API, without waiting for a block, and a CLAP plugin's tail on its audio thread after the block in which it announced a change; otherwise timing is read as a plugin is prepared or reset, given a state, edited or reset offline, and as a render starts. `HostedPlugin::poll_timing` reads only what a version 2 Audio Unit announced, and resetting an Audio Unit reads its tail again with its latency.
 - A scan that stops responding no longer counts as a failure toward exclusion, nor clears the failures before it: with a cache, the bundle is held after that one scan, since a plugin that stops responding usually waits for someone to answer a license or copy protection dialog. Errors and crashes are counted as before. The scan cache's schema is 5.
 - `plughost render --json` and `plughost run --json` print schema 2, and with `plughost scan`, `list` and `params` their output is `stable`: it keeps to its schema. Within a schema, new fields and new values of a field are not breaking changes, for `check`'s schema 2 too.
 - `plughost render --events` writes the instrument's output events beside the audio they came with, as `plughost::file` does.

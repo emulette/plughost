@@ -17,7 +17,7 @@ mod timing_tests;
 use std::collections::HashMap;
 use std::path::Path;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -97,6 +97,7 @@ struct Engine {
     unit: Option<Retained<AUAudioUnit>>,
     prepared: Option<Prepared>,
     invalidated: Arc<AtomicBool>,
+    announced: Arc<AnnouncedTiming>,
     /// MIDI output messages with no MIDI 1.0 event form, since diagnostics last took them.
     unconvertible: Arc<AtomicU64>,
 }
@@ -135,6 +136,67 @@ struct Prepared {
     tail: Tail,
     _context: RcBlock<MusicalContext>,
     _transport: RcBlock<Transport>,
+}
+
+/// The timing the owning thread read after a v2 unit announced it, without the engine lock, which
+/// the processing thread takes with the timing of its next block; and what the owning thread
+/// reads it against, as the engine last set it.
+#[derive(Default)]
+struct AnnouncedTiming {
+    /// A read the engine has not taken.
+    pending: AtomicBool,
+    latency: AtomicU32,
+    /// The tail in frames, [`INFINITE_TAIL`] for an infinite one.
+    tail: AtomicU64,
+    /// The prepared sample rate's bits; zero while the unit is not prepared.
+    sample_rate: AtomicU64,
+    /// The latency the host aligns to, and whether the unit has reported another since.
+    aligned: AtomicU32,
+    changed: AtomicBool,
+}
+
+const INFINITE_TAIL: u64 = u64::MAX;
+
+impl AnnouncedTiming {
+    fn offer(&self, latency: u32, tail: Tail) {
+        self.latency.store(latency, Ordering::Relaxed);
+        self.tail.store(
+            match tail {
+                Tail::Samples(frames) => u64::from(frames),
+                _ => INFINITE_TAIL,
+            },
+            Ordering::Relaxed,
+        );
+        self.pending.store(true, Ordering::Release);
+    }
+
+    /// The read the owning thread offered since the last take.
+    fn take(&self) -> Option<(u32, Tail)> {
+        if !self.pending.swap(false, Ordering::Acquire) {
+            return None;
+        }
+        let tail = match self.tail.load(Ordering::Relaxed) {
+            INFINITE_TAIL => Tail::Infinite,
+            frames => Tail::Samples(u32::try_from(frames).unwrap_or(u32::MAX)),
+        };
+        Some((self.latency.load(Ordering::Relaxed), tail))
+    }
+
+    /// Records what the engine aligns to, and drops a read made before it.
+    fn align(&self, prepared: Option<&Prepared>) {
+        self.pending.store(false, Ordering::Relaxed);
+        let (sample_rate, latency, changed) = prepared.map_or((0.0, 0, false), |prepared| {
+            (
+                prepared.config.sample_rate,
+                prepared.latency,
+                prepared.latency_changed,
+            )
+        });
+        self.sample_rate
+            .store(sample_rate.to_bits(), Ordering::Relaxed);
+        self.aligned.store(latency, Ordering::Relaxed);
+        self.changed.store(changed, Ordering::Release);
+    }
 }
 
 /// Writes through an output pointer the Audio Unit may pass as null.
@@ -181,6 +243,9 @@ pub struct Plugin {
     /// The properties a v2 unit announces; None for v3 units, which announce none.
     properties: Option<events::Properties>,
     _invalidation: invalidation::Observation,
+    /// The engine's invalidation flag and announced timing, used without its lock.
+    invalidated: Arc<AtomicBool>,
+    announced: Arc<AnnouncedTiming>,
     parameter_metadata_changed: bool,
     /// When this host notified a v2 unit's listeners of each edit per parameter that the bridge
     /// has not reported back yet, oldest first, in clock ticks. The v2 bridge reports host edits
@@ -251,6 +316,7 @@ impl Plugin {
     ) -> Result<Plugin, crate::Error> {
         let unit = instantiate(description)?;
         let invalidated = Arc::new(AtomicBool::new(false));
+        let announced = Arc::new(AnnouncedTiming::default());
         let invalidation = invalidation::Observation::new(&unit, invalidated.clone());
         let properties = events::Properties::new(&unit);
         let unconvertible = Arc::new(AtomicU64::new(0));
@@ -259,9 +325,12 @@ impl Plugin {
             engine: Arc::new(Mutex::new(Engine {
                 unit: Some(unit),
                 prepared: None,
-                invalidated,
+                invalidated: Arc::clone(&invalidated),
+                announced: Arc::clone(&announced),
                 unconvertible: Arc::clone(&unconvertible),
             })),
+            invalidated,
+            announced,
             editor: None,
             edited: false,
             restored_unprepared: None,
@@ -390,20 +459,36 @@ impl Plugin {
         engine.timing()
     }
 
+    /// The timing a v2 unit announced since it was last read, read on this thread with the v2
+    /// API without the engine lock, so not waiting for a block; the processing thread takes it
+    /// with its next block. `None` when the unit announced nothing or is not prepared.
     pub(crate) fn poll_timing(&self) -> Option<PluginTiming> {
-        let mut engine = match self.engine.try_lock() {
-            Ok(engine) => engine,
-            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return None,
-        };
-        self.take_timing_announced();
-        engine.refresh_timing().ok()?;
-        engine.timing().ok()
+        let properties = self.properties.as_ref()?;
+        if !properties.timing() {
+            return None;
+        }
+        properties.take_timing();
+        let sample_rate = f64::from_bits(self.announced.sample_rate.load(Ordering::Acquire));
+        if sample_rate == 0.0 {
+            return None;
+        }
+        let (latency, tail) = properties.read_timing();
+        let (latency, tail) = (
+            latency_frames(latency, sample_rate),
+            tail_frames(tail, sample_rate),
+        );
+        self.announced.offer(latency, tail);
+        let aligned = self.announced.aligned.load(Ordering::Relaxed);
+        let mut timing = PluginTiming::new(aligned, tail);
+        timing.latency_changed =
+            latency != aligned || self.announced.changed.load(Ordering::Acquire);
+        timing.restart_required = self.invalidated.load(Ordering::Acquire);
+        Some(timing)
     }
 
     /// Whether a v2 unit announced its latency or tail since the timing was last read. AUv3
     /// units announce neither; their changes, and those a v2 unit does not announce, are seen
-    /// when the timing is read.
+    /// when the timing is read, as when the unit is prepared, reset or given a state.
     pub(crate) fn timing_announced(&self) -> bool {
         self.properties
             .as_ref()
@@ -927,10 +1012,12 @@ impl Engine {
             _context: context,
             _transport: transport,
         });
+        self.announced.align(self.prepared.as_ref());
         Ok(())
     }
 
     fn unprepare(&mut self) {
+        self.announced.align(None);
         if let (Some(_), Ok(unit)) = (self.prepared.take(), self.unit()) {
             // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             unsafe { unit.deallocateRenderResources() };
@@ -959,17 +1046,38 @@ impl Engine {
         let prepared = self.prepared.as_mut().ok_or(AuError::NotPrepared)?;
         prepared.latency_changed |= latency != prepared.latency;
         prepared.tail = tail;
+        self.announced.align(self.prepared.as_ref());
         Ok(())
     }
 
-    /// Takes the latency the unit reports now as the one the host aligns to.
+    /// Takes the latency the unit reports now as the one the host aligns to, and its tail.
     fn take_latency(&mut self) -> Result<(), AuError> {
         let (unit, prepared) = self.parts()?;
-        let latency = read_latency(unit, prepared.config.sample_rate);
+        let sample_rate = prepared.config.sample_rate;
+        let (latency, tail) = (
+            read_latency(unit, sample_rate),
+            read_tail(unit, sample_rate),
+        );
         let prepared = self.prepared.as_mut().ok_or(AuError::NotPrepared)?;
         prepared.latency = latency;
         prepared.latency_changed = false;
+        prepared.tail = tail;
+        self.announced.align(self.prepared.as_ref());
         Ok(())
+    }
+
+    /// Takes the timing the owning thread read after the unit announced it.
+    fn take_announced(&mut self) {
+        let Some((latency, tail)) = self.announced.take() else {
+            return;
+        };
+        if let Some(prepared) = &mut self.prepared {
+            prepared.latency_changed |= latency != prepared.latency;
+            prepared.tail = tail;
+            self.announced
+                .changed
+                .store(prepared.latency_changed, Ordering::Release);
+        }
     }
 
     fn process(
@@ -1176,7 +1284,9 @@ impl Processor {
 
     /// The timing the owning thread last read; no call into the unit.
     pub(crate) fn timing(&self) -> Result<PluginTiming, AuError> {
-        lock(&self.engine).timing()
+        let mut engine = lock(&self.engine);
+        engine.take_announced();
+        engine.timing()
     }
 
     pub(crate) fn take_refused_events(&self) -> u64 {
@@ -1190,12 +1300,19 @@ impl Processor {
 
 fn read_latency(unit: &AUAudioUnit, sample_rate: f64) -> u32 {
     // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-    (unsafe { unit.latency() } * sample_rate).round() as u32
+    latency_frames(unsafe { unit.latency() }, sample_rate)
 }
 
 fn read_tail(unit: &AUAudioUnit, sample_rate: f64) -> Tail {
     // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-    let seconds = unsafe { unit.tailTime() };
+    tail_frames(unsafe { unit.tailTime() }, sample_rate)
+}
+
+fn latency_frames(seconds: f64, sample_rate: f64) -> u32 {
+    (seconds * sample_rate).round() as u32
+}
+
+fn tail_frames(seconds: f64, sample_rate: f64) -> Tail {
     if !seconds.is_finite() || seconds >= MAX_TAIL_SECONDS {
         Tail::Infinite
     } else {
