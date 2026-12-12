@@ -401,6 +401,7 @@ fn a_render_sounds_each_note_at_its_sample_with_the_transport_of_its_tempo_map()
             latency: 100,
             chain_rate: 48_000,
             status: RenderStatus::Complete,
+            early_events: 0,
         }
     );
     let samples: Vec<f32> = hound::WavReader::open(&output)
@@ -613,7 +614,7 @@ fn end_of_track() -> TrackEventKind<'static> {
 }
 
 #[test]
-fn output_events_are_written_at_the_ticks_of_their_samples_on_the_processing_timeline() {
+fn output_events_are_written_at_the_ticks_of_their_samples_aligned_with_the_audio() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("song.mid");
     let output = directory.path().join("song.wav");
@@ -642,7 +643,8 @@ fn output_events_are_written_at_the_ticks_of_their_samples_on_the_processing_tim
     assert_eq!(smf.header.format, Format::Parallel);
     assert_eq!(smf.header.timing, Timing::Metrical(480.into()));
     // A tick is 50 samples to tick 1440, sample 72_000, and 40 after it. The latency removed
-    // from the audio does not move the events.
+    // from the audio moves the events with it, 480 samples: 9.6 ticks before tick 1440 and 12
+    // after it.
     let pitch_bend = midly::PitchBend(u14::new(0x2000));
     let note_on = |channel_number, key: u8, vel: u8| {
         channel(
@@ -673,21 +675,21 @@ fn output_events_are_written_at_the_ticks_of_their_samples_on_the_processing_tim
                 (2400, end_of_track()),
             ],
             vec![
-                (1400, note_on(0, 60, 100)),
-                (2590, note_on(0, 60, 0)),
-                (3250, note_on(3, 64, 90)),
+                (1390, note_on(0, 60, 100)),
+                (2578, note_on(0, 60, 0)),
+                (3238, note_on(3, 64, 90)),
                 (
-                    3250,
+                    3238,
                     channel(3, MidiMessage::PitchBend { bend: pitch_bend })
                 ),
-                // Sample 180_400, 6000 into the flush.
+                // Sample 179_920 of the output, 6000 into the flush.
                 (
-                    4150,
+                    4138,
                     channel(1, MidiMessage::ProgramChange { program: 5.into() }),
                 ),
                 // The key still held ends on the render's last frame.
                 (
-                    4262,
+                    4250,
                     channel(
                         3,
                         MidiMessage::NoteOff {
@@ -696,11 +698,11 @@ fn output_events_are_written_at_the_ticks_of_their_samples_on_the_processing_tim
                         },
                     ),
                 ),
-                (4262, end_of_track()),
+                (4250, end_of_track()),
             ],
             vec![
-                (4150, TrackEventKind::SysEx(&[0x7E, 0x09, 0xF7])),
-                (4150, end_of_track()),
+                (4138, TrackEventKind::SysEx(&[0x7E, 0x09, 0xF7])),
+                (4138, end_of_track()),
             ],
             vec![(0, end_of_track())],
         ]
@@ -717,10 +719,10 @@ fn output_events_are_written_at_the_ticks_of_their_samples_on_the_processing_tim
     render(&mut echo, &input, &output, Some(&file), &options).unwrap();
     let bytes = std::fs::read(&events).unwrap();
     let smf = Smf::parse(&bytes).unwrap();
-    let clocks: Vec<(u64, TrackEventKind<'_>)> = [1400, 2590, 3250, 3250, 4150, 4150]
+    let clocks: Vec<(u64, TrackEventKind<'_>)> = [1390, 2578, 3238, 3238, 4138, 4138]
         .into_iter()
         .map(|tick| (tick, TrackEventKind::Escape(&[0xF8])))
-        .chain([(4150, end_of_track())])
+        .chain([(4138, end_of_track())])
         .collect();
     assert_eq!(timed(&smf)[1..], [clocks]);
 }

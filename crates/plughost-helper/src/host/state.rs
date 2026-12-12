@@ -5,6 +5,7 @@
 use super::audio::{Routes, carry_bypass};
 use super::*;
 use crate::process::audio_timing::DelayReplacement;
+use crate::process::events::EventLines;
 use crate::process::{Replace, Retime};
 use plughost_core::{PluginId, PluginInfo, PluginState, SampleFormat};
 
@@ -186,7 +187,8 @@ impl Host {
                     ),
                     _ => return Err((slot, crate::errors::sample_format())),
                 };
-                Ok((delays32, delays64, plan, tail))
+                let events = EventLines::new(routing, &plan, dry, Some(active));
+                Ok((delays32, delays64, plan, tail, events))
             });
             match replacements {
                 Ok(replacements) => retimed = Some((replacements, current)),
@@ -206,8 +208,7 @@ impl Host {
             window.detach(self.slots[slot].as_mut());
         }
         let mut timing = None;
-        let max_block = routing.as_ref().map_or(0, |routing| routing.max_block_size);
-        let retime = retimed.map(|((delays32, delays64, plan, tail), current)| {
+        let retime = retimed.map(|((delays32, delays64, plan, tail, events), current)| {
             timing = Some((plan.latency(), tail));
             self.timing = Some(plan.clone());
             let line = match (&delays32, &delays64) {
@@ -218,9 +219,6 @@ impl Host {
             if let Some(line) = line {
                 self.dry_lines[slot] = line;
             }
-            let events = self.dry_paths[slot].as_ref().map(|_| {
-                crate::process::events::EventDelay::new(current.latency as usize, max_block)
-            });
             Retime {
                 parameters,
                 timing: current,

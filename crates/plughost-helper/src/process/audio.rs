@@ -134,6 +134,7 @@ pub(super) fn process(
                 changes: &mut pipeline.changes,
                 storage,
                 delays: alignment.delays32.as_mut().unwrap(),
+                lines: &mut alignment.events,
                 events_plan,
                 event_buffers,
                 resync: &mut pipeline.resync,
@@ -155,6 +156,7 @@ pub(super) fn process(
                 changes: &mut pipeline.changes,
                 storage,
                 delays: alignment.delays64.as_mut().unwrap(),
+                lines: &mut alignment.events,
                 events_plan,
                 event_buffers,
                 resync: &mut pipeline.resync,
@@ -181,6 +183,7 @@ struct AudioState<'a, S: Sample> {
     changes: &'a mut Changes,
     storage: &'a mut prepared::Routed<S>,
     delays: &'a mut audio_timing::DelayBank<S>,
+    lines: &'a mut events::EventLines,
     events_plan: &'a events::EventPlan,
     event_buffers: &'a mut events::EventBuffers,
     resync: &'a mut bool,
@@ -213,11 +216,18 @@ fn run<S: WireSample>(
     event_buffers.refused.fill(0);
     for (slot, processor) in state.processors.iter().enumerate() {
         let slot_automation = automation.iter().filter(|event| event.slot == slot).count();
-        if let Err(error) = state
-            .events_plan
-            .gather(slot, events, event_buffers, slot_automation)
+        if let Err(error) =
+            state
+                .events_plan
+                .gather(slot, events, event_buffers, state.lines, slot_automation)
         {
             return sink.reject(Some(slot), error);
+        }
+        // The application's events are accepted once the first slot took them.
+        if slot == 0 {
+            state
+                .events_plan
+                .delay_external(events, event_buffers, state.lines, context.frames);
         }
         let produced = &mut event_buffers.produced[slot];
         let slot_events = &event_buffers.inputs[slot];
@@ -279,6 +289,7 @@ fn run<S: WireSample>(
         state.events_plan.send(
             slot,
             event_buffers,
+            state.lines,
             state.host_bypass.enabled()[slot],
             context.frames,
         );
@@ -307,7 +318,9 @@ fn run<S: WireSample>(
         }
     };
     // The outputs' ledgers follow only what a completed block delivers.
-    state.events_plan.output(state.event_buffers);
+    state
+        .events_plan
+        .output(state.event_buffers, state.lines, context.frames);
     state.event_buffers.complete();
     state
         .storage

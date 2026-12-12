@@ -130,6 +130,7 @@ fn a_file_rendered_at_another_rate_comes_back_at_its_own_aligned_with_the_tail_a
             latency: 480,
             chain_rate: 48_000,
             status: RenderStatus::Complete,
+            early_events: 0,
         }
     );
     let mut reader = hound::WavReader::open(&output).unwrap();

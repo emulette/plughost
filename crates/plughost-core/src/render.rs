@@ -170,7 +170,8 @@ pub trait Process<S: Sample> {
     /// their values from their offsets, including equal-offset input order. Native adapters own
     /// any subdivision needed to avoid implicit interpolation between point edits. `produced`
     /// holds one block's events ([`Events::for_block`]) and is replaced with the block's output
-    /// events in offset order, with block offsets.
+    /// events in offset order, with block offsets, beside the output audio of the block: a
+    /// render takes the latency off them as off the audio.
     ///
     /// # Errors
     ///
@@ -195,14 +196,16 @@ pub trait Process<S: Sample> {
 }
 
 /// What a stream delivers at once: aligned output audio, and the output events processed since
-/// the previous delivery. Event offsets count from the start of the input, in the processing
-/// timeline; they are not shifted by the latency removed from the audio.
+/// the previous delivery. Event offsets are aligned as the audio is: they count from the frame of
+/// the output where the call's input starts, the latency taken off, and from the start of the
+/// output while the latency is being trimmed; an event the latency would put before the start of
+/// the output is at its first frame, counted in [`RenderProgress::early_events`].
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct Delivery<'a, S> {
     /// One slice per output channel, all of one length, which may be zero.
     pub audio: &'a [&'a [S]],
-    /// Output events with offsets on the processing timeline, without audio latency alignment.
+    /// Output events, aligned with the audio.
     pub events: &'a Events,
     /// Each of the processor's chosen slots' output events ([`Process::slot_events`]) processed
     /// since the previous delivery, timed like `events`.
@@ -215,8 +218,9 @@ pub struct Delivery<'a, S> {
 pub struct Rendered<S> {
     /// Output channels aligned with the input: `frames + tail` samples each.
     pub channels: Vec<Vec<S>>,
-    /// Output events in offset order, counted from the start of the input without latency
-    /// alignment, including events processed during the tail.
+    /// Output events in offset order, aligned with `channels` as the audio is: the latency is
+    /// taken off their offsets, and an event it would put before the start is at offset 0
+    /// (counted in `early_events`). They include events processed during the tail.
     pub events: Events,
     /// Each of the processor's chosen slots' output events ([`Process::slot_events`]), timed
     /// like `events`.
@@ -228,6 +232,9 @@ pub struct Rendered<S> {
     /// Why the render ended: [`RenderStatus::Complete`], or [`RenderStatus::TailLimit`] when a
     /// [`TailPolicy::UntilSilence`] tail reached the maximum before the output fell silent.
     pub status: RenderStatus,
+    /// Output events the latency put before the start of the output, which are at its first
+    /// frame instead.
+    pub early_events: usize,
 }
 
 /// Renders `frames` samples of `input` (one slice per input channel, none for an instrument)
@@ -323,6 +330,7 @@ pub fn render_with_schedule<S: Sample, P: Process<S>>(
         latency: result.latency,
         tail: result.tail,
         status: result.status,
+        early_events: result.early_events,
     })
 }
 
@@ -389,6 +397,9 @@ pub struct RenderProgress {
     pub latency: u32,
     /// Delivered frames after the input, excluding trimmed silence.
     pub tail: usize,
+    /// Output events the latency put before the start of the output, which were delivered at
+    /// its first frame instead.
+    pub early_events: usize,
 }
 
 /// Delivers aligned output without retaining the whole result. Memory is bounded by the prepared
@@ -614,6 +625,7 @@ fn render_reusing<S: Sample, P: Process<S>>(
     slot_notes.resize_with(slot_since.len(), NoteLedger::new);
     // The latest offset delivered, which releases at the end do not go before.
     let mut latest = 0;
+    let mut early = 0;
     slot_since.iter_mut().for_each(Events::clear);
     automation.reserve(crate::MAX_BLOCK_EVENTS);
 
@@ -665,11 +677,21 @@ fn render_reusing<S: Sample, P: Process<S>>(
                 },
             )
         })?;
+        // Output events stand where the output audio does: the latency still to be trimmed
+        // comes off their offsets, and those it would put before the output's start go there.
+        let mut align = |offset: usize| {
+            let offset = offset + position;
+            if offset < skip {
+                early += 1;
+            }
+            let offset = offset.saturating_sub(skip);
+            latest = latest.max(offset);
+            offset
+        };
         for event in produced.iter() {
-            let event = event.at(event.offset + position);
+            let event = event.at(align(event.offset));
             produced_since.push(event).map_err(RenderError::Input)?;
             notes.record(&event);
-            latest = latest.max(event.offset);
         }
         for ((since, events), notes) in slot_since
             .iter_mut()
@@ -677,10 +699,9 @@ fn render_reusing<S: Sample, P: Process<S>>(
             .zip(slot_notes.iter_mut())
         {
             for event in events {
-                let event = event.at(event.offset + position);
+                let event = event.at(align(event.offset));
                 since.push(event).map_err(RenderError::Input)?;
                 notes.record(&event);
-                latest = latest.max(event.offset);
             }
         }
         let now = processor.latency()?;
@@ -709,12 +730,9 @@ fn render_reusing<S: Sample, P: Process<S>>(
         }
     }
     if last {
-        // The last frame of the delivered audio on the processing timeline, which the trimmed
-        // silence hold does not reach, and never before the events delivered.
-        let end = (skip + output.emitted)
-            .min(position)
-            .saturating_sub(1)
-            .max(latest);
+        // The last frame of the delivered audio, which the trimmed silence hold does not reach,
+        // and never before the events delivered.
+        let end = output.emitted.saturating_sub(1).max(latest);
         release(notes, end, produced_since)?;
         for (notes, since) in slot_notes.iter_mut().zip(slot_since.iter_mut()) {
             release(notes, end, since)?;
@@ -731,6 +749,7 @@ fn render_reusing<S: Sample, P: Process<S>>(
         latency,
         // The input ends `body - skip` frames into the delivered output.
         tail: output.emitted.saturating_sub(body.saturating_sub(skip)),
+        early_events: early,
     })
 }
 

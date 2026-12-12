@@ -152,8 +152,8 @@ pub(crate) struct Retime {
     pub delays32: Option<DelayReplacement<f32>>,
     pub delays64: Option<DelayReplacement<f64>>,
     pub plan: AudioTiming,
-    /// The slot's event delay at its new latency, for a slot with a dry path.
-    pub events: Option<events::EventDelay>,
+    /// The chain's event lines at the new timing.
+    pub events: events::EventLines,
 }
 
 impl Pipeline {
@@ -216,9 +216,7 @@ impl Pipeline {
                         bank.replace_slot(delays);
                     }
                     swap(&mut alignment.timing, &mut retime.plan);
-                    if let Some((_, buffers)) = &mut self.events {
-                        buffers.replace_delay(replace.slot, &mut retime.events);
-                    }
+                    alignment.events.retime(&mut retime.events);
                 }
             }
             Command::Reset(alignment) => {

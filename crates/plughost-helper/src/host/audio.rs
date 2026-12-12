@@ -257,12 +257,7 @@ impl Host {
         }
         let events = match process::events::EventPlan::new(&config, &event_ports) {
             Ok(plan) => {
-                let delays: Vec<Option<usize>> = dry
-                    .iter()
-                    .zip(&timings)
-                    .map(|(dry, timing)| dry.as_ref().map(|_| timing.latency as usize))
-                    .collect();
-                let buffers = plan.buffers(&delays, config.max_block_size);
+                let buffers = plan.buffers();
                 (plan, buffers)
             }
             Err(message) => {

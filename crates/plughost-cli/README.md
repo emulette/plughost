@@ -329,8 +329,9 @@ the instrument from its default preset.
 its first event output, through the song, its latency and its tail, are written to a Standard MIDI
 File of type 1 with the input's division: a first track of the input's tempos and time signatures,
 then a track of the events; a plugin without an event output has the first track only. Each event
-is at the time the instrument produced it, at the tick nearest that sample: the latency removed
-from the audio does not move it. The events end where processing ends: the file may hold events of
+is beside the audio the instrument produced with it, at the tick nearest that sample: the latency
+removed from the audio is removed from the events too, and an event it would put before the start
+is at the first tick. The events end where processing ends: the file may hold events of
 the last block the instrument processed past the end of the audio, and events it would produce
 after the tail is cut at silence are not rendered. `--events` is for a MIDI input only, and must
 name another file than the output; a WAV input with it is an error.

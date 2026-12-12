@@ -295,6 +295,7 @@ fn audio_a_song_and_automation_play_together_at_their_samples() {
             latency: 100,
             chain_rate: 48_000,
             status: RenderStatus::Complete,
+            early_events: 0,
         }
     );
     let notes: [(u64, u8); 3] = [(2000, 64), (10_000, 32), (18_000, 96)];
@@ -320,8 +321,9 @@ fn audio_a_song_and_automation_play_together_at_their_samples() {
     assert_eq!(transport.time_signature, Some(TimeSignature::new(3, 4)));
     assert_eq!(transport.beat_position, Some(0.5));
 
-    // The events stay at the samples the mixer produced them at, its input's, by the song's
-    // tempo map.
+    // The events stand beside the output audio the mixer produced with them, 100 samples before
+    // the samples it produced them at, its input's, by the song's tempo map: the last one at
+    // tick 95.2.
     let (metas, notes) = read_events(&events, 96);
     assert_eq!(
         metas,
@@ -331,7 +333,7 @@ fn audio_a_song_and_automation_play_together_at_their_samples() {
             (48, MetaMessage::TimeSignature(3, 2, 24, 8)),
         ]
     );
-    assert_eq!(notes, [(8, 60), (40, 62), (96, 64)]);
+    assert_eq!(notes, [(8, 60), (40, 62), (95, 64)]);
 }
 
 #[test]

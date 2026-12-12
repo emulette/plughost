@@ -343,7 +343,7 @@ fn track_messages(path: &Path, track: usize) -> Vec<(u64, MidiMessage)> {
 
 #[test]
 #[ignore = "needs helper, the delay, routing and synth fixtures (.ps1 or .sh build scripts)"]
-fn a_midi_render_writes_output_events_at_the_ticks_of_their_processing_time_past_the_latency() {
+fn a_midi_render_writes_output_events_at_the_ticks_of_the_audio_they_stand_beside() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("song.mid");
     let output = directory.path().join("song.wav");
@@ -353,7 +353,8 @@ fn a_midi_render_writes_output_events_at_the_ticks_of_their_processing_time_past
     options.render = RenderOptions::new(TailPolicy::Reported, 0.0);
 
     // [delay → routing]: the delay's audio through the routing fixture, and the song's messages
-    // to the routing fixture, whose output events are the chain's.
+    // to the routing fixture, whose output events are the chain's. The messages wait for the
+    // delay's latency, as its audio does.
     let mut chain = spawn(&[delay(PluginFormat::Vst3), routing(PluginFormat::Clap)]);
     let mut config = chain
         .main_bus_config(
@@ -377,13 +378,13 @@ fn a_midi_render_writes_output_events_at_the_ticks_of_their_processing_time_past
         &options,
     )
     .unwrap();
-    // The latency is removed from the audio, but the events stay at the samples the routing
-    // fixture produced them at, its input's.
+    // The latency is removed from the audio and from the events, which are at the song's ticks.
     assert_eq!(rendered.latency, LATENCY);
     assert_eq!(track_messages(&events, 1), routed());
 
     // [routing → synth → delay]: the routing fixture, a MIDI effect, plays the synth, which
-    // outputs no events; the events of the routing fixture's slot are written.
+    // outputs no events; the events of the routing fixture's slot are written. They wait for the
+    // latency after the slot and lose it with the audio, back at the song's ticks.
     let mut chain = spawn(&[
         routing(PluginFormat::Clap),
         synth(PluginFormat::Clap),

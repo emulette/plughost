@@ -236,6 +236,10 @@ pub struct WavRendered {
     /// [`RenderStatus::Complete`], or [`RenderStatus::TailLimit`] when a
     /// [`TailPolicy::UntilSilence`](crate::TailPolicy::UntilSilence) tail reached its maximum.
     pub status: RenderStatus,
+    /// The events written to an events file that the latency put before the start of the
+    /// output, which are at its first frame instead
+    /// ([`RenderProgress::early_events`](crate::RenderProgress::early_events)); 0 without one.
+    pub early_events: usize,
 }
 
 /// What a WAV file holds, as [`wav_info`] reads it from its header.
@@ -356,19 +360,22 @@ pub fn render_midi(
 /// Where two events of a track are further apart than a track event's delta of 2^28 - 1 ticks
 /// counts, an empty text event falls every 2^28 - 1 ticks between them.
 ///
-/// Events stay on the processing timeline, as [`Delivery`] gives them: each is at the sample the
-/// chain produced it at, counted from the start of the song, and is not moved by the latency
-/// removed from the audio. A message a chain of 480 samples' latency passes straight through is
-/// written at the message's own time, while the audio file has those 480 samples removed. Each
+/// Events are aligned with the audio file, as [`Delivery`] gives them: each is at the sample of
+/// the output the audio its slot produced with it reaches, the chain's latency removed as from
+/// the audio, and one the latency would put before the start of the song is at its first sample
+/// ([`WavRendered::early_events`] counts them). A message that one plugin of 480 samples'
+/// latency passes straight through is written 480 samples before the message's own time, beside
+/// the audio the plugin produced with it, while one the chain's input routes to a later slot
+/// waits there for the latency before that slot, as audio does, and stays at its own time. Each
 /// event's tick is the one nearest its sample by the input's tempo map, so a tick and a sample
 /// agree only to within the rounding of either. The events end where processing ends, not where
 /// the audio does: under [`TailPolicy::UntilSilence`](crate::TailPolicy::UntilSilence) the file
 /// may hold events of the last processed block past the end of the audio, and events the chain
 /// would produce after the cut are not rendered. The notes and pedals the events still hold end
 /// on the last frame of the audio, as [`crate::render`] ends them, so the file leaves no note
-/// on. Like the output, the file is written to a
-/// temporary file next to `events`, made before the render starts, that replaces `events` once
-/// the render is complete, after `output` is replaced.
+/// on. Like the output, the file is written to a temporary file next to `events`, made before
+/// the render starts, that replaces `events` once the render is complete, after `output` is
+/// replaced.
 ///
 /// # Errors
 ///
@@ -455,9 +462,8 @@ pub fn render_files(
 /// the MIDI file's division, its tempo and time signature events, from every track, and, for an
 /// `options.tempo` other than 120 quarter notes a minute and a MIDI file that sets no tempo at
 /// its start, a tempo event of `options.tempo` at tick 0. Without a MIDI file the division is
-/// 960 ticks a quarter note. Events stay on the processing timeline, as [`Delivery`] gives
-/// them, counted from the start of the input and not moved by the latency removed from the
-/// audio, each at the tick nearest its sample. Like the output, the file is written to a
+/// 960 ticks a quarter note. Events are aligned with the audio file, as [`Delivery`] gives them,
+/// each at the tick nearest its sample. Like the output, the file is written to a
 /// temporary file next to `events`, made before the render starts, that replaces `events` once
 /// the render is complete, after `output` is replaced.
 ///
@@ -631,6 +637,7 @@ fn render_with<P: Process<f32, Error = Error>>(
         latency: progress.latency,
         chain_rate,
         status: progress.status,
+        early_events: 0,
     })
 }
 

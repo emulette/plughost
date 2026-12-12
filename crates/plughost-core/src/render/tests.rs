@@ -337,12 +337,12 @@ fn events_reach_the_block_they_fall_in_with_block_offsets() {
 }
 
 #[test]
-fn output_events_keep_processing_offsets_when_audio_latency_is_trimmed() {
+fn output_events_are_aligned_with_the_audio_and_those_before_it_go_to_its_start() {
     let input = signal(1000);
     let slices: Vec<_> = input.iter().map(Vec::as_slice).collect();
     // Echo emits an event one frame later, clamped to its 256-frame block. Audio loses its
-    // first 300 processing frames; events retain the documented processing timeline, including
-    // events in that trimmed prefix and the event at the end of the aligned audio.
+    // first 300 processing frames, and so do the events: those in that trimmed prefix are at
+    // the output's first frame.
     let events: Events = [0, 298, 299, 300, 511, 512, 999]
         .into_iter()
         .enumerate()
@@ -360,15 +360,16 @@ fn output_events_keep_processing_offsets_when_audio_latency_is_trimmed() {
     assert_eq!(
         rendered.events,
         [
-            Event::control_change(1, 0, 0, 64).on_port(1),
-            Event::control_change(299, 0, 1, 64).on_port(1),
-            Event::control_change(300, 0, 2, 64).on_port(1),
-            Event::control_change(301, 0, 3, 64).on_port(1),
-            Event::control_change(511, 0, 4, 64).on_port(1),
-            Event::control_change(513, 0, 5, 64).on_port(1),
-            Event::control_change(1000, 0, 6, 64).on_port(1),
+            Event::control_change(0, 0, 0, 64).on_port(1),
+            Event::control_change(0, 0, 1, 64).on_port(1),
+            Event::control_change(0, 0, 2, 64).on_port(1),
+            Event::control_change(1, 0, 3, 64).on_port(1),
+            Event::control_change(211, 0, 4, 64).on_port(1),
+            Event::control_change(213, 0, 5, 64).on_port(1),
+            Event::control_change(700, 0, 6, 64).on_port(1),
         ]
     );
+    assert_eq!(rendered.early_events, 2);
 }
 
 /// [`Echo`] with two chosen slots: the first produces each block's input events, the second none.
@@ -425,7 +426,7 @@ impl Process<f32> for Tapped {
 }
 
 #[test]
-fn chosen_slot_events_keep_the_processing_timeline_apart_from_the_output_events() {
+fn chosen_slot_events_are_aligned_as_the_output_events_are() {
     let input = signal(1000);
     let slices: Vec<_> = input.iter().map(Vec::as_slice).collect();
     let events = Events::from_iter([
@@ -438,15 +439,20 @@ fn chosen_slot_events_keep_the_processing_timeline_apart_from_the_output_events(
         slots: [Events::new(), Events::new()],
     };
     let rendered = render(&mut tapped(), &slices, 1000, &events, &reported(0.0)).unwrap();
-    assert_eq!(rendered.slot_events, [events.clone(), Events::new()]);
-    assert_eq!(
-        rendered.events,
+    let aligned = |events: &Events, later: usize| {
         events
             .iter()
-            .map(|event| event.on_port(1).at(event.offset + 1))
+            .map(|event| event.at((event.offset + later).saturating_sub(300)))
             .collect::<Events>()
+    };
+    assert_eq!(rendered.slot_events, [aligned(&events, 0), Events::new()]);
+    assert_eq!(
+        rendered.events,
+        aligned(&events.iter().map(|event| event.on_port(1)).collect(), 1)
     );
-    // A session counts them from the start of each segment, and every delivery has both slots.
+    assert_eq!(rendered.early_events, 2);
+    // A session counts them from the output frame of each segment's start, and every delivery
+    // has both slots.
     let mut processor = tapped();
     let mut session = RenderSession::new(&mut processor).unwrap();
     let mut delivered = Vec::new();
@@ -461,7 +467,13 @@ fn chosen_slot_events_keep_the_processing_timeline_apart_from_the_output_events(
     }
     assert!(delivered.iter().all(|slots| slots.len() == 2));
     let first: Events = delivered.iter().flat_map(|slots| &slots[0]).collect();
-    assert_eq!(first, events.iter().chain(&events).collect::<Events>());
+    assert_eq!(
+        first,
+        aligned(&events, 0)
+            .iter()
+            .chain(&events)
+            .collect::<Events>()
+    );
 }
 
 /// A stereo instrument whose output is NaN during its latency, then silent except for one
@@ -797,7 +809,7 @@ fn the_end_releases_fall_on_the_last_frame_of_audio_the_silence_hold_left() {
     };
     let input = signal(1000);
     let channels: Vec<&[f32]> = input.iter().map(Vec::as_slice).collect();
-    let events = Events::from_iter([Event::note_on(10, 0, 60, 100)]);
+    let events = Events::from_iter([Event::note_on(100, 0, 60, 100)]);
     let rendered = render(
         &mut Echo::new(20, 0, Tail::Samples(0)),
         &channels,
@@ -807,12 +819,11 @@ fn the_end_releases_fall_on_the_last_frame_of_audio_the_silence_hold_left() {
     )
     .unwrap();
     assert_eq!(rendered.channels[0].len(), 1000);
-    // Output events stay on the processing timeline, where the last delivered frame is 1019.
     assert_eq!(
         rendered.events,
         Events::from_iter([
-            Event::note_on(11, 0, 60, 100).on_port(1),
-            Event::note_off(1019, 0, 60, 0).on_port(1),
+            Event::note_on(81, 0, 60, 100).on_port(1),
+            Event::note_off(999, 0, 60, 0).on_port(1),
         ])
     );
 }

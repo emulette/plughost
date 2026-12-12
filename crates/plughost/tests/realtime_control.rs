@@ -431,10 +431,13 @@ fn a_missed_outputs_events_arrive_at_offset_0_of_a_later_callback_and_are_counte
     }
     thread::sleep(PACE);
     played.push(serve(&mut endpoint, &silent, &[], &notes));
+    // The chain's notes reach the routing fixture late by the delay fixture's latency, 480
+    // frames: three quanta and 101 frames. So from the fifth quantum on, each one's own events
+    // are the note off of four quanta before and the note of three before, none at offset 0.
     let sent = Events::from_iter([
-        Event::note_on(5, 0, 72, 100),
-        Event::control_change(5, 0, 20, 60),
-        Event::note_off(40, 0, 72, 0),
+        Event::note_off(8, 0, 72, 0),
+        Event::note_on(101, 0, 72, 100),
+        Event::control_change(101, 0, 20, 60),
     ]);
     let (missed, _, produced) = &played[STALL_AT + 1];
     assert_eq!(
@@ -462,7 +465,7 @@ fn a_missed_outputs_events_arrive_at_offset_0_of_a_later_callback_and_are_counte
     let delivered: usize = played
         .iter()
         .map(|(played, _, produced)| match played {
-            RealtimeOutput::Processed => produced.len() - sent.len(),
+            RealtimeOutput::Processed => produced.iter().filter(|event| event.offset == 0).count(),
             _ => produced.len(),
         })
         .sum();

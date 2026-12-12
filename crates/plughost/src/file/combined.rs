@@ -143,6 +143,8 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
     let mut changes = Vec::new();
     let mut points = Vec::new();
     let (mut next_event, mut next_change, mut next_point) = (0, 0, 0);
+    // The latency a push reports, and the output events it put at the output's start.
+    let (mut latency, mut early) = (0u64, 0usize);
     // Pushes `frames` of `audio` from sample `start` with what of the song and the automation
     // falls within them; a transport change at their end goes with the next piece.
     let mut feed = |audio: &[&[f32]], frames: usize, start: u64| -> Result<(), FileError> {
@@ -188,16 +190,22 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         let schedule = RenderSchedule::default()
             .with_transport(&changes)
             .with_automation(&points);
-        session
+        // A delivery's events count from the output frame of the piece's start, or from the
+        // output's start while the latency is trimmed; no piece reaches past it before the first
+        // has reported the latency.
+        let at = start.saturating_sub(latency);
+        let progress = session
             .push(
                 RenderInput::new(audio, frames, &input_events).with_schedule(schedule),
                 |delivery| {
                     sink.borrow_mut().accept(delivery.audio);
-                    record(start, &delivery);
+                    record(at, &delivery);
                 },
                 || sink.borrow().failure.is_some(),
             )
             .map_err(FileError::Render)?;
+        latency = u64::from(progress.latency);
+        early += progress.early_events;
         sink.borrow_mut().check()
     };
     let mut start = 0;
@@ -237,11 +245,12 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         let audio = vec![&silence[..0]; inputs_channels];
         feed(&audio, 0, start)?;
     }
-    let end = start;
-    // The flush after the input counts its offsets from the input's end.
+    // The flush after the input counts its offsets from the output frame of the input's end.
+    let end = start.saturating_sub(latency);
     let (frames, tail, progress) = complete(session, sink, &options.render, |delivery| {
         record(end, delivery);
     })?;
+    early += progress.early_events;
     // Both files are complete before either replaces its path.
     let written = match (events, recorder.into_inner(), events_temporary) {
         (Some(file), Some(recorder), Some(events_temporary)) => {
@@ -266,6 +275,7 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         latency: progress.latency,
         chain_rate,
         status: progress.status,
+        early_events: early,
     })
 }
 

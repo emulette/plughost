@@ -12,6 +12,7 @@ use plughost_core::{
 };
 use plughost_formats::{Error, HostedPlugin};
 
+use super::events::EventLines;
 use super::prepared::DryPath;
 use crate::calls::Calls;
 
@@ -80,6 +81,26 @@ impl AudioTiming {
 
     pub fn latency(&self) -> u32 {
         self.latency
+    }
+
+    /// Each slot's latency as the plan has it.
+    pub fn native_latencies(&self) -> &[u32] {
+        &self.native_latencies
+    }
+
+    /// When each slot's connected audio input left the chain's input, which its external inputs
+    /// are delayed to: the latency of the path before it, or 0 for a slot that starts a path.
+    pub fn arrivals(&self) -> Vec<u32> {
+        let mut latency = 0u32;
+        self.previous
+            .iter()
+            .zip(&self.native_latencies)
+            .map(|(&previous, &native)| {
+                let arrival = if previous { latency } else { 0 };
+                latency = arrival.saturating_add(native);
+                arrival
+            })
+            .collect()
     }
 
     /// Plans `config` for the slots' current timing and evaluates the chain tail with the slots
@@ -165,10 +186,11 @@ pub(crate) struct Alignment {
     pub timing: AudioTiming,
     pub delays32: Option<DelayBank<f32>>,
     pub delays64: Option<DelayBank<f64>>,
+    pub events: EventLines,
 }
 impl Alignment {
     /// Reserves the routes' delays and the dry lines of the slots with a `dry` path, those whose
-    /// host bypass is on (`bypassed`) first (see [`DelayBank::new`]).
+    /// host bypass is on (`bypassed`) first (see [`DelayBank::new`]), and the event lines.
     pub fn new(
         config: &RoutedChainConfig,
         timing: AudioTiming,
@@ -184,10 +206,12 @@ impl Alignment {
             }
             _ => return Err(crate::errors::sample_format()),
         };
+        let events = EventLines::new(config, &timing, dry, None);
         Ok(Self {
             timing,
             delays32,
             delays64,
+            events,
         })
     }
 

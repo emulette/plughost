@@ -1303,3 +1303,191 @@ fn an_unconfigured_external_port_is_rejected_before_native_processing() {
         );
     }
 }
+
+/// The `routing-latency` bundle of the routing fixture, which reports a latency of 100 samples,
+/// or 200 below half gain, without delaying its audio.
+fn routing_latency() -> PluginRef {
+    support::fixture(
+        PluginFormat::Clap,
+        "plughost-test-routing-latency",
+        "com.studio.plughost.test-routing",
+    )
+}
+
+/// One 128-frame block of `input` on both channels with `events`: the left output, the chain's
+/// output events and the chosen slots'.
+fn aligned_block(
+    chain: &mut Chain,
+    input: &[f32],
+    events: &Events,
+) -> (Vec<f32>, Events, Vec<Events>) {
+    let (mut left, mut right) = (vec![0.0; 128], vec![0.0; 128]);
+    let mut produced = Events::for_block();
+    chain
+        .process_audio_f32(
+            &BlockContext::new(128),
+            &[input, input],
+            &mut [&mut left, &mut right],
+            &[],
+            events,
+            &mut produced,
+        )
+        .unwrap();
+    (left, produced, chain.slot_events().to_vec())
+}
+
+/// Two stereo slots with the chain's event input routed to `slot`'s first input.
+fn external_to(chain: &mut Chain, slot: usize) -> RoutedChainConfig {
+    let mut config = chain
+        .main_bus_config(
+            48_000.0,
+            128,
+            Layout::Stereo,
+            &[Layout::Stereo, Layout::Stereo],
+        )
+        .unwrap();
+    config.event_inputs = 1;
+    config.slots[slot].events.inputs = vec![EventInputRoute::new(
+        ports(chain, slot, AudioDirection::Input)[0],
+        EventSource::External { port: 0 },
+    )];
+    config
+}
+
+#[test]
+#[ignore = "needs helper, delay and routing fixtures (.ps1 or .sh build scripts)"]
+fn the_chains_input_events_reach_a_later_slot_with_the_audio_delayed_before_it() {
+    // The delay fixture passes its input 480 samples late.
+    let mut chain = spawn(&[delay(PluginFormat::Clap), routing(PluginFormat::Clap)]);
+    let config = external_to(&mut chain, 1);
+    chain.prepare_audio(&config).unwrap();
+    let mut impulse = vec![0.0; 128];
+    impulse[10] = 1.0;
+    let note = Events::from_iter([Event::note_on(10, 0, 60, 100)]);
+    let mut blocks = vec![aligned_block(&mut chain, &impulse, &note)];
+    for _ in 0..3 {
+        blocks.push(aligned_block(&mut chain, &[0.0; 128], &Events::new()));
+    }
+    // 490 samples in: the fourth block's frame 106, where the impulse comes out, the routing
+    // fixture sends the note it received.
+    let (left, produced, _) = &blocks[3];
+    assert_eq!(
+        left.iter().position(|sample| *sample != 0.0),
+        Some(106),
+        "{left:?}"
+    );
+    assert_eq!(
+        *produced,
+        [
+            Event::note_on(106, 0, 72, 100),
+            Event::control_change(106, 0, KEY_CONTROLLER, 60)
+        ]
+    );
+    assert!(
+        blocks[..3]
+            .iter()
+            .all(|(_, produced, _)| produced.is_empty())
+    );
+}
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn an_earlier_slots_events_stand_beside_the_output_audio_offline_and_in_realtime() {
+    // The second slot's latency of 100 samples comes after the first's events.
+    let mut chain = spawn(&[routing(PluginFormat::Clap), routing_latency()]);
+    let mut config = external_to(&mut chain, 0);
+    config.slots[0].events.outputs = vec![ports(&mut chain, 0, AudioDirection::Output)[0]];
+    config.event_output_slots = vec![0];
+    chain.prepare_audio(&config).unwrap();
+    let silent = [0.0; 128];
+    let notes = Events::from_iter([
+        Event::note_on(60, 0, 60, 100),
+        Event::note_off(100, 0, 60, 0),
+    ]);
+    // Each block's note comes out of the chain 100 samples later: in the next block.
+    let late = Events::from_iter([
+        Event::note_on(32, 0, 72, 100),
+        Event::control_change(32, 0, KEY_CONTROLLER, 60),
+        Event::note_off(72, 0, 72, 0),
+    ]);
+    assert_eq!(
+        aligned_block(&mut chain, &silent, &notes).2,
+        [Events::new()]
+    );
+    assert_eq!(
+        aligned_block(&mut chain, &silent, &Events::new()).2,
+        std::slice::from_ref(&late)
+    );
+
+    // A render takes the latency off them, as off the audio: they are where the slot sent them.
+    chain.reset().unwrap();
+    let rendered = render::<f32, _>(
+        &mut chain,
+        &[&[0.0; 4800][..], &[0.0; 4800][..]],
+        4800,
+        &Events::from_iter([
+            Event::note_on(1000, 0, 60, 100),
+            Event::note_off(2000, 0, 60, 0),
+        ]),
+        &RenderOptions::new(TailPolicy::Reported, 0.0),
+    )
+    .unwrap();
+    assert_eq!(
+        rendered.slot_events,
+        [Events::from_iter([
+            Event::note_on(1000, 0, 72, 100),
+            Event::control_change(1000, 0, KEY_CONTROLLER, 60),
+            Event::note_off(2000, 0, 72, 0),
+        ])]
+    );
+    assert_eq!(rendered.early_events, 0);
+
+    // A realtime callback has them where the block did.
+    let mut endpoint = support::realtime::started(&mut chain, &RealtimeConfig::new(QUANTUM));
+    let mut previous = None;
+    for _ in 0..100 {
+        thread::sleep(PACE);
+        let (mut left, mut right) = ([0.0f32; QUANTUM], [0.0f32; QUANTUM]);
+        let played = endpoint
+            .process_audio_f32(
+                &BlockContext::new(QUANTUM),
+                &[&silent, &silent],
+                &mut [&mut left, &mut right],
+                &[],
+                &notes,
+                &mut Events::for_block(),
+            )
+            .unwrap();
+        if played == RealtimeOutput::Processed && previous == Some(RealtimeOutput::Processed) {
+            break;
+        }
+        previous = Some(played);
+    }
+    assert_eq!(previous, Some(RealtimeOutput::Processed));
+    // After a processed callback, a processed one has no late events: its own only.
+    assert_eq!(endpoint.slot_events(), [late]);
+    chain.stop_realtime().unwrap();
+}
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn events_waiting_for_a_later_slot_move_when_the_latency_before_it_changes() {
+    let mut chain = spawn(&[routing_latency(), routing(PluginFormat::Clap)]);
+    let config = external_to(&mut chain, 1);
+    chain.prepare_audio(&config).unwrap();
+    let silent = [0.0; 128];
+    // Due 100 samples later, at frame 32 of the next block.
+    let note = Events::from_iter([Event::note_on(60, 0, 60, 100)]);
+    assert_eq!(aligned_block(&mut chain, &silent, &note).1, []);
+    // The first slot prepared again at twice the latency: the note waits 100 samples more.
+    chain.set_parameter(0, 0, 0.25).unwrap();
+    chain.reprepare_slot(0).unwrap();
+    assert_eq!(aligned_block(&mut chain, &silent, &Events::new()).1, []);
+    assert_eq!(
+        aligned_block(&mut chain, &silent, &Events::new()).1,
+        [
+            Event::note_on(60 + 200 - 256, 0, 72, 100),
+            Event::control_change(60 + 200 - 256, 0, KEY_CONTROLLER, 60)
+        ]
+    );
+}

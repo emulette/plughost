@@ -422,8 +422,16 @@ macro_rules! audio_process {
             /// events of the slots in [`RoutedChainConfig::event_output_slots`] are in
             /// [`Chain::slot_events`] afterwards.
             ///
-            /// Events are delivered in the block they are submitted or produced in, without
-            /// alignment for plugin latency. When a plugin produces, or routing gathers for a
+            /// Events keep to the chain's audio timeline, as its audio does. A slot's events
+            /// reach the next slot in the block its plugin produced them in. The chain's input
+            /// events to a later slot wait for the latency of the audio path before the slot, as
+            /// its external audio inputs do. The output events, the chain's and each chosen
+            /// slot's, wait for the latency of the audio path after the slot that sent them, so
+            /// that they stand beside the output audio the slot's audio reaches; the last slot's
+            /// wait for none. When a slot's latency changes as it is replaced, the events
+            /// waiting move by the change, to no earlier than the next block's start. Events
+            /// waiting for later blocks have room for two blocks' events, and those that find
+            /// none count as refused. When a plugin produces, or routing gathers for a
             /// later slot or an event output, more events than one block holds, the block goes
             /// on: the notes and pedals already let through keep room for their releases, which
             /// go out in place, and new notes and other events are refused once the room left
