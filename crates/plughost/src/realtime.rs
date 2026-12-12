@@ -149,15 +149,24 @@ pub struct RealtimeStatus {
     /// [`crate::RenderError::NonFiniteOutput`]; the endpoint plays it and counts it, from the
     /// first output on, where rendering leaves out the chain's latency.
     pub non_finite_outputs: u64,
-    /// Output events left out because they go beyond the room `produced` has reserved, or a
-    /// block's room for a chosen slot's ([`crate::RealtimeEndpoint::slot_events`]), which the
-    /// callback cannot grow without allocating. A new generation's note offs for the notes
+    /// Events the helper left out because a block's room was full: a plugin's output, a later
+    /// slot's input or the event outputs, where the notes and pedals already sent keep room for
+    /// their releases and new notes and other events are refused (see
+    /// [`crate::Chain::process_audio_f32`]). Output events left out because they go beyond the
+    /// room `produced` has reserved, or a block's room for a chosen slot's
+    /// ([`crate::RealtimeEndpoint::slot_events`]), which the callback cannot grow without
+    /// allocating. A new generation's note offs for the notes
     /// earlier outputs left on count too when they do not fit there, as does each
     /// note on beyond the 256 notes the endpoint keeps track of, and the events of a missed
     /// output ([`crate::FallbackReason::Missed`]) that the helper had completed when a new
     /// generation began before they went out. The events of a missed output the helper had not
     /// completed by then are unknown and not counted.
     pub dropped_events: u64,
+    /// Output events of missed outputs ([`crate::FallbackReason::Missed`]) that a later callback
+    /// delivered at offset 0, once the helper had completed them: events late by one quantum or
+    /// more, which the application may want to know were not on time. Those left out count in
+    /// `dropped_events` instead.
+    pub late_events: u64,
     /// The endpoint's whole latency in frames: the chain's latency the helper last reported,
     /// plus `latency * quantum`.
     pub latency: u32,
@@ -216,6 +225,7 @@ pub(crate) struct State {
     /// The kind's index plus one above the slot plus one, or 0.
     last_failure: AtomicU64,
     dropped_events: AtomicU64,
+    late_events: AtomicU64,
     /// The chain's latency the helper last reported.
     latency: AtomicU32,
     /// The dry path's delay for the current generation, in frames.
@@ -275,6 +285,7 @@ impl State {
             longest_processing: clock::duration(completions.longest_processing),
             non_finite_outputs: load(&self.non_finite_outputs),
             dropped_events: load(&self.dropped_events),
+            late_events: load(&self.late_events),
             latency: self.latency.load(Ordering::Relaxed).saturating_add(added),
             stalled,
         }

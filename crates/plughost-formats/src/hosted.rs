@@ -348,15 +348,20 @@ pub trait BlockProcessor: sealed::Sealed + Send {
     /// Processes one block in the prepared precision. `events` are in offset order, inside the
     /// block, on active native event input ports by index. `produced` is replaced with the
     /// plugin's output events in offset order, on native event output ports by index; pass
-    /// `Events::for_block()` to process without allocating for them. A plugin that
-    /// produces more events or system exclusive bytes than one block allows fails the block,
-    /// which the caller resolves with a reset.
+    /// `Events::for_block()` to process without allocating for them.
+    ///
+    /// The plugin's output in one block is held to [`plughost_core::MAX_BLOCK_EVENTS`] events and
+    /// [`plughost_core::MAX_BLOCK_SYSEX_BYTES`] system exclusive bytes. Within that room a place
+    /// is kept for the release of each note and sustain or sostenuto pedal the plugin's output
+    /// holds; once only those places are left, further note ons, pressed pedals and other events
+    /// are refused, while note offs, pedal releases and all notes off of what it holds go out at
+    /// their offsets. [`Self::take_refused_events`] counts the refused events.
     ///
     /// # Errors
     ///
     /// Fails with `FailureKind::InvalidInput` for buffers, automation or events that do not fit
     /// the block or the preparation, `FailureKind::NotPrepared` before the plugin is prepared,
-    /// and when the plugin fails the block or produces more events than one block allows.
+    /// and when the plugin fails the block.
     fn process_audio_f32(
         &self,
         context: &plughost_core::BlockContext,
@@ -380,6 +385,9 @@ pub trait BlockProcessor: sealed::Sealed + Send {
         events: &plughost_core::Events,
         produced: &mut plughost_core::Events,
     ) -> Result<(), Error>;
+    /// How many output events the blocks processed since the last call refused for want of room
+    /// (see [`Self::process_audio_f32`]). Call it on the processing thread; it allocates nothing.
+    fn take_refused_events(&self) -> u64;
     /// The timing the owning thread last read (see [`HostedPlugin::timing`]), without calling the
     /// plugin.
     ///
@@ -620,6 +628,9 @@ impl HostedPlugin for vst3::Plugin {
 
 #[cfg(feature = "vst3")]
 impl BlockProcessor for vst3::Processor {
+    fn take_refused_events(&self) -> u64 {
+        vst3::Processor::take_refused_events(self)
+    }
     fn process_audio_f32(
         &self,
         context: &plughost_core::BlockContext,
@@ -799,6 +810,9 @@ impl HostedPlugin for au::Plugin {
 
 #[cfg(all(feature = "au", target_os = "macos"))]
 impl BlockProcessor for au::Processor {
+    fn take_refused_events(&self) -> u64 {
+        au::Processor::take_refused_events(self)
+    }
     fn restart_required(&self) -> bool {
         au::Processor::restart_required(self)
     }
@@ -997,6 +1011,9 @@ impl HostedPlugin for clap::Plugin {
 
 #[cfg(feature = "clap")]
 impl BlockProcessor for clap::Processor {
+    fn take_refused_events(&self) -> u64 {
+        clap::Processor::take_refused_events(self)
+    }
     fn process_audio_f32(
         &self,
         context: &plughost_core::BlockContext,

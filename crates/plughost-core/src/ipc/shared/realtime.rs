@@ -35,7 +35,7 @@ use crate::{AutomationEvent, BlockContext, Events, FailureKind, Transport};
 /// The most lanes a ring has: a latency of three quanta plus two.
 pub const MAX_LANES: usize = 5;
 /// Changes whenever the control mapping's layout changes; the helper refuses another.
-const FORMAT: u64 = 4;
+const FORMAT: u64 = 5;
 
 const VERSION: usize = 0;
 const GENERATION_WORD: usize = 64;
@@ -68,9 +68,11 @@ const SLOT: usize = 56;
 const LATENCY: usize = 64;
 /// The output's processing time in [`clock`] ticks.
 const PROCESSING: usize = 72;
-const PAYLOAD_LENGTH: usize = 80;
+/// The output's events the worker left out because a block's room was full.
+const REFUSED: usize = 80;
+const PAYLOAD_LENGTH: usize = 88;
 /// Postcard bytes: the input's transport, or the output's tail and failure kind.
-const PAYLOAD: usize = 88;
+const PAYLOAD: usize = 96;
 const PAYLOAD_BYTES: usize = HEADER_BYTES - PAYLOAD;
 
 const STATUS_DONE: u64 = 1;
@@ -143,18 +145,28 @@ impl Completions {
 pub enum Outcome {
     /// The output holds the quantum; `latency` and `tail` are the chain's afterwards. The worker
     /// completed it `elapsed` [`clock`] ticks after its submission, `processing` of them spent
-    /// processing it.
+    /// processing it, and left out `refused` events because a block's room was full.
     Done {
         latency: u32,
         tail: Tail,
         elapsed: u64,
         processing: u64,
+        refused: u64,
     },
     /// The quantum failed in `slot`, or in the chain, with `kind`.
     Failed {
         slot: Option<usize>,
         kind: FailureKind,
     },
+}
+
+/// What the worker reports with a completed quantum's output: the chain's `latency` and `tail`
+/// afterwards, and how many events it left out because a block's room was full.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Finished {
+    pub latency: u32,
+    pub tail: Tail,
+    pub refused: u64,
 }
 
 /// What the worker reports with an output.
@@ -575,9 +587,13 @@ impl Ring {
         output: &[&[T]],
         events: &Events,
         slot_events: &[Events],
-        latency: u32,
-        tail: Tail,
+        finished: Finished,
     ) -> io::Result<()> {
+        let Finished {
+            latency,
+            tail,
+            refused,
+        } = finished;
         let processing = clock::now().saturating_sub(quantum.taken_at);
         let sequence = quantum.sequence;
         let lane = self.lane(sequence);
@@ -610,6 +626,9 @@ impl Ring {
         control
             .word(header + PROCESSING)
             .store(processing, Ordering::Relaxed);
+        control
+            .word(header + REFUSED)
+            .store(refused, Ordering::Relaxed);
         self.finish(
             header,
             quantum.generation,
@@ -760,6 +779,7 @@ impl Ring {
                     tail,
                     elapsed,
                     processing: control.word(header + PROCESSING).load(Ordering::Relaxed),
+                    refused: control.word(header + REFUSED).load(Ordering::Relaxed),
                 }
             }
             (STATUS_FAILED, Report::Failed(kind)) => {

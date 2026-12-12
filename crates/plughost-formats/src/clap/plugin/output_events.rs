@@ -1,5 +1,7 @@
 //! Output events of one block: parameter notifications go to their queue; notes, note expressions
 //! and MIDI become events within the block's budgets, copied while the plugin's data is valid.
+//! Past the budgets new notes and other events are refused, and the releases of the notes and
+//! pedals the plugin holds keep their room (see [`NoteLedger`]).
 use super::*;
 use clack_host::events::UnknownEvent;
 use clack_host::events::io::{OutputEventBuffer, TryPushError};
@@ -9,6 +11,7 @@ use clap_sys::events::{
     CLAP_NOTE_EXPRESSION_PRESSURE, CLAP_NOTE_EXPRESSION_TUNING, CLAP_NOTE_EXPRESSION_VIBRATO,
     CLAP_NOTE_EXPRESSION_VOLUME, clap_note_expression,
 };
+use plughost_core::internal::NoteLedger;
 use plughost_core::{
     EventData, ExpressionKind, MAX_BLOCK_EVENTS, MAX_BLOCK_SYSEX_BYTES, MAX_NOTE_ID, Note,
     NoteExpression,
@@ -34,12 +37,12 @@ pub(super) struct ProcessOutput<'a> {
     pub parameters: events::ParameterOutput<'a>,
     pub events: &'a mut plughost_core::Events,
     pub sounding: &'a mut Sounding,
+    /// The notes and pedals the plugin holds, which keep room for their releases.
+    pub ledger: &'a mut NoteLedger,
     /// The block's length; events at or after its end land on its last frame.
     pub frames: usize,
-    pub sysex: usize,
-    /// The plugin pushed more events or system exclusive bytes than the block allows; the events
-    /// it pushes after that are not converted, nor counted as unconvertible.
-    pub overflow: bool,
+    /// Events the block's room could not take.
+    pub refused: u64,
     /// Events with no portable form (choke, MIDI 2.0, notes for any key that no ID names, events
     /// whose header gives another size than their type's); a note end only reports a voice that
     /// ended and is not counted.
@@ -113,40 +116,20 @@ impl ProcessOutput<'_> {
         });
     }
 
-    /// Ends the block: its events, or, when the plugin pushed more than the block's budgets
-    /// allow, the error that fails it, its events discarded; and how many events had no portable
+    /// Ends the block: how many events its room could not take, and how many had no portable
     /// form.
-    pub(super) fn finish(self) -> (Result<(), ClapError>, u64) {
-        let events = if self.overflow {
-            self.events.clear();
-            Err(ClapError::OutputEventCapacity)
-        } else {
-            Ok(())
-        };
-        (events, self.unconvertible)
+    pub(super) fn finish(self) -> (u64, u64) {
+        (self.refused, self.unconvertible)
     }
 
-    /// Refuses an event that does not fit the block's budgets, which fails the block.
-    fn overflowed(&mut self) -> Result<(), TryPushError> {
-        self.overflow = true;
+    /// Refuses an event that does not fit the block's budgets.
+    fn refuse(&mut self) -> Result<(), TryPushError> {
+        self.refused += 1;
         Err(TryPushError::new())
     }
 
     fn push(&mut self, event: &UnknownEvent) -> Result<(), TryPushError> {
         let core = events::core_event(event);
-        // A block past its budgets fails, and its events are discarded unconverted. Parameter
-        // notifications outlive it: a gesture the plugin ends must end for the application too.
-        if self.overflow {
-            return match core {
-                Some(
-                    CoreEventSpace::ParamValue(_)
-                    | CoreEventSpace::ParamMod(_)
-                    | CoreEventSpace::ParamGestureBegin(_)
-                    | CoreEventSpace::ParamGestureEnd(_),
-                ) => self.parameters.try_push(event),
-                _ => Err(TryPushError::new()),
-            };
-        }
         let converted = match core {
             Some(CoreEventSpace::NoteOn(event)) => self
                 .note(event.pckn(), event.velocity())
@@ -171,8 +154,13 @@ impl ProcessOutput<'_> {
             )),
             Some(CoreEventSpace::MidiSysEx(event)) => {
                 // The bytes are read only once the size the plugin declares fits the block.
-                if self.sysex.saturating_add(event.buffer_size() as usize) > MAX_BLOCK_SYSEX_BYTES {
-                    return self.overflowed();
+                if self
+                    .events
+                    .sysex_bytes()
+                    .saturating_add(event.buffer_size() as usize)
+                    > MAX_BLOCK_SYSEX_BYTES
+                {
+                    return self.refuse();
                 }
                 // A plugin declaring bytes it gives no buffer for sent nothing to read.
                 if event.buffer_ptr().is_null() && event.buffer_size() > 0 {
@@ -205,19 +193,9 @@ impl ProcessOutput<'_> {
             self.unconvertible += 1;
             return Ok(());
         }
-        let sysex = match event.data {
-            EventData::SysEx(bytes) => bytes.len(),
-            _ => 0,
-        };
-        if self.events.len() == MAX_BLOCK_EVENTS {
-            return self.overflowed();
+        if !self.ledger.admit(event, self.events, MAX_BLOCK_EVENTS) {
+            return self.refuse();
         }
-        // Within the block's budgets, which the checks above keep, pushing allocates nothing for
-        // events with one block's room.
-        if self.events.push(event).is_err() {
-            return self.overflowed();
-        }
-        self.sysex += sysex;
         if let EventData::NoteOn(note) = event.data
             && let Some(id) = note.id
             && (self.sounding.len() < MAX_BLOCK_EVENTS || self.sounding.contains_key(&id))
@@ -236,7 +214,14 @@ impl OutputEventBuffer for ProcessOutput<'_> {
         // A note off, choke or end ends the notes it names whether or not it is delivered.
         match events::core_event(event) {
             Some(CoreEventSpace::NoteOff(off)) => self.end(off.pckn()),
-            Some(CoreEventSpace::NoteChoke(choke)) => self.end(choke.pckn()),
+            Some(CoreEventSpace::NoteChoke(choke)) => {
+                // A choke delivers nothing, but the note it names no longer needs a release.
+                if let Some((port, note)) = self.note(choke.pckn(), 0.0) {
+                    let off = plughost_core::Event::new(0, EventData::NoteOff(note));
+                    self.ledger.record(&off.on_port(port));
+                }
+                self.end(choke.pckn());
+            }
             Some(CoreEventSpace::NoteEnd(end)) => self.end(end.pckn()),
             _ => {}
         }
@@ -248,6 +233,7 @@ impl OutputEventBuffer for ProcessOutput<'_> {
 mod tests {
     use super::*;
     use clack_host::events::Event as _;
+    use clack_host::events::event_types::MidiEvent as ClapMidiEvent;
     use clack_host::events::event_types::{
         NoteChokeEvent, NoteEndEvent, NoteExpressionEvent, NoteExpressionType, ParamGestureEndEvent,
     };
@@ -258,6 +244,7 @@ mod tests {
     fn block(sounding: &mut Sounding, events: &[&UnknownEvent]) -> (Events, u64) {
         let (parameters, queue) = (ParameterCache::default(), ParameterEventBuffer::default());
         let mut produced = Events::for_block();
+        let mut ledger = NoteLedger::new();
         let mut output = ProcessOutput {
             parameters: events::ParameterOutput {
                 parameters: &parameters,
@@ -265,9 +252,9 @@ mod tests {
             },
             events: &mut produced,
             sounding,
+            ledger: &mut ledger,
             frames: 8,
-            sysex: 0,
-            overflow: false,
+            refused: 0,
             unconvertible: 0,
         };
         for event in events {
@@ -314,9 +301,10 @@ mod tests {
     }
 
     #[test]
-    fn past_the_budget_events_are_not_converted_but_gestures_and_note_ends_are_followed() {
+    fn past_the_budget_new_notes_are_refused_and_releases_keep_their_room() {
         let (parameters, queue) = (ParameterCache::default(), ParameterEventBuffer::default());
         let mut sounding = sounding().unwrap();
+        let mut ledger = NoteLedger::new();
         let mut produced = Events::for_block();
         let mut output = ProcessOutput {
             parameters: events::ParameterOutput {
@@ -325,36 +313,35 @@ mod tests {
             },
             events: &mut produced,
             sounding: &mut sounding,
+            ledger: &mut ledger,
             frames: 8,
-            sysex: 0,
-            overflow: false,
+            refused: 0,
             unconvertible: 0,
         };
         let pckn = Pckn::new(0u16, 0u16, 60u16, 5u32);
         let on = NoteOnEvent::new(0, pckn, 0.5);
         assert!(output.try_push(on.as_unknown()).is_ok());
-        let midi = ClapMidiEvent::new(0, 0, [0x90, 62, 100]);
-        for _ in 1..MAX_BLOCK_EVENTS {
-            assert!(output.try_push(midi.as_unknown()).is_ok());
+        // One place stays for the held note's release.
+        let program = ClapMidiEvent::new(0, 0, [0xC0, 3, 0]);
+        for _ in 2..MAX_BLOCK_EVENTS {
+            assert!(output.try_push(program.as_unknown()).is_ok());
         }
-        assert!(!output.overflow);
-        assert!(output.try_push(midi.as_unknown()).is_err());
-        assert!(output.overflow);
-
-        // A choke has no portable form, but past the budget it is not converted at all.
-        let choke = NoteChokeEvent::new(1, Pckn::new(0u16, 0u16, 64u16, Match::All));
-        assert!(output.try_push(choke.as_unknown()).is_err());
-        let by_id = Pckn::new(Match::All, Match::All, Match::All, 5u32);
-        let off = NoteOffEvent::new(1, by_id, 0.0);
-        assert!(output.try_push(off.as_unknown()).is_err());
+        assert!(output.try_push(program.as_unknown()).is_err());
+        let other = NoteOnEvent::new(0, Pckn::new(0u16, 0u16, 62u16, 6u32), 0.5);
+        assert!(output.try_push(other.as_unknown()).is_err());
+        // Parameter notifications do not take the room of events.
         let end = ParamGestureEndEvent::new(1, ClapId::new(3));
         assert!(output.try_push(end.as_unknown()).is_ok());
-        let (events, unconvertible) = output.finish();
-        assert!(matches!(events, Err(ClapError::OutputEventCapacity)));
-        assert_eq!(unconvertible, 0);
-        assert!(produced.is_empty());
-        // The note off ended the note it names.
-        assert!(sounding.is_empty());
+        let by_id = Pckn::new(Match::All, Match::All, Match::All, 5u32);
+        let off = NoteOffEvent::new(1, by_id, 0.0);
+        assert!(output.try_push(off.as_unknown()).is_ok());
+        assert_eq!(output.finish(), (2, 0));
+        assert_eq!(produced.len(), MAX_BLOCK_EVENTS);
+        assert_eq!(
+            produced.iter().next_back().unwrap().data,
+            EventData::NoteOff(Note::new(0, 60, 0.0).with_id(5))
+        );
+        assert!(sounding.is_empty() && ledger.is_empty());
         assert_eq!(queue.take().events, [ParameterEvent::EndEdit { id: 3 }]);
     }
 

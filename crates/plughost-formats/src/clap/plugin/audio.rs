@@ -533,6 +533,8 @@ impl Plugin {
             steady_time: 0,
             parameters,
             sounding,
+            ledger: NoteLedger::new(),
+            refused: 0,
         });
         Ok(())
     }

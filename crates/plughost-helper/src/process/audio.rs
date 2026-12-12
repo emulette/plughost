@@ -15,7 +15,8 @@ pub(super) trait Sink {
     /// The block's input was invalid; nothing advanced.
     fn reject(&mut self, slot: Option<usize>, error: InputError) -> io::Result<()>;
     /// The block completed with the chain's output, its output events, and the output events of
-    /// each slot the application chose.
+    /// each slot the application chose; `refused` holds the events each slot's block left out
+    /// because a block's room was full.
     fn complete_f32(
         &mut self,
         output: &[&[f32]],
@@ -23,6 +24,7 @@ pub(super) trait Sink {
         slot_events: &[Events],
         latency: u32,
         tail: plughost_core::render::Tail,
+        refused: &[u64],
     ) -> io::Result<()>;
     fn complete_f64(
         &mut self,
@@ -31,6 +33,7 @@ pub(super) trait Sink {
         slot_events: &[Events],
         latency: u32,
         tail: plughost_core::render::Tail,
+        refused: &[u64],
     ) -> io::Result<()>;
 }
 
@@ -50,6 +53,7 @@ trait WireSample: Sample + Add<Output = Self> + Mul<Output = Self> + From<f32> {
         slot_events: &[Events],
         latency: u32,
         tail: plughost_core::render::Tail,
+        refused: &[u64],
         sink: &mut dyn Sink,
     ) -> io::Result<()>;
 }
@@ -73,9 +77,10 @@ macro_rules! wire_sample {
                 slot_events: &[Events],
                 latency: u32,
                 tail: plughost_core::render::Tail,
+                refused: &[u64],
                 sink: &mut dyn Sink,
             ) -> io::Result<()> {
-                sink.$finish(output, events, slot_events, latency, tail)
+                sink.$finish(output, events, slot_events, latency, tail, refused)
             }
         }
     };
@@ -205,21 +210,14 @@ fn run<S: WireSample>(
         return sink.fail(Some(slot), audio_timing::restart_required());
     }
     let event_buffers = &mut *state.event_buffers;
+    event_buffers.refused.fill(0);
     for (slot, processor) in state.processors.iter().enumerate() {
         let slot_automation = automation.iter().filter(|event| event.slot == slot).count();
         if let Err(error) = state
             .events_plan
             .gather(slot, events, event_buffers, slot_automation)
         {
-            if slot == 0 {
-                return sink.reject(Some(slot), error);
-            }
-            // Earlier slots already advanced; the notes they forwarded may be held.
-            *state.resync = true;
-            return sink.fail(
-                Some(slot),
-                Failure::new(FailureKind::Processing, error.to_string()),
-            );
+            return sink.reject(Some(slot), error);
         }
         let produced = &mut event_buffers.produced[slot];
         let slot_events = &event_buffers.inputs[slot];
@@ -252,17 +250,16 @@ fn run<S: WireSample>(
                 },
             )
         };
+        event_buffers.refused[slot] += processor.take_refused_events();
         if let Err(error) = result {
             if slot == 0
                 && let Some(error) = error.input_error()
             {
                 return sink.reject(Some(slot), error);
             }
-            // Events a plugin could not take after earlier slots advanced are lost like an
-            // overflow of its output; a later slot's native events can outgrow its block.
-            if error.is_output_event_overflow()
-                || (slot > 0 && error.input_error() == Some(InputError::EventCapacity))
-            {
+            // A later slot's native events can outgrow its block after earlier slots advanced,
+            // and the notes they forwarded may be held.
+            if slot > 0 && error.input_error() == Some(InputError::EventCapacity) {
                 *state.resync = true;
             }
             return sink.fail(Some(slot), error.failure());
@@ -275,15 +272,13 @@ fn run<S: WireSample>(
             slot,
             state.host_bypass.slot(slot, state.step),
         );
-        event_buffers.received_notes[slot].record_all(&event_buffers.inputs[slot]);
+        // A later slot's ledger followed its input as it admitted it.
+        if slot == 0 {
+            event_buffers.received_notes[0].record_all(&event_buffers.inputs[0]);
+        }
         event_buffers.send(slot);
     }
-    let event_buffers = &mut *state.event_buffers;
-    state.events_plan.output(
-        &event_buffers.sent,
-        &mut event_buffers.output,
-        &mut event_buffers.slot_outputs,
-    );
+    state.events_plan.output(state.event_buffers);
     for (slot, (processor, timing)) in state
         .processors
         .iter()
@@ -320,6 +315,7 @@ fn run<S: WireSample>(
                 &state.event_buffers.slot_outputs,
                 state.plan.latency(),
                 tail,
+                &state.event_buffers.refused,
                 sink,
             )
         })

@@ -1,7 +1,9 @@
 //! The event list a processor fills during `process`. Each event becomes a portable event as it
 //! arrives, while the plugin's data (system exclusive bytes) is still valid, within the block's
 //! prepared budgets: notes, poly pressure and note expression values as notes and expressions,
-//! and system exclusive data and legacy controller output as MIDI. The plugin adds events without
+//! and system exclusive data and legacy controller output as MIDI. Past the budgets the list
+//! refuses new notes and other events and keeps room for the releases of the notes and pedals the
+//! plugin holds (see [`NoteLedger`]). The plugin adds events without
 //! an OS lock. A call waits while another of the plugin's calls holds the list, and fails
 //! (`kResultFalse`, a count of 0) while the host takes or discards the block's events, which
 //! happens outside `process`.
@@ -9,6 +11,7 @@ use super::*;
 use crate::exclusive::Exclusive;
 use crate::vst3::errors::Vst3Error;
 use crate::vst3::note_expression;
+use plughost_core::internal::NoteLedger;
 use plughost_core::{
     Event as PortEvent, EventData, Events, ExpressionKind, MAX_BLOCK_EVENTS, MAX_BLOCK_SYSEX_BYTES,
     MAX_NOTE_ID, Note, NoteExpression,
@@ -28,10 +31,10 @@ type Sounding = HashMap<i32, (usize, u8, u8)>;
 struct Output {
     /// One block's room, reserved: adding an event allocates nothing.
     events: Events,
-    sysex: usize,
-    /// The plugin added more events or system exclusive bytes than the block allows; the events
-    /// it adds after that are not converted, nor counted as unconvertible.
-    overflow: bool,
+    /// The notes and pedals the plugin holds, which keep room for their releases.
+    ledger: NoteLedger,
+    /// Events the block's room could not take, since the last call.
+    refused: u64,
     /// Events with no portable form (text expression, chords, scales, out-of-range values,
     /// expressions of unknown notes).
     unconvertible: u64,
@@ -41,10 +44,10 @@ struct Output {
 }
 
 impl Output {
-    /// Refuses `event`, which does not fit the block's budgets, and fails the block.
-    fn overflowed(&mut self, event: &Event) -> tresult {
+    /// Refuses `event`, which does not fit the block's budgets.
+    fn refuse(&mut self, event: &Event) -> tresult {
         follow(&mut self.sounding, event, None);
-        self.overflow = true;
+        self.refused += 1;
         kResultFalse
     }
 }
@@ -66,8 +69,8 @@ impl OutputEventList {
         Ok(Self {
             output: Exclusive::new(Output {
                 events: Events::try_for_block().map_err(|_| Vst3Error::EventStorage)?,
-                sysex: 0,
-                overflow: false,
+                ledger: NoteLedger::new(),
+                refused: 0,
                 unconvertible: 0,
                 sounding,
             }),
@@ -75,35 +78,30 @@ impl OutputEventList {
     }
     /// Moves the events added since the last call into `into` in offset order, keeping the
     /// plugin's order at equal offsets; events at or after the end of the block of `frames` land
-    /// on its last frame. Fails when the plugin exceeded the block's budgets, whose events are
-    /// discarded.
-    pub fn take(&self, into: &mut Events, frames: usize) -> Result<(), Vst3Error> {
+    /// on its last frame.
+    pub fn take(&self, into: &mut Events, frames: usize) {
         let mut output = self.output.claim_as_host();
-        output.sysex = 0;
-        if std::mem::take(&mut output.overflow) {
-            output.events.clear();
-            return Err(Vst3Error::OutputEventCapacity);
-        }
         let last = frames.saturating_sub(1);
         for event in &output.events {
             // The events fit one block's budget, which `into` has room for.
-            into.push(event.at(event.offset.min(last)))
-                .map_err(|_| Vst3Error::OutputEventCapacity)?;
+            let _ = into.push(event.at(event.offset.min(last)));
         }
         output.events.clear();
         into.sort_by_offset();
-        Ok(())
     }
     /// Drops the events of a block that failed.
     pub fn discard(&self) {
-        let mut output = self.output.claim_as_host();
-        output.events.clear();
-        output.sysex = 0;
-        output.overflow = false;
+        self.output.claim_as_host().events.clear();
     }
-    /// Forgets the plugin's notes, which a reset ended.
+    /// Forgets the plugin's notes and pedals, which a reset ended.
     pub fn forget_notes(&self) {
-        self.output.claim_as_host().sounding.clear();
+        let mut output = self.output.claim_as_host();
+        output.sounding.clear();
+        output.ledger.clear();
+    }
+    /// Events the blocks' room could not take, since the last call.
+    pub fn take_refused(&self) -> u64 {
+        std::mem::take(&mut self.output.claim_as_host().refused)
     }
     /// Events that had no portable form, since the last call.
     pub fn take_unconvertible(&self) -> u64 {
@@ -309,17 +307,17 @@ impl IEventListTrait for OutputEventList {
         // SAFETY: `event` is not null, checked above, and points to the Event the plugin passes for
         // the call.
         let event = unsafe { &*event };
-        // A block past its budgets fails, and its events are discarded unconverted; the notes the
-        // plugin ends are still followed.
-        if output.overflow {
-            return output.overflowed(event);
-        }
         let Ok(offset) = usize::try_from(event.sampleOffset) else {
             output.unconvertible += 1;
             return kResultOk;
         };
-        if output.sysex.saturating_add(declared_sysex(event)) > MAX_BLOCK_SYSEX_BYTES {
-            return output.overflowed(event);
+        if output
+            .events
+            .sysex_bytes()
+            .saturating_add(declared_sysex(event))
+            > MAX_BLOCK_SYSEX_BYTES
+        {
+            return output.refuse(event);
         }
         let converted = convert(event, &output.sounding).and_then(|(port, data, tuning)| {
             let event = PortEvent::new(offset, data).on_port(port);
@@ -332,21 +330,17 @@ impl IEventListTrait for OutputEventList {
             output.unconvertible += 1;
             return kResultOk;
         };
-        let sysex = match converted.data {
-            EventData::SysEx(bytes) => bytes.len(),
-            _ => 0,
-        };
-        let count = 1 + usize::from(tuning.is_some());
-        if output.events.len() + count > MAX_BLOCK_EVENTS {
-            return output.overflowed(event);
+        let Output { events, ledger, .. } = &mut *output;
+        if !ledger.admit(converted, events, MAX_BLOCK_EVENTS) {
+            return output.refuse(event);
         }
         follow(&mut output.sounding, event, Some(&converted.data));
-        output.sysex += sysex;
-        // The checks above keep the events within the block's room.
-        let added = output.events.push(converted);
-        let added = added.and_then(|()| tuning.map_or(Ok(()), |tuning| output.events.push(tuning)));
-        if added.is_err() {
-            return output.overflowed(event);
+        // A note on's tuning goes with it while there is room; the note plays untuned without.
+        if let Some(tuning) = tuning {
+            let Output { events, ledger, .. } = &mut *output;
+            if !ledger.admit(tuning, events, MAX_BLOCK_EVENTS) {
+                output.refused += 1;
+            }
         }
         kResultOk
     }

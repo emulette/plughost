@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use plughost_core::ipc::shared::SlotConfig;
 use plughost_core::ipc::shared::clock;
-use plughost_core::ipc::shared::realtime::{Quantum, Ring, RingDescriptor};
+use plughost_core::ipc::shared::realtime::{Finished, Quantum, Ring, RingDescriptor};
 use plughost_core::render::Tail;
 use plughost_core::{
     AudioBusConfig, BlockContext, Event, Events, FailureKind, Layout, ProcessMode,
@@ -238,8 +238,11 @@ fn outputs_with_non_finite_samples_play_and_are_counted() {
         &[&left, &[0.25; QUANTUM]],
         &Events::new(),
         &[],
-        0,
-        Tail::Samples(0),
+        Finished {
+            latency: 0,
+            tail: Tail::Samples(0),
+            refused: 0,
+        },
     )
     .unwrap();
     let config = RealtimeConfig::new(QUANTUM);
@@ -301,8 +304,11 @@ fn a_missed_quantums_events_go_out_with_the_first_callback_after_it_completed() 
             &[&silence, &silence],
             &Events::from_iter([Event::note_off(5, 0, 60, 0)]),
             &[],
-            0,
-            Tail::Samples(0),
+            Finished {
+                latency: 0,
+                tail: Tail::Samples(0),
+                refused: 0,
+            },
         )
         .unwrap();
     assert_eq!(
@@ -364,8 +370,11 @@ fn chosen_slot_events_arrive_late_and_end_their_notes_apart_from_the_chain_outpu
                 &[&silence, &silence],
                 &chain,
                 &[slot],
-                0,
-                Tail::Samples(0),
+                Finished {
+                    latency: 0,
+                    tail: Tail::Samples(0),
+                    refused: 0,
+                },
             )
             .unwrap();
     };
@@ -481,8 +490,11 @@ fn a_new_generation_counts_the_events_of_a_missed_quantum_it_drops() {
             &[&silence, &silence],
             &Events::from_iter([Event::note_on(5, 0, 60, 100), Event::note_off(9, 0, 60, 0)]),
             &[],
-            0,
-            Tail::Samples(0),
+            Finished {
+                latency: 0,
+                tail: Tail::Samples(0),
+                refused: 0,
+            },
         )
         .unwrap();
     state.stop();
@@ -558,8 +570,11 @@ fn a_new_generation_counts_a_chosen_slots_events_of_a_missed_quantum_it_drops() 
                 Event::note_off(9, 0, 62, 0),
                 Event::control_change(9, 0, 1, 64),
             ])],
-            0,
-            Tail::Samples(0),
+            Finished {
+                latency: 0,
+                tail: Tail::Samples(0),
+                refused: 0,
+            },
         )
         .unwrap();
     state.stop();

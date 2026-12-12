@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use plughost_core::ipc::AudioSamples;
-use plughost_core::ipc::shared::realtime::{Control, Quantum, Ring};
+use plughost_core::ipc::shared::realtime::{Control, Finished, Quantum, Ring};
 use plughost_core::render::Tail;
 use plughost_core::{AutomationEvent, Events, Failure, FailureKind, InputError, MAX_BLOCK_EVENTS};
 
@@ -257,9 +257,15 @@ impl audio::Sink for Lane<'_> {
         slot_events: &[Events],
         latency: u32,
         tail: Tail,
+        refused: &[u64],
     ) -> io::Result<()> {
+        let finished = Finished {
+            latency,
+            tail,
+            refused: refused.iter().sum(),
+        };
         self.ring
-            .complete(self.quantum, output, events, slot_events, latency, tail)
+            .complete(self.quantum, output, events, slot_events, finished)
     }
 
     fn complete_f64(
@@ -269,8 +275,14 @@ impl audio::Sink for Lane<'_> {
         slot_events: &[Events],
         latency: u32,
         tail: Tail,
+        refused: &[u64],
     ) -> io::Result<()> {
+        let finished = Finished {
+            latency,
+            tail,
+            refused: refused.iter().sum(),
+        };
         self.ring
-            .complete(self.quantum, output, events, slot_events, latency, tail)
+            .complete(self.quantum, output, events, slot_events, finished)
     }
 }

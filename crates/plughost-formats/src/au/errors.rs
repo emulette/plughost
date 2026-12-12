@@ -6,9 +6,7 @@ use crate::errors::{
     CLOSED, INPUT, NOT_PREPARED, PARAMETER_CONVERSION, PARAMETER_RESULT, STATE_PURPOSE_UNSUPPORTED,
     state_too_large,
 };
-use plughost_core::messages::{
-    OUTPUT_EVENT_CAPACITY, STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS, UNKNOWN_EVENT_PORT,
-};
+use plughost_core::messages::{STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS, UNKNOWN_EVENT_PORT};
 
 const AUDIO_BUS_METADATA: &str = "the Audio Unit returned invalid audio bus metadata";
 const AUDIO_CONFIGURATION: &str = "the Audio Unit does not support the requested bus configuration";
@@ -100,7 +98,6 @@ pub(crate) enum AuError {
     Render(i32),
     RenderOutput,
     RenderBlocks,
-    OutputEventCapacity,
     State,
     StateMismatch,
     Closed,
@@ -147,7 +144,6 @@ impl fmt::Display for AuError {
             AuError::Render(status) => write!(f, "{RENDER} (OSStatus {status})"),
             AuError::RenderOutput => f.write_str(RENDER_OUTPUT),
             AuError::RenderBlocks => f.write_str(RENDER_BLOCKS),
-            AuError::OutputEventCapacity => f.write_str(OUTPUT_EVENT_CAPACITY),
             AuError::State => f.write_str(STATE),
             AuError::StateMismatch => f.write_str(STATE_MISMATCH),
             AuError::Closed => f.write_str(CLOSED),
@@ -212,9 +208,7 @@ impl AuError {
             Self::Invalidated => FailureKind::RestartRequired,
             Self::StateMismatch => FailureKind::StateMismatch,
             Self::State => FailureKind::State,
-            Self::Render(_) | Self::RenderOutput | Self::OutputEventCapacity => {
-                FailureKind::Processing
-            }
+            Self::Render(_) | Self::RenderOutput => FailureKind::Processing,
         }
     }
 }

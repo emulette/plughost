@@ -10,8 +10,7 @@ use crate::errors::{
     STATE_PURPOSE_UNSUPPORTED, state_too_large,
 };
 use plughost_core::messages::{
-    OUTPUT_EVENT_CAPACITY, STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS,
-    UNDELIVERED_SYSTEM_MESSAGES, UNKNOWN_EVENT_PORT,
+    STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS, UNDELIVERED_SYSTEM_MESSAGES, UNKNOWN_EVENT_PORT,
 };
 
 const AUDIO_METADATA: &str = "the CLAP plugin returned invalid audio bus metadata";
@@ -77,7 +76,6 @@ pub(crate) enum ClapError {
         /// Requested native event port ID.
         id: u64,
     },
-    OutputEventCapacity,
     PresetLocation(std::io::Error),
     StatePurposeUnsupported,
     ParameterConversion,
@@ -123,7 +121,6 @@ impl fmt::Display for ClapError {
             Self::PresetInput => f.write_str(PRESET_INPUT),
             Self::NotePortMetadata => f.write_str(NOTE_PORT_METADATA),
             Self::UnknownEventPort { id } => write!(f, "{UNKNOWN_EVENT_PORT} ({id})"),
-            Self::OutputEventCapacity => f.write_str(OUTPUT_EVENT_CAPACITY),
             Self::PresetLocation(_) => f.write_str(PRESET_LOCATION),
             ClapError::ParameterConversion => f.write_str(PARAMETER_CONVERSION),
             ClapError::ParameterResult => f.write_str(PARAMETER_RESULT),
@@ -189,7 +186,6 @@ impl ClapError {
             Self::PresetDiscovery | Self::PresetMetadata | Self::PresetLoad => FailureKind::State,
             Self::PresetInput | Self::UnknownEventPort { .. } => FailureKind::InvalidInput,
             Self::NotePortMetadata => FailureKind::Host,
-            Self::OutputEventCapacity => FailureKind::Processing,
             Self::PresetLocation(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 FailureKind::NotFound
             }

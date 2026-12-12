@@ -157,18 +157,14 @@ impl Error {
         }
     }
 
-    /// A plugin produced more events than one block allows; the block's events are lost, so
-    /// the caller resynchronizes with a reset.
+    /// Always `false`: a block no longer fails when a plugin produces more events than it
+    /// allows.
+    #[deprecated(
+        since = "0.4.0",
+        note = "output events past a block's room are refused, not failed: count them with `BlockProcessor::take_refused_events`"
+    )]
     pub fn is_output_event_overflow(&self) -> bool {
-        match &self.0 {
-            #[cfg(feature = "vst3")]
-            Repr::Vst3(Vst3Error::OutputEventCapacity) => true,
-            #[cfg(feature = "clap")]
-            Repr::Clap(ClapError::OutputEventCapacity) => true,
-            #[cfg(all(feature = "au", target_os = "macos"))]
-            Repr::Au(AuError::OutputEventCapacity) => true,
-            _ => false,
-        }
+        false
     }
 
     /// Copies the failure category and the diagnostic of the whole source chain into a

@@ -413,7 +413,8 @@ impl Engine {
             return Err(Vst3Error::Process(result));
         }
         prepared.delivered(&instance.handler);
-        prepared.output_events.take(produced, frames)
+        prepared.output_events.take(produced, frames);
+        Ok(())
     }
 
     /// Delivers edits that have not reached the processor yet, with a process call that carries
@@ -613,6 +614,13 @@ impl Processor {
 
     pub(crate) fn timing(&self) -> Result<PluginTiming, Vst3Error> {
         lock(&self.engine).timing()
+    }
+
+    pub(crate) fn take_refused_events(&self) -> u64 {
+        lock(&self.engine)
+            .prepared
+            .as_ref()
+            .map_or(0, |prepared| prepared.output_events.take_refused())
     }
 
     pub(crate) fn defer_restart(&self, deferred: bool) {

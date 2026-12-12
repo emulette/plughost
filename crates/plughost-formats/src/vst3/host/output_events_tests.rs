@@ -65,7 +65,7 @@ fn block(list: &OutputEventList, events: &[Event]) -> (Events, u64) {
         assert_eq!(unsafe { list.addEvent(&mut event) }, kResultOk);
     }
     let mut taken = Events::for_block();
-    list.take(&mut taken, 1).unwrap();
+    list.take(&mut taken, 1);
     (taken, list.take_unconvertible())
 }
 
@@ -92,7 +92,7 @@ fn notes_ended_by_key_leave_room_to_follow_later_notes() {
 }
 
 #[test]
-fn past_the_budget_events_are_not_converted_but_note_offs_are_followed() {
+fn past_the_budget_new_notes_are_refused_and_releases_keep_their_room() {
     let list = OutputEventList::new().unwrap();
     let add = |event: Event| {
         let mut event = event;
@@ -100,22 +100,24 @@ fn past_the_budget_events_are_not_converted_but_note_offs_are_followed() {
         unsafe { list.addEvent(&mut event) }
     };
     assert_eq!(add(note_on(60, 5, 0.0)), kResultOk);
-    for _ in 1..MAX_BLOCK_EVENTS {
-        assert_eq!(add(note_on(62, -1, 0.0)), kResultOk);
+    // Each note on keeps a place for its note off.
+    for key in 0..(MAX_BLOCK_EVENTS as i16 - 2) / 2 {
+        assert_eq!(add(note_on(key % 128, -1, 0.0)), kResultOk);
     }
     assert_eq!(add(note_on(62, -1, 0.0)), kResultFalse);
-    // An expression of a note the plugin never started has no portable form, but past the
-    // budget it is not converted at all.
-    assert_eq!(add(tuning(9999)), kResultFalse);
-    assert_eq!(add(note_off(60, 5)), kResultFalse);
+    // A refused note's expression has no note to name.
+    assert_eq!(add(tuning(9999)), kResultOk);
+    assert_eq!(add(note_off(60, 5)), kResultOk);
     assert!(list.output.claim_as_host().sounding.is_empty());
     let mut taken = Events::for_block();
-    assert!(matches!(
-        list.take(&mut taken, 1),
-        Err(Vst3Error::OutputEventCapacity)
-    ));
-    assert!(taken.is_empty());
-    assert_eq!(list.take_unconvertible(), 0);
+    list.take(&mut taken, 1);
+    assert_eq!(taken.len(), MAX_BLOCK_EVENTS / 2 + 1);
+    assert_eq!(
+        taken.iter().next_back().unwrap().data,
+        EventData::NoteOff(Note::new(0, 60, 0.0).with_id(5))
+    );
+    assert_eq!(list.take_refused(), 1);
+    assert_eq!(list.take_unconvertible(), 1);
 }
 
 #[test]

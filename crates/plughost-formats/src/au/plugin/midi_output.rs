@@ -1,5 +1,7 @@
 //! MIDI the unit sends through its `MIDIOutputEventBlock` while it renders, split into messages
-//! within the block's budgets, while the unit's bytes are still valid. The unit reaches the
+//! within the block's budgets, while the unit's bytes are still valid. Past the budgets new notes
+//! and other messages are refused, and the releases of the notes and pedals the unit holds keep
+//! their room (see [`NoteLedger`]). The unit reaches the
 //! collected events without an OS lock. A call waits while another of the unit's calls collects;
 //! one made while the host starts or takes the block's events, which happens outside the unit's
 //! render, is dropped and answered with `kAudioUnitErr_CannotDoInCurrentContext`.
@@ -10,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use block2::RcBlock;
 use objc2_audio_toolbox::{AUAudioUnit, AUEventSampleTime, kAudioUnitErr_CannotDoInCurrentContext};
 use objc2_foundation::NSInteger;
-use plughost_core::internal::midi_length;
+use plughost_core::internal::{NoteLedger, midi_length};
 use plughost_core::{Event, EventData, Events, MAX_BLOCK_EVENTS, MAX_BLOCK_SYSEX_BYTES};
 
 use super::super::errors::AuError;
@@ -28,10 +30,15 @@ struct Collected {
     partial: Vec<Partial>,
     /// One block's room, reserved: collecting allocates nothing for the events.
     events: Events,
-    sysex: usize,
-    /// The unit sent more events or system exclusive bytes than the block allows.
-    overflow: bool,
+    /// The notes and pedals the unit holds, which keep room for their releases.
+    ledger: NoteLedger,
+    /// Messages the blocks' room could not take, since the last call.
+    refused: u64,
 }
+
+/// A system exclusive message longer than a block's system exclusive bytes, which is dropped.
+#[derive(Debug, PartialEq, Eq)]
+struct Oversized;
 
 /// A system exclusive message a call started and a later one may end, in room reserved for one
 /// block's system exclusive bytes so that joining it allocates nothing.
@@ -64,22 +71,9 @@ impl Partial {
 
 impl Collected {
     fn push(&mut self, event: Event<'_>) {
-        let sysex = match event.data {
-            EventData::SysEx(bytes) => bytes.len(),
-            _ => 0,
-        };
-        if self.overflow
-            || self.events.len() == MAX_BLOCK_EVENTS
-            || self.sysex.saturating_add(sysex) > MAX_BLOCK_SYSEX_BYTES
-        {
-            self.overflow = true;
-            return;
+        if !self.ledger.admit(event, &mut self.events, MAX_BLOCK_EVENTS) {
+            self.refused += 1;
         }
-        if self.events.push(event).is_err() {
-            self.overflow = true;
-            return;
-        }
-        self.sysex += sysex;
     }
 }
 
@@ -107,8 +101,8 @@ impl Output {
             partial,
             cables,
             events,
-            sysex: 0,
-            overflow: false,
+            ledger: NoteLedger::new(),
+            refused: 0,
         }));
         let sink = Arc::clone(&collected);
         let block = RcBlock::new(
@@ -144,7 +138,7 @@ impl Output {
                         unconvertible.fetch_add(skipped, Ordering::Relaxed);
                     }
                     Ok(_) => {}
-                    Err(_) => collected.overflow = true,
+                    Err(Oversized) => collected.refused += 1,
                 }
                 0
             },
@@ -164,34 +158,31 @@ impl Output {
         collected.start = start as AUEventSampleTime;
         collected.frames = frames;
         collected.events.clear();
-        collected.sysex = 0;
-        collected.overflow = false;
     }
 
-    /// Forgets the system exclusive messages the unit started before it was reset.
+    /// Forgets the system exclusive messages the unit started before it was reset, and the notes
+    /// and pedals it held.
     pub fn reset(&self) {
-        self.collected
-            .claim_as_host()
-            .partial
-            .iter_mut()
-            .for_each(Partial::close);
+        let mut collected = self.collected.claim_as_host();
+        collected.partial.iter_mut().for_each(Partial::close);
+        collected.ledger.clear();
     }
 
     /// Moves the block's events into `into` in offset order, keeping the unit's order at equal
-    /// offsets; fails when the unit exceeded the block's budgets, whose events are discarded.
-    pub fn take(&self, into: &mut Events) -> Result<(), AuError> {
+    /// offsets.
+    pub fn take(&self, into: &mut Events) {
         let mut collected = self.collected.claim_as_host();
-        if collected.overflow {
-            collected.events.clear();
-            return Err(AuError::OutputEventCapacity);
-        }
         for event in &collected.events {
             // The events fit one block's budget, which `into` has room for.
-            into.push(event).map_err(|_| AuError::OutputEventCapacity)?;
+            let _ = into.push(event);
         }
         collected.events.clear();
         into.sort_by_offset();
-        Ok(())
+    }
+
+    /// Messages the blocks' room could not take, since the last call.
+    pub fn take_refused(&self) -> u64 {
+        std::mem::take(&mut self.collected.claim_as_host().refused)
     }
 }
 
@@ -200,14 +191,13 @@ impl Output {
 /// stays open in `sysex` and goes on with the next call's bytes. Real-time messages inside a
 /// system exclusive or other message come out as they arrive, so before the message that holds
 /// them, when `EventData::Midi` carries them; the others are skipped. A message that cannot fit the
-/// block's system exclusive budget, including its terminator, is discarded with an overflow
-/// error. Returns how many messages had no such form (the other system common and real-time
+/// block's system exclusive budget, including its terminator, is discarded with [`Oversized`]. Returns how many messages had no such form (the other system common and real-time
 /// messages, or malformed bytes, which end the stream).
 fn split(
     mut bytes: &[u8],
     sysex: &mut Partial,
     mut each: impl FnMut(EventData<'_>),
-) -> Result<u64, AuError> {
+) -> Result<u64, Oversized> {
     let mut unconvertible = 0;
     let mut running = None;
     while let Some(&first) = bytes.first() {
@@ -220,7 +210,7 @@ fn split(
             // Leave room for F7 before copying data, even when a clock follows this chunk.
             if message.len().saturating_add(data) >= MAX_BLOCK_SYSEX_BYTES {
                 sysex.close();
-                return Err(AuError::OutputEventCapacity);
+                return Err(Oversized);
             }
             message.extend_from_slice(&bytes[..data]);
             bytes = &bytes[data..];
@@ -467,7 +457,7 @@ mod tests {
             split(&rest, &mut sysex, |data| found
                 .push(Event::new(0, data))
                 .unwrap()),
-            Err(AuError::OutputEventCapacity)
+            Err(Oversized)
         ));
         assert!(!sysex.open);
         assert!(found.is_empty());

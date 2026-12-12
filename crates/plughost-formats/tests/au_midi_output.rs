@@ -1,6 +1,6 @@
 //! Audio Unit MIDI output, from an AUv3 MIDI processor this test registers in its own process.
 //! The unit sends back the MIDI it receives on its first output, and on request several messages
-//! in one call, a message on its second output, or more events than a block allows. A second
+//! in one call, a message on its second output, or more events than a block holds. A second
 //! registration of it has no audio outputs.
 
 #![cfg(target_os = "macos")]
@@ -461,14 +461,20 @@ fn only_prepared_outputs_deliver_their_messages() {
 }
 
 #[test]
-fn a_block_with_too_many_events_fails_and_the_next_one_delivers() {
+fn a_block_with_too_many_events_refuses_the_rest_and_the_next_one_delivers() {
     let mut plugin = prepared(vec![0]);
-    let error = block(
+    let processor = plugin.processor();
+    // The unit sends one note on more than a block holds; each keeps room for its note off.
+    let produced = block(
         &mut plugin,
         &Events::from_iter([Event::note_on(0, 0, 127, 1)]),
     )
-    .unwrap_err();
-    assert!(error.is_output_event_overflow(), "{error}");
+    .unwrap();
+    assert!(produced.len() < MAX_BLOCK_EVENTS, "{}", produced.len());
+    assert_eq!(
+        processor.take_refused_events(),
+        (MAX_BLOCK_EVENTS + 1 - produced.len()) as u64
+    );
     assert_eq!(
         block(
             &mut plugin,
@@ -502,13 +508,18 @@ fn system_exclusive_byte_limits_include_the_terminator() {
         .unwrap(),
         [Event::sysex(5, &message)]
     );
-    // Reaching the limit without F7 cannot produce a valid message within the budget.
-    let error = block(
-        &mut plugin,
-        &Events::from_iter([Event::control_change(0, 0, 125, 0)]),
-    )
-    .unwrap_err();
-    assert!(error.is_output_event_overflow(), "{error}");
+    // Reaching the limit without F7 cannot produce a valid message within the budget: it is
+    // refused.
+    let processor = plugin.processor();
+    assert!(
+        block(
+            &mut plugin,
+            &Events::from_iter([Event::control_change(0, 0, 125, 0)])
+        )
+        .unwrap()
+        .is_empty()
+    );
+    assert_eq!(processor.take_refused_events(), 1);
     assert!(
         block(
             &mut plugin,
@@ -527,12 +538,15 @@ fn system_exclusive_byte_limits_include_the_terminator() {
 #[test]
 fn clocks_do_not_hide_system_exclusive_byte_overflow() {
     let mut plugin = prepared(vec![0]);
-    let error = block(
+    let processor = plugin.processor();
+    let produced = block(
         &mut plugin,
         &Events::from_iter([Event::control_change(0, 0, 125, 1)]),
     )
-    .unwrap_err();
-    assert!(error.is_output_event_overflow(), "{error}");
+    .unwrap();
+    // The clock inside the message goes out; the message does not.
+    assert_eq!(produced, [Event::midi(0, [0xF8, 0, 0])]);
+    assert_eq!(processor.take_refused_events(), 1);
 }
 
 #[test]

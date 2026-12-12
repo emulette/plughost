@@ -1099,10 +1099,10 @@ impl Engine {
         prepared.position += frames as f64;
         prepared.last_frames = frames;
         rendered?;
-        match &prepared.midi_output {
-            Some(midi_output) => midi_output.take(produced),
-            None => Ok(()),
+        if let Some(midi_output) = &prepared.midi_output {
+            midi_output.take(produced);
         }
+        Ok(())
     }
 
     /// Schedules a normalized parameter change `offset` samples into the next render call.
@@ -1177,6 +1177,14 @@ impl Processor {
     /// The timing the owning thread last read; no call into the unit.
     pub(crate) fn timing(&self) -> Result<PluginTiming, AuError> {
         lock(&self.engine).timing()
+    }
+
+    pub(crate) fn take_refused_events(&self) -> u64 {
+        lock(&self.engine)
+            .prepared
+            .as_ref()
+            .and_then(|prepared| prepared.midi_output.as_ref())
+            .map_or(0, midi_output::Output::take_refused)
     }
 }
 

@@ -40,7 +40,8 @@ pub enum FallbackReason {
     /// output plays as is, without a crossfade from this fallback.
     Priming,
     /// The helper had not completed the output in time. Its events go out, at offset 0, with
-    /// the first callback after the helper completed it, unless a new generation begins first:
+    /// the first callback after the helper completed it, ahead of that callback's own, and count
+    /// in [`crate::RealtimeStatus::late_events`], unless a new generation begins first:
     /// a new generation's outputs carry none of the previous one's events, so those the helper
     /// completed by then count in [`crate::RealtimeStatus::dropped_events`].
     Missed,
@@ -244,9 +245,17 @@ impl RealtimeEndpoint {
                 .dropped_events
                 .fetch_add(dropped, Ordering::Relaxed);
         }
-        let mut dropped = deliver_late(&mut self.late, &mut self.scratch, produced);
+        let (mut delivered, mut dropped) =
+            deliver_late(&mut self.late, &mut self.scratch, produced);
         for (late, events) in self.slot_late.iter_mut().zip(&mut self.slot_events) {
-            dropped += deliver_late(late, &mut self.scratch, events);
+            let (slot_delivered, slot_dropped) = deliver_late(late, &mut self.scratch, events);
+            delivered += slot_delivered;
+            dropped += slot_dropped;
+        }
+        if delivered > 0 {
+            self.state
+                .late_events
+                .fetch_add(delivered, Ordering::Relaxed);
         }
         self.state
             .dropped_events
@@ -449,6 +458,7 @@ impl RealtimeEndpoint {
                     latency,
                     elapsed,
                     processing,
+                    refused,
                     ..
                 },
                 dropped,
@@ -458,7 +468,7 @@ impl RealtimeEndpoint {
                     self.state.resync.store(true, Ordering::Relaxed);
                     return Ok(self.fallback(output, FallbackReason::Resync));
                 }
-                let mut dropped = dropped as u64;
+                let mut dropped = dropped as u64 + refused;
                 for (index, (&(_, ports), events)) in self
                     .output_slots
                     .iter()
@@ -625,26 +635,33 @@ impl RealtimeEndpoint {
 
 /// Puts the `late` events, at offset 0 already, before `produced`'s own within the room
 /// `produced` has reserved, setting `produced`'s aside in `scratch`, and empties `late`. Returns
-/// how many did not fit.
-fn deliver_late(late: &mut Events, scratch: &mut Events, produced: &mut Events) -> u64 {
+/// how many late events it delivered, and how many events did not fit.
+fn deliver_late(late: &mut Events, scratch: &mut Events, produced: &mut Events) -> (u64, u64) {
     if late.is_empty() {
-        return 0;
+        return (0, 0);
     }
     scratch.clear();
-    let mut dropped = 0;
+    let (mut delivered, mut dropped) = (0, 0);
     for event in produced.iter() {
         if !scratch.push_within_capacity(event) {
             dropped += 1;
         }
     }
     produced.clear();
-    for event in late.iter().chain(scratch.iter()) {
+    for event in late.iter() {
+        if produced.push_within_capacity(event) {
+            delivered += 1;
+        } else {
+            dropped += 1;
+        }
+    }
+    for event in scratch.iter() {
         if !produced.push_within_capacity(event) {
             dropped += 1;
         }
     }
     late.clear();
-    dropped
+    (delivered, dropped)
 }
 
 /// Sets `events` aside at offset 0 within the room `late` has reserved. Returns how many did not

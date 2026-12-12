@@ -136,9 +136,9 @@ impl Processor {
             },
             events: produced,
             sounding: &mut prepared.sounding,
+            ledger: &mut prepared.ledger,
             frames,
-            sysex: 0,
-            overflow: false,
+            refused: 0,
             unconvertible: 0,
         };
 
@@ -199,14 +199,14 @@ impl Processor {
         {
             prepared.tail = read_tail(processor);
         }
-        let (events, unconvertible) = output_events_buffer.finish();
+        let (refused, unconvertible) = output_events_buffer.finish();
+        prepared.refused += refused;
         if unconvertible > 0 {
             processor.access_shared_handler(|shared| {
                 shared.add_unconvertible_output_events(unconvertible)
             });
         }
         result?;
-        events?;
         // Plugins push events in time order; the sort only enforces it.
         produced.sort_by_offset();
         outputs.copy_output(output, prepared.main_output, all_buses);

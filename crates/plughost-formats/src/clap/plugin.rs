@@ -35,7 +35,7 @@ use clack_host::events::event_types::{
 use clack_host::events::{Match, Pckn};
 use clack_host::plugin::PluginDescriptor;
 use clack_host::prelude::*;
-use plughost_core::internal::DiagnosticBuffer;
+use plughost_core::internal::{DiagnosticBuffer, NoteLedger};
 use plughost_core::render::Tail;
 use plughost_core::{DiagnosticBatch, PluginId};
 use plughost_core::{
@@ -131,6 +131,10 @@ struct Prepared {
     parameters: Arc<ParameterCache>,
     /// The plugin's output notes with IDs.
     sounding: output_events::Sounding,
+    /// The notes and pedals the plugin's output holds.
+    ledger: NoteLedger,
+    /// Output events the blocks' room could not take, since the last call.
+    refused: u64,
 }
 
 fn lock(engine: &Mutex<Engine>) -> MutexGuard<'_, Engine> {
@@ -541,6 +545,7 @@ impl Plugin {
             if let Some(prepared) = &mut engine.prepared {
                 // Reset ended the plugin's notes.
                 prepared.sounding.clear();
+                prepared.ledger.clear();
             }
             Ok(())
         })
@@ -899,6 +904,13 @@ impl Processor {
     }
     pub(crate) fn defer_restart(&self, deferred: bool) {
         lock(&self.engine).restart_deferred = deferred;
+    }
+
+    pub(crate) fn take_refused_events(&self) -> u64 {
+        lock(&self.engine)
+            .prepared
+            .as_mut()
+            .map_or(0, |prepared| std::mem::take(&mut prepared.refused))
     }
 
     pub(crate) fn restart_required(&self) -> bool {

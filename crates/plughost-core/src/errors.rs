@@ -127,8 +127,6 @@ const PRESET_DISCOVERY_TARGET: &str = "a preset discovery target needs a non-emp
 
 /// Messages shared by several plughost crates.
 pub const MAIN_BUS: &str = "the plugin has no main audio bus for the requested layout";
-/// Diagnostic for excessive native output; reset is required before further processing.
-pub const OUTPUT_EVENT_CAPACITY: &str = "the plugin produced more events or system exclusive bytes in one block than MAX_BLOCK_EVENTS or MAX_BLOCK_SYSEX_BYTES allow; reset before processing again";
 /// Diagnostic for a missing native event port.
 pub const UNKNOWN_EVENT_PORT: &str = "the plugin has no event port with this ID";
 /// Prefix identifying processing-path audit diagnostics.

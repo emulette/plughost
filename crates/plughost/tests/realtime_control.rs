@@ -9,8 +9,9 @@ use std::time::{Duration, Instant};
 
 use plughost::{
     AudioDirection, AutomationEvent, BlockContext, Chain, Error, Event, EventData, EventInputRoute,
-    EventSource, Events, HostIdentity, Layout, Note, ParameterChange, PluginFormat, PluginRef,
-    PresetLocation, RealtimeConfig, RealtimeEndpoint, RealtimeOutput, StatePurpose, Timeouts,
+    EventSource, Events, FallbackReason, HostIdentity, Layout, Note, ParameterChange, PluginFormat,
+    PluginRef, PresetLocation, RealtimeConfig, RealtimeEndpoint, RealtimeOutput, StatePurpose,
+    Timeouts,
 };
 
 mod support;
@@ -374,6 +375,103 @@ fn a_resync_after_an_overflow_plays_the_offline_output_without_a_stop() {
     chain.stop_realtime().unwrap();
     assert_eq!(chain.resync_realtime().unwrap(), (LATENCY + QUANTUM) as u32);
     assert!(!chain.realtime_status().unwrap().running);
+}
+
+#[test]
+#[ignore = "needs helper, the stall-in-process and routing fixtures (.ps1 or .sh build scripts)"]
+fn a_missed_outputs_events_arrive_at_offset_0_of_a_later_callback_and_are_counted() {
+    let mut stall = support::stall::Stall::new();
+    let mut chain = spawn_with(
+        &[
+            delay_variant(PluginFormat::Clap, "stall-in-process", 0x18),
+            routing(PluginFormat::Clap),
+        ],
+        &stall.identity(),
+        Timeouts::default(),
+    );
+    let mut config = chain
+        .main_bus_config(
+            48_000.0,
+            512,
+            Layout::Stereo,
+            &[Layout::Stereo, Layout::Stereo],
+        )
+        .unwrap();
+    let input = chain
+        .event_ports(1)
+        .unwrap()
+        .into_iter()
+        .find(|port| port.direction == AudioDirection::Input && port.index == 0)
+        .unwrap()
+        .id;
+    config.event_inputs = 1;
+    config.slots[1].events.inputs = vec![EventInputRoute::new(
+        input,
+        EventSource::External { port: 0 },
+    )];
+    chain.prepare_audio(&config).unwrap();
+    let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
+    // Each quantum brings a note, which the routing fixture moves up an octave.
+    let notes = Events::from_iter([Event::note_on(5, 0, 60, 100), Event::note_off(40, 0, 60, 0)]);
+    let silent = silence(QUANTUM);
+    let mut played = Vec::new();
+    // The quantum the delay fixture holds up is missed, and the helper completes it later.
+    for _ in 0..=STALL_AT {
+        thread::sleep(PACE);
+        played.push(serve(&mut endpoint, &silent, &[], &notes));
+    }
+    stall.wait_until_entered();
+    thread::sleep(PACE);
+    played.push(serve(&mut endpoint, &silent, &[], &notes));
+    drop(stall);
+    let started_waiting = Instant::now();
+    while chain.realtime_status().unwrap().completions < played.len() as u64 {
+        assert!(started_waiting.elapsed() < Duration::from_secs(10));
+        thread::sleep(PACE);
+    }
+    thread::sleep(PACE);
+    played.push(serve(&mut endpoint, &silent, &[], &notes));
+    let sent = Events::from_iter([
+        Event::note_on(5, 0, 72, 100),
+        Event::control_change(5, 0, 20, 60),
+        Event::note_off(40, 0, 72, 0),
+    ]);
+    let (missed, _, produced) = &played[STALL_AT + 1];
+    assert_eq!(
+        (*missed, produced),
+        (
+            RealtimeOutput::Fallback(FallbackReason::Missed),
+            &Events::new()
+        )
+    );
+    // Missed quanta's events come first, at offset 0, then the callback's own: the stalled
+    // quantum's, and any other a slow machine missed.
+    let (last, _, produced) = played.last().unwrap();
+    assert_eq!(*last, PROCESSED);
+    let late = produced.len() - sent.len();
+    assert!(late >= sent.len() && late % sent.len() == 0, "{produced:?}");
+    assert_eq!(
+        *produced,
+        Events::from_iter(
+            (0..late / sent.len())
+                .flat_map(|_| sent.iter().map(|event| event.at(0)))
+                .chain(sent.iter())
+        )
+    );
+    // Every callback's events but a processed one's own arrived late.
+    let delivered: usize = played
+        .iter()
+        .map(|(played, _, produced)| match played {
+            RealtimeOutput::Processed => produced.len() - sent.len(),
+            _ => produced.len(),
+        })
+        .sum();
+    let status = chain.realtime_status().unwrap();
+    assert_eq!(
+        (status.late_events, status.dropped_events),
+        (delivered as u64, 0),
+        "{status:?}"
+    );
 }
 
 #[test]

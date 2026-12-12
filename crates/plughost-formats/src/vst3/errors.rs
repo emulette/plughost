@@ -7,8 +7,8 @@ use crate::errors::{
     PROCESS, STATE_PURPOSE_UNSUPPORTED, state_too_large,
 };
 use plughost_core::messages::{
-    MAIN_BUS, OUTPUT_EVENT_CAPACITY, STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS,
-    UNDELIVERED_SYSTEM_MESSAGES, UNKNOWN_EVENT_PORT,
+    MAIN_BUS, STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS, UNDELIVERED_SYSTEM_MESSAGES,
+    UNKNOWN_EVENT_PORT,
 };
 
 const AUDIO_BUS_METADATA: &str = "the plugin returned invalid audio bus metadata";
@@ -118,7 +118,6 @@ pub(crate) enum Vst3Error {
     NotPrepared,
     ProcessingStorage,
     EventStorage,
-    OutputEventCapacity,
     UnknownEventPort {
         /// Requested native event port ID.
         id: u64,
@@ -192,7 +191,6 @@ impl fmt::Display for Vst3Error {
             Vst3Error::Activate(code) => write!(f, "{ACTIVATE} (tresult {code})"),
             Vst3Error::NotPrepared => f.write_str(NOT_PREPARED),
             Vst3Error::EventStorage => f.write_str(EVENT_STORAGE),
-            Vst3Error::OutputEventCapacity => f.write_str(OUTPUT_EVENT_CAPACITY),
             Vst3Error::UnknownEventPort { id } => write!(f, "{UNKNOWN_EVENT_PORT} ({id})"),
             Vst3Error::ProcessingStorage => f.write_str(PROCESSING_STORAGE),
             Vst3Error::Process(code) => write!(f, "{PROCESS} (tresult {code})"),
@@ -243,7 +241,6 @@ impl Vst3Error {
             Self::UnknownAudioBus { .. } | Self::UnknownEventPort { .. } => {
                 FailureKind::InvalidInput
             }
-            Self::OutputEventCapacity => FailureKind::Processing,
             Self::AudioConfigurationsUnsupported | Self::BypassUnsupported => {
                 FailureKind::Unsupported
             }

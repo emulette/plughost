@@ -108,7 +108,19 @@ macro_rules! complete {
             slot_events: &[Events],
             latency: u32,
             tail: plughost_core::render::Tail,
+            refused: &[u64],
         ) -> io::Result<()> {
+            for (slot, &count) in refused.iter().enumerate() {
+                if count > 0 {
+                    self.responder.diagnostics.record(
+                        plughost_core::DiagnosticSeverity::Warning,
+                        &crate::errors::refused_events(count),
+                        None,
+                        Some(slot),
+                        None,
+                    );
+                }
+            }
             let result = self
                 .memory
                 .write_output(self.submission, output, events)

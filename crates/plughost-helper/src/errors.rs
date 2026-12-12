@@ -67,6 +67,11 @@ pub const EVENT_PORT_PLAN: &str = "a prepared plugin does not list an event port
 pub const REPLACEMENT_ROUTING: &str = "the change gives the plugin other audio buses or event ports than the prepared chain routes; prepare the chain again to use them";
 pub const EVENT_RESYNC: &str = "processing stopped after events exceeded a block's budget; reset the chain before processing again";
 
+/// The warning for `count` events a slot's block left out because a block's room was full.
+pub fn refused_events(count: u64) -> String {
+    format!("{count} events were left out because a block's event room was full")
+}
+
 pub const ALIGNMENT_STORAGE: &str =
     "could not reserve the chain's alignment delays within MAX_ALIGNMENT_BYTES";
 

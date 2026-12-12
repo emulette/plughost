@@ -45,8 +45,8 @@ pub use errors::{Failure, FailureKind, InputError, ParameterTitleError, RenderEr
 #[doc(hidden)]
 pub mod messages {
     pub use crate::errors::{
-        AUDIT, CHAIN_NOT_PREPARED, MAIN_BUS, OUTPUT_EVENT_CAPACITY, STATE_MISMATCH,
-        UNCONVERTIBLE_OUTPUT_EVENTS, UNDELIVERED_SYSTEM_MESSAGES, UNKNOWN_EVENT_PORT,
+        AUDIT, CHAIN_NOT_PREPARED, MAIN_BUS, STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS,
+        UNDELIVERED_SYSTEM_MESSAGES, UNKNOWN_EVENT_PORT,
     };
 }
 /// The processing path's real-time audit. Internal to plughost-formats and plughost-helper;

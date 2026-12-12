@@ -5,10 +5,11 @@ use std::thread;
 
 use plughost::{
     AudioBusConfig, AudioDirection, AudioInputRoute, AudioSource, AutomationEvent, BlockContext,
-    Chain, Error, Event, EventData, EventInputRoute, EventPortInfo, EventSource, Events,
-    FailureKind, FallbackReason, InputError, Layout, ParameterChange, PluginFormat, PluginRef,
-    RealtimeConfig, RealtimeEndpoint, RealtimeOutput, RenderOptions, RoutedChainConfig,
-    SampleFormat, SlotAudioConfig, SlotEventConfig, StatePurpose, Support, TailPolicy, render,
+    Chain, DiagnosticSeverity, Error, Event, EventData, EventInputRoute, EventPortInfo,
+    EventSource, Events, FailureKind, FallbackReason, InputError, Layout, MAX_BLOCK_EVENTS,
+    ParameterChange, PluginFormat, PluginRef, RealtimeConfig, RealtimeEndpoint, RealtimeOutput,
+    RenderOptions, RoutedChainConfig, SampleFormat, SlotAudioConfig, SlotEventConfig, StatePurpose,
+    Support, TailPolicy, render,
 };
 
 mod support;
@@ -649,7 +650,12 @@ fn a_reset_ends_the_notes_and_pedals_each_slot_sent() {
 #[test]
 #[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
 fn a_slot_receives_the_releases_of_the_previous_one_first_until_a_block_completes() {
-    let mut chain = spawn(&[routing(PluginFormat::Clap), routing(PluginFormat::Clap)]);
+    // The second slot fails the block that brings `FAIL`, and the first echoes it.
+    const FAIL: [u8; 4] = [0xF0, 0x7D, 0x7B, 0xF7];
+    let mut chain = spawn(&[
+        routing(PluginFormat::Clap),
+        routing_faults(PluginFormat::Clap),
+    ]);
     let mut config = chain
         .main_bus_config(
             48_000.0,
@@ -683,17 +689,18 @@ fn a_slot_receives_the_releases_of_the_previous_one_first_until_a_block_complete
     )
     .unwrap();
     chain.reset().unwrap();
-    // The first slot sends 3,901 events, which with the chain's 2,600 exceed the second slot's
-    // block: the block fails after the first slot sent its releases.
-    let pairs: Events = (0..1300)
-        .flat_map(|_| [Event::note_on(1, 0, 60, 100), Event::note_off(1, 0, 60, 0)])
-        .collect();
-    let error = run(&mut chain, &config, 64, &pairs).unwrap_err();
+    // The block fails after the first slot sent its releases, and no reset follows.
+    let error = run(
+        &mut chain,
+        &config,
+        64,
+        &Events::from_iter([Event::sysex(0, &FAIL)]),
+    )
+    .unwrap_err();
     assert!(
         matches!(error, Error::Operation { slot: Some(1), .. }),
         "{error:?}"
     );
-    chain.reset().unwrap();
     let (_, produced) = run(
         &mut chain,
         &config,
@@ -897,23 +904,96 @@ fn events_a_plugin_sends_past_the_block_land_on_its_last_frame() {
 
 #[test]
 #[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
-fn exceeding_the_output_budget_stops_processing_until_reset() {
+fn the_realtime_endpoint_counts_the_events_refused_past_the_output_budget() {
+    const ATTEMPTS: usize = 100;
+    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
+        let (mut chain, _) = routing_chain(format, true);
+        let mut endpoint = support::realtime::started(&mut chain, &RealtimeConfig::new(QUANTUM));
+        let flood = Events::from_iter([Event::sysex(0, &FLOOD)]);
+        let mut processed = false;
+        for _ in 0..ATTEMPTS {
+            thread::sleep(PACE);
+            let (mut left, mut right) = ([0.0f32; QUANTUM], [0.0f32; QUANTUM]);
+            let played = endpoint
+                .process_audio_f32(
+                    &BlockContext::new(QUANTUM),
+                    &[&[0.0; QUANTUM], &[0.0; QUANTUM]],
+                    &mut [&mut left, &mut right],
+                    &[],
+                    &flood,
+                    &mut Events::for_block(),
+                )
+                .unwrap();
+            match played {
+                RealtimeOutput::Processed => {
+                    processed = true;
+                    break;
+                }
+                RealtimeOutput::Fallback(FallbackReason::Priming | FallbackReason::Missed) => {}
+                other => panic!("{format:?}: {other:?}"),
+            }
+        }
+        assert!(processed, "{format:?}");
+        // Each processed quantum lets 4,096 of the 5,000 echoes through.
+        let status = chain.realtime_status().unwrap();
+        assert!(!status.resync, "{format:?}: {status:?}");
+        assert!(status.dropped_events >= 904, "{format:?}: {status:?}");
+        chain.stop_realtime().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn past_the_output_budget_new_events_are_refused_and_held_notes_still_end() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let (mut chain, config) = routing_chain(format, true);
-        let error = run(
+        run(
             &mut chain,
             &config,
             64,
-            &Events::from_iter([Event::sysex(0, &FLOOD)]),
+            &Events::from_iter([Event::note_on(0, 0, 60, 100)]),
         )
-        .unwrap_err();
-        assert_eq!(error.kind(), FailureKind::Processing, "{format:?}");
-        assert!(matches!(error, Error::Operation { slot: Some(0), .. }));
-        // Events already delivered to the plugin may be lost, so the stream is out of sync.
-        let error = run(&mut chain, &config, 64, &Events::new()).unwrap_err();
-        assert!(matches!(error, Error::Operation { slot: None, .. }));
-        assert_eq!(error.kind(), FailureKind::Processing);
-        chain.reset().unwrap();
+        .unwrap();
+        let _ = chain.take_diagnostics().unwrap();
+        // The fixture echoes the flood 5,000 times, past the block's room.
+        let (_, produced) = run(
+            &mut chain,
+            &config,
+            64,
+            &Events::from_iter([Event::sysex(0, &FLOOD), Event::note_off(10, 0, 60, 0)]),
+        )
+        .unwrap();
+        let produced = as_midi(format, &produced);
+        let echoes = produced.len() - 1;
+        assert_eq!(
+            produced.get(echoes),
+            Some(Event::note_off(10, 0, 72, 0)),
+            "{format:?}"
+        );
+        assert!(
+            produced
+                .iter()
+                .take(echoes)
+                .all(|event| event == Event::sysex(0, &FLOOD)),
+            "{format:?}"
+        );
+        // The held note's release keeps the block's last place.
+        assert_eq!(echoes, MAX_BLOCK_EVENTS - 1, "{format:?}");
+        // The 5,000 echoes less the 4,095 let through.
+        let diagnostics = chain.take_diagnostics().unwrap();
+        let [warning] = diagnostics.records.as_slice() else {
+            panic!("{format:?}: {diagnostics:?}");
+        };
+        assert_eq!(
+            (warning.severity, warning.slot, warning.failure_kind),
+            (DiagnosticSeverity::Warning, Some(0), None),
+            "{format:?}"
+        );
+        assert!(
+            warning.message.starts_with("905 "),
+            "{format:?}: {warning:?}"
+        );
+        // The chain goes on.
         let (_, produced) = run(
             &mut chain,
             &config,
@@ -931,23 +1011,29 @@ fn exceeding_the_output_budget_stops_processing_until_reset() {
 
 #[test]
 #[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
-fn system_exclusive_output_declared_past_the_budget_fails_the_block_unread() {
+fn system_exclusive_output_declared_past_the_budget_is_refused_unread() {
     // The fixture echoes this message declaring 4 GiB of bytes; it holds four.
     const OVERSIZED: [u8; 4] = [0xF0, 0x7D, 0x7E, 0xF7];
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let (mut chain, config) = routing_chain(format, true);
-        let error = run(
+        let (_, produced) = run(
             &mut chain,
             &config,
             64,
             &Events::from_iter([Event::sysex(0, &OVERSIZED)]),
         )
-        .unwrap_err();
-        assert!(
-            matches!(error, Error::Operation { slot: Some(0), .. }),
-            "{format:?}: {error:?}"
+        .unwrap();
+        assert_eq!(produced, [], "{format:?}");
+        let diagnostics = chain.take_diagnostics().unwrap();
+        let [warning] = diagnostics.records.as_slice() else {
+            panic!("{format:?}: {diagnostics:?}");
+        };
+        assert_eq!(
+            (warning.severity, warning.slot),
+            (DiagnosticSeverity::Warning, Some(0)),
+            "{format:?}"
         );
-        assert_eq!(error.kind(), FailureKind::Processing, "{format:?}");
+        assert!(warning.message.starts_with("1 "), "{format:?}: {warning:?}");
     }
 }
 
@@ -1000,7 +1086,7 @@ fn first_slot_route_expansion_is_rejected_without_requiring_reset() {
 
 #[test]
 #[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
-fn events_from_the_previous_slot_and_its_automation_share_one_budget() {
+fn events_from_the_previous_slot_past_its_budget_with_automation_are_refused() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let mut chain = spawn(&[routing(format), routing(format)]);
         let mut config = chain
@@ -1053,16 +1139,17 @@ fn events_from_the_previous_slot_and_its_automation_share_one_budget() {
                 &mut Events::for_block(),
             )
         };
-        let error = block(&mut chain, &automation, &events).unwrap_err();
+        let _ = chain.take_diagnostics().unwrap();
+        block(&mut chain, &automation, &events).unwrap();
+        // The second slot's input refuses what does not fit, and the block goes on. The notes
+        // the first slot holds keep room for their releases in its output too.
+        let diagnostics = chain.take_diagnostics().unwrap();
         assert!(
-            matches!(error, Error::Operation { slot: Some(1), .. }),
-            "{format:?}: {error:?}"
+            diagnostics.records.iter().any(|warning| {
+                (warning.severity, warning.slot) == (DiagnosticSeverity::Warning, Some(1))
+            }),
+            "{format:?}: {diagnostics:?}"
         );
-        assert_eq!(error.kind(), FailureKind::Processing, "{format:?}");
-        // The first slot took its events, so the stream is out of sync until a reset.
-        let error = block(&mut chain, &[], &Events::new()).unwrap_err();
-        assert!(matches!(error, Error::Operation { slot: None, .. }));
-        chain.reset().unwrap();
         block(&mut chain, &automation, &events.iter().take(1000).collect()).unwrap();
     }
 }

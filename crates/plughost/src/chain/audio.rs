@@ -418,9 +418,16 @@ macro_rules! audio_process {
             /// [`Chain::slot_events`] afterwards.
             ///
             /// Events are delivered in the block they are submitted or produced in, without
-            /// alignment for plugin latency. When a plugin produces, or routing gathers, more
-            /// events than one block allows, the block fails and processing is refused until
-            /// [`Chain::reset`], which also ends notes that slots still hold.
+            /// alignment for plugin latency. When a plugin produces, or routing gathers for a
+            /// later slot or an event output, more events than one block holds, the block goes
+            /// on: the notes and pedals already let through keep room for their releases, which
+            /// go out in place, and new notes and other events are refused once the room left
+            /// is theirs. A refused note's note off is refused with it. Each slot's refused
+            /// events count in a warning in [`Chain::take_diagnostics`], and in
+            /// [`crate::RealtimeStatus::dropped_events`] while the realtime endpoint runs. A
+            /// plugin whose native form of a later slot's events outgrows its block fails it,
+            /// and processing is refused until [`Chain::reset`], which also ends notes that
+            /// slots still hold.
             ///
             /// # Errors
             ///
