@@ -353,7 +353,8 @@ without `--mpe`. A note's bend is its channel's and its zone's manager channel's
 zone has channels 2 to 16 until an MPE configuration message (RPN 6) sets the zones, with bend
 ranges of 48 semitones for the member channels and 2 for the manager, which RPN 0 sets. A CLAP
 instrument whose note input takes MIDI with MPE gets the notes as MIDI too, in one stream with the
-rest, instead of as CLAP notes. Other instruments play as without it.
+rest, instead of as CLAP notes. Other instruments play as without it. `--mpe` takes a MIDI input
+only, and a render job, which plays its MIDI files as they are, refuses it.
 
 | Option | Meaning | Default |
 |---|---|---|
@@ -363,7 +364,7 @@ rest, instead of as CLAP notes. Other instruments play as without it.
 | `--output-rate <Hz>` | Rate of the output file | the input's rate; the plugin's for MIDI |
 | `--format <int8 \| int16 \| int24 \| int32 \| float32>` | Sample format of the output file | the input's; int24 for MIDI |
 | `--events <file>` | With a MIDI input, also write the instrument's output events to this Standard MIDI File | |
-| `--mpe` | With a MIDI input, take its MPE as per-note expression where the plugin has it, as below | off |
+| `--mpe` | With a MIDI input, take its MPE as per-note expression where the plugin has it, as above | off |
 | `--json` | Print what the render wrote as JSON | |
 | `--layout <name>` | Main bus layout of the plugin: `mono`, `stereo`, `lcr`, `quad`, `surround50`, `surround51`, `surround70`, `surround71`, `surround512`, `surround514`, `surround712`, `surround714`, `surround916`, `ambisonics1` to `ambisonics4` | by the input's channels; stereo for MIDI |
 

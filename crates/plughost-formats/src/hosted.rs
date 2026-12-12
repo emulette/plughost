@@ -425,17 +425,37 @@ pub trait BlockProcessor: sealed::Sealed + Send {
     /// a VST3 plugin with note expressions gets the notes of an MPE zone's member channels with
     /// note IDs, and their pitch bend, CC74 and channel pressure as the note expressions its
     /// physical UI mapping (`INoteExpressionPhysicalUIMapping`) names for them; a gesture it maps
-    /// to none goes on as MIDI. A note's bend is its member channel's and its zone's manager
-    /// channel's together, and a bend that came before a note is the note's from its start. Until
-    /// an MPE configuration message (RPN 6) sets the zones, the lower zone has channels 2 to 16;
-    /// one sets its zone's member bend range to 48 semitones and its manager's to 2, and RPN 0
-    /// sets either, a member channel's for each member of its zone. A CLAP port that takes MIDI
-    /// with MPE gets the notes as MIDI as well as the other messages, instead of CLAP notes. Off
-    /// until enabled; other plugins and formats ignore it.
+    /// to none goes on as MIDI. A channel the mapping gives nothing for has channel 0's, as
+    /// controllers that map their gestures for channel 0 alone mean. A note's bend is its member
+    /// channel's and its zone's manager channel's together, and a bend, CC74 or pressure that
+    /// came before a note is the note's from its start. Until an MPE configuration message (RPN 6)
+    /// sets the zones, the lower zone has channels 2 to 16; one sets its zone's member bend range
+    /// to 48 semitones and its manager's to 2, and RPN 0 sets either, a member channel's for each
+    /// member of its zone. The zones last until MPE is turned on or off, through preparations. A
+    /// CLAP port that takes MIDI with MPE gets the notes that came as MIDI as MIDI, with the other
+    /// messages, instead of as CLAP notes; notes that came as note events stay CLAP notes, with
+    /// their IDs and expressions. Off until enabled; other plugins and formats ignore it.
     fn set_mpe(&self, enabled: bool) {
         let _ = enabled;
     }
+    /// The MPE zones and bend ranges the event inputs follow, as configuration messages set
+    /// them, for a fresh instance of the plugin to take with [`BlockProcessor::set_mpe_zones`].
+    #[doc(hidden)]
+    fn mpe_zones(&self) -> MpeZones {
+        MpeZones::default()
+    }
+    /// Takes the MPE zones of another instance, which this one keeps when it is prepared again
+    /// and until MPE is turned on or off.
+    #[doc(hidden)]
+    fn set_mpe_zones(&self, zones: &MpeZones) {
+        let _ = zones;
+    }
 }
+
+/// The MPE zones a processor's event inputs follow, from [`BlockProcessor::mpe_zones`].
+#[doc(hidden)]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MpeZones(Vec<[(u8, f64, f64); 2]>);
 
 /// Loads the plugin class `plugin` names, in this process.
 ///
@@ -687,6 +707,12 @@ impl BlockProcessor for vst3::Processor {
     }
     fn set_mpe(&self, enabled: bool) {
         vst3::Processor::set_mpe(self, enabled);
+    }
+    fn mpe_zones(&self) -> MpeZones {
+        MpeZones(vst3::Processor::mpe_zones(self))
+    }
+    fn set_mpe_zones(&self, zones: &MpeZones) {
+        vst3::Processor::set_mpe_zones(self, &zones.0);
     }
 }
 

@@ -232,7 +232,8 @@ impl Chain {
     }
 
     /// Starts a separate chain of `slots` with this chain's helper, host identity, timeouts,
-    /// remote mode and helper environment, as [`Chain::spawn`] does, and prepares it with this
+    /// remote mode, helper environment and MPE ([`crate::Process::set_mpe`]), as [`Chain::spawn`]
+    /// does, and prepares it with this
     /// chain's configuration when this chain has one. Take the slots from [`Chain::snapshot`]: each holds the slot's plugin, its state
     /// saved with [`plughost_core::StatePurpose::Project`], its native bypass and its host
     /// bypass; for the plugins' initial states, take [`Chain::references`]. The slots are not checked against this chain's
@@ -282,6 +283,7 @@ impl Chain {
             &self.environment,
             canceller,
         )?;
+        chain.turn_mpe(self.mpe)?;
         if let Some(config) = &self.config {
             chain.prepare_audio(config)?;
         }

@@ -123,9 +123,11 @@ impl Processor {
         let mut undelivered_system = 0;
         for event in events {
             if let Some(&Some(dialects)) = prepared.event_inputs.get(event.port) {
-                // With MPE on, a port that takes MIDI with MPE gets its notes as MIDI too, in
-                // one stream with the expressions.
-                let dialects = if *mpe && dialects.supports(NoteDialect::MidiMpe) {
+                // With MPE on, a port that takes MIDI with MPE gets the notes that came as MIDI as
+                // MIDI too, in one stream with the expressions; notes that came as note events,
+                // with their IDs and expressions, stay CLAP notes.
+                let midi = matches!(event.data, plughost_core::EventData::Midi(_));
+                let dialects = if *mpe && midi && dialects.supports(NoteDialect::MidiMpe) {
                     dialects.difference(NoteDialects::CLAP)
                 } else {
                     dialects

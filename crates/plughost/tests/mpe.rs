@@ -7,9 +7,10 @@ use std::f64::consts::TAU;
 use std::thread;
 
 use plughost::{
-    AudioDirection, BlockContext, Chain, Event, EventData, EventInputRoute, EventSource, Events,
-    Layout, PluginFormat, PluginRef, RealtimeConfig, RealtimeOutput, RenderOptions,
-    RoutedChainConfig, SlotEventConfig, TailPolicy, render,
+    AudioDirection, BlockContext, Chain, ChainSlot, Event, EventData, EventInputRoute, EventSource,
+    Events, Layout, Note, PluginFormat, PluginRef, Process, RealtimeConfig, RealtimeOutput,
+    RenderInput, RenderOptions, RenderSession, RoutedChainConfig, SlotEventConfig, TailPolicy,
+    render,
 };
 
 mod support;
@@ -122,6 +123,74 @@ fn with_mpe_a_vst3_instrument_bends_each_note_of_a_zone_by_its_own_channel() {
     );
 }
 
+#[test]
+#[ignore = "needs helper and synth fixtures (.ps1 or .sh build scripts)"]
+fn the_zones_an_mpe_configuration_sets_outlast_a_new_preparation() {
+    let controllers = |channel: u8, number: u8, value: u8| {
+        [(101, 0), (100, number), (6, value)]
+            .map(|(controller, value)| Event::control_change(0, channel, controller, value))
+    };
+    // A lower zone of one member, whose bend range is then 12 semitones.
+    let configuration = Events::from_iter(
+        controllers(0, 6, 1)
+            .into_iter()
+            .chain(controllers(1, 0, 12)),
+    );
+    let mut chain = spawn(&[synth(PluginFormat::Vst3)]);
+    let config = chain
+        .main_bus_config(SAMPLE_RATE, FRAMES, Layout::None, &[Layout::Stereo])
+        .unwrap();
+    chain.prepare_audio(&config).unwrap();
+    let options = RenderOptions::new(TailPolicy::Reported, 0.0).with_mpe(true);
+    render::<f32, _>(&mut chain, &[], FRAMES, &configuration, &options).unwrap();
+
+    // Prepared again, the chain's plugin is a fresh instance that keeps the zone.
+    chain.prepare_audio(&config).unwrap();
+    let note = Events::from_iter([Event::note_on(0, 1, KEY, 127), bend(128, 1, 8192 + 2048)]);
+    let rendered = render::<f32, _>(&mut chain, &[], FRAMES, &note, &options).unwrap();
+    assert_plays(
+        &rendered.channels[0],
+        &[(0, Change::On(1.0)), (128, Change::Tune(Some(0), 3.0))],
+        "prepared again",
+    );
+}
+
+#[test]
+#[ignore = "needs helper and synth fixtures (.ps1 or .sh build scripts)"]
+fn a_recovered_chain_keeps_mpe_on() {
+    let mut chain = spawn(&[synth(PluginFormat::Vst3)]);
+    let config = chain
+        .main_bus_config(SAMPLE_RATE, FRAMES, Layout::None, &[Layout::Stereo])
+        .unwrap();
+    chain.prepare_audio(&config).unwrap();
+    Process::<f32>::set_mpe(&mut chain, true).unwrap();
+    let slots: Vec<ChainSlot> = chain
+        .references()
+        .iter()
+        .cloned()
+        .map(ChainSlot::from)
+        .collect();
+    let mut recovered = chain.recover(&slots).unwrap();
+
+    // A session follows the processor's own setting.
+    let events = Events::from_iter([Event::note_on(0, 1, KEY, 127), bend(128, 1, 8192 + 2048)]);
+    let mut output = Vec::new();
+    let mut session = RenderSession::<f32, _>::new(&mut recovered).unwrap();
+    let no_audio: [&[f32]; 0] = [];
+    session
+        .push(
+            RenderInput::new(&no_audio, FRAMES, &events),
+            |delivery| output.extend_from_slice(delivery.audio[0]),
+            || false,
+        )
+        .unwrap();
+    assert_plays(
+        &output,
+        &[(0, Change::On(1.0)), (128, Change::Tune(Some(0), 12.0))],
+        "recovered",
+    );
+}
+
 fn routing_mpe() -> PluginRef {
     support::fixture(
         PluginFormat::Clap,
@@ -179,6 +248,18 @@ fn with_mpe_a_clap_port_that_takes_midi_with_mpe_gets_its_notes_as_midi() {
     let mut ended = as_midi(10);
     ended.push(Event::note_off(FRAMES - 1, 1, 84, 0)).unwrap();
     assert_eq!(mpe.unwrap().events, ended);
+
+    // A note that came as a note event, as from a slot before, stays one, with its ID.
+    chain.reset().unwrap();
+    let with_id = Note::new(1, 60, 100.0 / 127.0).with_id(7);
+    let typed = Events::from_iter([Event::new(10, EventData::NoteOn(with_id))]);
+    let kept = render::<f32, _>(&mut chain, &input, FRAMES, &typed, &options.with_mpe(true));
+    let kept = kept.unwrap().events;
+    assert!(
+        kept.iter().any(|event| event.offset == 10
+            && matches!(event.data, EventData::NoteOn(note) if note.key == 60 && note.id == Some(7))),
+        "{kept:?}"
+    );
 
     // Off, the port gets it as a CLAP note, which the fixture passes on as it came.
     chain.reset().unwrap();

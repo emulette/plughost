@@ -154,10 +154,11 @@ pub trait Process<S: Sample> {
     /// MPE its input events carry as per-note expression where its plugins have it: for a VST3
     /// plugin with note expressions, the notes on an MPE zone's member channels as notes with IDs
     /// and their channels' pitch bend, CC74 and channel pressure as the note expressions the
-    /// plugin maps them to, and for a CLAP port that takes MIDI with MPE, the notes as MIDI with
-    /// the rest. Turning it on or off starts from the state before any MPE message: the lower
-    /// zone of channels 2 to 16, until an MPE configuration message sets the zones. Setting it as
-    /// it is changes nothing. The default ignores it.
+    /// plugin maps them to, and for a CLAP port that takes MIDI with MPE, the notes that came as
+    /// MIDI as MIDI with the rest. Turning it on or off starts from the state before any MPE
+    /// message: the lower zone of channels 2 to 16, until an MPE configuration message sets the
+    /// zones, which a plugin prepared again keeps. Setting it as it is changes nothing. The
+    /// default ignores it.
     ///
     /// # Errors
     ///
@@ -568,9 +569,6 @@ fn render_reusing<S: Sample, P: Process<S>>(
         slot_notes,
     } = scratch;
     processor.begin_render()?;
-    if matches!(part, Part::Whole) {
-        processor.set_mpe(options.mpe)?;
-    }
     let expected = processor.input_channels();
     if input.len() != expected || input.iter().any(|channel| channel.len() != frames) {
         return Err(RenderError::Input(crate::InputError::AudioBuffers).into());
@@ -586,6 +584,9 @@ fn render_reusing<S: Sample, P: Process<S>>(
     crate::config::validate_processing(sample_rate, block).map_err(RenderError::Input)?;
     options.validate()?;
     let max_tail = seconds_to_samples(options.max_tail_seconds, sample_rate)?;
+    if matches!(part, Part::Whole) {
+        processor.set_mpe(options.mpe)?;
+    }
     let body = frames
         .checked_add(latency as usize)
         .ok_or(RenderError::LengthOverflow)?;

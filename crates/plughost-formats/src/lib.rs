@@ -61,6 +61,8 @@ pub mod vst3;
 
 pub use audio_thread::AudioThread;
 pub use errors::Error;
+#[doc(hidden)]
+pub use hosted::MpeZones;
 pub use hosted::{BlockProcessor, EditorRequest, EditorView, HostedPlugin, ResizeRequest, load};
 
 #[cfg(test)]

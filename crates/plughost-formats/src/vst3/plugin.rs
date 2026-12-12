@@ -104,6 +104,7 @@ impl Plugin {
                 restart_deferred: false,
                 midi_learn: midi_learn.as_ref().map(|learn| Arc::clone(&learn.queue)),
                 mpe: false,
+                mpe_zones: Vec::new(),
             })),
             midi_learn,
             audio: AudioCalls::default(),

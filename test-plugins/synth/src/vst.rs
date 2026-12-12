@@ -485,12 +485,16 @@ impl IMidiMappingTrait for Synth {
 }
 
 impl INoteExpressionPhysicalUIMappingTrait for Synth {
+    /// Maps channel 0 alone, as the SDK's note expression synth does, for every channel.
     unsafe fn getPhysicalUIMapping(
         &self,
-        _bus: int32,
-        _channel: int16,
+        bus: int32,
+        channel: int16,
         list: *mut PhysicalUIMapList,
     ) -> tresult {
+        if bus != 0 || channel != 0 {
+            return kResultFalse;
+        }
         // SAFETY: the host passes a valid list of `count` maps.
         let list = unsafe { &mut *list };
         for index in 0..list.count as usize {

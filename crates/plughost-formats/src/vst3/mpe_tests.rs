@@ -80,18 +80,38 @@ fn notes_of_the_lower_zone_get_ids_and_their_bends_become_their_tunings() {
 }
 
 #[test]
-fn a_bend_before_a_note_is_its_tuning_from_its_start() {
+fn a_bend_cc74_and_pressure_before_a_note_are_its_expressions_from_its_start() {
     let (mut mpe, gestures) = (Mpe::new(), [TUNING; CHANNELS]);
-    assert_eq!(
-        convert(&mut mpe, &gestures, bend(3, 8192 + 1024)),
-        Some(vec![])
-    );
+    for event in [
+        bend(3, 8192 + 1024),
+        Event::control_change(0, 3, 74, 0),
+        Event::midi(0, [0xD3, 127, 0]),
+    ] {
+        assert_eq!(convert(&mut mpe, &gestures, event), Some(vec![]));
+    }
     assert_eq!(
         convert(&mut mpe, &gestures, Event::note_on(0, 3, 60, 100)),
         Some(vec![
             on(1, 3, 60),
-            expression(1, 3, 60, ExpressionKind::Tuning, 6.0)
+            expression(1, 3, 60, ExpressionKind::Tuning, 6.0),
+            expression(1, 3, 60, ExpressionKind::Brightness, 0.0),
+            expression(1, 3, 60, ExpressionKind::Pressure, 1.0),
         ])
+    );
+}
+
+#[test]
+fn a_manager_s_bend_tunes_only_and_stays_midi_when_no_member_tunes() {
+    let mut gestures = [TUNING; CHANNELS];
+    for member in &mut gestures {
+        member.x = Some(ExpressionKind::Brightness);
+    }
+    let mut mpe = Mpe::new();
+    convert(&mut mpe, &gestures, Event::note_on(0, 1, 60, 100));
+    assert_eq!(convert(&mut mpe, &gestures, bend(0, 16383)), None);
+    assert_eq!(
+        convert(&mut mpe, &gestures, bend(1, 16383)),
+        Some(vec![expression(1, 1, 60, ExpressionKind::Brightness, 1.0)])
     );
 }
 
@@ -142,8 +162,16 @@ fn configuration_messages_set_the_zones_and_bend_ranges() {
         convert(&mut mpe, &gestures, Event::note_on(0, 2, 60, 100)),
         Some(vec![on(2, 2, 60)])
     );
-    // A member's bend range is its zone's: 12 semitones from the third channel.
+    // A member's bend range is its zone's: 12 semitones from the third channel. A non-registered
+    // parameter's data entry after it changes no range.
     rpn(&mut mpe, 3, 0, 12);
+    for (controller, value) in [(99, 0), (98, 0), (6, 24)] {
+        convert(
+            &mut mpe,
+            &gestures,
+            Event::control_change(0, 14, controller, value),
+        );
+    }
     assert_eq!(
         convert(&mut mpe, &gestures, bend(14, 8192 + 4096)),
         Some(vec![])
@@ -159,10 +187,16 @@ fn configuration_messages_set_the_zones_and_bend_ranges() {
         convert(&mut mpe, &gestures, Event::note_on(0, 15, 64, 100)),
         Some(vec![on(4, 15, 64)])
     );
-    // Without members, the zone is off.
+    // Without members, the zone is off, and the notes of its channels end by key.
     rpn(&mut mpe, 0, 6, 0);
     assert_eq!(
         convert(&mut mpe, &gestures, Event::note_on(0, 1, 64, 100)),
         None
+    );
+    // A channel back in a zone has no note left from before.
+    rpn(&mut mpe, 0, 6, 15);
+    assert_eq!(
+        convert(&mut mpe, &gestures, bend(15, 8192 + 4096)),
+        Some(vec![])
     );
 }

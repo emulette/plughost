@@ -17,7 +17,7 @@ use crate::catalog::{Folders, slot_classes};
 use crate::errors::{
     ARGUMENTS, CHAIN, EFFECT_MIDI, FOLDERS_WITHOUT_JOB, INPUT_CHANNELS, INPUT_FILE,
     INSTRUMENT_RENDER, JOB, LAYOUT_CHANNELS, NO_CLASS, NO_STATE_FILE, RENDER, SCAN_FAILED,
-    UNKNOWN_LAYOUT, WAV_EVENTS, WRITE,
+    UNKNOWN_LAYOUT, WAV_EVENTS, WAV_MPE, WRITE,
 };
 use crate::json::{self, Class, Output};
 use crate::target::{Dialogs, Discovery, Target, discover};
@@ -64,6 +64,7 @@ pub struct Arguments {
         value_name = "FILE",
         conflicts_with_all = [
             "target", "class", "state", "sample_rate", "output_rate", "format", "layout", "events",
+            "mpe",
         ]
     )]
     job: Option<PathBuf>,
@@ -321,6 +322,9 @@ pub fn render(
         });
     if arguments.events.is_some() && !midi {
         return Err(ToolError::message(WAV_EVENTS.to_owned()));
+    }
+    if arguments.mpe && !midi {
+        return Err(ToolError::message(WAV_MPE.to_owned()));
     }
     // A WAV input's rate and channels; a MIDI file has neither, and is read once the plugin is
     // ready, so one that cannot be opened is reported before the plugin loads.

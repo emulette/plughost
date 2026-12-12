@@ -65,6 +65,7 @@ pub const UNKNOWN_LAYOUT: &str = "not a layout; one of";
 pub const INSTRUMENT_RENDER: &str =
     "an instrument has no audio input to render a WAV file through; give it a .mid or .midi file";
 pub const EFFECT_MIDI: &str = "a MIDI file plays through an instrument, not an effect";
+pub const WAV_MPE: &str = "--mpe takes the MPE of a .mid or .midi file, not of a WAV file";
 pub const WAV_EVENTS: &str = "--events writes the events a plugin outputs while it plays a .mid or .midi file, not a WAV file";
 pub const RENDER: &str = "rendering the file failed";
 pub const JOB: &str = "could not read the render job";

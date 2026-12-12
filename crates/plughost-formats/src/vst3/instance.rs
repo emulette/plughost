@@ -230,7 +230,9 @@ pub(crate) fn midi_assignments(
 
 /// The expressions the controller maps each channel's gestures to, for `buses` event buses, or
 /// `None` for a controller without note expressions. A controller without a physical UI mapping
-/// maps none. Call on the thread that owns the controller.
+/// maps none, and a channel it gives no mapping for has channel 0's, as controllers that map
+/// their gestures once, for channel 0, mean for every channel. Call on the thread that owns the
+/// controller.
 pub(crate) fn physical_ui_mappings(
     controller: &ComPtr<IEditController>,
     buses: usize,
@@ -241,6 +243,7 @@ pub(crate) fn physical_ui_mappings(
         return Some(mappings);
     };
     for (bus, channels) in mappings.iter_mut().enumerate() {
+        let mut mapped = [false; MIDI_CHANNELS as usize];
         for (channel, gestures) in channels.iter_mut().enumerate() {
             let mut map =
                 [kPUIXMovement, kPUIYMovement, kPUIPressure].map(|physical| PhysicalUIMap {
@@ -261,6 +264,12 @@ pub(crate) fn physical_ui_mappings(
             let [x, y, pressure] =
                 map.map(|entry| note_expression::kind(entry.noteExpressionTypeID));
             *gestures = Gestures { x, y, pressure };
+            mapped[channel] = true;
+        }
+        for channel in 1..channels.len() {
+            if !mapped[channel] {
+                channels[channel] = channels[0];
+            }
         }
     }
     Some(mappings)

@@ -43,7 +43,7 @@ use super::host::{ComponentHandler, EventList, OutputEventList, ParameterChanges
 use super::input_notes::InputNotes;
 use super::instance::{Instance, MidiAssignment, midi_assignments, physical_ui_mappings};
 use super::midi_learn::LiveControllers;
-use super::mpe::{MAX_EXPANSION, MpeInput};
+use super::mpe::{CarriedZone, MAX_EXPANSION, MpeInput};
 use super::note_expression;
 use super::parameter_cache::ParameterCache;
 
@@ -61,6 +61,9 @@ pub(crate) struct Engine {
     pub midi_learn: Option<Arc<LiveControllers>>,
     /// Whether the application turned MPE on (see `BlockProcessor::set_mpe`).
     pub mpe: bool,
+    /// The MPE zones the next preparation starts from: those of the last one, or another
+    /// instance's (see `BlockProcessor::set_mpe_zones`).
+    pub mpe_zones: Vec<[CarriedZone; 2]>,
 }
 
 pub(crate) struct Prepared {
@@ -160,6 +163,7 @@ impl Engine {
             return;
         }
         self.mpe = enabled;
+        self.mpe_zones.clear();
         if let Some(mpe) = self
             .prepared
             .as_mut()
@@ -245,8 +249,11 @@ impl Engine {
         let event_inputs = instance.activate_events(&config.events)?;
         let event_buses = instance.event_buses();
         let midi_assignments = midi_assignments(&instance.controller, parameters, &event_inputs);
-        let mpe = physical_ui_mappings(&instance.controller, event_buses)
-            .map(|gestures| Box::new(MpeInput::new(gestures, self.mpe)));
+        let mpe = physical_ui_mappings(&instance.controller, event_buses).map(|gestures| {
+            let mut mpe = Box::new(MpeInput::new(gestures, self.mpe));
+            mpe.set_zones(&self.mpe_zones);
+            mpe
+        });
         let expanded = scratch(if mpe.is_some() { MAX_EXPANSION } else { 0 })?;
         // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         let result = unsafe { instance.component.setActive(1) };
@@ -309,6 +316,13 @@ impl Engine {
 
     /// Stops processing and deactivates the plugin.
     pub fn unprepare(&mut self) {
+        if let Some(mpe) = self
+            .prepared
+            .as_ref()
+            .and_then(|prepared| prepared.mpe.as_ref())
+        {
+            self.mpe_zones = mpe.zones();
+        }
         if let (Some(_), Some(instance)) = (self.prepared.take(), &self.instance) {
             // SAFETY: ComPtrs keep the interfaces alive, and the calls take plain values.
             unsafe {
@@ -659,6 +673,30 @@ impl Processor {
 
     pub(crate) fn set_mpe(&self, enabled: bool) {
         lock(&self.engine).set_mpe(enabled);
+    }
+
+    pub(crate) fn mpe_zones(&self) -> Vec<[CarriedZone; 2]> {
+        let engine = lock(&self.engine);
+        match engine
+            .prepared
+            .as_ref()
+            .and_then(|prepared| prepared.mpe.as_ref())
+        {
+            Some(mpe) => mpe.zones(),
+            None => engine.mpe_zones.clone(),
+        }
+    }
+
+    pub(crate) fn set_mpe_zones(&self, zones: &[[CarriedZone; 2]]) {
+        let mut engine = lock(&self.engine);
+        engine.mpe_zones = zones.to_vec();
+        if let Some(mpe) = engine
+            .prepared
+            .as_mut()
+            .and_then(|prepared| prepared.mpe.as_mut())
+        {
+            mpe.set_zones(zones);
+        }
     }
 
     pub(crate) fn set_midi_learn(&self, enabled: bool) {

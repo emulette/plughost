@@ -94,6 +94,7 @@ impl Host {
         if let Some(Err(error)) = bypass.map(|enabled| carry_bypass(candidate.as_mut(), enabled)) {
             return self.reject_candidate(slot, candidate.as_ref(), slot, error.failure());
         }
+        super::audio::carry_mpe(self.slots[slot].as_ref(), candidate.as_ref());
         let (audio_config, routing, active) = (
             self.audio_slots.get(slot).cloned(),
             self.audio_config.clone(),

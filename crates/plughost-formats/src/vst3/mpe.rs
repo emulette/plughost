@@ -3,7 +3,8 @@
 //! CC74 and channel pressure of a member channel become note expressions of its notes, of the
 //! kinds the plugin maps those gestures to (`INoteExpressionPhysicalUIMapping`); a gesture the
 //! plugin maps to no expression goes on as MIDI. A note's bend is its member channel's plus its
-//! zone's manager channel's, and a bend that came before a note is the note's from its start.
+//! zone's manager channel's, and a bend, CC74 or pressure that came before a note is the note's
+//! from its start.
 //! The MPE configuration message (RPN 6) on a manager channel sets its zone, with bend ranges of
 //! 48 semitones for the members and 2 for the manager, and RPN 0 sets a range: a member
 //! channel's that of every member of its zone. Before any configuration message, the lower zone
@@ -47,7 +48,22 @@ impl Zone {
             manager_range: MANAGER_RANGE,
         }
     }
+
+    const fn carried(self) -> CarriedZone {
+        (self.members, self.member_range, self.manager_range)
+    }
+
+    const fn from_carried((members, member_range, manager_range): CarriedZone) -> Zone {
+        Zone {
+            members,
+            member_range,
+            manager_range,
+        }
+    }
 }
+
+/// A zone's members, member bend range and manager bend range, as `MpeZones` carries them.
+pub(crate) type CarriedZone = (u8, f64, f64);
 
 /// The MPE state of one event bus. Cloning it copies it without allocating.
 #[derive(Clone)]
@@ -55,6 +71,9 @@ pub(crate) struct Mpe {
     lower: Zone,
     upper: Zone,
     bend: [u16; CHANNELS],
+    /// Each channel's last CC74 and channel pressure.
+    y: [Option<u8>; CHANNELS],
+    pressure: [Option<u8>; CHANNELS],
     /// The registered parameter each channel selected.
     parameter: [(u8, u8); CHANNELS],
     /// The last data entry of each channel's selected parameter.
@@ -70,11 +89,23 @@ impl Mpe {
             lower: Zone::new(15),
             upper: Zone::new(0),
             bend: [BEND_CENTER; CHANNELS],
+            y: [None; CHANNELS],
+            pressure: [None; CHANNELS],
             parameter: [NO_PARAMETER; CHANNELS],
             entry: [0; CHANNELS],
             ids: [[0; KEYS]; CHANNELS],
             next_id: 1,
         }
+    }
+
+    /// The lower and upper zones.
+    fn zones(&self) -> [CarriedZone; 2] {
+        [self.lower.carried(), self.upper.carried()]
+    }
+
+    fn set_zones(&mut self, [lower, upper]: [CarriedZone; 2]) {
+        self.lower = Zone::from_carried(lower);
+        self.upper = Zone::from_carried(upper);
     }
 
     /// The zone `channel` is a member of, with its manager channel.
@@ -127,11 +158,18 @@ impl Mpe {
                 self.ids[usize::from(channel)][usize::from(key)] = id;
                 let note = Note::new(channel, key, f64::from(velocity) / 127.0).with_id(id);
                 out.push(at(EventData::NoteOn(note)));
-                let bend = gestures[usize::from(channel)].x;
-                if let Some(kind) = bend
-                    && self.bent(channel, kind)
-                    && let Some(value) = self.bend_value(channel, kind)
-                {
+                let index = usize::from(channel);
+                let gestures = gestures[index];
+                let bend = gestures
+                    .x
+                    .filter(|&kind| self.bent(channel, kind))
+                    .and_then(|kind| Some((kind, self.bend_value(channel, kind)?)));
+                let initial = |kind: Option<ExpressionKind>, value: Option<u8>| {
+                    Some((kind?, scaled(kind?, f64::from(value?) / 127.0)))
+                };
+                let y = initial(gestures.y, self.y[index]);
+                let pressure = initial(gestures.pressure, self.pressure[index]);
+                for (kind, value) in [bend, y, pressure].into_iter().flatten() {
                     let expression = NoteExpression::new(channel, key, kind, value).with_id(id);
                     out.push(at(EventData::Expression(expression)));
                 }
@@ -151,24 +189,18 @@ impl Mpe {
                 true
             }
             Message::PitchBend { channel, value } => {
+                // A manager's bend tunes its members' notes; it moves no other expression.
                 if let Some(members) = self.members_of(channel) {
-                    let mapped = members
-                        .clone()
-                        .any(|member| gestures[usize::from(member)].x.is_some());
-                    if !mapped {
+                    let tuned = |member: u8| {
+                        gestures[usize::from(member)].x == Some(ExpressionKind::Tuning)
+                    };
+                    if !members.clone().any(tuned) {
                         return false;
                     }
                     self.bend[usize::from(channel)] = value;
-                    for member in members {
-                        if let Some(kind) = gestures[usize::from(member)].x {
-                            self.express(
-                                member,
-                                kind,
-                                |mpe| mpe.bend_value(member, kind),
-                                &at,
-                                out,
-                            );
-                        }
+                    for member in members.filter(|&member| tuned(member)) {
+                        let kind = ExpressionKind::Tuning;
+                        self.express(member, kind, |mpe| mpe.bend_value(member, kind), &at, out);
                     }
                     return true;
                 }
@@ -183,6 +215,7 @@ impl Mpe {
                 let Some(kind) = self.mapped(channel, gestures, |g| g.pressure) else {
                     return false;
                 };
+                self.pressure[usize::from(channel)] = Some(pressure);
                 let value = scaled(kind, f64::from(pressure) / 127.0);
                 self.express(channel, kind, |_| Some(value), &at, out);
                 true
@@ -195,6 +228,7 @@ impl Mpe {
                 let Some(kind) = self.mapped(channel, gestures, |g| g.y) else {
                     return false;
                 };
+                self.y[usize::from(channel)] = Some(value);
                 let value = scaled(kind, f64::from(value) / 127.0);
                 self.express(channel, kind, |_| Some(value), &at, out);
                 true
@@ -269,12 +303,13 @@ impl Mpe {
     }
 
     /// Follows the registered parameter a channel selects and sets: the bend ranges and the
-    /// zones.
+    /// zones. Selecting a non-registered parameter leaves no registered one selected.
     fn parameter_change(&mut self, channel: u8, controller: u8, value: u8) {
         let index = usize::from(channel);
         match controller {
             101 => self.parameter[index].0 = value,
             100 => self.parameter[index].1 = value,
+            98 | 99 => self.parameter[index] = NO_PARAMETER,
             6 | 38 => {
                 let parameter = self.parameter[index];
                 if controller == 6 {
@@ -312,7 +347,7 @@ impl Mpe {
     }
 
     /// Sets the zone `channel` manages to `members` channels; the other zone gives up the
-    /// channels they take.
+    /// channels they take. The notes of channels that leave a zone end as MIDI notes do, by key.
     fn configure(&mut self, channel: u8, members: u8) {
         let (zone, other) = match channel {
             0 => (&mut self.lower, &mut self.upper),
@@ -322,6 +357,11 @@ impl Mpe {
         *zone = Zone::new(members);
         if members + other.members > 14 {
             other.members = 14u8.saturating_sub(members);
+        }
+        for channel in 0..CHANNELS as u8 {
+            if self.member_of(channel).is_none() {
+                self.ids[usize::from(channel)] = [0; KEYS];
+            }
         }
     }
 }
@@ -382,6 +422,18 @@ impl MpeInput {
     pub fn commit(&mut self) {
         if std::mem::take(&mut self.ready) {
             std::mem::swap(&mut self.state, &mut self.staged);
+        }
+    }
+
+    /// The zones of each bus.
+    pub fn zones(&self) -> Vec<[CarriedZone; 2]> {
+        self.state.iter().map(Mpe::zones).collect()
+    }
+
+    /// Sets the zones of the buses `zones` has, as another instance's [`MpeInput::zones`].
+    pub fn set_zones(&mut self, zones: &[[CarriedZone; 2]]) {
+        for (mpe, &zones) in self.state.iter_mut().zip(zones) {
+            mpe.set_zones(zones);
         }
     }
 

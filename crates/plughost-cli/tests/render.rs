@@ -330,25 +330,55 @@ fn the_events_a_midi_file_s_instrument_outputs_are_written_by_its_division() {
 }
 
 #[test]
-fn events_are_not_written_from_a_wav_file() {
+fn events_and_mpe_are_not_taken_from_a_wav_file() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("in.wav");
     let output = directory.path().join("out.wav");
     multichannel_file(&input, 2);
 
-    let result = render(
-        "plughost-test-delay.clap",
-        &input,
-        &output,
-        &["--events", "events.mid"],
-    );
-    assert_eq!(result.status.code(), Some(2));
-    let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(
-        stderr.contains("--events writes the events a plugin outputs while it plays a .mid"),
-        "{stderr}"
-    );
-    assert!(!output.exists());
+    for (options, message) in [
+        (
+            &["--events", "events.mid"][..],
+            "--events writes the events a plugin outputs while it plays a .mid",
+        ),
+        (
+            &["--mpe"][..],
+            "--mpe takes the MPE of a .mid or .midi file",
+        ),
+    ] {
+        let result = render("plughost-test-delay.clap", &input, &output, options);
+        assert_eq!(result.status.code(), Some(2));
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(message), "{stderr}");
+        assert!(!output.exists());
+    }
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn with_mpe_a_midi_file_s_bend_tunes_its_note_by_the_member_range() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("song.mid");
+    // The note of `note_file`, on the lower zone's first member channel, bent up by a quarter
+    // of the range as it starts.
+    let mut file = b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk\0\0\0\x10".to_vec();
+    file.extend_from_slice(&[
+        0x60, 0x91, 69, 127, 0x00, 0xE1, 0x00, 0x50, 0x60, 0x81, 69, 0, 0x00, 0xFF, 0x2F, 0x00,
+    ]);
+    std::fs::write(&input, &file).unwrap();
+    let rendered = |options: &[&str], name: &str| {
+        let output = directory.path().join(name);
+        let result = render("plughost-test-synth.vst3", &input, &output, options);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        std::fs::read(&output).unwrap()
+    };
+    // With `--mpe` the bend reaches the note as its tuning, and otherwise the plugin's mapped
+    // bend parameter, which bends it less.
+    assert_ne!(rendered(&["--mpe"], "mpe.wav"), rendered(&[], "plain.wav"));
 }
 
 #[test]

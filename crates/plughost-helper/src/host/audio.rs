@@ -129,6 +129,7 @@ impl Host {
                     if let Some(enabled) = bypass {
                         carry_bypass(candidate.as_mut(), enabled)?;
                     }
+                    carry_mpe(self.slots[slot].as_ref(), candidate.as_ref());
                     Ok(report)
                 });
             match result {
@@ -413,6 +414,14 @@ fn prepare(
     plugin: &mut dyn HostedPlugin,
 ) -> Result<Vec<AudioBusInfo>, Error> {
     plugin.prepare_audio(&config.slot_config(slot)?)
+}
+
+/// Gives a fresh instance the MPE zones of the instance it replaces: a controller sends its MPE
+/// configuration once, not again for each instance.
+pub(super) fn carry_mpe(active: &dyn HostedPlugin, candidate: &dyn HostedPlugin) {
+    candidate
+        .processor()
+        .set_mpe_zones(&active.processor().mpe_zones());
 }
 
 /// Gives a fresh instance the native bypass `enabled`, writing it only when the instance does
