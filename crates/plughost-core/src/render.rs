@@ -232,8 +232,8 @@ pub struct Rendered<S> {
     /// Why the render ended: [`RenderStatus::Complete`], or [`RenderStatus::TailLimit`] when a
     /// [`TailPolicy::UntilSilence`] tail reached the maximum before the output fell silent.
     pub status: RenderStatus,
-    /// Output events the latency put before the start of the output, which are at its first
-    /// frame instead.
+    /// Output events, and events of the chosen slots ([`Process::slot_events`]), that the
+    /// latency put before the start of the output, which are at its first frame instead.
     pub early_events: usize,
 }
 
@@ -397,8 +397,9 @@ pub struct RenderProgress {
     pub latency: u32,
     /// Delivered frames after the input, excluding trimmed silence.
     pub tail: usize,
-    /// Output events the latency put before the start of the output, which were delivered at
-    /// its first frame instead.
+    /// Output events, and events of the chosen slots ([`Process::slot_events`]), that the
+    /// latency put before the start of the output, which were delivered at its first frame
+    /// instead.
     pub early_events: usize,
 }
 

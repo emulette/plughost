@@ -49,7 +49,7 @@ pub struct Pipeline {
     /// The realtime ring the application installed for the prepared chain.
     pub realtime: Option<Box<realtime::Transport>>,
     pub audio_config: Option<RoutedChainConfig>,
-    pub alignment: Option<Alignment>,
+    pub alignment: Option<Box<Alignment>>,
     /// Event routing and its block storage, planned with the audio routing.
     pub events: Option<(events::EventPlan, events::EventBuffers)>,
     /// Events overflowed a block's budget; processing waits for a reset, which clears the notes
@@ -105,7 +105,7 @@ pub(crate) enum Command {
     Replace(Box<Replace>),
     /// The alignment planned after a native reset, which ended the notes the plugins held: each
     /// slot ends the notes it sent at the start of the next block.
-    Reset(Option<Alignment>),
+    Reset(Option<Box<Alignment>>),
     /// Turns a prepared slot's host bypass on or off, crossfading when `ramp` is set.
     HostBypass {
         slot: usize,
@@ -130,7 +130,7 @@ pub(crate) struct Prepare {
     pub prepared: Option<prepared::Prepared>,
     pub transport: Option<shared::Transport>,
     pub audio_config: Option<RoutedChainConfig>,
-    pub alignment: Option<Alignment>,
+    pub alignment: Option<Box<Alignment>>,
     pub events: Option<(events::EventPlan, events::EventBuffers)>,
     pub parameters: Vec<Parameters>,
     pub timings: Vec<PluginTiming>,

@@ -1491,3 +1491,92 @@ fn events_waiting_for_a_later_slot_move_when_the_latency_before_it_changes() {
         ]
     );
 }
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn a_reset_ends_the_notes_an_output_delivered_though_their_note_offs_still_wait() {
+    // The second slot's latency of 100 samples comes after the first's events.
+    let mut chain = spawn(&[routing(PluginFormat::Clap), routing_latency()]);
+    let mut config = external_to(&mut chain, 0);
+    config.slots[0].events.outputs = vec![ports(&mut chain, 0, AudioDirection::Output)[0]];
+    config.event_output_slots = vec![0];
+    chain.prepare_audio(&config).unwrap();
+    let silent = [0.0; 128];
+    // The note on comes out at frame 110; its note off, due at 200, waits.
+    let notes = Events::from_iter([
+        Event::note_on(10, 0, 60, 100),
+        Event::note_off(100, 0, 60, 0),
+    ]);
+    assert_eq!(
+        aligned_block(&mut chain, &silent, &notes).2,
+        [Events::from_iter([
+            Event::note_on(110, 0, 72, 100),
+            Event::control_change(110, 0, KEY_CONTROLLER, 60),
+        ])]
+    );
+    chain.reset().unwrap();
+    assert_eq!(
+        aligned_block(&mut chain, &silent, &Events::new()).2,
+        [Events::from_iter([Event::note_off(0, 0, 72, 0)])]
+    );
+    assert_eq!(
+        aligned_block(&mut chain, &silent, &Events::new()).2,
+        [Events::new()]
+    );
+}
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn events_to_another_slot_take_no_room_from_a_later_slot_s_waiting_events() {
+    // The first slot takes the first event input, the second, 100 samples later, the second.
+    let mut chain = spawn(&[routing_latency(), routing(PluginFormat::Clap)]);
+    let mut config = external_to(&mut chain, 0);
+    config.event_inputs = 2;
+    config.slots[1].events.inputs = vec![EventInputRoute::new(
+        ports(&mut chain, 1, AudioDirection::Input)[0],
+        EventSource::External { port: 1 },
+    )];
+    chain.prepare_audio(&config).unwrap();
+    let silent = [0.0; 128];
+    // A block's worth of controllers for the first slot, which the second's events would wait
+    // beside if its line took them.
+    let controllers = (0..MAX_BLOCK_EVENTS)
+        .map(|_| Event::control_change(50, 0, 1, 64))
+        .collect::<Events>();
+    aligned_block(&mut chain, &silent, &controllers);
+    let note = Events::from_iter([Event::note_on(0, 0, 60, 100).on_port(1)]);
+    assert_eq!(
+        aligned_block(&mut chain, &silent, &note).1,
+        [
+            Event::note_on(100, 0, 72, 100),
+            Event::control_change(100, 0, KEY_CONTROLLER, 60)
+        ]
+    );
+}
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn events_waiting_beside_the_output_audio_outlast_two_replacements_before_a_block() {
+    // The second slot's latency of 100 samples comes after the first's events.
+    let mut chain = spawn(&[routing(PluginFormat::Clap), routing_latency()]);
+    let mut config = external_to(&mut chain, 0);
+    config.slots[0].events.outputs = vec![ports(&mut chain, 0, AudioDirection::Output)[0]];
+    config.event_output_slots = vec![0];
+    chain.prepare_audio(&config).unwrap();
+    let silent = [0.0; 128];
+    // The note off, due at 200, waits.
+    let notes = Events::from_iter([
+        Event::note_on(10, 0, 60, 100),
+        Event::note_off(100, 0, 60, 0),
+    ]);
+    aligned_block(&mut chain, &silent, &notes);
+    // Without the latency, the note off is due at the next block's start; preparing the first
+    // slot again after that keeps it there.
+    chain.set_parameter(1, 0, 0.0).unwrap();
+    chain.reprepare_slot(1).unwrap();
+    chain.reprepare_slot(0).unwrap();
+    assert_eq!(
+        aligned_block(&mut chain, &silent, &Events::new()).2,
+        [Events::from_iter([Event::note_off(0, 0, 72, 0)])]
+    );
+}

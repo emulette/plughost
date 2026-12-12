@@ -216,18 +216,15 @@ fn run<S: WireSample>(
     event_buffers.refused.fill(0);
     for (slot, processor) in state.processors.iter().enumerate() {
         let slot_automation = automation.iter().filter(|event| event.slot == slot).count();
-        if let Err(error) =
-            state
-                .events_plan
-                .gather(slot, events, event_buffers, state.lines, slot_automation)
-        {
+        if let Err(error) = state.events_plan.gather(
+            slot,
+            events,
+            event_buffers,
+            state.lines,
+            slot_automation,
+            context.frames,
+        ) {
             return sink.reject(Some(slot), error);
-        }
-        // The application's events are accepted once the first slot took them.
-        if slot == 0 {
-            state
-                .events_plan
-                .delay_external(events, event_buffers, state.lines, context.frames);
         }
         let produced = &mut event_buffers.produced[slot];
         let slot_events = &event_buffers.inputs[slot];

@@ -348,7 +348,7 @@ impl Host {
                     prepared: Some(storage),
                     transport: Some(transport),
                     audio_config: Some(config),
-                    alignment: Some(alignment),
+                    alignment: Some(Box::new(alignment)),
                     events: Some(events),
                     parameters,
                     timings,

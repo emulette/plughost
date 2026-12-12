@@ -236,9 +236,10 @@ pub struct WavRendered {
     /// [`RenderStatus::Complete`], or [`RenderStatus::TailLimit`] when a
     /// [`TailPolicy::UntilSilence`](crate::TailPolicy::UntilSilence) tail reached its maximum.
     pub status: RenderStatus,
-    /// The events written to an events file that the latency put before the start of the
-    /// output, which are at its first frame instead
-    /// ([`RenderProgress::early_events`](crate::RenderProgress::early_events)); 0 without one.
+    /// The chain's output events, and those of its chosen slots, that the latency put before the
+    /// start of the output, which are at its first frame instead, whether or not an events file
+    /// was written ([`RenderProgress::early_events`](crate::RenderProgress::early_events)); 0
+    /// for a render without MIDI.
     pub early_events: usize,
 }
 

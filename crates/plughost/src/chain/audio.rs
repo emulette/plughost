@@ -430,8 +430,8 @@ macro_rules! audio_process {
             /// that they stand beside the output audio the slot's audio reaches; the last slot's
             /// wait for none. When a slot's latency changes as it is replaced, the events
             /// waiting move by the change, to no earlier than the next block's start. Events
-            /// waiting for later blocks have room for two blocks' events, and those that find
-            /// none count as refused. When a plugin produces, or routing gathers for a
+            /// waiting for later blocks have room for the events of the blocks the latency
+            /// spans, up to two blocks', and those that find none count as refused. When a plugin produces, or routing gathers for a
             /// later slot or an event output, more events than one block holds, the block goes
             /// on: the notes and pedals already let through keep room for their releases, which
             /// go out in place, and new notes and other events are refused once the room left

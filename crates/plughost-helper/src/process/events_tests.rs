@@ -17,7 +17,7 @@ fn block(delay: &mut EventDelay, frames: usize, events: &[Event<'_>]) -> (Events
 #[test]
 fn events_come_out_late_by_the_delay_across_blocks() {
     // Longer than a block, so events wait through one and come out in the next or the one after.
-    let mut delay = EventDelay::new(300, 0, 128);
+    let mut delay = EventDelay::new(300, 128);
     let (out, _) = block(
         &mut delay,
         128,
@@ -45,7 +45,7 @@ fn events_come_out_late_by_the_delay_across_blocks() {
 #[test]
 fn events_past_the_waiting_room_are_refused_and_releases_keep_their_room() {
     // A latency within a block waits in one block's room.
-    let mut delay = EventDelay::new(100, 0, 128);
+    let mut delay = EventDelay::new(100, 128);
     let mut events = vec![Event::note_on(50, 0, 60, 100)];
     events.extend((0..MAX_BLOCK_EVENTS).map(|_| Event::control_change(50, 0, 1, 0)));
     let (out, lost) = block(&mut delay, 128, &events);
@@ -64,7 +64,7 @@ fn events_past_the_waiting_room_are_refused_and_releases_keep_their_room() {
 
 #[test]
 fn without_a_block_to_go_to_the_due_events_are_dropped_uncounted() {
-    let mut delay = EventDelay::new(100, 0, 128);
+    let mut delay = EventDelay::new(100, 128);
     let lost = delay.pass(
         [Event::note_on(60, 0, 60, 100)].into_iter(),
         128,
@@ -79,7 +79,7 @@ fn without_a_block_to_go_to_the_due_events_are_dropped_uncounted() {
 
 #[test]
 fn a_retimed_line_moves_what_waits_by_the_change_and_no_earlier_than_the_next_block() {
-    let mut old = EventDelay::new(300, 0, 128);
+    let mut old = EventDelay::new(300, 128);
     block(
         &mut old,
         128,
@@ -88,10 +88,15 @@ fn a_retimed_line_moves_what_waits_by_the_change_and_no_earlier_than_the_next_bl
             Event::note_on(120, 0, 62, 100),
         ],
     );
-    // 182 and 292 frames from the next block's start, 200 frames sooner on the shorter line.
-    let mut new = EventDelay::new(100, 300, 128);
-    new.take(&mut old);
-    let (out, _) = block(&mut new, 128, &[]);
+    // 182 and 292 frames from the next block's start, 200 frames sooner on the shorter line,
+    // which has too little room for them: they move in the line they wait in.
+    let (mut lines, mut new) = ([Some(old)], [Some(EventDelay::new(100, 128))]);
+    retime(&mut lines, &mut new, &[100]);
+    let [Some(line)] = &mut lines else {
+        unreachable!()
+    };
+    assert_eq!(line.delay, 100);
+    let (out, _) = block(line, 128, &[]);
     assert_eq!(
         out,
         [
@@ -99,14 +104,26 @@ fn a_retimed_line_moves_what_waits_by_the_change_and_no_earlier_than_the_next_bl
             Event::note_on(92, 0, 62, 100)
         ]
     );
-    // Lengthened, it moves them later.
-    let mut old = EventDelay::new(100, 0, 128);
+    // Lengthened, they move later, into the new line.
+    let mut old = EventDelay::new(100, 128);
     block(&mut old, 128, &[Event::note_on(60, 0, 60, 100)]);
-    let mut new = EventDelay::new(200, 100, 128);
-    new.take(&mut old);
-    assert_eq!(block(&mut new, 128, &[]).0, []);
+    let (mut lines, mut new) = ([Some(old)], [Some(EventDelay::new(200, 128))]);
+    retime(&mut lines, &mut new, &[200]);
+    let [Some(line)] = &mut lines else {
+        unreachable!()
+    };
+    assert_eq!(block(line, 128, &[]).0, []);
     assert_eq!(
-        block(&mut new, 128, &[]).0,
+        block(line, 128, &[]).0,
         [Event::note_on(60 + 200 - 256, 0, 60, 100)]
     );
+    // A line that no longer delays keeps what waits in it until it is due.
+    let mut old = EventDelay::new(100, 128);
+    block(&mut old, 128, &[Event::note_on(60, 0, 60, 100)]);
+    let (mut lines, mut new) = ([Some(old)], [None]);
+    retime(&mut lines, &mut new, &[0]);
+    let [Some(line)] = &mut lines else {
+        unreachable!()
+    };
+    assert_eq!(block(line, 128, &[]).0, [Event::note_on(0, 0, 60, 100)]);
 }

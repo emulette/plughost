@@ -206,7 +206,7 @@ impl Alignment {
             }
             _ => return Err(crate::errors::sample_format()),
         };
-        let events = EventLines::new(config, &timing, dry, None);
+        let events = EventLines::new(config, &timing, dry);
         Ok(Self {
             timing,
             delays32,

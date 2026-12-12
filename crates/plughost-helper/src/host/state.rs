@@ -187,7 +187,7 @@ impl Host {
                     ),
                     _ => return Err((slot, crate::errors::sample_format())),
                 };
-                let events = EventLines::new(routing, &plan, dry, Some(active));
+                let events = EventLines::new(routing, &plan, dry);
                 Ok((delays32, delays64, plan, tail, events))
             });
             match replacements {

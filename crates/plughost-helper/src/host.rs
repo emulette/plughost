@@ -696,7 +696,7 @@ impl Host {
             Ok((plan, alignment)) => {
                 self.timing = Some(plan);
                 self.dry_lines = alignment.dry_lines();
-                (Some(alignment), Response::Done)
+                (Some(Box::new(alignment)), Response::Done)
             }
             Err(failure) => {
                 self.timing = None;

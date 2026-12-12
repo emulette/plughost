@@ -91,10 +91,10 @@ impl Plugin for Fixture {
 }
 impl PluginLatencyImpl for MainThread<'_> {
     fn get(&self) -> u32 {
-        if lock(&self.shared.values)[0] < 0.5 {
-            2 * crate::LATENCY
-        } else {
-            crate::LATENCY
+        match lock(&self.shared.values)[0] {
+            0.0 => 0,
+            gain if gain < 0.5 => 2 * crate::LATENCY,
+            _ => crate::LATENCY,
         }
     }
 }
@@ -293,7 +293,7 @@ static RESTART_ON_ACTIVATE: std::sync::atomic::AtomicBool =
 /// and has no audio ports.
 static NOTE_EFFECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The `routing-latency` bundle reports a latency of [`crate::LATENCY`] samples, twice that
-/// below half gain.
+/// below half gain, and none at zero gain.
 static LATENCY_VARIANT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub struct RoutingEntry(SinglePluginEntry<Fixture>);
