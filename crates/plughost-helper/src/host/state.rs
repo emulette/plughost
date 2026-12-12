@@ -206,6 +206,7 @@ impl Host {
             window.detach(self.slots[slot].as_mut());
         }
         let mut timing = None;
+        let max_block = routing.as_ref().map_or(0, |routing| routing.max_block_size);
         let retime = retimed.map(|((delays32, delays64, plan, tail), current)| {
             timing = Some((plan.latency(), tail));
             self.timing = Some(plan.clone());
@@ -217,12 +218,16 @@ impl Host {
             if let Some(line) = line {
                 self.dry_lines[slot] = line;
             }
+            let events = self.dry_paths[slot].as_ref().map(|_| {
+                crate::process::events::EventDelay::new(current.latency as usize, max_block)
+            });
             Retime {
                 parameters,
                 timing: current,
                 delays32,
                 delays64,
                 plan,
+                events,
             }
         });
         let replaced = self.processing.request(Command::Replace(Box::new(Replace {

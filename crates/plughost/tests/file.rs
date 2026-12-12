@@ -950,7 +950,7 @@ fn a_render_job_plays_a_midi_effect_into_an_instrument_with_automation_at_beats(
 
 #[test]
 #[ignore = "needs helper and the routing fixture (.ps1 or .sh build scripts)"]
-fn a_midi_render_ends_the_notes_its_output_events_still_hold_on_the_last_frame() {
+fn a_midi_render_ends_the_notes_its_output_events_still_hold_at_its_end() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("song.mid");
     let events = directory.path().join("events.mid");
@@ -1005,5 +1005,7 @@ fn a_midi_render_ends_the_notes_its_output_events_still_hold_on_the_last_frame()
     let [(tick, MidiMessage::NoteOff { key, .. })] = messages[2..] else {
         panic!("{messages:?}");
     };
-    assert_eq!((key, tick.div_ceil(96)), (69.into(), 1));
+    // Without latency or tail, the render's last call processes nothing, and the release falls
+    // at its start: the end of the song.
+    assert_eq!((key, tick), (69.into(), 96));
 }

@@ -198,10 +198,11 @@ impl Chain {
     /// on, the plugin goes on processing and receiving events, and the helper discards its audio
     /// and its output events: the slot's main output is its main input, as the plugin received
     /// it, delayed by the slot's reported latency, and its event outputs carry its input events,
-    /// each event input's to the event output of the same index, late by the same latency. As
-    /// the switch takes effect, in either direction, the slot first sends a release at offset 0
-    /// for each note and sustain or sostenuto pedal it sent and did not release, as
-    /// [`Chain::reset`] does. The chain's latency and alignment do
+    /// each event input's to the event output of the same index, late by the same latency, those
+    /// received in the latency before the switch included; an event input without an output of
+    /// its index has its events dropped. As the switch takes effect, in either direction, the
+    /// slot first sends a release at offset 0 for each note and sustain or sostenuto pedal it
+    /// sent and did not release, as [`Chain::reset`] does. The chain's latency and alignment do
     /// not change, and the slot adds no tail. A mono main input fills both channels of a stereo
     /// main output and a stereo one is averaged into a mono output; other main layouts must be
     /// the same. Auxiliary outputs are silent, while sidechain inputs still feed the plugin.

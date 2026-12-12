@@ -778,9 +778,41 @@ fn a_session_ends_the_notes_still_held_only_when_it_finishes() {
     session
         .finish(&RenderOptions::default(), &mut consume, || false)
         .unwrap();
-    assert_eq!(delivered.len(), 2, "{delivered:?}");
+    // The finish processes no frame, so the release falls at its first: the frame after the
+    // input.
     assert_eq!(
-        delivered.get(1).map(|event| event.data),
-        Some(Event::note_off(0, 0, 60, 0).data)
+        delivered,
+        Events::from_iter([Event::note_on(10, 0, 60, 100), Event::note_off(0, 0, 60, 0)])
+    );
+}
+
+#[test]
+fn the_end_releases_fall_on_the_last_frame_of_audio_the_silence_hold_left() {
+    let options = RenderOptions {
+        tail: TailPolicy::UntilSilence {
+            threshold: 1e-6,
+            hold_seconds: 0.1,
+        },
+        max_tail_seconds: 1.0,
+    };
+    let input = signal(1000);
+    let channels: Vec<&[f32]> = input.iter().map(Vec::as_slice).collect();
+    let events = Events::from_iter([Event::note_on(10, 0, 60, 100)]);
+    let rendered = render(
+        &mut Echo::new(20, 0, Tail::Samples(0)),
+        &channels,
+        1000,
+        &events,
+        &options,
+    )
+    .unwrap();
+    assert_eq!(rendered.channels[0].len(), 1000);
+    // Output events stay on the processing timeline, where the last delivered frame is 1019.
+    assert_eq!(
+        rendered.events,
+        Events::from_iter([
+            Event::note_on(11, 0, 60, 100).on_port(1),
+            Event::note_off(1019, 0, 60, 0).on_port(1),
+        ])
     );
 }

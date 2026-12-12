@@ -446,7 +446,7 @@ fn events_block(chain: &mut Chain, events: &[Event<'_>]) -> Events {
 #[ignore = "needs helper and the routing-latency fixture (.ps1 or .sh build scripts)"]
 fn host_bypass_passes_the_input_events_late_by_the_latency_and_ends_the_notes_at_a_switch() {
     // The routing fixture moves notes up an octave and adds a controller with each, and this
-    // bundle reports a latency of 100 samples.
+    // bundle reports a latency of 100 samples, or 200 below half gain.
     const LATENCY: usize = 100;
     let mut chain = spawn(&[support::fixture(
         PluginFormat::Clap,
@@ -470,19 +470,21 @@ fn host_bypass_passes_the_input_events_late_by_the_latency_and_ends_the_notes_at
     )];
     chain.prepare_audio(&config).unwrap();
     assert_eq!(
-        events_block(&mut chain, &[Event::note_on(10, 0, 60, 100)]),
+        events_block(&mut chain, &[Event::note_on(60, 0, 60, 100)]),
         [
-            Event::note_on(10, 0, 72, 100),
-            Event::control_change(10, 0, 20, 60)
+            Event::note_on(60, 0, 72, 100),
+            Event::control_change(60, 0, 20, 60)
         ]
     );
     chain.set_host_bypass(0, true).unwrap();
     // The plugin's note ends as the switch takes effect; the input's notes pass on as they are,
-    // late by the latency, within the block or in a later one.
+    // late by the latency, within the block or in a later one, those of the latency before the
+    // switch included, as the dry audio does.
     assert_eq!(
         events_block(&mut chain, &[Event::note_on(20, 0, 62, 100)]),
         [
             Event::note_off(0, 0, 72, 0),
+            Event::note_on(60 + LATENCY - 128, 0, 60, 100),
             Event::note_on(20 + LATENCY, 0, 62, 100)
         ]
     );
@@ -494,11 +496,28 @@ fn host_bypass_passes_the_input_events_late_by_the_latency_and_ends_the_notes_at
         events_block(&mut chain, &[]),
         [Event::note_on(50 + LATENCY - 128, 0, 64, 100)]
     );
+    // A slot prepared again at another latency delays its events by that one.
+    chain.set_parameter(0, 0, 0.25).unwrap();
+    events_block(&mut chain, &[]);
+    chain.reprepare_slot(0).unwrap();
+    assert_eq!(
+        events_block(&mut chain, &[Event::note_on(20, 0, 65, 100)]),
+        []
+    );
+    assert_eq!(
+        events_block(&mut chain, &[]),
+        [Event::note_on(20 + 2 * LATENCY - 128, 0, 65, 100)]
+    );
     // Switching back ends the notes the bypass passed on.
     chain.set_host_bypass(0, false).unwrap();
     assert_eq!(
         events_block(&mut chain, &[]),
-        [Event::note_off(0, 0, 62, 0), Event::note_off(0, 0, 64, 0)]
+        [
+            Event::note_off(0, 0, 60, 0),
+            Event::note_off(0, 0, 62, 0),
+            Event::note_off(0, 0, 64, 0),
+            Event::note_off(0, 0, 65, 0)
+        ]
     );
     assert_eq!(events_block(&mut chain, &[]), []);
 }

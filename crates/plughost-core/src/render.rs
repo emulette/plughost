@@ -237,9 +237,11 @@ pub struct Rendered<S> {
 /// [`Process::begin_render`] runs first. The latency is read before rendering and after every
 /// block; a change is an error because the alignment would no longer hold. [`TailPolicy::Reported`] plans the tail length from the tail
 /// reported when the render starts; [`TailPolicy::UntilSilence`] ignores the reported tail,
-/// unless the processor has no audio outputs. At the end, a release goes out on the last
-/// processed frame for each note and sustain or sostenuto pedal the output events, or a chosen
-/// slot's, still hold: a note off for each time a key was pressed, without a note ID.
+/// unless the processor has no audio outputs. At the end, a release goes out for each note and
+/// sustain or sostenuto pedal the output events, or a chosen slot's, still hold: a note off for
+/// each time a key was pressed, without a note ID. The releases fall on the last frame of the
+/// delivered output, or at the first frame of a call that delivers none, and not before the
+/// output events already delivered.
 /// Options, processor timing, sample conversion and buffer lengths are validated before calling
 /// `process`. Durations round to the nearest sample. Invalid or unrepresentable values are errors,
 /// not clamped limits. Representable lengths do not guarantee enough memory is available. A NaN
@@ -392,8 +394,9 @@ pub struct RenderProgress {
 /// Delivers aligned output without retaining the whole result. Memory is bounded by the prepared
 /// block size plus the configured silence hold. Cancellation is checked before each submitted block;
 /// delivered samples remain valid. The last delivery ends the notes and pedals the output events
-/// still hold, as [`render`] does, after a cancellation too. DSP state has advanced by `processed_frames`. Reset before a
-/// new independent render. This function does not reset the caller's processor implicitly.
+/// still hold, as [`render`] does, after a cancellation too. DSP state has advanced by
+/// `processed_frames`. Reset before a new independent render. This function does not reset the
+/// caller's processor implicitly.
 ///
 /// The prepared `max_block_size` is also the submission limit. Larger offline blocks can reduce
 /// helper round trips, but increase scratch storage and the amount of processing before the next
@@ -706,7 +709,12 @@ fn render_reusing<S: Sample, P: Process<S>>(
         }
     }
     if last {
-        let end = position.saturating_sub(1).max(latest);
+        // The last frame of the delivered audio on the processing timeline, which the trimmed
+        // silence hold does not reach, and never before the events delivered.
+        let end = (skip + output.emitted)
+            .min(position)
+            .saturating_sub(1)
+            .max(latest);
         release(notes, end, produced_since)?;
         for (notes, since) in slot_notes.iter_mut().zip(slot_since.iter_mut()) {
             release(notes, end, since)?;

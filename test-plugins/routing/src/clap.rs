@@ -91,7 +91,11 @@ impl Plugin for Fixture {
 }
 impl PluginLatencyImpl for MainThread<'_> {
     fn get(&self) -> u32 {
-        crate::LATENCY
+        if lock(&self.shared.values)[0] < 0.5 {
+            2 * crate::LATENCY
+        } else {
+            crate::LATENCY
+        }
     }
 }
 impl DefaultPluginFactory for Fixture {
@@ -288,7 +292,8 @@ static RESTART_ON_ACTIVATE: std::sync::atomic::AtomicBool =
 /// The `routing-note-effect` bundle declares the `note-effect` feature instead of `audio-effect`
 /// and has no audio ports.
 static NOTE_EFFECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// The `routing-latency` bundle reports a latency of [`crate::LATENCY`] samples.
+/// The `routing-latency` bundle reports a latency of [`crate::LATENCY`] samples, twice that
+/// below half gain.
 static LATENCY_VARIANT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub struct RoutingEntry(SinglePluginEntry<Fixture>);

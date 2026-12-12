@@ -91,6 +91,8 @@ impl<'a, S: Sample, P: Process<S>> RenderSession<'a, S, P> {
 
     /// Flushes the remaining latency and tail once, then closes the session.
     /// Output event offsets are relative to this flush; cancellation or errors close the session too.
+    /// The flush ends the notes and pedals the output events still hold, as
+    /// [`render_stream`](super::render_stream) does.
     ///
     /// # Errors
     ///

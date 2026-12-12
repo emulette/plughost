@@ -1,0 +1,78 @@
+use super::*;
+
+/// Passes `events` through `delay` in a block of `frames`, returning what came out and how many
+/// found no room.
+fn block(delay: &mut EventDelay, frames: usize, events: &[Event<'_>]) -> (Events, u64) {
+    let mut out = Events::with_room(2 * MAX_BLOCK_EVENTS, MAX_BLOCK_SYSEX_BYTES);
+    let mut sent = NoteLedger::new();
+    let lost = delay.pass(
+        events.iter().copied(),
+        frames,
+        Some((&mut out, &mut sent)),
+        MAX_BLOCK_EVENTS,
+    );
+    (out, lost)
+}
+
+#[test]
+fn events_come_out_late_by_the_delay_across_blocks() {
+    // Longer than a block, so events wait through one and come out in the next or the one after.
+    let mut delay = EventDelay::new(300, 128);
+    let (out, _) = block(
+        &mut delay,
+        128,
+        &[
+            Event::note_on(10, 0, 60, 100),
+            Event::note_on(100, 0, 62, 100),
+        ],
+    );
+    assert_eq!(out, []);
+    // Blocks may be shorter than the largest.
+    let (out, _) = block(&mut delay, 64, &[Event::note_off(5, 0, 60, 0)]);
+    assert_eq!(out, []);
+    let (out, _) = block(&mut delay, 128, &[]);
+    assert_eq!(out, [Event::note_on(118, 0, 60, 100)]);
+    let (out, _) = block(&mut delay, 128, &[]);
+    assert_eq!(
+        out,
+        [
+            Event::note_on(80, 0, 62, 100),
+            Event::note_off(113, 0, 60, 0)
+        ]
+    );
+}
+
+#[test]
+fn events_past_the_waiting_room_are_refused_and_releases_keep_their_room() {
+    // A latency within a block waits in one block's room.
+    let mut delay = EventDelay::new(100, 128);
+    let mut events = vec![Event::note_on(50, 0, 60, 100)];
+    events.extend((0..MAX_BLOCK_EVENTS).map(|_| Event::control_change(50, 0, 1, 0)));
+    let (out, lost) = block(&mut delay, 128, &events);
+    assert_eq!(out, []);
+    // Room for the release of the note is kept: one event fewer than the rest got in.
+    assert_eq!(lost, 2);
+    let (out, lost) = block(&mut delay, 128, &[Event::note_off(0, 0, 60, 0)]);
+    assert_eq!(lost, 0);
+    assert_eq!(out.len(), MAX_BLOCK_EVENTS);
+    assert_eq!(out.get(0), Some(Event::note_on(22, 0, 60, 100)));
+    assert_eq!(
+        out.get(MAX_BLOCK_EVENTS - 1),
+        Some(Event::note_off(100, 0, 60, 0))
+    );
+}
+
+#[test]
+fn without_a_block_to_go_to_the_due_events_are_dropped_uncounted() {
+    let mut delay = EventDelay::new(100, 128);
+    let lost = delay.pass(
+        [Event::note_on(60, 0, 60, 100)].into_iter(),
+        128,
+        None,
+        MAX_BLOCK_EVENTS,
+    );
+    assert_eq!(lost, 0);
+    // The event of the latency before the block that goes on still comes out in it.
+    let (out, _) = block(&mut delay, 128, &[]);
+    assert_eq!(out, [Event::note_on(32, 0, 60, 100)]);
+}
