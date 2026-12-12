@@ -53,7 +53,10 @@ p99.9 exceed `--callback-limit`, or a callback exceeds its quantum.
 
 `--load`, `--automation`, `--control` and `--stall` add load. `--crash`, `--hang`, `--overflow`
 and `--rate-change` inject faults that the control thread recovers from, and `--reconfigure`
-replaces the plugin under the running endpoint; these runs also fail when a recovery fails.
+replaces the plugin under the running endpoint; these runs also fail when a recovery fails. A
+recovery drops the chain it replaced while that chain's helper still hangs, and the run fails when
+the drop holds up the control thread, which serves every other chain, for longer than its 10 ms
+tick.
 
 `--events N` runs a chain of the Audio Unit MIDI processor (macOS), then the routing fixture as
 VST3 and as CLAP, and gives each callback N notes on and off, up to a block's budget less any

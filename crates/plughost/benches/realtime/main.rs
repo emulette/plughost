@@ -243,6 +243,16 @@ fn quantile<T: Copy + Default>(values: &[T], quantile: f64) -> T {
     values.get(index).copied().unwrap_or_default()
 }
 
+/// The longest a recovery's drop of the chain it replaced held up the control thread.
+fn dropped(report: &faults::Report) -> Duration {
+    report
+        .recoveries
+        .iter()
+        .map(|recovery| recovery.dropped)
+        .max()
+        .unwrap_or_default()
+}
+
 fn micros(ticks: u64) -> f64 {
     clock::duration(ticks).as_secs_f64() * 1e6
 }
@@ -540,13 +550,14 @@ fn run(options: &Options) -> Result<()> {
         fallbacks.sort_unstable();
         let millis = |quantile_at: f64| quantile(&times, quantile_at).as_secs_f64() * 1e3;
         out!(
-            "faults injected {} | recovered {} | recovery ms median {:.1} max {:.1} | fallback quanta per fault median {} max {} | snapshots {}",
+            "faults injected {} | recovered {} | recovery ms median {:.1} max {:.1} | fallback quanta per fault median {} max {} | old chain drop ms max {:.1} | snapshots {}",
             report.injected,
             report.recoveries.len(),
             millis(0.5),
             millis(1.0),
             quantile(&fallbacks, 0.5),
             quantile(&fallbacks, 1.0),
+            dropped(report).as_secs_f64() * 1e3,
             report.snapshots
         );
         if let Some(failure) = &report.failure {
@@ -577,6 +588,9 @@ fn run(options: &Options) -> Result<()> {
         }
         if report.injected == 0 {
             return Err(errors::fail(errors::NO_FAULTS));
+        }
+        if dropped(report) > faults::DROP_LIMIT {
+            return Err(errors::fail(errors::DROP));
         }
     } else if options.stall.is_none() && !options.automation && !options.control {
         if options.reconfigure && replacements == 0 {

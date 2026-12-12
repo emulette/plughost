@@ -14,6 +14,7 @@ const TIMED_OUT: &str = "the helper stopped responding and was terminated";
 const CANCELLED: &str = "the call was cancelled and the helper was terminated";
 const OPERATION: &str = "the operation failed";
 pub(crate) const REMOTE_UNSUPPORTED: &str = "remote mode is available on macOS only";
+pub(crate) const HELPER_DROPPED: &str = "a chain's helper is taken only as the chain drops";
 const REMOTE_BACKLOG: &str =
     "the remote session's commands back up: the helper does not take them as fast as they come";
 const REMOTE_CHANNEL: &str = "could not make the remote session's channel";

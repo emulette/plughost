@@ -25,6 +25,8 @@ const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(1);
 const HEALTHY: Duration = Duration::from_millis(20);
 /// How long a recovered or restarted endpoint may take to play its first processed output.
 const COME_BACK: Duration = Duration::from_secs(10);
+/// How long dropping a replaced chain may take: longer would hold up the control thread's tick.
+pub const DROP_LIMIT: Duration = TICK;
 
 /// What a run injects.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,6 +48,9 @@ pub struct Recovery {
     pub time: Duration,
     /// Callbacks that played the fallback from the injection to that output.
     pub fallbacks: u64,
+    /// How long dropping the chain the recovery replaced, whose helper crashed or still hangs,
+    /// held up the control thread, which serves every other chain meanwhile.
+    pub dropped: Duration,
 }
 
 #[derive(Default)]
@@ -257,8 +262,8 @@ impl Faults<'_> {
     }
 
     /// Recovers `chain`'s endpoint in a new helper from the snapshot, as an application does on
-    /// noticing a crashed or hung helper, and waits for its first processed output. The old chain
-    /// is dropped only then, after its helper's stall is released.
+    /// noticing a crashed or hung helper, drops the old chain while its helper still hangs, and
+    /// waits for the first processed output.
     fn recover(&mut self, chain: &mut Chain, injected: u64, report: &mut Report) -> Result<()> {
         let noticed = Instant::now();
         let snapshot = self
@@ -268,16 +273,19 @@ impl Faults<'_> {
         let recovered = chain.recover_realtime(&snapshot.slots)?;
         let old = std::mem::replace(chain, recovered);
         let processed = self.shared.processed();
+        let dropping = Instant::now();
+        drop(old);
+        let dropped = dropping.elapsed();
         let came_back = self.await_processed(chain, processed);
         let time = noticed.elapsed();
         if let Some(hang) = &mut self.hang {
             hang.release();
         }
-        drop(old);
         came_back?;
         report.recoveries.push(Recovery {
             time,
             fallbacks: self.shared.fallbacks() - injected,
+            dropped,
         });
         Ok(())
     }
@@ -292,6 +300,7 @@ impl Faults<'_> {
         report.recoveries.push(Recovery {
             time: noticed.elapsed(),
             fallbacks: self.shared.fallbacks() - injected,
+            dropped: Duration::ZERO,
         });
         Ok(())
     }
@@ -322,6 +331,7 @@ impl Faults<'_> {
         report.recoveries.push(Recovery {
             time: stopped.elapsed(),
             fallbacks: self.shared.fallbacks() - injected,
+            dropped: Duration::ZERO,
         });
         // The callback thread has left its old endpoint; free it here.
         if let Some(retired) = &self.retired {

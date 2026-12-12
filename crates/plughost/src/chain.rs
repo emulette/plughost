@@ -172,7 +172,7 @@ impl SpawnOptions {
 pub struct Chain {
     identity: HostIdentity,
     helper_path: PathBuf,
-    helper: Helper,
+    helper: ChainHelper,
     /// Whether the helper runs in remote mode.
     remote: bool,
     /// Variables set in the helper's environment, kept for recovery.
@@ -188,6 +188,41 @@ pub struct Chain {
     realtime: Option<realtime::Realtime>,
     /// Whether the helper has MPE on ([`crate::Process::set_mpe`]).
     mpe: bool,
+}
+
+/// A chain's helper. A chain [`Chain::recover_realtime`] replaced ends it on another thread as it
+/// drops: its helper crashed or hung, and ending one waits for it, which would hold up the thread
+/// that recovers and goes on to control the new chain.
+struct ChainHelper {
+    helper: Option<Helper>,
+    replaced: bool,
+}
+
+impl std::ops::Deref for ChainHelper {
+    type Target = Helper;
+
+    fn deref(&self) -> &Helper {
+        self.helper.as_ref().expect(crate::errors::HELPER_DROPPED)
+    }
+}
+
+impl std::ops::DerefMut for ChainHelper {
+    fn deref_mut(&mut self) -> &mut Helper {
+        self.helper.as_mut().expect(crate::errors::HELPER_DROPPED)
+    }
+}
+
+impl Drop for ChainHelper {
+    fn drop(&mut self) {
+        if self.replaced
+            && let Some(helper) = self.helper.take()
+        {
+            // A thread that cannot start drops the helper here, as it returns it.
+            let _ = std::thread::Builder::new()
+                .name("plughost replaced helper".to_owned())
+                .spawn(move || drop(helper));
+        }
+    }
 }
 
 impl std::fmt::Debug for Chain {
@@ -979,7 +1014,10 @@ fn start(
     let mut chain = Chain {
         identity: host.clone(),
         helper_path: helper.to_path_buf(),
-        helper: process,
+        helper: ChainHelper {
+            helper: Some(process),
+            replaced: false,
+        },
         remote,
         environment: environment.to_vec(),
         plugins: plugins.to_vec(),

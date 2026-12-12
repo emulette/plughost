@@ -311,6 +311,39 @@ fn a_hung_helper_shows_as_stalled_and_is_recovered_while_it_still_runs() {
 }
 
 #[test]
+#[ignore = "needs helper and the stall-in-process fixture (.ps1 or .sh build scripts)"]
+fn dropping_the_chain_a_recovery_replaced_does_not_wait_for_its_hung_helper() {
+    let mut stall = support::stall::Stall::new();
+    let plugin = delay_variant(PluginFormat::Clap, "stall-in-process", 0x18);
+    let mut chain = spawn_with(
+        std::slice::from_ref(&plugin),
+        &stall.identity(),
+        Timeouts::default(),
+    );
+    prepare(&mut chain);
+    let mut endpoint = chain
+        .realtime_endpoint(&RealtimeConfig::new(QUANTUM))
+        .unwrap();
+    chain.start_realtime().unwrap();
+    for index in 0..STALL_AT {
+        callback(&mut endpoint, index);
+    }
+    let snapshot = chain.snapshot().unwrap();
+    callback(&mut endpoint, STALL_AT);
+    stall.wait_until_entered();
+    let mut recovered = chain.recover_realtime(&snapshot.slots).unwrap();
+
+    // The hung helper does not take the shutdown, so it ends only as it is terminated, which
+    // the drop leaves to another thread.
+    let old = chain.helper_monitor();
+    drop(chain);
+    assert_eq!(old.exit_status(), None);
+    assert!(old.wait_for_exit(Duration::from_secs(10)).is_some());
+    drop(stall);
+    recovered.stop_realtime().unwrap();
+}
+
+#[test]
 #[ignore = "needs helper and the delay fixture (.ps1 or .sh build scripts)"]
 fn a_failed_recovery_leaves_the_endpoint_with_its_chain() {
     let mut chain = prepared_delay(PluginFormat::Clap);

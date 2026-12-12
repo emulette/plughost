@@ -58,9 +58,10 @@ impl Chain {
     ///
     /// This chain's helper is not contacted. A hung one may go on until this chain is dropped,
     /// but only with this chain's shared memory, never the new chain's. Switch to the returned
-    /// chain and drop this one, which no longer has the endpoint; the shared memory the endpoint
-    /// left is released by the new chain's [`Chain::realtime_status`] or
-    /// [`Chain::stop_realtime`].
+    /// chain and drop this one, which no longer has the endpoint: dropping it returns at once and
+    /// ends its helper on another thread, so that the thread that recovers goes on controlling
+    /// the new chain. The shared memory the endpoint left is released by the new chain's
+    /// [`Chain::realtime_status`] or [`Chain::stop_realtime`].
     ///
     /// Without an endpoint this returns [`Error::NotPrepared`]. On any other failure the endpoint
     /// stays with this chain, playing its fallback with `resync` set, and nothing is retried: the
@@ -109,7 +110,10 @@ impl Chain {
         realtime.left = left.and(control.completions());
         chain.realtime = Some(realtime);
         match chain.start_generation(Some(Box::new(ring))) {
-            Ok(_) => Ok(chain),
+            Ok(_) => {
+                self.helper.replaced = true;
+                Ok(chain)
+            }
             Err(error) => {
                 // The callback has not been handed the ring; the endpoint returns to this chain
                 // before the new one is dropped, so that dropping it does not close the endpoint.
