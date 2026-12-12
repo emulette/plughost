@@ -364,7 +364,9 @@ pub fn render_midi(
 /// agree only to within the rounding of either. The events end where processing ends, not where
 /// the audio does: under [`TailPolicy::UntilSilence`](crate::TailPolicy::UntilSilence) the file
 /// may hold events of the last processed block past the end of the audio, and events the chain
-/// would produce after the cut are not rendered. Like the output, the file is written to a
+/// would produce after the cut are not rendered. The notes and pedals the events still hold end
+/// on the last frame of the audio, as [`crate::render`] ends them, so the file leaves no note
+/// on. Like the output, the file is written to a
 /// temporary file next to `events`, made before the render starts, that replaces `events` once
 /// the render is complete, after `output` is replaced.
 ///
