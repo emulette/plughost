@@ -8,6 +8,7 @@ use plughost_core::{
 
 use crate::errors::EVENT_PORT_PLAN;
 
+#[derive(Clone, Copy)]
 enum Source {
     External(usize),
     /// A native output index of the previous slot.
@@ -37,47 +38,56 @@ pub(crate) struct EventBuffers {
     /// What each slot sends to the next and to the outputs: the releases it owes, then its
     /// plugin's events.
     pub sent: Vec<Events>,
+    /// How many of each slot's sent events, at their start, are releases it owes.
+    released: Vec<usize>,
     pub output: Events,
     pub slot_outputs: Vec<Events>,
     pub received_notes: Vec<NoteLedger>,
     pub sent_notes: Vec<NoteLedger>,
-    /// The slots whose sent notes the next block ends first, at offset 0.
-    pub ending: Vec<bool>,
+    /// The notes and pedals each slot sent before a reset, which each block sends releases of
+    /// until one completes.
+    ending: Vec<NoteLedger>,
 }
 
 impl EventBuffers {
-    /// After the plugins were reset: they hold no notes, and each slot ends the notes it sent at
-    /// the start of the next block.
+    /// After the plugins were reset: they hold no notes, and each slot owes releases for the
+    /// notes it sent, on top of those a block has not delivered yet.
     pub fn reset(&mut self) {
         for ((received, sent), ending) in self
             .received_notes
             .iter_mut()
-            .zip(&self.sent_notes)
+            .zip(&mut self.sent_notes)
             .zip(&mut self.ending)
         {
             received.clear();
-            *ending = !sent.is_empty();
+            ending.absorb(sent);
         }
     }
 
-    /// What `slot` sends in this block: the releases it owes after a reset, then what its plugin
-    /// produced. Returns how many events found no room.
+    /// What `slot` sends in this block: the releases it owes after a reset, at offset 0, then
+    /// what its plugin produced. Returns how many events found no room.
     pub fn send(&mut self, slot: usize) -> u64 {
         let sent = &mut self.sent[slot];
-        let notes = &mut self.sent_notes[slot];
         sent.clear();
-        let mut lost = 0;
-        if std::mem::take(&mut self.ending[slot]) {
-            lost += notes.end(0, sent);
-        }
+        let mut lost = self.ending[slot].releases(0, sent);
+        self.released[slot] = sent.len();
         for event in &self.produced[slot] {
             if sent.push_within_capacity(event) {
-                notes.record(&event);
+                self.sent_notes[slot].record(&event);
             } else {
                 lost += 1;
             }
         }
         lost
+    }
+
+    /// The block completed: the releases it sent reached the outputs, and are owed no more.
+    pub fn complete(&mut self) {
+        for ending in &mut self.ending {
+            if !ending.is_empty() {
+                ending.clear();
+            }
+        }
     }
 }
 
@@ -134,32 +144,49 @@ impl EventPlan {
             sent: self.slots.iter().map(|_| sent_events()).collect(),
             output: block(),
             slot_outputs: self.output_slots.iter().map(|_| block()).collect(),
+            released: vec![0; self.slots.len()],
             received_notes: self.slots.iter().map(|_| NoteLedger::new()).collect(),
             sent_notes: self.slots.iter().map(|_| NoteLedger::new()).collect(),
-            ending: vec![false; self.slots.len()],
+            ending: self.slots.iter().map(|_| NoteLedger::new()).collect(),
         }
     }
 
-    /// The events `slot` receives on its native input indices: each route's source events in
-    /// route order, then ordered by offset, keeping that order at equal offsets. `previous` is
-    /// what the previous slot sent in this block. They share the block's budget with the
-    /// slot's `automation` points.
+    /// The events `slot` receives on its native input indices: the releases the previous slot
+    /// owes after a reset first, then each route's source events in route order, then ordered by
+    /// offset, keeping that order at equal offsets. `buffers` holds what the chain's input and
+    /// the previous slot sent in this block. They share the block's budget with the slot's
+    /// `automation` points.
     pub fn gather(
         &self,
         slot: usize,
         chain: &Events,
-        previous: &Events,
+        buffers: &mut EventBuffers,
         automation: usize,
-        into: &mut Events,
     ) -> Result<(), InputError> {
+        let (sent, released) = match slot {
+            0 => (None, 0),
+            _ => (Some(&buffers.sent[slot - 1]), buffers.released[slot - 1]),
+        };
+        let into = &mut buffers.inputs[slot];
         into.clear();
-        for (native, source) in &self.slots[slot].inputs {
-            let (events, port) = match *source {
-                Source::External(port) => (chain, port),
-                Source::Previous(port) => (previous, port),
-            };
-            for event in events.iter().filter(|event| event.port == port) {
-                into.push(event.on_port(*native))?;
+        let routes = &self.slots[slot].inputs;
+        for releases in [true, false] {
+            for (native, source) in routes {
+                let (events, port, skip, take) = match (*source, sent) {
+                    (Source::External(_), _) if releases => continue,
+                    (Source::External(port), _) => (chain, port, 0, usize::MAX),
+                    (Source::Previous(port), Some(sent)) if releases => (sent, port, 0, released),
+                    (Source::Previous(port), Some(sent)) => (sent, port, released, usize::MAX),
+                    (Source::Previous(_), None) => continue,
+                };
+                for event in events
+                    .iter()
+                    .skip(skip)
+                    .take(take)
+                    .filter(|event| event.port == port)
+                {
+                    into.push(event.on_port(*native))?;
+                }
             }
         }
         validate_event_budget(automation, into)?;

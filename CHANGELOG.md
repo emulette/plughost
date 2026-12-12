@@ -18,7 +18,7 @@ Upgrading from 0.3:
 ### Changed
 
 - Helper protocol 57.
-- `Chain::reset`, and the reset under `Chain::resync_realtime`, end the notes and pedals each slot sent on and did not release. The helper keeps a ledger of each slot's notes, per port, channel and key, and of its sustain and sostenuto pedals; the first block after the reset starts, at offset 0, with a note off for each time a key was pressed and a controller 64 or 66 of value 0 for each pedal held, which go to the next slot and to the event outputs as the slot's own events. The note offs name no note ID: a note started as MIDI ends with a MIDI note off, and one started as a note event with a note off event. After a resync the realtime callback no longer ends the notes it delivered itself, so each ends once; after a start or a recovery it still does.
+- `Chain::reset`, and the reset under `Chain::resync_realtime`, end the notes and pedals each slot sent on and did not release. The helper keeps a ledger of each slot's notes, per port, channel and key, and of its sustain and sostenuto pedals; the first block after the reset starts, at offset 0, with a note off for each time a key was pressed and a controller 64 or 66 of value 0 for each pedal held, which go to the next slot, ahead of its other events, and to the event outputs as the slot's own events. The note offs name no note ID: a note started as MIDI ends with a MIDI note off, and one started as a note event with a note off event. Blocks that fail before one completes send them again. A note may receive more than one note off: a slot that passes on the releases it receives adds its own, and after a resync the realtime callback still ends the notes it delivered.
 
 ## [0.3.3] - 2026-12-11
 

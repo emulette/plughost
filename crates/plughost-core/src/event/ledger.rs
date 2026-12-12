@@ -155,9 +155,9 @@ impl NoteLedger {
     }
 
     /// Pushes into `into`, at `offset`, a release for each note and pedal the ledger holds, a
-    /// note off for each time a key was pressed, and forgets them. Returns how many releases
-    /// found no room in `into`.
-    pub fn end(&mut self, offset: usize, into: &mut Events) -> u64 {
+    /// note off for each time a key was pressed, and keeps them. Returns how many releases found
+    /// no room in `into`.
+    pub fn releases(&self, offset: usize, into: &mut Events) -> u64 {
         let mut lost = 0;
         let mut push = |event: Event<'_>| {
             if !into.push_within_capacity(event) {
@@ -190,8 +190,36 @@ impl NoteLedger {
                 }
             }
         }
-        self.clear();
         lost
+    }
+
+    /// Takes over what `other` holds on top of what this ledger holds, and empties `other`. A
+    /// key's presses beyond 255 are not kept, and ports beyond [`MAX_EVENT_PORTS`] neither.
+    pub fn absorb(&mut self, other: &mut NoteLedger) {
+        for from in &other.ports[..other.used] {
+            let index = match self.port(from.port) {
+                Some(index) => index,
+                None if self.used < self.ports.len() => {
+                    self.ports[self.used].port = from.port;
+                    self.used += 1;
+                    self.used - 1
+                }
+                None => continue,
+            };
+            let into = &mut self.ports[index];
+            for (index, &count) in from.counts.iter().enumerate() {
+                let added = count.min(u8::MAX - into.counts[index]);
+                into.counts[index] += added;
+                into.channel_notes[index % (CHANNELS * KEYS) / KEYS] += u16::from(added);
+                self.owed += usize::from(added);
+            }
+            for (channel, &pedals) in from.pedals.iter().enumerate() {
+                let added = pedals & !into.pedals[channel];
+                into.pedals[channel] |= added;
+                self.owed += added.count_ones() as usize;
+            }
+        }
+        other.clear();
     }
 
     fn port(&self, port: usize) -> Option<usize> {

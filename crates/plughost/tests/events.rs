@@ -648,6 +648,77 @@ fn a_reset_ends_the_notes_and_pedals_each_slot_sent() {
 
 #[test]
 #[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn a_slot_receives_the_releases_of_the_previous_one_first_until_a_block_completes() {
+    let mut chain = spawn(&[routing(PluginFormat::Clap), routing(PluginFormat::Clap)]);
+    let mut config = chain
+        .main_bus_config(
+            48_000.0,
+            512,
+            Layout::Stereo,
+            &[Layout::Stereo, Layout::Stereo],
+        )
+        .unwrap();
+    let output = ports(&mut chain, 0, AudioDirection::Output)[0];
+    let first = ports(&mut chain, 1, AudioDirection::Input)[0];
+    config.event_inputs = 1;
+    config.slots[0].events = SlotEventConfig::new(
+        vec![EventInputRoute::new(
+            ports(&mut chain, 0, AudioDirection::Input)[0],
+            EventSource::External { port: 0 },
+        )],
+        vec![output],
+    );
+    // The chain's input reaches the second slot before the first slot's output.
+    config.slots[1].events.inputs = vec![
+        EventInputRoute::new(first, EventSource::External { port: 0 }),
+        EventInputRoute::new(first, EventSource::Previous { port: output }),
+    ];
+    chain.prepare_audio(&config).unwrap();
+    let format = PluginFormat::Clap;
+    run(
+        &mut chain,
+        &config,
+        64,
+        &Events::from_iter([Event::note_on(0, 0, 60, 100)]),
+    )
+    .unwrap();
+    chain.reset().unwrap();
+    // The first slot sends 3,901 events, which with the chain's 2,600 exceed the second slot's
+    // block: the block fails after the first slot sent its releases.
+    let pairs: Events = (0..1300)
+        .flat_map(|_| [Event::note_on(1, 0, 60, 100), Event::note_off(1, 0, 60, 0)])
+        .collect();
+    let error = run(&mut chain, &config, 64, &pairs).unwrap_err();
+    assert!(
+        matches!(error, Error::Operation { slot: Some(1), .. }),
+        "{error:?}"
+    );
+    chain.reset().unwrap();
+    let (_, produced) = run(
+        &mut chain,
+        &config,
+        64,
+        &Events::from_iter([Event::note_on(0, 0, 48, 100)]),
+    )
+    .unwrap();
+    // The second slot's own releases, then the first slot's, which the second moves up an
+    // octave, ahead of the chain's note.
+    assert_eq!(
+        as_midi(format, &produced),
+        [
+            Event::note_off(0, 0, 72, 0),
+            Event::note_off(0, 0, 84, 0),
+            Event::note_off(0, 0, 84, 0),
+            Event::note_on(0, 0, 60, 100),
+            Event::control_change(0, 0, KEY_CONTROLLER, 48),
+            Event::note_on(0, 0, 72, 100),
+            Event::control_change(0, 0, KEY_CONTROLLER, 60),
+        ]
+    );
+}
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
 fn last_slot_events_leave_the_chain_in_offset_order() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let (mut chain, config) = routing_chain(format, false);

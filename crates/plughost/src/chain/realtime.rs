@@ -193,10 +193,11 @@ impl Chain {
     /// submitting and play the fallback ([`crate::FallbackReason::Resync`]) while every plugin is
     /// reset as by [`Chain::reset`], which ends the notes the plugins hold and applies a latency
     /// they announced. The helper's worker goes on and numbers the new generation's quanta from
-    /// 1; its first output plays as is `latency` callbacks later, as after a start. The reset
-    /// ends the notes and pedals each slot sent, as [`Chain::reset`] does: the new generation's
-    /// first output carries their releases, through `produced` and the event output slots'
-    /// [`RealtimeEndpoint::slot_events`].
+    /// 1; its first output plays as is `latency` callbacks later, as after a start, and the
+    /// first callback ends the notes earlier outputs delivered through `produced`, and those of
+    /// the event output slots through [`RealtimeEndpoint::slot_events`]. The reset's own
+    /// releases, as [`Chain::reset`] describes, arrive in the new generation's first output, so
+    /// a note may receive more than one note off.
     ///
     /// A plugin whose reset does not return within the control timeout, as when it holds up
     /// the worker, fails it with [`Error::TimedOut`], and the endpoint plays its fallback until
@@ -229,7 +230,6 @@ impl Chain {
         let latency = self.latency;
         let realtime = self.realtime.as_mut().ok_or(Error::NotPrepared)?;
         realtime.started = clock::now();
-        realtime.state.release_in_helper(generation);
         realtime.state.start(generation, latency, dry_delay as u64);
         Ok(latency.saturating_add(realtime.added()))
     }

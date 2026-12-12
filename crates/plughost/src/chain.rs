@@ -571,8 +571,11 @@ impl Chain {
     /// The reset ends the notes and pedals each slot sent on and did not release: the next
     /// processed block starts, at offset 0, with a note off for each time a key was pressed and
     /// a controller 64 or 66 of value 0 for each sustain or sostenuto pedal held, which go to the
-    /// next slot and to the event outputs as the slot's own events. The note offs carry no note
-    /// ID: a MIDI note off for a note started as MIDI, and a note off event otherwise.
+    /// next slot, ahead of its other events, and to the event outputs as the slot's own events.
+    /// The note offs carry no note ID: a MIDI note off for a note started as MIDI, and a note
+    /// off event otherwise. Blocks that fail before one completes send them again. A slot that
+    /// passes on the releases it receives sends a note's release twice: its own, and the one it
+    /// passes on.
     ///
     /// # Errors
     ///

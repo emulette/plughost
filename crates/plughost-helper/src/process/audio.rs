@@ -205,19 +205,11 @@ fn run<S: WireSample>(
         return sink.fail(Some(slot), audio_timing::restart_required());
     }
     let event_buffers = &mut *state.event_buffers;
-    // The first slot has no previous one; empty events hold no room.
-    let none = Events::new();
     for (slot, processor) in state.processors.iter().enumerate() {
-        let previous_events = match slot {
-            0 => &none,
-            _ => &event_buffers.sent[slot - 1],
-        };
-        let slot_events = &mut event_buffers.inputs[slot];
         let slot_automation = automation.iter().filter(|event| event.slot == slot).count();
-        if let Err(error) =
-            state
-                .events_plan
-                .gather(slot, events, previous_events, slot_automation, slot_events)
+        if let Err(error) = state
+            .events_plan
+            .gather(slot, events, event_buffers, slot_automation)
         {
             if slot == 0 {
                 return sink.reject(Some(slot), error);
@@ -229,7 +221,6 @@ fn run<S: WireSample>(
                 Failure::new(FailureKind::Processing, error.to_string()),
             );
         }
-        event_buffers.received_notes[slot].record_all(slot_events);
         let produced = &mut event_buffers.produced[slot];
         let slot_events = &event_buffers.inputs[slot];
         let (past, next) = state.storage.slots.split_at_mut(slot);
@@ -284,6 +275,7 @@ fn run<S: WireSample>(
             slot,
             state.host_bypass.slot(slot, state.step),
         );
+        event_buffers.received_notes[slot].record_all(&event_buffers.inputs[slot]);
         event_buffers.send(slot);
     }
     let event_buffers = &mut *state.event_buffers;
@@ -315,6 +307,7 @@ fn run<S: WireSample>(
             Err((slot, failure)) => return sink.fail(Some(slot), failure),
         }
     };
+    state.event_buffers.complete();
     state
         .storage
         .slots

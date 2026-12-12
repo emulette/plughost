@@ -24,8 +24,7 @@ fn a_key_pressed_twice_ends_twice_and_pedals_are_released() {
     assert_eq!(ledger.owed(), 5);
 
     let mut into = Events::for_block();
-    assert_eq!(ledger.end(9, &mut into), 0);
-    assert!(ledger.is_empty());
+    assert_eq!(ledger.releases(9, &mut into), 0);
     assert_eq!(
         collect(&into),
         [
@@ -69,4 +68,33 @@ fn a_full_room_keeps_its_places_for_the_releases_owed() {
     assert!(ledger.admit(midi(1, [0x80, 60, 0]), &mut into, limit));
     assert!(ledger.is_empty());
     assert_eq!(into.len(), 3);
+}
+
+#[test]
+fn releases_keep_the_ledger_and_absorb_adds_another() {
+    let mut first = NoteLedger::new();
+    first.record(&midi(0, [0x90, 60, 100]));
+    first.record(&midi(0, [0xB0, 64, 127]));
+    let mut second = NoteLedger::new();
+    second.record(&midi(0, [0x90, 60, 100]));
+    second.record(&midi(0, [0x90, 61, 100]).on_port(3));
+    second.record(&midi(0, [0xB0, 64, 127]));
+    let mut into = Events::for_block();
+    assert_eq!(first.releases(0, &mut into), 0);
+    assert_eq!((into.len(), first.owed()), (2, 2));
+    first.absorb(&mut second);
+    assert!(second.is_empty());
+    // The pedal held in both owes one release.
+    assert_eq!(first.owed(), 4);
+    let mut into = Events::for_block();
+    first.releases(0, &mut into);
+    assert_eq!(
+        collect(&into),
+        [
+            (0, 0, EventData::Midi([0x80, 60, 0])),
+            (0, 0, EventData::Midi([0x80, 60, 0])),
+            (0, 0, EventData::Midi([0xB0, 64, 0])),
+            (0, 3, EventData::Midi([0x80, 61, 0])),
+        ]
+    );
 }
