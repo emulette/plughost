@@ -30,14 +30,16 @@ every option.
 With `--json`, each command prints one object with its `schema` and `stable`, whether it keeps to
 that schema. The JSON Schema of each command's output, its result or its failure, is in the
 crate's `schemas` folder, as `schemas/<command>.json`; `check`, which prints no object when it
-cannot run, has its report's alone.
+cannot run, has its report's alone. A file describes the output of the release it comes with:
+validate against the file of that release, since a later one may add what the rule below allows.
 
 The output of `check`, `render`, `run`, `scan`, `list` and `params` is `stable`. Within its schema,
 a release only adds fields, and values to the sets a field takes its values from, such as kinds,
 statuses and outcomes: ignore the ones you do not know. Removing or renaming a field, changing a
 field's type or what a value means takes a new schema, and comes only in a release that changes
 plughost-cli's minor version while it is 0.x, and its major version from 1.0 on. The other
-commands' output, and that of the MCP session tools, is not `stable`: any release may change it.
+commands' output, and that of the MCP session tools other than `params`, which prints what
+`plughost params` does, is not `stable`: any release may change it.
 Whitespace and the order of fields are not part of the format: parse the JSON rather than match
 its text.
 
@@ -119,7 +121,7 @@ which prints no report.
 | Field | Value |
 |---|---|
 | `schema` | 2 |
-| `stable` | `true`: the report keeps to the rule below |
+| `stable` | `true`: the report keeps to the rule above |
 | `target` | The target as given |
 | `scan` | An item for finding the target's classes, named `scan` |
 | `classes` | One object for each class checked, empty when the scan failed |
@@ -288,7 +290,8 @@ usage error. The object has these fields:
 `measurements` has `seconds` (how long it measured), `quanta` (quanta the helper completed),
 `processing` and `completion` (the times above), `late`, `missed` and `overflows` (quanta
 completed late, outputs the device missed and times the helper fell a whole ring behind),
-`dropped_events` (the plugin's output events that found no room) and `late_events` (output events
+`dropped_events` (events dropped for want of room: the plugin's output, or the events on their
+way to it or to the application) and `late_events` (output events
 of missed outputs that a later callback delivered, a quantum or more late),
 `helper_cpu_percent` (the helpers' CPU time in percent of one core) and, with `--frames` on
 macOS, `editor_frames`: `per_second`, the changes of the editor's window a second, or `stopped`,

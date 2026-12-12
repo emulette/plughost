@@ -235,6 +235,10 @@ impl Host {
             retime,
         })));
         let old = std::mem::replace(&mut self.slots[slot], candidate);
+        // A timing kept from the old instance is not the new one's, which the worker now reads.
+        if let Some(unpublished) = self.unpublished_timings.get_mut(slot) {
+            *unpublished = Default::default();
+        }
         // Retire the old processor handle and delay lines before the old instance is dropped.
         drop(replaced);
         self.retain_diagnostics(slot, old.as_ref());

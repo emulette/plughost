@@ -532,7 +532,7 @@ impl Scanner {
             source,
             failures,
             excluded: failures >= self.exclude_after,
-            held: None,
+            held: cached.and_then(|entry| self.held(&entry.outcome)),
         }
     }
 

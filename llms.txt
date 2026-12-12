@@ -93,9 +93,11 @@ its arguments, starting with the helper executable.
 - **Chain definitions.** `ChainDefinition::read` reads a serial chain from a JSON5 file (plugins
   by `PluginId`, states, parameter values by ID or title, host bypass, layout) and `open` starts
   it with a resolver such as `|id| catalog.resolve(id)`; `write` saves it.
-- **Helper environment.** `SpawnOptions::environment` and `Scanner::environment` set variables in
-  the helper's environment on top of the application's, such as `HOME` or `APPDATA`, to move a
-  plugin's support folders and logs without changing the application's own environment.
+- **Helper environment.** `SpawnOptions::environment`, `Scanner::environment` and
+  `PresetQueryOptions::environment` set variables in the helper's environment on top of the
+  application's, such as `HOME` or `APPDATA`, to move a plugin's support folders and logs without
+  changing the application's own environment. `SpawnOptions::keep_subnormals` alone decides
+  whether the chain's helper flushes subnormal numbers, whatever the environment holds.
 - **Threads.** Chain methods block until the helper answers; call them from control code.
   `RealtimeEndpoint::process_audio_*` is the only call meant for an audio callback: it never
   waits, locks or allocates. Scan callbacks run on scanner workers and must return promptly.
@@ -113,8 +115,8 @@ its arguments, starting with the helper executable.
 - **Discovery.** `Scanner::discover` reads metadata and the cache without loading code;
   `scan`, `retry` and `inspect` load bundles in helpers. Two consecutive failures of an
   unchanged bundle exclude it until `retry`; one scan that stops responding holds it
-  (`BundleScan::held`), as a plugin waiting on a license dialog does, until it changes or `retry`
-  scans it with a day's timeout. Persist a `PluginId`, not a path, and resolve it
+  (`BundleScan::held`), as a plugin waiting on a license dialog does, until it changes, `retry`
+  scans it with a day's timeout or `inspect` scans it again. Persist a `PluginId`, not a path, and resolve it
   with `Catalog::resolve`. `PluginInfo::kind` comes from metadata: `Instrument`, `Effect`,
   `MidiEffect` (CLAP `note-effect` without `audio-effect`, Audio Unit `aumi`) or `MusicEffect`
   (CLAP `audio-effect` with `note-effect`, Audio Unit `aumf`); a CLAP `instrument` is always an
@@ -173,9 +175,9 @@ its arguments, starting with the helper executable.
   and format (24-bit by default) and the tail. `render_midi_with_events` also writes output events
   to a type 1 Standard MIDI File of the input's division and tempo map, a track for each port:
   the chain's (`OutputEvents::Chain`) or a slot's in `event_output_slots`
-  (`OutputEvents::Slot`), such as a MIDI effect's before an instrument. They stay on the
-  processing timeline, as `Delivery` gives them, not moved by the latency removed from the audio,
-  each at the tick nearest its sample. `render_files` plays a WAV file, a Standard MIDI File and
+  (`OutputEvents::Slot`), such as a MIDI effect's before an instrument. They stand beside
+  the audio, the latency removed from them with it, each at the tick nearest its sample; one the
+  removal would put before the start is at the first, counted in `WavRendered::early_events`. `render_files` plays a WAV file, a Standard MIDI File and
   automation together, each optional in `FileInputs` (automation points at samples of the
   chain's rate from the start), for as long as the longer of the audio and the song; the
   transport follows the MIDI file's tempo map, which runs at `FileOptions::tempo` (120 by

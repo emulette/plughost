@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 use crate::FailureKind;
 use crate::plugin::PluginId;
 
-/// Maximum retained records per buffer and per helper snapshot.
+/// Maximum retained records per buffer and per helper snapshot. A buffer also keeps at most
+/// 64 KiB of their text between drains; a record past either bound counts in
+/// [`DiagnosticBatch::dropped`].
 pub const DIAGNOSTIC_CAPACITY: usize = 128;
 /// Maximum UTF-8 bytes retained from one diagnostic message.
 pub const DIAGNOSTIC_MESSAGE_BYTES: usize = 4096;

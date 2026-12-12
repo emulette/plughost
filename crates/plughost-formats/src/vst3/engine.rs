@@ -360,7 +360,9 @@ impl Engine {
         let latency = match activation {
             Ok(latency) => latency,
             Err(result) => {
-                self.prepared = None;
+                if let Some(mpe) = self.prepared.take().and_then(|prepared| prepared.mpe) {
+                    self.mpe_zones = mpe.zones();
+                }
                 return Err(Vst3Error::Activate(result));
             }
         };

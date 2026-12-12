@@ -259,7 +259,8 @@ pub struct Measurements {
     pub missed: u64,
     /// Callbacks that found the helper a whole ring behind.
     pub overflows: u64,
-    /// The plugin's output events that found no room and were dropped.
+    /// Events dropped for want of room: the plugin's output, or the events on their way to it
+    /// or to the application, as `RealtimeStatus::dropped_events` counts them.
     pub dropped_events: u64,
     /// Output events of missed callbacks that a later callback delivered, a quantum or more late.
     pub late_events: u64,

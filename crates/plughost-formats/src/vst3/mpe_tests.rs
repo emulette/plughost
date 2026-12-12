@@ -187,6 +187,12 @@ fn configuration_messages_set_the_zones_and_bend_ranges() {
         convert(&mut mpe, &gestures, Event::note_on(0, 15, 64, 100)),
         Some(vec![on(4, 15, 64)])
     );
+    // Turning the upper zone off leaves them with the lower one.
+    rpn(&mut mpe, 15, 6, 0);
+    assert_eq!(
+        convert(&mut mpe, &gestures, Event::note_on(0, 15, 65, 100)),
+        Some(vec![on(5, 15, 65)])
+    );
     // Without members, the zone is off, and the notes of its channels end by key.
     rpn(&mut mpe, 0, 6, 0);
     assert_eq!(

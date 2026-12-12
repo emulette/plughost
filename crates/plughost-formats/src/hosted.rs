@@ -443,19 +443,21 @@ pub trait BlockProcessor: sealed::Sealed + Send {
     }
     /// The MPE zones and bend ranges the event inputs follow, as configuration messages set
     /// them, for a fresh instance of the plugin to take with [`BlockProcessor::set_mpe_zones`].
+    /// For the plughost helper only, outside semver.
     #[doc(hidden)]
     fn mpe_zones(&self) -> MpeZones {
         MpeZones::default()
     }
     /// Takes the MPE zones of another instance, which this one keeps when it is prepared again
-    /// and until MPE is turned on or off.
+    /// and until MPE is turned on or off. For the plughost helper only, outside semver.
     #[doc(hidden)]
     fn set_mpe_zones(&self, zones: &MpeZones) {
         let _ = zones;
     }
 }
 
-/// The MPE zones a processor's event inputs follow, from [`BlockProcessor::mpe_zones`].
+/// The MPE zones a processor's event inputs follow, from [`BlockProcessor::mpe_zones`]. For the
+/// plughost helper only, outside semver.
 #[doc(hidden)]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MpeZones(Vec<[(u8, f64, f64); 2]>);

@@ -8,8 +8,8 @@ use std::thread;
 
 use plughost::{
     AudioDirection, BlockContext, Chain, ChainSlot, Event, EventData, EventInputRoute, EventSource,
-    Events, Layout, Note, PluginFormat, PluginRef, Process, RealtimeConfig, RealtimeOutput,
-    RenderInput, RenderOptions, RenderSession, RoutedChainConfig, SlotEventConfig, TailPolicy,
+    Events, Layout, Note, PluginFormat, PluginRef, RealtimeConfig, RealtimeOutput, RenderInput,
+    RenderOptions, RenderSession, RoutedChainConfig, SlotEventConfig, StatePurpose, TailPolicy,
     render,
 };
 
@@ -144,15 +144,28 @@ fn the_zones_an_mpe_configuration_sets_outlast_a_new_preparation() {
     let options = RenderOptions::new(TailPolicy::Reported, 0.0).with_mpe(true);
     render::<f32, _>(&mut chain, &[], FRAMES, &configuration, &options).unwrap();
 
-    // Prepared again, the chain's plugin is a fresh instance that keeps the zone.
-    chain.prepare_audio(&config).unwrap();
+    // Prepared again, given a state or replaced, the chain's plugin is a fresh instance that
+    // keeps the zone.
     let note = Events::from_iter([Event::note_on(0, 1, KEY, 127), bend(128, 1, 8192 + 2048)]);
-    let rendered = render::<f32, _>(&mut chain, &[], FRAMES, &note, &options).unwrap();
-    assert_plays(
-        &rendered.channels[0],
-        &[(0, Change::On(1.0)), (128, Change::Tune(Some(0), 3.0))],
-        "prepared again",
-    );
+    let keeps = |chain: &mut Chain, case: &str| {
+        let rendered = render::<f32, _>(chain, &[], FRAMES, &note, &options).unwrap();
+        assert_plays(
+            &rendered.channels[0],
+            &[(0, Change::On(1.0)), (128, Change::Tune(Some(0), 3.0))],
+            case,
+        );
+    };
+    chain.prepare_audio(&config).unwrap();
+    keeps(&mut chain, "prepared again");
+    let state = chain.save_state(0, StatePurpose::Project).unwrap();
+    chain
+        .restore_state(0, &state, StatePurpose::Project)
+        .unwrap();
+    keeps(&mut chain, "given a state");
+    let slot = ChainSlot::from(chain.references()[0].clone());
+    chain.replace_slot(0, &slot).unwrap();
+    chain.prepare_audio(&config).unwrap();
+    keeps(&mut chain, "replaced");
 }
 
 #[test]
@@ -163,7 +176,7 @@ fn a_recovered_chain_keeps_mpe_on() {
         .main_bus_config(SAMPLE_RATE, FRAMES, Layout::None, &[Layout::Stereo])
         .unwrap();
     chain.prepare_audio(&config).unwrap();
-    Process::<f32>::set_mpe(&mut chain, true).unwrap();
+    chain.set_mpe(true).unwrap();
     let slots: Vec<ChainSlot> = chain
         .references()
         .iter()

@@ -286,6 +286,25 @@ fn an_unresponsive_bundle_is_held_after_one_scan_until_it_changes() {
         assert_eq!((held.failures, held.excluded), (0, false));
     }
     assert_eq!(started.load(Ordering::Relaxed), 1);
+    // A scan that does not run keeps the hold.
+    let cancelled = ScanControl::default();
+    cancelled.cancel();
+    let interrupted = scanner
+        .retry_controlled(&bundle, &cancelled, &events)
+        .unwrap();
+    assert_eq!(interrupted.outcome, ScanOutcome::Cancelled);
+    assert_eq!(interrupted.held, Some(HoldReason::Unresponsive));
+    // Stopping responding keeps the failures before it.
+    let cache = directory.path().join("cache.json");
+    let mut saved: serde_json::Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
+    for entry in saved["bundles"].as_object_mut().unwrap().values_mut() {
+        entry["failures"] = 1.into();
+    }
+    fs::write(&cache, serde_json::to_vec(&saved).unwrap()).unwrap();
+    let inspected = scanner.inspect(&bundle).unwrap();
+    assert_eq!(inspected.outcome, ScanOutcome::TimedOut);
+    assert_eq!(inspected.held, Some(HoldReason::Unresponsive));
+    assert_eq!((inspected.failures, inspected.excluded), (1, false));
 
     #[cfg(target_os = "macos")]
     let executable = bundle.join("Contents/MacOS/plughost-test-hang-on-scan");

@@ -281,14 +281,13 @@ impl Chain {
 
     /// Starts a separate chain of `slots` with this chain's helper, host identity, timeouts,
     /// remote mode, helper environment, [`SpawnOptions::keep_subnormals`] and MPE
-    /// ([`crate::Process::set_mpe`]), as [`Chain::spawn`]
-    /// does, and prepares it with this
-    /// chain's configuration when this chain has one. Take the slots from [`Chain::snapshot`]: each holds the slot's plugin, its state
-    /// saved with [`plughost_core::StatePurpose::Project`], its native bypass and its host
-    /// bypass; for the plugins' initial states, take [`Chain::references`]. The slots are not checked against this chain's
-    /// plugins: other plugins are prepared with this chain's configuration, which can fail or
-    /// route them differently. This chain is
-    /// left as it is, crashed or not: the application switches to the returned chain when it is
+    /// ([`Chain::set_mpe`]), as [`Chain::spawn`] does, and prepares it with this chain's
+    /// configuration when this chain has one. Take the slots from [`Chain::snapshot`]: each holds
+    /// the slot's plugin, its state saved with [`plughost_core::StatePurpose::Project`], its
+    /// native bypass and its host bypass; for the plugins' initial states, take
+    /// [`Chain::references`]. The slots are not checked against this chain's plugins: other
+    /// plugins are prepared with this chain's configuration, which can fail or route them
+    /// differently. This chain is left as it is, crashed or not: the application switches to the returned chain when it is
     /// ready, and keeps this one to retry after a failure. The recovered chain holds only what
     /// the slots hold: edits made after the states were saved and DSP history such as tails are
     /// not recovered, and editors are closed. The realtime endpoint stays with this chain: it is
@@ -638,6 +637,17 @@ impl Chain {
     pub fn reset(&mut self) -> Result<(), Error> {
         self.refuse_while_realtime()?;
         self.request_refreshed(Request::Reset)
+    }
+
+    /// Turns MPE on or off for the blocks after it, as [`crate::Process::set_mpe`] does, for blocks of
+    /// either precision. [`Chain::recover`] keeps it.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
+    /// [`Error::Protocol`] when the helper fails.
+    pub fn set_mpe(&mut self, enabled: bool) -> Result<(), Error> {
+        self.turn_mpe(enabled)
     }
 
     /// Turns MPE on or off in the helper, unless it already is.

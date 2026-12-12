@@ -347,7 +347,7 @@ impl Mpe {
     }
 
     /// Sets the zone `channel` manages to `members` channels; the other zone gives up the
-    /// channels they take. The notes of channels that leave a zone end as MIDI notes do, by key.
+    /// channels they take, and none for a zone turned off. The notes of channels that leave a zone end as MIDI notes do, by key.
     fn configure(&mut self, channel: u8, members: u8) {
         let (zone, other) = match channel {
             0 => (&mut self.lower, &mut self.upper),
@@ -355,7 +355,7 @@ impl Mpe {
             _ => return,
         };
         *zone = Zone::new(members);
-        if members + other.members > 14 {
+        if members > 0 && members + other.members > 14 {
             other.members = 14u8.saturating_sub(members);
         }
         for channel in 0..CHANNELS as u8 {

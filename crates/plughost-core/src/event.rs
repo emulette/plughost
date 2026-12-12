@@ -18,11 +18,12 @@ pub use ledger::{NoteLedger, sent_events};
 /// of all slots together, is checked before DSP, and a block over the count is rejected as an
 /// input error. Each slot from the second on also takes the events the previous slot produced
 /// in the block, together with its own input events and automation points; the count applies to
-/// that too. This is known only once the previous slot has processed the block, so a slot that
-/// would take more fails the block, with a failure naming that slot, after the earlier slots
-/// processed it: a processing failure, or [`FailureKind::InvalidInput`] when the events outgrow
-/// the block only in that slot's native conversion. The chain then fails every block until it is
-/// reset or prepared again, because the earlier slots may hold notes they forwarded.
+/// that too. This is known only once the previous slot has processed the block, so the events
+/// past the count are refused, and counted, while note offs and pedal releases of what was let
+/// through keep their room. Only events that outgrow the block in that slot's native conversion
+/// fail it, with [`FailureKind::InvalidInput`] naming the slot, after the earlier slots processed
+/// it; the chain then fails every block until it is reset or prepared again, because the earlier
+/// slots may hold notes they forwarded.
 ///
 /// [`FailureKind::InvalidInput`]: crate::FailureKind::InvalidInput
 pub const MAX_BLOCK_EVENTS: usize = 4096;

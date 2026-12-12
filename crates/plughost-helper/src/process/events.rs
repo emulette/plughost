@@ -186,14 +186,16 @@ impl EventLines {
 /// [`EventLines::retime`] for the lines of one kind, at `delays`.
 fn retime(old: &mut [Option<EventDelay>], new: &mut [Option<EventDelay>], delays: &[u32]) {
     for ((old, new), &delay) in old.iter_mut().zip(new).zip(delays) {
-        let waiting = old.as_ref().map_or(0, EventDelay::waiting);
-        let room = new.as_ref().map_or(0, |line| line.room);
+        let (events, bytes) = old.as_ref().map_or((0, 0), EventDelay::waiting);
+        let fits = new.as_ref().map_or(events == 0, |line| {
+            events <= line.room && bytes <= line.sysex_room
+        });
         match (old.as_mut(), new.as_mut()) {
-            (Some(line), _) if waiting > room => line.shift(delay as usize),
+            (Some(line), _) if !fits => line.shift(delay as usize),
             (Some(old), Some(new)) => new.take(old),
             _ => {}
         }
-        if waiting <= room {
+        if fits {
             std::mem::swap(old, new);
         }
     }
@@ -209,6 +211,8 @@ pub(crate) struct EventDelay {
     waiting: Option<(Events, Events)>,
     /// How many events the waiting room holds.
     room: usize,
+    /// How many bytes of system exclusive data the waiting room holds.
+    sysex_room: usize,
     notes: NoteLedger,
 }
 
@@ -224,26 +228,25 @@ impl EventDelay {
                 || Events::with_room(blocks * MAX_BLOCK_EVENTS, blocks * MAX_BLOCK_SYSEX_BYTES);
             (room(), room())
         });
+        let blocks = if delay > 0 { blocks } else { 0 };
         EventDelay {
             delay,
-            room: if delay > 0 {
-                blocks * MAX_BLOCK_EVENTS
-            } else {
-                0
-            },
+            room: blocks * MAX_BLOCK_EVENTS,
+            sysex_room: blocks * MAX_BLOCK_SYSEX_BYTES,
             waiting,
             notes: NoteLedger::new(),
         }
     }
 
-    /// How many events wait.
-    fn waiting(&self) -> usize {
-        self.waiting
-            .as_ref()
-            .map_or(0, |(waiting, _)| waiting.len())
+    /// How many events wait, and their bytes of system exclusive data.
+    fn waiting(&self) -> (usize, usize) {
+        self.waiting.as_ref().map_or((0, 0), |(waiting, _)| {
+            (waiting.len(), waiting.sysex_bytes())
+        })
     }
 
-    /// Takes what waits in `old`, and its ledger, which the room of this line holds.
+    /// Takes what waits in `old`, and its ledger, which the room of this line holds, as
+    /// [`retime`] checks.
     fn take(&mut self, old: &mut EventDelay) {
         std::mem::swap(&mut self.notes, &mut old.notes);
         let before = old.delay;
@@ -293,19 +296,23 @@ impl EventDelay {
             }
             return lost;
         };
-        for event in events {
-            if !self
-                .notes
-                .admit(event.at(event.offset + self.delay), waiting, self.room)
-            {
-                lost += 1;
-            }
-        }
+        // What waited goes on first, so that the room holds the events of the blocks the delay
+        // spans, not those and the block's own; it waited from earlier blocks, so it is due
+        // sooner than any of the block's own.
         next.clear();
         for event in &*waiting {
             if event.offset < frames {
                 deliver(event, &mut lost);
             } else if !next.push_within_capacity(event.at(event.offset - frames)) {
+                lost += 1;
+            }
+        }
+        for event in events {
+            let due = event.offset + self.delay;
+            if due < frames {
+                self.notes.record(&event);
+                deliver(event.at(due), &mut lost);
+            } else if !self.notes.admit(event.at(due - frames), next, self.room) {
                 lost += 1;
             }
         }

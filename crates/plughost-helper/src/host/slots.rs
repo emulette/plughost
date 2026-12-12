@@ -51,6 +51,8 @@ impl Host {
         };
         self.close_slot_editor(slot);
         self.unprepare();
+        // The zones are the controller's, which sends them once.
+        super::audio::carry_mpe(self.slots[slot].as_ref(), candidate.as_ref());
         let old = std::mem::replace(&mut self.slots[slot], candidate);
         self.references[slot] = plugin.clone();
         self.host_bypass[slot] = host_bypass;

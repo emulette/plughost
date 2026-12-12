@@ -79,7 +79,7 @@
           "description": "How long the helper took to complete a quantum from its submission: its processing and\nthe time the helper took to wake."
         },
         "dropped_events": {
-          "description": "The plugin's output events that found no room and were dropped.",
+          "description": "Events dropped for want of room: the plugin's output, or the events on their way to it\nor to the application, as `RealtimeStatus::dropped_events` counts them.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
