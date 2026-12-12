@@ -5,7 +5,9 @@
 use std::ops::RangeInclusive;
 
 mod events;
+mod ledger;
 pub use events::{Events, Iter};
+pub use ledger::{NoteLedger, sent_events};
 
 /// Maximum events one processing block takes, counting automation points too: each automation
 /// point and each event (a MIDI message, a system exclusive message, a note on or off, or a note

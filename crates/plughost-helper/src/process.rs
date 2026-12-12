@@ -103,7 +103,8 @@ pub(crate) enum Command {
     Calls(Calls),
     Prepare(Box<Prepare>),
     Replace(Box<Replace>),
-    /// The alignment planned after a native reset, which also ended the notes slots held.
+    /// The alignment planned after a native reset, which ended the notes the plugins held: each
+    /// slot ends the notes it sent at the start of the next block.
     Reset(Option<Alignment>),
     /// Turns a prepared slot's host bypass on or off, crossfading when `ramp` is set.
     HostBypass {
@@ -219,6 +220,9 @@ impl Pipeline {
                 self.resync = false;
                 swap(&mut self.alignment, alignment);
                 self.host_bypass.settle();
+                if let Some((_, buffers)) = &mut self.events {
+                    buffers.reset();
+                }
             }
             Command::HostBypass {
                 slot,

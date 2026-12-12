@@ -1,7 +1,7 @@
 //! Event routing between the chain's event inputs, its slots and its event outputs. The plan
 //! resolves native port IDs to the indices processors use, on the control thread; blocks reuse
 //! storage reserved with it.
-use plughost_core::internal::validate_event_budget;
+use plughost_core::internal::{NoteLedger, sent_events, validate_event_budget};
 use plughost_core::{
     AudioDirection, EventPortInfo, EventSource, Events, InputError, RoutedChainConfig,
 };
@@ -27,14 +27,58 @@ pub(crate) struct EventPlan {
     output_slots: Vec<usize>,
 }
 
-/// Per-slot events of one block: what each slot receives and what it produced, the chain's
-/// output, and each chosen slot's. Capacity for a full block each is reserved when the plan is
-/// made.
+/// Per-slot events of one block: what each slot receives, what its plugin produced and what it
+/// sends on, the chain's output, and each chosen slot's; and the notes and pedals each slot
+/// received and sent. Capacity for a full block each, and for the releases of a full ledger in
+/// what slots send, is reserved when the plan is made.
 pub(crate) struct EventBuffers {
     pub inputs: Vec<Events>,
     pub produced: Vec<Events>,
+    /// What each slot sends to the next and to the outputs: the releases it owes, then its
+    /// plugin's events.
+    pub sent: Vec<Events>,
     pub output: Events,
     pub slot_outputs: Vec<Events>,
+    pub received_notes: Vec<NoteLedger>,
+    pub sent_notes: Vec<NoteLedger>,
+    /// The slots whose sent notes the next block ends first, at offset 0.
+    pub ending: Vec<bool>,
+}
+
+impl EventBuffers {
+    /// After the plugins were reset: they hold no notes, and each slot ends the notes it sent at
+    /// the start of the next block.
+    pub fn reset(&mut self) {
+        for ((received, sent), ending) in self
+            .received_notes
+            .iter_mut()
+            .zip(&self.sent_notes)
+            .zip(&mut self.ending)
+        {
+            received.clear();
+            *ending = !sent.is_empty();
+        }
+    }
+
+    /// What `slot` sends in this block: the releases it owes after a reset, then what its plugin
+    /// produced. Returns how many events found no room.
+    pub fn send(&mut self, slot: usize) -> u64 {
+        let sent = &mut self.sent[slot];
+        let notes = &mut self.sent_notes[slot];
+        sent.clear();
+        let mut lost = 0;
+        if std::mem::take(&mut self.ending[slot]) {
+            lost += notes.end(0, sent);
+        }
+        for event in &self.produced[slot] {
+            if sent.push_within_capacity(event) {
+                notes.record(&event);
+            } else {
+                lost += 1;
+            }
+        }
+        lost
+    }
 }
 
 impl EventPlan {
@@ -87,14 +131,18 @@ impl EventPlan {
         EventBuffers {
             inputs: self.slots.iter().map(|_| block()).collect(),
             produced: self.slots.iter().map(|_| block()).collect(),
+            sent: self.slots.iter().map(|_| sent_events()).collect(),
             output: block(),
             slot_outputs: self.output_slots.iter().map(|_| block()).collect(),
+            received_notes: self.slots.iter().map(|_| NoteLedger::new()).collect(),
+            sent_notes: self.slots.iter().map(|_| NoteLedger::new()).collect(),
+            ending: vec![false; self.slots.len()],
         }
     }
 
     /// The events `slot` receives on its native input indices: each route's source events in
     /// route order, then ordered by offset, keeping that order at equal offsets. `previous` is
-    /// what the previous slot produced in this block. They share the block's budget with the
+    /// what the previous slot sent in this block. They share the block's budget with the
     /// slot's `automation` points.
     pub fn gather(
         &self,
@@ -120,22 +168,21 @@ impl EventPlan {
     }
 
     /// The chain's output events, the last slot's collected outputs, into `output`, and each
-    /// chosen slot's into `slot_outputs`, from what each slot `produced`.
-    pub fn output(&self, produced: &[Events], output: &mut Events, slot_outputs: &mut [Events]) {
+    /// chosen slot's into `slot_outputs`, from what each slot `sent`.
+    pub fn output(&self, sent: &[Events], output: &mut Events, slot_outputs: &mut [Events]) {
         let last = self.slots.len() - 1;
-        self.collect(last, &produced[last], output);
+        self.collect(last, &sent[last], output);
         for (&slot, into) in self.output_slots.iter().zip(slot_outputs) {
-            self.collect(slot, &produced[slot], into);
+            self.collect(slot, &sent[slot], into);
         }
     }
 
     /// `slot`'s collected outputs, numbered by their position in the requested outputs.
-    fn collect(&self, slot: usize, produced: &Events, into: &mut Events) {
+    fn collect(&self, slot: usize, sent: &Events, into: &mut Events) {
         into.clear();
         let outputs = &self.slots[slot].outputs;
-        for event in produced {
+        for event in sent {
             if let Some(port) = outputs.iter().position(|&native| native == event.port) {
-                // A subset of one block's events fits one block's room.
                 let _ = into.push(event.on_port(port));
             }
         }

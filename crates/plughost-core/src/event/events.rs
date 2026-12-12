@@ -60,6 +60,18 @@ impl Events {
         }
     }
 
+    /// Room for `records` events and `sysex` system exclusive bytes, reserved now, without a
+    /// block's budget: [`Events::push_within_capacity`] fills it without allocating.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_room(records: usize, sysex: usize) -> Events {
+        Events {
+            records: Vec::with_capacity(records),
+            sysex: Vec::with_capacity(sysex),
+            bounded: false,
+        }
+    }
+
     /// As [`Events::for_block`], failing instead of aborting when the room cannot be allocated.
     ///
     /// # Errors

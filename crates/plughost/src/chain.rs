@@ -568,6 +568,12 @@ impl Chain {
     /// A reset that fails at one slot, after earlier slots were reset, leaves the chain to be
     /// prepared again.
     ///
+    /// The reset ends the notes and pedals each slot sent on and did not release: the next
+    /// processed block starts, at offset 0, with a note off for each time a key was pressed and
+    /// a controller 64 or 66 of value 0 for each sustain or sostenuto pedal held, which go to the
+    /// next slot and to the event outputs as the slot's own events. The note offs carry no note
+    /// ID: a MIDI note off for a note started as MIDI, and a note off event otherwise.
+    ///
     /// # Errors
     ///
     /// Fails with [`Error::RealtimeRunning`] while the realtime endpoint runs, [`Error::Operation`]

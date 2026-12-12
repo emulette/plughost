@@ -551,7 +551,13 @@ impl RealtimeEndpoint {
         self.generation = generation;
         self.sequence = 0;
         self.planned = None;
-        self.ending = true;
+        // After a resync the helper's reset ends the notes the slots sent, in the first output.
+        if self.state.released_in_helper(generation) {
+            self.notes.forget();
+            self.ending = false;
+        } else {
+            self.ending = true;
+        }
         self.state.ring.receive(&mut self.ring);
         if let Some(dry) = &mut self.dry {
             self.state.dry.receive(dry);
@@ -671,9 +677,11 @@ macro_rules! endpoint_process {
             /// reserved: pass [`crate::Events::for_block`] to receive them all without
             /// allocating. The events of outputs the callback missed come first, at offset 0,
             /// once the helper has completed them, unless a new generation begins first. The
-            /// first callback that returns `Ok` after a start, a resync or a recovery puts there
-            /// instead a note off at offset 0 for each note earlier outputs started and did not
-            /// end, in the form it started in: a MIDI note off, or a note off with the note's ID.
+            /// first callback that returns `Ok` after a start or a recovery puts there instead a
+            /// note off at offset 0 for each note earlier outputs started and did not end, in the
+            /// form it started in: a MIDI note off, or a note off with the note's ID. After a
+            /// resync the new generation's first output carries the releases of the reset instead
+            /// (see [`crate::Chain::resync_realtime`]).
             /// The chosen slots' events of the same output are in
             /// [`RealtimeEndpoint::slot_events`] afterwards.
             ///

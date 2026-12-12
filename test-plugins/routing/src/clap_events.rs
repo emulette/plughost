@@ -89,7 +89,9 @@ pub(super) fn route(input: &InputEvents, output: &mut OutputEvents, frames: u32)
             Some(CoreEventSpace::Midi(midi)) => {
                 let time = midi.header().time();
                 let [status, key, velocity] = midi.data();
-                if matches!(status, 0xF2 | 0xF8 | 0xFA..=0xFC) {
+                if matches!(status, 0xF2 | 0xF8 | 0xFA..=0xFC)
+                    || (status & 0xF0 == 0xB0 && matches!(key, crate::SUSTAIN | crate::SOSTENUTO))
+                {
                     let _ = output.try_push(MidiEvent::new(time, 0, midi.data()));
                     continue;
                 }

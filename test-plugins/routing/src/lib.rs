@@ -3,7 +3,8 @@
 //! configurations or configurable ports. Three event inputs feed one event output: notes from
 //! input port `p` of the first two leave transposed up by 12 × (p + 1) semitones with controller
 //! `KEY_CONTROLLER` carrying the input key, and system exclusive messages are echoed, as on the
-//! CLAP side are song position, clock, start, continue and stop, which reach its two MIDI ports.
+//! CLAP side are song position, clock, start, continue and stop, which reach its two MIDI ports,
+//! and the sustain and sostenuto pedals (controllers 64 and 66).
 //! `FLOOD` makes the fixture exceed any block's event budget, and `OVERSIZED` is echoed declaring
 //! 4 GiB of bytes. A note off on `LATE_KEY` leaves at the block's length, past its last frame, and
 //! the CLAP side also reports the note's end. On the CLAP side, `MALFORMED` makes the fixture send
@@ -34,6 +35,8 @@ mod errors;
 mod vst;
 
 const KEY_CONTROLLER: u8 = 20;
+const SUSTAIN: u8 = 64;
+const SOSTENUTO: u8 = 66;
 const LATE_KEY: u8 = 0;
 const FLOOD: [u8; 4] = [0xF0, 0x7D, 0x7F, 0xF7];
 const FLOOD_EVENTS: usize = 5000;

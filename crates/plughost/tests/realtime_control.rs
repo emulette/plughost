@@ -1,7 +1,7 @@
 //! Control of a running realtime endpoint through real helper processes: replacing a slot's
 //! instance between quanta (restored state, presets, factory presets, a slot prepared again),
-//! resynchronizing without stopping, and ending the notes the application received once a new
-//! generation starts. A synthetic audio callback drives the endpoint as in `realtime.rs`. Build
+//! resynchronizing without stopping, and ending the notes the slots sent once a resync starts a
+//! new generation. A synthetic audio callback drives the endpoint as in `realtime.rs`. Build
 //! the helper and the test plugins first (see `support`).
 
 use std::thread;
@@ -378,7 +378,7 @@ fn a_resync_after_an_overflow_plays_the_offline_output_without_a_stop() {
 
 #[test]
 #[ignore = "needs helper and the routing fixture (.ps1 or .sh build scripts)"]
-fn notes_the_application_received_end_after_a_resync() {
+fn notes_the_slots_sent_end_after_a_resync() {
     // The CLAP routing fixture moves MIDI notes on its first input up an octave, and passes
     // notes with IDs on its third input on as they are, to its one output.
     let mut chain = spawn(&[routing(PluginFormat::Clap)]);
@@ -425,23 +425,28 @@ fn notes_the_application_received_end_after_a_resync() {
     assert_eq!(produced.len(), 3, "{produced:?}");
     assert!(produced.iter().any(|event| event == sysex), "{produced:?}");
 
+    // The reset under the resync ends the notes the slot sent, in the new generation's first
+    // output, by key: the note offs carry no ID.
     chain.resync_realtime().unwrap();
     thread::sleep(PACE);
     let (played, _, produced) = serve(&mut endpoint, &silent, &[], &Events::new());
-    assert_eq!(played, PRIMING);
+    assert_eq!((played, produced), (PRIMING, Events::new()));
+    thread::sleep(PACE);
+    let (played, _, produced) = serve(&mut endpoint, &silent, &[], &Events::new());
+    assert_eq!(played, PROCESSED);
     assert_eq!(
         produced,
         [
             Event::note_off(0, 0, 72, 0),
-            Event::new(0, EventData::NoteOff(Note::new(0, 64, 0.0).with_id(5))),
+            Event::new(0, EventData::NoteOff(Note::new(0, 64, 0.0))),
         ]
     );
     thread::sleep(PACE);
     let (played, _, produced) = serve(&mut endpoint, &silent, &[], &Events::new());
     assert_eq!((played, produced), (PROCESSED, Events::new()));
 
-    // A new generation's first callback that fails leaves the note offs to the next one that
-    // returns Ok, so an application that reads `produced` only then still ends the notes.
+    // A new generation whose first callback fails submits nothing: the notes end in the first
+    // output of the generation the next resync starts.
     thread::sleep(PACE);
     serve(&mut endpoint, &silent, &[], &starts);
     thread::sleep(PACE);
@@ -465,16 +470,22 @@ fn notes_the_application_received_end_after_a_resync() {
     assert_eq!(produced, Events::new());
     thread::sleep(PACE);
     let (played, _, produced) = serve(&mut endpoint, &silent, &[], &Events::new());
-    assert_eq!(played, RESYNC);
-    assert_eq!(produced.len(), 4, "{produced:?}");
-    for ended in [
-        Event::note_off(0, 0, 72, 0),
-        Event::note_off(0, 0, 74, 0),
-        Event::new(0, EventData::NoteOff(Note::new(0, 64, 0.0).with_id(5))),
-        Event::new(0, EventData::NoteOff(Note::new(0, 65, 0.0).with_id(6))),
-    ] {
-        assert!(produced.iter().any(|event| event == ended), "{produced:?}");
-    }
+    assert_eq!((played, produced), (RESYNC, Events::new()));
+    chain.resync_realtime().unwrap();
+    thread::sleep(PACE);
+    serve(&mut endpoint, &silent, &[], &Events::new());
+    thread::sleep(PACE);
+    let (played, _, produced) = serve(&mut endpoint, &silent, &[], &Events::new());
+    assert_eq!(played, PROCESSED);
+    assert_eq!(
+        produced,
+        [
+            Event::note_off(0, 0, 72, 0),
+            Event::note_off(0, 0, 74, 0),
+            Event::new(0, EventData::NoteOff(Note::new(0, 64, 0.0))),
+            Event::new(0, EventData::NoteOff(Note::new(0, 65, 0.0))),
+        ]
+    );
     assert_eq!(chain.realtime_status().unwrap().dropped_events, 0);
 }
 

@@ -208,8 +208,10 @@ fn run<S: WireSample>(
     // The first slot has no previous one; empty events hold no room.
     let none = Events::new();
     for (slot, processor) in state.processors.iter().enumerate() {
-        let (done, pending) = event_buffers.produced.split_at_mut(slot);
-        let previous_events = done.last().unwrap_or(&none);
+        let previous_events = match slot {
+            0 => &none,
+            _ => &event_buffers.sent[slot - 1],
+        };
         let slot_events = &mut event_buffers.inputs[slot];
         let slot_automation = automation.iter().filter(|event| event.slot == slot).count();
         if let Err(error) =
@@ -227,7 +229,9 @@ fn run<S: WireSample>(
                 Failure::new(FailureKind::Processing, error.to_string()),
             );
         }
-        let produced = &mut pending[0];
+        event_buffers.received_notes[slot].record_all(slot_events);
+        let produced = &mut event_buffers.produced[slot];
+        let slot_events = &event_buffers.inputs[slot];
         let (past, next) = state.storage.slots.split_at_mut(slot);
         let buffers = &mut next[0];
         buffers.begin(slot, context.frames, automation);
@@ -280,10 +284,11 @@ fn run<S: WireSample>(
             slot,
             state.host_bypass.slot(slot, state.step),
         );
+        event_buffers.send(slot);
     }
     let event_buffers = &mut *state.event_buffers;
     state.events_plan.output(
-        &event_buffers.produced,
+        &event_buffers.sent,
         &mut event_buffers.output,
         &mut event_buffers.slot_outputs,
     );

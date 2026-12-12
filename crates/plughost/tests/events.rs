@@ -613,6 +613,41 @@ fn system_exclusive_sustain_and_reset_reach_the_instrument() {
 
 #[test]
 #[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn a_reset_ends_the_notes_and_pedals_each_slot_sent() {
+    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
+        let (mut chain, config) = routing_chain(format, false);
+        let mut held = vec![
+            Event::note_on(0, 0, 60, 100),
+            Event::note_on(1, 0, 60, 90),
+            Event::note_on(2, 1, 62, 90),
+            Event::note_off(3, 1, 62, 0),
+        ];
+        // Only the CLAP side passes pedals on.
+        if format == PluginFormat::Clap {
+            held.extend([
+                Event::control_change(4, 0, 64, 127),
+                Event::control_change(5, 2, 66, 100),
+            ]);
+        }
+        run(&mut chain, &config, 64, &Events::from_iter(held)).unwrap();
+        chain.reset().unwrap();
+        let (_, produced) = run(&mut chain, &config, 64, &Events::new()).unwrap();
+        let mut ended = vec![Event::note_off(0, 0, 72, 0), Event::note_off(0, 0, 72, 0)];
+        if format == PluginFormat::Clap {
+            ended.extend([
+                Event::control_change(0, 0, 64, 0),
+                Event::control_change(0, 2, 66, 0),
+            ]);
+        }
+        assert_eq!(as_midi(format, &produced), ended, "{format:?}");
+        // The releases go out once.
+        let (_, produced) = run(&mut chain, &config, 64, &Events::new()).unwrap();
+        assert_eq!(produced, [], "{format:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
 fn last_slot_events_leave_the_chain_in_offset_order() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let (mut chain, config) = routing_chain(format, false);

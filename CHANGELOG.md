@@ -8,6 +8,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 Every release that changes the internal helper protocol needs the helper rebuilt and shipped with
 the application; mismatched versions fail the handshake with `Error::ProtocolVersion`.
 
+## [Unreleased]
+
+Upgrading from 0.3:
+
+- Rebuild the helper (protocol 57).
+- Expect note offs and pedal releases at offset 0 of the first block after `Chain::reset` and of the first output after `Chain::resync_realtime`.
+
+### Changed
+
+- Helper protocol 57.
+- `Chain::reset`, and the reset under `Chain::resync_realtime`, end the notes and pedals each slot sent on and did not release. The helper keeps a ledger of each slot's notes, per port, channel and key, and of its sustain and sostenuto pedals; the first block after the reset starts, at offset 0, with a note off for each time a key was pressed and a controller 64 or 66 of value 0 for each pedal held, which go to the next slot and to the event outputs as the slot's own events. The note offs name no note ID: a note started as MIDI ends with a MIDI note off, and one started as a note event with a note off event. After a resync the realtime callback no longer ends the notes it delivered itself, so each ends once; after a start or a recovery it still does.
+
 ## [0.3.3] - 2026-12-11
 
 ### Added

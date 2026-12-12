@@ -203,6 +203,9 @@ pub(crate) struct State {
     generation: AtomicU64,
     /// The generation a resync stopped: the callback submits nothing more of it.
     halted: AtomicU64,
+    /// The generation a resync started after the helper reset the plugins, whose first outputs
+    /// end the notes the slots sent: the callback ends none itself.
+    released: AtomicU64,
     /// Odd while a callback runs.
     inside: AtomicU64,
     resync: AtomicBool,
@@ -302,6 +305,17 @@ impl State {
         self.inside.fetch_add(1, Ordering::Relaxed);
         fence(Ordering::SeqCst);
         Call(self)
+    }
+
+    /// Lets the helper end the notes of the generations before `generation`, which a resync
+    /// starts after it reset the plugins.
+    pub(crate) fn release_in_helper(&self, generation: u64) {
+        self.released.store(generation, Ordering::Relaxed);
+    }
+
+    /// Whether the helper ends the notes earlier generations left on in `generation`'s outputs.
+    fn released_in_helper(&self, generation: u64) -> bool {
+        self.released.load(Ordering::Relaxed) == generation
     }
 
     /// Whether a resync stopped the callback's submissions to `generation`.
