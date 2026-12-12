@@ -992,6 +992,8 @@ pub struct Processor<'a> {
     lines: [VecDeque<f32>; 2],
     rate: f64,
     start_attempted: bool,
+    /// The `subnormal-cost` variant's decaying level of its input.
+    level: f32,
 }
 
 impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
@@ -1022,6 +1024,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
         }
         shared.active.store(true, Ordering::Relaxed);
         Ok(Processor {
+            level: 0.0,
             start_attempted: false,
             rate: config.sample_rate,
             log: host.get_extension(),
@@ -1148,6 +1151,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
         // The `endless` variant's hum, counted in samples from its first block.
         static HUMMED: AtomicU64 = AtomicU64::new(0);
         let hummed = HUMMED.fetch_add(count, Ordering::Relaxed);
+        let level = &mut self.level;
         for mut port in &mut audio {
             let Some(channels) = port.channels()?.into_f32() else {
                 continue;
@@ -1198,6 +1202,9 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                     } else {
                         sample
                     };
+                    if variant() == Variant::SubnormalCost {
+                        *level = crate::SUBNORMAL_DECAY * *level + sample.abs();
+                    }
                     let gain = gains[index];
                     let hum = (hummed + index as u64) as f64 * crate::HUM_PITCH / rate;
                     index += 1;
@@ -1211,6 +1218,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                             out + crate::HUM_LEVEL * (hum * std::f64::consts::TAU).sin() as f32
                         }
                         Variant::UnseededNoise => out + crate::NOISE_LEVEL * noise(),
+                        Variant::Square => out * out,
                         _ => out,
                     }
                 };
@@ -1228,6 +1236,12 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                     ChannelPair::InputOnly(_) => {}
                     ChannelPair::OutputOnly(buffer) => buffer.fill(0.0),
                 }
+            }
+        }
+        if variant() == Variant::SubnormalCost && self.level.is_subnormal() {
+            let started = std::time::Instant::now();
+            while started.elapsed() < crate::SUBNORMAL_COST {
+                std::hint::spin_loop();
             }
         }
         Ok(ProcessStatus::ContinueIfNotQuiet)
@@ -1257,6 +1271,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
             for line in &mut self.lines {
                 line.iter_mut().for_each(|sample| *sample = 0.0);
             }
+            self.level = 0.0;
         }
     }
 }

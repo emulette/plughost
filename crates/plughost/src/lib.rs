@@ -115,7 +115,7 @@ pub use preset_paths::{
     PresetDirectory, PresetFile, PresetSearchError, discover_preset_files,
     standard_preset_directories,
 };
-pub use presets::{discover_presets, preset_providers};
+pub use presets::{PresetQueryOptions, discover_presets, preset_providers};
 pub use realtime::{
     Fallback, FallbackReason, RealtimeConfig, RealtimeEndpoint, RealtimeFailure, RealtimeOutput,
     RealtimeStatus,

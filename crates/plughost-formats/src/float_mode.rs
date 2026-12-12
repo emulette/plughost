@@ -3,8 +3,24 @@
 //! arithmetic is slow on x86-64, and the same mode on every platform and in every processing path
 //! keeps their output identical. The mode holds only during the call, including the host
 //! callbacks the plugin makes from it; plughost's own code runs in the default mode Rust assumes.
+//! A process that measures what subnormal numbers cost a plugin keeps them instead
+//! ([`crate::flush_subnormals`]).
 
-/// Flushes subnormal inputs and results to zero until it drops, then restores the mode it found.
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Whether plugins' audio calls flush subnormal numbers, for the whole process.
+static FLUSHING: AtomicBool = AtomicBool::new(true);
+
+/// Sets whether plugins' audio calls in this process flush subnormal numbers to zero, as they do
+/// unless told otherwise, or keep them, from each plugin's next call on. Kept, a plugin that does
+/// not flush them itself processes them at their cost, which on x86-64 can be many times a
+/// block's usual time, and can output them: for measuring that cost, as a host that leaves the
+/// mode as it finds it would show it.
+pub fn flush_subnormals(enabled: bool) {
+    FLUSHING.store(enabled, Ordering::Relaxed);
+}
+
+/// Puts the mode plugins' audio calls take until it drops, then restores the mode it found.
 #[must_use]
 pub(crate) struct FlushToZero {
     previous: platform::Register,
@@ -14,9 +30,13 @@ impl FlushToZero {
     #[inline]
     pub(crate) fn enter() -> FlushToZero {
         let previous = platform::read();
-        let flushing = previous | platform::FLUSH;
-        if flushing != previous {
-            platform::write(flushing);
+        let mode = if FLUSHING.load(Ordering::Relaxed) {
+            previous | platform::FLUSH
+        } else {
+            previous & !platform::FLUSH
+        };
+        if mode != previous {
+            platform::write(mode);
         }
         FlushToZero { previous }
     }

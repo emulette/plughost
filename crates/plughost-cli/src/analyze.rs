@@ -1,20 +1,24 @@
 //! `plughost analyze`: measures a WAV file's loudness and peaks, compares it with another to
-//! null them, and measures a plugin's latency.
+//! null them, and measures a plugin's latency, its aliasing, and the time it takes to process
+//! silence with subnormal numbers kept.
 
+use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use ebur128::{Channel, EbuR128, Mode};
 use plughost::file::{read_wav, wav_info};
+use plughost::{Layout, SpawnOptions};
 use serde::Serialize;
 
 use crate::check::{MAX_LATENCY_SECONDS, peak, process_blocks};
 use crate::errors::{
     ANALYZE_NOTHING, FOLDERS_WITHOUT_PLUGIN, INPUT_FILE, LATENCY_TOO_LONG, LOUDNESS,
-    NOT_FINITE_FILE, NULL_AND, NULL_CHANNELS, NULL_MISMATCH, WRITE,
+    MEASURE_WITHOUT_PLUGIN, NOT_FINITE_FILE, NULL_AND, NULL_CHANNELS, NULL_MISMATCH, WRITE,
 };
 use crate::json::{self, Class, Output};
-use crate::open::{BLOCK, Plugin};
+use crate::open::{BLOCK, Opened, Plugin};
 use crate::{Exit, ToolError};
 
 /// The schema of `analyze --json`'s output, counted apart from the other commands'
@@ -24,8 +28,20 @@ pub const OUTPUT: Output = Output {
     stable: false,
 };
 
-/// The rate the plugin's latency is measured at.
+/// The rate a plugin is measured at.
 const RATE: u32 = 48_000;
+/// The two tones the aliasing measurement plays, in Hz, each at [`TONE_LEVEL`]: their second
+/// harmonics and their sum lie past the Nyquist frequency, and every product of them falls on a
+/// whole multiple of 500 Hz.
+const TONES: [u32; 2] = [18_500, 19_500];
+const TONE_LEVEL: f64 = 0.5;
+/// The highest order of the tones' products the aliasing measurement tells apart.
+const ORDER: i32 = 9;
+/// The seconds of signal, and then of silence, the silence measurement processes.
+const SILENCE_SECONDS: u32 = 10;
+/// The silence measurement's signal for an effect: a 1 kHz sine at a quarter of full scale.
+const SIGNAL_HZ: f64 = 1000.0;
+const SIGNAL_LEVEL: f64 = 0.25;
 
 #[derive(clap::Args)]
 pub struct Arguments {
@@ -37,6 +53,14 @@ pub struct Arguments {
     /// Compare `--file` with this WAV file, sample by sample, to null them
     #[arg(long, value_name = "FILE", requires = "file")]
     against: Option<PathBuf>,
+    /// Measure the plugin's aliasing: what it folds back below the Nyquist frequency of two
+    /// tones at 18.5 and 19.5 kHz
+    #[arg(long)]
+    aliasing: bool,
+    /// Measure the time the plugin takes to process 10 seconds of silence after 10 seconds of
+    /// signal, with subnormal numbers kept rather than flushed to zero
+    #[arg(long)]
+    silence: bool,
     /// Print the result as JSON
     #[arg(long)]
     json: bool,
@@ -93,6 +117,51 @@ pub struct Latency {
     pub measured: Option<usize>,
 }
 
+/// A plugin's aliasing: what it makes of two tones at [`TONES`], each at half scale, at 48 kHz.
+/// The levels are of sines, in dBFS, from the second second of output after the latency, through
+/// a Hann window, on the output channel that folds the most. Each is `null` for a chain without
+/// a main input and output, as an instrument, or one that outputs none of it.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Aliasing {
+    pub class: Class,
+    pub slot: usize,
+    pub sample_rate: u32,
+    /// The tones played, in Hz.
+    pub tones_hz: [u32; 2],
+    /// The two tones in the output, together.
+    pub tones_db: Option<f64>,
+    /// The products of the tones, up to the ninth order, that lie past the Nyquist frequency and
+    /// fold back below it, together, leaving out those that fall where a product below it lies.
+    pub folded_db: Option<f64>,
+    /// The loudest of them, in Hz.
+    pub loudest_folded_hz: Option<u32>,
+    /// The loudest of them.
+    pub loudest_folded_db: Option<f64>,
+}
+
+/// The time a plugin takes to process silence after a signal, with subnormal numbers kept: the
+/// tails of filters and reverbs decay into them, which costs a plugin that does not flush them
+/// itself. Times are in milliseconds of wall-clock time, the helper's round trips included.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Silence {
+    pub class: Class,
+    pub slot: usize,
+    pub sample_rate: u32,
+    /// Frames in each block processed.
+    pub block: usize,
+    /// The seconds of signal, and then of silence.
+    pub seconds: u32,
+    /// The time the signal took: a 1 kHz sine at a quarter of full scale, or for an instrument a
+    /// note held for half of it.
+    pub signal_ms: f64,
+    /// The time the silence after it took.
+    pub silence_ms: f64,
+    /// `silence_ms` over `signal_ms`; `null` when the signal took no time the clock could tell.
+    pub ratio: Option<f64>,
+}
+
 /// What `analyze` measured: each part `None` when not asked for.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -100,6 +169,8 @@ pub struct Analysis {
     pub file: Option<Measured>,
     pub compared: Option<Compared>,
     pub latency: Option<Latency>,
+    pub aliasing: Option<Aliasing>,
+    pub silence: Option<Silence>,
 }
 
 fn decibels(linear: f64) -> Option<f64> {
@@ -262,22 +333,214 @@ pub fn latency(helper: &Path, plugin: &Plugin) -> Result<Latency, ToolError> {
     })
 }
 
-/// Measures `file`, compares it with `against`, and measures the latency of `plugin`, each
-/// when given.
+/// The chain's main input and output layouts, the output `None` for a chain without one.
+fn main_buses(layout: &plughost::ChainLayout) -> (Layout, Layout) {
+    let output = layout.outputs.last().copied().unwrap_or(Layout::None);
+    (layout.input, output)
+}
+
+/// The chain's latency, refused when it is longer than a measurement makes up for.
+fn checked_latency(opened: &Opened) -> Result<usize, ToolError> {
+    let reported = opened.chain.latency();
+    if f64::from(reported) > MAX_LATENCY_SECONDS * f64::from(RATE) {
+        return Err(ToolError::message(format!(
+            "{LATENCY_TOO_LONG} ({reported} samples)"
+        )));
+    }
+    Ok(reported as usize)
+}
+
+/// Measures the aliasing of the chain `plugin` names.
+pub fn aliasing(helper: &Path, plugin: &Plugin) -> Result<Aliasing, ToolError> {
+    let mut opened = plugin.find(helper)?.open(helper, None, &[])?;
+    let buses = main_buses(&opened.prepare(f64::from(RATE))?);
+    let latency = checked_latency(&opened)?;
+    let mut measured = Aliasing {
+        class: opened.class.clone(),
+        slot: opened.slot,
+        sample_rate: RATE,
+        tones_hz: TONES,
+        tones_db: None,
+        folded_db: None,
+        loudest_folded_hz: None,
+        loudest_folded_db: None,
+    };
+    if buses.0.channels() == 0 || buses.1.channels() == 0 {
+        return Ok(measured);
+    }
+    let rate = RATE as usize;
+    let frames = latency + 2 * rate;
+    let tones: Vec<f32> = (0..frames)
+        .map(|frame| {
+            TONES
+                .iter()
+                .map(|&tone| {
+                    let phase = (frame as u64 * u64::from(tone)) % u64::from(RATE);
+                    TONE_LEVEL * (std::f64::consts::TAU * phase as f64 / f64::from(RATE)).sin()
+                })
+                .sum::<f64>() as f32
+        })
+        .collect();
+    let input = vec![tones; buses.0.channels()];
+    let rendered = process_blocks(
+        &mut opened.chain,
+        buses,
+        false,
+        &input,
+        frames,
+        &[BLOCK],
+        &[],
+    )
+    .map_err(|error| ToolError::new(crate::errors::CHAIN, &error))?;
+    let (genuine, folded) = products();
+    let mut most = None::<(f64, u32, f64, f64)>;
+    for channel in &rendered {
+        let window = &channel[latency + rate..];
+        let tones_power: f64 = TONES
+            .iter()
+            .map(|&tone| amplitude(window, tone).powi(2))
+            .sum();
+        let mut power = 0.0;
+        let mut loudest = (0, 0.0f64);
+        for &frequency in folded.difference(&genuine) {
+            let level = amplitude(window, frequency);
+            power += level * level;
+            if level > loudest.1 {
+                loudest = (frequency, level);
+            }
+        }
+        if most.is_none_or(|(most, ..)| power > most) {
+            most = Some((power, loudest.0, loudest.1, tones_power));
+        }
+    }
+    if let Some((power, frequency, level, tones_power)) = most {
+        measured.tones_db = power_db(tones_power);
+        measured.folded_db = power_db(power);
+        measured.loudest_folded_hz = (level > 0.0).then_some(frequency);
+        measured.loudest_folded_db = decibels(level);
+    }
+    Ok(measured)
+}
+
+/// The frequencies, in Hz, of the products of [`TONES`] up to [`ORDER`] that lie below the
+/// Nyquist frequency, and of those past it where they fold back below it.
+fn products() -> (BTreeSet<u32>, BTreeSet<u32>) {
+    let rate = i64::from(RATE);
+    let [first, second] = TONES.map(i64::from);
+    let (mut genuine, mut folded) = (BTreeSet::new(), BTreeSet::new());
+    for m in -ORDER..=ORDER {
+        for n in -ORDER..=ORDER {
+            let order = m.abs() + n.abs();
+            let frequency = i64::from(m) * first + i64::from(n) * second;
+            if order == 0 || order > ORDER || frequency <= 0 {
+                continue;
+            }
+            if 2 * frequency < rate {
+                genuine.insert(frequency as u32);
+                continue;
+            }
+            let wrapped = frequency % rate;
+            let alias = wrapped.min(rate - wrapped);
+            if alias > 0 && 2 * alias < rate {
+                folded.insert(alias as u32);
+            }
+        }
+    }
+    (genuine, folded)
+}
+
+/// The amplitude of the sine at `frequency` Hz in `samples`, one second at [`RATE`], through a
+/// Hann window, which reads a whole number of cycles exactly.
+fn amplitude(samples: &[f32], frequency: u32) -> f64 {
+    let count = samples.len();
+    let step = std::f64::consts::TAU * f64::from(frequency) / count as f64;
+    let (mut real, mut imaginary) = (0.0, 0.0);
+    for (index, &sample) in samples.iter().enumerate() {
+        let window = 0.5 - 0.5 * (std::f64::consts::TAU * index as f64 / count as f64).cos();
+        let value = f64::from(sample) * window;
+        let angle = step * index as f64;
+        real += value * angle.cos();
+        imaginary -= value * angle.sin();
+    }
+    4.0 * (real * real + imaginary * imaginary).sqrt() / count as f64
+}
+
+fn power_db(power: f64) -> Option<f64> {
+    (power > 0.0).then(|| 10.0 * power.log10())
+}
+
+/// Measures the time the chain `plugin` names takes to process silence after a signal, with
+/// subnormal numbers kept.
+pub fn silence(helper: &Path, plugin: &Plugin) -> Result<Silence, ToolError> {
+    let mut options = SpawnOptions::default();
+    options.keep_subnormals = true;
+    let mut opened = plugin
+        .find(helper)?
+        .open_with(helper, None, &[], &options)?;
+    let buses = main_buses(&opened.prepare(f64::from(RATE))?);
+    let instrument = buses.0.channels() == 0;
+    let frames = (SILENCE_SECONDS * RATE) as usize;
+    let sine: Vec<f32> = (0..frames)
+        .map(|frame| {
+            let phase = frame as f64 * SIGNAL_HZ / f64::from(RATE);
+            (SIGNAL_LEVEL * (std::f64::consts::TAU * phase).sin()) as f32
+        })
+        .collect();
+    let mut time = |input: &[Vec<f32>], note: bool| {
+        let started = Instant::now();
+        process_blocks(&mut opened.chain, buses, note, input, frames, &[BLOCK], &[])
+            .map_err(|error| ToolError::new(crate::errors::CHAIN, &error))?;
+        Ok::<f64, ToolError>(started.elapsed().as_secs_f64() * 1000.0)
+    };
+    let signal_ms = time(&vec![sine; buses.0.channels()], instrument)?;
+    let silence_ms = time(&vec![vec![0.0; frames]; buses.0.channels()], false)?;
+    Ok(Silence {
+        class: opened.class.clone(),
+        slot: opened.slot,
+        sample_rate: RATE,
+        block: BLOCK,
+        seconds: SILENCE_SECONDS,
+        signal_ms,
+        silence_ms,
+        ratio: (signal_ms > 0.0).then(|| silence_ms / signal_ms),
+    })
+}
+
+/// What to measure besides a file: the plugin's latency, and its aliasing and silence time when
+/// asked for.
+pub struct Measurements<'a> {
+    pub plugin: &'a Plugin,
+    pub aliasing: bool,
+    pub silence: bool,
+}
+
+/// Measures `file`, compares it with `against`, and measures `plugin`, each when given.
 pub fn analysis(
     helper: &Path,
     file: Option<&Path>,
     against: Option<&Path>,
-    plugin: Option<&Plugin>,
+    plugin: Option<Measurements<'_>>,
 ) -> Result<Analysis, ToolError> {
     let audio = file.map(read).transpose()?;
+    let asked = |wanted: fn(&Measurements<'_>) -> bool| {
+        plugin.as_ref().filter(|measurements| wanted(measurements))
+    };
     Ok(Analysis {
         file: audio.as_ref().map(measure).transpose()?,
         compared: match (&audio, against) {
             (Some(audio), Some(against)) => Some(compare(audio, read(against)?)?),
             _ => None,
         },
-        latency: plugin.map(|plugin| latency(helper, plugin)).transpose()?,
+        latency: plugin
+            .as_ref()
+            .map(|measurements| latency(helper, measurements.plugin))
+            .transpose()?,
+        aliasing: asked(|measurements| measurements.aliasing)
+            .map(|measurements| aliasing(helper, measurements.plugin))
+            .transpose()?,
+        silence: asked(|measurements| measurements.silence)
+            .map(|measurements| silence(helper, measurements.plugin))
+            .transpose()?,
     })
 }
 
@@ -289,6 +552,9 @@ pub fn analyze(
     let plugin = &arguments.plugin;
     let named = plugin.target.is_some() || plugin.chain.is_some();
     if !named {
+        if arguments.aliasing || arguments.silence {
+            return Err(ToolError::message(MEASURE_WITHOUT_PLUGIN.to_owned()));
+        }
         if arguments.file.is_none() {
             return Err(ToolError::message(ANALYZE_NOTHING.to_owned()));
         }
@@ -301,7 +567,11 @@ pub fn analyze(
         helper,
         arguments.file.as_deref(),
         arguments.against.as_deref(),
-        named.then_some(plugin),
+        named.then_some(Measurements {
+            plugin,
+            aliasing: arguments.aliasing,
+            silence: arguments.silence,
+        }),
     )?;
     let written = if arguments.json {
         json::write(OUTPUT, &analysis, out)
@@ -367,6 +637,37 @@ fn write_analysis(analysis: &Analysis, out: &mut dyn Write) -> io::Result<()> {
             out,
             "  latency {} samples reported, {measured}, at {} Hz",
             latency.reported, latency.sample_rate
+        )?;
+    }
+    if let Some(aliasing) = &analysis.aliasing {
+        let [first, second] = aliasing.tones_hz;
+        match aliasing.tones_db {
+            None => writeln!(
+                out,
+                "  aliasing not measured: no main input and output, or no output"
+            )?,
+            Some(tones) => {
+                let loudest = match (aliasing.loudest_folded_hz, aliasing.loudest_folded_db) {
+                    (Some(hz), Some(db)) => format!(", loudest {db:.2} dBFS at {hz} Hz"),
+                    _ => String::new(),
+                };
+                writeln!(
+                    out,
+                    "  aliasing of {first} and {second} Hz at {} Hz: tones {tones:.2} dBFS, folded {}{loudest}",
+                    aliasing.sample_rate,
+                    level(aliasing.folded_db, "dBFS", "nothing"),
+                )?;
+            }
+        }
+    }
+    if let Some(silence) = &analysis.silence {
+        let ratio = silence.ratio.map_or(String::new(), |ratio| {
+            format!(", {ratio:.2} times the signal's")
+        });
+        writeln!(
+            out,
+            "  {} s of silence after {} s of signal, subnormal numbers kept: {:.1} ms, signal {:.1} ms{ratio}",
+            silence.seconds, silence.seconds, silence.silence_ms, silence.signal_ms
         )?;
     }
     Ok(())

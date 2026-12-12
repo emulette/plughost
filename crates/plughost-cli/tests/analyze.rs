@@ -160,3 +160,71 @@ fn an_effect_s_latency_is_reported_and_measured_and_an_instrument_s_reported() {
     let synth = analysis(&[plugins().join("plughost-test-synth.vst3").as_os_str()]);
     assert_eq!(synth["latency"]["measured"], Value::Null);
 }
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn aliasing_is_what_a_plugin_folds_back_of_two_high_tones() {
+    let aliasing = |plugin: &str| {
+        let target = plugins().join(plugin);
+        analysis(&[target.as_os_str(), "--aliasing".as_ref()])["aliasing"].clone()
+    };
+    // The delay passes the tones, each at half scale, as they are.
+    let delay = aliasing("plughost-test-delay.clap");
+    assert_eq!(delay["tones_hz"], serde_json::json!([18_500, 19_500]));
+    let tones = delay["tones_db"].as_f64().unwrap();
+    assert!((tones - 10.0 * 0.5f64.log10()).abs() < 0.01, "{delay:#}");
+    assert!(
+        delay["folded_db"].as_f64().is_none_or(|db| db < -100.0),
+        "{delay:#}"
+    );
+
+    // Squared, the tones give their second harmonics and their sum, at 37, 39 and 38 kHz, which
+    // fold to 11, 9 and 10 kHz: a quarter of full scale at 10 kHz and an eighth at the others.
+    let square = aliasing("plughost-test-square.clap");
+    let close = |value: &Value, expected: f64| (value.as_f64().unwrap() - expected).abs() < 0.01;
+    assert_eq!(square["loudest_folded_hz"], 10_000, "{square:#}");
+    assert!(
+        close(&square["loudest_folded_db"], 20.0 * 0.25f64.log10()),
+        "{square:#}"
+    );
+    let power = 0.25f64.powi(2) + 2.0 * 0.125f64.powi(2);
+    assert!(
+        close(&square["folded_db"], 10.0 * power.log10()),
+        "{square:#}"
+    );
+
+    // An instrument takes no tones.
+    let synth = aliasing("plughost-test-synth.vst3");
+    assert_eq!(synth["tones_db"], Value::Null);
+    assert_eq!(synth["folded_db"], Value::Null);
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn the_silence_after_a_signal_is_processed_with_subnormal_numbers_kept() {
+    // The fixture's level of its input decays below the normal numbers within about a second of
+    // silence and stays there, and every block it does it spins for 2 ms: at least 400 of the
+    // silence's 469 blocks of 1024 frames.
+    let target = plugins().join("plughost-test-subnormal-cost.clap");
+    let measured = analysis(&[target.as_os_str(), "--silence".as_ref()]);
+    let silence = &measured["silence"];
+    assert_eq!(silence["seconds"], 10);
+    assert!(
+        silence["silence_ms"].as_f64().unwrap() >= 800.0,
+        "{silence:#}"
+    );
+    assert!(silence["signal_ms"].as_f64().unwrap() > 0.0, "{silence:#}");
+    assert!(silence["ratio"].as_f64().unwrap() > 0.0, "{silence:#}");
+}
+
+#[test]
+fn aliasing_and_silence_need_a_plugin() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("file.wav");
+    write(&file, &[sine()]);
+    for measurement in ["--aliasing", "--silence"] {
+        let output = analyze(&["--file".as_ref(), file.as_os_str(), measurement.as_ref()]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(schema::parsed("analyze", &output.stdout)["error"].is_object());
+    }
+}

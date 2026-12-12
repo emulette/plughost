@@ -95,6 +95,9 @@ pub fn run() -> ExitCode {
         errors::report(USAGE);
         return ExitCode::from(2);
     };
+    if std::env::var_os(plughost_core::ipc::KEEP_SUBNORMALS_VARIABLE).is_some() {
+        plughost_formats::flush_subnormals(false);
+    }
     if let Err(error) = lifetime::watch_parent(parent) {
         errors::report(&error.to_string());
         return ExitCode::FAILURE;

@@ -1,5 +1,78 @@
 {
   "$defs": {
+    "Aliasing": {
+      "description": "A plugin's aliasing: what it makes of two tones at [`TONES`], each at half scale, at 48 kHz.\nThe levels are of sines, in dBFS, from the second second of output after the latency, through\na Hann window, on the output channel that folds the most. Each is `null` for a chain without\na main input and output, as an instrument, or one that outputs none of it.",
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/Class"
+        },
+        "folded_db": {
+          "description": "The products of the tones, up to the ninth order, that lie past the Nyquist frequency and\nfold back below it, together, leaving out those that fall where a product below it lies.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "loudest_folded_db": {
+          "description": "The loudest of them.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "loudest_folded_hz": {
+          "description": "The loudest of them, in Hz.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sample_rate": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "slot": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tones_db": {
+          "description": "The two tones in the output, together.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tones_hz": {
+          "description": "The tones played, in Hz.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "class",
+        "slot",
+        "sample_rate",
+        "tones_hz",
+        "tones_db",
+        "folded_db",
+        "loudest_folded_hz",
+        "loudest_folded_db"
+      ],
+      "type": "object"
+    },
     "Class": {
       "description": "A class a command ran, as each command's JSON output names it.",
       "properties": {
@@ -172,6 +245,65 @@
         "sample_peak"
       ],
       "type": "object"
+    },
+    "Silence": {
+      "description": "The time a plugin takes to process silence after a signal, with subnormal numbers kept: the\ntails of filters and reverbs decay into them, which costs a plugin that does not flush them\nitself. Times are in milliseconds of wall-clock time, the helper's round trips included.",
+      "properties": {
+        "block": {
+          "description": "Frames in each block processed.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "class": {
+          "$ref": "#/$defs/Class"
+        },
+        "ratio": {
+          "description": "`silence_ms` over `signal_ms`; `null` when the signal took no time the clock could tell.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sample_rate": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seconds": {
+          "description": "The seconds of signal, and then of silence.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "signal_ms": {
+          "description": "The time the signal took: a 1 kHz sine at a quarter of full scale, or for an instrument a\nnote held for half of it.",
+          "format": "double",
+          "type": "number"
+        },
+        "silence_ms": {
+          "description": "The time the silence after it took.",
+          "format": "double",
+          "type": "number"
+        },
+        "slot": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "class",
+        "slot",
+        "sample_rate",
+        "block",
+        "seconds",
+        "signal_ms",
+        "silence_ms",
+        "ratio"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -179,6 +311,16 @@
     {
       "description": "What `analyze` measured: each part `None` when not asked for.",
       "properties": {
+        "aliasing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Aliasing"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "compared": {
           "anyOf": [
             {
@@ -212,6 +354,16 @@
         "schema": {
           "const": 1
         },
+        "silence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Silence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "stable": {
           "const": false
         }
@@ -221,7 +373,9 @@
         "stable",
         "file",
         "compared",
-        "latency"
+        "latency",
+        "aliasing",
+        "silence"
       ],
       "title": "Analysis",
       "type": "object"

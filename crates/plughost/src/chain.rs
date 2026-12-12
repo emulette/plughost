@@ -115,8 +115,8 @@ impl From<PluginRef> for ChainSlot {
 }
 
 /// How [`Chain::spawn`] starts a chain: the host identity it presents to plugins, its timeouts,
-/// remote mode and helper environment, which recovered chains keep, and the canceller that ends
-/// its start. Start from [`SpawnOptions::default`] and set the fields to change.
+/// remote mode, helper environment and subnormal numbers, which recovered chains keep, and the
+/// canceller that ends its start. Start from [`SpawnOptions::default`] and set the fields to change.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SpawnOptions {
@@ -142,6 +142,11 @@ pub struct SpawnOptions {
     /// the same name wins. Recovered chains keep them. A name or value the system refuses, such
     /// as one with a NUL, fails the start with [`Error::HelperStart`].
     pub environment: Vec<(OsString, OsString)>,
+    /// Whether the chain's plugins process with subnormal numbers as they come, rather than
+    /// flushed to zero as audio hosts commonly run them (default: `false`). Kept, a plugin that
+    /// does not flush them itself pays their cost, which on x86-64 can be many times a block's
+    /// usual time, and can output them: for measuring that cost. Recovered chains keep it.
+    pub keep_subnormals: bool,
 }
 
 impl SpawnOptions {
@@ -154,6 +159,7 @@ impl SpawnOptions {
             remote: false,
             canceller: None,
             environment: Vec::new(),
+            keep_subnormals: false,
         }
     }
 }
@@ -220,13 +226,20 @@ impl Chain {
             .host
             .validate()
             .map_err(|error| Error::Input { slot: None, error })?;
+        let mut environment = options.environment.clone();
+        if options.keep_subnormals {
+            environment.push((
+                plughost_core::ipc::KEEP_SUBNORMALS_VARIABLE.into(),
+                OsString::from("1"),
+            ));
+        }
         start(
             helper,
             slots,
             &options.host,
             options.timeouts,
             options.remote,
-            &options.environment,
+            &environment,
             options.canceller.as_ref(),
         )
     }

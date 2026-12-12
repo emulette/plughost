@@ -1,6 +1,7 @@
 use clack_extensions::preset_discovery::prelude::*;
 use clack_plugin::prelude::PluginError;
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
+use std::path::PathBuf;
 pub struct Factory(ProviderDescriptor);
 impl Factory {
     pub fn new() -> Self {
@@ -36,10 +37,29 @@ impl PresetDiscoveryFactoryImpl for Factory {
                 flags: Flags::IS_FACTORY_CONTENT,
                 location: Location::Plugin,
             })?;
+            if let Some(path) = user_folder() {
+                indexer.declare_location(LocationInfo {
+                    name: c"User",
+                    flags: Flags::IS_USER_CONTENT,
+                    location: Location::File { path: &path },
+                })?;
+            }
             Ok(Presets)
         }))
     }
 }
+/// `plughost-test/presets` in the support folder installed plugins use: under `APPDATA` on
+/// Windows and `HOME` elsewhere.
+fn user_folder() -> Option<CString> {
+    let support = if cfg!(windows) {
+        PathBuf::from(std::env::var_os("APPDATA")?)
+    } else {
+        PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support")
+    };
+    let path = support.join("plughost-test/presets");
+    CString::new(path.to_str()?).ok()
+}
+
 struct Presets;
 impl ProviderImpl<'_> for Presets {
     fn get_metadata(

@@ -149,6 +149,17 @@ impl Found {
         state: Option<PluginState>,
         settings: &[ParameterSetting],
     ) -> Result<Opened, ToolError> {
+        self.open_with(helper, state, settings, &SpawnOptions::default())
+    }
+
+    /// As [`Found::open`], starting the chain with `options`.
+    pub fn open_with(
+        self,
+        helper: &Path,
+        state: Option<PluginState>,
+        settings: &[ParameterSetting],
+        options: &SpawnOptions,
+    ) -> Result<Opened, ToolError> {
         let mut definition = match &self.definition {
             Some(definition) => definition.chain.clone(),
             None => ChainDefinition::new(vec![
@@ -170,7 +181,7 @@ impl Found {
                         .find(|plugin| plugin.id() == id)
                         .cloned()
                 },
-                &SpawnOptions::default(),
+                options,
             )
             .map_err(|error| ToolError::new(CHAIN, &error))?;
         Ok(Opened {

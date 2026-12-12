@@ -15,7 +15,8 @@
 //! result code and the cause. An owner that processes plugins on a thread of its own gives them an
 //! [`AudioThread`], so the audio-thread calls they need between blocks run there too. Plugins
 //! process, reset and flush with subnormal numbers flushed to zero (MXCSR FTZ and DAZ on x86-64,
-//! FPCR.FZ on AArch64); the calling thread's mode is restored after each call.
+//! FPCR.FZ on AArch64), unless `flush_subnormals` keeps them; the calling thread's mode is
+//! restored after each call.
 //!
 //! The [overview](https://github.com/emulette/plughost/blob/v0.3.3/llms.txt) summarizes the
 //! isolation, threading and failure model.
@@ -36,6 +37,12 @@ mod exclusive;
     all(feature = "au", target_os = "macos")
 ))]
 mod float_mode;
+#[cfg(any(
+    feature = "clap",
+    feature = "vst3",
+    all(feature = "au", target_os = "macos")
+))]
+pub use float_mode::flush_subnormals;
 mod hosted;
 mod parameter_choices;
 #[cfg(any(

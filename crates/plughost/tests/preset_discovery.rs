@@ -13,6 +13,9 @@ const HANG_TIMEOUT: Duration = Duration::from_secs(1);
 fn bundle() -> PathBuf {
     plugins().join("plughost-test-presets.clap")
 }
+fn options() -> PresetQueryOptions {
+    PresetQueryOptions::default().with_timeout(TIMEOUT)
+}
 fn query(location: PresetLocation) -> PresetDiscoveryTarget {
     PresetDiscoveryTarget::new("com.studio.plughost.presets", location)
 }
@@ -27,13 +30,7 @@ fn an_invalid_target_is_refused_before_a_helper_starts() {
         PresetDiscoveryTarget::new("bad\0id", PresetLocation::Plugin),
     ] {
         assert!(matches!(
-            discover_presets(
-                &missing,
-                &bundle(),
-                &HostIdentity::default(),
-                &target,
-                TIMEOUT
-            ),
+            discover_presets(&missing, &bundle(), &target, &options()),
             Err(Error::Input {
                 slot: None,
                 error: InputError::PresetDiscoveryTarget,
@@ -81,16 +78,14 @@ fn output(chain: &mut Chain) -> Vec<f32> {
 #[test]
 #[ignore = "needs helper and test plugins"]
 fn provider_queries_are_isolated_and_failure_does_not_affect_live_chain() {
-    let identity = HostIdentity::default();
     let mut chain = make_chain();
-    let providers = preset_providers(&helper(), &bundle(), &identity, TIMEOUT).unwrap();
+    let providers = preset_providers(&helper(), &bundle(), &options()).unwrap();
     assert_eq!(providers.len(), 1);
     let presets = discover_presets(
         &helper(),
         &bundle(),
-        &identity,
         &query(PresetLocation::Plugin),
-        TIMEOUT,
+        &options(),
     )
     .unwrap();
     assert_eq!(presets.presets.len(), 2);
@@ -108,7 +103,8 @@ fn provider_queries_are_isolated_and_failure_does_not_affect_live_chain() {
         } else {
             TIMEOUT
         };
-        let error = discover_presets(&helper(), &bundle(), &identity, &query, timeout).unwrap_err();
+        let options = options().with_timeout(timeout);
+        let error = discover_presets(&helper(), &bundle(), &query, &options).unwrap_err();
         assert_eq!(error.kind(), kind, "{suffix}");
         if kind == FailureKind::State {
             // A provider query has no chain slot to name.
@@ -119,6 +115,29 @@ fn provider_queries_are_isolated_and_failure_does_not_affect_live_chain() {
         }
         assert_eq!(output(&mut chain), vec![1.0; 32]);
     }
+}
+#[test]
+#[ignore = "needs helper and test plugins"]
+fn a_provider_finds_its_support_folder_in_the_environment_given() {
+    let home = tempfile::tempdir().unwrap();
+    let (name, support) = if cfg!(windows) {
+        ("APPDATA", home.path().to_path_buf())
+    } else {
+        ("HOME", home.path().join("Library/Application Support"))
+    };
+    let options = options().with_environment(vec![(name.into(), home.path().into())]);
+    let providers = preset_providers(&helper(), &bundle(), &options).unwrap();
+    let user = PresetLocation::File {
+        path: support.join("plughost-test/presets"),
+    };
+    assert!(
+        providers[0]
+            .locations
+            .iter()
+            .any(|location| location.location == user),
+        "{:?}",
+        providers[0].locations
+    );
 }
 /// A path the helper protocol cannot carry: invalid UTF-8, or a lone UTF-16 surrogate.
 fn unencodable() -> PathBuf {
@@ -137,7 +156,6 @@ fn unencodable() -> PathBuf {
 #[test]
 #[ignore = "needs helper and test plugins"]
 fn unencodable_preset_paths_are_rejected_without_stopping_the_chain() {
-    let identity = HostIdentity::default();
     let mut chain = make_chain();
     let location = PresetLocation::File {
         path: unencodable(),
@@ -155,11 +173,11 @@ fn unencodable_preset_paths_are_rejected_without_stopping_the_chain() {
     assert!(chain.helper_monitor().exit_status().is_none());
     assert_eq!(output(&mut chain), vec![1.0; 32]);
     assert!(rejected(
-        preset_providers(&helper(), &unencodable(), &identity, TIMEOUT).map(|_| ()),
+        preset_providers(&helper(), &unencodable(), &options()).map(|_| ()),
         None
     ));
     assert!(rejected(
-        discover_presets(&helper(), &bundle(), &identity, &query(location), TIMEOUT).map(|_| ()),
+        discover_presets(&helper(), &bundle(), &query(location), &options()).map(|_| ()),
         None
     ));
 }
@@ -173,11 +191,10 @@ fn crawled_presets_load_through_the_file_they_were_found_in() {
     let discovery = discover_presets(
         &helper(),
         &bundle(),
-        &HostIdentity::default(),
         &query(PresetLocation::File {
             path: directory.path().to_owned(),
         }),
-        TIMEOUT,
+        &options(),
     )
     .unwrap();
     assert_eq!(discovery.presets.len(), 2);

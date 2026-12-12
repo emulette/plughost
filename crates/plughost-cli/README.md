@@ -505,7 +505,7 @@ when they could not.
 
 ```sh
 plughost analyze --file <file.wav> [--against <file.wav>] [--json]
-plughost analyze <target> | --chain <file> [--slot <index>] [--json]
+plughost analyze <target> | --chain <file> [--slot <index>] [--aliasing] [--silence] [--json]
 ```
 
 `--file` measures a WAV file: its integrated loudness by EBU R 128 in LUFS, and its largest true
@@ -521,11 +521,28 @@ loudest. A chain without a main input or output, such as an instrument or a MIDI
 reported latency alone, and one that reports more than ten seconds is refused. `--slot` names the
 class reported. The file and the latency may be measured in one call.
 
+`--aliasing` plays two tones at 18.5 and 19.5 kHz, each at half scale, through the chain at
+48 kHz, and reads its output for the second second after the latency through a Hann window: the
+level of the two tones, and of their products up to the ninth order that lie past the Nyquist
+frequency and fold back below it, together and the loudest, leaving out those that fall where a
+product below the Nyquist frequency lies. It reports the output channel that folds the most, and
+nothing for a chain without a main input and output. `--silence` starts the chain with subnormal
+numbers kept, rather than flushed to zero as plughost otherwise runs plugins, and times 10 seconds
+of a 1 kHz sine at a quarter of full scale, or of a note held for half of it for an instrument,
+then 10 seconds of silence, in blocks of 1024 frames: the tails of filters and reverbs decay into
+subnormal numbers, which cost a plugin that does not flush them itself. The times are wall-clock
+times with the helper's round trips, so compare plugins measured on one machine. Both report
+values and judge nothing.
+
 `--json` prints one object, schema 1 with `stable` `false`, with `file` (`path`, `sample_rate`,
 `channels`, `frames`, `loudness`, `null` for a file too quiet or shorter than 400 ms, and
 `true_peak` and `sample_peak`, `null` for silence), `compared` (`against`, `difference`, linear,
-`difference_db`, `null` when it is 0, and `null`) and `latency` (`class`, `slot`, `sample_rate`,
-`reported` and `measured`, `null` when not measured), each `null` when not asked for.
+`difference_db`, `null` when it is 0, and `null`), `latency` (`class`, `slot`, `sample_rate`,
+`reported` and `measured`, `null` when not measured), `aliasing` (`class`, `slot`, `sample_rate`,
+`tones_hz`, and `tones_db`, `folded_db`, `loudest_folded_hz` and `loudest_folded_db`, in dBFS,
+`null` when not measured or for silence) and `silence` (`class`, `slot`, `sample_rate`, `block`,
+`seconds`, `signal_ms`, `silence_ms` and `ratio`, the silence's time over the signal's), each
+`null` when not asked for.
 
 ## screenshot
 

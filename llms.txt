@@ -25,12 +25,15 @@ docs.rs; this file covers behaviour that spans several types.
   use `edit`: it opens the editor with nothing playing and no audio device, and ends when its window
   closes, even with stdin closed. `run` plays the plugin through the default output device, to hear
   it, and with `--midi-input <port>` and `--midi-output <port>` from and to MIDI ports. `--json`
-  prints one JSON object on stdout: `check`'s report, schema 2 and `stable: true`; or what each
-  other command did, such as what `render` wrote and what `run --seconds <n>` measured, each in its
-  own schema 1 and `stable: false`, so any release may change them. With `--json`, the commands but
+  prints one JSON object on stdout in its command's own schema: `check`'s report, or what each
+  other command did, such as what `render` wrote and what `run --seconds <n>` measured. The output
+  of `check`, `render`, `run`, `scan`, `list` and `params` is `stable: true`: within its schema a
+  release only adds fields and values, which a reader ignores when it does not know them; the
+  other commands' is `stable: false`, so any release may change it. With `--json`, the commands but
   `check` also print a failure as an `error` object. `scan` then `list` find installed plugins;
   `params`, `state` and `preset` read and write parameters, state files and presets; `analyze`
-  measures loudness, peaks, latency and whether two renders null; `screenshot` saves a PNG of the
+  measures loudness, peaks, latency, aliasing, the time to process silence and whether two
+  renders null; `screenshot` saves a PNG of the
   editor. `plughost mcp` serves these commands as the tools of an MCP server on stdio, each result
   the command's `--json` output, and keeps plugins open as handles between calls. Exit codes: 0 when
   the command passed, 1 when a `check` item failed (or warned, with `check --strict`) or, in `run`,
@@ -131,7 +134,10 @@ its arguments, starting with the helper executable.
   parameter its MIDI mapping (`IMidiMapping`) assigns to it; one without an assignment is dropped,
   unless a realtime endpoint made with `RealtimeConfig::with_midi_learn(true)` passes it, as live
   input, to the plugin's MIDI learn (`IMidiLearn`); program changes never reach it, nor does
-  offline processing. A version 2
+  offline processing. MPE (`RenderOptions::with_mpe`, `RealtimeConfig::with_mpe`,
+  `Process::set_mpe`), off by default, turns an MPE zone's notes into notes with IDs and their
+  channels' pitch bend, CC74 and pressure into the note expressions a VST3 plugin maps them to, and
+  gives a CLAP port that takes MIDI with MPE the notes that came as MIDI as MIDI. A version 2
   Audio Unit takes system exclusive data at the start of the block, whatever its offset. Each slot's
   routes take events from the chain's event inputs or the previous slot's collected outputs
   (`SlotEventConfig`). The chain's event outputs, in `produced`, are the last slot's.

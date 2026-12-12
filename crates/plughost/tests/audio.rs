@@ -348,32 +348,39 @@ fn replacing_a_slot_instance_keeps_its_bypass_unless_the_change_sets_it() {
 
 #[test]
 #[ignore = "needs helper and native routing fixtures"]
-fn plugins_process_with_subnormal_numbers_flushed_to_zero() {
+fn plugins_process_with_subnormal_numbers_flushed_to_zero_unless_the_chain_keeps_them() {
     // The delay fixtures multiply each delayed sample by their unit gain.
     let subnormal = f32::MIN_POSITIVE / 2.0;
     assert!(subnormal.is_subnormal());
-    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let mut chain = spawn(&[support::delay(format)]);
-        support::prepare(&mut chain);
+    let passes = |chain: &mut Chain, input: f32, expected: f32| {
+        let channel = vec![input; 2048];
         let options = RenderOptions::new(TailPolicy::Reported, 0.0);
-        for (input, expected) in [(0.25, 0.25), (subnormal, 0.0)] {
-            let channel = vec![input; 2048];
-            let rendered = render(
-                &mut chain,
-                &[&channel, &channel],
-                2048,
-                &Events::new(),
-                &options,
-            )
-            .unwrap();
+        let rendered = render(chain, &[&channel, &channel], 2048, &Events::new(), &options);
+        chain.reset().unwrap();
+        rendered
+            .unwrap()
+            .channels
+            .iter()
+            .all(|channel| channel.iter().all(|&sample| sample == expected))
+    };
+    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
+        for keep in [false, true] {
+            let mut options = SpawnOptions::default();
+            options.keep_subnormals = keep;
+            let slots = [ChainSlot::new(support::delay(format))];
+            let mut chain = Chain::spawn(&support::helper(), &slots, &options).unwrap();
+            support::prepare(&mut chain);
+            let expected = if keep { subnormal } else { 0.0 };
+            assert!(passes(&mut chain, 0.25, 0.25), "{format:?}");
             assert!(
-                rendered
-                    .channels
-                    .iter()
-                    .all(|channel| channel.iter().all(|&sample| sample == expected)),
-                "{format:?}: {input:e}"
+                passes(&mut chain, subnormal, expected),
+                "{format:?}, kept: {keep}"
             );
-            chain.reset().unwrap();
+            let mut recovered = chain.recover(&slots).unwrap();
+            assert!(
+                passes(&mut recovered, subnormal, expected),
+                "{format:?}, kept: {keep}, recovered"
+            );
         }
     }
 }

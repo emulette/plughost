@@ -54,10 +54,12 @@ pub enum Variant {
     MidiLearn,
     BusyProcess,
     SupportFolder,
+    Square,
+    SubnormalCost,
 }
 
 /// Module file name (without extension), class ID suffix, and plugin name of each variant.
-const VARIANTS: [(Variant, &str, u32, &str); 46] = [
+const VARIANTS: [(Variant, &str, u32, &str); 48] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -333,6 +335,18 @@ const VARIANTS: [(Variant, &str, u32, &str); 46] = [
         "plughost-test-support-folder",
         0x7900002E,
         "plughost test support folder",
+    ),
+    (
+        Variant::Square,
+        "plughost-test-square",
+        0x7900002F,
+        "plughost test square",
+    ),
+    (
+        Variant::SubnormalCost,
+        "plughost-test-subnormal-cost",
+        0x79000030,
+        "plughost test subnormal cost",
     ),
 ];
 

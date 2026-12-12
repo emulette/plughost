@@ -82,7 +82,7 @@ instrument, and `--events <file>` writes the events the instrument outputs to an
 `render --job <file>` renders a job file: a chain of plugins found in the scan cache, with its
 audio and MIDI files and automation. `scan` and `list` find installed plugins; `params`, `state`
 and `preset` read and write parameters, state files and presets; `analyze` measures loudness,
-peaks, latency and whether two renders null; `screenshot` saves the editor as a PNG file; and
+peaks, latency, aliasing, the time to process silence and whether two renders null; `screenshot` saves the editor as a PNG file; and
 `plughost mcp` serves the commands to an agent as the tools of an MCP server. The
 [command's README](https://github.com/emulette/plughost/blob/v0.3.3/crates/plughost-cli/README.md) lists every option.
 

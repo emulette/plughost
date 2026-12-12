@@ -72,6 +72,8 @@ pub const JOB: &str = "could not read the render job";
 pub const ARGUMENTS: &str = "give a target, an input and an output, or --job";
 pub const NO_TARGET_OR_CHAIN: &str = "give a target or --chain";
 pub const ANALYZE_NOTHING: &str = "give --file, a target or --chain";
+pub const MEASURE_WITHOUT_PLUGIN: &str =
+    "--aliasing and --silence measure a plugin: give a target or --chain";
 pub const LOUDNESS: &str = "could not measure the loudness or the true peak";
 pub const NULL_MISMATCH: &str = "the files differ in channels or rate";
 pub const NULL_CHANNELS: &str = "channels at";

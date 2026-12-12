@@ -53,7 +53,11 @@
 //! `midi-learn` also implements `IMidiLearn` and saves the live MIDI controllers it was given as
 //! its controller state (`midi_learn.rs`). `busy-process` makes the CLAP side spin for
 //! [`BUSY_FOR`] in every process call, without sleeping, so that each block takes that long to
-//! process.
+//! process. The CLAP side of `square` outputs the square of its delayed output, which folds the
+//! harmonics of high tones back below the Nyquist frequency. The CLAP side of `subnormal-cost`
+//! keeps a level of its input that decays by [`SUBNORMAL_DECAY`] a sample, which after the input
+//! ends stays at a subnormal number unless those are flushed to zero, and spins for
+//! [`SUBNORMAL_COST`] in each process call while it does.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is
@@ -119,6 +123,10 @@ pub const SLOW_FOR: std::time::Duration = std::time::Duration::from_millis(25);
 /// The `busy-process` variant's CLAP side spins this long in every process call: well within a
 /// realtime quantum of 128 frames or more at 48 kHz.
 pub const BUSY_FOR: std::time::Duration = std::time::Duration::from_millis(1);
+/// The `subnormal-cost` variant's decay of its level a sample, and how long it spins in a process
+/// call while its level is subnormal.
+pub const SUBNORMAL_DECAY: f32 = 0.999;
+pub const SUBNORMAL_COST: std::time::Duration = std::time::Duration::from_millis(2);
 /// The gain the `block-steps` variant's CLAP side applies in every other block.
 pub const BLOCK_STEP: f32 = 0.99;
 /// The gain the `hot` variant's CLAP side adds, which takes the test tones above +24 dBFS.

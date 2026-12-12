@@ -308,6 +308,12 @@ fn an_agent_scans_checks_sets_renders_measures_and_pictures_plugins_through_mcp_
         ],
     );
     assert_eq!(analysis["compared"]["null"], true, "{analysis:#}");
+    let square = plugins().join("plughost-test-square.clap");
+    let measured = client.command("analyze", &[&square, "--aliasing".as_ref()]);
+    assert_eq!(
+        measured["aliasing"]["loudest_folded_hz"], 10_000,
+        "{measured:#}"
+    );
 
     let opened = client.call(
         "open",
