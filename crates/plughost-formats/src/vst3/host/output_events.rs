@@ -31,7 +31,9 @@ type Sounding = HashMap<i32, (usize, u8, u8)>;
 struct Output {
     /// One block's room, reserved: adding an event allocates nothing.
     events: Events,
-    /// The notes and pedals the plugin holds, which keep room for their releases.
+    /// The notes and pedals the plugin holds, which keep room for their releases. It follows
+    /// what the plugin sent, delivered or not: the plugin ends the notes it started in a block
+    /// that then failed, and those releases keep their room.
     ledger: NoteLedger,
     /// Events the block's room could not take, since the last call.
     refused: u64,

@@ -102,3 +102,32 @@ fn the_bypass_state_reads_the_bypass_parameter_alone() {
     assert_eq!(plugin.bypass().unwrap().enabled, Some(false));
     assert_eq!(plugin.parameter_details(GAIN_READS).unwrap().value, before);
 }
+
+#[test]
+#[ignore = "needs routing CLAP fixture"]
+fn events_that_grow_receive_the_plugins_output() {
+    let plugin = prepared();
+    let input = [0.0f32; FRAMES];
+    let (mut left, mut right) = ([0.0f32; FRAMES], [0.0f32; FRAMES]);
+    let mut produced = Events::new();
+    plugin
+        .processor()
+        .process_audio_f32(
+            &BlockContext::new(FRAMES),
+            &[&input, &input],
+            &mut [&mut left, &mut right],
+            &[],
+            &Events::from_iter([Event::note_on(3, 0, 60, 100)]),
+            &mut produced,
+        )
+        .unwrap();
+    // The fixture moves the note up an octave and adds a controller with its key.
+    assert_eq!(
+        produced,
+        [
+            Event::note_on(3, 0, 72, 100),
+            Event::control_change(3, 0, 20, 60)
+        ]
+    );
+    assert_eq!(plugin.processor().take_refused_events(), 0);
+}

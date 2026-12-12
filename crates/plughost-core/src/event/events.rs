@@ -72,6 +72,16 @@ impl Events {
         }
     }
 
+    /// Reserves room for one block's events and system exclusive bytes in all, allocating only
+    /// when less is reserved, as for events that did not come from [`Events::for_block`].
+    #[doc(hidden)]
+    pub fn reserve_block(&mut self) {
+        self.records
+            .reserve(MAX_BLOCK_EVENTS.saturating_sub(self.records.len()));
+        self.sysex
+            .reserve(MAX_BLOCK_SYSEX_BYTES.saturating_sub(self.sysex.len()));
+    }
+
     /// As [`Events::for_block`], failing instead of aborting when the room cannot be allocated.
     ///
     /// # Errors

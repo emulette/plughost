@@ -422,7 +422,8 @@ macro_rules! audio_process {
             /// later slot or an event output, more events than one block holds, the block goes
             /// on: the notes and pedals already let through keep room for their releases, which
             /// go out in place, and new notes and other events are refused once the room left
-            /// is theirs. A refused note's note off is refused with it. Each slot's refused
+            /// is theirs. A refused note's note off is no release the ledger keeps room for: it
+            /// goes out only where room is left, as other events do. Each slot's refused
             /// events count in a warning in [`Chain::take_diagnostics`], and in
             /// [`crate::RealtimeStatus::dropped_events`] while the realtime endpoint runs. A
             /// plugin whose native form of a later slot's events outgrows its block fails it,

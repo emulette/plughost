@@ -30,21 +30,29 @@ struct Collected {
     partial: Vec<Partial>,
     /// One block's room, reserved: collecting allocates nothing for the events.
     events: Events,
-    /// The notes and pedals the unit holds, which keep room for their releases.
+    /// The notes and pedals the unit holds, which keep room for their releases. It follows what
+    /// the unit sent, delivered or not: the unit ends the notes it started in a block that then
+    /// failed, and those releases keep their room.
     ledger: NoteLedger,
     /// Messages the blocks' room could not take, since the last call.
     refused: u64,
 }
 
-/// A system exclusive message longer than a block's system exclusive bytes, which is dropped.
-#[derive(Debug, PartialEq, Eq)]
-struct Oversized;
+/// What splitting a call's bytes left out: messages with no event form, and system exclusive
+/// messages longer than a block's system exclusive bytes, which are dropped.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Skipped {
+    unconvertible: u64,
+    oversized: u64,
+}
 
 /// A system exclusive message a call started and a later one may end, in room reserved for one
 /// block's system exclusive bytes so that joining it allocates nothing.
 #[derive(Default)]
 struct Partial {
     open: bool,
+    /// A message too long for the block is being skipped to its end.
+    dropping: bool,
     bytes: Vec<u8>,
 }
 
@@ -54,7 +62,11 @@ impl Partial {
         bytes
             .try_reserve_exact(MAX_BLOCK_SYSEX_BYTES)
             .map_err(|_| AuError::ProcessingStorage)?;
-        Ok(Partial { open: false, bytes })
+        Ok(Partial {
+            open: false,
+            dropping: false,
+            bytes,
+        })
     }
 
     fn start(&mut self, status: u8) {
@@ -65,6 +77,7 @@ impl Partial {
 
     fn close(&mut self) {
         self.open = false;
+        self.dropping = false;
         self.bytes.clear();
     }
 }
@@ -133,13 +146,10 @@ impl Output {
                     collected.push(Event::new(offset, data).on_port(usize::from(cable)))
                 });
                 collected.partial[index] = partial;
-                match result {
-                    Ok(skipped) if skipped > 0 => {
-                        unconvertible.fetch_add(skipped, Ordering::Relaxed);
-                    }
-                    Ok(_) => {}
-                    Err(Oversized) => collected.refused += 1,
+                if result.unconvertible > 0 {
+                    unconvertible.fetch_add(result.unconvertible, Ordering::Relaxed);
                 }
+                collected.refused += result.oversized;
                 0
             },
         );
@@ -190,17 +200,36 @@ impl Output {
 /// exclusive messages, following running status. A system exclusive message the bytes do not end
 /// stays open in `sysex` and goes on with the next call's bytes. Real-time messages inside a
 /// system exclusive or other message come out as they arrive, so before the message that holds
-/// them, when `EventData::Midi` carries them; the others are skipped. A message that cannot fit the
-/// block's system exclusive budget, including its terminator, is discarded with [`Oversized`]. Returns how many messages had no such form (the other system common and real-time
-/// messages, or malformed bytes, which end the stream).
-fn split(
-    mut bytes: &[u8],
-    sysex: &mut Partial,
-    mut each: impl FnMut(EventData<'_>),
-) -> Result<u64, Oversized> {
-    let mut unconvertible = 0;
+/// them, when `EventData::Midi` carries them; the others are skipped. A system exclusive message
+/// that cannot fit the block's system exclusive budget, including its terminator, is skipped to
+/// its end, in this call or a later one, and the messages after it come out. Returns how many
+/// messages had no such form (the other system common and real-time messages, or malformed
+/// bytes, which end the stream), and how many were too long.
+fn split(mut bytes: &[u8], sysex: &mut Partial, mut each: impl FnMut(EventData<'_>)) -> Skipped {
+    let mut skipped = Skipped::default();
     let mut running = None;
     while let Some(&first) = bytes.first() {
+        if sysex.dropping {
+            let data = bytes
+                .iter()
+                .position(|&byte| byte >= 0x80)
+                .unwrap_or(bytes.len());
+            bytes = &bytes[data..];
+            match bytes.first() {
+                Some(0xF7) => {
+                    sysex.dropping = false;
+                    bytes = &bytes[1..];
+                }
+                Some(&real_time @ 0xF8..) => {
+                    skipped.unconvertible += emit_real_time(real_time, &mut each);
+                    bytes = &bytes[1..];
+                }
+                // Another status byte ends the message, as it does any system exclusive.
+                Some(_) => sysex.dropping = false,
+                None => {}
+            }
+            continue;
+        }
         if sysex.open {
             let message = &mut sysex.bytes;
             let data = bytes
@@ -210,7 +239,9 @@ fn split(
             // Leave room for F7 before copying data, even when a clock follows this chunk.
             if message.len().saturating_add(data) >= MAX_BLOCK_SYSEX_BYTES {
                 sysex.close();
-                return Err(Oversized);
+                sysex.dropping = true;
+                skipped.oversized += 1;
+                continue;
             }
             message.extend_from_slice(&bytes[..data]);
             bytes = &bytes[data..];
@@ -220,15 +251,16 @@ fn split(
                     bytes = &bytes[1..];
                 }
                 Some(&real_time @ 0xF8..) => {
-                    unconvertible += emit_real_time(real_time, &mut each);
+                    skipped.unconvertible += emit_real_time(real_time, &mut each);
                     bytes = &bytes[1..];
                     continue;
                 }
                 Some(_) => {
                     sysex.close();
-                    return Ok(unconvertible + 1);
+                    skipped.unconvertible += 1;
+                    return skipped;
                 }
-                None => return Ok(unconvertible),
+                None => return skipped,
             }
             each(EventData::SysEx(&sysex.bytes));
             sysex.close();
@@ -237,7 +269,10 @@ fn split(
         let (status, rest) = match (first, running) {
             (0x80.., _) => (first, &bytes[1..]),
             (_, Some(status)) => (status, bytes),
-            _ => return Ok(unconvertible + 1),
+            _ => {
+                skipped.unconvertible += 1;
+                return skipped;
+            }
         };
         if status == 0xF0 {
             sysex.start(status);
@@ -253,7 +288,7 @@ fn split(
             _ => running,
         };
         let Some(length) = midi_length(status) else {
-            unconvertible += 1;
+            skipped.unconvertible += 1;
             let data = match status {
                 0xF1 | 0xF3 => 1,
                 _ => 0,
@@ -272,16 +307,19 @@ fn split(
                     filled += 1;
                 }
                 Some(&real_time @ 0xF8..) => {
-                    unconvertible += emit_real_time(real_time, &mut each);
+                    skipped.unconvertible += emit_real_time(real_time, &mut each);
                 }
-                _ => return Ok(unconvertible + 1),
+                _ => {
+                    skipped.unconvertible += 1;
+                    return skipped;
+                }
             }
             bytes = &bytes[1..];
         }
         each(EventData::Midi(message));
         running = follows;
     }
-    Ok(unconvertible)
+    skipped
 }
 
 /// Emits a real-time message that may come between any two bytes, even within another message,
@@ -303,9 +341,9 @@ mod tests {
         let mut found = Events::new();
         let skipped = split(bytes, &mut Partial::default(), |data| {
             found.push(Event::new(0, data)).unwrap()
-        })
-        .unwrap();
-        (found, skipped)
+        });
+        assert_eq!(skipped.oversized, 0);
+        (found, skipped.unconvertible)
     }
 
     #[test]
@@ -428,8 +466,7 @@ mod tests {
         ] {
             split(bytes, &mut sysex, |data| {
                 found.push(Event::new(0, data)).unwrap()
-            })
-            .unwrap();
+            });
         }
         assert_eq!(
             found,
@@ -444,22 +481,38 @@ mod tests {
     }
 
     #[test]
-    fn system_exclusive_beyond_the_block_budget_is_rejected_without_emitting() {
+    fn system_exclusive_beyond_the_block_budget_is_skipped_and_what_follows_comes_out() {
         let mut sysex = Partial::default();
         let mut found = Events::new();
+        let mut push = |data: EventData<'_>| found.push(Event::new(0, data)).unwrap();
         let start = [0xF0, 1];
-        let rest = vec![2; MAX_BLOCK_SYSEX_BYTES];
-        split(&start, &mut sysex, |data| {
-            found.push(Event::new(0, data)).unwrap()
-        })
-        .unwrap();
-        assert!(matches!(
-            split(&rest, &mut sysex, |data| found
-                .push(Event::new(0, data))
-                .unwrap()),
-            Err(Oversized)
-        ));
-        assert!(!sysex.open);
-        assert!(found.is_empty());
+        let mut rest = vec![2; MAX_BLOCK_SYSEX_BYTES];
+        // A clock inside the dropped message, and a note off after it in the same call.
+        rest.extend([0xF8, 2, 0xF7, 0x80, 60, 0]);
+        assert_eq!(split(&start, &mut sysex, &mut push), Skipped::default());
+        assert_eq!(
+            split(&rest, &mut sysex, &mut push),
+            Skipped {
+                unconvertible: 0,
+                oversized: 1
+            }
+        );
+        // One that goes on into the next call is skipped there too.
+        let long = vec![3; MAX_BLOCK_SYSEX_BYTES];
+        split(&[0xF0], &mut sysex, &mut push);
+        assert_eq!(split(&long, &mut sysex, &mut push).oversized, 1);
+        assert_eq!(
+            split(&[4, 0xF7, 0x90, 61, 1], &mut sysex, &mut push),
+            Skipped::default()
+        );
+        assert!(!sysex.open && !sysex.dropping);
+        assert_eq!(
+            found,
+            [
+                Event::midi(0, [0xF8, 0, 0]),
+                Event::new(0, EventData::Midi([0x80, 60, 0])),
+                Event::new(0, EventData::Midi([0x90, 61, 1])),
+            ]
+        );
     }
 }

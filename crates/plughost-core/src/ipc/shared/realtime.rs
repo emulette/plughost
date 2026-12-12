@@ -677,17 +677,20 @@ impl Ring {
     /// Reads only the events of quantum `sequence` of `generation` into the room `produced` has
     /// reserved, as the callback does for a quantum completed after it played the fallback in
     /// its place. `None` while the worker has not completed it; otherwise how many events were
-    /// left out for want of room, and none read for a failed quantum.
+    /// left out, for want of room here or because the worker refused them, and none read for a
+    /// failed quantum.
     pub fn read_events(
         &mut self,
         generation: u64,
         sequence: u64,
         event_ports: usize,
         produced: &mut Events,
-    ) -> io::Result<Option<usize>> {
+    ) -> io::Result<Option<u64>> {
         produced.clear();
-        self.read_lane_events(generation, sequence, |lane, submission, count| {
-            lane.read_output_events_within_capacity(submission, count, event_ports, produced)
+        self.read_lane_events(generation, sequence, |lane, submission, count, refused| {
+            let skipped =
+                lane.read_output_events_within_capacity(submission, count, event_ports, produced)?;
+            Ok(skipped as u64 + refused)
         })
     }
 
@@ -700,21 +703,23 @@ impl Ring {
         index: usize,
         event_ports: usize,
         events: &mut Events,
-    ) -> io::Result<Option<usize>> {
+    ) -> io::Result<Option<u64>> {
         events.clear();
-        self.read_lane_events(generation, sequence, |lane, submission, _| {
-            lane.read_slot_events_within_capacity(submission, index, event_ports, events)
+        self.read_lane_events(generation, sequence, |lane, submission, _, _| {
+            let skipped =
+                lane.read_slot_events_within_capacity(submission, index, event_ports, events)?;
+            Ok(skipped as u64)
         })
     }
 
     /// Reads events of a completed quantum's lane with `read`, given the lane's output
-    /// submission and the chain's event count.
+    /// submission, the chain's event count and the events the worker refused.
     fn read_lane_events(
         &mut self,
         generation: u64,
         sequence: u64,
-        read: impl FnOnce(&mut SharedAudio, Submission, usize) -> io::Result<usize>,
-    ) -> io::Result<Option<usize>> {
+        read: impl FnOnce(&mut SharedAudio, Submission, usize, u64) -> io::Result<u64>,
+    ) -> io::Result<Option<u64>> {
         let lane = self.lane(sequence);
         let header = self.control.header(lane, true);
         if !self.published(header, generation, sequence) {
@@ -734,7 +739,8 @@ impl Ring {
             automation: 0,
             events: count,
         };
-        let skipped = read(&mut self.lanes[lane], submission, count)?;
+        let refused = control.word(header + REFUSED).load(Ordering::Relaxed);
+        let skipped = read(&mut self.lanes[lane], submission, count, refused)?;
         // As in `read`.
         fence(Ordering::Acquire);
         if !self.published(header, generation, sequence) {

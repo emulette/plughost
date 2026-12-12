@@ -290,7 +290,7 @@ impl RealtimeEndpoint {
                     kept += 1;
                 }
                 Ok(Some(skipped)) => {
-                    dropped += skipped as u64 + set_aside(&self.scratch, &mut self.late);
+                    dropped += skipped + set_aside(&self.scratch, &mut self.late);
                     for (index, (&(_, ports), late)) in self
                         .output_slots
                         .iter()
@@ -305,7 +305,7 @@ impl RealtimeEndpoint {
                             ports,
                             &mut self.scratch,
                         ) {
-                            dropped += skipped as u64 + set_aside(&self.scratch, late);
+                            dropped += skipped + set_aside(&self.scratch, late);
                         }
                     }
                 }
@@ -336,7 +336,7 @@ impl RealtimeEndpoint {
                 self.event_outputs,
                 &mut self.scratch,
             ) {
-                dropped += (self.scratch.len() + skipped) as u64;
+                dropped += self.scratch.len() as u64 + skipped;
                 for (index, &(_, ports)) in self.output_slots.iter().enumerate() {
                     if let Ok(Some(skipped)) = self.ring.read_slot_events(
                         self.generation,
@@ -345,7 +345,7 @@ impl RealtimeEndpoint {
                         ports,
                         &mut self.scratch,
                     ) {
-                        dropped += (self.scratch.len() + skipped) as u64;
+                        dropped += self.scratch.len() as u64 + skipped;
                     }
                 }
             }
@@ -482,7 +482,7 @@ impl RealtimeEndpoint {
                         ports,
                         events,
                     ) {
-                        Ok(Some(skipped)) => dropped += skipped as u64,
+                        Ok(Some(skipped)) => dropped += skipped,
                         _ => {
                             produced.clear();
                             self.slot_events.iter_mut().for_each(Events::clear);

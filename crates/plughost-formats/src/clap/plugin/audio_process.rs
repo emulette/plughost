@@ -10,6 +10,8 @@ impl Processor {
         produced: &mut plughost_core::Events,
     ) -> Result<(), ClapError> {
         produced.clear();
+        // The plugin's events are admitted straight into `produced`, within its reserved room.
+        produced.reserve_block();
         let mut engine = lock(&self.engine);
         let Engine {
             processor: Some(processor),

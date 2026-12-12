@@ -278,7 +278,6 @@ fn run<S: WireSample>(
         }
         event_buffers.send(slot);
     }
-    state.events_plan.output(state.event_buffers);
     for (slot, (processor, timing)) in state
         .processors
         .iter()
@@ -302,6 +301,8 @@ fn run<S: WireSample>(
             Err((slot, failure)) => return sink.fail(Some(slot), failure),
         }
     };
+    // The outputs' ledgers follow only what a completed block delivers.
+    state.events_plan.output(state.event_buffers);
     state.event_buffers.complete();
     state
         .storage

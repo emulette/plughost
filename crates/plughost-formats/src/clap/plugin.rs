@@ -131,7 +131,9 @@ struct Prepared {
     parameters: Arc<ParameterCache>,
     /// The plugin's output notes with IDs.
     sounding: output_events::Sounding,
-    /// The notes and pedals the plugin's output holds.
+    /// The notes and pedals the plugin's output holds, which keep room for their releases. It
+    /// follows what the plugin sent, delivered or not: the plugin ends the notes it started in a
+    /// block that then failed, and those releases keep their room.
     ledger: NoteLedger,
     /// Output events the blocks' room could not take, since the last call.
     refused: u64,

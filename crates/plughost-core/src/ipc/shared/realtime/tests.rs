@@ -121,6 +121,10 @@ fn a_quantum_travels_to_the_worker_and_back_with_its_events() {
     ));
     assert_eq!(output, [vec![1.0; 8], vec![2.0; 8]]);
     assert_eq!(produced, [note, sysex]);
+    // A callback that missed it reads its events alone, counting those the worker refused.
+    let mut late = Events::for_block();
+    assert_eq!(owner.read_events(4, 1, 1, &mut late).unwrap(), Some(3));
+    assert_eq!(late, [note, sysex]);
     // Another generation's reader does not take it.
     assert_eq!(
         owner
