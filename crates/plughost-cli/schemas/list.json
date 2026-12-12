@@ -84,7 +84,7 @@
           "const": 1
         },
         "stable": {
-          "const": false
+          "const": true
         }
       },
       "required": [
@@ -106,7 +106,7 @@
           "const": 1
         },
         "stable": {
-          "const": false
+          "const": true
         }
       },
       "required": [

@@ -45,8 +45,8 @@ use midi::Ports;
 /// The schema of `run --json`'s output, counted apart from the other commands'
 /// schemas, and whether it keeps to it.
 pub const OUTPUT: Output = Output {
-    schema: 1,
-    stable: false,
+    schema: 2,
+    stable: true,
 };
 
 /// Seconds between snapshots of a chain that is well.
@@ -76,6 +76,11 @@ pub struct Arguments {
     /// learn, as from a MIDI input port
     #[arg(long)]
     midi_learn: bool,
+    /// Take the MIDI input's MPE as per-note expression where the plugin has it: for a VST3
+    /// plugin with note expressions, each note of an MPE zone with its own bend, CC74 and
+    /// pressure, and for a CLAP plugin whose note input takes MIDI with MPE, the notes as MIDI
+    #[arg(long)]
+    mpe: bool,
     /// WAV file effects process, looped; a tone without one
     #[arg(long, value_name = "WAV")]
     input: Option<PathBuf>,
@@ -366,7 +371,11 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         .prepare_audio(&config)
         .map_err(|error| chain_error(&error))?;
     let endpoint = chain
-        .realtime_endpoint(&RealtimeConfig::new(quantum).with_midi_learn(arguments.midi_learn))
+        .realtime_endpoint(
+            &RealtimeConfig::new(quantum)
+                .with_midi_learn(arguments.midi_learn)
+                .with_mpe(arguments.mpe),
+        )
         .map_err(|error| chain_error(&error))?;
     let latency = chain
         .start_realtime()
@@ -985,6 +994,8 @@ mod tests {
                 late: 0,
                 missed: 3,
                 overflows: 0,
+                dropped_events: 0,
+                late_events: 1,
                 helper_cpu_percent: 2.5,
                 editor_frames: None,
             }),
@@ -1002,8 +1013,8 @@ mod tests {
         assert_eq!(
             written,
             serde_json::json!({
-                "schema": 1,
-                "stable": false,
+                "schema": 2,
+                "stable": true,
                 "target": "plugin.clap",
                 "class": {
                     "id": "class",
@@ -1046,6 +1057,8 @@ mod tests {
                     "late": 0,
                     "missed": 3,
                     "overflows": 0,
+                    "dropped_events": 0,
+                    "late_events": 1,
                     "helper_cpu_percent": 2.5,
                 },
                 "recoveries": 1,

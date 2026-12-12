@@ -26,6 +26,10 @@ impl<S: Sample> Process<S> for Plugin {
         self.config().ok_or(ClapError::NotPrepared)?;
         Ok(())
     }
+    fn set_mpe(&mut self, enabled: bool) -> Result<(), Error> {
+        lock(&self.engine).mpe = enabled;
+        Ok(())
+    }
     fn validate_events(&mut self, events: &plughost_core::Events) -> Result<(), Error> {
         let engine = lock(&self.engine);
         let prepared = engine.prepared.as_ref().ok_or(ClapError::NotPrepared)?;

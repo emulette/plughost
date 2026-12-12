@@ -41,8 +41,9 @@ use super::buffers::AudioBuffers;
 use super::errors::Vst3Error;
 use super::host::{ComponentHandler, EventList, OutputEventList, ParameterChanges, ParameterInput};
 use super::input_notes::InputNotes;
-use super::instance::{Instance, MidiAssignment, midi_assignments};
+use super::instance::{Instance, MidiAssignment, midi_assignments, physical_ui_mappings};
 use super::midi_learn::LiveControllers;
+use super::mpe::{MAX_EXPANSION, MpeInput};
 use super::note_expression;
 use super::parameter_cache::ParameterCache;
 
@@ -58,6 +59,8 @@ pub(crate) struct Engine {
     /// Where blocks queue the controllers no MIDI mapping assigns, for a controller that
     /// implements MIDI learn (see `BlockProcessor::set_midi_learn`).
     pub midi_learn: Option<Arc<LiveControllers>>,
+    /// Whether the application turned MPE on (see `BlockProcessor::set_mpe`).
+    pub mpe: bool,
 }
 
 pub(crate) struct Prepared {
@@ -104,6 +107,10 @@ pub(crate) struct Prepared {
     event_buses: usize,
     /// MIDI controller assignments by (event bus, channel, controller number).
     pub midi_assignments: HashMap<(u8, u8, u8), MidiAssignment>,
+    /// MPE, for a plugin with note expressions.
+    pub mpe: Option<Box<MpeInput>>,
+    /// What an event the MPE takes becomes.
+    expanded: Vec<plughost_core::Event<'static>>,
 }
 
 /// A parameter's last point sent to the processor: its value (NaN when unknown) and the block
@@ -147,6 +154,21 @@ pub(crate) fn lock(engine: &Shared) -> MutexGuard<'_, Engine> {
 }
 
 impl Engine {
+    /// Turns MPE on or off, unless it already is (see `BlockProcessor::set_mpe`).
+    pub fn set_mpe(&mut self, enabled: bool) {
+        if self.mpe == enabled {
+            return;
+        }
+        self.mpe = enabled;
+        if let Some(mpe) = self
+            .prepared
+            .as_mut()
+            .and_then(|prepared| prepared.mpe.as_mut())
+        {
+            mpe.set(enabled);
+        }
+    }
+
     pub fn instance(&self) -> Result<&Instance, Vst3Error> {
         self.instance.as_deref().ok_or(Vst3Error::Closed)
     }
@@ -208,7 +230,7 @@ impl Engine {
         let output_events = ComWrapper::new(OutputEventList::new()?);
         let automation = scratch(limit)?;
         let queued = scratch(2 * limit)?;
-        let inputs = scratch(limit)?;
+        let inputs = scratch(2 * limit)?;
         let mut setup = ProcessSetup {
             processMode: process_mode(config.mode).unwrap_or_default(),
             symbolicSampleSize: sample_size,
@@ -223,6 +245,9 @@ impl Engine {
         let event_inputs = instance.activate_events(&config.events)?;
         let event_buses = instance.event_buses();
         let midi_assignments = midi_assignments(&instance.controller, parameters, &event_inputs);
+        let mpe = physical_ui_mappings(&instance.controller, event_buses)
+            .map(|gestures| Box::new(MpeInput::new(gestures, self.mpe)));
+        let expanded = scratch(if mpe.is_some() { MAX_EXPANSION } else { 0 })?;
         // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         let result = unsafe { instance.component.setActive(1) };
         if result != kResultOk {
@@ -276,6 +301,8 @@ impl Engine {
             event_inputs,
             event_buses,
             midi_assignments,
+            mpe,
+            expanded,
         });
         Ok(audio_buses)
     }
@@ -330,6 +357,9 @@ impl Engine {
         if let Some(prepared) = &mut self.prepared {
             prepared.notes.clear();
             prepared.output_events.forget_notes();
+            if let Some(mpe) = &mut prepared.mpe {
+                mpe.end_notes();
+            }
             prepared.latency = latency;
             prepared.tail = tail;
         }
@@ -627,6 +657,10 @@ impl Processor {
         lock(&self.engine).restart_deferred = deferred;
     }
 
+    pub(crate) fn set_mpe(&self, enabled: bool) {
+        lock(&self.engine).set_mpe(enabled);
+    }
+
     pub(crate) fn set_midi_learn(&self, enabled: bool) {
         if let Some(learn) = &lock(&self.engine).midi_learn {
             learn.set_enabled(enabled);
@@ -797,6 +831,9 @@ impl Prepared {
             }
         }
         self.inputs.clear();
+        if let Some(mpe) = &mut self.mpe {
+            mpe.commit();
+        }
         while let Some(&(index, offset, value)) = self.automation.get(staged) {
             self.push_point(changes, index, offset, value);
             staged += 1;
@@ -810,54 +847,80 @@ impl Prepared {
     fn stage_inputs(&mut self, events: &plughost_core::Events) -> usize {
         self.inputs.clear();
         self.undelivered_system = 0;
+        if let Some(mpe) = &mut self.mpe {
+            mpe.begin();
+        }
         if events.is_empty() {
             return 0;
         }
         self.counted.copy_from(&self.notes);
         let mut count = 0;
+        let mut expanded = std::mem::take(&mut self.expanded);
         for event in events {
             if matches!(event.data, EventData::Midi([0xF0..=0xFF, _, _])) {
                 self.undelivered_system += 1;
                 continue;
             }
-            let Some(native) = self.translate(&event) else {
-                continue;
-            };
-            self.inputs.push((event.offset, native));
-            match native {
-                NativeInput::Note(note) => match u32::from(note.r#type) {
-                    NOTE_ON => {
-                        // SAFETY: `native` built this event with this type, so this union field is
-                        // the one set.
-                        let on = unsafe { note.__field0.noteOn };
-                        self.counted
-                            .note_on(note.busIndex, on.channel, on.pitch, on.noteId);
-                        count += 1;
-                    }
-                    NOTE_OFF => {
-                        // SAFETY: `native` built this event with this type, so this union field is
-                        // the one set.
-                        let off = unsafe { note.__field0.noteOff };
-                        self.counted.note_off(
-                            note.busIndex,
-                            off.channel,
-                            off.pitch,
-                            off.noteId,
-                            |_| count += 1,
-                        );
-                    }
-                    _ => count += 1,
-                },
-                NativeInput::KeyExpression(expression, channel, pitch) => {
-                    count += self
-                        .counted
-                        .ids(expression.busIndex, channel, pitch)
-                        .count();
+            expanded.clear();
+            let converted = self
+                .mpe
+                .as_mut()
+                .is_some_and(|mpe| mpe.convert(&event, &mut expanded));
+            if converted {
+                for event in &expanded {
+                    self.stage(event, &mut count);
                 }
-                NativeInput::Parameter(..) | NativeInput::Unassigned(..) => {}
+            } else {
+                self.stage(&event, &mut count);
             }
         }
+        self.expanded = expanded;
         count
+    }
+
+    /// Stages one event, counting the native events it becomes in `count`; past the room for
+    /// staged inputs, it counts more than a block holds instead.
+    fn stage(&mut self, event: &plughost_core::Event<'_>, count: &mut usize) {
+        let Some(native) = self.translate(event) else {
+            return;
+        };
+        if self.inputs.len() == self.inputs.capacity() {
+            *count = (*count).max(self.events.limit() + 1);
+            return;
+        }
+        self.inputs.push((event.offset, native));
+        match native {
+            NativeInput::Note(note) => match u32::from(note.r#type) {
+                NOTE_ON => {
+                    // SAFETY: `native` built this event with this type, so this union field is
+                    // the one set.
+                    let on = unsafe { note.__field0.noteOn };
+                    self.counted
+                        .note_on(note.busIndex, on.channel, on.pitch, on.noteId);
+                    *count += 1;
+                }
+                NOTE_OFF => {
+                    // SAFETY: `native` built this event with this type, so this union field is
+                    // the one set.
+                    let off = unsafe { note.__field0.noteOff };
+                    self.counted.note_off(
+                        note.busIndex,
+                        off.channel,
+                        off.pitch,
+                        off.noteId,
+                        |_| *count += 1,
+                    );
+                }
+                _ => *count += 1,
+            },
+            NativeInput::KeyExpression(expression, channel, pitch) => {
+                *count += self
+                    .counted
+                    .ids(expression.busIndex, channel, pitch)
+                    .count();
+            }
+            NativeInput::Parameter(..) | NativeInput::Unassigned(..) => {}
+        }
     }
 
     /// Queues a note event, following the notes it starts and ends. A note off without an ID

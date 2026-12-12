@@ -8,7 +8,9 @@ use vst3::Steinberg::Vst::ControllerNumbers_::kCtrlProgramChange;
 use vst3::Steinberg::Vst::{
     ControllerNumbers_, IAudioProcessor, IComponent, IComponentHandler, IComponentTrait,
     IConnectionPoint, IConnectionPointTrait, IEditController, IEditControllerTrait,
-    IHostApplication, IMidiMapping, IMidiMappingTrait, ParamID,
+    IHostApplication, IMidiMapping, IMidiMappingTrait, INoteExpressionController,
+    INoteExpressionPhysicalUIMapping, INoteExpressionPhysicalUIMappingTrait, ParamID,
+    PhysicalUIMap, PhysicalUIMapList, PhysicalUITypeID,
 };
 use vst3::Steinberg::{
     FIDString, FUnknown, IPluginBaseTrait, IPluginFactoryTrait, TUID, kResultOk, kResultTrue,
@@ -18,8 +20,12 @@ use vst3::{ComPtr, ComWrapper, Interface};
 use super::errors::Vst3Error;
 use super::host::{ComponentHandler, ConnectionProxy, HostApplication, MemoryStream, stream_ptr};
 use super::module::Module;
+use super::mpe::Gestures;
 use super::no_controller::NoController;
+use super::note_expression;
 use super::parameter_cache::ParameterCache;
+use vst3::Steinberg::Vst::NoteExpressionTypeIDs_::kInvalidTypeID;
+use vst3::Steinberg::Vst::PhysicalUITypeIDs_::{kPUIPressure, kPUIXMovement, kPUIYMovement};
 
 /// MIDI channels VST3 controllers can map, and the controller numbers: the 128 MIDI controllers
 /// and the SDK's aftertouch (128), pitch bend (129), and program change (130).
@@ -220,6 +226,44 @@ pub(crate) fn midi_assignments(
         }
     }
     assignments
+}
+
+/// The expressions the controller maps each channel's gestures to, for `buses` event buses, or
+/// `None` for a controller without note expressions. A controller without a physical UI mapping
+/// maps none. Call on the thread that owns the controller.
+pub(crate) fn physical_ui_mappings(
+    controller: &ComPtr<IEditController>,
+    buses: usize,
+) -> Option<Vec<[Gestures; MIDI_CHANNELS as usize]>> {
+    controller.cast::<INoteExpressionController>()?;
+    let mut mappings = vec![[Gestures::default(); MIDI_CHANNELS as usize]; buses];
+    let Some(mapping) = controller.cast::<INoteExpressionPhysicalUIMapping>() else {
+        return Some(mappings);
+    };
+    for (bus, channels) in mappings.iter_mut().enumerate() {
+        for (channel, gestures) in channels.iter_mut().enumerate() {
+            let mut map =
+                [kPUIXMovement, kPUIYMovement, kPUIPressure].map(|physical| PhysicalUIMap {
+                    physicalUITypeID: physical as PhysicalUITypeID,
+                    noteExpressionTypeID: kInvalidTypeID,
+                });
+            let mut list = PhysicalUIMapList {
+                count: map.len() as u32,
+                map: map.as_mut_ptr(),
+            };
+            // SAFETY: a ComPtr keeps the interface alive, and the list points to `map`, a local
+            // of `count` entries.
+            let result =
+                unsafe { mapping.getPhysicalUIMapping(bus as i32, channel as i16, &mut list) };
+            if result != kResultOk && result != kResultTrue {
+                continue;
+            }
+            let [x, y, pressure] =
+                map.map(|entry| note_expression::kind(entry.noteExpressionTypeID));
+            *gestures = Gestures { x, y, pressure };
+        }
+    }
+    Some(mappings)
 }
 
 /// The component's edit controller, initialized, and whether it is an object of its own. A

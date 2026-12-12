@@ -53,6 +53,10 @@ pub struct RenderOptions {
     pub tail: TailPolicy,
     /// Upper bound on the rendered tail, whatever the policy. Must be finite and non-negative.
     pub max_tail_seconds: f64,
+    /// Whether [`render`] and [`render_stream`] turn the processor's MPE on
+    /// ([`Process::set_mpe`]) or off before processing. Off by default. A [`RenderSession`]
+    /// leaves MPE as the processor has it.
+    pub mpe: bool,
 }
 
 impl Default for RenderOptions {
@@ -64,6 +68,7 @@ impl Default for RenderOptions {
                 hold_seconds: 1.0,
             },
             max_tail_seconds: 30.0,
+            mpe: false,
         }
     }
 }
@@ -75,7 +80,15 @@ impl RenderOptions {
         RenderOptions {
             tail,
             max_tail_seconds,
+            mpe: false,
         }
+    }
+
+    /// The same options with MPE on or off ([`RenderOptions::mpe`]).
+    #[must_use]
+    pub const fn with_mpe(mut self, mpe: bool) -> RenderOptions {
+        self.mpe = mpe;
+        self
     }
 
     fn validate(&self) -> Result<(), RenderError> {
@@ -135,6 +148,22 @@ pub trait Process<S: Sample> {
     /// The processor's error when it cannot render now, as when it is not prepared, and
     /// [`RenderError::LatencyNotApplied`] for a latency change not applied yet.
     fn begin_render(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    /// Turns MPE on or off for the blocks after it. With it on, the processor takes the MIDI 1.0
+    /// MPE its input events carry as per-note expression where its plugins have it: for a VST3
+    /// plugin with note expressions, the notes on an MPE zone's member channels as notes with IDs
+    /// and their channels' pitch bend, CC74 and channel pressure as the note expressions the
+    /// plugin maps them to, and for a CLAP port that takes MIDI with MPE, the notes as MIDI with
+    /// the rest. Turning it on or off starts from the state before any MPE message: the lower
+    /// zone of channels 2 to 16, until an MPE configuration message sets the zones. Setting it as
+    /// it is changes nothing. The default ignores it.
+    ///
+    /// # Errors
+    ///
+    /// The processor's error when it cannot pass the setting on.
+    fn set_mpe(&mut self, enabled: bool) -> Result<(), Self::Error> {
+        let _ = enabled;
         Ok(())
     }
     /// Validate all scheduled targets before the render advances DSP state. Implementors with
@@ -539,6 +568,9 @@ fn render_reusing<S: Sample, P: Process<S>>(
         slot_notes,
     } = scratch;
     processor.begin_render()?;
+    if matches!(part, Part::Whole) {
+        processor.set_mpe(options.mpe)?;
+    }
     let expected = processor.input_channels();
     if input.len() != expected || input.iter().any(|channel| channel.len() != frames) {
         return Err(RenderError::Input(crate::InputError::AudioBuffers).into());

@@ -82,10 +82,7 @@ impl<'a, S: Sample, P: Process<S>> RenderSession<'a, S, P> {
         consume: impl FnMut(Delivery<'_, S>),
         cancelled: impl FnMut() -> bool,
     ) -> Result<RenderProgress, P::Error> {
-        let options = RenderOptions {
-            tail: TailPolicy::Reported,
-            max_tail_seconds: 0.0,
-        };
+        let options = RenderOptions::new(TailPolicy::Reported, 0.0);
         self.run(request, &options, false, consume, cancelled)
     }
 

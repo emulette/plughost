@@ -1,0 +1,221 @@
+//! MPE through real helper processes: with it on, the VST3 synth fixture plays each note of a
+//! zone with its own bend as its tuning, and the `routing-mpe` fixture's port that takes CLAP
+//! notes and MIDI with MPE gets its notes as MIDI. Build the helper and the test plugins first
+//! (see `support`).
+
+use std::f64::consts::TAU;
+use std::thread;
+
+use plughost::{
+    AudioDirection, BlockContext, Chain, Event, EventData, EventInputRoute, EventSource, Events,
+    Layout, PluginFormat, PluginRef, RealtimeConfig, RealtimeOutput, RenderOptions,
+    RoutedChainConfig, SlotEventConfig, TailPolicy, render,
+};
+
+mod support;
+
+use support::realtime::{PACE, QUANTUM};
+use support::{spawn, synth};
+
+const SAMPLE_RATE: f64 = 48_000.0;
+const FRAMES: usize = 512;
+const KEY: u8 = 69;
+/// The routing fixture's controller carrying a note's input key.
+const KEY_CONTROLLER: u8 = 20;
+
+fn bend(offset: usize, channel: u8, value: u16) -> Event<'static> {
+    Event::midi(
+        offset,
+        [0xE0 | channel, (value & 0x7F) as u8, (value >> 7) as u8],
+    )
+}
+
+/// How the synth fixture's voices change.
+enum Change {
+    On(f64),
+    /// Semitones for one voice, by the order of the note ons, or for all.
+    Tune(Option<usize>, f64),
+}
+
+/// What the synth fixture plays: each voice `velocity × cos(phase)` at its key plus its tuning.
+fn plays(changes: &[(usize, Change)]) -> Vec<f32> {
+    let mut voices: Vec<(f64, f64, f64)> = Vec::new();
+    let mut pending = changes.iter().peekable();
+    (0..FRAMES)
+        .map(|frame| {
+            while let Some((_, change)) = pending.next_if(|(offset, _)| *offset <= frame) {
+                match *change {
+                    Change::On(velocity) => voices.push((velocity, 0.0, 0.0)),
+                    Change::Tune(voice, semitones) => {
+                        for (index, (_, tuning, _)) in voices.iter_mut().enumerate() {
+                            if voice.is_none_or(|voice| voice == index) {
+                                *tuning = semitones;
+                            }
+                        }
+                    }
+                }
+            }
+            let mut sample = 0.0;
+            for (velocity, tuning, phase) in &mut voices {
+                sample += *velocity * (*phase * TAU).cos();
+                let frequency = 440.0 * 2f64.powf((f64::from(KEY) + *tuning - 69.0) / 12.0);
+                *phase = (*phase + frequency / SAMPLE_RATE).fract();
+            }
+            sample as f32
+        })
+        .collect()
+}
+
+fn assert_plays(output: &[f32], changes: &[(usize, Change)], context: &str) {
+    for (frame, (actual, expected)) in output.iter().zip(plays(changes)).enumerate() {
+        assert!(
+            (actual - expected).abs() < 1e-5,
+            "{context}: frame {frame} is {actual}, expected {expected}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs helper and synth fixtures (.ps1 or .sh build scripts)"]
+fn with_mpe_a_vst3_instrument_bends_each_note_of_a_zone_by_its_own_channel() {
+    // Two notes of the lower zone on its first two member channels, bent apart by a quarter of
+    // the members' 48 semitones.
+    let events = Events::from_iter([
+        Event::note_on(0, 1, KEY, 127),
+        Event::note_on(64, 2, KEY, 127),
+        bend(128, 1, 8192 + 2048),
+        bend(192, 2, 8192 - 2048),
+    ]);
+    let mut chain = spawn(&[synth(PluginFormat::Vst3)]);
+    let config = chain
+        .main_bus_config(SAMPLE_RATE, FRAMES, Layout::None, &[Layout::Stereo])
+        .unwrap();
+    chain.prepare_audio(&config).unwrap();
+    let options = RenderOptions::new(TailPolicy::Reported, 0.0);
+    let mpe = render::<f32, _>(&mut chain, &[], FRAMES, &events, &options.with_mpe(true)).unwrap();
+    // Each note takes its own channel's bend as its tuning, and none reaches the plugin's
+    // mapped bend parameter, which would tune both.
+    assert_plays(
+        &mpe.channels[0],
+        &[
+            (0, Change::On(1.0)),
+            (64, Change::On(1.0)),
+            (128, Change::Tune(Some(0), 12.0)),
+            (192, Change::Tune(Some(1), -12.0)),
+        ],
+        "MPE",
+    );
+
+    // Off, the bends reach the mapped parameter, two semitones either way, and tune both notes.
+    chain.reset().unwrap();
+    let plain = render::<f32, _>(&mut chain, &[], FRAMES, &events, &options).unwrap();
+    let semitones = |value: u16| (f64::from(value) / 16383.0 - 0.5) * 4.0;
+    assert_plays(
+        &plain.channels[0],
+        &[
+            (0, Change::On(1.0)),
+            (64, Change::On(1.0)),
+            (128, Change::Tune(None, semitones(8192 + 2048))),
+            (192, Change::Tune(None, semitones(8192 - 2048))),
+        ],
+        "without MPE",
+    );
+}
+
+fn routing_mpe() -> PluginRef {
+    support::fixture(
+        PluginFormat::Clap,
+        "plughost-test-routing-mpe",
+        "com.studio.plughost.test-routing",
+    )
+}
+
+/// The routing fixture with the chain's event input to its second note input, which takes CLAP
+/// notes and MIDI with MPE, and its output collected.
+fn to_the_mpe_port(chain: &mut Chain) -> RoutedChainConfig {
+    let mut config = chain
+        .main_bus_config(SAMPLE_RATE, QUANTUM, Layout::Stereo, &[Layout::Stereo])
+        .unwrap();
+    let ports = chain.event_ports(0).unwrap();
+    let id = |direction, index| {
+        ports
+            .iter()
+            .find(|port| port.direction == direction && port.index == index)
+            .unwrap()
+            .id
+    };
+    config.event_inputs = 1;
+    config.slots[0].events = SlotEventConfig::new(
+        vec![EventInputRoute::new(
+            id(AudioDirection::Input, 1),
+            EventSource::External { port: 0 },
+        )],
+        vec![id(AudioDirection::Output, 0)],
+    );
+    config
+}
+
+/// The note as the routing fixture passes MIDI on its second input: two octaves up, with the
+/// controller carrying its key.
+fn as_midi(offset: usize) -> Events {
+    Events::from_iter([
+        Event::note_on(offset, 1, 84, 100),
+        Event::control_change(offset, 1, KEY_CONTROLLER, 60),
+    ])
+}
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn with_mpe_a_clap_port_that_takes_midi_with_mpe_gets_its_notes_as_midi() {
+    let mut chain = spawn(&[routing_mpe()]);
+    let config = to_the_mpe_port(&mut chain);
+    chain.prepare_audio(&config).unwrap();
+    let silence = vec![0.0f32; FRAMES];
+    let note = Events::from_iter([Event::note_on(10, 1, 60, 100)]);
+    let options = RenderOptions::new(TailPolicy::Reported, 0.0);
+    let input = [&silence[..], &silence[..]];
+    let mpe = render::<f32, _>(&mut chain, &input, FRAMES, &note, &options.with_mpe(true));
+    // The render ends the note on its last frame.
+    let mut ended = as_midi(10);
+    ended.push(Event::note_off(FRAMES - 1, 1, 84, 0)).unwrap();
+    assert_eq!(mpe.unwrap().events, ended);
+
+    // Off, the port gets it as a CLAP note, which the fixture passes on as it came.
+    chain.reset().unwrap();
+    let plain = render::<f32, _>(&mut chain, &input, FRAMES, &note, &options).unwrap();
+    assert!(
+        plain.events.iter().any(|event| event.offset == 10
+            && matches!(event.data, EventData::NoteOn(note) if note.key == 60 && note.channel == 1)),
+        "{:?}",
+        plain.events
+    );
+
+    // The realtime endpoint turns it on as it is installed.
+    let realtime = RealtimeConfig::new(QUANTUM).with_mpe(true);
+    let mut endpoint = support::realtime::started(&mut chain, &realtime);
+    let silent = [0.0f32; QUANTUM];
+    let mut produced = Events::for_block();
+    let mut previous = None;
+    for _ in 0..100 {
+        thread::sleep(PACE);
+        let (mut left, mut right) = ([0.0f32; QUANTUM], [0.0f32; QUANTUM]);
+        let played = endpoint
+            .process_audio_f32(
+                &BlockContext::new(QUANTUM),
+                &[&silent, &silent],
+                &mut [&mut left, &mut right],
+                &[],
+                &note,
+                &mut produced,
+            )
+            .unwrap();
+        if played == RealtimeOutput::Processed && previous == Some(RealtimeOutput::Processed) {
+            break;
+        }
+        previous = Some(played);
+    }
+    assert_eq!(previous, Some(RealtimeOutput::Processed));
+    // After a processed callback, a processed one has no late events: its own only.
+    assert_eq!(produced, as_midi(10));
+    chain.stop_realtime().unwrap();
+}

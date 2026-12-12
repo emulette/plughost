@@ -19,7 +19,7 @@ use crate::{Exit, ToolError, state};
 /// schemas, and whether it keeps to it.
 pub const OUTPUT: Output = Output {
     schema: 1,
-    stable: false,
+    stable: true,
 };
 
 #[derive(clap::Args)]

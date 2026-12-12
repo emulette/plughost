@@ -153,7 +153,7 @@ fn the_json_output_says_what_the_line_for_people_says_with_the_tail() {
 
     assert_eq!(
         (&json["schema"], &json["stable"]),
-        (&1.into(), &false.into())
+        (&2.into(), &true.into())
     );
     assert_eq!(
         json["target"],
@@ -213,7 +213,7 @@ fn a_failure_with_json_is_an_error_object_on_standard_output() {
     let json: serde_json::Value = schema::parsed("render", &result.stdout);
     assert_eq!(
         (&json["schema"], &json["stable"]),
-        (&1.into(), &false.into())
+        (&2.into(), &true.into())
     );
     let message = json["error"]["message"].as_str().unwrap();
     assert!(
@@ -560,7 +560,7 @@ fn a_render_job_plays_a_midi_effect_into_an_instrument_found_in_the_scan_cache()
         job.as_os_str(),
     ]);
     let result: serde_json::Value = schema::parsed("render", &stdout);
-    assert_eq!(result["schema"], 1);
+    assert_eq!(result["schema"], 2);
     let kinds: Vec<&str> = result["slots"]
         .as_array()
         .unwrap()

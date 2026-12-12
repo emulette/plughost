@@ -1,7 +1,9 @@
 //! The synth as a VST3 instrument: one component that is also its controller, with a stereo
 //! output and two event input buses, the second inverted like the second CLAP note port. It plays
 //! note events by their note IDs, poly pressure, and tuning note expression values; its controller
-//! lists tuning as the note expression of both buses.
+//! lists tuning as the note expression of both buses and maps the X movement of each channel to
+//! it. Its MIDI mapping sends every channel's pitch bend to a parameter it does not list, which
+//! tunes every voice by up to two semitones either way, from the sample the point is at.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is
@@ -25,6 +27,10 @@ const NOTE_ON: u32 = Event_::EventTypes_::kNoteOnEvent as u32;
 const NOTE_OFF: u32 = Event_::EventTypes_::kNoteOffEvent as u32;
 const POLY_PRESSURE: u32 = Event_::EventTypes_::kPolyPressureEvent as u32;
 const NOTE_EXPRESSION_VALUE: u32 = Event_::EventTypes_::kNoteExpressionValueEvent as u32;
+/// The parameter the MIDI mapping sends pitch bend to.
+const BEND: ParamID = 1;
+/// Semitones either way the bend parameter tunes the voices.
+const BEND_RANGE: f64 = 2.0;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
@@ -52,7 +58,9 @@ impl Class for Synth {
         IComponent,
         IAudioProcessor,
         IEditController,
+        IMidiMapping,
         INoteExpressionController,
+        INoteExpressionPhysicalUIMapping,
     );
 }
 
@@ -112,6 +120,50 @@ impl Synth {
                 _ => {}
             }
         }
+    }
+}
+
+/// The points of the bend parameter in the block.
+fn bend_points(data: &ProcessData) -> Vec<(i32, f64)> {
+    let mut points = Vec::new();
+    // SAFETY: the host passes the parameter changes, or null, for the duration of `process`.
+    let Some(changes) = (unsafe { ComRef::from_raw(data.inputParameterChanges) }) else {
+        return points;
+    };
+    // SAFETY: `changes` is live for this call, and each index is below its count.
+    for index in 0..unsafe { changes.getParameterCount() } {
+        // SAFETY: as above.
+        let Some(queue) = (unsafe { ComRef::from_raw(changes.getParameterData(index)) }) else {
+            continue;
+        };
+        // SAFETY: `queue` is live for this call.
+        if unsafe { queue.getParameterId() } != BEND {
+            continue;
+        }
+        // SAFETY: as above.
+        for point in 0..unsafe { queue.getPointCount() } {
+            let (mut offset, mut value) = (0, 0.0);
+            // SAFETY: `queue` is live, the index is below its count, and the out-parameters are
+            // locals.
+            if unsafe { queue.getPoint(point, &mut offset, &mut value) } == kResultOk {
+                points.push((offset, value));
+            }
+        }
+    }
+    points
+}
+
+/// Tunes every voice by the bend parameter's `value`.
+fn bend(voices: &mut Voices, value: f64) {
+    let target = Target {
+        port: 0,
+        channel: None,
+        key: None,
+        id: None,
+    };
+    let semitones = (value - 0.5) * 2.0 * BEND_RANGE;
+    for port in 0..PORTS {
+        voices.expression(Target { port, ..target }, &Expression::Tuning(semitones));
     }
 }
 
@@ -268,14 +320,22 @@ impl IAudioProcessorTrait for Synth {
             }
         }
         events.sort_by_key(|event| event.sampleOffset);
+        let bends = bend_points(data);
         let mut voices = lock(&self.voices);
         let mut pending = events.iter().peekable();
+        let mut bending = bends.iter().peekable();
         let mut rendered = vec![0.0f32; frames];
         for (frame, sample) in rendered.iter_mut().enumerate() {
+            while let Some(&(_, value)) = bending.next_if(|(offset, _)| *offset as usize <= frame) {
+                bend(&mut voices, value);
+            }
             while let Some(event) = pending.next_if(|e| e.sampleOffset as usize <= frame) {
                 self.apply(&mut voices, event);
             }
             *sample = voices.next_sample();
+        }
+        for &(_, value) in bending {
+            bend(&mut voices, value);
         }
         for event in pending {
             self.apply(&mut voices, event);
@@ -404,6 +464,43 @@ impl INoteExpressionControllerTrait for Synth {
         _value: *mut NoteExpressionValue,
     ) -> tresult {
         kNotImplemented
+    }
+}
+
+impl IMidiMappingTrait for Synth {
+    unsafe fn getMidiControllerAssignment(
+        &self,
+        bus: int32,
+        _channel: int16,
+        number: CtrlNumber,
+        id: *mut ParamID,
+    ) -> tresult {
+        if !(0..PORTS as i32).contains(&bus) || number != ControllerNumbers_::kPitchBend as i16 {
+            return kResultFalse;
+        }
+        // SAFETY: the host passes a valid ParamID to fill.
+        unsafe { *id = BEND };
+        kResultTrue
+    }
+}
+
+impl INoteExpressionPhysicalUIMappingTrait for Synth {
+    unsafe fn getPhysicalUIMapping(
+        &self,
+        _bus: int32,
+        _channel: int16,
+        list: *mut PhysicalUIMapList,
+    ) -> tresult {
+        // SAFETY: the host passes a valid list of `count` maps.
+        let list = unsafe { &mut *list };
+        for index in 0..list.count as usize {
+            // SAFETY: `index` is below the list's count.
+            let map = unsafe { &mut *list.map.add(index) };
+            if map.physicalUITypeID == PhysicalUITypeIDs_::kPUIXMovement as PhysicalUITypeID {
+                map.noteExpressionTypeID = kTuningTypeID;
+            }
+        }
+        kResultOk
     }
 }
 

@@ -113,6 +113,8 @@ impl Chain {
 
     /// Creates a ring of `config`'s shape for the prepared chain and installs it in the helper.
     pub(super) fn install_ring(&mut self, config: &RealtimeConfig) -> Result<Ring, Error> {
+        self.config.as_ref().ok_or(Error::NotPrepared)?;
+        self.turn_mpe(config.mpe)?;
         let chain = self.config.as_ref().ok_or(Error::NotPrepared)?;
         let lanes = config.latency + 2;
         let first = self.generation + 1;

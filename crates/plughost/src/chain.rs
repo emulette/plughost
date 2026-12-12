@@ -180,6 +180,8 @@ pub struct Chain {
     latency: u32,
     tail: Tail,
     realtime: Option<realtime::Realtime>,
+    /// Whether the helper has MPE on ([`crate::Process::set_mpe`]).
+    mpe: bool,
 }
 
 impl std::fmt::Debug for Chain {
@@ -587,6 +589,15 @@ impl Chain {
         self.request_refreshed(Request::Reset)
     }
 
+    /// Turns MPE on or off in the helper, unless it already is.
+    pub(crate) fn turn_mpe(&mut self, enabled: bool) -> Result<(), Error> {
+        if self.mpe != enabled {
+            self.request_done(Request::SetMpe { enabled }, self.timeouts.control)?;
+            self.mpe = enabled;
+        }
+        Ok(())
+    }
+
     /// Opens the editor of the plugin in `slot` in a window of the helper, or shows it again when
     /// it is open, in front: the helper becomes the active application and the editor gets
     /// keyboard focus. The chain keeps processing while it is open, and edits in it reach the
@@ -964,6 +975,7 @@ fn start(
         latency: 0,
         tail: Tail::Samples(0),
         realtime: None,
+        mpe: false,
     };
     for (slot, spec) in slots.iter().enumerate() {
         if let Some(enabled) = spec.bypass {

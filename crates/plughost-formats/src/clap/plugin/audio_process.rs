@@ -17,6 +17,7 @@ impl Processor {
             processor: Some(processor),
             prepared: Some(prepared),
             restart_deferred,
+            mpe,
         } = &mut *engine
         else {
             return Err(ClapError::NotPrepared);
@@ -121,11 +122,18 @@ impl Processor {
         }
         let mut undelivered_system = 0;
         for event in events {
-            if let Some(Some(dialects)) = prepared.event_inputs.get(event.port) {
-                if input_events::InputBuffer::drops_system_message(&event, *dialects) {
+            if let Some(&Some(dialects)) = prepared.event_inputs.get(event.port) {
+                // With MPE on, a port that takes MIDI with MPE gets its notes as MIDI too, in
+                // one stream with the expressions.
+                let dialects = if *mpe && dialects.supports(NoteDialect::MidiMpe) {
+                    dialects.difference(NoteDialects::CLAP)
+                } else {
+                    dialects
+                };
+                if input_events::InputBuffer::drops_system_message(&event, dialects) {
                     undelivered_system += 1;
                 }
-                input_events_buffer.note(&event, *dialects);
+                input_events_buffer.note(&event, dialects);
             }
         }
         input_events_buffer.sort();

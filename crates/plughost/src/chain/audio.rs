@@ -508,6 +508,9 @@ macro_rules! render_process {
                 }
                 Ok(())
             }
+            fn set_mpe(&mut self, enabled: bool) -> Result<(), Error> {
+                self.turn_mpe(enabled)
+            }
             fn validate_automation(&mut self, automation: &[AutomationEvent]) -> Result<(), Error> {
                 self.validate_render_precision(<$sample as Sample>::FORMAT)?;
                 self.validate_render_automation(automation)

@@ -421,6 +421,20 @@ pub trait BlockProcessor: sealed::Sealed + Send {
     fn set_midi_learn(&self, enabled: bool) {
         let _ = enabled;
     }
+    /// Turns MPE on or off for later blocks, from the state before any MPE message. With it on,
+    /// a VST3 plugin with note expressions gets the notes of an MPE zone's member channels with
+    /// note IDs, and their pitch bend, CC74 and channel pressure as the note expressions its
+    /// physical UI mapping (`INoteExpressionPhysicalUIMapping`) names for them; a gesture it maps
+    /// to none goes on as MIDI. A note's bend is its member channel's and its zone's manager
+    /// channel's together, and a bend that came before a note is the note's from its start. Until
+    /// an MPE configuration message (RPN 6) sets the zones, the lower zone has channels 2 to 16;
+    /// one sets its zone's member bend range to 48 semitones and its manager's to 2, and RPN 0
+    /// sets either, a member channel's for each member of its zone. A CLAP port that takes MIDI
+    /// with MPE gets the notes as MIDI as well as the other messages, instead of CLAP notes. Off
+    /// until enabled; other plugins and formats ignore it.
+    fn set_mpe(&self, enabled: bool) {
+        let _ = enabled;
+    }
 }
 
 /// Loads the plugin class `plugin` names, in this process.
@@ -670,6 +684,9 @@ impl BlockProcessor for vst3::Processor {
     }
     fn set_midi_learn(&self, enabled: bool) {
         vst3::Processor::set_midi_learn(self, enabled);
+    }
+    fn set_mpe(&self, enabled: bool) {
+        vst3::Processor::set_mpe(self, enabled);
     }
 }
 
@@ -1050,5 +1067,8 @@ impl BlockProcessor for clap::Processor {
     }
     fn defer_restart(&self, deferred: bool) {
         clap::Processor::defer_restart(self, deferred);
+    }
+    fn set_mpe(&self, enabled: bool) {
+        clap::Processor::set_mpe(self, enabled);
     }
 }

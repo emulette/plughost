@@ -16,13 +16,13 @@ use crate::{Exit, ToolError};
 /// whether it keeps to it.
 pub const SCAN_OUTPUT: Output = Output {
     schema: 1,
-    stable: false,
+    stable: true,
 };
 /// The schema of `list --json`'s output, counted apart from the other commands' schemas, and
 /// whether it keeps to it.
 pub const LIST_OUTPUT: Output = Output {
     schema: 1,
-    stable: false,
+    stable: true,
 };
 
 /// The cache file's name in the platform's cache folder.

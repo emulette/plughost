@@ -41,6 +41,9 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
     options: &FileOptions,
 ) -> Result<WavRendered, FileError> {
     processor.begin_render().map_err(FileError::Render)?;
+    processor
+        .set_mpe(options.render.mpe)
+        .map_err(FileError::Render)?;
     let outputs = processor.output_channels();
     if outputs == 0 {
         return Err(FileError::NoOutput);

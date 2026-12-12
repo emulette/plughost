@@ -21,7 +21,8 @@
 //! The `routing-note-effect` bundle declares the CLAP `note-effect` feature instead of
 //! `audio-effect` and has no audio ports. The `routing-latency` bundle reports a CLAP latency of
 //! `LATENCY` samples, twice that below half gain and none at zero gain, without delaying its
-//! audio.
+//! audio. The `routing-mpe` bundle's second CLAP note input takes CLAP notes as well as MIDI
+//! with MPE; the CLAP notes it takes leave as they came, like those on `EXPRESSION_PORT`.
 //! Notes and their expressions on `EXPRESSION_PORT` leave unchanged: CLAP note and note
 //! expression events, and VST3 notes, poly pressure and note expression values.
 //! The VST3 processor and controller are separate COM objects. Preparation requires a two-way

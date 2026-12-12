@@ -571,6 +571,9 @@ fn render_with<P: Process<f32, Error = Error>>(
 ) -> Result<WavRendered, FileError> {
     // An unprepared chain has no rate or channels to check the file against.
     processor.begin_render().map_err(FileError::Render)?;
+    processor
+        .set_mpe(options.render.mpe)
+        .map_err(FileError::Render)?;
     let mut reader = wav::Reader::open(input)?;
     let file_channels = reader.channels();
     let inputs = processor.input_channels();

@@ -100,6 +100,8 @@ struct Engine {
     prepared: Option<Prepared>,
     /// Blocks go on while a restart request waits (see `BlockProcessor::defer_restart`).
     restart_deferred: bool,
+    /// Whether the application turned MPE on (see `BlockProcessor::set_mpe`).
+    mpe: bool,
 }
 
 struct Prepared {
@@ -224,6 +226,7 @@ impl Plugin {
                 processor: None,
                 prepared: None,
                 restart_deferred: false,
+                mpe: false,
             })),
             audio: AudioCalls::default(),
             parameters: Arc::default(),
@@ -906,6 +909,10 @@ impl Processor {
     }
     pub(crate) fn defer_restart(&self, deferred: bool) {
         lock(&self.engine).restart_deferred = deferred;
+    }
+
+    pub(crate) fn set_mpe(&self, enabled: bool) {
+        lock(&self.engine).mpe = enabled;
     }
 
     pub(crate) fn take_refused_events(&self) -> u64 {

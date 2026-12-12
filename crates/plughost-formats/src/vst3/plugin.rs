@@ -103,6 +103,7 @@ impl Plugin {
                 prepared: None,
                 restart_deferred: false,
                 midi_learn: midi_learn.as_ref().map(|learn| Arc::clone(&learn.queue)),
+                mpe: false,
             })),
             midi_learn,
             audio: AudioCalls::default(),
@@ -601,6 +602,11 @@ impl<S: Sample> Process<S> for Plugin {
         if lock(&self.engine).timing()?.latency_changed {
             return Err(plughost_core::RenderError::LatencyNotApplied.into());
         }
+        Ok(())
+    }
+
+    fn set_mpe(&mut self, enabled: bool) -> Result<(), crate::Error> {
+        lock(&self.engine).set_mpe(enabled);
         Ok(())
     }
 

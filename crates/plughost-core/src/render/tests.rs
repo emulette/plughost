@@ -138,10 +138,7 @@ fn run(
 }
 
 fn reported(max_tail_seconds: f64) -> RenderOptions {
-    RenderOptions {
-        tail: TailPolicy::Reported,
-        max_tail_seconds,
-    }
+    RenderOptions::new(TailPolicy::Reported, max_tail_seconds)
 }
 
 #[test]
@@ -188,13 +185,13 @@ fn infinite_tail_stops_at_the_maximum() {
 #[test]
 fn until_silence_waits_through_gaps_shorter_than_the_hold() {
     let input = signal(1000);
-    let options = RenderOptions {
-        tail: TailPolicy::UntilSilence {
+    let options = RenderOptions::new(
+        TailPolicy::UntilSilence {
             threshold: 1e-6,
             hold_seconds: 0.1,
         },
-        max_tail_seconds: 1.0,
-    };
+        1.0,
+    );
     // The echo starts 2000 samples after the input ends: a silent gap shorter than the hold.
     let rendered = run(&mut Echo::new(10, 3000, Tail::Samples(0)), &input, options).unwrap();
     assert_eq!(rendered.tail, 3000);
@@ -206,13 +203,13 @@ fn until_silence_waits_through_gaps_shorter_than_the_hold() {
 fn a_silence_hold_near_the_largest_length_does_not_overflow() {
     // The largest hold below 2^64 samples at this rate, with the tail's first quiet sample past
     // index 4096 of a block.
-    let options = RenderOptions {
-        tail: TailPolicy::UntilSilence {
+    let options = RenderOptions::new(
+        TailPolicy::UntilSilence {
             threshold: 1e-6,
             hold_seconds: 384_307_168_202_282.25,
         },
-        max_tail_seconds: 0.1,
-    };
+        0.1,
+    );
     let mut processor = Echo::new(0, 0, Tail::Samples(0));
     processor.max_block_size = 16_384;
     let input = signal(5000);
@@ -223,13 +220,13 @@ fn a_silence_hold_near_the_largest_length_does_not_overflow() {
 #[test]
 fn until_silence_stops_at_the_maximum_tail() {
     let input = signal(1000);
-    let options = RenderOptions {
-        tail: TailPolicy::UntilSilence {
+    let options = RenderOptions::new(
+        TailPolicy::UntilSilence {
             threshold: 1e-6,
             hold_seconds: 0.1,
         },
-        max_tail_seconds: 0.01,
-    };
+        0.01,
+    );
     let rendered = run(&mut Echo::new(0, 3000, Tail::Samples(0)), &input, options).unwrap();
     assert_eq!(rendered.tail, 0);
     assert_eq!(rendered.channels[0].len(), 1000);
@@ -549,13 +546,13 @@ impl Process<f32> for NonFinite {
 fn output_after_the_silence_hold_is_not_checked() {
     // Silence from the start ends the tail 5 frames after the input, in the block whose later
     // frames are NaN; those are never output.
-    let options = RenderOptions {
-        tail: TailPolicy::UntilSilence {
+    let options = RenderOptions::new(
+        TailPolicy::UntilSilence {
             threshold: 1e-6,
             hold_seconds: 0.0001,
         },
-        max_tail_seconds: 1.0,
-    };
+        1.0,
+    );
     let mut processor = NonFinite {
         latency: 0,
         infinite_at: usize::MAX,
@@ -570,13 +567,13 @@ fn output_after_the_silence_hold_is_not_checked() {
 #[test]
 fn a_tail_still_sounding_at_the_maximum_ends_at_the_limit() {
     let input = signal(1000);
-    let options = RenderOptions {
-        tail: TailPolicy::UntilSilence {
+    let options = RenderOptions::new(
+        TailPolicy::UntilSilence {
             threshold: 1e-6,
             hold_seconds: 0.0005,
         },
-        max_tail_seconds: 0.001,
-    };
+        0.001,
+    );
     // The echo sounds for 300 frames after the input, past the 48-frame maximum.
     let rendered = run(&mut Echo::new(0, 300, Tail::Samples(0)), &input, options).unwrap();
     assert_eq!(rendered.tail, 48);
@@ -800,13 +797,13 @@ fn a_session_ends_the_notes_still_held_only_when_it_finishes() {
 
 #[test]
 fn the_end_releases_fall_on_the_last_frame_of_audio_the_silence_hold_left() {
-    let options = RenderOptions {
-        tail: TailPolicy::UntilSilence {
+    let options = RenderOptions::new(
+        TailPolicy::UntilSilence {
             threshold: 1e-6,
             hold_seconds: 0.1,
         },
-        max_tail_seconds: 1.0,
-    };
+        1.0,
+    );
     let input = signal(1000);
     let channels: Vec<&[f32]> = input.iter().map(Vec::as_slice).collect();
     let events = Events::from_iter([Event::note_on(100, 0, 60, 100)]);

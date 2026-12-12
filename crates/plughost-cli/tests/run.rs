@@ -261,7 +261,7 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_it_as_json
     let json: serde_json::Value = schema::parsed("run", &output.stdout);
     assert_eq!(
         (&json["schema"], &json["stable"]),
-        (&1.into(), &false.into())
+        (&2.into(), &true.into())
     );
     let class = &json["class"];
     assert_eq!(
@@ -528,7 +528,7 @@ fn a_json_run_s_failure_is_an_error_object_on_standard_output() {
     let json: serde_json::Value = schema::parsed("run", &output.stdout);
     assert_eq!(
         (&json["schema"], &json["stable"]),
-        (&1.into(), &false.into())
+        (&2.into(), &true.into())
     );
     let message = json["error"]["message"].as_str().unwrap();
     assert!(message.starts_with("no plugin bundle at"), "{message}");

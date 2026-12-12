@@ -164,6 +164,8 @@ impl Measure {
             late: status.late,
             missed: status.missed,
             overflows: status.overflows,
+            dropped_events: status.dropped_events,
+            late_events: status.late_events,
             helper_cpu_percent: 100.0 * (to.cpu - from.cpu).as_secs_f64() / seconds,
             editor_frames: self.frame_rate(from, to, seconds),
         }
@@ -238,8 +240,7 @@ impl HelperCpu {
 
 /// What a run measured over a span of its playing, as its reports for people and its JSON
 /// output say it. The quanta, their mean times, the processing times' percentiles and the
-/// helpers' CPU time cover the span; the longest times and the late, missed and overflow counts
-/// cover the run so far.
+/// helpers' CPU time cover the span; the longest times and the counts cover the run so far.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Measurements {
@@ -258,6 +259,10 @@ pub struct Measurements {
     pub missed: u64,
     /// Callbacks that found the helper a whole ring behind.
     pub overflows: u64,
+    /// The plugin's output events that found no room and were dropped.
+    pub dropped_events: u64,
+    /// Output events of missed callbacks that a later callback delivered, a quantum or more late.
+    pub late_events: u64,
     /// The helpers' CPU time as a share of one core.
     pub helper_cpu_percent: f64,
     /// How often the editor's window changed, when counted.
@@ -398,8 +403,13 @@ impl fmt::Display for Measurements {
         write_times(f, "completion", &self.completion, &[])?;
         write!(
             f,
-            "; late {}, missed {}, overflows {}; helper CPU {:.1}%",
-            self.late, self.missed, self.overflows, self.helper_cpu_percent,
+            "; late {}, missed {}, overflows {}; events dropped {}, late {}; helper CPU {:.1}%",
+            self.late,
+            self.missed,
+            self.overflows,
+            self.dropped_events,
+            self.late_events,
+            self.helper_cpu_percent,
         )?;
         match &self.editor_frames {
             Some(EditorFrames {
@@ -466,6 +476,8 @@ mod tests {
             late: 2,
             missed: 1,
             overflows: 0,
+            dropped_events: 5,
+            late_events: 3,
             helper_cpu_percent: 3.04,
             editor_frames: Some(EditorFrames {
                 per_second: Some(59.94),
@@ -481,7 +493,8 @@ mod tests {
             measured.summary_line(),
             "over 5.0 s: processing mean 0.50 ms (9% of a quantum), p99 0.61 ms (11%), \
              p99.9 0.70 ms (13%), longest 2.25 ms (42%); completion mean 0.80 ms (15% of a \
-             quantum), longest 3.10 ms (58%); late 2, missed 1, overflows 0; helper CPU 3.0%; \
+             quantum), longest 3.10 ms (58%); late 2, missed 1, overflows 0; events dropped 5, late 3; \
+             helper CPU 3.0%; \
              editor 59.9 frames/s"
         );
         assert_eq!(
@@ -508,6 +521,8 @@ mod tests {
                 "late": 2,
                 "missed": 1,
                 "overflows": 0,
+                "dropped_events": 5,
+                "late_events": 3,
                 "helper_cpu_percent": 3.04,
                 "editor_frames": {"per_second": 59.94},
             })
@@ -540,7 +555,8 @@ mod tests {
         assert_eq!(
             idle.to_string(),
             "processing no quanta completed, longest 2.25 ms (42%); completion no quanta \
-             completed, longest 3.10 ms (58%); late 2, missed 1, overflows 0; helper CPU 3.0%; \
+             completed, longest 3.10 ms (58%); late 2, missed 1, overflows 0; events dropped 5, late 3; \
+             helper CPU 3.0%; \
              editor frames stopped: the window closed"
         );
         let idle = serde_json::to_value(Measurements {

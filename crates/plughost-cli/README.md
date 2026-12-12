@@ -32,6 +32,15 @@ that schema. The JSON Schema of each command's output, its result or its failure
 crate's `schemas` folder, as `schemas/<command>.json`; `check`, which prints no object when it
 cannot run, has its report's alone.
 
+The output of `check`, `render`, `run`, `scan`, `list` and `params` is `stable`. Within its schema,
+a release only adds fields, and values to the sets a field takes its values from, such as kinds,
+statuses and outcomes: ignore the ones you do not know. Removing or renaming a field, changing a
+field's type or what a value means takes a new schema, and comes only in a release that changes
+plughost-cli's minor version while it is 0.x, and its major version from 1.0 on. The other
+commands' output, and that of the MCP session tools, is not `stable`: any release may change it.
+Whitespace and the order of fields are not part of the format: parse the JSON rather than match
+its text.
+
 ## check
 
 ```sh
@@ -125,11 +134,8 @@ item has `name` (as in the table above), `sample_rate` (in Hz, on `process` item
 (`"passed"`, `"warning"`, `"failed"` or `"skipped"`) and `detail`, a text for people that any
 release may word differently.
 
-Within schema 2 the report only gains fields, items and kinds; ignore the ones you do not know.
-Removing or renaming a field or an item, changing a field's type or what a value means, or adding a
-status takes a new schema, and comes only in a release that changes plughost-cli's minor version
-while it is 0.x, and its major version from 1.0 on. Whitespace and the order of fields are not part
-of the format: parse the JSON rather than match its text.
+The report keeps to schema 2 as the stable output above does, and its items are values too: a
+release may add items, kinds and statuses, and removing or renaming an item takes a new schema.
 
 ## edit
 
@@ -198,6 +204,7 @@ channel.
 | `--midi-input <port>` | MIDI input port that plays the plugin | |
 | `--midi-output <port>` | MIDI output port the plugin's output events go to | |
 | `--midi-learn` | Pass the MIDI controllers a VST3 plugin's MIDI mapping does not assign to its MIDI learn, as a player's from `--midi-input` | dropped |
+| `--mpe` | Take the MPE of `--midi-input`'s messages as per-note expression where the plugin has it, as `render --mpe` does | off |
 | `--json` | Print what the run did as JSON when it ends; needs `--seconds` | |
 
 **A chain definition.** `--chain` plays the one slot of a chain definition file, as `render --job`
@@ -254,8 +261,8 @@ usage error. The object has these fields:
 
 | Field | Value |
 |---|---|
-| `schema` | 1, counted apart from `check`'s and `render`'s schemas |
-| `stable` | `false`: any release may change the object |
+| `schema` | 2, counted apart from `check`'s and `render`'s schemas |
+| `stable` | `true`: the object keeps to the rule above |
 | `target` | The target as given |
 | `class` | The class played, with the fields of a class in `check`'s report but `items` |
 | `classes` | How many classes the target has, of which the run plays the first; 1 with `--class` |
@@ -281,6 +288,8 @@ usage error. The object has these fields:
 `measurements` has `seconds` (how long it measured), `quanta` (quanta the helper completed),
 `processing` and `completion` (the times above), `late`, `missed` and `overflows` (quanta
 completed late, outputs the device missed and times the helper fell a whole ring behind),
+`dropped_events` (the plugin's output events that found no room) and `late_events` (output events
+of missed outputs that a later callback delivered, a quantum or more late),
 `helper_cpu_percent` (the helpers' CPU time in percent of one core) and, with `--frames` on
 macOS, `editor_frames`: `per_second`, the changes of the editor's window a second, or `stopped`,
 why their counting stopped. `processing` and `completion` each have `mean_ms` and `mean_percent`
@@ -336,6 +345,16 @@ the last block the instrument processed past the end of the audio, and events it
 after the tail is cut at silence are not rendered. `--events` is for a MIDI input only, and must
 name another file than the output; a WAV input with it is an error.
 
+**MPE.** With `--mpe`, the MIDI file's MPE reaches the instrument as per-note expression where it
+has it. A VST3 instrument with note expressions gets each note on a member channel of an MPE zone
+with a note ID, and the channel's pitch bend, CC74 and channel pressure as the note expressions it
+maps those gestures to, each note with its own; a gesture it maps to none reaches it as MIDI, as
+without `--mpe`. A note's bend is its channel's and its zone's manager channel's together. The lower
+zone has channels 2 to 16 until an MPE configuration message (RPN 6) sets the zones, with bend
+ranges of 48 semitones for the member channels and 2 for the manager, which RPN 0 sets. A CLAP
+instrument whose note input takes MIDI with MPE gets the notes as MIDI too, in one stream with the
+rest, instead of as CLAP notes. Other instruments play as without it.
+
 | Option | Meaning | Default |
 |---|---|---|
 | `--class <ID>` | Class to render with | the first class |
@@ -344,6 +363,7 @@ name another file than the output; a WAV input with it is an error.
 | `--output-rate <Hz>` | Rate of the output file | the input's rate; the plugin's for MIDI |
 | `--format <int8 \| int16 \| int24 \| int32 \| float32>` | Sample format of the output file | the input's; int24 for MIDI |
 | `--events <file>` | With a MIDI input, also write the instrument's output events to this Standard MIDI File | |
+| `--mpe` | With a MIDI input, take its MPE as per-note expression where the plugin has it, as below | off |
 | `--json` | Print what the render wrote as JSON | |
 | `--layout <name>` | Main bus layout of the plugin: `mono`, `stereo`, `lcr`, `quad`, `surround50`, `surround51`, `surround70`, `surround71`, `surround512`, `surround514`, `surround712`, `surround714`, `surround916`, `ambisonics1` to `ambisonics4` | by the input's channels; stereo for MIDI |
 
@@ -355,8 +375,8 @@ run.
 
 | Field | Value |
 |---|---|
-| `schema` | 1, counted apart from `check`'s and `run`'s schemas |
-| `stable` | `false`: any release may change the object |
+| `schema` | 2, counted apart from `check`'s and `run`'s schemas |
+| `stable` | `true`: the object keeps to the rule above |
 | `target` | The target as given |
 | `class` | The class rendered with, with the fields of a class in `check`'s report but `items` |
 | `input`, `output` | The input and output files as given |
@@ -369,6 +389,7 @@ run.
 | `tail` | The frames of `frames` after the input or the song, at `output_rate` |
 | `tail_cut` | `true` when the tail reached its maximum length before the output fell silent |
 | `events` | The `--events` file as given, once written; absent without `--events` |
+| `early_events` | The instrument's output events the latency put before the start of the output, which are at its first frame instead |
 
 A failure, exit code 2, prints an object of `schema`, `stable` and `error`, whose `message` is the
 text stderr shows too; a usage error prints only its text on stderr. Whitespace and the order of
@@ -402,8 +423,8 @@ plays the next slot, so a MIDI effect before an instrument plays it; slots take 
 buses where they have them, unless the definition gives its `layout`. Automation values are
 normalized, at a sample of the chain's rate or a beat by the MIDI file's tempo map. With
 `--json` the object has `job`, `slots`, the classes of the chain's slots in order, `output`,
-`sample_rate`, `latency`, `output_rate`, `format`, `frames`, `tail`, `tail_cut` and `events`, as
-above; `output` and `events` are the paths the job names, from the job file's folder.
+`sample_rate`, `latency`, `output_rate`, `format`, `frames`, `tail`, `tail_cut`, `events` and
+`early_events`, as above; `output` and `events` are the paths the job names, from the job file's folder.
 
 ## scan and list
 
@@ -423,7 +444,7 @@ name without loading any plugin code; a bundle whose classes are known only by l
 listed as not inspected until `scan` loads it.
 
 `--json` prints one object: `schema` 1, counted apart from the other commands' schemas, and
-`stable` `false`, as `render`'s. `scan`'s has `cache`, the cache file, `bundles`, each with its
+`stable` `true`. `scan`'s has `cache`, the cache file, `bundles`, each with its
 `path`, its `outcome` (`found`, `not_inspected`, `blocked`, `unsupported_architecture`,
 `invalid_bundle`, `failed`, `crashed`, `timed_out`, `cancelled`, `skipped`, or `other`, for an
 outcome a later plughost library has), a `detail` for a
@@ -471,7 +492,8 @@ native preset file `--export`; both are read from the plugin before either file 
 plugin that cannot export, as a CLAP plugin, writes no state file either; nothing is kept in a chain definition. The plugin is prepared
 at 48 kHz, as some formats select factory presets only once prepared.
 
-`--json` prints one object, in a schema of its own (1) with `stable` `false`, as `render`'s, with
+`--json` prints one object, in a schema of its own (1), `stable` for `params` and not for `state`
+and `preset`, with
 the `class` and the `slot` worked on: `params` adds `parameters` and `kept` (`{"chain": file}`,
 `{"state": file}` or `null`, also on an MCP handle, which keeps the values itself); `state` adds `loaded`, `saved` (`null` when the plugin saves no
 state) and `bytes`; `preset` adds `factory`, each with its `name` and `group`, and `selected`,

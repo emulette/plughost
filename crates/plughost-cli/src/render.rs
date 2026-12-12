@@ -26,8 +26,8 @@ use crate::{Exit, ToolError, state};
 /// The schema of `render --json`'s output, counted apart from the other commands'
 /// schemas, and whether it keeps to it.
 pub const OUTPUT: Output = Output {
-    schema: 1,
-    stable: false,
+    schema: 2,
+    stable: true,
 };
 
 /// Frames the chain processes per call.
@@ -91,10 +91,15 @@ pub struct Arguments {
     /// WAV input's channels
     #[arg(long, value_name = "NAME", value_parser = layout)]
     layout: Option<Layout>,
-    /// With a MIDI file, also write the events the plugin outputs to this Standard MIDI File, at
-    /// the times the plugin produced them, by the input's tempo map
+    /// With a MIDI file, also write the events the plugin outputs to this Standard MIDI File,
+    /// beside the audio it produced with them, by the input's tempo map
     #[arg(long, value_name = "FILE")]
     events: Option<PathBuf>,
+    /// Take the MIDI file's MPE as per-note expression where the plugin has it: for a VST3
+    /// plugin with note expressions, each note of an MPE zone with its own bend, CC74 and
+    /// pressure, and for a CLAP plugin whose note input takes MIDI with MPE, the notes as MIDI
+    #[arg(long)]
+    mpe: bool,
     /// Print the result, or the failure, as JSON
     #[arg(long)]
     pub json: bool,
@@ -126,6 +131,9 @@ pub struct Rendered {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     events: Option<String>,
+    /// The plugin's output events the latency put before the output's start, which are at its
+    /// first frame instead.
+    early_events: usize,
 }
 
 impl Rendered {
@@ -144,11 +152,19 @@ impl Rendered {
         if let Some(events) = &self.events {
             line.push_str(&format!("; its output events to {events}"));
         }
+        if self.early_events > 0 {
+            line.push_str(&early(self.early_events));
+        }
         if self.tail_cut {
             line.push_str("; the tail was cut at its maximum length before the output fell silent");
         }
         writeln!(out, "{line}")
     }
+}
+
+/// What the result line says of `count` output events the latency put before the output.
+fn early(count: usize) -> String {
+    format!("; {count} output events the latency put before the start are at its start")
 }
 
 /// The name `--format` gives `format`.
@@ -208,6 +224,9 @@ pub struct JobRendered {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     events: Option<String>,
+    /// The chain's output events the latency put before the output's start, which are at its
+    /// first frame instead.
+    early_events: usize,
 }
 
 impl JobRendered {
@@ -224,6 +243,9 @@ impl JobRendered {
         );
         if let Some(events) = &self.events {
             line.push_str(&format!("; output events to {events}"));
+        }
+        if self.early_events > 0 {
+            line.push_str(&early(self.early_events));
         }
         if self.tail_cut {
             line.push_str("; the tail was cut at its maximum length before the output fell silent");
@@ -266,6 +288,7 @@ fn render_job(
             .events
             .as_ref()
             .map(|events| directory.join(&events.file).display().to_string()),
+        early_events: rendered.early_events,
     };
     if json_output {
         json::write(OUTPUT, &rendered, out).map_err(|error| ToolError::new(WRITE, &error))?;
@@ -400,6 +423,7 @@ pub fn render(
             let mut options = MidiOptions::default();
             options.sample_rate = arguments.output_rate;
             options.layout = Some(layout);
+            options.render = options.render.with_mpe(arguments.mpe);
             if let Some(format) = format {
                 options.format = format;
             }
@@ -435,6 +459,7 @@ pub fn render(
             .events
             .as_ref()
             .map(|events| events.display().to_string()),
+        early_events: rendered.early_events,
     };
     if arguments.json {
         json::write(OUTPUT, &rendered, out).map_err(|error| ToolError::new(WRITE, &error))?;
@@ -470,6 +495,7 @@ mod tests {
             tail: 4_410,
             tail_cut,
             events: None,
+            early_events: 0,
         }
     }
 
@@ -481,8 +507,8 @@ mod tests {
         assert_eq!(
             written,
             serde_json::json!({
-                "schema": 1,
-                "stable": false,
+                "schema": 2,
+                "stable": true,
                 "target": "plugin.clap",
                 "class": {
                     "id": "class",
@@ -502,6 +528,7 @@ mod tests {
                 "frames": 48510,
                 "tail": 4410,
                 "tail_cut": false,
+                "early_events": 0,
             })
         );
 

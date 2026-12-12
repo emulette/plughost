@@ -295,6 +295,8 @@ static NOTE_EFFECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 /// The `routing-latency` bundle reports a latency of [`crate::LATENCY`] samples, twice that
 /// below half gain, and none at zero gain.
 static LATENCY_VARIANT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The `routing-mpe` bundle's second note input takes CLAP notes as well as MIDI with MPE.
+static MPE_VARIANT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub struct RoutingEntry(SinglePluginEntry<Fixture>);
 impl Entry for RoutingEntry {
@@ -326,6 +328,7 @@ impl Entry for RoutingEntry {
             named(b"routing-latency"),
             std::sync::atomic::Ordering::Relaxed,
         );
+        MPE_VARIANT.store(named(b"routing-mpe"), std::sync::atomic::Ordering::Relaxed);
         SinglePluginEntry::new(path).map(Self)
     }
     fn declare_factories<'a>(&'a self, builder: &mut EntryFactories<'a>) {

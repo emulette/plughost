@@ -51,11 +51,15 @@ pub struct RealtimeConfig {
     /// 256 it queues between two ticks are dropped and counted in a warning from
     /// [`crate::Chain::take_diagnostics`]. Offline processing never passes them.
     pub midi_learn: bool,
+    /// Turns the chain's MPE on or off as the endpoint is installed
+    /// ([`Process::set_mpe`](crate::Process::set_mpe)), for input from an MPE
+    /// controller. Off by default. The chain keeps it after the endpoint stops.
+    pub mpe: bool,
 }
 
 impl RealtimeConfig {
     /// Quanta of `quantum` frames with one quantum of added latency, a silent fallback, and
-    /// MIDI learn off.
+    /// MIDI learn and MPE off.
     #[must_use]
     pub const fn new(quantum: usize) -> RealtimeConfig {
         RealtimeConfig {
@@ -63,7 +67,15 @@ impl RealtimeConfig {
             latency: 1,
             fallback: Fallback::Silence,
             midi_learn: false,
+            mpe: false,
         }
+    }
+
+    /// Turns MPE on or off ([`RealtimeConfig::mpe`]).
+    #[must_use]
+    pub const fn with_mpe(mut self, mpe: bool) -> RealtimeConfig {
+        self.mpe = mpe;
+        self
     }
 
     /// Sets the added latency in quanta.

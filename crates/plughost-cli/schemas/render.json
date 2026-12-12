@@ -52,6 +52,12 @@
         "class": {
           "$ref": "#/$defs/Class"
         },
+        "early_events": {
+          "description": "The plugin's output events the latency put before the output's start, which are at its\nfirst frame instead.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "events": {
           "description": "The Standard MIDI File the plugin's output events were written to, if any.",
           "type": "string"
@@ -92,10 +98,10 @@
           "type": "integer"
         },
         "schema": {
-          "const": 1
+          "const": 2
         },
         "stable": {
-          "const": false
+          "const": true
         },
         "tail": {
           "description": "The frames of `frames` after the input or the song.",
@@ -125,7 +131,8 @@
         "format",
         "frames",
         "tail",
-        "tail_cut"
+        "tail_cut",
+        "early_events"
       ],
       "title": "Rendered",
       "type": "object"
@@ -133,6 +140,12 @@
     {
       "description": "What a render job wrote. Frames are at the output's rate but `latency`, which is at the\nchain's.",
       "properties": {
+        "early_events": {
+          "description": "The chain's output events the latency put before the output's start, which are at its\nfirst frame instead.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "events": {
           "type": "string"
         },
@@ -168,7 +181,7 @@
           "type": "integer"
         },
         "schema": {
-          "const": 1
+          "const": 2
         },
         "slots": {
           "description": "The chain's slots, in order.",
@@ -178,7 +191,7 @@
           "type": "array"
         },
         "stable": {
-          "const": false
+          "const": true
         },
         "tail": {
           "format": "uint64",
@@ -201,7 +214,8 @@
         "format",
         "frames",
         "tail",
-        "tail_cut"
+        "tail_cut",
+        "early_events"
       ],
       "title": "JobRendered",
       "type": "object"
@@ -212,10 +226,10 @@
           "$ref": "#/$defs/Error"
         },
         "schema": {
-          "const": 1
+          "const": 2
         },
         "stable": {
-          "const": false
+          "const": true
         }
       },
       "required": [

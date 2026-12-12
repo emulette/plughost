@@ -264,6 +264,11 @@ pub enum Request<'a> {
         to: usize,
     },
     Reset,
+    /// Turns MPE on or off for the plugins, those loaded later included
+    /// (`BlockProcessor::set_mpe`).
+    SetMpe {
+        enabled: bool,
+    },
     Timing,
     /// Opens the plugin's editor in a window of the helper, which processes while it is open,
     /// and brings it to the front: with `activate`, the helper becomes the active application

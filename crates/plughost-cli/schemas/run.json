@@ -72,11 +72,17 @@
       "type": "object"
     },
     "Measurements": {
-      "description": "What a run measured over a span of its playing, as its reports for people and its JSON\noutput say it. The quanta, their mean times, the processing times' percentiles and the\nhelpers' CPU time cover the span; the longest times and the late, missed and overflow counts\ncover the run so far.",
+      "description": "What a run measured over a span of its playing, as its reports for people and its JSON\noutput say it. The quanta, their mean times, the processing times' percentiles and the\nhelpers' CPU time cover the span; the longest times and the counts cover the run so far.",
       "properties": {
         "completion": {
           "$ref": "#/$defs/Times",
           "description": "How long the helper took to complete a quantum from its submission: its processing and\nthe time the helper took to wake."
+        },
+        "dropped_events": {
+          "description": "The plugin's output events that found no room and were dropped.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         },
         "editor_frames": {
           "$ref": "#/$defs/EditorFrames",
@@ -89,6 +95,12 @@
         },
         "late": {
           "description": "Quanta the helper completed later than one quantum after their submission.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "late_events": {
+          "description": "Output events of missed callbacks that a later callback delivered, a quantum or more late.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -129,6 +141,8 @@
         "late",
         "missed",
         "overflows",
+        "dropped_events",
+        "late_events",
         "helper_cpu_percent"
       ],
       "type": "object"
@@ -302,7 +316,7 @@
           "type": "integer"
         },
         "schema": {
-          "const": 1
+          "const": 2
         },
         "seconds": {
           "format": "uint32",
@@ -310,7 +324,7 @@
           "type": "integer"
         },
         "stable": {
-          "const": false
+          "const": true
         },
         "state": {
           "$ref": "#/$defs/StateFile"
@@ -361,10 +375,10 @@
           "$ref": "#/$defs/Error"
         },
         "schema": {
-          "const": 1
+          "const": 2
         },
         "stable": {
-          "const": false
+          "const": true
         }
       },
       "required": [

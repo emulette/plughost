@@ -36,6 +36,8 @@ pub struct Host {
     references: Vec<PluginRef>,
     identity: HostIdentity,
     retired_diagnostics: plughost_core::DiagnosticBatch,
+    /// Whether the application turned MPE on, for the plugins loaded and those loaded later.
+    mpe: bool,
     diagnostics: DiagnosticBuffer,
     /// Sends progress while a request goes through the slots one at a time.
     responder: crate::Responder,
@@ -90,6 +92,7 @@ impl Host {
             references: Vec::new(),
             identity: HostIdentity::default(),
             retired_diagnostics: Default::default(),
+            mpe: false,
             diagnostics: responder.diagnostics.clone(),
             responder,
             editors: Vec::new(),
@@ -341,6 +344,13 @@ impl Host {
             Request::RemoveSlot { slot } => self.remove_slot(slot),
             Request::MoveSlot { from, to } => self.move_slot(from, to),
             Request::Reset => self.reset(),
+            Request::SetMpe { enabled } => {
+                self.mpe = enabled;
+                for plugin in &self.slots {
+                    plugin.processor().set_mpe(enabled);
+                }
+                Response::Done
+            }
             Request::Timing => self.timing(),
             Request::OpenEditor { slot, activate } => self.open_editor(slot, activate),
             Request::KeepEditorsInFront => self.keep_editors_in_front(),
@@ -633,6 +643,9 @@ impl Host {
         // SAFETY: plugin code runs only in this helper process, so whatever it does stays in it.
         let mut loaded = unsafe { plughost_formats::load(plugin, host) }?;
         loaded.set_audio_thread(AudioThread::new(&self.processing, slot));
+        if self.mpe {
+            loaded.processor().set_mpe(true);
+        }
         #[cfg(target_os = "macos")]
         if crate::remote::rebind::take_unbound() {
             crate::record_failure(

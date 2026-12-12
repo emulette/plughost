@@ -15,6 +15,7 @@ mod input_notes;
 mod instance;
 mod midi_learn;
 mod module;
+mod mpe;
 mod no_controller;
 mod note_expression;
 mod parameter_cache;

@@ -52,9 +52,15 @@ impl PluginNotePortsImpl for MainThread<'_> {
             (true, 2) => b"Expressions",
             _ => return,
         };
-        // The second input takes MIDI with MPE only, as MPE controllers' ports do; the third
-        // takes CLAP notes only, and the output sends both.
+        // The second input takes MIDI with MPE only, as MPE controllers' ports do, or CLAP notes
+        // too in the `routing-mpe` bundle; the third takes CLAP notes only, and the output sends
+        // both.
+        let mpe = MPE_VARIANT.load(std::sync::atomic::Ordering::Relaxed);
         let (supported_dialects, preferred_dialect) = match (input, index) {
+            (true, 1) if mpe => (
+                NoteDialects::CLAP | NoteDialects::MIDI_MPE,
+                NoteDialect::MidiMpe,
+            ),
             (true, 1) => (NoteDialects::MIDI_MPE, NoteDialect::MidiMpe),
             (true, 2) => (NoteDialects::CLAP, NoteDialect::Clap),
             (false, _) => (NoteDialects::MIDI | NoteDialects::CLAP, NoteDialect::Midi),
