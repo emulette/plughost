@@ -101,11 +101,11 @@ fn timing_changes_require_reprepare_and_latency_overflow_is_explicit() {
     let mut changed = native;
     changed[0].latency = 4;
     let (slot, failure) = timing.tail(&changed, &[false; 2]).unwrap_err();
-    assert_eq!((slot, failure.kind), (0, FailureKind::RestartRequired));
+    assert_eq!((slot, failure.kind()), (0, FailureKind::RestartRequired));
     changed = native;
     changed[1].restart_required = true;
     let (slot, failure) = timing.tail(&changed, &[false; 2]).unwrap_err();
-    assert_eq!((slot, failure.kind), (1, FailureKind::RestartRequired));
+    assert_eq!((slot, failure.kind()), (1, FailureKind::RestartRequired));
     assert_eq!(
         timing.current_tail(&changed, &[false; 2]),
         Tail::Samples(13)

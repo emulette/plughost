@@ -20,7 +20,6 @@ impl HostPresetLoadImpl for MainThread<'_> {
         self.shared.diagnostics.record(
             DiagnosticSeverity::Error,
             &format!("{text} (OS {os_error})"),
-            Some(&self.shared.plugin),
             None,
             None,
         );
@@ -29,7 +28,6 @@ impl HostPresetLoadImpl for MainThread<'_> {
         self.shared.diagnostics.record(
             DiagnosticSeverity::Info,
             super::super::errors::PRESET_LOADED,
-            Some(&self.shared.plugin),
             None,
             None,
         );

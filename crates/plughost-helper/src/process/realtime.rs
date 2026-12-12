@@ -242,8 +242,8 @@ impl Lane<'_> {
 }
 
 impl audio::Sink for Lane<'_> {
-    fn fail(&mut self, slot: Option<usize>, failure: Failure) -> io::Result<()> {
-        self.failed(slot, failure.kind)
+    fn fail(&mut self, slot: Option<usize>, failed: audio::Failed) -> io::Result<()> {
+        self.failed(slot, failed.kind())
     }
 
     fn reject(&mut self, slot: Option<usize>, _error: InputError) -> io::Result<()> {

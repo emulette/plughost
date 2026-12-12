@@ -314,13 +314,8 @@ impl Shared {
 
     /// Reports something the plugin did against CLAP's rules, which the host did not follow.
     pub fn plugin_misbehaving(&self, message: &str) {
-        self.diagnostics.record(
-            DiagnosticSeverity::PluginMisbehaving,
-            message,
-            Some(&self.plugin),
-            None,
-            None,
-        );
+        self.diagnostics
+            .record(DiagnosticSeverity::PluginMisbehaving, message, None, None);
     }
 }
 
@@ -336,8 +331,7 @@ impl HostLogImpl for Shared {
             LogSeverity::HostMisbehaving => DiagnosticSeverity::HostMisbehaving,
             LogSeverity::PluginMisbehaving => DiagnosticSeverity::PluginMisbehaving,
         };
-        self.diagnostics
-            .record(severity, message, Some(&self.plugin), None, None);
+        self.diagnostics.record(severity, message, None, None);
     }
 }
 

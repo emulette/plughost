@@ -5,6 +5,8 @@
 
 use std::borrow::Borrow;
 
+use super::audio::Failed;
+
 use plughost_core::ipc::shared::Caller;
 use plughost_core::render::Tail;
 use plughost_core::{
@@ -114,7 +116,7 @@ impl AudioTiming {
         let plan = Self::new(config, native).map_err(|failure| (None, failure))?;
         let tail = plan
             .tail(native, bypassed)
-            .map_err(|(slot, failure)| (Some(slot), failure))?;
+            .map_err(|(slot, failed)| (Some(slot), failed.failure()))?;
         Ok((plan, tail))
     }
 
@@ -126,9 +128,11 @@ impl AudioTiming {
         &self,
         native: &[PluginTiming],
         bypassed: &[bool],
-    ) -> Result<Tail, (usize, Failure)> {
-        self.applied(native, None)?;
-        Ok(self.current_tail(native, bypassed))
+    ) -> Result<Tail, (usize, Failed)> {
+        match self.stale(native, None) {
+            Some(slot) => Err((slot, restart_required())),
+            None => Ok(self.current_tail(native, bypassed)),
+        }
     }
 
     /// Fails with the first slot but `except` whose latency is not the planned one or that asked
@@ -138,17 +142,22 @@ impl AudioTiming {
         native: &[PluginTiming],
         except: Option<usize>,
     ) -> Result<(), (usize, Failure)> {
-        let differs = native
+        match self.stale(native, except) {
+            Some(slot) => Err((slot, restart_required().failure())),
+            None => Ok(()),
+        }
+    }
+
+    /// The first slot but `except` whose latency is not the planned one or that asked to be
+    /// prepared again.
+    fn stale(&self, native: &[PluginTiming], except: Option<usize>) -> Option<usize> {
+        native
             .iter()
             .zip(&self.native_latencies)
             .enumerate()
             .position(|(slot, (timing, expected))| {
                 Some(slot) != except && (timing.latency != *expected || timing.restart_required)
-            });
-        match differs {
-            Some(slot) => Err((slot, restart_required())),
-            None => Ok(()),
-        }
+            })
     }
 
     /// The chain tail of the slots' current tails, whether or not they still match the plan. A
@@ -174,8 +183,8 @@ impl AudioTiming {
 }
 
 /// The failure of a slot that needs a new configuration before it processes again.
-pub(crate) fn restart_required() -> Failure {
-    Failure::new(
+pub(crate) fn restart_required() -> Failed {
+    Failed::Host(
         FailureKind::RestartRequired,
         crate::errors::AUDIO_LATENCY_CHANGED,
     )

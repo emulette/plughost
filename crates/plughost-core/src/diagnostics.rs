@@ -104,56 +104,172 @@ impl DiagnosticBatch {
     }
 }
 
-#[derive(Default)]
-struct Buffer {
-    records: Mutex<VecDeque<Diagnostic>>,
-    dropped: AtomicU64,
+/// Bytes of message text a buffer holds until it is taken. A record whose text no longer fits is
+/// dropped as lost.
+pub(crate) const DIAGNOSTIC_TEXT_BYTES: usize = 64 * 1024;
+
+/// A record's message, kept without allocating.
+enum Message {
+    /// The bytes at this range of the buffer's text.
+    Text(std::ops::Range<usize>),
+    /// Text made from a count as the record is taken.
+    Count(fn(u64) -> String, u64),
 }
 
-/// A clone shares storage. Insertion never waits for a reader and never invokes user code.
-/// This bounds diagnostic storage; it is not a real-time, allocation-free logging API.
-#[derive(Clone, Default)]
+struct Entry {
+    severity: DiagnosticSeverity,
+    message: Message,
+    slot: Option<usize>,
+    failure_kind: Option<FailureKind>,
+    truncated: bool,
+}
+
+struct Records {
+    entries: VecDeque<Entry>,
+    text: String,
+}
+
+struct Buffer {
+    records: Mutex<Records>,
+    dropped: AtomicU64,
+    /// The plugin every record of this buffer comes from.
+    plugin: Option<PluginId>,
+}
+
+/// A clone shares storage. Insertion never waits for a reader, never invokes user code and never
+/// allocates: its storage is set aside as the buffer is made, and a record's text is made, when
+/// a producer gives a count, only as [`Self::take`] drains it.
+#[derive(Clone)]
 pub struct DiagnosticBuffer(Arc<Buffer>);
 
+impl Default for DiagnosticBuffer {
+    fn default() -> Self {
+        DiagnosticBuffer::new(None)
+    }
+}
+
 impl DiagnosticBuffer {
+    /// A buffer whose records all come from `plugin`.
+    #[must_use]
+    pub fn for_plugin(plugin: PluginId) -> Self {
+        DiagnosticBuffer::new(Some(plugin))
+    }
+
+    fn new(plugin: Option<PluginId>) -> Self {
+        let buffer = DiagnosticBuffer(Arc::new(Buffer {
+            records: Mutex::new(Records {
+                entries: VecDeque::with_capacity(DIAGNOSTIC_CAPACITY),
+                text: String::with_capacity(DIAGNOSTIC_TEXT_BYTES),
+            }),
+            dropped: AtomicU64::new(0),
+            plugin,
+        }));
+        // Some platforms make the native mutex as it is first locked.
+        drop(buffer.0.records.lock());
+        buffer
+    }
+
     /// Tries to append a bounded diagnostic; counts loss on contention or capacity exhaustion.
     pub fn record(
         &self,
         severity: DiagnosticSeverity,
         message: &str,
-        plugin: Option<&PluginId>,
         slot: Option<usize>,
         failure_kind: Option<FailureKind>,
     ) {
-        let Ok(mut records) = self.0.records.try_lock() else {
-            self.0.dropped.fetch_add(1, Ordering::Relaxed);
-            return;
-        };
-        if records.len() == DIAGNOSTIC_CAPACITY {
-            self.0.dropped.fetch_add(1, Ordering::Relaxed);
-            return;
-        }
         let mut end = message.len().min(DIAGNOSTIC_MESSAGE_BYTES);
         while !message.is_char_boundary(end) {
             end -= 1;
         }
-        records.push_back(Diagnostic {
-            severity,
-            message: message[..end].to_owned(),
-            plugin: plugin.cloned(),
-            slot,
-            failure_kind,
-            truncated: end < message.len(),
+        self.push(|records| {
+            let start = records.text.len();
+            if DIAGNOSTIC_TEXT_BYTES - start < end {
+                return None;
+            }
+            records.text.push_str(&message[..end]);
+            Some(Entry {
+                severity,
+                message: Message::Text(start..start + end),
+                slot,
+                failure_kind,
+                truncated: end < message.len(),
+            })
         });
     }
 
-    /// Drains the queue. Call from application/control code, never an audio callback.
+    /// As [`Self::record`], with the message `describe` makes of `count` as the record is taken.
+    pub fn record_count(
+        &self,
+        severity: DiagnosticSeverity,
+        describe: fn(u64) -> String,
+        count: u64,
+        slot: Option<usize>,
+        failure_kind: Option<FailureKind>,
+    ) {
+        self.push(|_| {
+            Some(Entry {
+                severity,
+                message: Message::Count(describe, count),
+                slot,
+                failure_kind,
+                truncated: false,
+            })
+        });
+    }
+
+    fn push(&self, entry: impl FnOnce(&mut Records) -> Option<Entry>) {
+        let Ok(mut records) = self.0.records.try_lock() else {
+            self.0.dropped.fetch_add(1, Ordering::Relaxed);
+            return;
+        };
+        if records.entries.len() == DIAGNOSTIC_CAPACITY {
+            self.0.dropped.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        match entry(&mut records) {
+            Some(entry) => records.entries.push_back(entry),
+            None => {
+                self.0.dropped.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Drains the queue, making the records' text. Call from application/control code, never an
+    /// audio callback.
     pub fn take(&self) -> DiagnosticBatch {
         let mut records = self.0.records.lock().unwrap_or_else(|p| p.into_inner());
-        DiagnosticBatch {
-            records: records.drain(..).collect(),
+        let Records { entries, text } = &mut *records;
+        let batch = DiagnosticBatch {
+            records: entries
+                .drain(..)
+                .map(|entry| {
+                    let (message, truncated) = match entry.message {
+                        Message::Text(range) => (text[range].to_owned(), entry.truncated),
+                        Message::Count(describe, count) => {
+                            let mut message = describe(count);
+                            let truncated = message.len() > DIAGNOSTIC_MESSAGE_BYTES;
+                            let mut end = message.len().min(DIAGNOSTIC_MESSAGE_BYTES);
+                            while !message.is_char_boundary(end) {
+                                end -= 1;
+                            }
+                            message.truncate(end);
+                            (message, truncated)
+                        }
+                    };
+                    Diagnostic {
+                        severity: entry.severity,
+                        message,
+                        plugin: self.0.plugin.clone(),
+                        slot: entry.slot,
+                        failure_kind: entry.failure_kind,
+                        truncated,
+                    }
+                })
+                .collect(),
             dropped: self.0.dropped.swap(0, Ordering::Relaxed),
-        }
+        };
+        text.clear();
+        batch
     }
 }
 
@@ -162,33 +278,63 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bounds_storage_and_reports_overflow_and_utf8_truncation() {
+    fn bounds_records_and_text_and_reports_overflow_and_utf8_truncation() {
         let buffer = DiagnosticBuffer::default();
-        let message = "한".repeat(DIAGNOSTIC_MESSAGE_BYTES);
         for _ in 0..DIAGNOSTIC_CAPACITY + 3 {
-            buffer.record(DiagnosticSeverity::Warning, &message, None, None, None);
+            buffer.record(DiagnosticSeverity::Warning, "short", None, None);
         }
         let batch = buffer.take();
         assert_eq!(batch.records.len(), DIAGNOSTIC_CAPACITY);
         assert_eq!(batch.dropped, 3);
+        assert_eq!(buffer.take(), DiagnosticBatch::default());
+
+        // Each message is cut to its limit at a character boundary, and the text the buffer
+        // holds bounds how many it keeps.
+        let message = "한".repeat(DIAGNOSTIC_MESSAGE_BYTES);
+        let kept =
+            DIAGNOSTIC_TEXT_BYTES / (DIAGNOSTIC_MESSAGE_BYTES - DIAGNOSTIC_MESSAGE_BYTES % 3);
+        for _ in 0..kept + 2 {
+            buffer.record(DiagnosticSeverity::Warning, &message, None, None);
+        }
+        let batch = buffer.take();
+        assert_eq!((batch.records.len(), batch.dropped), (kept, 2));
         assert!(
             batch
                 .records
                 .iter()
                 .all(|r| r.truncated && r.message.len() <= DIAGNOSTIC_MESSAGE_BYTES)
         );
-        assert_eq!(buffer.take(), DiagnosticBatch::default());
+        // Taking frees the text for the next records.
+        buffer.record(DiagnosticSeverity::Warning, &message, None, None);
+        assert_eq!(buffer.take().records.len(), 1);
+    }
+
+    #[test]
+    fn a_count_is_made_text_as_it_is_taken_with_the_buffer_s_plugin() {
+        let plugin = PluginId::new(crate::PluginFormat::Clap, "id");
+        let buffer = DiagnosticBuffer::for_plugin(plugin.clone());
+        buffer.record_count(
+            DiagnosticSeverity::Warning,
+            |count| format!("{count} events"),
+            3,
+            Some(1),
+            None,
+        );
+        let batch = buffer.take();
+        assert_eq!(batch.records[0].message, "3 events");
+        assert_eq!(batch.records[0].plugin, Some(plugin));
+        assert_eq!(batch.records[0].slot, Some(1));
     }
 
     #[test]
     fn contention_drops_without_waiting_and_snapshot_merge_counts_loss() {
         let buffer = DiagnosticBuffer::default();
         let guard = buffer.0.records.lock().unwrap();
-        buffer.record(DiagnosticSeverity::Info, "busy", None, None, None);
+        buffer.record(DiagnosticSeverity::Info, "busy", None, None);
         drop(guard);
         assert_eq!(buffer.take().dropped, 1);
         for _ in 0..DIAGNOSTIC_CAPACITY {
-            buffer.record(DiagnosticSeverity::Info, "retained", None, None, None);
+            buffer.record(DiagnosticSeverity::Info, "retained", None, None);
         }
         let mut batch = buffer.take();
         batch.append(batch.clone());

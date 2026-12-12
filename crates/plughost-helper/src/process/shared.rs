@@ -112,10 +112,10 @@ macro_rules! complete {
         ) -> io::Result<()> {
             for (slot, &count) in refused.iter().enumerate() {
                 if count > 0 {
-                    self.responder.diagnostics.record(
+                    self.responder.diagnostics.record_count(
                         plughost_core::DiagnosticSeverity::Warning,
-                        &crate::errors::refused_events(count),
-                        None,
+                        crate::errors::refused_events,
+                        count,
                         Some(slot),
                         None,
                     );
@@ -149,8 +149,8 @@ macro_rules! complete {
 }
 
 impl audio::Sink for Completion<'_> {
-    fn fail(&mut self, slot: Option<usize>, failure: Failure) -> io::Result<()> {
-        self.responder.fail(slot, failure)
+    fn fail(&mut self, slot: Option<usize>, failed: audio::Failed) -> io::Result<()> {
+        self.responder.fail(slot, failed.failure())
     }
 
     fn reject(&mut self, slot: Option<usize>, error: InputError) -> io::Result<()> {

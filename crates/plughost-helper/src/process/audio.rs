@@ -8,10 +8,36 @@ use plughost_core::{Events, Failure, FailureKind, InputError, Sample};
 use std::io;
 use std::ops::{Add, Mul};
 
+/// Why a block failed, made into a [`Failure`] with its text only where a reply sends it: a
+/// realtime lane reports the kind alone, and the processing thread makes no text for it.
+#[derive(Debug)]
+pub(crate) enum Failed {
+    /// The host's reason, with its fixed text.
+    Host(FailureKind, &'static str),
+    /// The plugin's error.
+    Plugin(plughost_formats::Error),
+}
+
+impl Failed {
+    pub fn kind(&self) -> FailureKind {
+        match self {
+            Failed::Host(kind, _) => *kind,
+            Failed::Plugin(error) => error.kind(),
+        }
+    }
+
+    pub fn failure(self) -> Failure {
+        match self {
+            Failed::Host(kind, text) => Failure::new(kind, text),
+            Failed::Plugin(error) => error.failure(),
+        }
+    }
+}
+
 /// Where a block's result goes: the reply to the application's request, or a realtime lane.
 pub(super) trait Sink {
     /// The block failed in `slot`, or in the chain, after DSP may have advanced.
-    fn fail(&mut self, slot: Option<usize>, failure: Failure) -> io::Result<()>;
+    fn fail(&mut self, slot: Option<usize>, failed: Failed) -> io::Result<()>;
     /// The block's input was invalid; nothing advanced.
     fn reject(&mut self, slot: Option<usize>, error: InputError) -> io::Result<()>;
     /// The block completed with the chain's output, its output events, and the output events of
@@ -99,13 +125,13 @@ pub(super) fn process(
     let Some(config) = &pipeline.audio_config else {
         return sink.fail(
             None,
-            Failure::new(FailureKind::NotPrepared, CHAIN_NOT_PREPARED),
+            Failed::Host(FailureKind::NotPrepared, CHAIN_NOT_PREPARED),
         );
     };
     if pipeline.resync {
         return sink.fail(
             None,
-            Failure::new(FailureKind::Processing, crate::errors::EVENT_RESYNC),
+            Failed::Host(FailureKind::Processing, crate::errors::EVENT_RESYNC),
         );
     }
     for event in automation {
@@ -122,7 +148,7 @@ pub(super) fn process(
     else {
         return sink.fail(
             None,
-            Failure::new(FailureKind::NotPrepared, CHAIN_NOT_PREPARED),
+            Failed::Host(FailureKind::NotPrepared, CHAIN_NOT_PREPARED),
         );
     };
     match (input, &mut pipeline.prepared) {
@@ -172,7 +198,7 @@ pub(super) fn process(
         ),
         _ => sink.fail(
             None,
-            Failure::new(FailureKind::NotPrepared, CHAIN_NOT_PREPARED),
+            Failed::Host(FailureKind::NotPrepared, CHAIN_NOT_PREPARED),
         ),
     }
 }
@@ -269,7 +295,7 @@ fn run<S: WireSample>(
             if slot > 0 && error.input_error() == Some(InputError::EventCapacity) {
                 *state.resync = true;
             }
-            return sink.fail(Some(slot), error.failure());
+            return sink.fail(Some(slot), Failed::Plugin(error));
         }
         buffers.bypass(
             input,
@@ -300,7 +326,7 @@ fn run<S: WireSample>(
         let _call = state.calls.enter(Caller::Processing, slot);
         *timing = match processor.timing() {
             Ok(timing) => timing,
-            Err(error) => return sink.fail(Some(slot), error.failure()),
+            Err(error) => return sink.fail(Some(slot), Failed::Plugin(error)),
         };
         state.changes.observe(slot, *timing);
     }

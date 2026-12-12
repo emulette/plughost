@@ -185,7 +185,7 @@ impl Plugin {
         class_id: &str,
         identity: &HostIdentity,
     ) -> Result<Plugin, crate::Error> {
-        let diagnostics = DiagnosticBuffer::default();
+        let diagnostics = DiagnosticBuffer::for_plugin(PluginId::new(PluginFormat::Clap, class_id));
         identity.validate().map_err(ClapError::Input)?;
         let entry = entry.native();
         let factory = entry.get_plugin_factory().ok_or(ClapError::NoFactory)?;

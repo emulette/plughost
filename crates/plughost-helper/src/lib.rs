@@ -443,7 +443,6 @@ impl Responder {
             message,
             None,
             None,
-            None,
         );
     }
 }
@@ -456,7 +455,6 @@ pub(crate) fn record_failure(
     diagnostics.record(
         plughost_core::DiagnosticSeverity::Error,
         &failure.message,
-        None,
         slot,
         Some(failure.kind),
     );

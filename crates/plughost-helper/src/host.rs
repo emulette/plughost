@@ -82,7 +82,6 @@ impl Host {
                 plughost_core::DiagnosticSeverity::Warning,
                 crate::errors::MACHINE_MOUSE,
                 None,
-                None,
                 Some(FailureKind::Host),
             );
         }
