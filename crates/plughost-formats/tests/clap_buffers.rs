@@ -196,6 +196,7 @@ fn blocks<S: ProcessSample>(processor: &dyn BlockProcessor, multiple: bool, valu
                 plughost_core::MAX_BLOCK_EVENTS
             }
         ];
+        let mut produced = Events::for_block();
         let (result, requests) = support::heap_requests(|| {
             S::process(
                 processor,
@@ -204,6 +205,7 @@ fn blocks<S: ProcessSample>(processor: &dyn BlockProcessor, multiple: bool, valu
                 &mut outputs,
                 &changes,
                 &Events::new(),
+                &mut produced,
             )
         });
         result.unwrap();

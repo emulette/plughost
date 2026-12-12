@@ -10,6 +10,7 @@ pub trait ProcessSample: Sample {
         output: &mut [&mut [Self]],
         automation: &[ParameterChange],
         events: &Events,
+        produced: &mut Events,
     ) -> Result<(), Error>;
 }
 
@@ -21,15 +22,9 @@ impl ProcessSample for f32 {
         output: &mut [&mut [f32]],
         automation: &[ParameterChange],
         events: &Events,
+        produced: &mut Events,
     ) -> Result<(), Error> {
-        processor.process_audio_f32(
-            context,
-            input,
-            output,
-            automation,
-            events,
-            &mut Events::new(),
-        )
+        processor.process_audio_f32(context, input, output, automation, events, produced)
     }
 }
 
@@ -41,14 +36,8 @@ impl ProcessSample for f64 {
         output: &mut [&mut [f64]],
         automation: &[ParameterChange],
         events: &Events,
+        produced: &mut Events,
     ) -> Result<(), Error> {
-        processor.process_audio_f64(
-            context,
-            input,
-            output,
-            automation,
-            events,
-            &mut Events::new(),
-        )
+        processor.process_audio_f64(context, input, output, automation, events, produced)
     }
 }

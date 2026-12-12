@@ -544,8 +544,9 @@ fn clocks_do_not_hide_system_exclusive_byte_overflow() {
         &Events::from_iter([Event::control_change(0, 0, 125, 1)]),
     )
     .unwrap();
-    // The clock inside the message goes out; the message does not.
-    assert_eq!(produced, [Event::midi(0, [0xF8, 0, 0])]);
+    // The clocks inside the message go out, the one after its overflow too; the message does
+    // not.
+    assert_eq!(produced, [Event::midi(0, [0xF8, 0, 0]); 2]);
     assert_eq!(processor.take_refused_events(), 1);
 }
 
