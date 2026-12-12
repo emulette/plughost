@@ -14,8 +14,8 @@ static FLUSHING: AtomicBool = AtomicBool::new(true);
 /// Sets whether plugins' audio calls in this process flush subnormal numbers to zero, as they do
 /// unless told otherwise, or keep them, from each plugin's next call on. Kept, a plugin that does
 /// not flush them itself processes them at their cost, which on x86-64 can be many times a
-/// block's usual time, and can output them: for measuring that cost, as a host that leaves the
-/// mode as it finds it would show it.
+/// block's usual time, and can output them: for measuring that cost, as a host that does not
+/// flush them would show it.
 pub fn flush_subnormals(enabled: bool) {
     FLUSHING.store(enabled, Ordering::Relaxed);
 }

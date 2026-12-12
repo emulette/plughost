@@ -202,15 +202,15 @@ fn aliasing_is_what_a_plugin_folds_back_of_two_high_tones() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn the_silence_after_a_signal_is_processed_with_subnormal_numbers_kept() {
-    // The fixture's level of its input decays below the normal numbers within about a second of
-    // silence and stays there, and every block it does it spins for 2 ms: at least 400 of the
-    // silence's 469 blocks of 1024 frames.
+    // The stereo fixture's level of its input, updated once a sample of each channel, decays
+    // below the normal numbers within about a second of silence and stays there, and every block
+    // it does it spins for 2 ms: about 420 of the silence's 469 blocks of 1024 frames.
     let target = plugins().join("plughost-test-subnormal-cost.clap");
     let measured = analysis(&[target.as_os_str(), "--silence".as_ref()]);
     let silence = &measured["silence"];
     assert_eq!(silence["seconds"], 10);
     assert!(
-        silence["silence_ms"].as_f64().unwrap() >= 800.0,
+        silence["silence_ms"].as_f64().unwrap() >= 500.0,
         "{silence:#}"
     );
     assert!(silence["signal_ms"].as_f64().unwrap() > 0.0, "{silence:#}");

@@ -1,7 +1,7 @@
 {
   "$defs": {
     "Aliasing": {
-      "description": "A plugin's aliasing: what it makes of two tones at [`TONES`], each at half scale, at 48 kHz.\nThe levels are of sines, in dBFS, from the second second of output after the latency, through\na Hann window, on the output channel that folds the most. Each is `null` for a chain without\na main input and output, as an instrument, or one that outputs none of it.",
+      "description": "A plugin's aliasing: what it makes of two tones at 18.5 and 19.5 kHz, each at half scale, at\n48 kHz.\nThe levels are of sines, in dBFS, from the second second of output after the latency, through\na Hann window, on the output channel that folds the most. Each is `null` for a chain without\na main input and output, as an instrument, or one that outputs none of it.",
       "properties": {
         "class": {
           "$ref": "#/$defs/Class"

@@ -367,6 +367,11 @@ fn plugins_process_with_subnormal_numbers_flushed_to_zero_unless_the_chain_keeps
         for keep in [false, true] {
             let mut options = SpawnOptions::default();
             options.keep_subnormals = keep;
+            // An entry of the caller's for the helper's own variable does not decide it.
+            options.environment = vec![(
+                plughost_core::ipc::KEEP_SUBNORMALS_VARIABLE.into(),
+                if keep { "0" } else { "1" }.into(),
+            )];
             let slots = [ChainSlot::new(support::delay(format))];
             let mut chain = Chain::spawn(&support::helper(), &slots, &options).unwrap();
             support::prepare(&mut chain);

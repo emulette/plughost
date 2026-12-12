@@ -525,14 +525,16 @@ class reported. The file and the latency may be measured in one call.
 48 kHz, and reads its output for the second second after the latency through a Hann window: the
 level of the two tones, and of their products up to the ninth order that lie past the Nyquist
 frequency and fold back below it, together and the loudest, leaving out those that fall where a
-product below the Nyquist frequency lies. It reports the output channel that folds the most, and
+product below the Nyquist frequency up to the ninth order lies; a product of a higher order can
+still fall on one of them. It reports the output channel that folds the most, and
 nothing for a chain without a main input and output. `--silence` starts the chain with subnormal
 numbers kept, rather than flushed to zero as plughost otherwise runs plugins, and times 10 seconds
 of a 1 kHz sine at a quarter of full scale, or of a note held for half of it for an instrument,
 then 10 seconds of silence, in blocks of 1024 frames: the tails of filters and reverbs decay into
 subnormal numbers, which cost a plugin that does not flush them itself. The times are wall-clock
-times with the helper's round trips, so compare plugins measured on one machine. Both report
-values and judge nothing.
+times with the helper's round trips, after one untimed block, so compare plugins measured on one
+machine. Both process offline, as a render does, so a plugin with higher quality offline than in
+real time is measured at its offline quality. Both report values and judge nothing.
 
 `--json` prints one object, schema 1 with `stable` `false`, with `file` (`path`, `sample_rate`,
 `channels`, `frames`, `loudness`, `null` for a file too quiet or shorter than 400 ms, and

@@ -226,13 +226,13 @@ impl Chain {
             .host
             .validate()
             .map_err(|error| Error::Input { slot: None, error })?;
+        // Set last, so neither the application's environment nor an entry of the caller's
+        // decides it.
         let mut environment = options.environment.clone();
-        if options.keep_subnormals {
-            environment.push((
-                plughost_core::ipc::KEEP_SUBNORMALS_VARIABLE.into(),
-                OsString::from("1"),
-            ));
-        }
+        environment.push((
+            plughost_core::ipc::KEEP_SUBNORMALS_VARIABLE.into(),
+            OsString::from(if options.keep_subnormals { "1" } else { "0" }),
+        ));
         start(
             helper,
             slots,
@@ -245,7 +245,8 @@ impl Chain {
     }
 
     /// Starts a separate chain of `slots` with this chain's helper, host identity, timeouts,
-    /// remote mode, helper environment and MPE ([`crate::Process::set_mpe`]), as [`Chain::spawn`]
+    /// remote mode, helper environment, [`SpawnOptions::keep_subnormals`] and MPE
+    /// ([`crate::Process::set_mpe`]), as [`Chain::spawn`]
     /// does, and prepares it with this
     /// chain's configuration when this chain has one. Take the slots from [`Chain::snapshot`]: each holds the slot's plugin, its state
     /// saved with [`plughost_core::StatePurpose::Project`], its native bypass and its host

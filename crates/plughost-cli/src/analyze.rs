@@ -15,7 +15,8 @@ use serde::Serialize;
 use crate::check::{MAX_LATENCY_SECONDS, peak, process_blocks};
 use crate::errors::{
     ANALYZE_NOTHING, FOLDERS_WITHOUT_PLUGIN, INPUT_FILE, LATENCY_TOO_LONG, LOUDNESS,
-    MEASURE_WITHOUT_PLUGIN, NOT_FINITE_FILE, NULL_AND, NULL_CHANNELS, NULL_MISMATCH, WRITE,
+    MEASURE_WITHOUT_PLUGIN, NON_FINITE, NOT_FINITE_FILE, NULL_AND, NULL_CHANNELS, NULL_MISMATCH,
+    WRITE,
 };
 use crate::json::{self, Class, Output};
 use crate::open::{BLOCK, Opened, Plugin};
@@ -117,7 +118,8 @@ pub struct Latency {
     pub measured: Option<usize>,
 }
 
-/// A plugin's aliasing: what it makes of two tones at [`TONES`], each at half scale, at 48 kHz.
+/// A plugin's aliasing: what it makes of two tones at 18.5 and 19.5 kHz, each at half scale, at
+/// 48 kHz.
 /// The levels are of sines, in dBFS, from the second second of output after the latency, through
 /// a Hann window, on the output channel that folds the most. Each is `null` for a chain without
 /// a main input and output, as an instrument, or one that outputs none of it.
@@ -283,12 +285,7 @@ fn compare(audio: &Audio, mut against: Audio) -> Result<Compared, ToolError> {
 pub fn latency(helper: &Path, plugin: &Plugin) -> Result<Latency, ToolError> {
     let mut opened = plugin.find(helper)?.open(helper, None, &[])?;
     let layout = opened.prepare(f64::from(RATE))?;
-    let reported = opened.chain.latency();
-    if f64::from(reported) > MAX_LATENCY_SECONDS * f64::from(RATE) {
-        return Err(ToolError::message(format!(
-            "{LATENCY_TOO_LONG} ({reported} samples)"
-        )));
-    }
+    let reported = checked_latency(&opened)?;
     let output = layout
         .outputs
         .last()
@@ -340,21 +337,21 @@ fn main_buses(layout: &plughost::ChainLayout) -> (Layout, Layout) {
 }
 
 /// The chain's latency, refused when it is longer than a measurement makes up for.
-fn checked_latency(opened: &Opened) -> Result<usize, ToolError> {
+fn checked_latency(opened: &Opened) -> Result<u32, ToolError> {
     let reported = opened.chain.latency();
     if f64::from(reported) > MAX_LATENCY_SECONDS * f64::from(RATE) {
         return Err(ToolError::message(format!(
             "{LATENCY_TOO_LONG} ({reported} samples)"
         )));
     }
-    Ok(reported as usize)
+    Ok(reported)
 }
 
 /// Measures the aliasing of the chain `plugin` names.
 pub fn aliasing(helper: &Path, plugin: &Plugin) -> Result<Aliasing, ToolError> {
     let mut opened = plugin.find(helper)?.open(helper, None, &[])?;
     let buses = main_buses(&opened.prepare(f64::from(RATE))?);
-    let latency = checked_latency(&opened)?;
+    let latency = checked_latency(&opened)? as usize;
     let mut measured = Aliasing {
         class: opened.class.clone(),
         slot: opened.slot,
@@ -392,10 +389,42 @@ pub fn aliasing(helper: &Path, plugin: &Plugin) -> Result<Aliasing, ToolError> {
         &[],
     )
     .map_err(|error| ToolError::new(crate::errors::CHAIN, &error))?;
+    let windows: Vec<&[f32]> = rendered
+        .iter()
+        .map(|channel| &channel[latency + rate..])
+        .collect();
+    if let Some(folded) = most_folded(&windows)? {
+        measured.tones_db = power_db(folded.tones_power);
+        measured.folded_db = power_db(folded.power);
+        measured.loudest_folded_hz = (folded.loudest > 0.0).then_some(folded.loudest_hz);
+        measured.loudest_folded_db = decibels(folded.loudest);
+    }
+    Ok(measured)
+}
+
+/// What one output channel made of the tones: the power of the tones and of their folded
+/// products, and the loudest of those, as amplitudes.
+#[derive(Debug)]
+struct Folded {
+    tones_power: f64,
+    power: f64,
+    loudest_hz: u32,
+    loudest: f64,
+}
+
+/// The channel of `windows`, each a second of output, that folds the most, `None` for no
+/// channel; refused when any sample is NaN or infinite, which leaves nothing to compare.
+fn most_folded(windows: &[&[f32]]) -> Result<Option<Folded>, ToolError> {
+    if windows
+        .iter()
+        .flat_map(|window| window.iter())
+        .any(|sample| !sample.is_finite())
+    {
+        return Err(ToolError::message(NON_FINITE.to_owned()));
+    }
     let (genuine, folded) = products();
-    let mut most = None::<(f64, u32, f64, f64)>;
-    for channel in &rendered {
-        let window = &channel[latency + rate..];
+    let mut most = None::<Folded>;
+    for window in windows {
         let tones_power: f64 = TONES
             .iter()
             .map(|&tone| amplitude(window, tone).powi(2))
@@ -409,17 +438,16 @@ pub fn aliasing(helper: &Path, plugin: &Plugin) -> Result<Aliasing, ToolError> {
                 loudest = (frequency, level);
             }
         }
-        if most.is_none_or(|(most, ..)| power > most) {
-            most = Some((power, loudest.0, loudest.1, tones_power));
+        if most.as_ref().is_none_or(|most| power > most.power) {
+            most = Some(Folded {
+                tones_power,
+                power,
+                loudest_hz: loudest.0,
+                loudest: loudest.1,
+            });
         }
     }
-    if let Some((power, frequency, level, tones_power)) = most {
-        measured.tones_db = power_db(tones_power);
-        measured.folded_db = power_db(power);
-        measured.loudest_folded_hz = (level > 0.0).then_some(frequency);
-        measured.loudest_folded_db = decibels(level);
-    }
-    Ok(measured)
+    Ok(most)
 }
 
 /// The frequencies, in Hz, of the products of [`TONES`] up to [`ORDER`] that lie below the
@@ -486,13 +514,26 @@ pub fn silence(helper: &Path, plugin: &Plugin) -> Result<Silence, ToolError> {
             (SIGNAL_LEVEL * (std::f64::consts::TAU * phase).sin()) as f32
         })
         .collect();
+    let signal = vec![sine; buses.0.channels()];
+    // A block first, so that the plugin's first call, and the first touch of the buffers, are
+    // timed with neither the signal nor the silence.
+    process_blocks(
+        &mut opened.chain,
+        buses,
+        false,
+        &signal,
+        BLOCK,
+        &[BLOCK],
+        &[],
+    )
+    .map_err(|error| ToolError::new(crate::errors::CHAIN, &error))?;
     let mut time = |input: &[Vec<f32>], note: bool| {
         let started = Instant::now();
         process_blocks(&mut opened.chain, buses, note, input, frames, &[BLOCK], &[])
             .map_err(|error| ToolError::new(crate::errors::CHAIN, &error))?;
         Ok::<f64, ToolError>(started.elapsed().as_secs_f64() * 1000.0)
     };
-    let signal_ms = time(&vec![sine; buses.0.channels()], instrument)?;
+    let signal_ms = time(&signal, instrument)?;
     let silence_ms = time(&vec![vec![0.0; frames]; buses.0.channels()], false)?;
     Ok(Silence {
         class: opened.class.clone(),
@@ -671,4 +712,20 @@ fn write_analysis(analysis: &Analysis, out: &mut dyn Write) -> io::Result<()> {
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_channel_with_a_nan_sample_refuses_the_aliasing_rather_than_hiding_the_others() {
+        let clean = vec![0.0f32; RATE as usize];
+        let mut broken = clean.clone();
+        broken[100] = f32::NAN;
+        for windows in [[&broken[..], &clean[..]], [&clean[..], &broken[..]]] {
+            assert!(most_folded(&windows).is_err());
+        }
+        assert!(most_folded(&[&clean[..], &clean[..]]).unwrap().is_some());
+    }
 }

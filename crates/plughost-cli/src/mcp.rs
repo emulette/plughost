@@ -426,7 +426,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Measure a WAV file's loudness and peaks, null it against another, and measure a plugin's latency, as `plughost analyze` does"
+        description = "Measure a WAV file's loudness and peaks, null it against another, and measure a plugin's latency, aliasing and time to process silence, as `plughost analyze` does"
     )]
     async fn analyze(&self, Parameters(request): Parameters<CommandArguments>) -> CallToolResult {
         self.command("analyze", request.arguments).await

@@ -17,7 +17,7 @@ use std::time::Duration;
 pub struct PresetQueryOptions {
     /// The identity presented to the providers (default: [`HostIdentity::default`]).
     pub host: HostIdentity,
-    /// How long the query may take, the helper's start and the bundle's loading included
+    /// How long the query may take once the helper has started, the bundle's loading included
     /// (default: 30 seconds).
     pub timeout: Duration,
     /// Variables set in the helper's environment on top of the application's (default: none),
