@@ -3,8 +3,8 @@
 //! storage reserved with it.
 use plughost_core::internal::{NoteLedger, sent_events, validate_event_budget};
 use plughost_core::{
-    AudioDirection, EventPortInfo, EventSource, Events, InputError, MAX_BLOCK_EVENTS,
-    RoutedChainConfig,
+    AudioDirection, Event, EventPortInfo, EventSource, Events, InputError, MAX_BLOCK_EVENTS,
+    MAX_BLOCK_SYSEX_BYTES, RoutedChainConfig,
 };
 
 use crate::errors::EVENT_PORT_PLAN;
@@ -19,6 +19,8 @@ enum Source {
 struct SlotPlan {
     /// Native input index and its source, in route order.
     inputs: Vec<(usize, Source)>,
+    /// How many event output ports the plugin has.
+    output_ports: usize,
     /// Native output indices collected, in the order of the requested output IDs.
     outputs: Vec<usize>,
 }
@@ -57,15 +59,107 @@ pub(crate) struct EventBuffers {
     /// The events each slot's plugin, input, sending or outputs left out in this block because
     /// a block's room was full.
     pub refused: Vec<u64>,
-    /// The notes and pedals each slot sent before a reset, which each block sends releases of
-    /// until one completes.
+    /// The notes and pedals each slot sent before a reset or a host bypass switch, which each
+    /// block sends releases of until one completes.
     ending: Vec<NoteLedger>,
+    /// Whether each slot's host bypass was on in the last block.
+    bypassed: Vec<bool>,
+    /// Each slot's input events on their way through its host bypass, for the slots that have a
+    /// dry path.
+    delays: Vec<Option<EventDelay>>,
+}
+
+/// A slot's input events on their way through its host bypass, late by the slot's latency, as
+/// its dry audio is. Events not due in the block wait in room for as many blocks as the latency
+/// spans, up to [`DELAY_BLOCKS`], and a ledger of the notes and pedals let in keeps room for
+/// their releases there.
+struct EventDelay {
+    delay: usize,
+    /// Events not yet due, by their offset from the next block's start, and room to move them
+    /// on: `None` without latency.
+    waiting: Option<(Events, Events)>,
+    /// How many events the waiting room holds.
+    room: usize,
+    notes: NoteLedger,
+}
+
+/// The most blocks' events a bypassed slot's events wait in.
+const DELAY_BLOCKS: usize = 2;
+
+impl EventDelay {
+    fn new(delay: usize, max_block: usize) -> EventDelay {
+        let blocks = delay.div_ceil(max_block.max(1)).min(DELAY_BLOCKS);
+        let waiting = (delay > 0).then(|| {
+            let room =
+                || Events::with_room(blocks * MAX_BLOCK_EVENTS, blocks * MAX_BLOCK_SYSEX_BYTES);
+            (room(), room())
+        });
+        EventDelay {
+            delay,
+            waiting,
+            room: blocks * MAX_BLOCK_EVENTS,
+            notes: NoteLedger::new(),
+        }
+    }
+
+    fn clear(&mut self) {
+        if let Some((waiting, _)) = &mut self.waiting {
+            waiting.clear();
+        }
+        self.notes.clear();
+    }
+
+    /// Lets `events` in, late by the delay, and moves those due in a block of `frames` into
+    /// `into`, following them in `sent`. Returns how many found no room.
+    fn pass<'a>(
+        &mut self,
+        events: impl Iterator<Item = Event<'a>>,
+        frames: usize,
+        into: &mut Events,
+        sent: &mut NoteLedger,
+    ) -> u64 {
+        let mut lost = 0;
+        let mut deliver = |event: Event<'_>, lost: &mut u64| {
+            if into.push_within_capacity(event) {
+                sent.record(&event);
+            } else {
+                *lost += 1;
+            }
+        };
+        let Some((waiting, next)) = &mut self.waiting else {
+            for event in events {
+                deliver(event, &mut lost);
+            }
+            return lost;
+        };
+        for event in events {
+            if !self
+                .notes
+                .admit(event.at(event.offset + self.delay), waiting, self.room)
+            {
+                lost += 1;
+            }
+        }
+        next.clear();
+        for event in &*waiting {
+            if event.offset < frames {
+                deliver(event, &mut lost);
+            } else if !next.push_within_capacity(event.at(event.offset - frames)) {
+                lost += 1;
+            }
+        }
+        std::mem::swap(waiting, next);
+        lost
+    }
 }
 
 impl EventBuffers {
     /// After the plugins were reset: they hold no notes, and each slot owes releases for the
     /// notes it sent, on top of those a block has not delivered yet.
     pub fn reset(&mut self) {
+        for delay in self.delays.iter_mut().flatten() {
+            delay.clear();
+        }
         for ((received, sent), ending) in self
             .received_notes
             .iter_mut()
@@ -75,23 +169,6 @@ impl EventBuffers {
             received.clear();
             ending.absorb(sent);
         }
-    }
-
-    /// What `slot` sends in this block: the releases it owes after a reset, at offset 0, then
-    /// what its plugin produced. Events that find no room count as refused.
-    pub fn send(&mut self, slot: usize) {
-        let sent = &mut self.sent[slot];
-        sent.clear();
-        let mut lost = self.ending[slot].releases(0, sent);
-        self.released[slot] = sent.len();
-        for event in &self.produced[slot] {
-            if sent.push_within_capacity(event) {
-                self.sent_notes[slot].record(&event);
-            } else {
-                lost += 1;
-            }
-        }
-        self.refused[slot] += lost;
     }
 
     /// The block completed: the releases it sent reached the outputs, and are owed no more.
@@ -140,7 +217,15 @@ impl EventPlan {
                     .iter()
                     .map(|&port| index(slot, AudioDirection::Output, port))
                     .collect::<Result<_, String>>()?;
-                Ok(SlotPlan { inputs, outputs })
+                let output_ports = ports[slot]
+                    .iter()
+                    .filter(|port| port.direction == AudioDirection::Output)
+                    .count();
+                Ok(SlotPlan {
+                    inputs,
+                    output_ports,
+                    outputs,
+                })
             })
             .collect::<Result<_, String>>()?;
         Ok(Self {
@@ -149,7 +234,9 @@ impl EventPlan {
         })
     }
 
-    pub fn buffers(&self) -> EventBuffers {
+    /// Reserved buffers for the plan, with an event delay for each slot with a dry path, as
+    /// long as its latency in `delays`, for blocks of at most `max_block` frames.
+    pub fn buffers(&self, delays: &[Option<usize>], max_block: usize) -> EventBuffers {
         let block = Events::for_block;
         EventBuffers {
             inputs: self.slots.iter().map(|_| block()).collect(),
@@ -169,7 +256,62 @@ impl EventPlan {
             received_notes: self.slots.iter().map(|_| NoteLedger::new()).collect(),
             sent_notes: self.slots.iter().map(|_| NoteLedger::new()).collect(),
             ending: self.slots.iter().map(|_| NoteLedger::new()).collect(),
+            bypassed: vec![false; self.slots.len()],
+            delays: delays
+                .iter()
+                .map(|delay| delay.map(|delay| EventDelay::new(delay, max_block)))
+                .collect(),
         }
+    }
+
+    /// What `slot` sends in this block of `frames`: the releases it owes after a reset or a
+    /// host bypass switch, at offset 0, then what its plugin produced, or, while its host bypass
+    /// is on (`bypassed`), its input events late by its latency, from each event input to the
+    /// event output of its index. Events that find no room count as refused.
+    pub fn send(&self, slot: usize, buffers: &mut EventBuffers, bypassed: bool, frames: usize) {
+        let EventBuffers {
+            inputs,
+            produced,
+            sent,
+            released,
+            sent_notes,
+            refused,
+            ending,
+            bypassed: was,
+            delays,
+            ..
+        } = buffers;
+        // The plugin's events stop, or start again, from the block's start: the notes either
+        // side sent end there.
+        if was[slot] != bypassed {
+            was[slot] = bypassed;
+            ending[slot].absorb(&mut sent_notes[slot]);
+            if let Some(delay) = &mut delays[slot] {
+                delay.clear();
+            }
+        }
+        let sent = &mut sent[slot];
+        let notes = &mut sent_notes[slot];
+        sent.clear();
+        let mut lost = ending[slot].releases(0, sent);
+        released[slot] = sent.len();
+        match &mut delays[slot] {
+            Some(delay) if bypassed => {
+                let ports = self.slots[slot].output_ports;
+                let events = inputs[slot].iter().filter(|event| event.port < ports);
+                lost += delay.pass(events, frames, sent, notes);
+            }
+            _ => {
+                for event in &produced[slot] {
+                    if sent.push_within_capacity(event) {
+                        notes.record(&event);
+                    } else {
+                        lost += 1;
+                    }
+                }
+            }
+        }
+        refused[slot] += lost;
     }
 
     /// The events `slot` receives on its native input indices: the releases the previous slot

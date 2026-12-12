@@ -947,3 +947,63 @@ fn a_render_job_plays_a_midi_effect_into_an_instrument_with_automation_at_beats(
             .all(|sample| *sample == 0.0)
     );
 }
+
+#[test]
+#[ignore = "needs helper and the routing fixture (.ps1 or .sh build scripts)"]
+fn a_midi_render_ends_the_notes_its_output_events_still_hold_on_the_last_frame() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("song.mid");
+    let events = directory.path().join("events.mid");
+    // Key 57 from tick 48, never released, in a song of one beat: 24 000 samples.
+    write_midi(
+        &input,
+        &[
+            vec![(0, tempo(500_000)), (0, end())],
+            vec![(48, vec![0x90, 57, 100]), (48, end())],
+        ],
+    );
+    let mut options = MidiOptions::default();
+    options.render = RenderOptions::new(TailPolicy::Reported, 0.0);
+    let mut chain = spawn(&[routing(PluginFormat::Clap)]);
+    let mut config = chain
+        .main_bus_config(48_000.0, 512, Layout::Stereo, &[Layout::Stereo])
+        .unwrap();
+    config.slots[0].events.inputs = vec![EventInputRoute::new(
+        event_port(&mut chain, 0, AudioDirection::Input),
+        EventSource::External { port: 0 },
+    )];
+    chain.prepare_audio(&config).unwrap();
+    render_midi_with_events(
+        &mut chain,
+        &input,
+        &directory.path().join("song.wav"),
+        &events,
+        OutputEvents::Chain,
+        &options,
+    )
+    .unwrap();
+    let messages = track_messages(&events, 1);
+    assert_eq!(
+        messages[..2],
+        [
+            (
+                48,
+                MidiMessage::NoteOn {
+                    key: 69.into(),
+                    vel: 100.into()
+                }
+            ),
+            (
+                48,
+                MidiMessage::Controller {
+                    controller: 20.into(),
+                    value: 57.into()
+                }
+            )
+        ]
+    );
+    let [(tick, MidiMessage::NoteOff { key, .. })] = messages[2..] else {
+        panic!("{messages:?}");
+    };
+    assert_eq!((key, tick.div_ceil(96)), (69.into(), 1));
+}

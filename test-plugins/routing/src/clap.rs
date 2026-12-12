@@ -3,6 +3,7 @@ use clack_extensions::audio_ports::*;
 use clack_extensions::audio_ports_activation::*;
 use clack_extensions::audio_ports_config::*;
 use clack_extensions::configurable_audio_ports::*;
+use clack_extensions::latency::{PluginLatency, PluginLatencyImpl};
 use clack_extensions::note_ports::{HostNotePorts, NotePortRescanFlags, PluginNotePorts};
 use clack_extensions::params::*;
 use clack_extensions::state::*;
@@ -83,6 +84,14 @@ impl Plugin for Fixture {
             .register::<PluginConfigurableAudioPorts>()
             .register::<PluginParams>()
             .register::<PluginState>();
+        if LATENCY_VARIANT.load(std::sync::atomic::Ordering::Relaxed) {
+            builder.register::<PluginLatency>();
+        }
+    }
+}
+impl PluginLatencyImpl for MainThread<'_> {
+    fn get(&self) -> u32 {
+        crate::LATENCY
     }
 }
 impl DefaultPluginFactory for Fixture {
@@ -279,6 +288,8 @@ static RESTART_ON_ACTIVATE: std::sync::atomic::AtomicBool =
 /// The `routing-note-effect` bundle declares the `note-effect` feature instead of `audio-effect`
 /// and has no audio ports.
 static NOTE_EFFECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The `routing-latency` bundle reports a latency of [`crate::LATENCY`] samples.
+static LATENCY_VARIANT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub struct RoutingEntry(SinglePluginEntry<Fixture>);
 impl Entry for RoutingEntry {
@@ -304,6 +315,10 @@ impl Entry for RoutingEntry {
         );
         NOTE_EFFECT.store(
             named(b"routing-note-effect"),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        LATENCY_VARIANT.store(
+            named(b"routing-latency"),
             std::sync::atomic::Ordering::Relaxed,
         );
         SinglePluginEntry::new(path).map(Self)

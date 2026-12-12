@@ -685,7 +685,18 @@ fn output_events_are_written_at_the_ticks_of_their_samples_on_the_processing_tim
                     4150,
                     channel(1, MidiMessage::ProgramChange { program: 5.into() }),
                 ),
-                (4150, end_of_track()),
+                // The key still held ends on the render's last frame.
+                (
+                    4262,
+                    channel(
+                        3,
+                        MidiMessage::NoteOff {
+                            key: 64.into(),
+                            vel: 0.into(),
+                        },
+                    ),
+                ),
+                (4262, end_of_track()),
             ],
             vec![
                 (4150, TrackEventKind::SysEx(&[0x7E, 0x09, 0xF7])),

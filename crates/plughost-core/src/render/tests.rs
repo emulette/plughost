@@ -663,3 +663,124 @@ fn the_first_non_finite_output_sample_fails_the_render_at_its_frame() {
     );
     assert_eq!(session.state(), SessionState::Failed);
 }
+
+/// A MIDI effect: no audio, and its input events come back out as they are.
+struct Notes {
+    tail: Tail,
+}
+
+impl Process<f32> for Notes {
+    type Error = RenderError;
+
+    fn sample_rate(&self) -> f64 {
+        RATE
+    }
+
+    fn max_block_size(&self) -> usize {
+        64
+    }
+
+    fn input_channels(&self) -> usize {
+        0
+    }
+
+    fn output_channels(&self) -> usize {
+        0
+    }
+
+    fn latency(&self) -> Result<u32, RenderError> {
+        Ok(0)
+    }
+
+    fn tail(&self) -> Result<Tail, RenderError> {
+        Ok(self.tail)
+    }
+
+    fn process(
+        &mut self,
+        _context: &crate::BlockContext,
+        _input: &[&[f32]],
+        _output: &mut [&mut [f32]],
+        _automation: &[crate::AutomationEvent],
+        events: &Events,
+        produced: &mut Events,
+    ) -> Result<(), RenderError> {
+        produced.clear();
+        for event in events {
+            produced.push(event).unwrap();
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn an_event_only_render_plays_its_reported_tail_and_ends_the_notes_still_held() {
+    let mut notes = Notes {
+        tail: Tail::Samples(50),
+    };
+    let events = Events::from_iter([
+        Event::note_on(10, 0, 60, 100),
+        Event::note_on(20, 1, 62, 100),
+        Event::note_off(30, 1, 62, 0),
+        Event::control_change(40, 0, 64, 127),
+    ]);
+    // The default waits for silence, which has no audio to be heard in here.
+    let rendered = render(&mut notes, &[], 100, &events, &RenderOptions::default()).unwrap();
+    assert_eq!(
+        (rendered.tail, rendered.status),
+        (50, RenderStatus::Complete)
+    );
+    // The note and the pedal still held end on the last frame.
+    let mut ended: Vec<Event<'_>> = events.iter().collect();
+    ended.extend([
+        Event::note_off(149, 0, 60, 0),
+        Event::control_change(149, 0, 64, 0),
+    ]);
+    assert_eq!(rendered.events, Events::from_iter(ended));
+}
+
+#[test]
+fn a_session_ends_the_notes_still_held_only_when_it_finishes() {
+    let mut notes = Notes {
+        tail: Tail::Samples(0),
+    };
+    let mut session = RenderSession::new(&mut notes).unwrap();
+    let mut delivered = Events::new();
+    let mut consume = |delivery: Delivery<'_, f32>| {
+        for event in delivery.events {
+            delivered.push(event).unwrap();
+        }
+    };
+    session
+        .push(
+            RenderInput {
+                audio: &[],
+                frames: 64,
+                events: &Events::from_iter([Event::note_on(10, 0, 60, 100)]),
+                schedule: RenderSchedule::default(),
+            },
+            &mut consume,
+            || false,
+        )
+        .unwrap();
+    session
+        .push(
+            RenderInput {
+                audio: &[],
+                frames: 64,
+                events: &Events::new(),
+                schedule: RenderSchedule::default(),
+            },
+            &mut consume,
+            || false,
+        )
+        .unwrap();
+    session
+        .finish(&RenderOptions::default(), &mut consume, || false)
+        .unwrap();
+    assert_eq!(delivered.len(), 2, "{delivered:?}");
+    assert_eq!(
+        delivered.get(1).map(|event| event.data),
+        Some(Event::note_off(0, 0, 60, 0).data)
+    );
+}

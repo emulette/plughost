@@ -9,7 +9,7 @@ pub use timeline::{AutomationRamp, RenderSchedule, TransportChange};
 
 use crate::channel_views::ChannelViews;
 use crate::errors::RenderError;
-use crate::event::{Events, events_fit};
+use crate::event::{Events, NoteLedger, events_fit};
 use crate::sample::Sample;
 
 /// The tail length a processor reports.
@@ -32,9 +32,8 @@ pub enum TailPolicy {
     /// Render until the output has stayed at or below `threshold` (linear peak) for
     /// `hold_seconds`, then cut after the last sample above it. Both values must be finite and
     /// non-negative; zero is allowed, and a linear peak threshold may exceed one. Plugins often report a wrong
-    /// tail, so this is the default. Only audio output counts: output events do not, and a
-    /// processor without audio outputs is silent from the end of the input, so use
-    /// [`TailPolicy::Reported`] for one that produces only events.
+    /// tail, so this is the default. Only audio output counts, not output events, so a processor
+    /// without audio outputs renders its reported tail, as under [`TailPolicy::Reported`].
     UntilSilence {
         /// Maximum absolute sample amplitude considered silent.
         threshold: f64,
@@ -237,7 +236,10 @@ pub struct Rendered<S> {
 ///
 /// [`Process::begin_render`] runs first. The latency is read before rendering and after every
 /// block; a change is an error because the alignment would no longer hold. [`TailPolicy::Reported`] plans the tail length from the tail
-/// reported when the render starts; [`TailPolicy::UntilSilence`] ignores the reported tail.
+/// reported when the render starts; [`TailPolicy::UntilSilence`] ignores the reported tail,
+/// unless the processor has no audio outputs. At the end, a release goes out on the last
+/// processed frame for each note and sustain or sostenuto pedal the output events, or a chosen
+/// slot's, still hold: a note off for each time a key was pressed, without a note ID.
 /// Options, processor timing, sample conversion and buffer lengths are validated before calling
 /// `process`. Durations round to the nearest sample. Invalid or unrepresentable values are errors,
 /// not clamped limits. Representable lengths do not guarantee enough memory is available. A NaN
@@ -389,7 +391,8 @@ pub struct RenderProgress {
 
 /// Delivers aligned output without retaining the whole result. Memory is bounded by the prepared
 /// block size plus the configured silence hold. Cancellation is checked before each submitted block;
-/// delivered samples remain valid. DSP state has advanced by `processed_frames`. Reset before a
+/// delivered samples remain valid. The last delivery ends the notes and pedals the output events
+/// still hold, as [`render`] does, after a cancellation too. DSP state has advanced by `processed_frames`. Reset before a
 /// new independent render. This function does not reset the caller's processor implicitly.
 ///
 /// The prepared `max_block_size` is also the submission limit. Larger offline blocks can reduce
@@ -417,7 +420,7 @@ pub fn render_stream<S: Sample, P: Process<S>>(
         processor,
         request,
         options,
-        None,
+        Part::Whole,
         &mut Scratch::default(),
         consume,
         cancelled,
@@ -440,6 +443,10 @@ struct Scratch<S> {
     /// The block's input and output channels as the processor takes them.
     input_views: ChannelViews<S>,
     output_views: ChannelViews<S>,
+    /// The notes and pedals the output events hold, and each chosen slot's, which the render's
+    /// end releases.
+    notes: NoteLedger,
+    slot_notes: Vec<NoteLedger>,
 }
 
 impl<S: Sample> Default for Scratch<S> {
@@ -457,6 +464,8 @@ impl<S: Sample> Default for Scratch<S> {
             timeline: timeline::Storage::default(),
             input_views: ChannelViews::default(),
             output_views: ChannelViews::default(),
+            notes: NoteLedger::new(),
+            slot_notes: Vec::new(),
         }
     }
 }
@@ -470,13 +479,24 @@ fn size<S: Sample>(buffers: &mut Vec<Vec<S>>, channels: usize, frames: usize) {
     }
 }
 
-/// [`render_stream`] in `scratch`, dropping the first `skip` processed frames of output, or the
-/// latency when `None`.
+/// What part of a render a call to [`render_reusing`] is.
+#[derive(Clone, Copy)]
+enum Part {
+    /// All of it: the latency is dropped from its output.
+    Whole,
+    /// A segment of a session, which drops the first `skip` processed frames of output. The
+    /// notes and pedals the output events hold at the end are released there in the `last`
+    /// segment only.
+    Segment { skip: usize, last: bool },
+}
+
+/// [`render_stream`] in `scratch`, of the `part` of a render, which releases the notes and
+/// pedals the output events still hold at the end of the render.
 fn render_reusing<S: Sample, P: Process<S>>(
     processor: &mut P,
     request: RenderInput<'_, S>,
     options: &RenderOptions,
-    skip: Option<usize>,
+    part: Part,
     scratch: &mut Scratch<S>,
     mut consume: impl FnMut(Delivery<'_, S>),
     mut cancelled: impl FnMut() -> bool,
@@ -500,6 +520,8 @@ fn render_reusing<S: Sample, P: Process<S>>(
         timeline: storage,
         input_views,
         output_views,
+        notes,
+        slot_notes,
     } = scratch;
     processor.begin_render()?;
     let expected = processor.input_channels();
@@ -520,7 +542,10 @@ fn render_reusing<S: Sample, P: Process<S>>(
     let body = frames
         .checked_add(latency as usize)
         .ok_or(RenderError::LengthOverflow)?;
-    let reported = matches!(options.tail, TailPolicy::Reported);
+    // Silence is only heard in audio: a processor without audio outputs renders its reported
+    // tail.
+    let audio = processor.output_channels() > 0;
+    let reported = matches!(options.tail, TailPolicy::Reported) || !audio;
     let reported_tail = |tail: Tail| match tail {
         Tail::Samples(samples) => (samples as usize).min(max_tail),
         Tail::Infinite => max_tail,
@@ -559,11 +584,14 @@ fn render_reusing<S: Sample, P: Process<S>>(
         TailPolicy::UntilSilence {
             threshold,
             hold_seconds,
-        } => Some((threshold, seconds_to_samples(hold_seconds, sample_rate)?)),
-        TailPolicy::Reported => None,
+        } if audio => Some((threshold, seconds_to_samples(hold_seconds, sample_rate)?)),
+        _ => None,
     };
 
-    let skip = skip.unwrap_or(latency as usize);
+    let (skip, last) = match part {
+        Part::Whole => (latency as usize, true),
+        Part::Segment { skip, last } => (skip, last),
+    };
     size(input_block, input.len(), block);
     size(output_block, processor.output_channels(), block);
     input_views.reserve(input_block.len());
@@ -580,6 +608,9 @@ fn render_reusing<S: Sample, P: Process<S>>(
     produced.clear();
     produced_since.clear();
     slot_since.resize_with(processor.slot_events().len(), Events::new);
+    slot_notes.resize_with(slot_since.len(), NoteLedger::new);
+    // The latest offset delivered, which releases at the end do not go before.
+    let mut latest = 0;
     slot_since.iter_mut().for_each(Events::clear);
     automation.reserve(crate::MAX_BLOCK_EVENTS);
 
@@ -632,15 +663,21 @@ fn render_reusing<S: Sample, P: Process<S>>(
             )
         })?;
         for event in produced.iter() {
-            produced_since
-                .push(event.at(event.offset + position))
-                .map_err(RenderError::Input)?;
+            let event = event.at(event.offset + position);
+            produced_since.push(event).map_err(RenderError::Input)?;
+            notes.record(&event);
+            latest = latest.max(event.offset);
         }
-        for (since, events) in slot_since.iter_mut().zip(processor.slot_events()) {
+        for ((since, events), notes) in slot_since
+            .iter_mut()
+            .zip(processor.slot_events())
+            .zip(slot_notes.iter_mut())
+        {
             for event in events {
-                since
-                    .push(event.at(event.offset + position))
-                    .map_err(RenderError::Input)?;
+                let event = event.at(event.offset + position);
+                since.push(event).map_err(RenderError::Input)?;
+                notes.record(&event);
+                latest = latest.max(event.offset);
             }
         }
         let now = processor.latency()?;
@@ -668,6 +705,13 @@ fn render_reusing<S: Sample, P: Process<S>>(
             break;
         }
     }
+    if last {
+        let end = position.saturating_sub(1).max(latest);
+        release(notes, end, produced_since)?;
+        for (notes, since) in slot_notes.iter_mut().zip(slot_since.iter_mut()) {
+            release(notes, end, since)?;
+        }
+    }
     output.deliver(produced_since, slot_since, &mut consume);
     if status == RenderStatus::Complete && silence.is_some() && !silent {
         status = RenderStatus::TailLimit;
@@ -680,6 +724,21 @@ fn render_reusing<S: Sample, P: Process<S>>(
         // The input ends `body - skip` frames into the delivered output.
         tail: output.emitted.saturating_sub(body.saturating_sub(skip)),
     })
+}
+
+/// Appends to `events`, at `offset`, a release of each note and pedal `notes` holds, and forgets
+/// them.
+fn release(notes: &mut NoteLedger, offset: usize, events: &mut Events) -> Result<(), RenderError> {
+    if notes.is_empty() {
+        return Ok(());
+    }
+    let mut releases = Events::with_room(notes.owed(), 0);
+    notes.releases(offset, &mut releases);
+    notes.clear();
+    for event in &releases {
+        events.push(event).map_err(RenderError::Input)?;
+    }
+    Ok(())
 }
 
 fn seconds_to_samples(seconds: f64, sample_rate: f64) -> Result<usize, RenderError> {

@@ -19,7 +19,8 @@
 //! parameters, note outputs and audio port configurations. The `routing-restart-on-activate`
 //! bundle reports changed CLAP parameter values and asks to be restarted each time it activates.
 //! The `routing-note-effect` bundle declares the CLAP `note-effect` feature instead of
-//! `audio-effect` and has no audio ports.
+//! `audio-effect` and has no audio ports. The `routing-latency` bundle reports a CLAP latency of
+//! `LATENCY` samples, without delaying its audio.
 //! Notes and their expressions on `EXPRESSION_PORT` leave unchanged: CLAP note and note
 //! expression events, and VST3 notes, poly pressure and note expression values.
 //! The VST3 processor and controller are separate COM objects. Preparation requires a two-way
@@ -45,6 +46,7 @@ const OVERSIZED: [u8; 4] = [0xF0, 0x7D, 0x7E, 0xF7];
 const FAIL: [u8; 4] = [0xF0, 0x7D, 0x7B, 0xF7];
 const EVENT_INPUTS: u32 = 3;
 const EXPRESSION_PORT: usize = 2;
+const LATENCY: u32 = 100;
 const PORTS_GAIN: f64 = 0.125;
 const RENAME_GAIN: f64 = 0.625;
 

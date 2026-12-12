@@ -276,7 +276,12 @@ fn run<S: WireSample>(
         if slot == 0 {
             event_buffers.received_notes[0].record_all(&event_buffers.inputs[0]);
         }
-        event_buffers.send(slot);
+        state.events_plan.send(
+            slot,
+            event_buffers,
+            state.host_bypass.enabled()[slot],
+            context.frames,
+        );
     }
     for (slot, (processor, timing)) in state
         .processors

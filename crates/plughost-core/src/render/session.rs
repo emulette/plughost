@@ -1,6 +1,6 @@
 use super::{
-    Delivery, Process, RenderInput, RenderOptions, RenderProgress, RenderSchedule, RenderStatus,
-    Scratch, Tail, TailPolicy, TransportChange, render_reusing,
+    Delivery, Part, Process, RenderInput, RenderOptions, RenderProgress, RenderSchedule,
+    RenderStatus, Scratch, Tail, TailPolicy, TransportChange, render_reusing,
 };
 use crate::{AutomationEvent, BlockContext, Events, RenderError, Sample, Transport};
 
@@ -160,7 +160,10 @@ impl<'a, S: Sample, P: Process<S>> RenderSession<'a, S, P> {
                 ..request
             },
             options,
-            Some(self.skip),
+            Part::Segment {
+                skip: self.skip,
+                last: flush,
+            },
             &mut self.scratch,
             consume,
             cancelled,

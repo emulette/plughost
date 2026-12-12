@@ -423,3 +423,82 @@ fn excess_latency_refuses_host_bypass_but_not_preparation() {
         FailureKind::Configuration
     );
 }
+
+/// One 128-frame stereo block of silence with `events`, returning the chain's output events.
+fn events_block(chain: &mut Chain, events: &[Event<'_>]) -> Events {
+    let silent = [0.0f32; 128];
+    let (mut left, mut right) = ([0.0f32; 128], [0.0f32; 128]);
+    let mut produced = Events::for_block();
+    chain
+        .process_audio_f32(
+            &BlockContext::new(128),
+            &[&silent, &silent],
+            &mut [&mut left, &mut right],
+            &[],
+            &Events::from_iter(events.iter().copied()),
+            &mut produced,
+        )
+        .unwrap();
+    produced
+}
+
+#[test]
+#[ignore = "needs helper and the routing-latency fixture (.ps1 or .sh build scripts)"]
+fn host_bypass_passes_the_input_events_late_by_the_latency_and_ends_the_notes_at_a_switch() {
+    // The routing fixture moves notes up an octave and adds a controller with each, and this
+    // bundle reports a latency of 100 samples.
+    const LATENCY: usize = 100;
+    let mut chain = spawn(&[support::fixture(
+        PluginFormat::Clap,
+        "plughost-test-routing-latency",
+        "com.studio.plughost.test-routing",
+    )]);
+    let mut config = chain
+        .main_bus_config(48_000.0, 128, Layout::Stereo, &[Layout::Stereo])
+        .unwrap();
+    let input = chain
+        .event_ports(0)
+        .unwrap()
+        .into_iter()
+        .find(|port| port.direction == AudioDirection::Input && port.index == 0)
+        .unwrap()
+        .id;
+    config.event_inputs = 1;
+    config.slots[0].events.inputs = vec![EventInputRoute::new(
+        input,
+        EventSource::External { port: 0 },
+    )];
+    chain.prepare_audio(&config).unwrap();
+    assert_eq!(
+        events_block(&mut chain, &[Event::note_on(10, 0, 60, 100)]),
+        [
+            Event::note_on(10, 0, 72, 100),
+            Event::control_change(10, 0, 20, 60)
+        ]
+    );
+    chain.set_host_bypass(0, true).unwrap();
+    // The plugin's note ends as the switch takes effect; the input's notes pass on as they are,
+    // late by the latency, within the block or in a later one.
+    assert_eq!(
+        events_block(&mut chain, &[Event::note_on(20, 0, 62, 100)]),
+        [
+            Event::note_off(0, 0, 72, 0),
+            Event::note_on(20 + LATENCY, 0, 62, 100)
+        ]
+    );
+    assert_eq!(
+        events_block(&mut chain, &[Event::note_on(50, 0, 64, 100)]),
+        []
+    );
+    assert_eq!(
+        events_block(&mut chain, &[]),
+        [Event::note_on(50 + LATENCY - 128, 0, 64, 100)]
+    );
+    // Switching back ends the notes the bypass passed on.
+    chain.set_host_bypass(0, false).unwrap();
+    assert_eq!(
+        events_block(&mut chain, &[]),
+        [Event::note_off(0, 0, 62, 0), Event::note_off(0, 0, 64, 0)]
+    );
+    assert_eq!(events_block(&mut chain, &[]), []);
+}

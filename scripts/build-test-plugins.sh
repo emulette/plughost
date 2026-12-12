@@ -113,6 +113,7 @@ package "$root/target/release/libplughost_test_routing.dylib" plughost-test-rout
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-counts clap
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-restart-on-activate clap
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-note-effect clap
+package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-latency clap
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-strict vst3
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-no-controller vst3
 
