@@ -451,8 +451,9 @@ listed as not inspected until `scan` loads it.
 `path`, its `outcome` (`found`, `not_inspected`, `blocked`, `unsupported_architecture`,
 `invalid_bundle`, `failed`, `crashed`, `timed_out`, `cancelled`, `skipped`, or `other`, for an
 outcome a later plughost library has), a `detail` for a
-failed or crashed one, its `failures` in a row, whether it is `excluded`, `held`, `unresponsive`,
-absent unless it is, and its `classes`, and
+failed or crashed one, its `failures` in a row, whether it is `excluded`, why later scans skip it
+until it changes in `held` (`unresponsive` since its scan stopped responding, or `other`, for a
+reason a later plughost library has; absent when it is not held), and its `classes`, and
 `audio_units`, the registry's classes. `list`'s has `cache`, `plugins`, each with its bundle's
 `path`, absent for a registered Audio Unit, and its `class`, and `not_inspected`, the bundles to
 scan. A class has the fields of a class in `check`'s report but `items`.

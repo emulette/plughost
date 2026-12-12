@@ -24,7 +24,7 @@
           "type": "integer"
         },
         "held": {
-          "description": "`unresponsive` for a bundle skipped by later scans since its scan stopped responding.",
+          "description": "Why later scans skip the bundle until it changes: `unresponsive` since its scan stopped\nresponding, or `other`, for a reason a later plughost library has.",
           "type": "string"
         },
         "outcome": {

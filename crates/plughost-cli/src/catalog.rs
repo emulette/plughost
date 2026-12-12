@@ -158,7 +158,8 @@ struct Bundle {
     failures: u32,
     /// Skipped by later scans, having failed too often.
     excluded: bool,
-    /// `unresponsive` for a bundle skipped by later scans since its scan stopped responding.
+    /// Why later scans skip the bundle until it changes: `unresponsive` since its scan stopped
+    /// responding, or `other`, for a reason a later plughost library has.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     held: Option<&'static str>,

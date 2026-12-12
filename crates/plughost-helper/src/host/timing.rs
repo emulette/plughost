@@ -21,7 +21,8 @@ impl Unpublished {
         read: impl FnOnce() -> Option<PluginTiming>,
         submit: impl FnOnce(PluginTiming) -> bool,
     ) {
-        if let Some(timing) = read().or_else(|| self.0.take())
+        let kept = self.0.take();
+        if let Some(timing) = read().or(kept)
             && !submit(timing)
         {
             self.0 = Some(timing);
@@ -92,5 +93,23 @@ mod tests {
             },
         );
         assert_eq!(published.get(), Some(read));
+    }
+
+    #[test]
+    fn a_timing_announced_after_one_kept_replaces_it() {
+        let mut unpublished = Unpublished::default();
+        let kept = PluginTiming::new(64, Tail::Infinite);
+        let announced = PluginTiming::new(128, Tail::Samples(16));
+        unpublished.keep(kept);
+        let published = Cell::new(None);
+        unpublished.run(
+            || Some(announced),
+            |timing| {
+                published.set(Some(timing));
+                true
+            },
+        );
+        assert_eq!(published.get(), Some(announced));
+        unpublished.run(|| None, |_| panic!("published the timing it replaced"));
     }
 }

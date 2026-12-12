@@ -1307,13 +1307,18 @@ fn an_announced_latency_is_read_at_once_and_reported() {
     let mut plugin = prepared();
     let _ = plugin.take_parameter_events();
     assert!(!plugin.timing_announced());
+    let processor = plugin.processor();
+    assert!(!processor.timing().unwrap().latency_changed);
     make(&mut plugin, ANNOUNCED_LATENCY);
-    // A poller reads the timing now rather than at its next periodic read.
+    // The announced timing is read at once, without waiting for a block.
     assert!(plugin.timing_announced());
     let timing = plugin.poll_timing().unwrap();
     // The host keeps the latency it aligns to, 0, until the unit is reset or prepared again.
     assert_eq!((timing.latency, timing.latency_changed), (0, true));
     assert!(!plugin.timing_announced());
+    // The processing thread takes the read without asking the unit.
+    let timing = processor.timing().unwrap();
+    assert_eq!((timing.latency, timing.latency_changed), (0, true));
     let events = plugin.take_parameter_events().events;
     assert!(
         events.contains(&ParameterEvent::LatencyChanged),
@@ -1342,6 +1347,8 @@ fn a_latency_the_unit_does_not_announce_is_read_with_the_timing_but_not_reported
 fn an_announced_tail_is_read_at_once_without_a_latency_report() {
     let mut plugin = prepared();
     let _ = plugin.take_parameter_events();
+    let processor = plugin.processor();
+    assert_ne!(processor.timing().unwrap().tail, Tail::Samples(240));
     make(&mut plugin, ANNOUNCED_TAIL);
     assert!(plugin.timing_announced());
     let timing = plugin.poll_timing().unwrap();
@@ -1350,6 +1357,11 @@ fn an_announced_tail_is_read_at_once_without_a_latency_report() {
         (Tail::Samples(240), false)
     );
     assert!(!plugin.timing_announced());
+    let timing = processor.timing().unwrap();
+    assert_eq!(
+        (timing.tail, timing.latency_changed),
+        (Tail::Samples(240), false)
+    );
     let events = plugin.take_parameter_events().events;
     assert!(
         !events.contains(&ParameterEvent::LatencyChanged),
