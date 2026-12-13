@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 Every release that changes the internal helper protocol needs the helper rebuilt and shipped with
 the application; mismatched versions fail the handshake with `Error::ProtocolVersion`.
 
+## [Unreleased]
+
+### Changed
+
+- The crates and the `plughost-remote-receiver` npm package name
+  [plugaudio.org](https://plugaudio.org), the guide to plugframe and plughost, as their homepage.
+
 ## [0.4.0] - 2026-12-13
 
 Upgrading from 0.3:
