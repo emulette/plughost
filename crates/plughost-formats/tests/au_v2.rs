@@ -42,6 +42,8 @@ const AUXILIARY: [u8; 4] = *b"v2ax";
 const HOUR: [u8; 4] = *b"v2hr";
 const LAYOUTS: [u8; 4] = *b"v2ly";
 const SILENT: [u8; 4] = *b"v2no";
+/// Refuses a state until it is initialized.
+const LATE_STATE: [u8; 4] = *b"v2lt";
 
 /// The output element and the number of buffers of each render of a unit of the `SILENT`
 /// registration.
@@ -62,7 +64,7 @@ use objc2_audio_toolbox::{
     AudioUnitParameterOptions, AudioUnitParameterStringFromValue, AudioUnitParameterUnit,
     AudioUnitPropertyID, AudioUnitPropertyListenerProc, AudioUnitRenderActionFlags, AudioUnitScope,
     kAudioUnitErr_FormatNotSupported, kAudioUnitErr_InvalidElement, kAudioUnitErr_InvalidParameter,
-    kAudioUnitErr_InvalidProperty, kAudioUnitErr_InvalidPropertyValue,
+    kAudioUnitErr_InvalidProperty, kAudioUnitErr_InvalidPropertyValue, kAudioUnitErr_Uninitialized,
     kAudioUnitProperty_AudioChannelLayout, kAudioUnitProperty_ElementCount,
     kAudioUnitProperty_Latency, kAudioUnitProperty_MIDIOutputCallback,
     kAudioUnitProperty_MIDIOutputCallbackInfo, kAudioUnitProperty_MaximumFramesPerSlice,
@@ -169,6 +171,7 @@ struct State {
     /// The layout of the first output, for the `LAYOUTS` registration.
     layout: Option<AudioChannelLayoutTag>,
     max_frames: u32,
+    initialized: bool,
     values: [f32; 4],
     renamed: bool,
     /// In seconds.
@@ -253,6 +256,7 @@ unsafe extern "C-unwind" fn factory(
             formats: vec![stereo(48_000.0); outputs],
             layout: None,
             max_frames: 1156,
+            initialized: false,
             values: [0.0; 4],
             renamed: false,
             latency: 0.0,
@@ -320,7 +324,7 @@ extern "C-unwind" fn no_op(_: NonNull<c_void>) -> OsStatus {
 /// every pointer is valid as the call's documentation describes.
 unsafe extern "C-unwind" fn initialize(this: NonNull<c_void>) -> OsStatus {
     // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
-    let state = unsafe { state(this) };
+    let mut state = unsafe { state(this) };
     if state
         .formats
         .windows(2)
@@ -328,6 +332,7 @@ unsafe extern "C-unwind" fn initialize(this: NonNull<c_void>) -> OsStatus {
     {
         return kAudioUnitErr_FormatNotSupported;
     }
+    state.initialized = true;
     0
 }
 
@@ -633,6 +638,9 @@ unsafe extern "C-unwind" fn set_property(
             MIDI_OUTPUT_CALLBACK if size == size_of::<OutputTarget>() => {
                 state.output = Some(data.cast::<OutputTarget>().read_unaligned());
                 0
+            }
+            CLASS_INFO if state.subtype == LATE_STATE && !state.initialized => {
+                kAudioUnitErr_Uninitialized
             }
             CLASS_INFO if size == size_of::<*const c_void>() => {
                 restore(&mut state, data.cast::<*const c_void>().read_unaligned())
@@ -1029,6 +1037,7 @@ fn registered(subtype: [u8; 4]) -> String {
             (HOUR, "plughost: v2 hour tail"),
             (LAYOUTS, "plughost: v2 layouts"),
             (SILENT, "plughost: v2 without audio"),
+            (LATE_STATE, "plughost: v2 late state"),
         ] {
             // SAFETY: the description and name are values, and `factory` has the factory signature.
             unsafe {
@@ -1077,6 +1086,17 @@ fn prepare_output(
 ) -> Result<Plugin, plughost_formats::Error> {
     // SAFETY: the tests load only the repository's fixtures and Apple's own units.
     let mut plugin = unsafe { Plugin::new(&registered(subtype)) }.unwrap();
+    prepare_plugin(&mut plugin, sample_rate, max_frames, layout)?;
+    Ok(plugin)
+}
+
+/// Prepares `plugin` with its first output active in `layout`.
+fn prepare_plugin(
+    plugin: &mut Plugin,
+    sample_rate: f64,
+    max_frames: usize,
+    layout: Layout,
+) -> Result<(), plughost_formats::Error> {
     let output = plugin
         .audio_buses()
         .unwrap()
@@ -1093,7 +1113,7 @@ fn prepare_output(
         )
         .with_events(EventConfig::new(vec![0], vec![0])),
     )?;
-    Ok(plugin)
+    Ok(())
 }
 
 fn prepared() -> Plugin {
@@ -1193,6 +1213,18 @@ fn a_state_of_another_registration_is_refused_and_the_parameters_stay() {
     let own = plugin.save_state(StatePurpose::Project).unwrap();
     plugin.set_parameter(u64::from(MODE), 0.0).unwrap();
     plugin.restore_state(&own, StatePurpose::Project).unwrap();
+    assert_eq!(value(&mut plugin, MODE), 1.0);
+}
+
+#[test]
+fn a_state_the_unit_takes_only_once_initialized_is_taken_when_prepared() {
+    let mut saved = prepare(LATE_STATE, 48_000.0, 512).unwrap();
+    saved.set_parameter(u64::from(MODE), 1.0).unwrap();
+    let state = saved.save_state(StatePurpose::Project).unwrap();
+    // SAFETY: the tests load only the repository's fixtures and Apple's own units.
+    let mut plugin = unsafe { Plugin::new(&registered(LATE_STATE)) }.unwrap();
+    plugin.restore_state(&state, StatePurpose::Project).unwrap();
+    prepare_plugin(&mut plugin, 48_000.0, 512, Layout::Stereo).unwrap();
     assert_eq!(value(&mut plugin, MODE), 1.0);
 }
 

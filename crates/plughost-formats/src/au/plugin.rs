@@ -29,9 +29,9 @@ use objc2_audio_toolbox::{
     AUAudioFrameCount, AUAudioUnit, AUAudioUnitStatus, AUAudioUnitV2Bridge, AUEventSampleTime,
     AUHostTransportStateFlags, AUParameter, AUParameterAddress, AUParameterListenerNotify, AUValue,
     AudioComponentDescription, AudioComponentInstantiationOptions, AudioUnitGetParameter,
-    AudioUnitParameter, AudioUnitParameterOptions, AudioUnitParameterUnit,
-    AudioUnitRenderActionFlags, AudioUnitSetParameter, AudioUnitSetProperty,
-    kAudioUnitErr_InvalidProperty, kAudioUnitProperty_ClassInfo,
+    AudioUnitGetPropertyInfo, AudioUnitParameter, AudioUnitParameterOptions,
+    AudioUnitParameterUnit, AudioUnitRenderActionFlags, AudioUnitSetParameter,
+    AudioUnitSetProperty, kAudioUnitErr_Uninitialized, kAudioUnitProperty_ClassInfo,
     kAudioUnitProperty_ClassInfoFromDocument, kAudioUnitScope_Global,
 };
 use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp};
@@ -630,7 +630,13 @@ impl Plugin {
         let engine = lock(&self.engine);
         let unit = engine.unit()?;
         let before = engine.prepared.is_none().then(|| snapshot(unit, purpose));
-        apply_state(unit, &dictionary, purpose)?;
+        match apply_state(unit, &dictionary, purpose) {
+            // A unit that takes a state only once initialized takes it again after allocation,
+            // and a refusal then fails the preparation.
+            Err(AuError::StateRefused(status))
+                if status == kAudioUnitErr_Uninitialized && before.is_some() => {}
+            result => result?,
+        }
         self.restored_unprepared =
             before.map(|before| Restored::new(unit, before, dictionary, purpose));
         Ok(())
@@ -1369,7 +1375,7 @@ impl Restored {
 }
 
 /// Restores `state`. A version 2 unit takes it through `kAudioUnitProperty_ClassInfo`, or
-/// `kAudioUnitProperty_ClassInfoFromDocument` for a project when it has that property, whose
+/// `kAudioUnitProperty_ClassInfoFromDocument` for a project when that property is writable, whose
 /// status tells a state the unit refused: the bridge's `fullState` setters drop it. A version 3
 /// unit takes it through those setters, and its refusal goes unnoticed, as `AUAudioUnit` has no
 /// state setter that reports one.
@@ -1406,13 +1412,27 @@ fn apply_state(
             )
         }
     };
-    let mut status = kAudioUnitErr_InvalidProperty;
-    if purpose == plughost_core::StatePurpose::Project {
-        status = set(kAudioUnitProperty_ClassInfoFromDocument);
-    }
-    if status == kAudioUnitErr_InvalidProperty {
-        status = set(kAudioUnitProperty_ClassInfo);
-    }
+    let document = purpose == plughost_core::StatePurpose::Project && {
+        let mut writable = 0;
+        // SAFETY: the unit lives as long as the bridge, the output is a local, and a null size
+        // pointer is allowed.
+        let status = unsafe {
+            AudioUnitGetPropertyInfo(
+                audio_unit,
+                kAudioUnitProperty_ClassInfoFromDocument,
+                kAudioUnitScope_Global,
+                0,
+                std::ptr::null_mut(),
+                &mut writable,
+            )
+        };
+        status == 0 && writable != 0
+    };
+    let status = set(if document {
+        kAudioUnitProperty_ClassInfoFromDocument
+    } else {
+        kAudioUnitProperty_ClassInfo
+    });
     match status {
         0 => Ok(()),
         status => Err(AuError::StateRefused(status)),

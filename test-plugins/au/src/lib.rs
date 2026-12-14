@@ -9,16 +9,16 @@
 //!
 //! One binary serves every bundle. A bundle's `Info.plist` registers the unit under one subtype,
 //! and the subtype picks the variant: `ptau` is the working unit, `ptcr` crashes as it renders,
-//! `pthg` hangs as it renders, and `ptkp` takes a state with values outside their ranges as it
-//! is, keeping those values in its parameters. `ptmi`, registered as a MIDI processor (`aumi`), has no
+//! `pthg` hangs as it renders, and `ptkp` takes a state with values outside their ranges as it is,
+//! keeping those values in its parameters. `ptmi`, registered as a MIDI processor (`aumi`), has no
 //! audio input and a silent stereo output, and sends the MIDI it receives back on its MIDI output
-//! as it renders, at the offsets it received it at; system exclusive messages, which arrive
-//! without an offset, at the start of the render. `ptmf` is the working unit registered as a music
-//! effect (`aumf`). `ptin` and `ptnb`, registered as instruments (`aumu`), have no audio input and
-//! play a constant signal at their gain; `ptin` has `kAudioUnitProperty_BypassEffect`, and is
-//! silent while bypassed, as `ptnb`, without it, cannot be. `ptnv` is the working unit without a
-//! Cocoa view, and the view of `ptgr` grows from its first size once it is placed in another, as a
-//! view that changes its size itself does.
+//! as it renders, at the offsets it received it at; system exclusive messages, which arrive without
+//! an offset, at the start of the render. `ptmf` is the working unit registered as a music effect
+//! (`aumf`). `ptin` and `ptnb`, registered as instruments (`aumu`), have no audio input and play a
+//! constant signal at their gain; `ptin` has `kAudioUnitProperty_BypassEffect`, and is silent while
+//! bypassed, as `ptnb`, without it, cannot be. `ptnv` is the working unit without a Cocoa view, and
+//! the view of `ptgr` grows from its first size once it is placed in another, as a view that
+//! changes its size itself does.
 
 #![cfg(target_os = "macos")]
 

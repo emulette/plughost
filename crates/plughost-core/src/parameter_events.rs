@@ -506,7 +506,7 @@ impl ParameterEventBuffer {
     /// records wait in a ring of [`PARAMETER_EVENT_CAPACITY`]. A full ring replaces the value
     /// queued last for a value's ID when no gesture of that ID or metadata change came after it;
     /// otherwise it drops its oldest record, which the batch counts as lost and answers with a
-    /// resync, but a metadata or latency change in the way keeps its place. A record made while
+    /// resync, but a metadata, latency or tail change in the way keeps its place. A record made while
     /// another thread records this way goes through the lock instead.
     pub fn record_from_processing(&self, event: ParameterEvent) {
         let ring = &self.0.ring;
