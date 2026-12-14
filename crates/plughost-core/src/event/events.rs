@@ -40,6 +40,7 @@ enum RecordData {
     NoteOn(Note),
     NoteOff(Note),
     Expression(NoteExpression),
+    Choke(Note),
 }
 
 impl Events {
@@ -185,6 +186,7 @@ impl Events {
             EventData::NoteOn(note) => RecordData::NoteOn(note),
             EventData::NoteOff(note) => RecordData::NoteOff(note),
             EventData::Expression(expression) => RecordData::Expression(expression),
+            EventData::Choke(note) => RecordData::Choke(note),
         };
         self.records.push(Record {
             offset: event.offset,
@@ -273,6 +275,7 @@ fn event<'a>(record: &Record, sysex: &'a [u8]) -> Event<'a> {
         RecordData::NoteOn(note) => EventData::NoteOn(note),
         RecordData::NoteOff(note) => EventData::NoteOff(note),
         RecordData::Expression(expression) => EventData::Expression(expression),
+        RecordData::Choke(note) => EventData::Choke(note),
     };
     Event {
         offset: record.offset,

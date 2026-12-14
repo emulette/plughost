@@ -47,9 +47,9 @@ impl Notes {
         }
     }
 
-    /// Follows the note ons and offs among the `events` that `slot` sent. A note off with an ID
-    /// ends the note with that ID; one without, as a MIDI note off, ends every note on its slot,
-    /// port, channel and key.
+    /// Follows the note ons and offs among the `events` that `slot` sent. A note off or choke with
+    /// an ID ends the note with that ID; one without, as a MIDI note off, ends every note on its
+    /// slot, port, channel and key.
     pub fn record(&mut self, slot: usize, events: &Events) {
         for event in events {
             let at = (slot, event.port);
@@ -57,7 +57,7 @@ impl Notes {
                 EventData::NoteOn(note) => {
                     self.start(at, note.channel, note.key, Form::Note(note.id));
                 }
-                EventData::NoteOff(note) => {
+                EventData::NoteOff(note) | EventData::Choke(note) => {
                     self.stop(at, note.channel, note.key, note.id);
                 }
                 EventData::Midi(_) => match event.message() {

@@ -43,7 +43,7 @@ pub(super) struct ProcessOutput<'a> {
     pub frames: usize,
     /// Events the block's room could not take.
     pub refused: u64,
-    /// Events with no portable form (choke, MIDI 2.0, notes for any key that no ID names, events
+    /// Events with no portable form (MIDI 2.0, notes for any key that no ID names, events
     /// whose header gives another size than their type's); a note end only reports a voice that
     /// ended and is not counted.
     pub unconvertible: u64,
@@ -137,6 +137,9 @@ impl ProcessOutput<'_> {
             Some(CoreEventSpace::NoteOff(event)) => self
                 .note(event.pckn(), event.velocity())
                 .map(|(port, note)| (port, EventData::NoteOff(note))),
+            Some(CoreEventSpace::NoteChoke(event)) => self
+                .note(event.pckn(), 0.0)
+                .map(|(port, note)| (port, EventData::Choke(note))),
             Some(CoreEventSpace::NoteExpression(event)) => self
                 .address(event.pckn())
                 .zip(expression_kind(event.as_raw().expression_id))
@@ -214,14 +217,7 @@ impl OutputEventBuffer for ProcessOutput<'_> {
         // A note off, choke or end ends the notes it names whether or not it is delivered.
         match events::core_event(event) {
             Some(CoreEventSpace::NoteOff(off)) => self.end(off.pckn()),
-            Some(CoreEventSpace::NoteChoke(choke)) => {
-                // A choke delivers nothing, but the note it names no longer needs a release.
-                if let Some((port, note)) = self.note(choke.pckn(), 0.0) {
-                    let off = plughost_core::Event::new(0, EventData::NoteOff(note));
-                    self.ledger.record(&off.on_port(port));
-                }
-                self.end(choke.pckn());
-            }
+            Some(CoreEventSpace::NoteChoke(choke)) => self.end(choke.pckn()),
             Some(CoreEventSpace::NoteEnd(end)) => self.end(end.pckn()),
             _ => {}
         }
@@ -343,6 +339,27 @@ mod tests {
         );
         assert!(sounding.is_empty() && ledger.is_empty());
         assert_eq!(queue.take().events, [ParameterEvent::EndEdit { id: 3 }]);
+    }
+
+    #[test]
+    fn a_choke_goes_out_as_one_and_ends_its_note() {
+        let mut sounding = sounding().unwrap();
+        let pckn = Pckn::new(0u16, 1u16, 60u16, 7u32);
+        let on = NoteOnEvent::new(0, pckn, 0.5);
+        let choke = NoteChokeEvent::new(1, pckn);
+        let (produced, unconvertible) =
+            block(&mut sounding, &[on.as_unknown(), choke.as_unknown()]);
+        assert_eq!(
+            (data(&produced), unconvertible),
+            (
+                vec![
+                    EventData::NoteOn(Note::new(1, 60, 0.5).with_id(7)),
+                    EventData::Choke(Note::new(1, 60, 0.0).with_id(7)),
+                ],
+                0
+            )
+        );
+        assert!(sounding.is_empty());
     }
 
     #[test]

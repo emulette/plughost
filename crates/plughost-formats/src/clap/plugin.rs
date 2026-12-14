@@ -22,6 +22,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
+use crate::mpe::{CarriedZone, MpeInput};
+
 use clack_extensions::audio_ports::{AudioPortFlags, AudioPortType};
 use clack_extensions::gui::{GuiApiType, GuiConfiguration, GuiSize, Window};
 use clack_extensions::note_ports::{NoteDialect, NoteDialects};
@@ -100,6 +102,9 @@ struct Engine {
     restart_deferred: bool,
     /// Whether the application turned MPE on (see `BlockProcessor::set_mpe`).
     mpe: bool,
+    /// The MPE zones of each event bus while the plugin is not prepared, which its next
+    /// preparation takes.
+    mpe_zones: Vec<[CarriedZone; 2]>,
     /// While the owning thread activates an active plugin again, the timing it had: blocks
     /// come out silent rather than failing, as hosts pause a plugin they restart.
     reactivating: Option<PluginTiming>,
@@ -140,6 +145,45 @@ struct Prepared {
     ledger: NoteLedger,
     /// Output events the blocks' room could not take, since the last call.
     refused: u64,
+    /// MPE for the ports that take CLAP notes and not MIDI with MPE, when the plugin has one.
+    mpe: Option<Box<MpeInput>>,
+    /// Room for what one event becomes with MPE.
+    expanded: Vec<plughost_core::Event<'static>>,
+    /// Whether the last block returned `CLAP_PROCESS_SLEEP`.
+    asleep: bool,
+    /// The last sample of each input and output channel of the last block, for whether the next
+    /// one's input varies and its output changes; NaN before the first block.
+    last_samples: Vec<f64>,
+}
+
+impl Engine {
+    /// Turns MPE on or off, unless it already is (see `BlockProcessor::set_mpe`).
+    fn set_mpe(&mut self, enabled: bool) {
+        if self.mpe == enabled {
+            return;
+        }
+        self.mpe = enabled;
+        self.mpe_zones.clear();
+        if let Some(mpe) = self
+            .prepared
+            .as_mut()
+            .and_then(|prepared| prepared.mpe.as_mut())
+        {
+            mpe.set(enabled);
+        }
+    }
+
+    /// The MPE zones the event buses follow.
+    fn mpe_zones(&self) -> Vec<[CarriedZone; 2]> {
+        match self
+            .prepared
+            .as_ref()
+            .and_then(|prepared| prepared.mpe.as_ref())
+        {
+            Some(mpe) => mpe.zones(),
+            None => self.mpe_zones.clone(),
+        }
+    }
 }
 
 fn lock(engine: &Mutex<Engine>) -> MutexGuard<'_, Engine> {
@@ -230,6 +274,7 @@ impl Plugin {
                 prepared: None,
                 restart_deferred: false,
                 mpe: false,
+                mpe_zones: Vec::new(),
                 reactivating: None,
             })),
             audio: AudioCalls::default(),
@@ -253,19 +298,21 @@ impl Plugin {
     }
 
     /// Drains messages from the CLAP host log extension, including initialization messages, and
-    /// reports the output events with no MIDI 1.0 form and the MIDI system messages note ports
-    /// without a MIDI dialect dropped.
+    /// reports the output events with no MIDI 1.0 form, the MIDI system messages note ports
+    /// without a MIDI dialect dropped, and the blocks that broke a process status.
     pub(crate) fn take_diagnostics(&self) -> DiagnosticBatch {
-        let mut batch = self.diagnostics.take();
         let shared = self.shared();
+        let [slept, tail] = shared.take_broken_status();
         let counted = [
             shared.take_unconvertible_output_events(),
             shared.take_undelivered_system_messages(),
+            slept,
+            tail,
         ];
-        batch.append(DiagnosticBatch::new(
-            counted.into_iter().flatten().collect(),
-            0,
-        ));
+        // The host's own counts come first, so that a plugin logging past the batch's capacity
+        // does not crowd them out.
+        let mut batch = DiagnosticBatch::new(counted.into_iter().flatten().collect(), 0);
+        batch.append(self.diagnostics.take());
         batch
     }
 
@@ -287,6 +334,7 @@ impl Plugin {
                 }
                 _ => None,
             };
+            engine.mpe_zones = engine.mpe_zones();
             engine.prepared = None;
             engine.processor.take()
         };
@@ -567,6 +615,11 @@ impl Plugin {
                 // Reset ended the plugin's notes.
                 prepared.sounding.clear();
                 prepared.ledger.clear();
+                if let Some(mpe) = &mut prepared.mpe {
+                    mpe.end_notes();
+                }
+                // The output a reset clears is the host's change, not the plugin's.
+                prepared.asleep = false;
             }
             Ok(())
         })
@@ -929,7 +982,23 @@ impl Processor {
     }
 
     pub(crate) fn set_mpe(&self, enabled: bool) {
-        lock(&self.engine).mpe = enabled;
+        lock(&self.engine).set_mpe(enabled);
+    }
+
+    pub(crate) fn mpe_zones(&self) -> Vec<[CarriedZone; 2]> {
+        lock(&self.engine).mpe_zones()
+    }
+
+    pub(crate) fn set_mpe_zones(&self, zones: &[[CarriedZone; 2]]) {
+        let mut engine = lock(&self.engine);
+        engine.mpe_zones = zones.to_vec();
+        if let Some(mpe) = engine
+            .prepared
+            .as_mut()
+            .and_then(|prepared| prepared.mpe.as_mut())
+        {
+            mpe.set_zones(zones);
+        }
     }
 
     pub(crate) fn take_refused_events(&self) -> u64 {

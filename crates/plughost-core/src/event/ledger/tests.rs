@@ -54,6 +54,18 @@ fn note_offs_end_one_press_and_all_notes_off_ends_the_channel() {
 }
 
 #[test]
+fn a_choke_ends_its_note_and_keeps_the_room_of_a_release() {
+    let mut ledger = NoteLedger::new();
+    let on = Event::new(0, EventData::NoteOn(Note::new(1, 62, 0.5).with_id(7)));
+    let choke = Event::new(1, EventData::Choke(Note::new(1, 62, 0.0).with_id(7)));
+    let mut into = Events::for_block();
+    assert!(ledger.admit(on, &mut into, 2));
+    // The room left is the note's release, which a choke may take.
+    assert!(ledger.admit(choke, &mut into, 2));
+    assert!(ledger.is_empty());
+}
+
+#[test]
 fn a_full_room_keeps_its_places_for_the_releases_owed() {
     let mut ledger = NoteLedger::new();
     let mut into = Events::for_block();

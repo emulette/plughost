@@ -187,6 +187,8 @@ fn check_class(
         record(&mut session, "block sizes", None, result);
         let result = blocks::block_automation(&mut session, block_size_dependent);
         record(&mut session, "block automation", None, result);
+        let result = items::process_status(&mut session);
+        record(&mut session, "process status", None, result);
         let result = output::output(&mut session);
         record(&mut session, "output", None, result);
         let result = items::parameters(&mut session);

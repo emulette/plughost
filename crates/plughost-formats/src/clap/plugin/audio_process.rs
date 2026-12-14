@@ -1,3 +1,5 @@
+use clack_host::process::ProcessStatus;
+
 use super::*;
 impl Processor {
     pub(super) fn process_audio_impl<S: plughost_core::Sample>(
@@ -128,22 +130,45 @@ impl Processor {
             input_events_buffer.parameter(offset, id, value);
         }
         let mut undelivered_system = 0;
+        // The MPE state the block's events change becomes the state once the plugin processed it.
+        if let Some(converter) = prepared.mpe.as_mut() {
+            converter.begin();
+        }
         for event in events {
-            if let Some(&Some(dialects)) = prepared.event_inputs.get(event.port) {
-                // With MPE on, a port that takes MIDI with MPE gets the notes that came as MIDI as
-                // MIDI too, in one stream with the expressions; notes that came as note events,
-                // with their IDs and expressions, stay CLAP notes.
-                let midi = matches!(event.data, plughost_core::EventData::Midi(_));
-                let dialects = if *mpe && midi && dialects.supports(NoteDialect::MidiMpe) {
-                    dialects.difference(NoteDialects::CLAP)
-                } else {
-                    dialects
-                };
-                if input_events::InputBuffer::drops_system_message(&event, dialects) {
-                    undelivered_system += 1;
-                }
-                input_events_buffer.note(&event, dialects);
+            let Some(&Some(dialects)) = prepared.event_inputs.get(event.port) else {
+                continue;
+            };
+            // With MPE on, a port that takes MIDI with MPE gets the notes that came as MIDI as
+            // MIDI too, in one stream with the expressions; notes that came as note events, with
+            // their IDs and expressions, stay CLAP notes. A port that takes CLAP notes and not
+            // MIDI with MPE gets them as CLAP notes with IDs and their gestures as expressions.
+            let midi = matches!(event.data, plughost_core::EventData::Midi(_));
+            let dialects = if *mpe && midi && dialects.supports(NoteDialect::MidiMpe) {
+                dialects.difference(NoteDialects::CLAP)
+            } else {
+                dialects
+            };
+            let expanded = &mut prepared.expanded;
+            expanded.clear();
+            let converted = input_events::expresses_mpe(dialects)
+                && prepared
+                    .mpe
+                    .as_mut()
+                    .is_some_and(|converter| converter.convert(&event, expanded));
+            // A bend or an expression without an ID becomes one event per note it reaches.
+            if (if converted { expanded.len() } else { 1 }) > input_events_buffer.room() {
+                return Err(ClapError::Input(plughost_core::InputError::EventCapacity));
             }
+            if converted {
+                for event in expanded.iter() {
+                    input_events_buffer.note(event, dialects);
+                }
+                continue;
+            }
+            if input_events::InputBuffer::drops_system_message(&event, dialects) {
+                undelivered_system += 1;
+            }
+            input_events_buffer.note(&event, dialects);
         }
         input_events_buffer.sort();
         let parameter_events =
@@ -191,6 +216,8 @@ impl Processor {
                 shared.add_undelivered_system_messages(undelivered_system)
             });
         }
+        // Whether the plugin gets nothing new but its input: no events and no edits.
+        let quiet = events.is_empty() && automation.is_empty() && edits.is_empty();
         let result = in_audio_context(|| {
             let processed = {
                 let _audit = plughost_core::audit::plugin();
@@ -207,6 +234,9 @@ impl Processor {
             processed.map_err(ClapError::Process)
         });
         if result.is_ok() {
+            if let Some(converter) = prepared.mpe.as_mut() {
+                converter.commit();
+            }
             processor.access_shared_handler(|shared| {
                 shared.forget_delivered(edits);
                 shared.blocks.fetch_add(1, Ordering::Relaxed);
@@ -225,10 +255,51 @@ impl Processor {
                 shared.add_unconvertible_output_events(unconvertible)
             });
         }
-        result?;
+        let status = result?;
         // Plugins push events in time order; the sort only enforces it.
         produced.sort_by_offset();
         outputs.copy_output(output, prepared.main_output, all_buses);
+        // A plugin that returned SLEEP needs no processing until an event comes or its input
+        // varies, so meanwhile its output stays as it was.
+        let watched = prepared.asleep && quiet;
+        let inputs = input.len().min(prepared.last_samples.len());
+        let (last_input, last_output) = prepared.last_samples.split_at_mut(inputs);
+        let input_held = held(input.iter().copied(), last_input, watched);
+        let output_held = held(
+            output.iter().map(|channel| &**channel),
+            last_output,
+            watched,
+        );
+        prepared.asleep = status == ProcessStatus::Sleep;
+        processor.access_shared_handler(|shared| {
+            if watched && input_held && !output_held {
+                shared.add_broken_status(false);
+            }
+            if status == ProcessStatus::Tail && shared.extensions().tail.is_none() {
+                shared.add_broken_status(true);
+            }
+        });
         Ok(())
     }
+}
+
+/// Keeps the last sample of each of `channels` in `last`, and with `compare` returns whether each
+/// channel stayed at the last sample it had before throughout; `false` without it.
+fn held<'a, S: plughost_core::Sample>(
+    channels: impl Iterator<Item = &'a [S]>,
+    last: &mut [f64],
+    compare: bool,
+) -> bool {
+    let mut held = compare;
+    for (channel, last) in channels.zip(last) {
+        held = held
+            && channel.iter().all(|sample| {
+                let sample = sample.to_f64();
+                sample == *last || sample.is_nan() && last.is_nan()
+            });
+        if let Some(sample) = channel.last() {
+            *last = sample.to_f64();
+        }
+    }
+    held
 }

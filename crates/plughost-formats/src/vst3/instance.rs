@@ -20,10 +20,10 @@ use vst3::{ComPtr, ComWrapper, Interface};
 use super::errors::Vst3Error;
 use super::host::{ComponentHandler, ConnectionProxy, HostApplication, MemoryStream, stream_ptr};
 use super::module::Module;
-use super::mpe::Gestures;
 use super::no_controller::NoController;
 use super::note_expression;
 use super::parameter_cache::ParameterCache;
+use crate::mpe::Gestures;
 use vst3::Steinberg::Vst::NoteExpressionTypeIDs_::kInvalidTypeID;
 use vst3::Steinberg::Vst::PhysicalUITypeIDs_::{kPUIPressure, kPUIXMovement, kPUIYMovement};
 

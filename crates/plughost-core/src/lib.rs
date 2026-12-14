@@ -40,13 +40,14 @@ pub use diagnostics::{
 };
 pub use errors::{Failure, FailureKind, InputError, ParameterTitleError, RenderError};
 
-/// Diagnostic messages shared by the plughost crates. Internal to plughost, plughost-formats, and
-/// plughost-helper; exempt from semver.
+/// Diagnostic messages shared by the plughost crates. Internal to plughost, plughost-formats,
+/// plughost-helper and plughost-cli; exempt from semver.
 #[doc(hidden)]
 pub mod messages {
     pub use crate::errors::{
-        AUDIT, CHAIN_NOT_PREPARED, MAIN_BUS, STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS,
-        UNDELIVERED_SYSTEM_MESSAGES, UNKNOWN_EVENT_PORT,
+        AUDIT, CHAIN_NOT_PREPARED, MAIN_BUS, SOUND_AFTER_SLEEP, STATE_MISMATCH,
+        TAIL_WITHOUT_EXTENSION, UNCONVERTIBLE_OUTPUT_EVENTS, UNDELIVERED_SYSTEM_MESSAGES,
+        UNKNOWN_EVENT_PORT,
     };
 }
 /// The processing path's real-time audit. Internal to plughost-formats and plughost-helper;

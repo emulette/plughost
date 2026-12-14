@@ -2839,6 +2839,7 @@ dependencies = [
  "plist",
  "plughost",
  "plughost-capture",
+ "plughost-core",
  "plughost-device",
  "plughost-helper",
  "png",

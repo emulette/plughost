@@ -44,6 +44,8 @@ mod float_mode;
 ))]
 pub use float_mode::flush_subnormals;
 mod hosted;
+#[cfg(any(feature = "clap", feature = "vst3"))]
+mod mpe;
 mod parameter_choices;
 #[cfg(any(
     feature = "clap",

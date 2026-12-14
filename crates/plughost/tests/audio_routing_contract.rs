@@ -223,23 +223,31 @@ fn late_native_reprepare_failure_preserves_every_old_slot_and_pending_audio() {
             matches!(chain.prepare_audio(&refused), Err(Error::Operation { slot: Some(1), failure }) if failure.kind == FailureKind::Configuration)
         );
 
-        let silence = [0.0f32; 512];
+        // CLAP slots are activated again in place, as CLAP restarts a plugin, and come back with
+        // their values but without the audio they held; VST3 slots keep theirs.
+        let restarted = format == PluginFormat::Clap;
+        let (mut next_left, mut next_right) = ([0.0f32; 512], [0.0f32; 512]);
+        if restarted {
+            next_left[0] = 1.0;
+            next_right[0] = 2.0;
+        }
         let mut after_left = [42.0f32; 512];
         let mut after_right = [42.0f32; 512];
         chain
             .process_audio_f32(
                 &BlockContext::new(512),
-                &[&silence, &silence],
+                &[&next_left, &next_right],
                 &mut [&mut after_left, &mut after_right],
                 &[],
                 &Events::new(),
                 &mut Events::for_block(),
             )
             .unwrap();
+        let at = if restarted { 480 } else { 416 };
         let mut expected_left = [0.0f32; 512];
         let mut expected_right = [0.0f32; 512];
-        expected_left[416] = 0.5;
-        expected_right[416] = 1.0;
+        expected_left[at] = 0.5;
+        expected_right[at] = 1.0;
         assert_eq!(after_left, expected_left, "{format:?}");
         assert_eq!(after_right, expected_right, "{format:?}");
     }

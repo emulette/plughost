@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use plughost::{
     Chain, ChainCanceller, ChainSlot, Error, Event, Events, FailureKind, HostIdentity, InputError,
-    Layout, PluginFormat, PluginRef, RenderOptions, ScanAction, ScanOutcome, ScanPolicy, Scanner,
-    Source, SpawnOptions, TailPolicy, Timeouts, render,
+    Layout, PluginFormat, PluginRef, PluginState, RenderOptions, ScanAction, ScanOutcome,
+    ScanPolicy, Scanner, Source, SpawnOptions, TailPolicy, Timeouts, render,
 };
 
 mod support;
@@ -294,7 +294,17 @@ fn chains_of_mixed_formats_render_aligned_output() {
 fn a_crash_releasing_an_instance_replaced_by_preparation_names_its_slot() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let crashing = delay_variant(format, "crash-on-destroy", 0x15);
-        let mut chain = spawn(&[again(), crashing]);
+        let mut chain = spawn(&[again(), crashing.clone()]);
+        if format == PluginFormat::Clap {
+            // CLAP activates the same instance again, and replaces it only when it will not: at
+            // gain 43 the delay fixture activates once per instance.
+            let state = PluginState::new(&chain.plugins()[1], 43f64.to_le_bytes().to_vec(), None);
+            let slots = [
+                ChainSlot::new(again()),
+                ChainSlot::new(crashing).with_state(state),
+            ];
+            chain = chain.recover(&slots).unwrap();
+        }
         prepare(&mut chain);
         // Preparing again replaces both instances; the second crashes as it is released.
         let config = chain

@@ -3,15 +3,18 @@
 
 use std::time::Instant;
 
-use plughost::{Events, FailureKind, ParameterInfo, PluginState, StatePurpose, Tail};
+use plughost_core::messages::{SOUND_AFTER_SLEEP, TAIL_WITHOUT_EXTENSION};
+
+use plughost::{Events, FailureKind, ParameterInfo, PluginFormat, PluginState, StatePurpose, Tail};
 
 use super::session::{
     ItemError, Session, difference, peak, prepare, render_events, render_input, render_output,
     stream, tones,
 };
 use crate::errors::{
-    BYPASS_CHANGED, EVENTS_NOT_DETERMINISTIC, NO_AUDIO, NO_EDIT_RESTORED, NOT_CLEARED,
-    NOT_DETERMINISTIC, READ_BACK, STATE_CHANGED, STATE_NOT_RESTORED,
+    BYPASS_CHANGED, EVENTS_NOT_DETERMINISTIC, NO_AUDIO, NO_EDIT_RESTORED, NO_PROCESS_STATUS,
+    NOT_CLEARED, NOT_DETERMINISTIC, PROCESS_STATUS_BROKEN, READ_BACK, STATE_CHANGED,
+    STATE_NOT_RESTORED,
 };
 use crate::report::Status;
 
@@ -125,6 +128,46 @@ fn first_events(events: &Events) -> String {
     } else {
         format!(": {}", shown.join(", "))
     }
+}
+
+/// Whether a CLAP plugin keeps to the process status it returns: after `CLAP_PROCESS_SLEEP`, its
+/// output stays as it was through blocks with no events while its input does not vary, and it
+/// returns `CLAP_PROCESS_TAIL` only with the tail extension. The processor watches each block and
+/// counts the blocks that break it in diagnostics of their own; this renders a second of sound,
+/// as `process` does, and a second of silence after it, and reads those counts.
+pub fn process_status(session: &mut Session) -> Result<Outcome, ItemError> {
+    if session.format() != PluginFormat::Clap {
+        return Ok(Outcome::skipped(NO_PROCESS_STATUS.to_owned()));
+    }
+    let (buses, instrument, events_only) = (session.buses, session.instrument, session.events_only);
+    let chain = session.prepare(RATE)?;
+    let _ = chain.take_diagnostics()?;
+    let frames = 2 * RATE as usize;
+    if events_only {
+        render_events(chain, frames)?;
+    } else {
+        let mut input = tones(buses.0.channels(), RATE, frames);
+        for channel in &mut input {
+            channel[frames / 2..].fill(0.0);
+        }
+        render_input(chain, &input, frames, instrument)?;
+    }
+    let broken: Vec<String> = chain
+        .take_diagnostics()?
+        .records
+        .into_iter()
+        .filter(|record| {
+            [SOUND_AFTER_SLEEP, TAIL_WITHOUT_EXTENSION]
+                .iter()
+                .any(|prefix| record.message.starts_with(prefix))
+        })
+        .map(|record| record.message)
+        .collect();
+    Ok(if broken.is_empty() {
+        Outcome::passed("kept to the process status it returned".to_owned())
+    } else {
+        Outcome::failed(format!("{PROCESS_STATUS_BROKEN}: {}", broken.join("; ")))
+    })
 }
 
 /// The reported latency and tail, and a latency change the plugin reports while it processes,

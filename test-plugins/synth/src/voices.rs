@@ -141,6 +141,11 @@ impl Voices {
         self.voices = [None; VOICES];
     }
 
+    /// Whether no voice sounds.
+    pub fn silent(&self) -> bool {
+        self.voices.iter().all(Option::is_none)
+    }
+
     pub fn next_sample(&mut self) -> f32 {
         let mut sample = 0.0;
         for voice in self.voices.iter_mut().flatten() {

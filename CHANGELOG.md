@@ -12,7 +12,14 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 Upgrading from 0.4.0:
 
-- Expect `Chain::reprepare_slot`, and `Chain::reprepare` or `Chain::prepare_audio` on a prepared chain, to deactivate and activate a CLAP plugin's instance again rather than replace it with a fresh one restored from its state: it keeps what it holds outside its state. Where an application relied on the fresh instance to drop that, restore a state instead. Expect a failure of such a preparation to leave the chain unprepared, as one with a plugin that cannot save its state did, rather than as it was.
+- Rebuild the helper (protocol 58).
+- Expect `EventData::Choke` among a CLAP plugin's output events where a choke it sent was counted as unconvertible and dropped, and match it as a note off where events are matched by kind.
+- Expect `Chain::reprepare_slot`, and `Chain::reprepare` or `Chain::prepare_audio` on a prepared chain, to deactivate and activate a CLAP plugin's instance again rather than replace it with a fresh one restored from its state: it keeps what it holds outside its state. Where an application relied on the fresh instance to drop that, restore a state instead. A failed preparation of a prepared chain activates such an instance again as it was, with its state and without the audio it was still processing.
+
+### Added
+
+- `plughost check` has a `process status` item, for CLAP plugins: it fails when a plugin changes its output after returning `CLAP_PROCESS_SLEEP` in a block with no events and its input as it was, or returns `CLAP_PROCESS_TAIL` without the tail extension. A CLAP processor reports such blocks as `DiagnosticSeverity::PluginMisbehaving` diagnostics, and processes on as before.
+- `EventData::Choke` ends the notes it addresses at once, without their release: a CLAP note port that takes CLAP notes gets it as a note choke, a VST3 plugin as a note off of release velocity 0 for the note's ID or key, and MIDI ports and Audio Units as a MIDI note off of velocity 0. A CLAP plugin's output choke arrives as one.
 
 ### Changed
 
@@ -22,6 +29,8 @@ Upgrading from 0.4.0:
 
 ### Fixed
 
+- A CLAP plugin that logs more than a diagnostic batch holds no longer crowds out the host's own counts of the output events it could not convert and the system messages its note ports dropped.
+- With MPE on, a CLAP note input that takes CLAP notes and not MIDI with MPE gets the notes of an MPE zone's member channels with note IDs, and their pitch bend, CC74 and channel pressure as tuning, brightness and pressure expressions by the rules VST3 plugins get them by, where it dropped them before.
 - A restart a CLAP plugin asks for between blocks, as from its editor, reaches `Chain::take_changes` and `HostedPlugin::poll_timing` at once, rather than only when a block fails with `FailureKind::RestartRequired`.
 
 ## [0.4.0] - 2026-12-13

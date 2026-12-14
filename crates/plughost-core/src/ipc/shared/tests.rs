@@ -137,6 +137,7 @@ fn fixed_slots_preserve_precision_event_order_and_variable_frames() {
         Event::new(0, EventData::Expression(expression)).on_port(15),
         Event::note_off(0, 0, 64, 32).on_port(1),
         Event::new(0, EventData::NoteOff(note)),
+        Event::new(0, EventData::Choke(note)).on_port(2),
         Event::sysex(0, &[0xF0, 0xF7]),
     ];
     let mut produced = Events::for_block();

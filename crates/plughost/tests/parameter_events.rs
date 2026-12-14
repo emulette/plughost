@@ -197,8 +197,8 @@ fn a_flood_of_meter_values_does_not_make_the_helper_read_the_parameters_again() 
 #[test]
 #[ignore = "needs helper and the routing-restart-on-activate CLAP fixture"]
 fn a_preparation_that_fails_keeps_the_parameter_events_of_activation() {
-    // The fixture reports changed values as it activates, then asks to be restarted, which
-    // fails the preparation after every slot was activated.
+    // The fixture reports changed values as it activates, then asks to be restarted from every
+    // activation, which fails the preparation once the activations it allows ran out.
     let mut chain = support::spawn(&[support::fixture(
         PluginFormat::Clap,
         "plughost-test-routing-restart-on-activate",
@@ -207,7 +207,7 @@ fn a_preparation_that_fails_keeps_the_parameter_events_of_activation() {
     let _ = chain.take_parameter_events(0).unwrap();
     let config = support::stereo_config(&mut chain);
     let error = chain.prepare_audio(&config).unwrap_err();
-    assert_eq!(error.kind(), FailureKind::RestartRequired, "{error}");
+    assert_eq!(error.kind(), FailureKind::Configuration, "{error}");
     let batch = chain.take_parameter_events(0).unwrap();
     assert!(
         batch.events.contains(&ParameterEvent::ValuesChanged),

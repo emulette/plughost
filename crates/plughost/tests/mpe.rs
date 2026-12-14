@@ -8,9 +8,9 @@ use std::thread;
 
 use plughost::{
     AudioDirection, BlockContext, Chain, ChainSlot, Event, EventData, EventInputRoute, EventSource,
-    Events, Layout, Note, PluginFormat, PluginRef, RealtimeConfig, RealtimeOutput, RenderInput,
-    RenderOptions, RenderSession, RoutedChainConfig, SlotEventConfig, StatePurpose, TailPolicy,
-    render,
+    Events, ExpressionKind, Layout, Note, PluginFormat, PluginRef, RealtimeConfig, RealtimeOutput,
+    RenderInput, RenderOptions, RenderSession, RoutedChainConfig, SlotEventConfig, StatePurpose,
+    TailPolicy, render,
 };
 
 mod support;
@@ -215,6 +215,12 @@ fn routing_mpe() -> PluginRef {
 /// The routing fixture with the chain's event input to its second note input, which takes CLAP
 /// notes and MIDI with MPE, and its output collected.
 fn to_the_mpe_port(chain: &mut Chain) -> RoutedChainConfig {
+    to_input(chain, 1)
+}
+
+/// The routing fixture with the chain's event input to its note input `index`, and its output
+/// collected.
+fn to_input(chain: &mut Chain, index: u32) -> RoutedChainConfig {
     let mut config = chain
         .main_bus_config(SAMPLE_RATE, QUANTUM, Layout::Stereo, &[Layout::Stereo])
         .unwrap();
@@ -229,7 +235,7 @@ fn to_the_mpe_port(chain: &mut Chain) -> RoutedChainConfig {
     config.event_inputs = 1;
     config.slots[0].events = SlotEventConfig::new(
         vec![EventInputRoute::new(
-            id(AudioDirection::Input, 1),
+            id(AudioDirection::Input, index),
             EventSource::External { port: 0 },
         )],
         vec![id(AudioDirection::Output, 0)],
@@ -312,4 +318,53 @@ fn with_mpe_a_clap_port_that_takes_midi_with_mpe_gets_its_notes_as_midi() {
     // After a processed callback, a processed one has no late events: its own only.
     assert_eq!(produced, as_midi(10));
     chain.stop_realtime().unwrap();
+}
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn with_mpe_a_clap_port_that_takes_clap_notes_only_gets_each_note_its_expressions() {
+    let mut chain = spawn(&[support::routing(PluginFormat::Clap)]);
+    // The fixture's third note input takes CLAP notes only; it passes on what it gets.
+    let config = to_input(&mut chain, 2);
+    chain.prepare_audio(&config).unwrap();
+    let silence = vec![0.0f32; FRAMES];
+    let input = [&silence[..], &silence[..]];
+    // A quarter of the way up, a member channel's bend is 12 of its 48 semitones.
+    let played = Events::from_iter([
+        Event::note_on(10, 1, 60, 127),
+        bend(20, 1, 8192 + 2048),
+        Event::midi(30, [0xD1, 127, 0]),
+    ]);
+    let options = RenderOptions::new(TailPolicy::Reported, 0.0);
+    let mpe = render::<f32, _>(&mut chain, &input, FRAMES, &played, &options.with_mpe(true));
+    let events = mpe.unwrap().events;
+    let id = events
+        .iter()
+        .find_map(|event| match event.data {
+            EventData::NoteOn(note) if event.offset == 10 && note.key == 60 => note.id,
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no note with an ID: {events:?}"));
+    let expressed = |offset: usize, kind: ExpressionKind, value: f64| {
+        events.iter().any(|event| {
+            event.offset == offset
+                && matches!(event.data, EventData::Expression(expression)
+                    if expression.id == Some(id) && expression.kind == kind
+                        && expression.value == value)
+        })
+    };
+    assert!(expressed(20, ExpressionKind::Tuning, 12.0), "{events:?}");
+    assert!(expressed(30, ExpressionKind::Pressure, 1.0), "{events:?}");
+
+    // Off, the port gets the note without its gestures, which it takes no MIDI for.
+    chain.reset().unwrap();
+    let plain = render::<f32, _>(&mut chain, &input, FRAMES, &played, &options).unwrap();
+    assert!(
+        !plain
+            .events
+            .iter()
+            .any(|event| matches!(event.data, EventData::Expression(_))),
+        "{:?}",
+        plain.events
+    );
 }

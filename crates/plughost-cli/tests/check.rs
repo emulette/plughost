@@ -428,3 +428,26 @@ fn a_plugin_that_crashes_on_a_broken_state_fails_and_names_it() {
     );
     assert_eq!(statuses(&report, "reset"), ["passed"]);
 }
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_clap_plugin_that_breaks_its_process_status_fails() {
+    // The synth sleeps once its note ends and stays silent.
+    let (_, synth) = report("plughost-test-synth.clap");
+    assert_eq!(statuses(&synth, "process status"), ["passed"], "{synth:#}");
+    // `sleepwalk` hums on after it returned SLEEP, and returns TAIL without the tail extension.
+    let (code, sleepwalk) = report("plughost-test-sleepwalk.clap");
+    assert_eq!(code, 1, "{sleepwalk:#}");
+    assert_eq!(
+        statuses(&sleepwalk, "process status"),
+        ["failed"],
+        "{sleepwalk:#}"
+    );
+    let detail = detail(&sleepwalk, "process status");
+    assert!(
+        detail.contains("CLAP_PROCESS_SLEEP") && detail.contains("CLAP_PROCESS_TAIL"),
+        "{detail}"
+    );
+    let (_, vst3) = report("plughost-test-synth.vst3");
+    assert_eq!(statuses(&vst3, "process status"), ["skipped"], "{vst3:#}");
+}

@@ -78,7 +78,9 @@ pub struct Arguments {
     midi_learn: bool,
     /// Take the MIDI input's MPE as per-note expression where the plugin has it: for a VST3
     /// plugin with note expressions, each note of an MPE zone with its own bend, CC74 and
-    /// pressure, and for a CLAP plugin whose note input takes MIDI with MPE, the notes as MIDI
+    /// pressure, for a CLAP plugin whose note input takes MIDI with MPE, the notes as MIDI, and
+    /// for one whose note input takes CLAP notes only, each note with its own tuning, brightness
+    /// and pressure
     #[arg(long, requires = "midi_input")]
     mpe: bool,
     /// WAV file effects process, looped; a tone without one

@@ -6,7 +6,7 @@ use std::thread;
 use plughost::{
     AudioBusConfig, AudioDirection, AudioInputRoute, AudioSource, AutomationEvent, BlockContext,
     Chain, DiagnosticSeverity, Error, Event, EventData, EventInputRoute, EventPortInfo,
-    EventSource, Events, FailureKind, FallbackReason, InputError, Layout, MAX_BLOCK_EVENTS,
+    EventSource, Events, FailureKind, FallbackReason, InputError, Layout, MAX_BLOCK_EVENTS, Note,
     ParameterChange, PluginFormat, PluginRef, RealtimeConfig, RealtimeEndpoint, RealtimeOutput,
     RenderOptions, RoutedChainConfig, SampleFormat, SlotAudioConfig, SlotEventConfig, StatePurpose,
     Support, TailPolicy, render,
@@ -545,6 +545,42 @@ fn an_earlier_slots_output_events_reach_the_realtime_callback_at_their_offsets()
         );
         chain.stop_realtime().unwrap();
     }
+}
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn a_choke_reaches_a_clap_note_port_as_one_and_a_vst3_plugin_as_a_note_off() {
+    let note = Note::new(0, 60, 1.0).with_id(7);
+    let played = Events::from_iter([
+        Event::new(0, EventData::NoteOn(note)),
+        Event::new(10, EventData::Choke(Note::new(0, 60, 0.0).with_id(7))),
+    ]);
+    // The CLAP fixture's third note input takes CLAP notes only; it passes on what it gets.
+    let mut chain = spawn(&[routing(PluginFormat::Clap)]);
+    let mut config = chain
+        .main_bus_config(48_000.0, 512, Layout::Stereo, &[Layout::Stereo])
+        .unwrap();
+    config.event_inputs = 1;
+    config.slots[0].events = SlotEventConfig::new(
+        vec![EventInputRoute::new(
+            ports(&mut chain, 0, AudioDirection::Input)[2],
+            EventSource::External { port: 0 },
+        )],
+        ports(&mut chain, 0, AudioDirection::Output),
+    );
+    chain.prepare_audio(&config).unwrap();
+    let (_, produced) = run(&mut chain, &config, 64, &played).unwrap();
+    assert_eq!(produced, played);
+
+    // The VST3 fixture passes its first input's notes on an octave up.
+    let (mut chain, config) = routing_chain(PluginFormat::Vst3, false);
+    let (_, produced) = run(&mut chain, &config, 64, &played).unwrap();
+    assert!(
+        produced.iter().any(|event| event.offset == 10
+            && matches!(event.data, EventData::NoteOff(off)
+                if off.key == 72 && off.velocity == 0.0 && off.id == Some(7))),
+        "{produced:?}"
+    );
 }
 
 #[test]

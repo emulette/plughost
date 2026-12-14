@@ -111,6 +111,12 @@ pub enum EventData<'a> {
     NoteOff(Note),
     /// Changes an expression of the addressed note or notes.
     Expression(NoteExpression),
+    /// Ends the notes it addresses at once, without their release, as a drum machine cuts a pad
+    /// another pad sounds over; `velocity` is not used, and any value is valid. A CLAP port that
+    /// takes CLAP notes gets it as a note choke. Elsewhere it is a note off of release velocity 0:
+    /// by the note's ID, or without one by its key, for VST3, and as MIDI 1.0 for MIDI ports and
+    /// Audio Units.
+    Choke(Note),
 }
 
 /// A note, or the notes a note off addresses. A note with an ID is told apart from other notes on
@@ -274,10 +280,10 @@ fn seven_bits(value: f64) -> u8 {
 
 impl EventData<'_> {
     /// The MIDI 1.0 form: the message itself, a note on (with a velocity of at least 1, since 0
-    /// would end the note) or note off, or poly pressure for a pressure expression. Bytes past the
-    /// message's length are 0: the third of a program change or channel pressure, and both data
-    /// bytes of clock, start, continue and stop. `None` for system exclusive data and the other
-    /// expressions.
+    /// would end the note) or note off, a note off of velocity 0 for a choke, or poly pressure for
+    /// a pressure expression. Bytes past the message's length are 0: the third of a program change
+    /// or channel pressure, and both data bytes of clock, start, continue and stop. `None` for
+    /// system exclusive data and the other expressions.
     pub fn to_midi(&self) -> Option<[u8; 3]> {
         Some(match self {
             EventData::Midi(bytes) => {
@@ -296,6 +302,7 @@ impl EventData<'_> {
                 note.key & 0x7F,
                 seven_bits(note.velocity),
             ],
+            EventData::Choke(note) => [0x80 | (note.channel & 0x0F), note.key & 0x7F, 0],
             EventData::Expression(expression) if expression.kind == ExpressionKind::Pressure => [
                 0xA0 | (expression.channel & 0x0F),
                 expression.key & 0x7F,
@@ -514,6 +521,7 @@ impl<'a> Event<'a> {
                     && bytes[1..bytes.len() - 1].iter().all(|&byte| byte < 0x80)
             }
             EventData::NoteOn(note) | EventData::NoteOff(note) => note.is_valid(),
+            EventData::Choke(note) => valid_address(note.id, note.channel, note.key),
             EventData::Expression(expression) => expression.is_valid(),
         }
     }
@@ -709,6 +717,7 @@ mod tests {
         assert_eq!(EventData::NoteOn(note).to_midi(), Some([0x92, 64, 1]));
         let note = Note::new(2, 64, 0.5);
         assert_eq!(EventData::NoteOff(note).to_midi(), Some([0x82, 64, 64]));
+        assert_eq!(EventData::Choke(note).to_midi(), Some([0x82, 64, 0]));
         let pressure = NoteExpression::new(1, 60, ExpressionKind::Pressure, 1.0);
         assert_eq!(
             EventData::Expression(pressure).to_midi(),
@@ -716,6 +725,16 @@ mod tests {
         );
         let tuning = NoteExpression::new(1, 60, ExpressionKind::Tuning, 1.0);
         assert_eq!(EventData::Expression(tuning).to_midi(), None);
+    }
+
+    #[test]
+    fn a_choke_is_valid_whatever_its_velocity() {
+        let mut note = Note::new(2, 64, 0.5);
+        note.velocity = f64::NAN;
+        assert!(Event::new(0, EventData::Choke(note)).is_valid());
+        assert!(!Event::new(0, EventData::NoteOff(note)).is_valid());
+        note.key = 0x80;
+        assert!(!Event::new(0, EventData::Choke(note)).is_valid());
     }
 
     #[test]

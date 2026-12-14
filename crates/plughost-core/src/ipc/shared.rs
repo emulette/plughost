@@ -45,6 +45,7 @@ const SYSEX_KIND: u64 = 1;
 const NOTE_ON_KIND: u64 = 2;
 const NOTE_OFF_KIND: u64 = 3;
 const EXPRESSION_KIND: u64 = 4;
+const CHOKE_KIND: u64 = 5;
 /// A slot output event region: its event count, its records and its system exclusive bytes.
 const SLOT_EVENTS_BYTES: usize = 8 + MAX_BLOCK_EVENTS * EVENT_BYTES + MAX_BLOCK_SYSEX_BYTES;
 
@@ -323,6 +324,11 @@ impl SharedAudio {
                     id(off.id),
                     off.velocity.to_bits(),
                 ),
+                EventData::Choke(choke) => (
+                    note(CHOKE_KIND, choke.channel, choke.key, 0),
+                    id(choke.id),
+                    choke.velocity.to_bits(),
+                ),
                 EventData::Expression(expression) => (
                     note(
                         EXPRESSION_KIND,
@@ -430,6 +436,7 @@ impl SharedAudio {
                 }
                 NOTE_ON_KIND => EventData::NoteOn(note()),
                 NOTE_OFF_KIND => EventData::NoteOff(note()),
+                CHOKE_KIND => EventData::Choke(note()),
                 EXPRESSION_KIND => EventData::Expression(NoteExpression {
                     id,
                     channel,

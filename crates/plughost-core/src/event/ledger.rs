@@ -359,11 +359,12 @@ fn change(event: &Event<'_>) -> Option<Change> {
             channel: note.channel,
             key: note.key,
         }),
-        EventData::NoteOff(note) => valid(note.channel, note.key).then_some(Change::Off {
-            form: Form::Note,
-            channel: note.channel,
-            key: note.key,
-        }),
+        EventData::NoteOff(note) | EventData::Choke(note) => valid(note.channel, note.key)
+            .then_some(Change::Off {
+                form: Form::Note,
+                channel: note.channel,
+                key: note.key,
+            }),
         EventData::Midi(_) => match event.message()? {
             Message::NoteOn { channel, key, .. } => Some(Change::On {
                 form: Form::Midi,

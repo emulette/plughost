@@ -496,6 +496,25 @@ impl Plugin {
             .map_err(|_| ClapError::EventStorage)?;
         let sounding = output_events::sounding()?;
         let event_inputs = self.event_inputs(events)?;
+        let mut mpe = event_inputs
+            .iter()
+            .any(|dialects| dialects.is_some_and(input_events::expresses_mpe))
+            .then(|| {
+                let gestures = [crate::mpe::CLAP_GESTURES; crate::mpe::CHANNELS];
+                Box::new(MpeInput::new(vec![gestures; event_inputs.len()], false))
+            });
+        let channels = buses.iter().map(|bus| bus.channels as usize).sum();
+        let mut last_samples = Vec::new();
+        last_samples
+            .try_reserve_exact(channels)
+            .map_err(|_| ClapError::ProcessingStorage)?;
+        last_samples.resize(channels, f64::NAN);
+        let mut expanded = Vec::new();
+        if mpe.is_some() {
+            expanded
+                .try_reserve_exact(crate::mpe::MAX_EXPANSION)
+                .map_err(|_| ClapError::EventStorage)?;
+        }
         // The last scan CLAP allows before the plugin is active again.
         let event_ports = self.event_ports()?;
         let port_support = self.port_support();
@@ -550,6 +569,10 @@ impl Plugin {
         let mut processor = processor.into();
         self.shared().tail_changed.store(false, Ordering::Relaxed);
         let tail = read_tail(&mut processor);
+        if let Some(mpe) = &mut mpe {
+            mpe.set(engine.mpe);
+            mpe.set_zones(&engine.mpe_zones);
+        }
         engine.processor = Some(processor);
         engine.prepared = Some(Prepared {
             input_events,
@@ -572,6 +595,10 @@ impl Plugin {
             sounding,
             ledger: NoteLedger::new(),
             refused: 0,
+            mpe,
+            expanded,
+            asleep: false,
+            last_samples,
         });
         Ok(())
     }

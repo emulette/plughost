@@ -1,6 +1,8 @@
 //! Owned, bounded standard input events; Clack supplies the native list callbacks.
 use super::*;
-use clack_host::events::event_types::{MidiSysExEvent, NoteExpressionEvent, NoteExpressionType};
+use clack_host::events::event_types::{
+    MidiSysExEvent, NoteChokeEvent, NoteExpressionEvent, NoteExpressionType,
+};
 use clack_host::events::io::InputEventBuffer;
 use clack_host::events::{Event as _, UnknownEvent};
 use plughost_core::{EventData, ExpressionKind};
@@ -12,6 +14,7 @@ enum NativeEvent {
     Parameter(ParamValueEvent),
     NoteOn(NoteOnEvent),
     NoteOff(NoteOffEvent),
+    Choke(NoteChokeEvent),
     Expression(NoteExpressionEvent),
     Midi(ClapMidiEvent),
     /// Points into the block's input events, which outlive the process call.
@@ -23,6 +26,7 @@ impl NativeEvent {
             Self::Parameter(event) => event.as_unknown(),
             Self::NoteOn(event) => event.as_unknown(),
             Self::NoteOff(event) => event.as_unknown(),
+            Self::Choke(event) => event.as_unknown(),
             Self::Expression(event) => event.as_unknown(),
             Self::Midi(event) => event.as_unknown(),
             Self::SysEx(event) => event.as_unknown(),
@@ -44,6 +48,12 @@ fn expression_type(kind: ExpressionKind) -> Option<NoteExpressionType> {
     })
 }
 
+/// Whether a port with `dialects` gets MPE as CLAP notes with IDs and note expressions while MPE
+/// is on: one that takes CLAP notes but not MIDI with MPE.
+pub(super) fn expresses_mpe(dialects: NoteDialects) -> bool {
+    dialects.supports(NoteDialect::Clap) && !dialects.supports(NoteDialect::MidiMpe)
+}
+
 pub(super) struct InputBuffer {
     events: Vec<(usize, NativeEvent)>,
 }
@@ -57,6 +67,10 @@ impl InputBuffer {
     }
     pub fn clear(&mut self) {
         self.events.clear();
+    }
+    /// How many more events the buffer takes without allocating.
+    pub fn room(&self) -> usize {
+        CAPACITY - self.events.len()
     }
     fn push(&mut self, event: NativeEvent) {
         self.events.push((self.events.len(), event));
@@ -112,6 +126,11 @@ impl InputBuffer {
                     pckn,
                     note.velocity,
                 )));
+                return;
+            }
+            EventData::Choke(note) if clap_notes => {
+                let pckn = pckn(note.channel, note.key, note.id);
+                self.push(NativeEvent::Choke(NoteChokeEvent::new(time, pckn)));
                 return;
             }
             EventData::Expression(expression) if clap_notes => {

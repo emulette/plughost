@@ -7,7 +7,8 @@ use crate::errors::LATENCY_TOO_LONG;
 
 use plughost::{
     AudioBusRole, AudioDirection, AutomationEvent, BlockContext, Chain, Error, Event, Events,
-    Layout, ParameterChange, PluginRef, RenderOptions, SpawnOptions, TailPolicy, render,
+    Layout, ParameterChange, PluginFormat, PluginRef, RenderOptions, SpawnOptions, TailPolicy,
+    render,
 };
 
 pub const BLOCK: usize = 1024;
@@ -110,6 +111,11 @@ impl<'a> Session<'a> {
         let chain = self.chain.insert(chain);
         prepare(chain, self.buses, sample_rate)?;
         Ok(chain)
+    }
+
+    /// The plugin's format.
+    pub fn format(&self) -> PluginFormat {
+        self.plugin.id().format()
     }
 
     /// Drops the chain after a failed item, whose helper may have crashed or hung.

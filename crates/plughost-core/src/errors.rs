@@ -133,9 +133,16 @@ pub const UNKNOWN_EVENT_PORT: &str = "the plugin has no event port with this ID"
 pub const AUDIT: &str = "real-time audit:";
 
 /// Diagnostic prefix for output event kinds with no portable representation.
-pub const UNCONVERTIBLE_OUTPUT_EVENTS: &str = "output events with no portable form (chords, scales, choke, text expression, MIDI 2.0) were not delivered:";
+pub const UNCONVERTIBLE_OUTPUT_EVENTS: &str = "output events with no portable form (chords, scales, text expression, MIDI 2.0) were not delivered:";
 /// Diagnostic prefix for MIDI system messages sent to event ports that do not take them.
 pub const UNDELIVERED_SYSTEM_MESSAGES: &str = "MIDI system messages (song position, clock, start, continue, stop) sent to event ports that do not take them were not delivered:";
+/// Diagnostic prefix for blocks in which a CLAP plugin changed its output after it returned
+/// `CLAP_PROCESS_SLEEP`.
+pub const SOUND_AFTER_SLEEP: &str = "blocks in which the CLAP plugin changed its output after it returned CLAP_PROCESS_SLEEP, with no events and its input as it was:";
+/// Diagnostic prefix for blocks for which a CLAP plugin returned `CLAP_PROCESS_TAIL` without the
+/// tail extension.
+pub const TAIL_WITHOUT_EXTENSION: &str =
+    "blocks for which the CLAP plugin returned CLAP_PROCESS_TAIL without the tail extension:";
 /// Diagnostic for state belonging to another plugin class.
 pub const STATE_MISMATCH: &str = "the state belongs to a different plugin class";
 /// Diagnostic for a chain without a prepared processing configuration.

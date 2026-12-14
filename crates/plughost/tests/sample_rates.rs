@@ -2,8 +2,8 @@
 //! input, through real helpers. Build the helper and the test plugins first (see `support`).
 
 use plughost::{
-    BlockContext, Chain, Event, Events, FailureKind, Layout, PluginFormat, RenderOptions,
-    SampleFormat, TailPolicy, render,
+    BlockContext, Chain, Event, Events, Layout, PluginFormat, RenderOptions, SampleFormat,
+    TailPolicy, render,
 };
 
 mod support;
@@ -122,13 +122,11 @@ fn a_plugin_that_cannot_save_its_state_is_prepared_again_in_place() {
     assert!(note_peak(&mut chain).unwrap() > 0.0);
     chain.reprepare().unwrap();
     assert!(note_peak(&mut chain).unwrap() > 0.0);
-    // The active instance changed before the failure, so the chain is no longer prepared.
+    // The active instance changed before the failure; it is prepared again as it was, and the
+    // chain plays on.
     let refused = at(&mut chain, 44_100.0, Layout::Mono);
     assert!(chain.prepare_audio(&refused).is_err());
-    assert_eq!(
-        note_peak(&mut chain).unwrap_err().kind(),
-        FailureKind::NotPrepared
-    );
+    assert!(note_peak(&mut chain).unwrap() > 0.0);
     chain.prepare_audio(&config).unwrap();
     assert!(note_peak(&mut chain).unwrap() > 0.0);
 }

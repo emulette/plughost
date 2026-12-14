@@ -703,3 +703,31 @@ fn timer_calls_off_the_main_thread_are_refused_and_reported() {
         .count();
     assert_eq!(refusals, 2);
 }
+
+#[test]
+#[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
+fn blocks_that_break_their_process_status_are_reported_as_misbehaving() {
+    let _serial = serial();
+    let bundle = test_plugin("plughost-test-sleepwalk");
+    let mut plugin = Plugin::new(
+        &entry(&bundle),
+        "com.studio.plughost.test-delay.79000031",
+        &plughost_core::HostIdentity::default(),
+    )
+    .unwrap();
+    plugin.prepare(&config(48_000.0)).unwrap();
+    let _ = plugin.take_diagnostics();
+    // It hums on through silence after returning SLEEP, and returns TAIL without the tail
+    // extension, in turn.
+    run(&mut plugin, &vec![vec![0.0; 8 * BLOCK]; 2]);
+    let misbehaving = plugin
+        .take_diagnostics()
+        .records
+        .into_iter()
+        .filter(|record| record.severity == plughost_core::DiagnosticSeverity::PluginMisbehaving)
+        .map(|record| record.message)
+        .collect::<Vec<_>>();
+    // Each kind is reported once, with the blocks it counted, though the fixture logs more each
+    // block than a batch holds.
+    assert_eq!(misbehaving.len(), 2, "{misbehaving:?}");
+}

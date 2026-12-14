@@ -1,5 +1,7 @@
 //! Real CLAP callbacks are collected in bounded queues and explicitly drained over IPC.
-use plughost::{DiagnosticSeverity, Events, FailureKind, Layout, PluginFormat};
+use plughost::{
+    DiagnosticSeverity, Events, FailureKind, Layout, PluginFormat, PluginState, StatePurpose,
+};
 
 mod support;
 
@@ -93,8 +95,13 @@ fn plugin_severity_identity_overflow_and_reset_survive_ipc() {
 #[test]
 #[ignore = "needs scripts/build-helper.ps1 and scripts/build-test-plugins.ps1 (or .sh)"]
 fn a_failed_reconfiguration_keeps_what_its_staged_instances_logged() {
-    // The CLAP delay logs as each instance is created; the routing VST3 refuses this rate.
-    let mut chain = spawn(&[delay(PluginFormat::Clap), routing(PluginFormat::Vst3)]);
+    // The CLAP delay logs as each instance is created, and at gain 43 activates once per
+    // instance, so it goes on as a fresh instance; the routing CLAP then refuses this rate.
+    let mut chain = spawn(&[delay(PluginFormat::Clap), routing(PluginFormat::Clap)]);
+    let state = PluginState::new(&chain.plugins()[0], 43f64.to_le_bytes().to_vec(), None);
+    chain
+        .restore_state(0, &state, StatePurpose::Project)
+        .unwrap();
     prepare(&mut chain);
     let _ = chain.take_diagnostics().unwrap();
     let config = chain

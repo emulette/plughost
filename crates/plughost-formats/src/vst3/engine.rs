@@ -43,9 +43,9 @@ use super::host::{ComponentHandler, EventList, OutputEventList, ParameterChanges
 use super::input_notes::InputNotes;
 use super::instance::{Instance, MidiAssignment, midi_assignments, physical_ui_mappings};
 use super::midi_learn::LiveControllers;
-use super::mpe::{CarriedZone, MAX_EXPANSION, MpeInput};
 use super::note_expression;
 use super::parameter_cache::ParameterCache;
+use crate::mpe::{CarriedZone, MAX_EXPANSION, MpeInput};
 
 const RESTART_REQUIRED: i32 = RestartFlags_::kIoChanged | RestartFlags_::kReloadComponent;
 
@@ -1122,6 +1122,8 @@ impl Prepared {
             EventData::NoteOff(note) => {
                 return note_off(note.channel, note.key, note.velocity as f32, id(note.id));
             }
+            // VST3 has no choke: the note ends as with a note off of no release velocity.
+            EventData::Choke(note) => return note_off(note.channel, note.key, 0.0, id(note.id)),
             EventData::Expression(expression) if expression.kind == ExpressionKind::Pressure => {
                 let (channel, key) = (expression.channel, expression.key);
                 return poly_pressure(channel, key, expression.value as f32, id(expression.id));

@@ -57,7 +57,9 @@
 //! harmonics of high tones back below the Nyquist frequency. The CLAP side of `subnormal-cost`
 //! keeps a level of its input that decays by [`SUBNORMAL_DECAY`] a sample, which after the input
 //! ends stays at a subnormal number unless those are flushed to zero, and spins for
-//! [`SUBNORMAL_COST`] in each process call while it does.
+//! [`SUBNORMAL_COST`] in each process call while it does. The CLAP side of `sleepwalk` has no tail
+//! extension and adds the `endless` hum, returning `CLAP_PROCESS_SLEEP` and `CLAP_PROCESS_TAIL` in
+//! turn.
 
 #![allow(non_snake_case)]
 // VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is

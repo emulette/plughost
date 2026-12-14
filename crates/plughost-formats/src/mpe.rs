@@ -1,10 +1,11 @@
-//! MPE as VST3 notes with IDs and note expressions, for a plugin with note expressions while the
-//! application turns MPE on. The notes on a zone's member channels get IDs, and the pitch bend,
-//! CC74 and channel pressure of a member channel become note expressions of its notes, of the
-//! kinds the plugin maps those gestures to (`INoteExpressionPhysicalUIMapping`); a gesture the
-//! plugin maps to no expression goes on as MIDI. A note's bend is its member channel's plus its
-//! zone's manager channel's, and a bend, CC74 or pressure that came before a note is the note's
-//! from its start.
+//! MPE as notes with IDs and note expressions, for a VST3 plugin with note expressions or a CLAP
+//! port that takes CLAP notes and not MIDI with MPE, while the application turns MPE on. The notes
+//! on a zone's member channels get IDs, and the pitch bend, CC74 and channel pressure of a member
+//! channel become note expressions of its notes, of the kinds the plugin maps those gestures to
+//! (a VST3 plugin's `INoteExpressionPhysicalUIMapping`, and for CLAP tuning, brightness and
+//! pressure); a gesture mapped to no expression goes on as MIDI. A note's bend is its member
+//! channel's plus its zone's manager channel's, and a bend, CC74 or pressure that came before a
+//! note is the note's from its start.
 //! The MPE configuration message (RPN 6) on a manager channel sets its zone, with bend ranges of
 //! 48 semitones for the members and 2 for the manager, and RPN 0 sets a range: a member
 //! channel's that of every member of its zone. Before any configuration message, the lower zone
@@ -12,7 +13,7 @@
 
 use plughost_core::{Event, EventData, ExpressionKind, MAX_NOTE_ID, Message, Note, NoteExpression};
 
-const CHANNELS: usize = 16;
+pub(crate) const CHANNELS: usize = 16;
 const KEYS: usize = 128;
 const BEND_CENTER: u16 = 8192;
 const MEMBER_RANGE: f64 = 48.0;
@@ -32,6 +33,14 @@ pub(crate) struct Gestures {
     /// Channel pressure.
     pub pressure: Option<ExpressionKind>,
 }
+
+/// The expressions a CLAP port gets for a channel's gestures.
+#[cfg(feature = "clap")]
+pub(crate) const CLAP_GESTURES: Gestures = Gestures {
+    x: Some(ExpressionKind::Tuning),
+    y: Some(ExpressionKind::Brightness),
+    pressure: Some(ExpressionKind::Pressure),
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Zone {

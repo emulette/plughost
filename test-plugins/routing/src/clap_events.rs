@@ -92,6 +92,9 @@ pub(super) fn route(input: &InputEvents, output: &mut OutputEvents, frames: u32)
             Some(CoreEventSpace::NoteExpression(expression)) => {
                 let _ = output.try_push(expression.with_pckn(output_port(expression.pckn())));
             }
+            Some(CoreEventSpace::NoteChoke(choke)) => {
+                let _ = output.try_push(choke.with_pckn(output_port(choke.pckn())));
+            }
             Some(CoreEventSpace::Midi(midi)) => {
                 let time = midi.header().time();
                 let [status, key, velocity] = midi.data();

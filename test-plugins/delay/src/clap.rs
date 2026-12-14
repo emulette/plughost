@@ -86,9 +86,11 @@ impl Plugin for TestPlugin {
         builder
             .register::<PluginAudioPorts>()
             .register::<PluginLatency>()
-            .register::<PluginTail>()
             .register::<PluginParams>()
             .register::<PluginState>();
+        if variant() != Variant::Sleepwalk {
+            builder.register::<PluginTail>();
+        }
         if variant() != Variant::NoopReset {
             builder.register::<PluginStateContext>();
         }
@@ -1160,9 +1162,12 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
         } else {
             1.0
         };
-        // The `endless` variant's hum, counted in samples from its first block.
+        // The `endless` and `sleepwalk` variants' hum, counted in samples from their first block.
         static HUMMED: AtomicU64 = AtomicU64::new(0);
         let hummed = HUMMED.fetch_add(count, Ordering::Relaxed);
+        // The blocks the `sleepwalk` variant processed, whose parity picks its process status.
+        static WALKED: AtomicU64 = AtomicU64::new(0);
+        let walked = WALKED.fetch_add(1, Ordering::Relaxed);
         let level = &mut self.level;
         for mut port in &mut audio {
             let Some(channels) = port.channels()?.into_f32() else {
@@ -1226,7 +1231,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                         Variant::BlockSteps => out * step,
                         Variant::Hot => out * crate::HOT_GAIN,
                         Variant::Dc => out + crate::DC_OFFSET,
-                        Variant::Endless => {
+                        Variant::Endless | Variant::Sleepwalk => {
                             out + crate::HUM_LEVEL * (hum * std::f64::consts::TAU).sin() as f32
                         }
                         Variant::UnseededNoise => out + crate::NOISE_LEVEL * noise(),
@@ -1255,6 +1260,13 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
             while started.elapsed() < crate::SUBNORMAL_COST {
                 std::hint::spin_loop();
             }
+        }
+        if variant() == Variant::Sleepwalk {
+            return Ok(if walked.is_multiple_of(2) {
+                ProcessStatus::Sleep
+            } else {
+                ProcessStatus::Tail
+            });
         }
         Ok(ProcessStatus::ContinueIfNotQuiet)
     }

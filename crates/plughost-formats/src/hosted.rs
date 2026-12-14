@@ -438,7 +438,10 @@ pub trait BlockProcessor: sealed::Sealed + Send {
     /// member of its zone. The zones last until MPE is turned on or off, through preparations. A
     /// CLAP port that takes MIDI with MPE gets the notes that came as MIDI as MIDI, with the other
     /// messages, instead of as CLAP notes; notes that came as note events stay CLAP notes, with
-    /// their IDs and expressions. Off until enabled; other plugins and formats ignore it.
+    /// their IDs and expressions. A CLAP port that takes CLAP notes and not MIDI with MPE gets
+    /// them as the VST3 plugin does, with a member channel's pitch bend, CC74 and channel pressure
+    /// as tuning, brightness and pressure expressions. Off until enabled; other plugins and
+    /// formats ignore it.
     fn set_mpe(&self, enabled: bool) {
         let _ = enabled;
     }
@@ -1099,5 +1102,11 @@ impl BlockProcessor for clap::Processor {
     }
     fn set_mpe(&self, enabled: bool) {
         clap::Processor::set_mpe(self, enabled);
+    }
+    fn mpe_zones(&self) -> MpeZones {
+        MpeZones(clap::Processor::mpe_zones(self))
+    }
+    fn set_mpe_zones(&self, zones: &MpeZones) {
+        clap::Processor::set_mpe_zones(self, &zones.0);
     }
 }

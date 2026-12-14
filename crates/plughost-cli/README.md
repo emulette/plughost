@@ -65,6 +65,7 @@ Runs each class of the target through its format's own API:
 | `corrupt state` | The saved state, emptied, cut in half and with bytes flipped, restored into new instances |
 | `block sizes` | The same input in blocks of 1024, of 64, of a size that changes every block and of sizes from 1 to 512 frames |
 | `block automation` | The block sizes of `block sizes`, with a parameter changed within blocks |
+| `process status` | A CLAP plugin keeps to the process status it returns |
 | `output` | Output level, DC offset and noise after the tail |
 | `state file` | With `--state`: a state file an earlier build saved |
 
@@ -89,6 +90,10 @@ Runs each class of the target through its format's own API:
   takes a change from the start of its block or smooths it once a block. It is skipped for a class
   without an automatable parameter, and when `block sizes` warned, as the output then depends on
   the block sizes without a change.
+- **process status** renders a second of sound and a second of silence after it, and fails when
+  a CLAP plugin changed its output after it returned `CLAP_PROCESS_SLEEP` in a block with no
+  events and the input as it was, or returned `CLAP_PROCESS_TAIL` without the tail extension. The host processes on whatever the
+  status says. It is skipped for other formats, which have no process status.
 - **output** fails a peak at +24 dBFS or above. It warns of a channel whose mean is 0.01 (-40 dBFS)
   or more away from zero, and of output above -80 dBFS in the second of silence after the reported
   tail (not checked for an infinite tail or one over ten seconds).
@@ -356,7 +361,9 @@ without `--mpe`. A note's bend is its channel's and its zone's manager channel's
 zone has channels 2 to 16 until an MPE configuration message (RPN 6) sets the zones, with bend
 ranges of 48 semitones for the member channels and 2 for the manager, which RPN 0 sets. A CLAP
 instrument whose note input takes MIDI with MPE gets the notes as MIDI too, in one stream with the
-rest, instead of as CLAP notes. Other instruments play as without it. `--mpe` takes a MIDI input
+rest, instead of as CLAP notes; one whose note input takes CLAP notes and not MIDI with MPE gets
+them with note IDs, and the bend, CC74 and channel pressure as tuning, brightness and pressure
+expressions, each note with its own. Other instruments play as without it. `--mpe` takes a MIDI input
 only, and a render job, which plays its MIDI files as they are, refuses it.
 
 | Option | Meaning | Default |

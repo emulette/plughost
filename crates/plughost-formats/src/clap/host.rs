@@ -145,6 +145,9 @@ pub struct Shared {
     /// Output events with no MIDI 1.0 form, not reported yet, counted as the undelivered system
     /// messages are.
     unconvertible: AtomicU64,
+    /// Blocks that broke the process status of the block before (`CLAP_PROCESS_SLEEP`) and
+    /// blocks that returned `CLAP_PROCESS_TAIL` without the tail extension, not reported yet.
+    status_broken: [AtomicU64; 2],
 }
 
 impl Shared {
@@ -174,6 +177,7 @@ impl Shared {
             pending_dropped: AtomicU64::new(0),
             undelivered_system: AtomicU64::new(0),
             unconvertible: AtomicU64::new(0),
+            status_broken: [AtomicU64::new(0), AtomicU64::new(0)],
         }
     }
 
@@ -230,6 +234,13 @@ impl Shared {
 pub struct Sent {
     count: usize,
     dropped: u64,
+}
+
+impl Sent {
+    /// Whether no edit was sent.
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
 }
 
 impl<'a> SharedHandler<'a> for Shared {
@@ -309,6 +320,31 @@ impl Shared {
                 None,
                 false,
             )
+        })
+    }
+
+    /// Counts, on the processing thread, a block that broke the process status the plugin
+    /// returned for the block before (`tail` false), or that returned `CLAP_PROCESS_TAIL` without
+    /// the tail extension.
+    pub fn add_broken_status(&self, tail: bool) {
+        self.status_broken[usize::from(tail)].fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The diagnostics for the blocks counted by [`Shared::add_broken_status`] since the last
+    /// report.
+    pub fn take_broken_status(&self) -> [Option<Diagnostic>; 2] {
+        [false, true].map(|tail| {
+            let count = self.status_broken[usize::from(tail)].swap(0, Ordering::Relaxed);
+            (count > 0).then(|| {
+                Diagnostic::new(
+                    DiagnosticSeverity::PluginMisbehaving,
+                    super::errors::process_status(count, tail),
+                    Some(self.plugin.clone()),
+                    None,
+                    None,
+                    false,
+                )
+            })
         })
     }
 

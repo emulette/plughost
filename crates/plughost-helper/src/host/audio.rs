@@ -2,9 +2,10 @@
 //! restored from the active one and commits only when every slot succeeds, so a failure leaves
 //! the prepared chain and its pending audio intact. Initial setup has no old DSP to retain. A
 //! CLAP slot, which CLAP restarts by activating the same instance again, and a slot whose plugin
-//! cannot save its state are prepared again in place instead; once one is, a failure leaves the
-//! chain unprepared. A CLAP slot that does not activate again is replaced by a fresh instance
-//! restored from the state it had.
+//! cannot save its state are prepared again in place instead; once one is, a failure prepares
+//! them again as they were, with their state but not their pending audio, and leaves the chain
+//! unprepared when that does not bring them back. A CLAP slot that does not activate again is
+//! replaced by a fresh instance restored from the state it had.
 use super::*;
 use crate::process;
 use plughost_core::AudioBusInfo;
@@ -13,7 +14,8 @@ use plughost_core::ipc::shared::Descriptor;
 use plughost_formats::BlockProcessor;
 
 /// The state and bypass a slot prepared again in place had, which a fresh instance takes should
-/// the slot not prepare.
+/// the slot not prepare, and the slot takes back should the chain not prepare.
+#[derive(Clone)]
 pub(super) struct Fallback {
     state: plughost_core::PluginState,
     bypass: Option<bool>,
@@ -93,16 +95,64 @@ impl Host {
             reports.resize(self.slots.len(), None);
         }
         // Fresh instances are all staged before any active one is changed. From then on a
-        // failure cannot leave the prepared chain as it was, so it leaves the chain unprepared.
-        let in_place = staged && candidates.iter().any(Option::is_none);
+        // failure prepares the slots changed in place again as they were, and leaves the chain
+        // unprepared when they do not come back as the prepared chain has them.
+        let in_place: Vec<(usize, Option<Fallback>)> = match staged {
+            true => (0..candidates.len())
+                .filter(|&slot| candidates[slot].is_none())
+                .map(|slot| (slot, fallbacks[slot].clone()))
+                .collect(),
+            false => Vec::new(),
+        };
         let response = self.prepare_slots(config, transport, &mut candidates, reports, fallbacks);
         if !matches!(response, Response::AudioPrepared { .. }) {
             self.discard(candidates);
-            if in_place {
+            if !in_place.is_empty() && !self.restore_in_place(&in_place) {
                 self.unprepare();
             }
         }
         response
+    }
+
+    /// Prepares `slots` again in place with the configuration the prepared chain gave them and
+    /// the state and bypass they had, as a plugin may change its values in an activation that
+    /// fails, and returns whether each came back with the buses, event ports and latency the
+    /// chain routes and aligns it by.
+    fn restore_in_place(&mut self, slots: &[(usize, Option<Fallback>)]) -> bool {
+        let calls = self.calls.clone();
+        for (slot, fallback) in slots {
+            let slot = *slot;
+            let Some(config) = self.audio_slots.get(slot).cloned() else {
+                return false;
+            };
+            let _call = calls.enter(Caller::Main, slot);
+            let plugin = self.slots[slot].as_mut();
+            let routes = plugin
+                .prepare_audio(&config)
+                .and_then(|buses| Ok(Routes::new(&buses, &plugin.event_ports()?)));
+            if routes.ok().as_ref() != self.routes.get(slot) {
+                return false;
+            }
+            if let Some(fallback) = fallback {
+                let restored = plugin
+                    .restore_state(&fallback.state, plughost_core::StatePurpose::Project)
+                    .and_then(|()| match fallback.bypass {
+                        Some(enabled) => carry_bypass(plugin, enabled),
+                        None => Ok(()),
+                    });
+                if restored.is_err() {
+                    return false;
+                }
+            }
+            self.invalidate_parameters(slot);
+        }
+        let timings = match audio_timing::chain_timings(&self.slots, &calls) {
+            Ok(timings) => timings,
+            Err(_) => return false,
+        };
+        self.timing
+            .as_ref()
+            .is_some_and(|timing| timing.applied(&timings, None).is_ok())
     }
 
     /// Stages a fresh instance of each slot, restored from and prepared like the active one, and

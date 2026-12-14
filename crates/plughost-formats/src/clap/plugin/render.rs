@@ -27,7 +27,7 @@ impl<S: Sample> Process<S> for Plugin {
         Ok(())
     }
     fn set_mpe(&mut self, enabled: bool) -> Result<(), Error> {
-        lock(&self.engine).mpe = enabled;
+        lock(&self.engine).set_mpe(enabled);
         Ok(())
     }
     fn validate_events(&mut self, events: &plughost_core::Events) -> Result<(), Error> {

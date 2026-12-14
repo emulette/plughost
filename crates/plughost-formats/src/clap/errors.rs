@@ -10,7 +10,8 @@ use crate::errors::{
     STATE_PURPOSE_UNSUPPORTED, state_too_large,
 };
 use plughost_core::messages::{
-    STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS, UNDELIVERED_SYSTEM_MESSAGES, UNKNOWN_EVENT_PORT,
+    SOUND_AFTER_SLEEP, STATE_MISMATCH, TAIL_WITHOUT_EXTENSION, UNCONVERTIBLE_OUTPUT_EVENTS,
+    UNDELIVERED_SYSTEM_MESSAGES, UNKNOWN_EVENT_PORT,
 };
 
 const AUDIO_METADATA: &str = "the CLAP plugin returned invalid audio bus metadata";
@@ -52,6 +53,17 @@ pub(crate) fn unconvertible_output_events(count: u64) -> String {
 /// last report.
 pub(crate) fn undelivered_system_messages(count: u64) -> String {
     format!("{UNDELIVERED_SYSTEM_MESSAGES} {count}")
+}
+
+/// The diagnostic for blocks whose process status the plugin did not keep to since the last
+/// report.
+pub(crate) fn process_status(count: u64, tail: bool) -> String {
+    let what = if tail {
+        TAIL_WITHOUT_EXTENSION
+    } else {
+        SOUND_AFTER_SLEEP
+    };
+    format!("{what} {count}")
 }
 
 /// The diagnostic for a parameter count past the `read` the host lists.
