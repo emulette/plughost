@@ -11,6 +11,7 @@ use super::*;
 use crate::exclusive::Exclusive;
 use crate::vst3::errors::Vst3Error;
 use crate::vst3::note_expression;
+use crate::vst3::uint32;
 use plughost_core::internal::NoteLedger;
 use plughost_core::{
     Event as PortEvent, EventData, Events, ExpressionKind, MAX_BLOCK_EVENTS, MAX_BLOCK_SYSEX_BYTES,
@@ -116,13 +117,13 @@ impl OutputEventList {
 }
 
 // Event and data type constants have the platform's C enum type; events store them as integers.
-const NOTE_ON: u32 = EventTypes_::kNoteOnEvent as u32;
-const NOTE_OFF: u32 = EventTypes_::kNoteOffEvent as u32;
-const POLY_PRESSURE: u32 = EventTypes_::kPolyPressureEvent as u32;
-const NOTE_EXPRESSION_VALUE: u32 = EventTypes_::kNoteExpressionValueEvent as u32;
-const DATA: u32 = EventTypes_::kDataEvent as u32;
-const LEGACY_MIDI_CC_OUT: u32 = EventTypes_::kLegacyMIDICCOutEvent as u32;
-const SYSEX: u32 = kMidiSysEx as u32;
+const NOTE_ON: u32 = uint32(EventTypes_::kNoteOnEvent);
+const NOTE_OFF: u32 = uint32(EventTypes_::kNoteOffEvent);
+const POLY_PRESSURE: u32 = uint32(EventTypes_::kPolyPressureEvent);
+const NOTE_EXPRESSION_VALUE: u32 = uint32(EventTypes_::kNoteExpressionValueEvent);
+const DATA: u32 = uint32(EventTypes_::kDataEvent);
+const LEGACY_MIDI_CC_OUT: u32 = uint32(EventTypes_::kLegacyMIDICCOutEvent);
+const SYSEX: u32 = uint32(kMidiSysEx);
 
 /// The portable ID of a VST3 note ID; -1 means none.
 fn note_id(id: i32) -> Option<u32> {
@@ -164,76 +165,88 @@ fn convert<'a>(
         let first = u8::try_from(first).ok().filter(|b| *b < 0x80)?;
         Some(EventData::Midi([status | channel, first, second]))
     };
-    // SAFETY: the union field read matches the event type the plugin declared.
-    let (data, tuning) = unsafe {
-        match u32::from(event.r#type) {
-            NOTE_ON => {
-                let on = event.__field0.noteOn;
-                let note = note(on.channel, on.pitch, on.velocity, on.noteId)?;
-                // The tuning of a note on is in cents; one that is not a number is none.
-                let tuning = (on.tuning.is_finite() && on.tuning != 0.0).then(|| {
-                    let semitones = f64::from(on.tuning) / 100.0;
-                    let kind = ExpressionKind::Tuning;
-                    expression(note.channel, note.key, kind, semitones, on.noteId)
-                });
-                (EventData::NoteOn(note), tuning)
-            }
-            NOTE_OFF => {
-                let off = event.__field0.noteOff;
-                let note = note(off.channel, off.pitch, off.velocity, off.noteId)?;
-                (EventData::NoteOff(note), None)
-            }
-            POLY_PRESSURE => {
-                let pressure = event.__field0.polyPressure;
-                let channel = u8::try_from(pressure.channel).ok()?;
-                let key = u8::try_from(pressure.pitch).ok()?;
-                let value = f64::from(pressure.pressure);
-                let kind = ExpressionKind::Pressure;
-                (expression(channel, key, kind, value, pressure.noteId), None)
-            }
-            NOTE_EXPRESSION_VALUE => {
-                let value = event.__field0.noteExpressionValue;
-                let kind = note_expression::kind(value.typeId)?;
-                let &(bus, channel, key) = sounding.get(&value.noteId)?;
-                if bus != port {
-                    return None;
-                }
-                let plain = note_expression::plain(kind, value.value);
-                (expression(channel, key, kind, plain, value.noteId), None)
-            }
-            DATA => {
-                let data = event.__field0.data;
-                if data.r#type != SYSEX || data.bytes.is_null() {
-                    return None;
-                }
-                // The plugin owns the bytes for this call; they are copied as the event is added.
-                let bytes = std::slice::from_raw_parts(data.bytes, data.size as usize);
-                (EventData::SysEx(bytes), None)
-            }
-            LEGACY_MIDI_CC_OUT => {
-                let cc = event.__field0.midiCCOut;
-                let (value, value2) = (u8::try_from(cc.value).ok()?, u8::try_from(cc.value2).ok()?);
-                let channel = i32::from(cc.channel);
-                let data = match i16::from(cc.controlNumber) {
-                    number if number < 128 => channel_message(0xB0, channel, number.into(), value)?,
-                    number if number == kAfterTouch as i16 => {
-                        channel_message(0xD0, channel, value.into(), 0)?
-                    }
-                    number if number == kPitchBend as i16 => {
-                        channel_message(0xE0, channel, value.into(), value2)?
-                    }
-                    number if number == kCtrlProgramChange as i16 => {
-                        channel_message(0xC0, channel, value.into(), 0)?
-                    }
-                    number if number == kCtrlPolyPressure as i16 => {
-                        channel_message(0xA0, channel, value.into(), value2)?
-                    }
-                    _ => return None,
-                };
-                (data, None)
-            }
-            _ => return None,
+    let (data, tuning) = match u32::from(event.r#type) {
+        NOTE_ON => {
+            // SAFETY: the plugin declared this event a note on, so this union field is the one
+            // set.
+            let on = unsafe { event.__field0.noteOn };
+            let note = note(on.channel, on.pitch, on.velocity, on.noteId)?;
+            // The tuning of a note on is in cents; one that is not a number is none.
+            let tuning = (on.tuning.is_finite() && on.tuning != 0.0).then(|| {
+                let semitones = f64::from(on.tuning) / 100.0;
+                let kind = ExpressionKind::Tuning;
+                expression(note.channel, note.key, kind, semitones, on.noteId)
+            });
+            (EventData::NoteOn(note), tuning)
         }
+        NOTE_OFF => {
+            // SAFETY: the plugin declared this event a note off, so this union field is the one
+            // set.
+            let off = unsafe { event.__field0.noteOff };
+            let note = note(off.channel, off.pitch, off.velocity, off.noteId)?;
+            (EventData::NoteOff(note), None)
+        }
+        POLY_PRESSURE => {
+            // SAFETY: the plugin declared this event poly pressure, so this union field is the
+            // one set.
+            let pressure = unsafe { event.__field0.polyPressure };
+            let channel = u8::try_from(pressure.channel).ok()?;
+            let key = u8::try_from(pressure.pitch).ok()?;
+            let value = f64::from(pressure.pressure);
+            let kind = ExpressionKind::Pressure;
+            (expression(channel, key, kind, value, pressure.noteId), None)
+        }
+        NOTE_EXPRESSION_VALUE => {
+            // SAFETY: the plugin declared this event a note expression value, so this union
+            // field is the one set.
+            let value = unsafe { event.__field0.noteExpressionValue };
+            let kind = note_expression::kind(value.typeId)?;
+            let &(bus, channel, key) = sounding.get(&value.noteId)?;
+            if bus != port {
+                return None;
+            }
+            let plain = note_expression::plain(kind, value.value);
+            (expression(channel, key, kind, plain, value.noteId), None)
+        }
+        DATA => {
+            // SAFETY: the plugin declared this event a data event, so this union field is the
+            // one set.
+            let data = unsafe { event.__field0.data };
+            if data.r#type != SYSEX || data.bytes.is_null() {
+                return None;
+            }
+            // SAFETY: `bytes` is not null, checked above, and a data event's `bytes` point to
+            // `size` initialized bytes that the plugin keeps valid and unchanged for the
+            // `addEvent` call that passes `event`. The slice borrows `event`, which lives only
+            // for that call, and the bytes are copied as the event is added.
+            let bytes = unsafe { std::slice::from_raw_parts(data.bytes, data.size as usize) };
+            (EventData::SysEx(bytes), None)
+        }
+        LEGACY_MIDI_CC_OUT => {
+            // SAFETY: the plugin declared this event legacy MIDI controller output, so this
+            // union field is the one set.
+            let cc = unsafe { event.__field0.midiCCOut };
+            let (value, value2) = (u8::try_from(cc.value).ok()?, u8::try_from(cc.value2).ok()?);
+            let channel = i32::from(cc.channel);
+            let data = match i16::from(cc.controlNumber) {
+                number if number < 128 => channel_message(0xB0, channel, number.into(), value)?,
+                number if number == kAfterTouch as i16 => {
+                    channel_message(0xD0, channel, value.into(), 0)?
+                }
+                number if number == kPitchBend as i16 => {
+                    channel_message(0xE0, channel, value.into(), value2)?
+                }
+                number if number == kCtrlProgramChange as i16 => {
+                    channel_message(0xC0, channel, value.into(), 0)?
+                }
+                number if number == kCtrlPolyPressure as i16 => {
+                    channel_message(0xA0, channel, value.into(), value2)?
+                }
+                _ => return None,
+            };
+            (data, None)
+        }
+        _ => return None,
     };
     Some((port, data, tuning))
 }

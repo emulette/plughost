@@ -1,6 +1,7 @@
 //! Event buses: their description, and activation for a requested routing. A bus's ID is its
 //! index, as for audio buses.
 use super::audio::direction;
+use super::int32;
 use super::{errors::Vst3Error, host::wide_string, instance::Instance};
 use plughost_core::{AudioDirection, EventConfig, EventPortInfo, Support};
 use vst3::Steinberg::Vst::{
@@ -9,7 +10,7 @@ use vst3::Steinberg::Vst::{
 };
 use vst3::Steinberg::kResultOk;
 
-const EVENT: i32 = MediaTypes_::kEvent as i32;
+const EVENT: i32 = int32(MediaTypes_::kEvent);
 
 impl Instance {
     fn event_count(&self, dir: AudioDirection) -> u64 {

@@ -1,8 +1,6 @@
 //! The edit controller of a component that names none, as the SDK's hosts allow: it has no
 //! parameters, no state of its own and no editor.
 
-#![allow(non_snake_case)]
-
 use vst3::Class;
 use vst3::Steinberg::Vst::{
     IComponentHandler, IEditController, IEditControllerTrait, ParamID, ParamValue, ParameterInfo,

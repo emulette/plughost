@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::audio::Queried;
+use super::{int32, uint32};
 use plughost_core::render::Tail;
 use plughost_core::{
     AudioBusInfo, AudioConfig, AudioDirection, EventData, ExpressionKind, Layout, Message,
@@ -535,8 +536,8 @@ fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<()
     let processor = &instance.processor;
     let (sample_rate, max_block_size) = FLUSH_SETUP;
     let mut setup = ProcessSetup {
-        processMode: ProcessModes_::kOffline as i32,
-        symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
+        processMode: int32(ProcessModes_::kOffline),
+        symbolicSampleSize: int32(SymbolicSampleSizes_::kSample32),
         maxSamplesPerBlock: max_block_size,
         sampleRate: sample_rate,
     };
@@ -729,8 +730,8 @@ enum NativeInput {
     Unassigned(u8, u8, u8),
 }
 
-const NOTE_ON: u32 = EventTypes_::kNoteOnEvent as u32;
-const NOTE_OFF: u32 = EventTypes_::kNoteOffEvent as u32;
+const NOTE_ON: u32 = uint32(EventTypes_::kNoteOnEvent);
+const NOTE_OFF: u32 = uint32(EventTypes_::kNoteOffEvent);
 
 fn scratch<T>(limit: usize) -> Result<Vec<T>, Vst3Error> {
     let mut values = Vec::new();
@@ -1113,7 +1114,7 @@ impl Prepared {
                     Event__type0 {
                         data: DataEvent {
                             size: bytes.len() as u32,
-                            r#type: DataTypes_::kMidiSysEx as u32,
+                            r#type: uint32(DataTypes_::kMidiSysEx),
                             bytes: bytes.as_ptr(),
                         },
                     },
@@ -1204,7 +1205,7 @@ impl Prepared {
                 }
                 // A program change, numbered `kCountCtrlNumber`, is beyond the controller numbers
                 // a controller takes as input.
-                None if i32::from(controller) < kCountCtrlNumber as i32 => {
+                None if i32::from(controller) < int32(kCountCtrlNumber) => {
                     NativeInput::Unassigned(bus, channel, controller)
                 }
                 None => return None,
@@ -1227,16 +1228,16 @@ fn note_event(offset: i32, bus: i32, kind: EventTypes, body: Event__type0) -> Ev
 /// The VST3 processing mode, or `None` for a mode VST3 does not have.
 fn process_mode(mode: ProcessMode) -> Option<i32> {
     match mode {
-        ProcessMode::Offline => Some(ProcessModes_::kOffline as i32),
-        ProcessMode::Realtime => Some(ProcessModes_::kRealtime as i32),
+        ProcessMode::Offline => Some(int32(ProcessModes_::kOffline)),
+        ProcessMode::Realtime => Some(int32(ProcessModes_::kRealtime)),
         _ => None,
     }
 }
 
 fn symbolic_sample_size(format: SampleFormat) -> i32 {
     match format {
-        SampleFormat::F32 => SymbolicSampleSizes_::kSample32 as i32,
-        SampleFormat::F64 => SymbolicSampleSizes_::kSample64 as i32,
+        SampleFormat::F32 => int32(SymbolicSampleSizes_::kSample32),
+        SampleFormat::F64 => int32(SymbolicSampleSizes_::kSample64),
         // No VST3 sample size; preparing fails with it, in `canProcessSampleSize` or in
         // `AudioBuffers::new`.
         _ => -1,
@@ -1247,7 +1248,7 @@ fn symbolic_sample_size(format: SampleFormat) -> i32 {
 fn process_context(sample_rate: f64, position: i64) -> ProcessContext {
     // SAFETY: ProcessContext is plain C data. Only the populated fields are marked valid.
     let mut context: ProcessContext = unsafe { std::mem::zeroed() };
-    context.state = StatesAndFlags_::kContTimeValid as u32;
+    context.state = uint32(StatesAndFlags_::kContTimeValid);
     context.sampleRate = sample_rate;
     context.continousTimeSamples = position;
     context
@@ -1263,29 +1264,29 @@ fn call_process(
     if let Some(transport) = block.transport {
         context.projectTimeSamples = transport.sample_position;
         if transport.playing {
-            context.state |= StatesAndFlags_::kPlaying as u32;
+            context.state |= uint32(StatesAndFlags_::kPlaying);
         }
         if let Some(tempo) = transport.tempo {
             context.tempo = tempo;
-            context.state |= StatesAndFlags_::kTempoValid as u32;
+            context.state |= uint32(StatesAndFlags_::kTempoValid);
         }
         if let Some(beat) = transport.beat_position {
             context.projectTimeMusic = beat;
-            context.state |= StatesAndFlags_::kProjectTimeMusicValid as u32;
+            context.state |= uint32(StatesAndFlags_::kProjectTimeMusicValid);
         }
         if let Some(bar) = transport.bar_position {
             context.barPositionMusic = bar.start;
-            context.state |= StatesAndFlags_::kBarPositionValid as u32;
+            context.state |= uint32(StatesAndFlags_::kBarPositionValid);
         }
         if let Some(meter) = transport.time_signature {
             context.timeSigNumerator = i32::from(meter.numerator);
             context.timeSigDenominator = i32::from(meter.denominator);
-            context.state |= StatesAndFlags_::kTimeSigValid as u32;
+            context.state |= uint32(StatesAndFlags_::kTimeSigValid);
         }
         if let Some(region) = transport.loop_region {
             context.cycleStartMusic = region.start;
             context.cycleEndMusic = region.end;
-            context.state |= (StatesAndFlags_::kCycleActive | StatesAndFlags_::kCycleValid) as u32;
+            context.state |= uint32(StatesAndFlags_::kCycleActive | StatesAndFlags_::kCycleValid);
         }
     }
     let nullable = |buses: &mut [AudioBusBuffers]| {

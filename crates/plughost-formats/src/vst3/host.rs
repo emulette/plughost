@@ -1,7 +1,6 @@
-//! Host-side COM objects, following the SDK's `hostclasses`, `memorystream`, `parameterchanges`,
-//! and `connectionproxy`.
-
-#![allow(non_snake_case)]
+//! Host-side COM objects the plugin calls: the host application context, messages and their
+//! attribute lists, memory streams for state, the component handler, event lists, parameter change
+//! queues, and the proxy that connects a component and its controller.
 
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_void};

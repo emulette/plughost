@@ -14,12 +14,10 @@ impl HostPresetLoadImpl for MainThread<'_> {
         self.shared
             .preset_load_failed
             .store(true, Ordering::Relaxed);
-        let text = message
-            .map(|m| m.to_string_lossy().into_owned())
-            .unwrap_or_else(|| super::super::errors::PRESET_LOAD.to_owned());
+        let message = message.map(CStr::to_string_lossy);
         self.shared.diagnostics.record(
             DiagnosticSeverity::Error,
-            &format!("{text} (OS {os_error})"),
+            &super::super::errors::preset_load_failed(message.as_deref(), os_error),
             None,
             None,
         );

@@ -486,8 +486,13 @@ impl MainThread<'_> {
 impl HostTimerImpl for MainThread<'_> {
     fn register_timer(&self, period_ms: u32) -> Result<TimerId, HostError> {
         self.timer_call()?;
-        let id = TimerId(self.next_timer.get());
-        self.next_timer.set(id.0 + 1);
+        let id = self.next_timer.get();
+        // IDs are not reused, and CLAP reserves `u32::MAX` as the invalid ID.
+        if id == u32::MAX {
+            return Err(HostError::Message(super::errors::TIMER_IDS_EXHAUSTED));
+        }
+        self.next_timer.set(id + 1);
+        let id = TimerId(id);
         let period = Duration::from_millis(u64::from(period_ms.max(1)));
         self.timers.borrow_mut().push(Timer {
             id,
@@ -659,5 +664,16 @@ mod tests {
         shared.restart_requested.store(false, Ordering::Relaxed);
         HostNotePortsImpl::rescan(&main, NotePortRescanFlags::ALL);
         assert!(shared.restart_requested.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn timer_registration_fails_once_the_ids_run_out() {
+        let shared = shared();
+        let main = MainThread::new(&shared);
+        main.next_timer.set(u32::MAX - 1);
+        let last = HostTimerImpl::register_timer(&main, 10).unwrap();
+        assert_eq!(last, TimerId(u32::MAX - 1));
+        assert!(HostTimerImpl::register_timer(&main, 10).is_err());
+        assert_eq!(main.timers.borrow().len(), 1);
     }
 }

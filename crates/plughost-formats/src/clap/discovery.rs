@@ -1,4 +1,5 @@
-//! Preset discovery runs native provider code; callers should use the scan helper.
+//! CLAP preset discovery. Providers are the module's native code and run in the calling process,
+//! with no isolation from it.
 mod indexer;
 mod receiver;
 use super::ClapError;

@@ -1,8 +1,6 @@
 //! A plugin editor view attached to a native parent view that the host owns (an `NSView` on
 //! macOS, an `HWND` on Windows).
 
-#![allow(non_snake_case)]
-
 use std::cell::Cell;
 use std::ffi::c_void;
 
@@ -192,20 +190,21 @@ impl Class for PlugFrame {
 impl IPlugFrameTrait for PlugFrame {
     /// Resizes the window unless it has the size, then the view if it does not have the size
     /// yet. The view is told only a size the window got.
-    unsafe fn resizeView(&self, view: *mut IPlugView, newSize: *mut ViewRect) -> tresult {
+    unsafe fn resizeView(&self, view: *mut IPlugView, new_size: *mut ViewRect) -> tresult {
         // SAFETY: the view calls with a pointer to itself, valid for the call, or null, which is
         // refused.
         let Some(view) = (unsafe { ComRef::from_raw(view) }) else {
             return kInvalidArgument;
         };
-        if newSize.is_null() {
+        if new_size.is_null() {
             return kInvalidArgument;
         }
         if self.resizing.get() {
             return kResultFalse;
         }
-        // SAFETY: `newSize` is not null, checked above, and points to the ViewRect the view passes.
-        let mut rect = unsafe { *newSize };
+        // SAFETY: `new_size` is not null, checked above, and points to the ViewRect the view
+        // passes.
+        let mut rect = unsafe { *new_size };
         let size = dimensions(&rect);
         if self.window.get() != Some(size) {
             self.resizing.set(true);

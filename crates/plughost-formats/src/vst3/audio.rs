@@ -1,4 +1,5 @@
 //! Native bus discovery and complete arrangement/activation negotiation.
+use super::int32;
 use super::{errors::Vst3Error, host::wide_string, instance::Instance};
 use plughost_core::{
     AudioBusConfig, AudioBusInfo, AudioBusRole, AudioConfig, AudioDirection, EventPortInfo, Layout,
@@ -15,8 +16,8 @@ const MAX_BUS_CHANNELS: i32 = 64;
 
 pub(crate) fn direction(value: AudioDirection) -> i32 {
     match value {
-        AudioDirection::Input => BusDirections_::kInput as i32,
-        AudioDirection::Output => BusDirections_::kOutput as i32,
+        AudioDirection::Input => int32(BusDirections_::kInput),
+        AudioDirection::Output => int32(BusDirections_::kOutput),
         // A direction VST3 does not have, which has no buses.
         _ => -1,
     }
@@ -84,7 +85,7 @@ impl Instance {
             // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
             let count = unsafe {
                 self.component
-                    .getBusCount(MediaTypes_::kEvent as i32, direction)
+                    .getBusCount(int32(MediaTypes_::kEvent), direction)
             };
             if count < 0 {
                 Support::Unknown
@@ -94,23 +95,23 @@ impl Instance {
         };
         Ok(Queried {
             event_ports: self.event_ports_with(|_| Support::Unknown)?,
-            f32: self.precision(SymbolicSampleSizes_::kSample32 as i32),
-            f64: self.precision(SymbolicSampleSizes_::kSample64 as i32),
-            note_input: notes(BusDirections_::kInput as i32),
-            note_output: notes(BusDirections_::kOutput as i32),
+            f32: self.precision(int32(SymbolicSampleSizes_::kSample32)),
+            f64: self.precision(int32(SymbolicSampleSizes_::kSample64)),
+            note_input: notes(int32(BusDirections_::kInput)),
+            note_output: notes(int32(BusDirections_::kOutput)),
         })
     }
 
     /// The audio buses. Call it while the processor does not process.
     pub fn audio_buses(&self) -> Result<Vec<AudioBusInfo>, Vst3Error> {
-        let f32 = self.precision(SymbolicSampleSizes_::kSample32 as i32);
-        let f64 = self.precision(SymbolicSampleSizes_::kSample64 as i32);
+        let f32 = self.precision(int32(SymbolicSampleSizes_::kSample32));
+        let f64 = self.precision(int32(SymbolicSampleSizes_::kSample64));
         let mut buses = Vec::new();
         for dir in [AudioDirection::Input, AudioDirection::Output] {
             // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
             let count = unsafe {
                 self.component
-                    .getBusCount(MediaTypes_::kAudio as i32, direction(dir))
+                    .getBusCount(int32(MediaTypes_::kAudio), direction(dir))
             };
             if count > plughost_core::MAX_AUDIO_BUSES as i32 {
                 return Err(Vst3Error::AudioBusMetadata);
@@ -122,7 +123,7 @@ impl Instance {
                 // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
                 if unsafe {
                     self.component.getBusInfo(
-                        MediaTypes_::kAudio as i32,
+                        int32(MediaTypes_::kAudio),
                         direction(dir),
                         index,
                         &mut info,
@@ -140,7 +141,7 @@ impl Instance {
                 }
                 // Hosts size buffers from `channelCount`, as the SDK's host does, even when a
                 // plugin's arrangement disagrees. Bus types other than main are auxiliary.
-                let role = if info.busType == BusTypes_::kMain as i32 {
+                let role = if info.busType == int32(BusTypes_::kMain) {
                     AudioBusRole::Main
                 } else {
                     AudioBusRole::Auxiliary
@@ -294,7 +295,7 @@ impl Instance {
             // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
             let result = unsafe {
                 self.component.activateBus(
-                    MediaTypes_::kAudio as i32,
+                    int32(MediaTypes_::kAudio),
                     direction(bus.direction),
                     bus.index as i32,
                     u8::from(active),

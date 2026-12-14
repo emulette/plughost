@@ -166,7 +166,8 @@ pub trait HostedPlugin: sealed::Sealed {
     ///
     /// Fails when the plugin refuses or cannot answer; [`Error::kind`] tells why.
     fn capabilities(&mut self) -> Result<Capabilities, Error>;
-    /// Prepares the legacy main-bus processing configuration.
+    /// Prepares processing with the main input and output buses that `config` describes;
+    /// [`Self::prepare_audio`] configures every bus.
     ///
     /// # Errors
     ///

@@ -1,4 +1,5 @@
 use super::*;
+use crate::vst3::int32;
 use vst3::Steinberg::IBStream_::IStreamSeekMode_::{kIBSeekCur, kIBSeekSet};
 
 #[test]
@@ -20,7 +21,7 @@ fn state_stream_refuses_overflow_before_copying() {
         );
         assert_eq!(written, 0);
         assert_eq!(
-            stream.seek(0, kIBSeekSet as i32, std::ptr::null_mut()),
+            stream.seek(0, int32(kIBSeekSet), std::ptr::null_mut()),
             kResultOk
         );
         assert_eq!(
@@ -41,7 +42,7 @@ fn state_stream_bounds_sparse_seeks_and_handles_read_past_end_without_copying() 
     // SAFETY: a null result pointer is allowed.
     unsafe {
         assert_eq!(
-            stream.seek(8, kIBSeekSet as i32, std::ptr::null_mut()),
+            stream.seek(8, int32(kIBSeekSet), std::ptr::null_mut()),
             kResultOk
         );
         assert_eq!(
@@ -56,7 +57,7 @@ fn state_stream_bounds_sparse_seeks_and_handles_read_past_end_without_copying() 
             kResultOk
         );
         assert_eq!(
-            stream.seek(i64::MAX, kIBSeekCur as i32, std::ptr::null_mut()),
+            stream.seek(i64::MAX, int32(kIBSeekCur), std::ptr::null_mut()),
             kInvalidArgument
         );
     }

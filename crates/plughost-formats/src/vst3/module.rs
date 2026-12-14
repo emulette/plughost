@@ -1,5 +1,6 @@
-//! Loading a `.vst3` module and reading its factory, following the SDK's `module_mac.mm` and
-//! `module_win32.cpp`.
+//! Loading a `.vst3` module and reading its factory. The module is entered (`bundleEntry` on
+//! macOS, `InitDll` on Windows) before its factory is read, and exited (`bundleExit`, `ExitDll`)
+//! once its factory is released, or when loading fails after it was entered.
 
 use std::ffi::c_char;
 use std::mem::ManuallyDrop;

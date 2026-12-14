@@ -347,7 +347,12 @@ impl Plugin {
         }
     }
 
-    /// The active legacy processing configuration, or `None` before preparation.
+    /// The sample rate, block size, sample format and main bus layouts the plugin is prepared
+    /// with, by [`HostedPlugin::prepare`] or [`HostedPlugin::prepare_audio`]; `None` before
+    /// preparation.
+    ///
+    /// [`HostedPlugin::prepare`]: crate::HostedPlugin::prepare
+    /// [`HostedPlugin::prepare_audio`]: crate::HostedPlugin::prepare_audio
     pub fn config(&self) -> Option<ProcessConfig> {
         lock(&self.engine)
             .prepared

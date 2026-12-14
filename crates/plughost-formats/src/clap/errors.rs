@@ -21,7 +21,7 @@ const BYPASS_UNSUPPORTED: &str = "the CLAP plugin does not provide a writable by
 const PRESET_UNSUPPORTED: &str = "the CLAP module does not support the requested preset operation";
 const PRESET_DISCOVERY: &str = "the CLAP provider failed to discover presets";
 const PRESET_METADATA: &str = "the CLAP provider returned malformed preset metadata";
-pub(super) const PRESET_LOAD: &str = "the CLAP plugin failed to load the preset";
+const PRESET_LOAD: &str = "the CLAP plugin failed to load the preset";
 const PRESET_INPUT: &str = "the CLAP preset location, provider ID, or load key is invalid";
 const NOTE_PORT_METADATA: &str = "the CLAP plugin returned invalid note port metadata";
 const PRESET_LOCATION: &str = "the CLAP preset location could not be read";
@@ -64,6 +64,12 @@ pub(crate) fn process_status(count: u64, tail: bool) -> String {
         SOUND_AFTER_SLEEP
     };
     format!("{what} {count}")
+}
+
+/// The diagnostic for a preset the plugin failed to load: the plugin's message, or a generic one
+/// without it, and the OS error code it reported.
+pub(crate) fn preset_load_failed(message: Option<&str>, os_error: i32) -> String {
+    format!("{} (OS {os_error})", message.unwrap_or(PRESET_LOAD))
 }
 
 /// The diagnostic for a parameter count past the `read` the host lists.
@@ -239,3 +245,5 @@ pub(super) const GUI_RESIZE_WITHOUT_EMBEDDED_EDITOR: &str =
 pub(super) const PRESET_LOADED: &str = "the CLAP plugin reported a loaded preset";
 pub(super) const TIMER_OFF_MAIN_THREAD: &str =
     "the CLAP plugin registered or unregistered a timer off the main thread, which was refused";
+pub(super) const TIMER_IDS_EXHAUSTED: &str =
+    "the CLAP plugin registered more timers than there are timer IDs";

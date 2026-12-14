@@ -21,7 +21,12 @@ const ACTIVATIONS: usize = 10;
 const ACN_SN3D: AmbisonicConfig =
     AmbisonicConfig::new(AmbisonicOrdering::ACN, AmbisonicNormalization::SN3D);
 impl Plugin {
-    /// The explicit full-bus configuration, absent before preparation or after legacy prepare.
+    /// The configuration of every bus that [`HostedPlugin::prepare_audio`] prepared the plugin
+    /// with; `None` before preparation and after [`HostedPlugin::prepare`], which configures the
+    /// main buses only.
+    ///
+    /// [`HostedPlugin::prepare`]: crate::HostedPlugin::prepare
+    /// [`HostedPlugin::prepare_audio`]: crate::HostedPlugin::prepare_audio
     pub fn audio_config(&self) -> Option<AudioConfig> {
         lock(&self.engine)
             .prepared

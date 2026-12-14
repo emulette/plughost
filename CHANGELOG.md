@@ -27,6 +27,7 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 ### Fixed
 
+- A CLAP plugin that has registered as many timers as there are timer IDs gets its next registration refused, instead of panicking the helper or reusing the invalid ID.
 - A CLAP plugin that logs more than a diagnostic batch holds no longer crowds out the host's own counts of the output events it could not convert and the system messages its note ports dropped.
 - With MPE on, a CLAP note input that takes CLAP notes and not MIDI with MPE gets the notes of an MPE zone's member channels with note IDs, and their pitch bend, CC74 and channel pressure as tuning, brightness and pressure expressions by the rules VST3 plugins get them by, where it dropped them before.
 - With MPE on, a VST3 plugin that maps a gesture to a note expression of its own gets it as that expression, across the range it gives the expression, where the gesture went on as MIDI before; after the plugin reports changed note expressions (`kNoteExpressionChanged`), the mapping and ranges are read again.
