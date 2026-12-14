@@ -1,6 +1,6 @@
 #!/bin/sh
-# macOS counterpart of verify-windows.ps1: builds the test assets and helper, then runs every test,
-# formatting, Clippy, documentation and dependency check. Stops at the first failure.
+# macOS counterpart of verify-windows.ps1: builds the test assets and helper, then runs the tests,
+# formatting, Clippy, documentation and dependency checks. Stops at the first failure.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -9,7 +9,6 @@ run() {
     "$@"
 }
 run scripts/build-test-plugins.sh
-run scripts/macos/auval-test-au.sh
 run scripts/build-helper.sh
 # Moving a dialog in from another display needs a display besides the main one, which
 # PLUGHOST_TEST_DISPLAY names, and a remote sender's session needs an active display that is

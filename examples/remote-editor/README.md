@@ -25,8 +25,8 @@ On a Mac with Apple Silicon and macOS 15 or later, from the repository's root:
 examples/remote-editor/run.sh
 ```
 
-The script builds the plughost helper, the test plugins (which needs Xcode's command line tools
-and CMake, and downloads the VST3 SDK the first time) and the receiver package (Node.js 24), then
+The script builds the plughost helper, the test plugins (which needs full Xcode, not
+only its command line tools, and CMake, and downloads the VST3 SDK the first time) and the receiver package (Node.js 24), then
 starts the example at <http://localhost:8480>. Arguments after the script go to the example;
 `--help` lists them. Ctrl-C stops it and ends its sessions; a session no one
 works for five minutes ends by itself.

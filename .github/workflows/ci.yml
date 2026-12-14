@@ -1,23 +1,28 @@
 name: CI
 
+# Branches only: a tag push is the Release workflow's.
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer commit supersedes a running check, except on main, where each commit keeps its result.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The push run of a branch in this repository checks its pull request's commits, so the jobs run
+  # for a pull request only when it comes from a fork.
   verify:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -86,6 +91,7 @@ jobs:
   # The browser package needs no native toolchain; Linux runs it.
   receiver:
     name: Receiver package
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:

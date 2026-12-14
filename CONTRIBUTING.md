@@ -20,13 +20,32 @@ by `VST3_SDK_DIR`.
 
 ## Checking a change
 
-The verify scripts run what CI's verify job runs: they build the test plugins and the helper, then
-run every test, Clippy and rustdoc, and on macOS rustfmt and cargo-deny.
+The verify scripts build the test plugins and the helper, then run the tests, Clippy and rustdoc,
+and on macOS rustfmt and cargo-deny's license, ban and source checks.
 
 ```sh
 scripts/verify-macos.sh                              # macOS
 pwsh -NoProfile -File scripts/verify-windows.ps1     # Windows
 ```
+
+They skip some tests, and say so as they do:
+
+- The realtime tests that compare an endpoint's output with an offline render, and on macOS the
+  remote sender's tests that play a file through a realtime endpoint. They allow no late quantum,
+  which a loaded machine misses, so they run by hand on real hardware, with the realtime gate
+  (`cargo bench -p plughost --bench realtime --locked -- --quantum 128`):
+  `cargo test -p plughost --locked --test realtime -- --ignored realtime_output_is_the_offline_output_latency_quanta_later`
+  and, on macOS, `cargo test -p plughost-remote-sender --locked -- --ignored real_chain`.
+- On macOS, unless `PLUGHOST_TEST_DISPLAY` is set, the tests that need a display besides the main
+  one, which the variable names, or a session display, an active display that is neither built in
+  nor the main one. Set it only on a Mac that has both.
+- On Windows without an active audio output device, the `plughost run` tests that play.
+
+CI's verify job runs the scripts and then, with the commands in `.github/workflows/ci.yml`: Clippy
+on `plughost-formats` with each native format alone (the AU one on macOS) and with none, Clippy and
+the `realtime_audit` test with the `realtime-audit` feature, and on macOS cargo-deny's advisories
+check, which reports without failing. Run those when a change touches format features or the
+processing path. CI's receiver job checks the `plughost-remote-receiver` npm package.
 
 The tests open native editor windows and crash and hang helpers on purpose, so they need a desktop
 session. They use only the fixtures in `test-plugins/` and Apple's system Audio Units; never make a

@@ -1,5 +1,5 @@
 #requires -Version 7.0
-# Windows counterpart of verify-macos.sh: builds the test assets and helper, then runs every test,
+# Windows counterpart of verify-macos.sh: builds the test assets and helper, then runs the tests,
 # Clippy and documentation. Formatting and the dependency check do not depend on the platform, so
 # verify-macos.sh alone runs them. Stops at the first failure.
 $ErrorActionPreference = 'Stop'

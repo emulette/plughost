@@ -12,10 +12,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Publishing reads the versions from the manifests, not from the tag; a mismatch stops the
+  # release before anything is built.
+  check-version:
+    name: Require the tag to match the crate and receiver versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out exact release revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Compare the tag with the versions
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          crates="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          receiver="$(jq -r .version packages/plughost-remote-receiver/package.json)"
+          if [ "$crates" != "$version" ] || [ "$receiver" != "$version" ]; then
+            printf '::error::tag %s, crates %s, receiver %s\n' "$RELEASE_TAG" "$crates" "$receiver"
+            exit 1
+          fi
+
   # macOS builds every crate and the AU fixture the consumer checks; the packaged sources are the
   # same on Windows, where CI builds them.
   package-crates:
     name: Use the packaged crates from a clean application
+    needs: check-version
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -45,6 +69,7 @@ jobs:
 
   package-receiver:
     name: Use the packed receiver from a clean project
+    needs: check-version
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -81,19 +106,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-
-      # Publishing reads the versions from the manifests, not from the tag.
-      - name: Require the tag to match the crate and receiver versions
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          version="${RELEASE_TAG#v}"
-          crates="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          receiver="$(jq -r .version packages/plughost-remote-receiver/package.json)"
-          if [ "$crates" != "$version" ] || [ "$receiver" != "$version" ]; then
-            printf '::error::tag %s, crates %s, receiver %s\n' "$RELEASE_TAG" "$crates" "$receiver"
-            exit 1
-          fi
 
       - name: Install the pinned toolchain
         run: rustup show
