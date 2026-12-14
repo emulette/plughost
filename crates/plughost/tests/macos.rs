@@ -1,4 +1,4 @@
-//! Apple AU regressions through the public application API and the signed helper.
+//! Apple AU behavior through the public application API and the signed helper.
 #![cfg(target_os = "macos")]
 
 use plughost::*;

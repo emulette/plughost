@@ -1,27 +1,40 @@
 //! Recovering a realtime endpoint in a new helper after its helper crashed or hung, through real
 //! helper processes and a synthetic audio callback that keeps the same endpoint throughout. The
-//! manual driver leaves the helper far more time than it needs for each quantum. Build the helper
-//! and the test plugins first (see `support`).
+//! manual driver calls back once the helper has completed every quantum submitted before, except
+//! where the helper is gone or held up. Build the helper and the test plugins first.
 
 use std::thread;
 use std::time::{Duration, Instant};
 
 use plughost::{
     BlockContext, Chain, ChainCanceller, Error, Events, FallbackReason, InputError, PluginFormat,
-    PluginRef, RealtimeConfig, RealtimeEndpoint, RealtimeOutput, RealtimeStatus, Timeouts,
+    PluginRef, RealtimeConfig, RealtimeEndpoint, RealtimeOutput, Timeouts,
 };
 
 mod support;
 
-use support::realtime::{GAIN, PACE, PRIMING, QUANTUM, RESYNC, STALL_AT, Stereo, silence, sine};
+use support::realtime::{
+    DEADLINE, GAIN, POLL, PRIMING, QUANTUM, RESYNC, STALL_AT, Stereo, WAIT, settle, silence, sine,
+    wait_for,
+};
 use support::{delay, delay_variant, prepare, prepared_delay, routing, spawn, spawn_with};
 
 /// How long the application in these tests waits for a stalled helper before recovering.
 const HANG: Duration = Duration::from_millis(100);
 
-/// One callback of the manual driver, with callback `index`'s input.
-fn callback(endpoint: &mut RealtimeEndpoint, index: usize) -> (RealtimeOutput, Stereo) {
-    thread::sleep(PACE);
+/// One callback of the manual driver, with callback `index`'s input, once the chain's helper has
+/// completed the quanta submitted before.
+fn callback(
+    chain: &Chain,
+    endpoint: &mut RealtimeEndpoint,
+    index: usize,
+) -> (RealtimeOutput, Stereo) {
+    settle(chain);
+    serve(endpoint, index)
+}
+
+/// One callback with callback `index`'s input.
+fn serve(endpoint: &mut RealtimeEndpoint, index: usize) -> (RealtimeOutput, Stereo) {
     let input = sine(index);
     let mut output = silence(QUANTUM);
     let [left, right] = &mut output;
@@ -83,15 +96,6 @@ fn terminate(pid: u32) {
     }
 }
 
-/// Polls the chain's endpoint status until `done` holds, for at most 10 seconds.
-fn wait_for(chain: &Chain, done: impl Fn(&RealtimeStatus) -> bool) {
-    let start = Instant::now();
-    while !done(&chain.realtime_status().unwrap()) {
-        assert!(start.elapsed() < Duration::from_secs(10));
-        thread::sleep(PACE);
-    }
-}
-
 #[test]
 #[ignore = "needs helper and the delay fixture (.ps1 or .sh build scripts)"]
 fn clap_endpoint_recovers_from_a_crashed_helper() {
@@ -117,14 +121,17 @@ fn crash_recovery(plugin: PluginRef) {
         .unwrap();
     chain.start_realtime().unwrap();
     for index in 0..4 {
-        callback(&mut endpoint, index);
+        callback(&chain, &mut endpoint, index);
     }
     let snapshot = chain.snapshot().unwrap();
     assert_eq!(snapshot.slots.len(), 1);
     // The snapshot does not hold up the endpoint, and an edit after it is not recovered.
     chain.set_parameter(0, GAIN, 0.75).unwrap();
     for index in 4..6 {
-        assert_eq!(callback(&mut endpoint, index).0, RealtimeOutput::Processed);
+        assert_eq!(
+            callback(&chain, &mut endpoint, index).0,
+            RealtimeOutput::Processed
+        );
     }
 
     let monitor = chain.helper_monitor();
@@ -133,7 +140,7 @@ fn crash_recovery(plugin: PluginRef) {
     let mut index = 6;
     while !chain.realtime_status().unwrap().resync {
         assert!(index < 20, "the endpoint did not resync");
-        callback(&mut endpoint, index);
+        serve(&mut endpoint, index);
         index += 1;
     }
     let status = chain.realtime_status().unwrap();
@@ -142,28 +149,35 @@ fn crash_recovery(plugin: PluginRef) {
         "{status:?}"
     );
     assert_eq!(status.overflows, 1);
+    // The killed helper completes no more.
+    let completed = status.completions;
 
+    // The callback goes on until the recovered chain starts the new generation, which submits
+    // the first quantum to the new helper.
     let first = index;
-    let (recovered, played) = thread::scope(|scope| {
+    let (mut recovered, mut played) = thread::scope(|scope| {
         let driver = scope.spawn(|| {
             let mut played = Vec::new();
-            let mut index = first;
-            let mut processed = 0;
-            while processed < PROCESSED {
-                assert!(index < first + 3000, "the endpoint did not recover");
-                let (output, samples) = callback(&mut endpoint, index);
-                if played.iter().any(|&(_, output, _)| output == PRIMING) {
-                    processed += 1;
-                }
+            let deadline = Instant::now() + WAIT;
+            for index in first.. {
+                assert!(Instant::now() < deadline, "the endpoint did not recover");
+                let (output, samples) = serve(&mut endpoint, index);
                 played.push((index, output, samples));
-                index += 1;
+                if output == PRIMING {
+                    break;
+                }
+                thread::sleep(POLL);
             }
             played
         });
         let recovered = chain.recover_realtime(&snapshot.slots).unwrap();
         (recovered, driver.join().unwrap())
     });
-    let mut recovered = recovered;
+    let next = played.last().unwrap().0 + 1;
+    for index in next..next + PROCESSED {
+        let (output, samples) = callback(&recovered, &mut endpoint, index);
+        played.push((index, output, samples));
+    }
     // The endpoint moved: the old chain no longer has it.
     assert_eq!(chain.realtime_status(), None);
     assert!(matches!(
@@ -197,14 +211,22 @@ fn crash_recovery(plugin: PluginRef) {
             .any(|&sample| sample != 0.0)
     );
 
-    thread::sleep(PACE);
+    // The recovered helper completes the last quantum submitted to it, and nothing is outstanding.
+    let submitted = played.len()
+        - played
+            .iter()
+            .position(|&(_, output, _)| output == PRIMING)
+            .unwrap();
+    wait_for(&recovered, |status| {
+        status.completions >= completed + submitted as u64
+    });
     let status = recovered.realtime_status().unwrap();
     assert!(status.running && !status.resync, "{status:?}");
     assert_eq!(status.stalled, Duration::ZERO);
     assert_eq!(status.callbacks, played.last().unwrap().0 as u64 + 1);
     recovered.stop_realtime().unwrap();
     assert_eq!(
-        callback(&mut endpoint, 0).0,
+        serve(&mut endpoint, 0).0,
         RealtimeOutput::Fallback(FallbackReason::Stopped)
     );
 }
@@ -226,11 +248,11 @@ fn recovery_keeps_counting_late_completions_from_the_old_helper_on() {
     chain.start_realtime().unwrap();
     let snapshot = chain.snapshot().unwrap();
     for index in 0..=STALL_AT {
-        callback(&mut endpoint, index);
+        callback(&chain, &mut endpoint, index);
     }
     // Released after its deadline, the held quantum completes late.
     stall.wait_until_entered();
-    thread::sleep(HANG);
+    thread::sleep(DEADLINE);
     drop(stall);
     wait_for(&chain, |status| status.late > 0);
     let before = chain.realtime_status().unwrap();
@@ -257,15 +279,15 @@ fn a_hung_helper_shows_as_stalled_and_is_recovered_while_it_still_runs() {
     assert_eq!(chain.realtime_status().unwrap().stalled, Duration::ZERO);
     chain.start_realtime().unwrap();
     for index in 0..STALL_AT {
-        callback(&mut endpoint, index);
+        callback(&chain, &mut endpoint, index);
     }
     let snapshot = chain.snapshot().unwrap();
     // The helper completed every quantum submitted, so nothing is outstanding.
-    thread::sleep(PACE);
+    wait_for(&chain, |status| status.completions >= STALL_AT as u64);
     assert_eq!(chain.realtime_status().unwrap().stalled, Duration::ZERO);
 
     // The helper holds up the next quantum; the time since its last completion grows.
-    callback(&mut endpoint, STALL_AT);
+    callback(&chain, &mut endpoint, STALL_AT);
     stall.wait_until_entered();
     let stalled = chain.realtime_status().unwrap().stalled;
     assert!(stalled > Duration::ZERO);
@@ -274,7 +296,7 @@ fn a_hung_helper_shows_as_stalled_and_is_recovered_while_it_still_runs() {
     let mut index = STALL_AT + 1;
     while !chain.realtime_status().unwrap().resync {
         assert!(index < 20, "the endpoint did not resync");
-        callback(&mut endpoint, index);
+        serve(&mut endpoint, index);
         index += 1;
     }
     let before = chain.realtime_status().unwrap();
@@ -287,7 +309,7 @@ fn a_hung_helper_shows_as_stalled_and_is_recovered_while_it_still_runs() {
     let first = index;
     let expected = offline(&snapshot.slots, first, 4);
     let check = |index: usize, endpoint: &mut RealtimeEndpoint| {
-        let (output, samples) = callback(endpoint, index);
+        let (output, samples) = callback(&recovered, endpoint, index);
         if index == first {
             assert_eq!(output, PRIMING);
         } else {
@@ -298,9 +320,11 @@ fn a_hung_helper_shows_as_stalled_and_is_recovered_while_it_still_runs() {
     for index in first..first + 3 {
         check(index, &mut endpoint);
     }
-    // Released, the old helper completes the quanta it held in its own shared memory only.
+    // Released, the old helper completes the quanta it held in its own shared memory only, and
+    // whatever it does is done once it has exited.
     drop(stall);
-    thread::sleep(HANG);
+    drop(chain);
+    assert!(old.wait_for_exit(Duration::from_secs(10)).is_some());
     for index in first + 3..first + 5 {
         check(index, &mut endpoint);
     }
@@ -326,10 +350,10 @@ fn dropping_the_chain_a_recovery_replaced_does_not_wait_for_its_hung_helper() {
         .unwrap();
     chain.start_realtime().unwrap();
     for index in 0..STALL_AT {
-        callback(&mut endpoint, index);
+        callback(&chain, &mut endpoint, index);
     }
     let snapshot = chain.snapshot().unwrap();
-    callback(&mut endpoint, STALL_AT);
+    callback(&chain, &mut endpoint, STALL_AT);
     stall.wait_until_entered();
     let mut recovered = chain.recover_realtime(&snapshot.slots).unwrap();
 
@@ -358,7 +382,7 @@ fn a_failed_recovery_leaves_the_endpoint_with_its_chain() {
         .unwrap();
     chain.start_realtime().unwrap();
     for index in 0..3 {
-        callback(&mut endpoint, index);
+        callback(&chain, &mut endpoint, index);
     }
     // One slot more than the chain's configuration routes.
     let mut wrong = snapshot.slots.clone();
@@ -371,19 +395,25 @@ fn a_failed_recovery_leaves_the_endpoint_with_its_chain() {
         })
     ));
     // The endpoint plays its fallback with its chain, which restarts it as after a resync.
-    assert_eq!(callback(&mut endpoint, 3).0, RESYNC);
+    assert_eq!(callback(&chain, &mut endpoint, 3).0, RESYNC);
     let status = chain.realtime_status().unwrap();
     assert!(status.running && status.resync, "{status:?}");
     chain.stop_realtime().unwrap();
     chain.reset().unwrap();
     chain.start_realtime().unwrap();
-    assert_eq!(callback(&mut endpoint, 4).0, PRIMING);
-    assert_eq!(callback(&mut endpoint, 5).0, RealtimeOutput::Processed);
+    assert_eq!(callback(&chain, &mut endpoint, 4).0, PRIMING);
+    assert_eq!(
+        callback(&chain, &mut endpoint, 5).0,
+        RealtimeOutput::Processed
+    );
 
     // The application may try again.
     let mut recovered = chain.recover_realtime(&snapshot.slots).unwrap();
-    assert_eq!(callback(&mut endpoint, 6).0, PRIMING);
-    assert_eq!(callback(&mut endpoint, 7).0, RealtimeOutput::Processed);
+    assert_eq!(callback(&recovered, &mut endpoint, 6).0, PRIMING);
+    assert_eq!(
+        callback(&recovered, &mut endpoint, 7).0,
+        RealtimeOutput::Processed
+    );
     recovered.stop_realtime().unwrap();
 }
 
@@ -397,7 +427,7 @@ fn a_cancelled_recovery_leaves_the_endpoint_with_its_chain() {
         .unwrap();
     chain.start_realtime().unwrap();
     for index in 0..3 {
-        callback(&mut endpoint, index);
+        callback(&chain, &mut endpoint, index);
     }
     let canceller = ChainCanceller::new();
     canceller.cancel();
@@ -406,15 +436,18 @@ fn a_cancelled_recovery_leaves_the_endpoint_with_its_chain() {
         Err(Error::Cancelled { slot: None })
     ));
     // The endpoint plays its fallback with its chain, as after any failed recovery.
-    assert_eq!(callback(&mut endpoint, 3).0, RESYNC);
+    assert_eq!(callback(&chain, &mut endpoint, 3).0, RESYNC);
     assert!(chain.realtime_status().unwrap().resync);
 
     let mut recovered = chain
         .recover_realtime_with_canceller(&snapshot.slots, &ChainCanceller::new())
         .unwrap();
     assert_eq!(chain.realtime_status(), None);
-    assert_eq!(callback(&mut endpoint, 4).0, PRIMING);
-    assert_eq!(callback(&mut endpoint, 5).0, RealtimeOutput::Processed);
+    assert_eq!(callback(&recovered, &mut endpoint, 4).0, PRIMING);
+    assert_eq!(
+        callback(&recovered, &mut endpoint, 5).0,
+        RealtimeOutput::Processed
+    );
     recovered.stop_realtime().unwrap();
 }
 

@@ -8,14 +8,11 @@
 //! MIDI learn; and the times of the output each callback played, collected after it. Run it
 //! with the `realtime-audit` feature; on macOS, building with `RTSAN_ENABLE=1` also makes
 //! RealtimeSanitizer abort on any allocation, lock or system call the callback makes. Build the
-//! helper and the test plugins first (see `support`).
+//! helper and the test plugins first.
 #![cfg(feature = "realtime-audit")]
 
-use std::thread;
-use std::time::{Duration, Instant};
-
 use plughost::{
-    AudioBusConfig, AudioDirection, AutomationEvent, BlockContext, Event, EventInputRoute,
+    AudioBusConfig, AudioDirection, AutomationEvent, BlockContext, Chain, Event, EventInputRoute,
     EventSource, Events, Fallback, FallbackReason, Layout, ParameterChange, PluginFormat,
     RealtimeConfig, RealtimeEndpoint, RealtimeOutput, RoutedChainConfig, SampleFormat,
     SlotAudioConfig, SlotEventConfig, Timeouts,
@@ -23,22 +20,34 @@ use plughost::{
 
 mod support;
 
-use support::realtime::{PACE, QUANTUM, STALL_AT};
+use support::realtime::{QUANTUM, STALL_AT, settle};
 use support::{delay, delay_variant, prepare, routing, spawn, spawn_with, stereo_config, synth};
 
 #[global_allocator]
 static ALLOCATOR: plughost_core::audit::Allocator = plughost_core::audit::Allocator;
 
-/// One callback of `frames` frames on `inputs` input channels, after the pace, that collects the
-/// times of the output it played, inside the audit.
+/// One callback, as [`serve`], once the chain's helper has completed the quanta submitted before.
 fn call(
+    chain: &Chain,
     endpoint: &mut RealtimeEndpoint,
     inputs: usize,
     frames: usize,
     automation: &[AutomationEvent],
     events: &Events,
 ) -> RealtimeOutput {
-    thread::sleep(PACE);
+    settle(chain);
+    serve(endpoint, inputs, frames, automation, events)
+}
+
+/// One callback of `frames` frames on `inputs` input channels that collects the times of the
+/// output it played, inside the audit.
+fn serve(
+    endpoint: &mut RealtimeEndpoint,
+    inputs: usize,
+    frames: usize,
+    automation: &[AutomationEvent],
+    events: &Events,
+) -> RealtimeOutput {
     let input = vec![vec![0.25f32; frames]; inputs];
     let input: Vec<&[f32]> = input.iter().map(Vec::as_slice).collect();
     let mut output = vec![vec![0.0f32; frames]; 2];
@@ -75,7 +84,7 @@ fn the_realtime_callback_allocates_nothing() {
         .realtime_endpoint(&RealtimeConfig::new(QUANTUM))
         .unwrap();
     assert_eq!(
-        call(&mut endpoint, 0, QUANTUM, &[], &Events::new()),
+        call(&chain, &mut endpoint, 0, QUANTUM, &[], &Events::new()),
         fallback(FallbackReason::Stopped)
     );
     chain.start_realtime().unwrap();
@@ -84,14 +93,17 @@ fn the_realtime_callback_allocates_nothing() {
         Event::note_on(64, 0, 64, 100),
     ]);
     assert_eq!(
-        call(&mut endpoint, 0, QUANTUM, &[], &notes),
+        call(&chain, &mut endpoint, 0, QUANTUM, &[], &notes),
         fallback(FallbackReason::Priming)
     );
     for _ in 0..4 {
-        assert_eq!(call(&mut endpoint, 0, QUANTUM, &[], &notes), processed);
+        assert_eq!(
+            call(&chain, &mut endpoint, 0, QUANTUM, &[], &notes),
+            processed
+        );
     }
     assert_eq!(
-        call(&mut endpoint, 0, QUANTUM / 2, &[], &Events::new()),
+        call(&chain, &mut endpoint, 0, QUANTUM / 2, &[], &Events::new()),
         fallback(FallbackReason::Resync)
     );
     chain.stop_realtime().unwrap();
@@ -102,22 +114,36 @@ fn the_realtime_callback_allocates_nothing() {
     prepare(&mut chain);
     let config = RealtimeConfig::new(QUANTUM).with_fallback(Fallback::Dry);
     let mut endpoint = chain.realtime_endpoint(&config).unwrap();
-    call(&mut endpoint, 2, QUANTUM, &[], &Events::new());
+    call(&chain, &mut endpoint, 2, QUANTUM, &[], &Events::new());
     chain.start_realtime().unwrap();
     let automation = [AutomationEvent::new(0, ParameterChange::new(0, 32, 0.5))];
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &automation, &Events::new()),
+        call(
+            &chain,
+            &mut endpoint,
+            2,
+            QUANTUM,
+            &automation,
+            &Events::new()
+        ),
         fallback(FallbackReason::Priming)
     );
     for _ in 0..4 {
         assert_eq!(
-            call(&mut endpoint, 2, QUANTUM, &automation, &Events::new()),
+            call(
+                &chain,
+                &mut endpoint,
+                2,
+                QUANTUM,
+                &automation,
+                &Events::new()
+            ),
             processed
         );
     }
     chain.stop_realtime().unwrap();
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+        call(&chain, &mut endpoint, 2, QUANTUM, &[], &Events::new()),
         fallback(FallbackReason::Stopped)
     );
 
@@ -133,16 +159,16 @@ fn the_realtime_callback_allocates_nothing() {
     let mut endpoint = chain.realtime_endpoint(&config).unwrap();
     chain.start_realtime().unwrap();
     for _ in 0..=STALL_AT {
-        call(&mut endpoint, 2, QUANTUM, &[], &Events::new());
+        call(&chain, &mut endpoint, 2, QUANTUM, &[], &Events::new());
     }
     stall.wait_until_entered();
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+        serve(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
         fallback(FallbackReason::Missed)
     );
     drop(stall);
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+        call(&chain, &mut endpoint, 2, QUANTUM, &[], &Events::new()),
         processed
     );
     chain.stop_realtime().unwrap();
@@ -160,17 +186,17 @@ fn the_realtime_callback_allocates_nothing() {
         .unwrap();
     chain.start_realtime().unwrap();
     for _ in 0..=STALL_AT {
-        call(&mut endpoint, 2, QUANTUM, &[], &Events::new());
+        call(&chain, &mut endpoint, 2, QUANTUM, &[], &Events::new());
     }
     stall.wait_until_entered();
     for _ in 0..2 {
         assert_eq!(
-            call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+            serve(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
             fallback(FallbackReason::Missed)
         );
     }
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+        serve(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
         fallback(FallbackReason::Resync)
     );
     drop(stall);
@@ -189,20 +215,20 @@ fn the_realtime_callback_allocates_nothing() {
         Event::sysex(0, &[0xF0, 0x7D, 0x01, 0x02, 0xF7]),
     ]);
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &[], &notes),
+        call(&chain, &mut endpoint, 2, QUANTUM, &[], &notes),
         fallback(FallbackReason::Priming)
     );
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+        call(&chain, &mut endpoint, 2, QUANTUM, &[], &Events::new()),
         processed
     );
     chain.resync_realtime().unwrap();
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+        call(&chain, &mut endpoint, 2, QUANTUM, &[], &Events::new()),
         fallback(FallbackReason::Priming)
     );
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+        call(&chain, &mut endpoint, 2, QUANTUM, &[], &Events::new()),
         processed
     );
     chain.stop_realtime().unwrap();
@@ -260,22 +286,22 @@ fn the_realtime_callback_allocates_nothing() {
         Event::note_on(64, 0, 64, 100),
     ]);
     assert_eq!(
-        call(&mut endpoint, 0, QUANTUM, &[], &notes),
+        call(&chain, &mut endpoint, 0, QUANTUM, &[], &notes),
         fallback(FallbackReason::Priming)
     );
     assert_eq!(
-        call(&mut endpoint, 0, QUANTUM, &[], &Events::new()),
+        call(&chain, &mut endpoint, 0, QUANTUM, &[], &Events::new()),
         processed
     );
     assert!(!endpoint.slot_events()[0].is_empty());
     chain.resync_realtime().unwrap();
     assert_eq!(
-        call(&mut endpoint, 0, QUANTUM, &[], &Events::new()),
+        call(&chain, &mut endpoint, 0, QUANTUM, &[], &Events::new()),
         fallback(FallbackReason::Priming)
     );
     assert!(!endpoint.slot_events()[0].is_empty());
     assert_eq!(
-        call(&mut endpoint, 0, QUANTUM, &[], &Events::new()),
+        call(&chain, &mut endpoint, 0, QUANTUM, &[], &Events::new()),
         processed
     );
     chain.stop_realtime().unwrap();
@@ -307,21 +333,15 @@ fn the_realtime_callback_allocates_nothing() {
     let mut stall = support::stall::Stall::new();
     let (mut chain, mut endpoint) = chosen_stall(&stall);
     for _ in 0..=STALL_AT {
-        call(&mut endpoint, 2, QUANTUM, &[], &notes);
+        call(&chain, &mut endpoint, 2, QUANTUM, &[], &notes);
     }
     stall.wait_until_entered();
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &[], &notes),
+        serve(&mut endpoint, 2, QUANTUM, &[], &notes),
         fallback(FallbackReason::Missed)
     );
-    let late = chain.realtime_status().unwrap().late;
     drop(stall);
-    let started_waiting = Instant::now();
-    while chain.realtime_status().unwrap().late == late {
-        assert!(started_waiting.elapsed() < Duration::from_secs(10));
-        thread::sleep(PACE);
-    }
-    call(&mut endpoint, 2, QUANTUM, &[], &notes);
+    call(&chain, &mut endpoint, 2, QUANTUM, &[], &notes);
     assert!(
         endpoint.slot_events()[0]
             .iter()
@@ -333,11 +353,11 @@ fn the_realtime_callback_allocates_nothing() {
     let mut stall = support::stall::Stall::new();
     let (mut chain, mut endpoint) = chosen_stall(&stall);
     for _ in 0..=STALL_AT {
-        call(&mut endpoint, 2, QUANTUM, &[], &notes);
+        call(&chain, &mut endpoint, 2, QUANTUM, &[], &notes);
     }
     stall.wait_until_entered();
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &[], &notes),
+        serve(&mut endpoint, 2, QUANTUM, &[], &notes),
         fallback(FallbackReason::Missed)
     );
     drop(stall);
@@ -345,12 +365,12 @@ fn the_realtime_callback_allocates_nothing() {
     chain.resync_realtime().unwrap();
     let dropped = chain.realtime_status().unwrap().dropped_events;
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+        call(&chain, &mut endpoint, 2, QUANTUM, &[], &Events::new()),
         fallback(FallbackReason::Priming)
     );
     assert!(chain.realtime_status().unwrap().dropped_events > dropped);
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+        call(&chain, &mut endpoint, 2, QUANTUM, &[], &Events::new()),
         processed
     );
     chain.stop_realtime().unwrap();
@@ -371,12 +391,12 @@ fn the_realtime_callback_allocates_nothing() {
     ]);
     let automation = [AutomationEvent::new(0, ParameterChange::new(0, 32, 0.5))];
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &automation, &controllers),
+        call(&chain, &mut endpoint, 2, QUANTUM, &automation, &controllers),
         fallback(FallbackReason::Priming)
     );
     for _ in 0..4 {
         assert_eq!(
-            call(&mut endpoint, 2, QUANTUM, &automation, &controllers),
+            call(&chain, &mut endpoint, 2, QUANTUM, &automation, &controllers),
             processed
         );
     }
@@ -399,17 +419,16 @@ fn the_realtime_callback_allocates_nothing() {
 #[cfg(target_os = "macos")]
 mod midi_ports {
     use std::sync::mpsc;
-    use std::thread;
     use std::time::{Duration, Instant};
 
     use midir::os::unix::{VirtualInput, VirtualOutput};
     use plughost::{
-        BlockContext, Event, Events, FallbackReason, PluginFormat, RealtimeConfig,
+        BlockContext, Chain, Event, Events, FallbackReason, PluginFormat, RealtimeConfig,
         RealtimeEndpoint, RealtimeOutput,
     };
     use plughost_device::{MidiInput, MidiReceiver, MidiSender, message_time, quantum_offset};
 
-    use super::support::realtime::{PACE, QUANTUM};
+    use super::support::realtime::{QUANTUM, settle};
     use super::support::{prepare, routing, spawn};
 
     /// The ports' sides the callback holds, and when its previous quantum started.
@@ -419,10 +438,11 @@ mod midi_ports {
         previous: Option<Instant>,
     }
 
-    /// One callback, after the pace, that takes the messages that arrived into the quantum's
-    /// events and gives the chain's output events to the output port, inside the audit.
-    fn call(endpoint: &mut RealtimeEndpoint, midi: &mut Midi) -> RealtimeOutput {
-        thread::sleep(PACE);
+    /// One callback, once the chain's helper has completed the quanta submitted before, that
+    /// takes the messages that arrived into the quantum's events and gives the chain's output
+    /// events to the output port, inside the audit.
+    fn call(chain: &Chain, endpoint: &mut RealtimeEndpoint, midi: &mut Midi) -> RealtimeOutput {
+        settle(chain);
         let input = vec![vec![0.25f32; QUANTUM]; 2];
         let input: Vec<&[f32]> = input.iter().map(Vec::as_slice).collect();
         let mut output = vec![vec![0.0f32; QUANTUM]; 2];
@@ -490,7 +510,7 @@ mod midi_ports {
             .unwrap();
         chain.start_realtime().unwrap();
         assert_eq!(
-            call(&mut endpoint, &mut midi),
+            call(&chain, &mut endpoint, &mut midi),
             RealtimeOutput::Fallback(FallbackReason::Priming)
         );
         source.send(&[0x90, 60, 100]).unwrap();
@@ -498,7 +518,7 @@ mod midi_ports {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             assert!(Instant::now() < deadline, "the note did not come back");
-            call(&mut endpoint, &mut midi);
+            call(&chain, &mut endpoint, &mut midi);
             if receiving.try_iter().any(|bytes| bytes == [0x90, 72, 100]) {
                 break;
             }
@@ -520,20 +540,20 @@ fn the_realtime_callback_allocates_nothing_across_a_recovery() {
         .realtime_endpoint(&RealtimeConfig::new(QUANTUM))
         .unwrap();
     chain.start_realtime().unwrap();
-    call(&mut endpoint, 2, QUANTUM, &[], &Events::new());
+    call(&chain, &mut endpoint, 2, QUANTUM, &[], &Events::new());
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+        call(&chain, &mut endpoint, 2, QUANTUM, &[], &Events::new()),
         processed
     );
     let snapshot = chain.snapshot().unwrap();
     let mut recovered = chain.recover_realtime(&snapshot.slots).unwrap();
     assert_eq!(
-        call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+        call(&recovered, &mut endpoint, 2, QUANTUM, &[], &Events::new()),
         fallback(FallbackReason::Priming)
     );
     for _ in 0..4 {
         assert_eq!(
-            call(&mut endpoint, 2, QUANTUM, &[], &Events::new()),
+            call(&recovered, &mut endpoint, 2, QUANTUM, &[], &Events::new()),
             processed
         );
     }

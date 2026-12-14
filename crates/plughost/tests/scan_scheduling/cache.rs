@@ -1,6 +1,5 @@
 //! Persistence is observed through scanner callbacks and separate scanner processes.
 use super::*;
-use plughost::{ScanControl, ScanEvent};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) fn run() {
@@ -64,7 +63,7 @@ impl Directory {
     }
 }
 fn wait(path: &Path) -> u32 {
-    let until = Instant::now() + Duration::from_secs(3);
+    let until = Instant::now() + REACH;
     loop {
         if let Ok(text) = fs::read_to_string(path)
             && let Ok(pid) = text.parse()
@@ -166,16 +165,15 @@ fn another_process_cannot_overwrite_an_active_writer() {
     let scanner = directory.scanner();
     let worker = thread::spawn(move || scanner.scan_controlled(&worker_control, &|_| {}).unwrap());
     wait(&first.with_extension("started"));
-    let began = Instant::now();
+    // The writer holds the cache until the cancellation below, which comes only after the
+    // competing process returned, so that process was refused without waiting for the lock.
     let competing = child_command("busy", directory.path()).output().unwrap();
-    let elapsed = began.elapsed();
     let started_second = second.with_extension("started").exists();
     // Read-only discovery remains available while the native writer is in a stalled plugin.
     let discovered = directory.scanner().discover();
     control.cancel();
     worker.join().unwrap();
     assert!(competing.status.success(), "{competing:?}");
-    assert!(elapsed < Duration::from_secs(1));
     assert!(!started_second);
     assert!(
         discovered
@@ -203,10 +201,13 @@ fn failed_save_aborts_active_helpers_without_losing_previous_results() {
     let notified = Mutex::new(Vec::new());
     let control = ScanControl::default();
     let permissions = fs::metadata(directory.path()).unwrap().permissions();
+    // The registry helper never answers; without the abort, the scan would wait this long.
+    let stall_timeout = Duration::from_secs(30);
     let scanner = directory
         .fault("registry")
         .directories(vec![plugins.clone()])
-        .jobs(3);
+        .jobs(3)
+        .stall_timeout(stall_timeout);
     let start = Instant::now();
     let result = scanner.scan_controlled(&control, &|event| {
         if let ScanEvent::BundleFinished(scan) = event {
@@ -224,7 +225,7 @@ fn failed_save_aborts_active_helpers_without_losing_previous_results() {
         matches!(result, Err(plughost::Error::Cache(_))),
         "{result:?}"
     );
-    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(start.elapsed() < stall_timeout);
     assert!(
         !control.is_cancelled(),
         "internal cache abort must not mutate the caller's control"

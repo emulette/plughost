@@ -1,11 +1,10 @@
 //! MPE through real helper processes: with it on, the VST3 synth fixture plays each note of a
 //! zone with its own bend as its tuning and its own CC74 as its weight, an expression of the
 //! plugin's own, and the `routing-mpe` fixture's port that takes CLAP
-//! notes and MIDI with MPE gets its notes as MIDI. Build the helper and the test plugins first
-//! (see `support`).
+//! notes and MIDI with MPE gets its notes as MIDI. Build the helper and the test plugins
+//! first.
 
 use std::f64::consts::TAU;
-use std::thread;
 
 use plughost::{
     AudioDirection, BlockContext, Chain, ChainSlot, Event, EventData, EventInputRoute, EventSource,
@@ -16,7 +15,7 @@ use plughost::{
 
 mod support;
 
-use support::realtime::{PACE, QUANTUM};
+use support::realtime::{QUANTUM, settle};
 use support::{spawn, synth};
 
 const SAMPLE_RATE: f64 = 48_000.0;
@@ -343,7 +342,7 @@ fn with_mpe_a_clap_port_that_takes_midi_with_mpe_gets_its_notes_as_midi() {
     let mut produced = Events::for_block();
     let mut previous = None;
     for _ in 0..100 {
-        thread::sleep(PACE);
+        settle(&chain);
         let (mut left, mut right) = ([0.0f32; QUANTUM], [0.0f32; QUANTUM]);
         let played = endpoint
             .process_audio_f32(

@@ -100,8 +100,8 @@ fn audio_unit_registry_overlaps_a_blocked_bundle_within_the_job_budget() {
             })
             .unwrap()
     });
-    let first = received.recv_timeout(Duration::from_secs(3)).ok();
-    let second = received.recv_timeout(Duration::from_secs(3)).ok();
+    let first = received.recv_timeout(REACH).ok();
+    let second = received.recv_timeout(REACH).ok();
     control.cancel();
     let result = worker.join().unwrap();
     assert!(

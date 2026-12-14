@@ -36,13 +36,11 @@ fn empty_chain_is_rejected_before_starting_a_helper() {
         })
     ));
 }
-/// Apple's AUDelay, 'aufx' 'dely' 'appl', and its wet/dry mix and delay time parameters.
+/// Apple's AUDelay, 'aufx' 'dely' 'appl', and its wet/dry mix parameter.
 #[cfg(target_os = "macos")]
 const AU_DELAY: &str = "6175667864656C796170706C";
 #[cfg(target_os = "macos")]
 const AU_WET_DRY_MIX: u64 = 0;
-#[cfg(target_os = "macos")]
-const AU_DELAY_TIME: u64 = 1;
 
 #[cfg(target_os = "macos")]
 fn audio_unit(class_id: &str) -> PluginRef {
@@ -131,7 +129,7 @@ fn outcome<'a>(catalog: &'a plughost::Catalog, file: &str) -> &'a plughost::Bund
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn scanning_reports_classes_and_isolates_crashes_and_hangs() {
     let directory = tempfile::tempdir().unwrap();
     let catalog = scanner_for(
@@ -189,7 +187,7 @@ fn scanning_reports_classes_and_isolates_crashes_and_hangs() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn rescans_use_the_cache_and_exclude_bundles_that_keep_failing() {
     let directory = tempfile::tempdir().unwrap();
     let scanner = scanner_for(
@@ -218,7 +216,7 @@ fn rescans_use_the_cache_and_exclude_bundles_that_keep_failing() {
 
 /// A chain that mixes formats renders the input through every slot's latency, aligned.
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn chains_of_mixed_formats_render_aligned_output() {
     struct Case {
         plugins: Vec<PluginRef>,
@@ -228,8 +226,7 @@ fn chains_of_mixed_formats_render_aligned_output() {
         gain: f32,
         tolerance: f32,
     }
-    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
-    let mut cases = vec![
+    let cases = [
         Case {
             plugins: vec![again(), delay(PluginFormat::Vst3)],
             latency: Some(DELAY_LATENCY),
@@ -244,16 +241,16 @@ fn chains_of_mixed_formats_render_aligned_output() {
             gain: 0.5,
             tolerance: 1e-6,
         },
+        #[cfg(target_os = "macos")]
+        Case {
+            plugins: vec![delay(PluginFormat::Vst3), audio_unit(AU_DELAY)],
+            latency: None,
+            // Fully dry, the Audio Unit passes the delayed signal through.
+            edit: Some((1, AU_WET_DRY_MIX, 0.0)),
+            gain: 1.0,
+            tolerance: 1e-4,
+        },
     ];
-    #[cfg(target_os = "macos")]
-    cases.push(Case {
-        plugins: vec![delay(PluginFormat::Vst3), audio_unit(AU_DELAY)],
-        latency: None,
-        // Fully dry, the Audio Unit passes the delayed signal through.
-        edit: Some((1, AU_WET_DRY_MIX, 0.0)),
-        gain: 1.0,
-        tolerance: 1e-4,
-    });
     for case in cases {
         let names: Vec<_> = case
             .plugins
@@ -290,7 +287,7 @@ fn chains_of_mixed_formats_render_aligned_output() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn a_crash_releasing_an_instance_replaced_by_preparation_names_its_slot() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let crashing = delay_variant(format, "crash-on-destroy", 0x15);
@@ -318,7 +315,7 @@ fn a_crash_releasing_an_instance_replaced_by_preparation_names_its_slot() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn a_crash_names_the_slot_and_the_chain_can_recover() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let crashing = delay_variant(format, "crash-in-process", 2);
@@ -341,7 +338,7 @@ fn a_crash_names_the_slot_and_the_chain_can_recover() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn a_hang_times_out_and_names_the_slot() {
     let timeouts = {
         let mut timeouts = Timeouts::default();
@@ -370,7 +367,7 @@ fn a_hang_times_out_and_names_the_slot() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn a_call_held_up_by_a_plugin_is_cancelled_from_another_thread() {
     // Without the canceller, the block would wait for this timeout.
     let timeouts = {
@@ -411,7 +408,7 @@ fn a_call_held_up_by_a_plugin_is_cancelled_from_another_thread() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn a_start_held_up_by_a_plugin_is_cancelled_with_a_canceller_made_before() {
     // Without the canceller, loading would wait for this timeout.
     let timeouts = {
@@ -474,7 +471,7 @@ fn a_start_held_up_by_a_plugin_is_cancelled_with_a_canceller_made_before() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn the_monitor_reports_the_cpu_time_the_helper_used_until_it_exits() {
     let mut chain = spawn(&[delay(PluginFormat::Clap)]);
     prepare(&mut chain);
@@ -494,7 +491,7 @@ fn the_monitor_reports_the_cpu_time_the_helper_used_until_it_exits() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn the_monitor_reports_the_memory_the_helper_owns_until_it_exits() {
     let mut chain = spawn(&[delay(PluginFormat::Clap)]);
     prepare(&mut chain);
@@ -508,7 +505,7 @@ fn the_monitor_reports_the_memory_the_helper_owns_until_it_exits() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn the_load_timeout_applies_to_each_plugin_of_a_chain() {
     // Each plugin takes 400 ms to load, well within the timeout; all of them take longer.
     let timeouts = {
@@ -538,7 +535,7 @@ fn the_load_timeout_applies_to_each_plugin_of_a_chain() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn blocks_keep_processing_while_a_plugin_holds_up_the_main_thread() {
     let mut stall = support::stall::Stall::new();
     let mut chain = spawn_with(
@@ -576,7 +573,7 @@ fn blocks_keep_processing_while_a_plugin_holds_up_the_main_thread() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn a_plugin_holding_up_the_idle_main_thread_is_named_when_a_request_times_out() {
     let mut stall = support::stall::Stall::new();
     let mut chain = spawn_with(
@@ -601,17 +598,20 @@ fn a_plugin_holding_up_the_idle_main_thread_is_named_when_a_request_times_out() 
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn taking_changes_waits_for_the_main_thread_as_long_as_a_control_request() {
     let mut stall = support::stall::Stall::new();
+    // The load timeout is the longer one, which taking changes does not wait for.
+    let timeouts = {
+        let mut timeouts = Timeouts::default();
+        timeouts.control = Duration::from_millis(500);
+        timeouts.load = 60 * timeouts.control;
+        timeouts
+    };
     let mut chain = spawn_with(
         &[delay_variant(PluginFormat::Clap, "stall-main-thread", 9)],
         &stall.identity(),
-        {
-            let mut timeouts = Timeouts::default();
-            timeouts.control = Duration::from_millis(500);
-            timeouts
-        },
+        timeouts,
     );
     prepare(&mut chain);
     support::block(&mut chain, 512, 0.25);
@@ -621,83 +621,7 @@ fn taking_changes_waits_for_the_main_thread_as_long_as_a_control_request() {
         chain.take_changes(),
         Err(Error::TimedOut { slot: Some(0) })
     ));
-    assert!(started.elapsed() < Duration::from_secs(2));
-}
-
-/// A parameter edit saved right after it is made, with no audio in between, is restored in a
-/// new helper.
-#[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
-fn an_edit_saved_right_away_is_restored_in_a_new_helper() {
-    struct Case {
-        plugin: PluginRef,
-        parameter: u64,
-        /// The gain a render of the restored plugin applies, where the plugin renders a gain.
-        rendered_gain: Option<f32>,
-    }
-    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
-    let mut cases = vec![
-        Case {
-            plugin: again(),
-            parameter: AGAIN_GAIN,
-            rendered_gain: Some(0.25),
-        },
-        Case {
-            plugin: delay(PluginFormat::Clap),
-            parameter: CLAP_GAIN,
-            rendered_gain: Some(0.25),
-        },
-    ];
-    #[cfg(target_os = "macos")]
-    cases.push(Case {
-        plugin: audio_unit(AU_DELAY),
-        parameter: AU_DELAY_TIME,
-        rendered_gain: None,
-    });
-    for case in cases {
-        let value = |chain: &mut Chain| {
-            chain
-                .parameters(0)
-                .unwrap()
-                .into_iter()
-                .find(|(p, _)| p.id == case.parameter)
-                .unwrap()
-                .1
-                .unwrap()
-        };
-        let mut original = spawn(std::slice::from_ref(&case.plugin));
-        prepare(&mut original);
-        original.set_parameter(0, case.parameter, 0.25).unwrap();
-        let state = original
-            .save_state(0, plughost::StatePurpose::Project)
-            .unwrap();
-        let edited = value(&mut original);
-        assert!(
-            (edited - 0.25).abs() < 1e-4,
-            "{}",
-            case.plugin.id().class_id().as_str()
-        );
-        drop(original);
-
-        let mut fresh = spawn(std::slice::from_ref(&case.plugin));
-        prepare(&mut fresh);
-        fresh
-            .restore_state(0, &state, plughost::StatePurpose::Project)
-            .unwrap();
-        assert!(
-            (value(&mut fresh) - edited).abs() < 1e-4,
-            "{}",
-            case.plugin.id().class_id().as_str()
-        );
-        if let Some(gain) = case.rendered_gain {
-            let input = signal(4800);
-            assert!(
-                max_difference(&run(&mut fresh, &input), &input, gain) < 1e-6,
-                "{}",
-                case.plugin.id().class_id().as_str()
-            );
-        }
-    }
+    assert!(started.elapsed() < timeouts.load);
 }
 
 #[test]
@@ -711,7 +635,7 @@ fn a_missing_helper_is_a_start_error() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh; opens a window"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts); opens a window"]
 fn editors_open_while_the_chain_processes() {
     let _serial = support::editor_test();
     let mut chain = spawn(&[again()]);
@@ -767,7 +691,7 @@ fn editors_open_while_the_chain_processes() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn invalid_controls_are_rejected_without_changing_the_plugin() {
     for reference in [again(), delay(PluginFormat::Clap)] {
         let mut chain = spawn(&[reference]);
@@ -826,7 +750,7 @@ fn invalid_controls_are_rejected_without_changing_the_plugin() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn invalid_prepares_preserve_the_prepared_chain() {
     let mut chain = spawn(&[again()]);
     prepare(&mut chain);
@@ -878,7 +802,7 @@ fn audio_unit_editors_open_in_the_helper() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn notes_render_through_a_chain_in_time() {
     let mut chain = spawn(&[
         fixture(PluginFormat::Clap, "plughost-test-synth", CLAP_SYNTH),

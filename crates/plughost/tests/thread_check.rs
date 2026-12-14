@@ -1,7 +1,7 @@
 //! The helper calls each CLAP function on the thread CLAP assigns it, through a real helper
 //! process: the thread-check fixture asks the host's thread check in every main-thread and
 //! audio-thread function and logs a call on the wrong thread. Build the helper and the test
-//! plugins first (see `support`).
+//! plugins first.
 
 use plughost::{
     AutomationEvent, BlockContext, Chain, DiagnosticSeverity, Events, ParameterChange,

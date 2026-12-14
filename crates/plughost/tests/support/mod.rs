@@ -1,8 +1,10 @@
 //! Fixture locations and chain helpers shared by the integration test targets. Build the helper
 //! and the test plugins with `scripts/build-helper.sh` and `scripts/build-test-plugins.sh` (the
 //! `.ps1` versions on Windows) first.
-// Every test target compiles this module and uses a different subset of it.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "every test target compiles this module and uses a different subset of it"
+)]
 
 #[cfg(target_os = "macos")]
 pub mod desktop;

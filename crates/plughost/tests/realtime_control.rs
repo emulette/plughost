@@ -1,8 +1,9 @@
 //! Control of a running realtime endpoint through real helper processes: replacing a slot's
 //! instance between quanta (restored state, presets, factory presets, a slot prepared again),
 //! resynchronizing without stopping, and ending the notes the application received, and those
-//! the slots sent, once a new generation starts. A synthetic audio callback drives the endpoint
-//! as in `realtime.rs`. Build the helper and the test plugins first (see `support`).
+//! the slots sent, once a new generation starts. A synthetic audio callback drives the endpoint,
+//! calling back once the helper has completed every quantum submitted before. Build the helper and
+//! the test plugins first.
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,7 +18,8 @@ use plughost::{
 mod support;
 
 use support::realtime::{
-    GAIN, LATENCY, PACE, PRIMING, QUANTUM, RESYNC, STALL_AT, Stereo, silence, sine, started,
+    DEADLINE, GAIN, LATENCY, PACE, PRIMING, QUANTUM, RESYNC, STALL_AT, Stereo, settle, silence,
+    sine, started, wait_for,
 };
 use support::{delay, delay_variant, fixture, prepare, routing, spawn, spawn_with};
 
@@ -46,8 +48,20 @@ fn serve(
     (played, output, produced)
 }
 
-/// One callback of the manual driver.
-fn callback(endpoint: &mut RealtimeEndpoint, input: &Stereo) -> (RealtimeOutput, Stereo) {
+/// One callback of the manual driver, once the chain's helper has completed the quanta submitted
+/// before.
+fn callback(
+    chain: &Chain,
+    endpoint: &mut RealtimeEndpoint,
+    input: &Stereo,
+) -> (RealtimeOutput, Stereo) {
+    settle(chain);
+    let (played, output, _) = serve(endpoint, input, &[], &Events::new());
+    (played, output)
+}
+
+/// One callback while another thread holds the chain in a call, after the pace.
+fn paced(endpoint: &mut RealtimeEndpoint, input: &Stereo) -> (RealtimeOutput, Stereo) {
     thread::sleep(PACE);
     let (played, output, _) = serve(endpoint, input, &[], &Events::new());
     (played, output)
@@ -121,12 +135,12 @@ fn a_state_restored_while_running_plays_from_the_next_quantum() {
         if index == SWAP {
             // The worker completed the quanta submitted so far; the next one is the new
             // instance's first.
-            thread::sleep(PACE);
+            settle(&chain);
             chain
                 .restore_state(0, &state, StatePurpose::Project)
                 .unwrap();
         }
-        let (played, output) = callback(&mut endpoint, &sine(index));
+        let (played, output) = callback(&chain, &mut endpoint, &sine(index));
         if index > 0 {
             assert_eq!(played, PROCESSED, "callback {index}");
             outputs.push(output);
@@ -161,21 +175,21 @@ fn presets_and_factory_presets_apply_while_running() {
     let unity_output = offline(&mut unity_chain, (0..8).map(|_| ones()));
 
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
-    callback(&mut endpoint, &ones());
-    thread::sleep(PACE);
+    callback(&chain, &mut endpoint, &ones());
+    settle(&chain);
     chain.select_factory_preset(0, &presets[1].id).unwrap();
     let mut outputs = Vec::new();
     for _ in 0..9 {
-        let (played, output) = callback(&mut endpoint, &ones());
+        let (played, output) = callback(&chain, &mut endpoint, &ones());
         assert_eq!(played, PROCESSED);
         outputs.push(output);
     }
     assert!(outputs[1..] == quarter[..]);
-    thread::sleep(PACE);
+    settle(&chain);
     chain.import_preset(0, &unity).unwrap();
     let mut outputs = Vec::new();
     for _ in 0..9 {
-        let (played, output) = callback(&mut endpoint, &ones());
+        let (played, output) = callback(&chain, &mut endpoint, &ones());
         assert_eq!(played, PROCESSED);
         outputs.push(output);
     }
@@ -198,8 +212,8 @@ fn presets_and_factory_presets_apply_while_running() {
         .unwrap();
     chain.prepare_audio(&config).unwrap();
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
-    let play = |endpoint: &mut RealtimeEndpoint| {
-        thread::sleep(PACE);
+    let play = |chain: &Chain, endpoint: &mut RealtimeEndpoint| {
+        settle(chain);
         let mut output = silence(QUANTUM);
         let [left, right] = &mut output;
         let played = endpoint
@@ -215,7 +229,7 @@ fn presets_and_factory_presets_apply_while_running() {
         (played, output)
     };
     for index in 0..3 {
-        let (played, output) = play(&mut endpoint);
+        let (played, output) = play(&chain, &mut endpoint);
         if index > 0 {
             assert_eq!(
                 (played, output),
@@ -223,15 +237,15 @@ fn presets_and_factory_presets_apply_while_running() {
             );
         }
     }
-    thread::sleep(PACE);
+    settle(&chain);
     chain
         .load_discovered_preset(0, &PresetLocation::Plugin, Some("quarter"))
         .unwrap();
     // The quantum submitted before the change plays first.
-    assert_eq!(play(&mut endpoint).1[0], vec![1.0; QUANTUM]);
+    assert_eq!(play(&chain, &mut endpoint).1[0], vec![1.0; QUANTUM]);
     for _ in 0..3 {
         assert_eq!(
-            play(&mut endpoint),
+            play(&chain, &mut endpoint),
             (PROCESSED, [vec![0.25; QUANTUM], vec![0.25; QUANTUM]])
         );
     }
@@ -248,7 +262,7 @@ fn a_latency_change_starts_a_new_generation() {
     let fresh = chain.save_state(0, StatePurpose::Project).unwrap();
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
     for index in 0..20 {
-        callback(&mut endpoint, &sine(index));
+        callback(&chain, &mut endpoint, &sine(index));
     }
     // The resync's reset applies the announced latency, which the new generation reports.
     assert_eq!(chain.resync_realtime().unwrap(), (CHANGED + QUANTUM) as u32);
@@ -256,7 +270,7 @@ fn a_latency_change_starts_a_new_generation() {
     let mut old_inputs: Vec<Stereo> = (20..32).map(sine).collect();
     let mut old_outputs = Vec::new();
     for (index, input) in old_inputs.iter().enumerate() {
-        let (played, output) = callback(&mut endpoint, input);
+        let (played, output) = callback(&chain, &mut endpoint, input);
         assert_eq!(played, if index == 0 { PRIMING } else { PROCESSED });
         if index > 0 {
             old_outputs.push(output);
@@ -278,18 +292,10 @@ fn a_latency_change_starts_a_new_generation() {
     let mut outputs = Vec::new();
     let started_waiting = Instant::now();
     let mut index = 32;
-    while !restoring.is_finished() || played.len() < 8 || played.last() != Some(&PROCESSED) {
+    while !restoring.is_finished() {
         assert!(started_waiting.elapsed() < Duration::from_secs(30));
         let input = sine(index);
-        let (output, samples) = callback(&mut endpoint, &input);
-        played.push(output);
-        inputs.push(input);
-        outputs.push(samples);
-        index += 1;
-    }
-    for _ in 0..8 {
-        let input = sine(index);
-        let (output, samples) = callback(&mut endpoint, &input);
+        let (output, samples) = paced(&mut endpoint, &input);
         played.push(output);
         inputs.push(input);
         outputs.push(samples);
@@ -297,6 +303,22 @@ fn a_latency_change_starts_a_new_generation() {
     }
     let (chain, restored) = restoring.join().unwrap();
     restored.unwrap();
+    let mut ready = played.len() >= 8 && played.last() == Some(&PROCESSED);
+    let mut call = |index: usize| {
+        let input = sine(index);
+        let (output, samples) = callback(&chain, &mut endpoint, &input);
+        played.push(output);
+        inputs.push(input);
+        outputs.push(samples);
+        played.len() >= 8 && output == PROCESSED
+    };
+    while !ready {
+        ready = call(index);
+        index += 1;
+    }
+    for index in index..index + 8 {
+        call(index);
+    }
     assert_eq!(chain.latency(), LATENCY as u32);
     // The old generation plays until the replacement, then the fallback, then the new one.
     let priming = played.iter().position(|&output| output == PRIMING).unwrap();
@@ -336,18 +358,16 @@ fn a_resync_after_an_overflow_plays_the_offline_output_without_a_stop() {
     assert!(matches!(chain.resync_realtime(), Err(Error::NotPrepared)));
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
     for index in 0..=STALL_AT {
-        callback(&mut endpoint, &sine(index));
+        callback(&chain, &mut endpoint, &sine(index));
     }
     stall.wait_until_entered();
     for index in STALL_AT + 1..STALL_AT + 4 {
-        callback(&mut endpoint, &sine(index));
+        serve(&mut endpoint, &sine(index), &[], &Events::new());
     }
+    // Released once the last quantum it holds is past its deadline.
+    thread::sleep(DEADLINE);
     drop(stall);
-    let started_waiting = Instant::now();
-    while chain.realtime_status().unwrap().late < 3 {
-        assert!(started_waiting.elapsed() < Duration::from_secs(10));
-        thread::sleep(PACE);
-    }
+    wait_for(&chain, |status| status.late >= 3);
     let status = chain.realtime_status().unwrap();
     assert!(status.resync && status.overflows == 1, "{status:?}");
 
@@ -358,7 +378,7 @@ fn a_resync_after_an_overflow_plays_the_offline_output_without_a_stop() {
         (first..first + 12).map(sine),
     );
     for (offset, index) in (first..first + 13).enumerate() {
-        let (played, output) = callback(&mut endpoint, &sine(index));
+        let (played, output) = callback(&chain, &mut endpoint, &sine(index));
         if offset == 0 {
             assert_eq!(played, PRIMING);
             continue;
@@ -417,19 +437,13 @@ fn a_missed_outputs_events_arrive_at_offset_0_of_a_later_callback_and_are_counte
     let mut played = Vec::new();
     // The quantum the delay fixture holds up is missed, and the helper completes it later.
     for _ in 0..=STALL_AT {
-        thread::sleep(PACE);
+        settle(&chain);
         played.push(serve(&mut endpoint, &silent, &[], &notes));
     }
     stall.wait_until_entered();
-    thread::sleep(PACE);
     played.push(serve(&mut endpoint, &silent, &[], &notes));
     drop(stall);
-    let started_waiting = Instant::now();
-    while chain.realtime_status().unwrap().completions < played.len() as u64 {
-        assert!(started_waiting.elapsed() < Duration::from_secs(10));
-        thread::sleep(PACE);
-    }
-    thread::sleep(PACE);
+    wait_for(&chain, |status| status.completions >= played.len() as u64);
     played.push(serve(&mut endpoint, &silent, &[], &notes));
     // The chain's notes reach the routing fixture late by the delay fixture's latency, 480
     // frames: three quanta and 101 frames. So from the fifth quantum on, each one's own events
@@ -515,19 +529,19 @@ fn notes_the_application_received_end_after_a_resync() {
         Event::new(10, EventData::NoteOff(note(6, 65))).on_port(1),
     ]);
     let silent = silence(QUANTUM);
-    thread::sleep(PACE);
+    settle(&chain);
     serve(&mut endpoint, &silent, &[], &starts);
-    thread::sleep(PACE);
+    settle(&chain);
     let (_, _, produced) = serve(&mut endpoint, &silent, &[], &ends);
     assert_eq!(produced.len(), 6, "{produced:?}");
-    thread::sleep(PACE);
+    settle(&chain);
     let (_, _, produced) = serve(&mut endpoint, &silent, &[], &Events::new());
     // The system exclusive message comes back too.
     assert_eq!(produced.len(), 3, "{produced:?}");
     assert!(produced.iter().any(|event| event == sysex), "{produced:?}");
 
     chain.resync_realtime().unwrap();
-    thread::sleep(PACE);
+    settle(&chain);
     let (played, _, produced) = serve(&mut endpoint, &silent, &[], &Events::new());
     assert_eq!(played, PRIMING);
     assert_eq!(
@@ -539,7 +553,7 @@ fn notes_the_application_received_end_after_a_resync() {
     );
     // The reset under the resync ends, by key, the notes the slot sent, in the new
     // generation's first output.
-    thread::sleep(PACE);
+    settle(&chain);
     let (played, _, produced) = serve(&mut endpoint, &silent, &[], &Events::new());
     assert_eq!(played, PROCESSED);
     assert_eq!(
@@ -549,15 +563,15 @@ fn notes_the_application_received_end_after_a_resync() {
             Event::new(0, EventData::NoteOff(Note::new(0, 64, 0.0))),
         ]
     );
-    thread::sleep(PACE);
+    settle(&chain);
     let (played, _, produced) = serve(&mut endpoint, &silent, &[], &Events::new());
     assert_eq!((played, produced), (PROCESSED, Events::new()));
 
     // A new generation's first callback that fails leaves the note offs to the next one that
     // returns Ok, so an application that reads `produced` only then still ends the notes.
-    thread::sleep(PACE);
+    settle(&chain);
     serve(&mut endpoint, &silent, &[], &starts);
-    thread::sleep(PACE);
+    settle(&chain);
     let (played, _, _) = serve(&mut endpoint, &silent, &[], &Events::new());
     assert_eq!(played, PROCESSED);
     chain.resync_realtime().unwrap();
@@ -565,7 +579,7 @@ fn notes_the_application_received_end_after_a_resync() {
     let mut output = silence(QUANTUM);
     let [left, right] = &mut output;
     let mut produced = Events::for_block();
-    thread::sleep(PACE);
+    settle(&chain);
     let failed = endpoint.process_audio_f32(
         &BlockContext::new(QUANTUM),
         &[&silent[0], &silent[1]],
@@ -576,7 +590,7 @@ fn notes_the_application_received_end_after_a_resync() {
     );
     assert!(matches!(failed, Err(Error::Input { .. })), "{failed:?}");
     assert_eq!(produced, Events::new());
-    thread::sleep(PACE);
+    settle(&chain);
     let (played, _, produced) = serve(&mut endpoint, &silent, &[], &Events::new());
     assert_eq!(played, RESYNC);
     assert_eq!(produced.len(), 4, "{produced:?}");
@@ -639,19 +653,19 @@ fn a_slot_prepared_again_drops_its_restart_request() {
     // While the endpoint runs, the stream goes on through the request and the replacement, and
     // a request of the new instance waits too.
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
-    thread::sleep(PACE);
+    settle(&chain);
     serve(&mut endpoint, &sine(0), &restart, &Events::new());
     for index in 1..4 {
-        assert_eq!(callback(&mut endpoint, &sine(index)).0, PROCESSED);
+        assert_eq!(callback(&chain, &mut endpoint, &sine(index)).0, PROCESSED);
     }
     assert!(restart_required(&mut chain));
-    thread::sleep(PACE);
+    settle(&chain);
     chain.reprepare_slot(0).unwrap();
     assert!(!restart_required(&mut chain));
-    thread::sleep(PACE);
+    settle(&chain);
     serve(&mut endpoint, &sine(4), &restart, &Events::new());
     for index in 5..9 {
-        assert_eq!(callback(&mut endpoint, &sine(index)).0, PROCESSED);
+        assert_eq!(callback(&chain, &mut endpoint, &sine(index)).0, PROCESSED);
     }
     assert!(restart_required(&mut chain));
     let status = chain.realtime_status().unwrap();

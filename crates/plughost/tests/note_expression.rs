@@ -1,7 +1,7 @@
 //! Notes with IDs and the expression of single notes, in CLAP and VST3, through real helper
 //! processes: the synth fixture plays overlapping notes on one key and their tuning and pressure
 //! from the samples they arrive at, and the routing fixture passes them on to the next slot and
-//! the application. Build the helper and the test plugins first (see `support`).
+//! the application. Build the helper and the test plugins first.
 
 use std::f64::consts::TAU;
 

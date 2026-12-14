@@ -1,5 +1,5 @@
 //! Offline rendering at every common sample rate and at block sizes that do and do not divide the
-//! input, through real helpers. Build the helper and the test plugins first (see `support`).
+//! input, through real helpers. Build the helper and the test plugins first.
 
 use plughost::{
     BlockContext, Chain, Event, Events, Layout, PluginFormat, RenderOptions, SampleFormat,

@@ -29,9 +29,10 @@ fn entry(name: &str) -> Command {
     command
 }
 
-/// The process a hanging fixture starts as its descendant.
+/// Not a test: the process a hanging fixture starts as its descendant, in the scan tree tests.
+/// Run without their environment, as `--include-ignored` runs it, it does nothing.
 #[test]
-#[ignore = "subprocess entry point invoked by the scan tests"]
+#[ignore = "child process entry; run by the hanging scan fixture in the scan tree tests"]
 fn lifetime_descendant() {
     let Some(root) = std::env::var_os(LIFETIME_DIR) else {
         return;
@@ -46,9 +47,11 @@ fn lifetime_descendant() {
     }
 }
 
-/// The application process that scans a hanging fixture and ends the scan as `ending` says.
+/// Not a test: the application process that scans a hanging fixture and ends the scan as
+/// `ending` says, which the scan tree tests start. Run without their environment, as
+/// `--include-ignored` runs it, it does nothing.
 #[test]
-#[ignore = "subprocess entry point invoked by the scan tests"]
+#[ignore = "child process entry; run by the scan tree tests"]
 fn lifetime_scan_parent() {
     let (Some(root), Ok(format), Ok(ending)) = (
         std::env::var_os(LIFETIME_DIR),
@@ -235,7 +238,7 @@ fn scan_tree(format: &str, ending: &str) {
 macro_rules! scan_tree_tests {
     ($($name:ident: $format:literal, $ending:literal;)*) => {$(
         #[test]
-        #[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+        #[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
         fn $name() {
             scan_tree($format, $ending);
         }
@@ -254,7 +257,7 @@ scan_tree_tests! {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn idle_exit_and_recovery_are_observed_without_requests() {
     let mut chain = support::spawn(&[routing(PluginFormat::Vst3)]);
     let first = chain.helper_monitor();

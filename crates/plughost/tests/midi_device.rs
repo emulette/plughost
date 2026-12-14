@@ -1,10 +1,9 @@
 //! A MIDI input port joined to a realtime endpoint as an application joins them, through a CoreMIDI
 //! virtual source the test makes: the callback takes the messages that arrived before it started,
 //! each at the offset in its quantum where it arrived in the previous one, on the clock the
-//! callback reads too. Build the helper and the test plugins first (see `support`).
+//! callback reads too. Build the helper and the test plugins first.
 #![cfg(target_os = "macos")]
 
-use std::thread;
 use std::time::Instant;
 
 use midir::os::unix::VirtualOutput;
@@ -13,7 +12,7 @@ use plughost_device::{MidiInput, quantum_offset};
 
 mod support;
 
-use support::realtime::{PACE, QUANTUM, silence, started};
+use support::realtime::{QUANTUM, WAIT, settle, silence, started};
 use support::{spawn, synth};
 
 const RATE: f64 = 48_000.0;
@@ -41,9 +40,10 @@ fn a_note_from_a_midi_input_sounds_where_it_arrived_in_the_next_quantum_latency_
     let mut taken = None;
     let mut outputs = Vec::new();
     let mut produced = Events::for_block();
+    let deadline = Instant::now() + WAIT;
     for index in 0.. {
-        assert!(index < 1000, "the note did not arrive");
-        thread::sleep(PACE);
+        assert!(Instant::now() < deadline, "the note did not arrive");
+        settle(&chain);
         let start = Instant::now();
         let mut events = Events::for_block();
         while let Some(message) = receiver.pop_before(start) {

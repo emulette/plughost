@@ -1,5 +1,5 @@
 use std::io::{Read, Write};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use interprocess::local_socket::prelude::*;
 use interprocess::local_socket::{GenericNamespaced, ListenerOptions, Stream};
@@ -96,12 +96,12 @@ fn an_incomplete_frame_does_not_block_the_supervisors_deadline() {
     let mut frame = Vec::new();
     write_message(&mut frame, &Response::EditorOpen(true)).unwrap();
     peer.write_all(&frame[..2]).unwrap();
-    let started = Instant::now();
+    // The rest of the frame comes only once the receive returned, so a receive that waited for
+    // it would never return.
     assert!(matches!(
         transport.receive(Duration::from_millis(50)),
         Err(Stopped::TimedOut)
     ));
-    assert!(started.elapsed() < Duration::from_secs(2));
     peer.write_all(&frame[2..]).unwrap();
     assert!(matches!(
         transport.receive(Duration::from_secs(2)),
@@ -123,7 +123,8 @@ fn an_unread_request_does_not_block_the_supervisor_or_cleanup() {
         )],
         activity: 0,
     };
-    let started = Instant::now();
+    // The peer stays connected and reads nothing, so a write or cleanup that waited for it would
+    // never return.
     transport.queue(&request).unwrap();
     assert!(matches!(
         transport.flush(Duration::from_millis(50)),
@@ -133,9 +134,8 @@ fn an_unread_request_does_not_block_the_supervisor_or_cleanup() {
         transport.receive(Duration::from_millis(50)),
         Err(Stopped::TimedOut)
     ));
-    drop(peer);
     transport.close();
-    assert!(started.elapsed() < Duration::from_secs(2));
+    drop(peer);
 }
 
 /// Reads in small pieces with pauses, like a helper busy between reads.

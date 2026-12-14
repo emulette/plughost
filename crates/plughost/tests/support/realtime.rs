@@ -1,17 +1,30 @@
 //! The synthetic audio callback the realtime tests drive an endpoint with.
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
-use plughost::{Chain, FallbackReason, RealtimeConfig, RealtimeEndpoint, RealtimeOutput};
+use plughost::{
+    Chain, FallbackReason, RealtimeConfig, RealtimeEndpoint, RealtimeOutput, RealtimeStatus,
+};
 
 pub const QUANTUM: usize = 128;
 /// The delay fixture's latency, by which it passes its input through.
 pub const LATENCY: usize = 480;
-/// The time the manual driver leaves between callbacks.
+/// The time the manual driver leaves between callbacks while another thread holds the chain in a
+/// call, so that no status tells it how far the helper got: far more than the helper needs for a
+/// quantum.
 pub const PACE: Duration = Duration::from_millis(10);
+/// A quantum at the tests' 48 kHz, rounded up: the deadline of a quantum at one quantum's
+/// latency, after which its completion counts as late.
+pub const DEADLINE: Duration =
+    Duration::from_nanos((QUANTUM as u64 * 1_000_000_000).div_ceil(48_000));
 /// The process call the `stall-in-process` fixture holds up, counted from 0.
 pub const STALL_AT: usize = 8;
 /// The delay fixture's gain parameter.
 pub const GAIN: u64 = 0;
+/// How long a test waits for the helper to reach a state before it fails.
+pub const WAIT: Duration = Duration::from_secs(30);
+/// How often a waiting test reads the endpoint's status.
+pub const POLL: Duration = Duration::from_millis(1);
 
 pub const PRIMING: RealtimeOutput = RealtimeOutput::Fallback(FallbackReason::Priming);
 pub const RESYNC: RealtimeOutput = RealtimeOutput::Fallback(FallbackReason::Resync);
@@ -37,4 +50,27 @@ pub fn started(chain: &mut Chain, config: &RealtimeConfig) -> RealtimeEndpoint {
     let endpoint = chain.realtime_endpoint(config).unwrap();
     chain.start_realtime().unwrap();
     endpoint
+}
+
+/// Polls the chain's endpoint status until `done` holds.
+pub fn wait_for(chain: &Chain, done: impl Fn(&RealtimeStatus) -> bool) {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let status = chain.realtime_status().unwrap();
+        if done(&status) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{status:?}");
+        thread::sleep(POLL);
+    }
+}
+
+/// Waits until the helper has completed every quantum the endpoint submitted, which the manual
+/// driver does before a callback that is to play its output, and before a control call that is
+/// to apply from the next quantum on. The status shows no stall exactly when no submitted quantum
+/// is outstanding, or the endpoint does not run.
+pub fn settle(chain: &Chain) {
+    if chain.realtime_status().is_some() {
+        wait_for(chain, |status| status.stalled.is_zero());
+    }
 }

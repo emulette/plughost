@@ -1,7 +1,5 @@
 //! Event ports, routing between slots, MIDI and system exclusive output, and the output budget,
-//! through real helper processes. Build the helper and the test plugins first (see `support`).
-
-use std::thread;
+//! through real helper processes. Build the helper and the test plugins first.
 
 use plughost::{
     AudioBusConfig, AudioDirection, AudioInputRoute, AudioSource, AutomationEvent, BlockContext,
@@ -14,7 +12,7 @@ use plughost::{
 
 mod support;
 
-use support::realtime::{PACE, QUANTUM};
+use support::realtime::{QUANTUM, settle};
 use support::{delay, routing, spawn, synth};
 
 const KEY_CONTROLLER: u8 = 20;
@@ -485,8 +483,8 @@ fn a_chosen_slots_events_take_ports_in_collected_order_and_outlast_failed_blocks
 #[ignore = "needs helper, routing and synth fixtures (.ps1 or .sh build scripts)"]
 fn an_earlier_slots_output_events_reach_the_realtime_callback_at_their_offsets() {
     const ATTEMPTS: usize = 100;
-    let call = |endpoint: &mut RealtimeEndpoint, events: &Events| {
-        thread::sleep(PACE);
+    let call = |chain: &Chain, endpoint: &mut RealtimeEndpoint, events: &Events| {
+        settle(chain);
         let (mut left, mut right) = ([0.0f32; QUANTUM], [0.0f32; QUANTUM]);
         let mut produced = Events::for_block();
         let played = endpoint
@@ -510,7 +508,7 @@ fn an_earlier_slots_output_events_reach_the_realtime_callback_at_their_offsets()
         // at their offsets.
         let mut slots = None;
         for _ in 0..ATTEMPTS {
-            let (played, produced, events) = call(&mut endpoint, &events);
+            let (played, produced, events) = call(&chain, &mut endpoint, &events);
             assert!(produced.is_empty(), "{format:?}");
             assert_eq!(events.len(), 1, "{format:?}");
             match played {
@@ -948,7 +946,7 @@ fn the_realtime_endpoint_counts_the_events_refused_past_the_output_budget() {
         let flood = Events::from_iter([Event::sysex(0, &FLOOD)]);
         let mut processed = false;
         for _ in 0..ATTEMPTS {
-            thread::sleep(PACE);
+            settle(&chain);
             let (mut left, mut right) = ([0.0f32; QUANTUM], [0.0f32; QUANTUM]);
             let played = endpoint
                 .process_audio_f32(
@@ -1482,7 +1480,7 @@ fn an_earlier_slots_events_stand_beside_the_output_audio_offline_and_in_realtime
     let mut endpoint = support::realtime::started(&mut chain, &RealtimeConfig::new(QUANTUM));
     let mut previous = None;
     for _ in 0..100 {
-        thread::sleep(PACE);
+        settle(&chain);
         let (mut left, mut right) = ([0.0f32; QUANTUM], [0.0f32; QUANTUM]);
         let played = endpoint
             .process_audio_f32(

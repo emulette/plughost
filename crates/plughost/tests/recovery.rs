@@ -1,5 +1,5 @@
 //! Recovering a chain in a new helper from the application's last saved states. Build the helper
-//! and the test plugins first (see `support`).
+//! and the test plugins first.
 
 use plughost::{Chain, Error, Events, FailureKind, PluginFormat, StatePurpose};
 

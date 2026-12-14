@@ -1,4 +1,5 @@
 use super::*;
+use crate::file::errors::EventsOverOutput;
 use crate::{
     BlockContext, Event, EventData, Events, RenderOptions, RenderStatus, Tail, TailPolicy,
 };
@@ -197,17 +198,39 @@ fn smpte_quarter_notes_follow_the_tempo() {
     assert_eq!(quarters, [Some(0.0), Some(2.0), Some(3.0)]);
 }
 
+/// The problem a [`FileError::Midi`] carries.
+fn problem(error: Box<dyn std::error::Error + Send + Sync>) -> MidiProblem {
+    *error
+        .downcast::<MidiProblem>()
+        .unwrap_or_else(|error| panic!("not a MIDI problem: {error:?}"))
+}
+
 #[test]
 fn a_file_that_holds_no_one_song_is_refused() {
     let track = vec![(0, end())];
     let refused = |file: Vec<u8>| match Song::read(&file, 48_000, DEFAULT_TEMPO) {
-        Err(FileError::Midi(error)) => error.to_string(),
+        Err(FileError::Midi(error)) => problem(error),
         other => panic!("read {other:?}"),
     };
-    assert!(refused(smf(2, 96, std::slice::from_ref(&track))).contains("type 2"));
-    assert!(refused(smf(0, 0, std::slice::from_ref(&track))).contains("division"));
-    assert!(refused(smf(0, 96, &[vec![(0, tempo(0)), (0, end())]])).contains("tempo"));
-    assert!(refused(smf(0, 96, &[vec![(0, meter(4, 16)), (0, end())]])).contains("4 and 16"));
+    assert!(matches!(
+        refused(smf(2, 96, std::slice::from_ref(&track))),
+        MidiProblem::Sequential
+    ));
+    assert!(matches!(
+        refused(smf(0, 0, std::slice::from_ref(&track))),
+        MidiProblem::Division
+    ));
+    assert!(matches!(
+        refused(smf(0, 96, &[vec![(0, tempo(0)), (0, end())]])),
+        MidiProblem::Tempo
+    ));
+    assert!(matches!(
+        refused(smf(0, 96, &[vec![(0, meter(4, 16)), (0, end())]])),
+        MidiProblem::Meter {
+            numerator: 4,
+            power: 16
+        }
+    ));
     assert!(matches!(
         Song::read(b"RIFF", 48_000, DEFAULT_TEMPO),
         Err(FileError::Midi(_))
@@ -275,7 +298,7 @@ fn a_division_of_minus_128_frames_a_second_is_refused() {
     for file in [rmid(&file), file] {
         match Song::read(&file, 48_000, DEFAULT_TEMPO) {
             Err(FileError::Midi(error)) => {
-                assert!(error.to_string().contains("frame rate"), "{error}");
+                assert!(matches!(problem(error), MidiProblem::FrameRate));
             }
             other => panic!("read {other:?}"),
         }
@@ -295,17 +318,17 @@ fn a_division_of_minus_128_frames_a_second_is_refused() {
 #[test]
 fn a_song_past_the_quarter_notes_or_bars_a_transport_counts_is_refused() {
     let refused = |file: Vec<u8>| match Song::read(&file, 1000, DEFAULT_TEMPO) {
-        Err(FileError::Midi(error)) => error.to_string(),
+        Err(FileError::Midi(error)) => problem(error),
         other => panic!("read {other:?}"),
     };
     // One tick a quarter note: 2^32 quarter notes of a microsecond, past any change.
     let mut track = vec![(0, tempo(1))];
     track.extend((0..16).map(|_| (0x1000_0000 - 1, vec![0xB0, 1, 0])));
     track.push((16, end()));
-    assert!(refused(smf(0, 1, &[track])).contains("quarter notes"));
+    assert!(matches!(refused(smf(0, 1, &[track])), MidiProblem::Length));
     // Bars of an 8192th of a quarter note: 2^31 of them in 262_144 quarter notes.
     let track = vec![(0, meter(1, 15)), (262_144, end())];
-    assert!(refused(smf(0, 1, &[track])).contains("bars"));
+    assert!(matches!(refused(smf(0, 1, &[track])), MidiProblem::Length));
 }
 
 fn impulses() -> Impulses {
@@ -477,7 +500,7 @@ fn a_song_longer_than_a_wav_file_holds_is_refused_before_it_renders() {
         ..MidiOptions::default()
     };
     match render(&mut instrument, &input, &output, None, &options) {
-        Err(FileError::Midi(error)) => assert!(error.to_string().contains("RF64 file")),
+        Err(FileError::Midi(error)) => assert!(matches!(problem(error), MidiProblem::WavLength)),
         other => panic!("rendered {other:?}"),
     }
     assert_eq!(instrument.processed, 0);
@@ -775,7 +798,7 @@ fn events_files_that_cannot_be_written_are_refused_before_the_render() {
     }
     for path in same {
         match refused(&path, OutputEvents::Chain) {
-            FileError::Write(error) => assert!(error.to_string().contains("is the output file")),
+            FileError::Write(error) => assert!(error.is::<EventsOverOutput>(), "{error:?}"),
             other => panic!("{path:?}: {other:?}"),
         }
     }
@@ -801,7 +824,7 @@ fn events_files_that_cannot_be_written_are_refused_before_the_render() {
         Some(&file),
         &MidiOptions::default(),
     ) {
-        Err(FileError::Write(error)) => assert!(error.to_string().contains("is the output file")),
+        Err(FileError::Write(error)) => assert!(error.is::<EventsOverOutput>(), "{error:?}"),
         other => panic!("{other:?}"),
     }
     assert_eq!(echo.processed, 0);

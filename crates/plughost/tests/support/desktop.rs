@@ -181,6 +181,11 @@ fn on_screen() -> Vec<(u32, f64)> {
         .collect()
 }
 
+/// How long a check that something did not happen waits before it looks: the window server,
+/// Launch Services and the helper's event loop each act on a change a while after it, and none
+/// of them tells when nothing more is pending.
+pub const QUIET: Duration = Duration::from_millis(300);
+
 /// Waits until `check` holds, with the chain's editor state polled so the helper serves requests.
 pub fn wait(chain: &mut Chain, mut check: impl FnMut(&mut Chain) -> bool, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(5);

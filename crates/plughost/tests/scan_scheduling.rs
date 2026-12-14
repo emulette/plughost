@@ -8,15 +8,20 @@ mod regressions;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use interprocess::local_socket::prelude::*;
 use interprocess::local_socket::{GenericNamespaced, Stream};
-use plughost::{ScanOutcome, Scanner};
+use plughost::{ScanControl, ScanEvent, ScanOutcome, ScanStage, ScanTarget, Scanner};
 use plughost_core::ipc::{
     HELPER_VARIABLE, Hello, MessageReader, MessageWriter, PROTOCOL_VERSION, Request, Response,
 };
+
+/// How long a helper may take to reach a gate or marker before the test fails: long enough for a
+/// loaded machine to start a freshly copied executable.
+const REACH: Duration = Duration::from_secs(30);
 
 fn main() {
     let args: Vec<_> = std::env::args().collect();
@@ -103,7 +108,9 @@ fn peer(name: &str, token: u64) {
                     std::process::id().to_string(),
                 )
                 .unwrap();
-                let deadline = Instant::now() + Duration::from_secs(5);
+                // Outlasts the test's own waits, and ends a helper whose test failed before
+                // releasing it.
+                let deadline = Instant::now() + 2 * REACH;
                 while !gate.join("release").exists() && !bundle.with_extension("release").exists() {
                     assert!(
                         Instant::now() < deadline,
@@ -179,34 +186,62 @@ fn scheduling(jobs: Option<usize>) {
     if let Some(jobs) = jobs {
         scanner = scanner.jobs(jobs);
     }
-    let worker = thread::spawn(move || scanner.scan(&|_| {}).unwrap());
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while !first.with_extension("started").exists() && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(5));
+    // Each bundle's helper start and its outcome, in the order the scan reported them.
+    let reported = Arc::new(Mutex::new(Vec::new()));
+    let recorded = reported.clone();
+    let worker = thread::spawn(move || {
+        scanner
+            .scan_controlled(&ScanControl::default(), &|event| {
+                let entry = match event {
+                    ScanEvent::Progress {
+                        item,
+                        stage: ScanStage::StartingHelper,
+                    } => match &item.target {
+                        ScanTarget::Bundle(path) => (path.clone(), "started"),
+                        _ => return,
+                    },
+                    ScanEvent::BundleFinished(scan) => (scan.path.clone(), "finished"),
+                    _ => return,
+                };
+                recorded.lock().unwrap().push(entry);
+            })
+            .unwrap()
+    });
+    let reached = |path: &Path| {
+        let deadline = Instant::now() + REACH;
+        while !path.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "{} was never reached",
+                path.display()
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    reached(&first.with_extension("started"));
+    // With two jobs, the second helper starts while the first one is held.
+    if jobs == Some(2) {
+        reached(&second.with_extension("started"));
     }
-    let first_started = first.with_extension("started").exists();
-    // Keep the first helper blocked. A second worker has ample time to launch if enabled.
-    let deadline = Instant::now()
-        + if jobs == Some(2) {
-            Duration::from_secs(3)
-        } else {
-            Duration::from_millis(300)
-        };
-    while !second.with_extension("started").exists() && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(5));
-    }
-    let overlapped = second.with_extension("started").exists();
     fs::write(root.join("release"), []).unwrap();
     let catalog = worker.join().unwrap();
-    let both_completed = catalog.bundles.len() == 2
-        && catalog
+    assert_eq!(catalog.bundles.len(), 2);
+    assert!(
+        catalog
             .bundles
             .iter()
-            .all(|s| matches!(&s.outcome, ScanOutcome::Found(classes) if classes.is_empty()));
-    assert!(first_started && both_completed);
+            .all(|s| matches!(&s.outcome, ScanOutcome::Found(classes) if classes.is_empty()))
+    );
+    let reported = reported.lock().unwrap();
+    let position = |path: &Path, what: &str| {
+        reported
+            .iter()
+            .position(|(reported, kind)| reported == path && *kind == what)
+            .unwrap()
+    };
     assert_eq!(
-        overlapped,
+        position(&second, "started") < position(&first, "finished"),
         jobs == Some(2),
-        "jobs={jobs:?}: native helper admissions overlapped"
+        "jobs={jobs:?}: native helper admissions overlapped: {reported:?}"
     );
 }

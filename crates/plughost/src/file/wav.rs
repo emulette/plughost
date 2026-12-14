@@ -787,7 +787,7 @@ mod tests {
         assert!(matches!(writer.data, Data::Rf64(_)));
         match writer.write(&frame) {
             Err(FileError::Write(error)) => {
-                assert!(error.to_string().contains("RF64 file"), "{error}");
+                assert!(error.is::<OutputLength>(), "{error:?}");
             }
             other => panic!("wrote {other:?}"),
         }

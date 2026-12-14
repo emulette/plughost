@@ -1,9 +1,9 @@
 //! Isolated realtime processing through real helper processes, driven by a synthetic audio
 //! callback: each callback hands one quantum to the helper and plays the output of the quantum
-//! submitted `latency` callbacks before, or the fallback. The manual driver leaves the helper far
-//! more time than it needs for each quantum; the paced smoke test calls back at the audio rate
-//! and skips ahead when it falls behind, as audio devices do, without asserting how many quanta
-//! missed. Build the helper and the test plugins first (see `support`).
+//! submitted `latency` callbacks before, or the fallback. The manual driver calls back once the
+//! helper has completed every quantum submitted before; the paced smoke test calls back at the
+//! audio rate and skips ahead when it falls behind, as audio devices do, without asserting how
+//! many quanta missed. Build the helper and the test plugins first.
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,7 +16,9 @@ use plughost::{
 
 mod support;
 
-use support::realtime::{LATENCY, PACE, QUANTUM, STALL_AT, Stereo, silence, sine, started};
+use support::realtime::{
+    DEADLINE, LATENCY, PACE, QUANTUM, STALL_AT, Stereo, settle, silence, sine, started, wait_for,
+};
 use support::{delay, delay_variant, prepare, routing, spawn, spawn_with, stereo_config};
 
 /// Serves one callback in the endpoint's quantum, or in the input's length.
@@ -46,9 +48,14 @@ fn automate(
     (played, output)
 }
 
-/// One callback of the manual driver.
-fn callback(endpoint: &mut RealtimeEndpoint, input: &Stereo) -> (RealtimeOutput, Stereo) {
-    thread::sleep(PACE);
+/// One callback of the manual driver, once the chain's helper has completed the quanta submitted
+/// before.
+fn callback(
+    chain: &Chain,
+    endpoint: &mut RealtimeEndpoint,
+    input: &Stereo,
+) -> (RealtimeOutput, Stereo) {
+    settle(chain);
     serve(endpoint, input)
 }
 
@@ -103,8 +110,9 @@ fn offline_equivalence(plugin: PluginRef, plugin_latency: usize) {
         .unwrap();
     let whole = (plugin_latency + 2 * QUANTUM) as u32;
     assert_eq!(chain.start_realtime().unwrap(), whole);
+    let deadline = 2 * DEADLINE;
     for index in 0..CALLBACKS {
-        let (played, output) = callback(&mut endpoint, &sine(index));
+        let (played, output) = callback(&chain, &mut endpoint, &sine(index));
         if index < 2 {
             assert_eq!(played, RealtimeOutput::Fallback(FallbackReason::Priming));
             assert_eq!(output, silence(QUANTUM));
@@ -112,10 +120,10 @@ fn offline_equivalence(plugin: PluginRef, plugin_latency: usize) {
             continue;
         }
         assert_eq!(played, RealtimeOutput::Processed, "callback {index}");
-        // The helper completed the quantum well before the callback that played it.
+        // The helper completed the quantum within the endpoint's latency.
         let completion = endpoint.last_completion().unwrap();
         assert!(
-            completion > Duration::ZERO && completion < PACE,
+            completion > Duration::ZERO && completion <= deadline,
             "{completion:?}"
         );
         assert_eq!(output, expected[index - 2], "callback {index}");
@@ -132,13 +140,13 @@ fn offline_equivalence(plugin: PluginRef, plugin_latency: usize) {
         (CALLBACKS as u64, CALLBACKS as u64 - 2, 0, 0)
     );
     assert_eq!(status.latency, whole);
-    // The worker completed every quantum the endpoint played, each well within a callback.
+    // The worker completed every quantum the endpoint played, each within its latency.
     assert!(status.completions >= status.processed);
-    assert!(status.longest_completion < PACE);
+    assert!(status.longest_completion <= deadline);
     assert!(status.completion_time >= status.longest_completion);
     chain.stop_realtime().unwrap();
     assert_eq!(
-        callback(&mut endpoint, &sine(0)).0,
+        callback(&chain, &mut endpoint, &sine(0)).0,
         RealtimeOutput::Fallback(FallbackReason::Stopped)
     );
 }
@@ -175,7 +183,7 @@ fn the_dry_fallback_lines_up_with_the_processed_output() {
             _ => {}
         }
         let input = impulses(index);
-        let (output, samples) = callback(&mut endpoint, &input);
+        let (output, samples) = callback(&chain, &mut endpoint, &input);
         played.push(output);
         inputs.push(input);
         outputs.push(samples);
@@ -248,10 +256,12 @@ fn host_bypass_crossfades_under_a_running_endpoint() {
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
     for index in 0..CALLBACKS {
         if index == SWITCH {
+            // The bypass applies from the next quantum the worker takes on.
+            settle(&chain);
             chain.set_host_bypass(0, true).unwrap();
         }
         let input = sine(index);
-        outputs.push(callback(&mut endpoint, &input).1);
+        outputs.push(callback(&chain, &mut endpoint, &input).1);
         inputs.push(input);
     }
     let status = chain.realtime_status().unwrap();
@@ -296,7 +306,7 @@ fn restoring_a_host_bypassed_slot_under_a_running_endpoint_leaves_no_gap() {
                 .unwrap();
         }
         let input = sine(index);
-        outputs.push(callback(&mut endpoint, &input).1);
+        outputs.push(callback(&chain, &mut endpoint, &input).1);
         inputs.push(input);
     }
     assert!(!chain.realtime_status().unwrap().resync);
@@ -351,7 +361,7 @@ fn reconfiguring_the_chain_under_a_running_endpoint_is_refused() {
         .unwrap();
     chain.reprepare_slot(0).unwrap();
     for index in 0..4 {
-        callback(&mut endpoint, &sine(index));
+        callback(&chain, &mut endpoint, &sine(index));
     }
     assert_eq!(chain.realtime_status().unwrap().processed, 3);
 
@@ -362,7 +372,7 @@ fn reconfiguring_the_chain_under_a_running_endpoint_is_refused() {
     assert!(matches!(chain.start_realtime(), Err(Error::NotPrepared)));
     assert_eq!(chain.realtime_status(), None);
     assert_eq!(
-        callback(&mut endpoint, &sine(4)).0,
+        callback(&chain, &mut endpoint, &sine(4)).0,
         RealtimeOutput::Fallback(FallbackReason::Stopped)
     );
 }
@@ -379,12 +389,11 @@ fn a_restart_request_waits_while_the_endpoint_runs() {
         0,
         ParameterChange::new(RESTART_MODE, 0, 0.5),
     )];
-    thread::sleep(PACE);
     automate(&mut endpoint, &sine(0), &automation);
     // The plugin goes on with its current activation, and the request is reported.
     for index in 1..6 {
         assert_eq!(
-            callback(&mut endpoint, &sine(index)).0,
+            callback(&chain, &mut endpoint, &sine(index)).0,
             RealtimeOutput::Processed,
             "callback {index}"
         );
@@ -427,15 +436,15 @@ fn a_callback_of_another_size_resyncs_until_the_endpoint_restarts() {
     prepare(&mut chain);
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
     for index in 0..3 {
-        callback(&mut endpoint, &sine(index));
+        callback(&chain, &mut endpoint, &sine(index));
     }
     let short = sine(3).map(|mut channel| {
         channel.truncate(QUANTUM / 2);
         channel
     });
     let resync = RealtimeOutput::Fallback(FallbackReason::Resync);
-    assert_eq!(callback(&mut endpoint, &short).0, resync);
-    assert_eq!(callback(&mut endpoint, &sine(4)).0, resync);
+    assert_eq!(callback(&chain, &mut endpoint, &short).0, resync);
+    assert_eq!(callback(&chain, &mut endpoint, &sine(4)).0, resync);
     let status = chain.realtime_status().unwrap();
     assert!(status.running && status.resync);
     assert_eq!((status.size_mismatches, status.processed), (1, 2));
@@ -444,11 +453,11 @@ fn a_callback_of_another_size_resyncs_until_the_endpoint_restarts() {
     chain.reset().unwrap();
     chain.start_realtime().unwrap();
     assert_eq!(
-        callback(&mut endpoint, &sine(5)).0,
+        callback(&chain, &mut endpoint, &sine(5)).0,
         RealtimeOutput::Fallback(FallbackReason::Priming)
     );
     assert_eq!(
-        callback(&mut endpoint, &sine(6)).0,
+        callback(&chain, &mut endpoint, &sine(6)).0,
         RealtimeOutput::Processed
     );
     let status = chain.realtime_status().unwrap();
@@ -457,44 +466,41 @@ fn a_callback_of_another_size_resyncs_until_the_endpoint_restarts() {
 }
 
 #[test]
-#[ignore = "needs helper and the slow-process fixture (.ps1 or .sh build scripts)"]
+#[ignore = "needs helper and the stall-in-process fixture (.ps1 or .sh build scripts)"]
 fn the_completion_times_count_the_quanta_the_callback_missed() {
-    /// The fixture sleeps this long in every eighth process call.
-    const SLOW_FOR: Duration = Duration::from_millis(25);
-    /// Longer than a quantum, so a quantum of the slow call's length is late, and shorter than
-    /// the slow call, so the callback after it misses its output.
-    const SLOW_PACE: Duration = Duration::from_millis(4);
-    /// Enough for the callbacks after several slow calls, so one late wake-up of this thread
-    /// does not hide every miss.
-    const CALLBACKS: usize = 40;
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "slow-process", 0x1F)]);
+    let mut stall = support::stall::Stall::new();
+    let mut chain = spawn_with(
+        &[delay_variant(PluginFormat::Clap, "stall-in-process", 0x18)],
+        &stall.identity(),
+        Timeouts::default(),
+    );
     prepare(&mut chain);
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
-    for index in 0..CALLBACKS {
-        // Spun, not slept: a busy runner's sleep can outlast the slow call and hide its miss.
-        let paced = Instant::now() + SLOW_PACE;
-        while Instant::now() < paced {
-            std::hint::spin_loop();
-        }
-        serve(&mut endpoint, &sine(index));
+    for index in 0..=STALL_AT {
+        callback(&chain, &mut endpoint, &sine(index));
     }
-    // The helper finishes the slow call the callback missed after the callbacks stop.
-    let started_waiting = Instant::now();
-    let status = loop {
-        let status = chain.realtime_status().unwrap();
-        if status.longest_completion >= SLOW_FOR && status.completions > status.processed {
-            break status;
-        }
-        assert!(
-            started_waiting.elapsed() < Duration::from_secs(10),
-            "{status:?}"
-        );
-        thread::sleep(PACE);
-    };
+    // The quantum just submitted is the one the helper holds up, so it is older than this.
+    let submitted = Instant::now();
+    stall.wait_until_entered();
+    assert_eq!(
+        serve(&mut endpoint, &sine(STALL_AT + 1)).0,
+        RealtimeOutput::Fallback(FallbackReason::Missed)
+    );
+    // Held past its deadline and past the longest completion of the quanta the callback played.
+    let before = chain.realtime_status().unwrap();
+    thread::sleep(before.longest_completion.max(DEADLINE));
+    let held = submitted.elapsed();
+    drop(stall);
+    // The helper completes the quanta it held after the callbacks stopped.
+    settle(&chain);
+    let status = chain.realtime_status().unwrap();
     assert!(status.missed > 0 && status.late > 0, "{status:?}");
     // The longest completion is one the callback missed: the endpoint never read it, and the
     // helper timed it all the same.
-    assert!(status.longest_completion >= SLOW_FOR, "{status:?}");
+    assert!(
+        status.longest_completion >= held && status.longest_completion > before.longest_completion,
+        "{status:?}"
+    );
     assert!(status.completions > status.processed, "{status:?}");
     assert!(status.completion_time > status.longest_completion);
     chain.stop_realtime().unwrap();
@@ -505,20 +511,13 @@ fn the_completion_times_count_the_quanta_the_callback_missed() {
 fn the_processing_time_is_the_plugins_and_leaves_out_the_helpers_wake_up() {
     /// The fixture spins this long in every process call.
     const BUSY_FOR: Duration = Duration::from_millis(1);
-    /// Longer than the fixture's processing, so outputs are seldom missed.
-    const BUSY_PACE: Duration = Duration::from_millis(4);
     const CALLBACKS: usize = 200;
     let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "busy-process", 0x2D)]);
     prepare(&mut chain);
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
     let (mut processing, mut completion) = (Vec::new(), Vec::new());
     for index in 0..CALLBACKS {
-        // Spun, not slept, as the slow fixture's test paces its callbacks.
-        let paced = Instant::now() + BUSY_PACE;
-        while Instant::now() < paced {
-            std::hint::spin_loop();
-        }
-        if serve(&mut endpoint, &sine(index)).0 != RealtimeOutput::Processed {
+        if callback(&chain, &mut endpoint, &sine(index)).0 != RealtimeOutput::Processed {
             assert_eq!(endpoint.last_processing(), None);
             continue;
         }
@@ -570,12 +569,12 @@ fn a_stalled_plugin_misses_overflows_and_recovers_after_a_restart() {
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
     let mut last = silence(QUANTUM);
     for index in 0..=STALL_AT {
-        last = callback(&mut endpoint, &sine(index)).1;
+        last = callback(&chain, &mut endpoint, &sine(index)).1;
     }
     // The helper holds up the quantum just submitted; the next two callbacks miss its output and
     // the next one's, and the one after finds no free lane.
     stall.wait_until_entered();
-    let (played, output) = callback(&mut endpoint, &sine(9));
+    let (played, output) = serve(&mut endpoint, &sine(9));
     assert_eq!(played, RealtimeOutput::Fallback(FallbackReason::Missed));
     for channel in 0..2 {
         // The fallback ramps from the last sample played down to silence.
@@ -588,22 +587,20 @@ fn a_stalled_plugin_misses_overflows_and_recovers_after_a_restart() {
         assert_eq!(output[channel][QUANTUM - 1], 0.0);
     }
     assert_eq!(
-        callback(&mut endpoint, &sine(10)).0,
+        serve(&mut endpoint, &sine(10)).0,
         RealtimeOutput::Fallback(FallbackReason::Missed)
     );
     assert_eq!(
-        callback(&mut endpoint, &sine(11)).0,
+        serve(&mut endpoint, &sine(11)).0,
         RealtimeOutput::Fallback(FallbackReason::Resync)
     );
     // A busy runner can complete a quantum before the stall past its deadline too.
     let late_before = chain.realtime_status().unwrap().late;
+    // Released once the last of them is past its deadline.
+    thread::sleep(DEADLINE);
     drop(stall);
     // The helper completes the three quanta it holds, each past its deadline.
-    let started_waiting = Instant::now();
-    while chain.realtime_status().unwrap().late < late_before + 3 {
-        assert!(started_waiting.elapsed() < Duration::from_secs(10));
-        thread::sleep(PACE);
-    }
+    wait_for(&chain, |status| status.late >= late_before + 3);
     let status = chain.realtime_status().unwrap();
     assert!(status.resync);
     assert_eq!(
@@ -620,7 +617,7 @@ fn a_stalled_plugin_misses_overflows_and_recovers_after_a_restart() {
     chain.reset().unwrap();
     chain.start_realtime().unwrap();
     for index in 12..16 {
-        let (played, output) = callback(&mut endpoint, &sine(index));
+        let (played, output) = callback(&chain, &mut endpoint, &sine(index));
         let wanted = if index == 12 {
             RealtimeOutput::Fallback(FallbackReason::Priming)
         } else {
@@ -647,16 +644,18 @@ fn a_slow_state_save_does_not_hold_up_the_endpoint() {
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
     // The fixture holds up the first save after it processed.
     for index in 0..2 {
-        callback(&mut endpoint, &sine(index));
+        callback(&chain, &mut endpoint, &sine(index));
     }
     let saving = thread::spawn(move || {
         let state = chain.save_state(0, StatePurpose::Project);
         (chain, state)
     });
-    // The plugin goes on processing while its component saves its state.
+    // The plugin goes on processing while its component saves its state. The saving thread holds
+    // the chain, so the callbacks keep the pace instead of reading its status.
     stall.wait_until_entered();
     for index in 2..10 {
-        let played = callback(&mut endpoint, &sine(index)).0;
+        thread::sleep(PACE);
+        let played = serve(&mut endpoint, &sine(index)).0;
         assert_eq!(played, RealtimeOutput::Processed, "callback {index}");
     }
     drop(stall);
@@ -760,11 +759,7 @@ fn only_an_endpoint_with_midi_learn_passes_unassigned_controllers_to_it() {
                 &mut Events::for_block(),
             )
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while chain.realtime_status().unwrap().completions == 0 {
-            assert!(Instant::now() < deadline, "the quantum did not complete");
-            thread::yield_now();
-        }
+        wait_for(chain, |status| status.completions > 0);
         let learned = learned(chain);
         chain.stop_realtime().unwrap();
         learned

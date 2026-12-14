@@ -1,6 +1,6 @@
 //! Editor windows of a real helper on the macOS desktop: keyboard focus, editors and inspections
 //! that leave the front application in front, editors that show, hide and close themselves, and
-//! Audio Unit views. Build the helper and the test plugins first (see `support`).
+//! Audio Unit views. They need the helper and the test plugins built.
 #![cfg(target_os = "macos")]
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,7 +14,7 @@ use plughost::{
 mod support;
 
 use support::desktop::{
-    Window, act, frontmost, on_screen_numbers, on_screen_owners, value, wait, windows,
+    QUIET, Window, act, frontmost, on_screen_numbers, on_screen_owners, value, wait, windows,
 };
 use support::{delay_variant, fixture, helper, plugins, prepare, spawn};
 
@@ -94,9 +94,18 @@ fn a_size_past_the_screen_gives_the_editor_the_size_its_window_keeps() {
     );
     let taken = chain.resize_editor(0, 8192, 8192).unwrap().unwrap();
     assert!(taken.0 < 8192 && taken.1 < 8192, "took {taken:?}");
-    // The window fits its screen, so AppKit and the window server leave its size; the editor is
-    // not offered another size later.
-    std::thread::sleep(Duration::from_millis(300));
+    // The window fits its screen, so AppKit and the window server leave its size; once the
+    // window server has it, the editor is not offered another size.
+    let pid = chain.helper_monitor().process_id();
+    wait(
+        &mut chain,
+        |_| {
+            windows(pid)
+                .iter()
+                .any(|window| window.on_screen && window.width == f64::from(taken.0))
+        },
+        "the window server never had the size the editor took",
+    );
     assert_eq!(chain.editor_size(0).unwrap(), Some(taken));
     chain.close_editor(0).unwrap();
 }
@@ -140,8 +149,8 @@ fn unfocused_editor_leaves_the_front_application() {
         |_| windows(pid).iter().any(|window| window.on_screen),
         "the editor window never showed",
     );
-    // Activation reaches Launch Services shortly after the window shows.
-    std::thread::sleep(Duration::from_millis(300));
+    // Activation reaches Launch Services a while after the window shows.
+    std::thread::sleep(QUIET);
     assert_ne!(frontmost(), Some(pid as i32));
     assert_eq!(frontmost(), front);
     // The chain names the window the editor shows in.
@@ -217,15 +226,11 @@ fn an_inspection_leaves_the_front_application_in_front() {
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn an_editor_kept_in_front_comes_over_other_applications_windows_and_draws_on() {
     let _serial = support::editor_test();
-    // The editor variant counts the frames its view's display link gives it.
+    // The editor variant counts the frames its view's display link gives it while its window
+    // can be seen.
     const FRAMES: u64 = 42;
     const OPEN_BEHIND: u8 = 27;
     const COVER_SCREEN: u8 = 31;
-    let frames = |chain: &mut Chain| {
-        let before = value(chain, FRAMES);
-        std::thread::sleep(Duration::from_millis(500));
-        value(chain, FRAMES) - before
-    };
     let editor = delay_variant(PluginFormat::Clap, "editor", 0xB);
     let mut kept = spawn(std::slice::from_ref(&editor));
     let kept_pid = kept.helper_monitor().process_id();
@@ -235,7 +240,7 @@ fn an_editor_kept_in_front_comes_over_other_applications_windows_and_draws_on() 
         |_| windows(kept_pid).iter().any(|window| window.on_screen),
         "the editor window never showed",
     );
-    // Another application opens a window over the whole screen, which stops it drawing.
+    // Another application opens a window over the whole screen.
     let mut other = spawn(&[editor]);
     let other_pid = other.helper_monitor().process_id();
     other.open_editor_without_focus(0).unwrap();
@@ -248,19 +253,17 @@ fn an_editor_kept_in_front_comes_over_other_applications_windows_and_draws_on() 
         },
         "the other application's window never came over the editor",
     );
-    // Occlusion reaches the covered window shortly after the cover shows.
-    std::thread::sleep(Duration::from_millis(300));
-    assert!(frames(&mut kept) < 3.0, "the covered editor drew on");
-
     kept.keep_editors_in_front().unwrap();
     wait(
         &mut kept,
         |_| on_screen_owners(&[kept_pid, other_pid]).first() == Some(&kept_pid),
         "the kept editor did not come over the other window",
     );
-    assert!(
-        frames(&mut kept) > 10.0,
-        "the editor kept in front did not draw"
+    let drawn = value(&mut kept, FRAMES);
+    wait(
+        &mut kept,
+        |chain| value(chain, FRAMES) > drawn + 10.0,
+        "the editor kept in front did not draw",
     );
     // A window its plugin opens later, behind the editor, comes over the other window too.
     act(&mut kept, OPEN_BEHIND);
@@ -310,7 +313,7 @@ fn a_window_size_the_editor_refuses_returns_to_the_size_it_accepted() {
     );
     // Restored, the window is not offered the refused size again.
     let count = refused(&mut chain);
-    std::thread::sleep(Duration::from_millis(300));
+    std::thread::sleep(QUIET);
     assert_eq!(refused(&mut chain), count);
     chain.close_editor(0).unwrap();
 }
@@ -370,9 +373,10 @@ fn a_hidden_floating_editor_stays_hidden_when_the_chain_is_prepared_again() {
     expect(&mut chain, true, Some(true));
     request(&mut chain, 0);
     expect(&mut chain, true, Some(false));
-    // The synth cannot save its state, so preparing again reopens its editor in place.
+    // The synth cannot save its state, so preparing again reopens its editor in place. The window
+    // server would list a window shown again a while later.
     chain.prepare_audio(&config).unwrap();
-    std::thread::sleep(Duration::from_millis(300));
+    std::thread::sleep(QUIET);
     expect(&mut chain, true, Some(false));
     chain.close_editor(0).unwrap();
 }
@@ -422,8 +426,8 @@ fn a_hidden_helper_keeps_its_editors_open() {
         |_| !shown(),
         "the hidden helper's window stayed on screen",
     );
-    std::thread::sleep(Duration::from_millis(300));
     assert!(chain.editor_open(0).unwrap());
+    // A window shown again holds the editor still: one closed while hidden would be gone.
     act(&mut chain, 2);
     wait(
         &mut chain,

@@ -1,7 +1,7 @@
 //! Remote editors of a real helper started in remote mode on the macOS desktop. The region is on
 //! the display `PLUGHOST_TEST_DISPLAY` names, or the main display; tests do not create a virtual
-//! display, which leaves load on the system until a restart. Build the helper and the test
-//! plugins first (see `support`).
+//! display, which leaves load on the system until a restart. They need the helper and the test
+//! plugins built.
 #![cfg(target_os = "macos")]
 
 use std::time::{Duration, Instant};
@@ -20,8 +20,8 @@ use plughost::{
 mod support;
 
 use support::desktop::{
-    CGMainDisplayID, act, cursor, display_origin, display_size, frontmost, move_machine_cursor,
-    test_display, value, wait, windows,
+    CGMainDisplayID, QUIET, act, cursor, display_origin, display_size, frontmost,
+    move_machine_cursor, test_display, value, wait, windows,
 };
 use support::{delay_variant, fixture, helper, spawn};
 
@@ -1002,8 +1002,8 @@ fn a_plugin_showing_activating_or_running_a_dialog_leaves_the_helper_behind() {
     let (mut chain, mut session, editor) = shown_editor();
     let pid = chain.helper_monitor().process_id() as i32;
     let behind = |what: &str| {
-        // Activation takes effect a little later.
-        std::thread::sleep(Duration::from_millis(300));
+        // Activation takes effect a while later.
+        std::thread::sleep(QUIET);
         assert_ne!(
             frontmost(),
             Some(pid),
@@ -1930,10 +1930,10 @@ fn the_machines_mouse_over_the_region_does_not_reach_the_editor() {
         (width + 50.0, height + 50.0),
     ] {
         move_machine_cursor(x + dx, y + dy);
-        std::thread::sleep(Duration::from_millis(50));
     }
     move_machine_cursor(back_x, back_y);
-    std::thread::sleep(Duration::from_millis(200));
+    // The helper's event loop would have taken the moves a while after the cursor made them.
+    std::thread::sleep(QUIET);
     assert_eq!(
         (
             value(&mut chain, ENTERED),

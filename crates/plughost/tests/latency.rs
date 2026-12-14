@@ -1,7 +1,7 @@
 //! A plugin's latency is read as it activates and holds until the chain is prepared again or
 //! reset, through real helper processes: a latency change the plugin announces while it
 //! processes is reported, and rendering keeps one alignment. Its tail is read again whenever the
-//! timing is. Build the helper and the test plugins first (see `support`).
+//! timing is. Build the helper and the test plugins first.
 
 use std::time::{Duration, Instant};
 

@@ -1,6 +1,7 @@
 //! Editor windows of a real helper on the desktop: keyboard focus, editors that open without taking
 //! it, window sizes the system corrects, editors that show, hide and close themselves, and windows
-//! that outlast the instance whose editor they show. Build the helper and the test plugins first (see `support`).
+//! that outlast the instance whose editor they show. They need the helper and the test plugins
+//! built.
 #![cfg(target_os = "windows")]
 
 use std::time::{Duration, Instant};
@@ -166,9 +167,9 @@ fn a_hidden_floating_editor_stays_hidden_when_the_chain_is_prepared_again() {
     expect(&mut chain, true, Some(true));
     request(&mut chain, 0);
     expect(&mut chain, true, Some(false));
-    // Preparing a prepared chain stages a fresh instance, whose editor reopens in place.
+    // Preparing a prepared chain stages a fresh instance, whose editor reopens in place, hidden
+    // by the time the call returns: Windows changes a window's visibility as it is asked to.
     chain.prepare_audio(&config).unwrap();
-    std::thread::sleep(Duration::from_millis(300));
     expect(&mut chain, true, Some(false));
     chain.close_editor(0).unwrap();
 }
@@ -280,7 +281,8 @@ fn unfocused_editor_leaves_the_foreground_window() {
             .filter(|window| unsafe { IsWindowVisible(*window) } != 0)
             .ok_or("the editor window never showed")
     });
-    std::thread::sleep(Duration::from_millis(300));
+    // Windows changes the foreground window as it is asked to, so a window that took it would
+    // have it once shown.
     // SAFETY: GetForegroundWindow takes no argument.
     assert_ne!(unsafe { GetForegroundWindow() }, editor);
     // SAFETY: GetForegroundWindow takes no argument.
