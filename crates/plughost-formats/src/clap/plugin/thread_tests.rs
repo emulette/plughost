@@ -25,6 +25,8 @@ fn a_native_call_on_the_wrong_thread_is_counted_and_logged() {
     };
     plugin.reset().unwrap();
     assert_eq!(reports(&mut plugin), 0, "{:?}", plugin.take_diagnostics());
+    // The fixture also logs as a host misbehaving when it is created.
+    let _ = plugin.take_diagnostics();
     {
         let mut engine = lock(&plugin.engine);
         let raw = engine
@@ -38,16 +40,13 @@ fn a_native_call_on_the_wrong_thread_is_counted_and_logged() {
         unsafe { (*raw).reset.unwrap()(raw) };
     }
     assert_eq!(reports(&mut plugin), 1);
-    let wrong: Vec<_> = plugin
-        .take_diagnostics()
-        .records
-        .into_iter()
-        .filter(|record| record.message.starts_with("called on the wrong thread: "))
-        .collect();
-    assert_eq!(wrong.len(), 1);
+    // The one wrong call is logged as the host misbehaving.
+    let records = plugin.take_diagnostics().records;
+    let [wrong] = records.as_slice() else {
+        panic!("{records:?}");
+    };
     assert_eq!(
-        wrong[0].severity,
-        plughost_core::DiagnosticSeverity::HostMisbehaving
+        (wrong.severity, wrong.failure_kind),
+        (plughost_core::DiagnosticSeverity::HostMisbehaving, None)
     );
-    assert_eq!(wrong[0].message, "called on the wrong thread: reset");
 }

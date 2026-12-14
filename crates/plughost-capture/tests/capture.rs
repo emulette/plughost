@@ -84,10 +84,6 @@ impl Frames {
         }
     }
 
-    fn count(&self) -> usize {
-        self.0.lock().unwrap().len()
-    }
-
     fn clear(&self) {
         self.0.lock().unwrap().clear();
     }
@@ -217,19 +213,34 @@ fn a_paused_capture_hands_over_no_frames_until_it_resumes() {
     let _serial = serial();
     let area = region(100.0, 100.0, 300.0, 200.0);
     let mut chain = editor(area);
-    let frames = Frames::default();
+    let (frames, witness) = (Frames::default(), Frames::default());
     let capture = start(&chain, area, &frames);
+    // A capture of the same region that is not paused shows when a paint was captured.
+    let _witness = start(&chain, area, &witness);
+    let painted = |frame: &Frame, color: fn([u8; 3]) -> bool| color(pixel(frame, 140.0, 80.0));
     paint(&mut chain);
-    frames.until(|_| true, "no frame before pausing");
+    frames.until(|frame| painted(frame, red), "no frame before pausing");
     capture.pause();
-    std::thread::sleep(Duration::from_millis(200));
-    frames.clear();
     paint(&mut chain);
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(frames.count(), 0);
+    witness.until(|frame| painted(frame, green), "the paint was not captured");
+    // The paused capture's frame of the same paint comes within the frames its stream holds in
+    // flight, as the other's did.
+    let options = CaptureOptions::default();
+    std::thread::sleep(Duration::from_secs_f64(
+        f64::from(options.queue_depth) / options.max_fps,
+    ));
+    assert!(
+        !frames
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|frame| painted(frame, green)),
+        "a paused capture handed over a frame"
+    );
     capture.resume();
     paint(&mut chain);
-    frames.until(|_| true, "no frame after resuming");
+    frames.until(|frame| painted(frame, red), "no frame after resuming");
 }
 
 #[test]
@@ -297,21 +308,38 @@ fn a_window_another_session_opens_later_is_left_out() {
     // Another session's editor sits up and left of the region; the popup it opens 250 points
     // right of and 100 below its corner reaches into the region's top-left corner.
     let mut neighbour = editor(region(130.0, 210.0, 300.0, 200.0));
-    let frames = Frames::default();
+    let (frames, witness) = (Frames::default(), Frames::default());
     let _capture = start(&chain, area, &frames);
     neighbour.set_parameter_text(0, 17, "5").unwrap();
     neighbour.parameters(0).unwrap();
-    // The captures look again for other helpers' windows every half second.
-    std::thread::sleep(Duration::from_millis(1500));
-    frames.clear();
-    paint(&mut chain);
-    frames.until(
-        |frame| red(pixel(frame, 140.0, 80.0)),
-        "no frame after the popup opened",
-    );
-    let frames = frames.0.lock().unwrap();
-    // The popup covers the region's left edge up to and under this editor, 20 points in.
-    assert_eq!(pixel(frames.last().unwrap(), 10.0, 50.0), [0, 0, 0]);
+    // The popup covers the region's left edge up to and under this editor, 20 points in; a
+    // capture of the other session's windows in the region shows it once it is on screen.
+    let popup = |frame: &Frame| pixel(frame, 10.0, 50.0) != [0, 0, 0];
+    let _witness = start(&neighbour, area, &witness);
+    witness.until(popup, "the popup never showed");
+    // The captures look again for other helpers' windows from time to time; each paint brings a
+    // frame, until one leaves the popup out.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    // The editor's first paint is red, the next green, and so on.
+    let mut paints = 0;
+    loop {
+        frames.clear();
+        paint(&mut chain);
+        paints += 1;
+        let color = if paints % 2 == 1 { red } else { green };
+        let painted = |frame: &Frame| color(pixel(frame, 140.0, 80.0));
+        frames.until(painted, "no frame of the paint");
+        if frames
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|frame| painted(frame) && !popup(frame))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the popup was not left out");
+    }
 }
 
 #[test]

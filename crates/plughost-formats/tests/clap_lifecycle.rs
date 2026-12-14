@@ -1,4 +1,5 @@
-//! Native CLAP lifecycle regressions. Build the delay fixture variants first.
+//! The native CLAP lifecycle: activation, edits, ports and reports of the delay fixture variants,
+//! which must be built.
 
 use std::path::Path;
 
@@ -138,12 +139,21 @@ fn an_active_plugin_without_blocks_takes_a_host_edit_from_idle() {
     let _ = plugin.take_parameter_events();
     plugin.set_parameter(0, 0.25).unwrap();
     plugin.idle();
-    // An idle within two of the longest blocks (512 frames at 48 kHz) leaves it for a block that
-    // may still come.
+    // The first idle that finds the edit leaves it for a block that may still come.
     assert!(!took_edit(&mut plugin, 0));
-    std::thread::sleep(std::time::Duration::from_millis(25));
-    plugin.idle();
-    assert!(took_edit(&mut plugin, 0));
+    // Once it has waited two of the longest blocks (512 frames at 48 kHz) with none, an idle
+    // passes it on.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        plugin.idle();
+        if took_edit(&mut plugin, 0) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no idle passed the edit on"
+        );
+    }
 }
 
 #[test]

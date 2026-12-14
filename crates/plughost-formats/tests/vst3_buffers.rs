@@ -1,4 +1,4 @@
-//! Allocation regression against the real routing fixture.
+//! Processing the real VST3 routing fixture allocates nothing once prepared.
 #![cfg(feature = "vst3")]
 
 mod processing;

@@ -71,12 +71,9 @@ impl Drop for Running {
     }
 }
 
-#[test]
-#[ignore = "subprocess entry point invoked by the parent test"]
-fn shared_audio_child() {
-    let Ok(name) = std::env::var(CHILD_SOCKET) else {
-        return;
-    };
+/// The child's side, in this test binary run again for `anonymous_slots_survive_the_child_process`
+/// alone, connected to the parent's socket `name`.
+fn child(name: &str) {
     let stream = Stream::connect(name.to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
     let mut read = MessageReader::new(&stream);
     let mut write = MessageWriter::new(&stream);
@@ -126,6 +123,10 @@ fn shared_audio_child() {
 
 #[test]
 fn anonymous_slots_survive_the_child_process() {
+    if let Ok(name) = std::env::var(CHILD_SOCKET) {
+        child(&name);
+        return;
+    }
     for (trial, sample_format) in [SampleFormat::F32, SampleFormat::F64]
         .into_iter()
         .enumerate()
@@ -139,7 +140,11 @@ fn anonymous_slots_survive_the_child_process() {
         let (sender, child_stdin) = transfer::Sender::new().unwrap();
         let mut child = Running(
             Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "shared_audio_child", "--ignored", "--nocapture"])
+                .args([
+                    "--exact",
+                    "anonymous_slots_survive_the_child_process",
+                    "--nocapture",
+                ])
                 .env(CHILD_SOCKET, &name)
                 .stdin(child_stdin)
                 .stdout(Stdio::null())

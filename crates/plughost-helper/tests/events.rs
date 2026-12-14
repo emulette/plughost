@@ -1,14 +1,18 @@
 //! AppKit startup is lazy in scan mode, including when the idle event loop runs first.
-// Its exports this test does not call serve the helper's editors.
-#[cfg(target_os = "macos")]
-#[path = "../src/events.rs"]
-#[allow(unused_imports)]
-mod events;
-// The messages `events` uses; the rest of them serve the helper.
 #[cfg(target_os = "macos")]
 #[path = "../src/errors.rs"]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "`events` uses a few of the messages; the rest serve the helper"
+)]
 mod errors;
+#[cfg(target_os = "macos")]
+#[path = "../src/events.rs"]
+#[allow(
+    unused_imports,
+    reason = "the exports this test does not call serve the helper's editors"
+)]
+mod events;
 
 #[cfg(target_os = "macos")]
 use objc2_core_foundation::{
@@ -29,15 +33,14 @@ fn main() {
     events::with_pool(events::pump);
     // SAFETY: `NSApp` is a pointer-sized AppKit global, read on the main thread.
     assert!(unsafe { APPLICATION.is_null() });
-    // Waiting for a request keeps it lazy too, and a request that arrives wakes the wait.
+    // Waiting for a request keeps it lazy too, and a request that arrives wakes the wait: a wait
+    // that ran out would have lasted its whole timeout.
     let woken = |what: &str| {
+        const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
         events::wake();
         let started = std::time::Instant::now();
-        events::with_pool(|| events::wait(std::time::Duration::from_secs(5)));
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(1),
-            "the wait {what} was not woken"
-        );
+        events::with_pool(|| events::wait(TIMEOUT));
+        assert!(started.elapsed() < TIMEOUT, "the wait {what} was not woken");
     };
     woken("without an application");
     // SAFETY: `NSApp` is a pointer-sized AppKit global, read on the main thread.

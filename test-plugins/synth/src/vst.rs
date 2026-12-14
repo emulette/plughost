@@ -9,10 +9,15 @@
 //! Its MIDI mapping sends every channel's pitch bend to a parameter it does not list, which
 //! tunes every voice by up to two semitones either way, from the sample the point is at.
 
-#![allow(non_snake_case)]
-// VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is
-// a no-op on the other.
-#![allow(clippy::unnecessary_cast)]
+#![allow(
+    non_snake_case,
+    reason = "VST3 interface methods and their parameters keep the SDK's names"
+)]
+#![allow(
+    clippy::unnecessary_cast,
+    reason = "VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one \
+              platform is a no-op on the other"
+)]
 
 use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicU32, Ordering};

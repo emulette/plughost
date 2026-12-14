@@ -9,7 +9,10 @@ const POLY_PRESSURE: u32 = EventTypes_::kPolyPressureEvent as u32;
 const NOTE_EXPRESSION_VALUE: u32 = EventTypes_::kNoteExpressionValueEvent as u32;
 
 impl Routing {
-    /// Moves input events to output bus 0 as the crate documentation describes. A legacy
+    /// Moves input events to output bus 0. Notes, poly pressure and note expression values from
+    /// `EXPRESSION_PORT` leave unchanged. From the other inputs, notes leave transposed by
+    /// [`crate::transpose`], a note off on `LATE_KEY` at the block's length, and data events
+    /// echoed: `FLOOD` `FLOOD_EVENTS` times, and `OVERSIZED` declaring `u32::MAX` bytes. A legacy
     /// controller output carries each note on's input key.
     ///
     /// # Safety

@@ -1,6 +1,7 @@
 //! CLAP hosting against the `plughost-test-delay` plugin, whose delay is 10 ms at every sample
 //! rate, and the `plughost-test-synth` instrument. Build them with
-//! `scripts/build-test-plugins.sh`, then run `cargo test -p plughost-formats -- --ignored`.
+//! `scripts/build-test-plugins.ps1` or `.sh`, then run
+//! `cargo test -p plughost-formats -- --ignored`.
 //!
 //! The tests share one module and run one at a time, each from a single thread, as a host's owning
 //! thread would.
@@ -320,7 +321,7 @@ fn parameter_value(plugin: &mut Plugin, id: u64) -> f64 {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_plugin_without_selectable_configurations_lists_none() {
     let _serial = serial();
     // The delay fixture has no audio-ports-config extension.
@@ -328,7 +329,7 @@ fn a_plugin_without_selectable_configurations_lists_none() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn reset_before_preparation_succeeds_as_in_the_other_formats() {
     let _serial = serial();
     let mut plugin = plugin();
@@ -338,7 +339,7 @@ fn reset_before_preparation_succeeds_as_in_the_other_formats() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn classes_are_listed_with_their_plugin_ids() {
     let _serial = serial();
     // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
@@ -352,7 +353,7 @@ fn classes_are_listed_with_their_plugin_ids() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn latency_is_read_for_the_prepared_sample_rate() {
     let _serial = serial();
     let mut plugin = plugin();
@@ -374,7 +375,7 @@ fn latency_is_read_for_the_prepared_sample_rate() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn values_read_right_after_an_edit_include_it() {
     let _serial = serial();
     let mut plugin = plugin();
@@ -386,7 +387,7 @@ fn values_read_right_after_an_edit_include_it() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn edits_reach_the_next_block() {
     let _serial = serial();
     let mut plugin = plugin();
@@ -398,7 +399,7 @@ fn edits_reach_the_next_block() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn edit_saved_right_after_it_is_made_survives_in_a_fresh_instance() {
     let _serial = serial();
     let mut original = plugin();
@@ -421,7 +422,7 @@ fn edit_saved_right_after_it_is_made_survives_in_a_fresh_instance() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn reset_keeps_the_state_and_clears_internal_audio() {
     let _serial = serial();
     let mut plugin = plugin();
@@ -435,7 +436,7 @@ fn reset_keeps_the_state_and_clears_internal_audio() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh or .ps1"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn reset_without_state_extension_stops_notes_and_keeps_controls() {
     let _serial = serial();
     let mut synth = synth();
@@ -462,7 +463,7 @@ fn reset_without_state_extension_stops_notes_and_keeps_controls() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_plugin_without_state_contexts_saves_project_state_and_refuses_the_others() {
     let _serial = serial();
     let mut plugin = Plugin::new(
@@ -491,7 +492,7 @@ fn a_plugin_without_state_contexts_saves_project_state_and_refuses_the_others() 
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn layouts_the_plugin_refuses_are_errors() {
     let _serial = serial();
     let mono = {
@@ -507,7 +508,7 @@ fn layouts_the_plugin_refuses_are_errors() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn instruments_are_listed_as_instruments() {
     let _serial = serial();
     // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
@@ -519,7 +520,7 @@ fn instruments_are_listed_as_instruments() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn notes_start_and_stop_at_their_sample_offsets() {
     let _serial = serial();
     let mut synth = synth();
@@ -538,7 +539,7 @@ fn notes_start_and_stop_at_their_sample_offsets() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn other_midi_messages_reach_a_port_that_takes_midi() {
     let _serial = serial();
     let mut synth = synth();
@@ -553,7 +554,7 @@ fn other_midi_messages_reach_a_port_that_takes_midi() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn edits_use_the_current_parameter_range() {
     let _serial = serial();
     let mut plugin = plugin();
@@ -570,7 +571,7 @@ fn edits_use_the_current_parameter_range() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn stepped_host_edits_reach_the_plugin_as_whole_values() {
     let _serial = serial();
     let mut plugin = plugin();
@@ -655,7 +656,7 @@ fn a_restart_requested_while_processing_keeps_the_block_and_fails_the_next() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn values_past_the_range_are_clamped_and_those_not_finite_are_absent() {
     let _serial = serial();
     let mut plugin = plugin();
@@ -675,11 +676,14 @@ fn values_past_the_range_are_clamped_and_those_not_finite_are_absent() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_timer_removed_by_another_timer_is_not_called() {
     let _serial = serial();
-    // The fixture's first timer removes its second one; it reports calls the removed one gets.
+    // The fixture's first timer removes its second one; it reports calls of each, normalized
+    // over a range of a million.
+    const TIMER_CALLS: u64 = 16;
     const REMOVED_TIMER_CALLS: u64 = 15;
+    const CALLS: f64 = 1_000_000.0;
     let bundle = test_plugin("plughost-test-timers");
     let mut plugin = Plugin::new(
         &entry(&bundle),
@@ -687,21 +691,28 @@ fn a_timer_removed_by_another_timer_is_not_called() {
         &plughost_core::HostIdentity::default(),
     )
     .unwrap();
-    for _ in 0..20 {
-        std::thread::sleep(std::time::Duration::from_millis(2));
+    // Two calls of the first timer span a period in which the removed one, of the same period,
+    // would have come due again.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while (parameter_value(&mut plugin, TIMER_CALLS) * CALLS).round() < 2.0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the first timer was not called"
+        );
         plugin.idle();
     }
-    assert!(parameter_value(&mut plugin, 16) > 0.0);
     assert_eq!(parameter_value(&mut plugin, REMOVED_TIMER_CALLS), 0.0);
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn timer_calls_off_the_main_thread_are_refused_and_reported() {
     let _serial = serial();
     // As it is created, the fixture registers and unregisters a timer from another thread; it
     // reports how many of the two calls the host accepted.
     const ACCEPTED_OFF_MAIN_THREAD: u64 = 18;
+    // The fixture logs this, at each severity, as it is created.
+    const FIXTURE_LOG: &str = "fixture initialized";
     let mut plugin = Plugin::new(
         &entry(&test_plugin("plughost-test-timers")),
         "com.studio.plughost.test-delay.7900000d",
@@ -715,7 +726,7 @@ fn timer_calls_off_the_main_thread_are_refused_and_reported() {
         .into_iter()
         .filter(|record| {
             record.severity == plughost_core::DiagnosticSeverity::PluginMisbehaving
-                && record.message.contains("timer")
+                && record.message != FIXTURE_LOG
         })
         .count();
     assert_eq!(refusals, 2);

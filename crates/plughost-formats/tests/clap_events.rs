@@ -75,7 +75,14 @@ fn events_whose_header_gives_another_size_than_their_type_are_not_read() {
     // Both count as events with no portable form.
     let diagnostics = plugin.take_diagnostics().records;
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-    assert!(diagnostics[0].message.ends_with(" 2"), "{diagnostics:?}");
+    assert_eq!(
+        diagnostics[0]
+            .message
+            .strip_prefix(plughost_core::messages::UNCONVERTIBLE_OUTPUT_EVENTS)
+            .map(str::trim),
+        Some("2"),
+        "{diagnostics:?}"
+    );
 }
 
 #[test]

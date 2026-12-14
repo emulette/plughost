@@ -1,5 +1,5 @@
 //! CLAP and VST3 test instrument whose output shows exactly when notes, their tuning and pressure,
-//! and MIDI arrive (see `voices.rs`). Each note is a voice, told apart from other notes on its key
+//! and MIDI arrive. Each note is a voice, told apart from other notes on its key
 //! by its note ID; a voice stops at the sample of its note off, or, when the sustain pedal (control
 //! change 64) is down, at the sample the pedal is released. Every output channel is the sum of the
 //! first note port's voices minus the second's. MIDI control change 7 and the system exclusive
@@ -56,7 +56,7 @@ impl Plugin for TestSynth {
 pub struct Shared<'a> {
     host: HostSharedHandle<'a>,
     gui: Option<HostGui>,
-    /// An editor request from the audio thread, served on the main thread (see `gui.rs`).
+    /// An editor request from the audio thread, served on the main thread.
     editor_request: AtomicU8,
 }
 

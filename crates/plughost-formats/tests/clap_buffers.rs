@@ -1,4 +1,5 @@
-//! Allocation regressions against the real fixtures.
+//! Processing, edits and output event reports of the real CLAP fixtures allocate nothing once
+//! prepared.
 #![cfg(feature = "clap")]
 
 mod processing;
@@ -173,7 +174,14 @@ fn output_events_with_no_midi_form_are_counted_without_allocating() {
     // One report counts the events of both blocks.
     let diagnostics = plugin.take_diagnostics().records;
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-    assert!(diagnostics[0].message.ends_with(" 4"), "{diagnostics:?}");
+    assert_eq!(
+        diagnostics[0]
+            .message
+            .strip_prefix(plughost_core::messages::UNCONVERTIBLE_OUTPUT_EVENTS)
+            .map(str::trim),
+        Some("4"),
+        "{diagnostics:?}"
+    );
 }
 
 fn blocks<S: ProcessSample>(processor: &dyn BlockProcessor, multiple: bool, value: S) {

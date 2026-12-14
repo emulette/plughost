@@ -1,5 +1,6 @@
 //! Behavior against real VST3 modules: the VST3 SDK examples `again`, `again-simple`, `adelay`,
-//! `note-expression-synth`, and `utf16-name` and the `plughost-test-delay` plugin. Build them with `scripts/build-test-plugins.sh`, then run
+//! `note-expression-synth`, and `utf16-name` and the `plughost-test-delay` plugin. Build them with
+//! `scripts/build-test-plugins.ps1` or `.sh`, then run
 //! `cargo test -p plughost-formats -- --ignored`.
 //!
 //! VST3 modules keep process-wide state that is not safe to load or unload from several threads
@@ -53,31 +54,31 @@ const EXIT_MARKER: &str = "PLUGHOST_TEST_EXIT_MARKER";
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn a_module_without_a_factory_is_exited_after_its_entry() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-plugins/plughost-test-no-factory.vst3");
+    // The module is loaded in a process of its own, this test run again, which alone sees the
+    // marker's location.
+    if std::env::var_os(EXIT_MARKER).is_some() {
+        assert_eq!(
+            // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
+            unsafe { Module::load(&path) }.unwrap_err().kind(),
+            FailureKind::Load
+        );
+        return;
+    }
     let directory = tempfile::tempdir().unwrap();
     let marker = directory.path().join("exited");
-    // The module is loaded in a process of its own, which alone sees the marker's location.
     let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "--ignored", "load_a_module_without_a_factory"])
+        .args([
+            "--exact",
+            "--ignored",
+            "a_module_without_a_factory_is_exited_after_its_entry",
+        ])
         .env(EXIT_MARKER, &marker)
         .status()
         .unwrap();
     assert!(status.success());
     assert!(marker.exists());
-}
-
-#[test]
-#[ignore = "entry of a_module_without_a_factory_is_exited_after_its_entry"]
-fn load_a_module_without_a_factory() {
-    if std::env::var_os(EXIT_MARKER).is_none() {
-        return;
-    }
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins/plughost-test-no-factory.vst3");
-    assert_eq!(
-        // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
-        unsafe { Module::load(&path) }.unwrap_err().kind(),
-        FailureKind::Load
-    );
 }
 
 #[test]
@@ -363,7 +364,7 @@ fn max_difference<S: Sample>(a: &[Vec<S>], b: &[Vec<S>], gain: f64) -> f64 {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn classes_are_listed_with_their_sdk_class_ids() {
     let _serial = serial();
     let classes = module("again").classes();
@@ -379,7 +380,7 @@ fn classes_are_listed_with_their_sdk_class_ids() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn processes_at_every_guaranteed_sample_rate() {
     let _serial = serial();
     let mut plugin = plugin("again");
@@ -392,7 +393,7 @@ fn processes_at_every_guaranteed_sample_rate() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn processes_64_bit_samples() {
     let _serial = serial();
     let mut plugin = plugin("again");
@@ -405,7 +406,7 @@ fn processes_64_bit_samples() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn latency_is_removed_when_rendering() {
     let _serial = serial();
     let mut plugin = plugin("plughost-test-delay");
@@ -418,7 +419,7 @@ fn latency_is_removed_when_rendering() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn edit_saved_right_after_it_is_made_survives_in_a_fresh_instance() {
     let _serial = serial();
     let input = signal(4800, |v| v as f32);
@@ -444,7 +445,7 @@ fn edit_saved_right_after_it_is_made_survives_in_a_fresh_instance() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn edit_saved_before_preparing_survives_a_fresh_instance() {
     let _serial = serial();
     let input = signal(4800, |v| v as f32);
@@ -469,7 +470,7 @@ fn edit_saved_before_preparing_survives_a_fresh_instance() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn reset_keeps_the_state_and_clears_internal_audio() {
     let _serial = serial();
     let mut plugin = plugin("adelay");
@@ -485,7 +486,7 @@ fn reset_keeps_the_state_and_clears_internal_audio() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn vstpreset_files_restore_the_state() {
     let _serial = serial();
     let mut original = plugin("again");
@@ -509,7 +510,7 @@ fn vstpreset_files_restore_the_state() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn layouts_the_plugin_refuses_are_errors() {
     let _serial = serial();
     let mut plugin = plugin("plughost-test-delay");
@@ -526,7 +527,7 @@ fn layouts_the_plugin_refuses_are_errors() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn other_speakers_with_the_same_channel_count_are_refused() {
     let _serial = serial();
     // The test delay answers a 5.1 proposal with 6.0.
@@ -546,7 +547,7 @@ fn other_speakers_with_the_same_channel_count_are_refused() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_main_input_the_caller_does_not_use_gets_silence() {
     let _serial = serial();
     // The test delay keeps its stereo input, as instruments that also process audio do.
@@ -574,7 +575,7 @@ fn a_main_input_the_caller_does_not_use_gets_silence() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn buffers_must_match_the_prepared_sample_format() {
     let _serial = serial();
     let mut plugin = plugin("again");
@@ -604,7 +605,7 @@ fn buffers_must_match_the_prepared_sample_format() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn state_from_another_class_is_rejected() {
     let _serial = serial();
     let state = plugin("again")
@@ -620,7 +621,7 @@ fn state_from_another_class_is_rejected() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn edits_reach_a_processor_running_on_another_thread() {
     let _serial = serial();
     let mut plugin = plugin("again");
@@ -663,7 +664,7 @@ fn edits_reach_a_processor_running_on_another_thread() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn automation_reaches_the_controller_on_the_owning_thread_only() {
     use plughost_core::ParameterChange;
     let _serial = serial();
@@ -696,7 +697,7 @@ fn automation_reaches_the_controller_on_the_owning_thread_only() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn buses_announced_while_activating_do_not_ask_for_another_preparation() {
     let _serial = serial();
     let mut plugin = plugin("plughost-test-restart-on-activate");
@@ -712,7 +713,7 @@ fn buses_announced_while_activating_do_not_ask_for_another_preparation() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn reset_keeps_a_restart_requested_before_it() {
     const RESTART_PROBE: u64 = 8;
     let _serial = serial();
@@ -728,7 +729,7 @@ fn reset_keeps_a_restart_requested_before_it() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn processors_fail_once_the_plugin_is_dropped() {
     let _serial = serial();
     let mut plugin = plugin("again");
@@ -778,7 +779,7 @@ fn again_block(plugin: &mut Plugin, input: &[Vec<f32>], events: &Events) -> Vec<
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn notes_reach_the_event_input() {
     let _serial = serial();
     let mut plugin = plugin("again");
@@ -802,7 +803,7 @@ fn notes_reach_the_event_input() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn midi_controllers_reach_the_parameters_the_controller_maps() {
     let _serial = serial();
     let mut plugin = plugin("again");
@@ -821,7 +822,7 @@ fn midi_controllers_reach_the_parameters_the_controller_maps() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn instruments_start_notes_at_their_sample_offsets() {
     let _serial = serial();
     let module = module("note-expression-synth");
@@ -861,7 +862,7 @@ fn instruments_start_notes_at_their_sample_offsets() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn event_buses_report_the_note_expressions_their_controller_lists() {
     let _serial = serial();
     let module = module("note-expression-synth");
@@ -892,7 +893,7 @@ const TEST_DELAY_PROJECT_STATE: u64 = 1;
 const TEST_DELAY_GAIN_CONTROLLER: u64 = 2;
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn controller_values_clamp_and_drop_non_finite() {
     let _serial = serial();
     let mut plugin = plugin("plughost-test-delay");
@@ -917,7 +918,7 @@ fn controller_values_clamp_and_drop_non_finite() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn restored_state_is_marked_as_project_or_preset() {
     let _serial = serial();
     let state = plugin("plughost-test-delay")
@@ -933,7 +934,7 @@ fn restored_state_is_marked_as_project_or_preset() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn changed_midi_controller_assignments_are_followed() {
     let _serial = serial();
     let mut plugin = plugin("plughost-test-delay");
@@ -988,7 +989,7 @@ fn processor_context_requirements_are_read_after_setup() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_cyclic_unit_hierarchy_is_an_error_and_recovers() {
     let _serial = serial();
     let mut plugin = plugin("plughost-test-delay");
@@ -1017,7 +1018,7 @@ fn a_cyclic_unit_hierarchy_is_an_error_and_recovers() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn note_events_without_an_id_that_overflow_the_event_list_refuse_the_block() {
     use plughost_core::{EventData, ExpressionKind, InputError, Note, NoteExpression};
     const KEY: u8 = 60;
@@ -1078,7 +1079,7 @@ fn note_events_without_an_id_that_overflow_the_event_list_refuse_the_block() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_render_does_not_start_on_a_latency_the_plugin_changed() {
     let _serial = serial();
     let mut plugin = plugin("plughost-test-latency-change");
@@ -1104,7 +1105,7 @@ fn a_render_does_not_start_on_a_latency_the_plugin_changed() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_failed_block_keeps_host_edits_for_the_next_one() {
     let _serial = serial();
     // The `start-failure` variant fails its first block before taking its parameter changes.
@@ -1139,7 +1140,7 @@ fn a_failed_block_keeps_host_edits_for_the_next_one() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-test-plugins.sh"]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn owning_thread_avoids_forbidden_queries_during_processing() {
     /// The thread-check fixture counts here the bus, sample size and tail queries it took while
     /// in `process`.

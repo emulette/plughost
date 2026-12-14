@@ -45,15 +45,16 @@ use crate::{LATENCY, state_payload};
 
 const GAIN: ClapId = ClapId::new(0);
 const RANGE: ClapId = ClapId::new(1);
-/// The `editor` variant's report of its editor's keyboard focus (see `editor.rs`).
+/// The `editor` variant's report of its editor's keyboard focus: whether the host focused its
+/// view, and whether keys reach it.
 const EDITOR_FOCUS: ClapId = ClapId::new(15);
 /// The `editor` variant's count of editor sizes it refused.
 const REFUSED_SIZES: ClapId = ClapId::new(16);
 /// Set on the `editor` variant, what its editor does next to the helper application or its
-/// window, as a user would (see `editor::act`).
+/// window, as a user would.
 const EDITOR_WINDOW: ClapId = ClapId::new(17);
 /// The `editor` variant's report of whether its application said it was active after the
-/// editor tried to activate it (`editor::act`).
+/// editor tried to activate it.
 const APPLICATION_ACTIVE: ClapId = ClapId::new(18);
 /// The `editor` variant's count of editor sizes it accepted.
 const ACCEPTED_SIZES: ClapId = ClapId::new(40);
@@ -68,7 +69,7 @@ const METERS: u32 = 200;
 const VALUE_READS: ClapId = ClapId::new(15);
 static VALUE_READS_SEEN: AtomicU64 = AtomicU64::new(0);
 
-/// The `timers` variant's report of calls for a removed timer (see `timers.rs`).
+/// The `timers` variant's report of calls for a removed timer.
 const REMOVED_TIMER_CALLS: ClapId = ClapId::new(15);
 
 fn id() -> String {

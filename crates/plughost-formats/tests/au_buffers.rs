@@ -1,4 +1,5 @@
-//! Allocation regression against the explicitly selected Apple AUDelay, without registry scanning.
+//! Processing the explicitly selected Apple AUDelay, found without registry scanning, allocates
+//! nothing once prepared.
 #![cfg(all(target_os = "macos", feature = "au"))]
 
 mod support;

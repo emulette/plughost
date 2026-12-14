@@ -406,7 +406,14 @@ fn sent_midi_arrives_at_its_block_offset_as_separate_messages() {
     // Active sensing has no event form; it is reported, not delivered.
     let diagnostics = plugin.take_diagnostics().records;
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-    assert!(diagnostics[0].message.ends_with(" 1"), "{diagnostics:?}");
+    assert_eq!(
+        diagnostics[0]
+            .message
+            .strip_prefix(plughost_core::messages::UNCONVERTIBLE_OUTPUT_EVENTS)
+            .map(str::trim),
+        Some("1"),
+        "{diagnostics:?}"
+    );
 
     // Offsets are relative to each block.
     let produced = block(

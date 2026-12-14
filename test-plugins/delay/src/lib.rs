@@ -5,11 +5,11 @@
 //! project state, a parameter that switches the gain's MIDI controller (7 or 11) and reports
 //! the change with `kMidiCCAssignmentChanged`, and one whose edit in the controller asks for a
 //! new bus configuration with `kIoChanged`. Asked for six channels, it answers 6.0 instead
-//! of 5.1. The CLAP side (`clap.rs`) scales the delay with
+//! of 5.1. The CLAP side scales the delay with
 //! the sample rate and adds a gain parameter kept in its state.
 //!
 //! The binary also plays faulty variants, each with its own class ID, selected at run time by the
-//! name of the module the host loaded (see `variant.rs`), to test crash and hang isolation:
+//! name of the module the host loaded, to test crash and hang isolation:
 //! `crash-in-process`, `hang-in-process`, `crash-on-scan` (in `GetPluginFactory`), `hang-on-scan`,
 //! and `crash-on-destroy` (as the VST3 component terminates or the CLAP plugin is destroyed).
 //! `no-factory` returns no VST3 factory after its module entry succeeded, and `slow-unload` takes
@@ -18,9 +18,9 @@
 //! host's main thread once, connecting to the test barrier address in the host name and waiting for
 //! release; `stall-in-process` holds up its process call [`STALL_AT`] the same way, and
 //! `stall-in-state` the VST3 side's first component state save after it processed audio. On macOS,
-//! `editor` gives the CLAP side an editor inside the host's window (see `editor.rs`).
+//! `editor` gives the CLAP side an editor inside the host's window.
 //! `restart-on-activate` makes the VST3 side report changed buses each time it activates. `timers`
-//! gives the CLAP side two timers, the first of which removes the second (`timers.rs`).
+//! gives the CLAP side two timers, the first of which removes the second.
 //! `latency-change` makes the VST3 side announce a doubled latency with `kLatencyChanged` from the
 //! process call that reaches [`LATENCY_CHANGE_AFTER`] frames, and take it, as VST3 has it, the next
 //! time it activates; its latency and tail getters, which VST3 lets only the thread that created
@@ -51,7 +51,7 @@
 //! noise of [`NOISE_LEVEL`] from a generator seeded from the process's random hasher keys and
 //! never seeded again, so no two renders are the same, reset or not. The VST3 side of
 //! `midi-learn` also implements `IMidiLearn` and saves the live MIDI controllers it was given as
-//! its controller state (`midi_learn.rs`). `busy-process` makes the CLAP side spin for
+//! its controller state. `busy-process` makes the CLAP side spin for
 //! [`BUSY_FOR`] in every process call, without sleeping, so that each block takes that long to
 //! process. The CLAP side of `square` outputs the square of its delayed output, which folds the
 //! harmonics of high tones back below the Nyquist frequency. The CLAP side of `subnormal-cost`
@@ -61,10 +61,15 @@
 //! extension and adds the `endless` hum, returning `CLAP_PROCESS_SLEEP` and `CLAP_PROCESS_TAIL` in
 //! turn.
 
-#![allow(non_snake_case)]
-// VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one platform is
-// a no-op on the other.
-#![allow(clippy::unnecessary_cast)]
+#![allow(
+    non_snake_case,
+    reason = "VST3 interface methods and their parameters keep the SDK's names"
+)]
+#![allow(
+    clippy::unnecessary_cast,
+    reason = "VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one \
+              platform is a no-op on the other"
+)]
 
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_void};

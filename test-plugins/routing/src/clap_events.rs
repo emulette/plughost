@@ -75,7 +75,13 @@ impl PluginNotePortsImpl for MainThread<'_> {
     }
 }
 
-/// Moves input events to output port 0 as the crate documentation describes.
+/// Moves input events to output port 0. CLAP note events and note expressions leave unchanged.
+/// MIDI song position, clock, start, continue and stop, and the sustain and sostenuto pedals,
+/// leave as they came; MIDI notes leave transposed by [`crate::transpose`], each note on with
+/// controller `KEY_CONTROLLER` carrying its input key. System exclusive messages are echoed. With
+/// the faults enabled, a note off on `LATE_KEY` leaves at the block's length with the note's end,
+/// `MALFORMED` brings [`malformed`] events, `FLOOD` is echoed `FLOOD_EVENTS` times, and
+/// `OVERSIZED` is echoed declaring `u32::MAX` bytes.
 pub(super) fn route(input: &InputEvents, output: &mut OutputEvents, frames: u32) {
     let output_port = |pckn: Pckn| Pckn {
         port_index: Match::Specific(0),

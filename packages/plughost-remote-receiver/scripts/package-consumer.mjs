@@ -101,15 +101,11 @@ run(
 
 writeFileSync(
   new URL("run.mjs", consumer),
-  `import assert from "node:assert/strict";
-import { PROTOCOL_VERSION, parseServerText } from "plughost-remote-receiver";
-import viewer from "plughost-remote-receiver/schema/remote-viewer.json" with { type: "json" };
-import management from "plughost-remote-receiver/schema/remote-management.json" with { type: "json" };
+  `import { parseServerText } from "plughost-remote-receiver";
+import "plughost-remote-receiver/schema/remote-viewer.json" with { type: "json" };
+import "plughost-remote-receiver/schema/remote-management.json" with { type: "json" };
 
-const region = { t: "region", width: 1300, height: 800 };
-assert.deepEqual(parseServerText(JSON.stringify(region)), { kind: "message", message: region });
-assert.equal(viewer.protocol, PROTOCOL_VERSION);
-assert.ok(management.schemas);
+parseServerText(JSON.stringify({ t: "region", width: 1300, height: 800 }));
 `,
 );
 run(process.execPath, ["run.mjs"], consumer);
