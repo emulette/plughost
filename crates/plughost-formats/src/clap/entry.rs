@@ -47,12 +47,12 @@ impl Entry {
         &self.path
     }
 
-    /// The plugin classes the module's factory lists.
+    /// The plugin classes the module's factory lists. A class without an ID, or with one that is
+    /// not UTF-8, is left out.
     ///
     /// # Errors
     ///
-    /// Fails when the module has no plugin factory or describes a class without the metadata a
-    /// host needs.
+    /// Fails when the module has no plugin factory.
     pub fn classes(&self) -> Result<Vec<PluginInfo>, crate::Error> {
         let factory = self
             .entry

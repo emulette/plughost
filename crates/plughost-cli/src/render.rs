@@ -88,8 +88,8 @@ pub struct Arguments {
     #[arg(long, value_enum)]
     format: Option<Format>,
     /// The plugin's main input and output layout, such as `mono`, `stereo` or `surround51`; by
-    /// default stereo for a mono, stereo or MIDI input, and otherwise the first layout with the
-    /// WAV input's channels
+    /// default stereo for a mono, stereo or MIDI input, and otherwise the layout the WAV input's
+    /// channel mask names or the first layout with its channels
     #[arg(long, value_name = "NAME", value_parser = layout)]
     layout: Option<Layout>,
     /// With a MIDI file, also write the events the plugin outputs to this Standard MIDI File,

@@ -1293,8 +1293,8 @@ impl Processor {
     ///
     /// # Errors
     ///
-    /// Fails for an unknown parameter, a value outside `0..=1`, or more changes than one block
-    /// holds.
+    /// Fails before the unit is prepared, and for an unknown or read-only parameter, a value
+    /// outside `0..=1`, or an offset not within the prepared maximum block size.
     pub fn schedule(&self, id: u64, offset: usize, value: f64) -> Result<(), crate::Error> {
         Ok(lock(&self.engine).schedule(id, offset, value)?)
     }

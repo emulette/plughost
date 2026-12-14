@@ -72,7 +72,9 @@ mod sealed {
 /// A plugin instance, used on the thread that created it. It is sealed: the format plugins of
 /// this crate implement it.
 pub trait HostedPlugin: sealed::Sealed {
-    /// Drains plugin-authored log messages; formats without a native log callback return empty.
+    /// Drains the plugin's log messages, where its format has a log callback, and the host's
+    /// warnings about events it could not deliver, such as output events without a MIDI 1.0
+    /// form.
     fn take_diagnostics(&self) -> plughost_core::DiagnosticBatch {
         plughost_core::DiagnosticBatch::default()
     }
@@ -400,7 +402,9 @@ pub trait BlockProcessor: sealed::Sealed + Send {
     ///
     /// Fails with `FailureKind::NotPrepared` before the plugin is prepared.
     fn timing(&self) -> Result<PluginTiming, Error>;
-    /// Whether a native restart request prevents further processing until re-preparation.
+    /// Whether a native restart request prevents further processing until re-preparation, or,
+    /// for an Audio Unit whose extension the system invalidated, until a new instance replaces
+    /// it.
     fn restart_required(&self) -> bool {
         false
     }

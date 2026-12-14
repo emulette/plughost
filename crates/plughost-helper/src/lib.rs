@@ -2,8 +2,9 @@
 //!
 //! Applications build a small executable whose `main` calls [`run`], ship it with the same
 //! plughost version, and pass its path to the plughost crate. The application starts the helper
-//! with `<scan|host> <socket name> <token> <parent pid>`; the helper connects back for control messages and
-//! completion notifications. PCM and events use prepared shared memory. On Unix, host startup
+//! with `<mode> <socket name> <token> <parent pid>`, the mode being `scan`, `host`, or on macOS
+//! `remote` for remote editors; the helper connects back for control messages and completion
+//! notifications. PCM and events use prepared shared memory. On Unix, host and remote startup
 //! takes a handle-transfer socket from stdin and restores null stdin before loading plugins.
 //! Standard output remains available to plugins and is never used for protocol messages.
 //!

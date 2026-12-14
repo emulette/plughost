@@ -20,6 +20,15 @@ Renders the VST3 routing fixture directly through `plughost-formats` and through
 appends its timings and allocations to `results.jsonl` and is checked against the expected output.
 `--write-pcm` also saves each render as headerless f32 so two checkouts can be compared with `cmp`.
 
+## Timeline
+
+```sh
+cargo bench -p plughost-core --bench timeline --locked
+```
+
+Renders long automation timelines through `plughost-core`'s scheduler without a plugin or helper,
+checks each against its expected fingerprints and prints the time each took.
+
 ## Soak
 
 ```sh
@@ -59,10 +68,10 @@ the drop holds up the control thread, which serves every other chain, for longer
 tick.
 
 `--events N` runs a chain of the Audio Unit MIDI processor (macOS), then the routing fixture as
-VST3 and as CLAP, and gives each callback N notes on and off, up to a block's budget less any
-`--automation` points (`--events max`). Every slot sends the notes on to the next, the earlier
-slots' outputs reach the application too, and the run also fails when no slot produces events.
-It goes with `--load` and `--automation` only.
+VST3 and as CLAP, and gives each callback N events, notes on and off in pairs (an odd N rounds
+down), up to a block's budget less any `--automation` points (`--events max`). Every slot sends
+the notes on to the next, the earlier slots' outputs reach the application too, and the run also
+fails when no slot produces events. It goes with `--load` and `--automation` only.
 
 The callback's own work on the events, validating them, following the notes and reading the
 slots' outputs, grows with their number, so `--events max` needs a higher `--callback-limit`: at

@@ -25,7 +25,7 @@ plughost run    au:6175667864656C796170706C --input in.wav
 Any `.vst3`, `.clap` or `.component` bundle works in place of `au:<class ID>`; a `.component`
 bundle need not be installed. Each plugin runs in a helper process, so a plugin that crashes or
 hangs fails that item and the next item starts a new helper. `plughost <command> --help` lists
-every option.
+every option, and `plughost --version` prints the version.
 
 With `--json`, each command prints one object with its `schema` and `stable`, whether it keeps to
 that schema. The JSON Schema of each command's output, its result or its failure, is in the
@@ -72,10 +72,15 @@ Runs each class of the target through its format's own API:
 
 - **editor** is skipped for a class without an editor, or without a display or an interactive
   desktop.
+- **state (project)** and **state (preset)** are skipped for a plugin that saves no state of that
+  kind.
 - **corrupt state** passes if the plugin rejects the broken state with an error, or restores it
   and keeps processing; it fails on a crash, a hang, or NaN or infinite output. An Audio Unit may
   take a broken state without a refusal, and a version 3 unit cannot report one, so after a state
   it took, it fails when a writable parameter that had a value in its range is left without one.
+  It is skipped for a plugin that saves no project state, or whose state holds nothing to break.
+- **host bypass** is skipped for instruments, which have no main input, and passes without
+  comparing for a plugin whose input and output have different channel counts.
 - **determinism** warns when the two renders differ in any bit, as from unseeded random numbers,
   the clock, or modulation such as an LFO whose phase reset leaves running: a reset asks the plugin
   to start processing over (CLAP's names oscillators, envelopes and LFOs; a VST3 plugin is
@@ -120,10 +125,11 @@ block, saturates asymmetrically or reports a wrong tail: it is reported and does
 check. `--strict` counts warnings as failures in the exit code and `passed`; the items keep their
 `"warning"` status.
 
-By default a helper may take 10 seconds to process a block and 60 seconds for a control call such
-as saving state, and a scan may go 30 seconds without progress; `--timeout` sets all of these. The
-helper stays in the background and takes no focus, so a plugin that waits for an answer to a
-dialog fails the scan.
+By default a helper may take 10 seconds to process a block and 60 seconds for a control call such as
+saving state, and a scan may go 30 seconds without progress; `--timeout` sets all of these. Loading
+a plugin, restoring its state, opening its editor and preparing it again may take 5 minutes, which
+`--timeout` does not change. The helper stays in the background and takes no focus, so a plugin that
+waits for an answer to a dialog fails the scan.
 
 Exit codes: 0 when no item failed (warnings included, unless `--strict`), 1 when an item failed,
 as the `scan` item does for a bundle that exists but fails to scan, or, with `--strict`, warned, 2
@@ -280,9 +286,9 @@ usage error. The object has these fields:
 |---|---|
 | `schema` | 2, counted apart from `check`'s and `render`'s schemas |
 | `stable` | `true`: the object keeps to the rule above |
-| `target` | The target as given |
+| `target` | The target as given, or the `--chain` file |
 | `class` | The class played, with the fields of a class in `check`'s report but `items` |
-| `classes` | How many classes the target has, of which the run plays the first; 1 with `--class` |
+| `classes` | How many classes the target has, of which the run plays the first; 1 with `--class` or `--chain` |
 | `state` | `path` (the state file), `restored` (`true` when the run started from it) and `saved` (`true` when the run saved the plugin's state to it) |
 | `sample_rate` | The device's rate, which the plugin runs at, in Hz |
 | `quantum` | Frames per callback of the device |
@@ -458,16 +464,16 @@ plughost list [--folder <dir>]... [--cache <file>] [--json]
 ```
 
 `scan` looks for VST3 and CLAP bundles, and `.component` bundles on macOS, in the platform's
-standard plugin folders and those in `CLAP_PATH`, or in the `--folder`s given, and loads each new
-or changed bundle in a helper to learn its classes; on macOS it also lists the Audio Units in the
-system registry. It keeps what it found in the scan cache, `plughost/scan-cache.json` in the
-platform's cache folder (`%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS) or the
-`--cache` file, and an unchanged bundle is not loaded again. A bundle that fails to scan twice in
-a row is skipped until it changes, and so is one whose scan stops responding for 30 seconds, at
-once: such a plugin usually waits for someone to answer a dialog, as a license check does.
-`check` loads it all the same. `list` lists the classes the cache and the bundles' metadata
-name without loading any plugin code; a bundle whose classes are known only by loading it is
-listed as not inspected until `scan` loads it.
+standard VST3 and CLAP folders and those in `CLAP_PATH`, or in the `--folder`s given, and loads each
+new or changed bundle in a helper to learn its classes; on macOS it also lists the Audio Units in
+the system registry, which holds the installed ones. It keeps what it found in the scan cache,
+`plughost/scan-cache.json` in the platform's cache folder (`%LOCALAPPDATA%` on Windows,
+`~/Library/Caches` on macOS) or the `--cache` file, and an unchanged bundle is not loaded again. A
+bundle that fails to scan twice in a row is skipped until it changes, and so is one whose scan stops
+responding for 30 seconds, at once: such a plugin usually waits for someone to answer a dialog, as a
+license check does. `check` loads it all the same. `list` lists the classes the cache and the
+bundles' metadata name without loading any plugin code; a bundle whose classes are known only by
+loading it is listed as not inspected until `scan` loads it.
 
 The commands that take a bundle as their target scan it in a helper of their own, without the
 scan cache. `check`'s helper stays in the background, and its scan fails when it goes 30 seconds,

@@ -47,15 +47,16 @@ such as an HDMI dummy plug. On a Mac without one:
 
 The first start scans the installed plugins, loading each one, and a plugin without a license may
 show a window to answer. Later starts load only the plugins that are new or have changed since;
-`--rescan` loads them all again, and `--no-installed` lists only the test plugins.
+`--rescan` loads them all again, and `--no-installed` lists only the plugins in the `--plugins`
+folders, the test plugins among them, and no Audio Unit.
 
 From another machine, the page needs HTTPS, as browsers give audio worklets only to secure pages:
 pass `--listen 0.0.0.0:8480 --cert cert.pem --key key.pem` with a certificate the browser trusts
 and its PEM private key (as [mkcert](https://github.com/FiloSottile/mkcert) makes them). Outside one
 network, give the connections a TURN server: `--turn-url` with `--turn-secret` (coturn's
 `use-auth-secret`), or `--cloudflare-key-id` with `--cloudflare-token`. `--relay` has the page
-connect only through TURN, to try it. Without `--cert` and `--key` the example listens only on a
-loopback address, and `--ice-server` takes only STUN servers.
+connect only through TURN, to try it. `--ice-server` takes only STUN servers. Without `--cert` and
+`--key` the example listens only on a loopback address.
 
 ## The folder
 

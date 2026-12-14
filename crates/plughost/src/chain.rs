@@ -33,7 +33,8 @@ pub use recovery::ChainSnapshot;
 pub struct Timeouts {
     /// Loading plugins, restoring state, importing/loading presets, selecting factory presets,
     /// opening editors, preparing a slot again and preparing an already configured chain again
-    /// (which reloads its plugins). Large instruments take minutes. Loading a chain and
+    /// (which stages fresh instances restored from their states, and deactivates and activates a
+    /// CLAP slot again). Large instruments take minutes. Loading a chain and
     /// preparing it again go through the plugins one at a time, and each plugin that finishes
     /// renews the timeout for the next.
     pub load: Duration,

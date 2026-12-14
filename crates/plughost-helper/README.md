@@ -1,8 +1,8 @@
 # plughost-helper
 
 The helper process for [plughost](https://crates.io/crates/plughost): the process that loads
-plugins and runs them. Build the app and the helper from the same plughost version; a mismatch
-fails with `Error::ProtocolVersion`.
+plugins and runs them. Build the app and the helper from the same plughost version; a helper
+that speaks another protocol fails the handshake with `Error::ProtocolVersion`.
 
 The simplest app is its own helper. Make this the first line of its `main`, and pass
 `std::env::current_exe()` as the helper path to `plughost::Scanner` and `plughost::Chain`:

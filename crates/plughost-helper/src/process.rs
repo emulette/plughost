@@ -3,8 +3,10 @@
 //! thread forwards and the commands of the main thread wake it through one bounded queue and run
 //! in arrival order, so a command takes effect between blocks. The main thread builds what a
 //! command installs and drops what it replaces, which the processing thread hands back in the
-//! command. The processing thread never waits for the main thread, which keeps running the
-//! editors and the event loop while blocks are processed.
+//! command. The processing thread does not wait for the main thread, which keeps running the
+//! editors and the event loop while blocks are processed, except when it installs a new
+//! pipeline: clearing its timing observations takes the lock the main thread holds for a moment
+//! as it records one.
 
 mod audio;
 pub(crate) mod audio_timing;

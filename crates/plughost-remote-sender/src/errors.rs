@@ -79,8 +79,7 @@ const SESSION_ENDED: &str = "the session has ended";
 const CHAIN_FULL: &str = "the chain already holds as many plugins as the sender allows";
 const LAYOUT_REFUSED: &str = "a plugin refused the channels it was to be prepared with";
 const CHANNELS: &str = "plugins take one or two channels, and the preview is in";
-const PREVIEW_AUDIO: &str =
-    "the preview's audio has no channel, channels of different lengths or no sample rate";
+const PREVIEW_AUDIO: &str = "the preview's audio has no channel, channels of different lengths, no sample rate or an end past its samples";
 
 /// Why a sender was not made, or did not watch its displays.
 #[derive(Debug)]
@@ -205,8 +204,8 @@ pub enum ChangeError {
     NoSlot,
     /// The preview thread did not start.
     Thread(io::Error),
-    /// The preview's audio is not sound the preview plays: no channel, channels of different lengths, or no sample
-    /// rate.
+    /// The preview's audio is not sound the preview plays: no channel, channels of different lengths, no sample rate,
+    /// or an end past the channels' end.
     Audio,
     /// The helper or a plugin failed.
     Plugin(plughost::Error),

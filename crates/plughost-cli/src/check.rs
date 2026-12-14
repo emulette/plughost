@@ -37,7 +37,8 @@ pub struct Arguments {
     #[arg(long)]
     json: bool,
     /// Seconds a helper may take to answer a processing or control request, or a scan to make
-    /// progress, before the item fails
+    /// progress, before the item fails; loading, restoring state, opening the editor and
+    /// preparing again keep their 5 minutes
     #[arg(long, value_name = "SECONDS")]
     timeout: Option<u64>,
     /// A state file an earlier build of the plugin saved, as `plughost run` writes, restored into

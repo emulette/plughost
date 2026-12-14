@@ -35,7 +35,11 @@ pub struct EventPortInfo {
     /// also reaches ports without it, as poly pressure.
     pub note_expression: Support,
     /// MPE: MIDI 1.0 with each note on its own channel, whose pitch bend, channel pressure and
-    /// controller 74 shape that note. plughost delivers it as MIDI either way.
+    /// controller 74 shape that note: whether the plugin says the port takes it. With MPE off
+    /// plughost delivers it as MIDI either way; with it on
+    /// ([`Process::set_mpe`](crate::render::Process::set_mpe)), a VST3 bus with note expressions
+    /// and a CLAP port that takes CLAP notes but not MIDI with MPE get notes with IDs and note
+    /// expressions instead.
     pub mpe: Support,
 }
 

@@ -20,7 +20,7 @@ const TOKEN_VALID: Duration = Duration::from_secs(10 * 60);
 /// The average bit rate of a session's video. At 2 Mbit/s small text blurs.
 const BIT_RATE: i32 = 8_000_000;
 /// The most frames a second the capture hands over; it hands one over only when the picture changed. At 30 an input
-/// waits 16 ms longer on average for the next capture.
+/// waits up to 17 ms longer for the next capture, about 8 ms on average.
 const MAX_FPS: f64 = 60.0;
 
 /// A plugin sessions may load, as the management API lists it.

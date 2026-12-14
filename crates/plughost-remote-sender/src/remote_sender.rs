@@ -139,7 +139,8 @@ impl RemoteSender {
     ///
     /// Fails when the management key is empty, when the displays cannot be read, when no session display is
     /// there or none of those the configuration names, when a viewer origin is `*` or not a header value,
-    /// or when the system gives no random key for the tokens.
+    /// when the HTTP client for Cloudflare's TURN service cannot be made, or when the system gives no random key
+    /// for the tokens.
     pub fn new(config: SenderConfig, app: Arc<dyn App>) -> Result<Self, SenderError> {
         if config.management_key.is_empty() {
             return Err(SenderError::NoManagementKey);

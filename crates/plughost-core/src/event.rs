@@ -96,8 +96,10 @@ pub enum EventData<'a> {
     /// bytes; the third is ignored. Song position uses three bytes; clock, start, continue and
     /// stop use one, and their two data bytes must be 0. Other system common and real-time
     /// messages are not valid here, nor is system exclusive data, which [`EventData::SysEx`]
-    /// carries. MPE is MIDI 1.0 on member channels and is delivered as MIDI. Formats and ports
-    /// that cannot take system messages do not receive them; see
+    /// carries. MPE is MIDI 1.0 on member channels and is delivered as MIDI unless MPE is on
+    /// ([`Process::set_mpe`](crate::render::Process::set_mpe)), which turns it into notes with
+    /// IDs and note expressions for plugins that take those. Formats and ports that cannot take
+    /// system messages do not receive them; see
     /// [`EventPortInfo::system`](crate::EventPortInfo::system).
     Midi([u8; 3]),
     /// A complete system exclusive message, from its F0 to its F7.

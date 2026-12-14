@@ -149,7 +149,7 @@ pub struct Arguments {
     /// Save the plugin's state to this file
     #[arg(long, value_name = "FILE")]
     save: Option<PathBuf>,
-    /// The state `--save` saves
+    /// The state `--save` saves and the JSON's `bytes` measure
     #[arg(long, value_enum, default_value = "project")]
     purpose: Purpose,
     /// Print the result as JSON

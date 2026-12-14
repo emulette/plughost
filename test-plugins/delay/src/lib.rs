@@ -17,8 +17,8 @@
 //! CLAP plugin whose reset leaves audio behind. `stall-main-thread` makes the CLAP side hold up the
 //! host's main thread once, connecting to the test barrier address in the host name and waiting for
 //! release; `stall-in-process` holds up its process call [`STALL_AT`] the same way, and
-//! `stall-in-state` the VST3 side's first component state save after it processed audio. On macOS,
-//! `editor` gives the CLAP side an editor inside the host's window.
+//! `stall-in-state` the VST3 side's first component state save after it processed audio. On macOS
+//! and Windows, `editor` gives the CLAP side an editor inside the host's window.
 //! `restart-on-activate` makes the VST3 side report changed buses each time it activates. `timers`
 //! gives the CLAP side two timers, the first of which removes the second.
 //! `latency-change` makes the VST3 side announce a doubled latency with `kLatencyChanged` from the

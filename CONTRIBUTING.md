@@ -48,8 +48,9 @@ check, which reports without failing. Run those when a change touches format fea
 processing path. CI's receiver job checks the `plughost-remote-receiver` npm package.
 
 The tests open native editor windows and crash and hang helpers on purpose, so they need a desktop
-session. They use only the fixtures in `test-plugins/` and Apple's system Audio Units; never make a
-test depend on a commercial plugin. While you work, build the fixtures and helper with
+session. They use only the fixtures in `test-plugins/`, the Steinberg VST3 SDK's sample plugins
+that `scripts/build-test-plugins.sh` builds, and Apple's system Audio Units; never make a test
+depend on a commercial plugin. While you work, build the fixtures and helper with
 `scripts/build-test-plugins.sh` and `scripts/build-helper.sh` (`.ps1` on Windows), then run the
 narrowest test, for example `cargo test -p plughost --test <name> -- --include-ignored`.
 

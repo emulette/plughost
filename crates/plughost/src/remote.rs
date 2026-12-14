@@ -78,7 +78,9 @@ mod session {
         /// # Errors
         ///
         /// Fails with [`Error::RemoteBacklog`] when the helper has not taken the commands before
-        /// it, and with [`Error::RemoteSessionEnded`] once the session ended.
+        /// it, and with [`Error::RemoteSessionEnded`] once the writer found the session ended:
+        /// the command queued first after the end is accepted and dropped, and the ones after it
+        /// fail.
         pub fn send(&self, command: Command) -> Result<(), Error> {
             self.queue.try_send(command).map_err(|error| match error {
                 TrySendError::Full(_) => Error::RemoteBacklog,

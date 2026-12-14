@@ -7,10 +7,10 @@ import {
 } from "./wire.js";
 import { RECEIVER_ERROR_MESSAGES } from "./receiver.errors.js";
 
-/** How long the browser gathers its candidates before it offers; the server does the same. */
+/** How long the browser gathers its candidates before it offers; the server gathers its own for up to 5 seconds before it answers. */
 const GATHERING_MS = 4000;
 
-/** How long the offer waits for the server's answer, which gathers for `GATHERING_MS` itself, before the connection is lost. */
+/** How long the offer waits for the server's answer, which comes after its own gathering, before the connection is lost. */
 const SIGNALING_MS = 15_000;
 
 const AnswerSchema = z.object({ type: z.literal("answer"), sdp: z.string() });

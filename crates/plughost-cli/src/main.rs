@@ -38,7 +38,8 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Check each class of a plugin through its format's API: processing at six sample rates,
-    /// latency, state, reset, host bypass, and parameters
+    /// latency, state, reset, determinism, bypass, block sizes and automation, process status,
+    /// output, parameters and the editor
     Check(check::Arguments),
     /// Open a plugin's editor to look at and operate, with nothing playing, until its window
     /// closes, Enter, or `--seconds`; `--state` restores and saves the plugin's state
@@ -47,8 +48,8 @@ enum Command {
     /// to a file when Enter, or `--seconds`, ends the run
     Run(run::Arguments),
     /// Render a WAV file through an effect into another WAV file, converted to the plugin's sample
-    /// rate and back, aligned with the input and with the plugin's tail after it, or play a MIDI
-    /// file through an instrument into a WAV file
+    /// rate and back, aligned with the input and with the plugin's tail after it, play a MIDI
+    /// file through an instrument into a WAV file, or render the files a `--job` file names
     Render(render::Arguments),
     /// Scan the plugins in the platform's plugin folders, or in the folders given, loading each
     /// new or changed bundle in a helper, and keep what each holds in the scan cache
@@ -65,7 +66,7 @@ enum Command {
     /// the state that results
     Preset(preset::Arguments),
     /// Measure a WAV file's loudness and peaks, null it against another, and measure a plugin's
-    /// latency
+    /// latency, its aliasing and the time it takes to process silence
     Analyze(analyze::Arguments),
     /// Open a plugin's editor and save a picture of its window as a PNG file
     Screenshot(screenshot::Arguments),

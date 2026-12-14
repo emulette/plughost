@@ -833,8 +833,8 @@ fn configuration(
     config
 }
 
-/// A running capture of a region with only one helper's windows. Dropping it stops the stream
-/// and waits for it: no callback runs once the drop returns.
+/// A running capture of a region with only one helper's windows, or of one window. Dropping it
+/// stops the stream and waits for it: no callback runs once the drop returns.
 pub struct Capture {
     source: Source,
     stream: Retained<SCStream>,

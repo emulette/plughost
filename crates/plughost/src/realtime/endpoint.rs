@@ -694,15 +694,18 @@ macro_rules! endpoint_process {
             /// The chosen slots' events of the same output are in
             /// [`RealtimeEndpoint::slot_events`] afterwards.
             ///
-            /// Invalid input is an error and starts a resync, like a callback of another size;
-            /// the fallback then plays. Wrong output buffers or precision are an error and leave
-            /// `output` unchanged.
+            /// A callback of another size than the quantum is not an error: it starts a resync
+            /// and returns the fallback. While the endpoint is stopped or resynchronizing, the
+            /// callback returns the fallback without checking its input, automation or events.
+            /// Otherwise invalid input is an error and starts a resync; the fallback then plays.
+            /// Wrong output buffers or precision are an error and leave `output` unchanged.
             ///
             /// # Errors
             ///
-            /// Fails with [`Error::Input`] for a precision other than the prepared one, buffers
-            /// that are not the quantum's frames or the chain's channels, and automation or events
-            /// the chain rejects.
+            /// Fails with [`Error::Input`] for a precision other than the prepared one, output
+            /// buffers that are not the callback's frames or the chain's channels, and, while the
+            /// endpoint runs in step, input buffers that are not the callback's frames or the
+            /// chain's channels and automation or events the chain rejects.
             pub fn $method(
                 &mut self,
                 context: &BlockContext,

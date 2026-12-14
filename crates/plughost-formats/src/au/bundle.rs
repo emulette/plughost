@@ -34,7 +34,8 @@ type Factory = unsafe extern "C-unwind" fn(
 static REGISTERED: Mutex<Vec<(PathBuf, Vec<PluginInfo>)>> = Mutex::new(Vec::new());
 
 /// The classes of the units the bundle lists, after registering them in this process. No unit is
-/// made.
+/// made, but registering loads the bundle's executable, which runs the code it runs on loading,
+/// as a host that loads one of its units from the registry does.
 ///
 /// # Errors
 ///

@@ -111,6 +111,9 @@ sender does not use.
 
 ## Adding it to an application
 
+The example below takes tokio's `rt-multi-thread`, `net` and `signal` features, which the
+application enables itself.
+
 ```rust,ignore
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -167,9 +170,10 @@ sender.watch_displays(|| stopped.load(Ordering::Relaxed))?;
   State references are JSON values the application defines. The sender passes them through.
 - `RemoteSender::sweep` ends idle sessions and those whose helper failed; run it for as long as the
   sender serves. `close_all` ends every session when the application stops: viewers and
-  `App::ended` are told the sender stopped, and each helper quits cleanly. It waits up to two
-  seconds for the viewers' connections to close, and a session that finishes starting afterwards
-  ends at once. A session's display is free for the next one only once its helper has quit.
+  `App::ended` are told the sender stopped, and each helper is asked to quit, and ended if it has
+  not within 30 seconds. It waits up to two seconds for the viewers' connections to close, not for
+  the helpers, and a session that finishes starting afterwards ends at once. A session's display is
+  free for the next one only once its helper has quit.
 - The application's own routes on a session can answer as the sender's do, with `chain`,
   `change_problem` and `no_session`. `RemoteSender::session`, `sessions`, `displays`, `preflight` and
   `close` reach the sender directly.
@@ -207,14 +211,16 @@ Showing a slot without such an editor answers 502. A refusal answers `{"error": 
 an optional `code`, and for a refused layout the slot and its main input and output:
 
 - 400: opening a chain of no plugin or too many, a slot or stereo start the chain does not have,
-  or a confirmation that names another number of states than the chain has slots;
+  a confirmation that names another number of states than the chain has slots, or at `/rtc` a
+  description that is not an offer;
 - 401: no management key or the wrong one; at `/rtc`, a token not issued, expired or used;
 - 404: no such session, or at open a missing plugin or state;
 - 409: no session display, every one holding a session, or an insert into a full chain;
 - 422: on a session's paths, a missing plugin or state, or a layout a plugin refuses;
 - 502: the session did not start (`START_FAILED`), the helper or a plugin failed, the TURN
   service did not answer, or `/rtc` could not answer the offer;
-- 500: the sender failed.
+- 500: the sender failed, or a session's start ended before it finished, as when it panicked or
+  `close_all` ran meanwhile, which also carries `START_FAILED`.
 
 A body that is not what a path takes is refused before the sender reads it, with the same JSON:
 400 for JSON that does not parse or a path number that is not one, 415 without
