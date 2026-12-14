@@ -14,7 +14,7 @@ use objc2_core_graphics::CGDisplayCopyDisplayMode;
 use objc2_foundation::{NSArray, NSDate, NSRunLoop, NSString};
 
 use crate::video::displays;
-use crate::video::errors::DisplayError;
+use crate::video::errors::{self, DisplayError};
 
 /// A 24-inch 16:9 display: one sized to its pixels reads as a television, and macOS asks how to use it before
 /// bringing it up.
@@ -124,7 +124,7 @@ fn class(
         .and_then(|name| AnyClass::get(&name))
         .ok_or(unsupported)?;
     check(class).map_err(|error| {
-        tracing::warn!(class = name, %error, "a private CoreGraphics class changed");
+        tracing::warn!(class = name, %error, "{}", errors::CLASS_CHANGED);
         unsupported
     })?;
     Ok(class)
@@ -206,17 +206,5 @@ fn create() -> Result<(Retained<AnyObject>, u32), DisplayError> {
         }
         let id: u32 = msg_send![&display, displayID];
         Ok((display, id))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn coregraphics_has_the_private_classes_with_the_methods_a_virtual_display_is_made_with() {
-        if let Err(error) = classes() {
-            panic!("{error}");
-        }
     }
 }

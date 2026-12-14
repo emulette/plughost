@@ -16,7 +16,7 @@ use crate::{ChainDefinition, ParameterAddress};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Stored {
-    #[allow(dead_code, reason = "checked before the rest is read")]
+    #[expect(dead_code, reason = "checked before the rest is read")]
     schema: u32,
     chain: serde_json::Value,
     #[serde(default, deserialize_with = "present")]

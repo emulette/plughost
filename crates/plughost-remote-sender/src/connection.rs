@@ -41,7 +41,7 @@ use webrtc::peer_connection::{
 use webrtc::rtp_transceiver::RtpSender;
 use webrtc::runtime::{self, Receiver, Sender};
 
-use crate::errors::RtcError;
+use crate::errors::{self, RtcError};
 use crate::ice::IceServer;
 use crate::session::{Out, RemoteSession};
 use crate::video::encoder::Encoded;
@@ -401,7 +401,7 @@ impl Connection {
             }
         }
         if let Err(error) = self.peer.close().await {
-            tracing::debug!(session = self.session.id, %error, "a viewer's connection did not close cleanly");
+            tracing::debug!(session = self.session.id, %error, "{}", errors::VIEWER_NOT_CLOSED);
         }
     }
 
@@ -464,7 +464,7 @@ impl Connection {
                 .write_rtp_with_extensions(Packet { header, payload }, &extensions)
                 .await;
             if let Err(error) = written {
-                tracing::warn!(session = self.session.id, %error, "an RTP packet was not written");
+                tracing::warn!(session = self.session.id, %error, "{}", errors::RTP_NOT_WRITTEN);
                 return;
             }
         }

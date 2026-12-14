@@ -1,7 +1,8 @@
 //! Shared types and offline render rules for plughost.
 //!
-//! The [overview](https://github.com/emulette/plughost/blob/v0.4.0/llms.txt) summarizes the
-//! isolation, threading and failure model.
+//! The `plughost` crate runs plugins in a helper process built on `plughost-helper`, so a plugin
+//! that crashes or hangs ends only its helper. The types here describe the plugins, their audio,
+//! events, parameters and states, and the failures reported across that process boundary.
 
 #![warn(missing_docs)]
 

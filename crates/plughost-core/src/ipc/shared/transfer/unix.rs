@@ -21,9 +21,11 @@ const ACTIVITY_TAG: u64 = 0;
 /// Tags a remote session's channel, which no generation reaches.
 const CHANNEL_TAG: u64 = u64::MAX;
 
+#[derive(Debug)]
 pub struct Sender {
     socket: UnixDatagram,
 }
+#[derive(Debug)]
 pub struct Receiver {
     socket: UnixDatagram,
 }

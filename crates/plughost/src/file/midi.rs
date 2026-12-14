@@ -414,10 +414,7 @@ impl Clock {
             if tempo == 0 {
                 return Err(MidiProblem::Tempo.into());
             }
-            let last = clock
-                .segments
-                .last_mut()
-                .expect("the segments start at tick 0");
+            let last = clock.segments.last_mut().expect(super::errors::SEGMENTS);
             if last.tick == tick {
                 last.tempo = tempo;
                 continue;

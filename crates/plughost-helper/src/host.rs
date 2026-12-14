@@ -136,8 +136,8 @@ impl Host {
         self.collect_parameter_events();
         if refresh_timing && matches!(response, Response::Done) {
             let timing = self.timing();
-            // Timing delivers pending host edits. Collect the resulting native notifications
-            // before replying, as the former separate Timing request did.
+            // Timing delivers pending host edits. The native notifications they cause are
+            // collected before the reply, so the application finds them once it has the reply.
             self.collect_parameter_events();
             match timing {
                 // The edit or reset took effect; a slot whose timing cannot be read does not

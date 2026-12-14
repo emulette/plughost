@@ -144,6 +144,14 @@ struct Buffer {
 #[derive(Clone)]
 pub struct DiagnosticBuffer(Arc<Buffer>);
 
+impl std::fmt::Debug for DiagnosticBuffer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DiagnosticBuffer")
+            .field("plugin", &self.0.plugin)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Default for DiagnosticBuffer {
     fn default() -> Self {
         DiagnosticBuffer::new(None)

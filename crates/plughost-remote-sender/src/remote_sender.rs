@@ -394,7 +394,7 @@ impl RemoteSender {
                 }
                 Ok(Err(error)) => {
                     sessions.held.remove(&display.id);
-                    tracing::warn!(session = id, %error, "the session did not start");
+                    tracing::warn!(session = id, %error, "{}", errors::SESSION_NOT_STARTED);
                     Err(OpenError::Start(error))
                 }
                 Err(error) => {

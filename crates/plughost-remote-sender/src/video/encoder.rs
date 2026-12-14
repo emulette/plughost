@@ -304,9 +304,11 @@ unsafe extern "C-unwind" fn output(
     _flags: VTEncodeInfoFlags,
     sample: *mut CMSampleBuffer,
 ) {
-    // SAFETY: see the function's contract; the encoder keeps `shared` alive until the session is invalidated.
+    // SAFETY: `shared` is the encoder's boxed `Shared` the session was made with, which the encoder keeps alive
+    // until the session is invalidated, after its last callback; it is only read through a shared reference.
     let shared = unsafe { &*shared.cast::<Shared>() };
-    // SAFETY: see the function's contract; the callback runs once a frame.
+    // SAFETY: `submitted` is the box `submit` leaked for this frame, and VideoToolbox runs the callback once for each
+    // frame it accepted, so the box is taken back once.
     let submitted = unsafe { Box::from_raw(submitted.cast::<Submitted>()) };
     let took = submitted.at.elapsed();
     // SAFETY: VideoToolbox passes a valid sample buffer or null.

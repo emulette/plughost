@@ -129,7 +129,7 @@ impl MidiOutput {
         let id = found.id();
         let shared = Arc::new(Mutex::new(Some(Connection::Open(connection, found, id))));
         let (ring, reader) = Ring::new(CAPACITY);
-        let writer = ring.writer().expect("a new queue has no writer");
+        let writer = ring.writer().expect(crate::errors::NEW_QUEUE);
         let stop = Arc::new(AtomicBool::new(false));
         let sending = Sending {
             ring: Arc::clone(&ring),

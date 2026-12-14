@@ -29,6 +29,18 @@ pub(crate) const NO_REMOTE_EDITOR: &str =
     "the plugin has no editor that opens remotely, so the session passes over its slot";
 pub(crate) const NO_EDITOR_IN_PLACE: &str =
     "no other slot's editor was shown in place of the one that closed";
+pub(crate) const RTP_NOT_WRITTEN: &str = "an RTP packet was not written";
+pub(crate) const VIEWER_NOT_CLOSED: &str = "a viewer's connection did not close cleanly";
+pub(crate) const VIEWER_NOT_CONNECTED: &str = "a viewer was not connected";
+pub(crate) const INPUT_NOT_TAKEN: &str = "a viewer's input was not taken";
+pub(crate) const PREVIEW_PANICKED: &str = "the preview thread panicked";
+pub(crate) const NOT_RESAMPLED: &str = "the preview's sound was not resampled";
+pub(crate) const SESSION_NOT_STARTED: &str = "the session did not start";
+pub(crate) const SESSION_WITHOUT_PREVIEW: &str = "the session has no preview";
+pub(crate) const CHAIN_NOT_CHANGED: &str = "the chain was not changed";
+pub(crate) const CHANGE_REFUSED: &str = "a change was refused";
+pub(crate) const STATE_NOT_STORED: &str = "a state was not stored";
+pub(crate) const REALTIME_NOT_STOPPED: &str = "the chain did not stop its realtime endpoint";
 
 pub(crate) const UNAUTHORIZED: &str = "the management key is missing or wrong";
 pub(crate) const NO_PLUGIN: &str = "a plugin of the chain is not installed";

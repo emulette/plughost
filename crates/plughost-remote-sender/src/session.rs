@@ -499,19 +499,20 @@ impl RemoteSession {
         let playback: SharedPlayback =
             Arc::new(Mutex::new(Playback::new(Arc::new(audio), 0, files)));
         let timing = Arc::new(Timing::default());
-        let (preview, prepared) =
-            match worker::start_preview(&mut chain, &view, &playback, &timing, &out) {
-                Ok((preview, prepared)) => (Some(preview), Some(prepared)),
-                Err(error) => {
-                    // The session opens without the preview, so the chain can be changed until a plugin takes it.
-                    tracing::warn!(session = setup.id, %error, "the session has no preview");
-                    let mut view = locks::lock(&view);
-                    if let ChangeError::Layout(refusal, _) = &error {
-                        view.refused = Some(*refusal);
-                    }
-                    (None, None)
+        let (preview, prepared) = match worker::start_preview(
+            &mut chain, &view, &playback, &timing, &out,
+        ) {
+            Ok((preview, prepared)) => (Some(preview), Some(prepared)),
+            Err(error) => {
+                // The session opens without the preview, so the chain can be changed until a plugin takes it.
+                tracing::warn!(session = setup.id, %error, "{}", errors::SESSION_WITHOUT_PREVIEW);
+                let mut view = locks::lock(&view);
+                if let ChangeError::Layout(refusal, _) = &error {
+                    view.refused = Some(*refusal);
                 }
-            };
+                (None, None)
+            }
+        };
         {
             let mut view = locks::lock(&view);
             view.audio = preview.is_some();
@@ -958,7 +959,7 @@ impl RemoteSession {
                     self.input.store(seq, Ordering::Relaxed);
                 }
                 if let Err(error) = self.sender.send(command) {
-                    tracing::debug!(session = self.id, %error, "a viewer's input was not taken");
+                    tracing::debug!(session = self.id, %error, "{}", errors::INPUT_NOT_TAKEN);
                 }
             }
         }

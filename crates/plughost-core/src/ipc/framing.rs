@@ -18,6 +18,14 @@ pub struct MessageReader<R> {
     reader: R,
     decoder: FrameDecoder,
 }
+impl<R> std::fmt::Debug for MessageReader<R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MessageReader")
+            .field("decoder", &self.decoder)
+            .finish_non_exhaustive()
+    }
+}
+
 impl<R: Read> MessageReader<R> {
     pub fn new(reader: R) -> Self {
         Self {
@@ -46,6 +54,12 @@ pub struct MessageWriter<W> {
     writer: W,
     bytes: Vec<u8>,
 }
+impl<W> std::fmt::Debug for MessageWriter<W> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MessageWriter").finish_non_exhaustive()
+    }
+}
+
 impl<W: Write> MessageWriter<W> {
     pub fn new(writer: W) -> Self {
         Self {
@@ -121,6 +135,15 @@ pub struct FrameDecoder {
     filled: usize,
     /// Large payloads grow from received slices without zero-initializing unread bytes.
     large: Option<LargePayload>,
+}
+
+impl std::fmt::Debug for FrameDecoder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FrameDecoder")
+            .field("consumed", &self.consumed)
+            .field("filled", &self.filled)
+            .finish_non_exhaustive()
+    }
 }
 
 struct LargePayload {

@@ -11,6 +11,7 @@
 
 /// A mark, until it drops.
 #[must_use]
+#[derive(Debug)]
 pub struct Scope {
     #[cfg(feature = "realtime-audit")]
     _scope: enabled::Scope,
@@ -62,7 +63,7 @@ mod enabled {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     /// What the current thread runs.
-    #[derive(Clone, Copy, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Context {
         Outside,
         Host,
@@ -82,6 +83,7 @@ mod enabled {
     static QUERIES: AtomicU64 = AtomicU64::new(0);
 
     /// A context entered for the life of the value; it restores the enclosing one.
+    #[derive(Debug)]
     pub struct Scope {
         enclosing: Context,
         entered: Context,
@@ -140,6 +142,7 @@ mod enabled {
     }
 
     /// The system allocator, counting the host's allocations and frees while it processes.
+    #[derive(Debug)]
     pub struct Allocator;
 
     // SAFETY: every call is delegated unchanged to the system allocator.
@@ -178,14 +181,9 @@ mod enabled {
     /// The counts so far: allocations and frees in the host's processing code, then in its
     /// callbacks, and the plugin queries made while processing.
     pub fn report() -> String {
-        let [[host, host_freed], [callback, callback_freed]] = COUNTS
+        let [processing, callbacks] = COUNTS
             .each_ref()
             .map(|row| row.each_ref().map(|count| count.load(Ordering::Relaxed)));
-        format!(
-            "{} {host} allocations and {host_freed} frees in processing, {callback} allocations \
-             and {callback_freed} frees in host callbacks, {} plugin queries",
-            crate::messages::AUDIT,
-            QUERIES.load(Ordering::Relaxed)
-        )
+        crate::errors::audit_report(processing, callbacks, QUERIES.load(Ordering::Relaxed))
     }
 }

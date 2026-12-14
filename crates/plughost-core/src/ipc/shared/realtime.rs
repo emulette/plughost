@@ -185,6 +185,7 @@ struct TransportPayload(
 );
 
 /// A received quantum, ready for processing.
+#[derive(Debug)]
 pub struct Quantum {
     pub generation: u64,
     pub sequence: u64,
@@ -208,6 +209,12 @@ unsafe impl Send for Control {}
 // SAFETY: as for Send: shared references reach the mapping only through atomics and handed-over
 // ranges.
 unsafe impl Sync for Control {}
+
+impl std::fmt::Debug for Control {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Control").finish_non_exhaustive()
+    }
+}
 
 impl Control {
     fn word(&self, offset: usize) -> &AtomicU64 {
@@ -330,6 +337,14 @@ pub struct Ring {
     descriptor: RingDescriptor,
     control: Arc<Control>,
     lanes: Vec<SharedAudio>,
+}
+
+impl std::fmt::Debug for Ring {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ring")
+            .field("descriptor", &self.descriptor)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Ring {

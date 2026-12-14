@@ -132,6 +132,18 @@ pub const UNKNOWN_EVENT_PORT: &str = "the plugin has no event port with this ID"
 /// Prefix identifying processing-path audit diagnostics.
 pub const AUDIT: &str = "real-time audit:";
 
+/// The audit's report of the allocations and frees in the host's processing code and in its
+/// callbacks, and of the plugin queries made while processing.
+#[cfg(feature = "realtime-audit")]
+pub(crate) fn audit_report(processing: [u64; 2], callbacks: [u64; 2], queries: u64) -> String {
+    let [host, host_freed] = processing;
+    let [callback, callback_freed] = callbacks;
+    format!(
+        "{AUDIT} {host} allocations and {host_freed} frees in processing, {callback} allocations \
+         and {callback_freed} frees in host callbacks, {queries} plugin queries"
+    )
+}
+
 /// Diagnostic prefix for output event kinds with no portable representation.
 pub const UNCONVERTIBLE_OUTPUT_EVENTS: &str = "output events with no portable form (chords, scales, text expression, MIDI 2.0) were not delivered:";
 /// Diagnostic prefix for MIDI system messages sent to event ports that do not take them.

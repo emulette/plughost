@@ -58,6 +58,7 @@ pub struct ChangeBatch {
 }
 
 /// No callbacks or I/O under the producer. The owning helper serializes access to this buffer.
+#[derive(Debug)]
 pub struct ChangeBuffer {
     pending: Vec<SlotChange>,
     snapshot: Vec<Option<PluginTiming>>,

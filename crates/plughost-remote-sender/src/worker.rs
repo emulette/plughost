@@ -262,7 +262,7 @@ pub fn start_preview(
             // The endpoint went with the preview that did not start; the chain stops running it, so changes can
             // prepare it again.
             if let Err(stopped) = chain.stop_realtime() {
-                tracing::warn!(error = %stopped, "the chain did not stop its realtime endpoint");
+                tracing::warn!(error = %stopped, "{}", errors::REALTIME_NOT_STOPPED);
             }
             return Err(ChangeError::Thread(error));
         }
@@ -635,7 +635,7 @@ impl Worker {
         match self.start() {
             Ok(()) => Ok(()),
             Err(refused @ ChangeError::Layout(..)) => {
-                tracing::info!(session = self.session, error = %refused, "a change was refused");
+                tracing::info!(session = self.session, error = %refused, "{}", errors::CHANGE_REFUSED);
                 let before = undone(before, &undo);
                 // A change not undone stays in the chain, and the view and references keep telling it as it is.
                 match self.undo(undo) {
@@ -1216,11 +1216,10 @@ mod tests {
     }
 
     /// The preview through real plugins in the helper, with Apple's AUPeakLimiter, which every Mac has and which has
-    /// latency, and with the delay test plugin. They need the helper and the test plugins built by
-    /// `scripts/build-helper.sh` and `scripts/build-test-plugins.sh`, so they are ignored unless asked for
-    /// (`cargo test -p plughost-remote-sender -- --include-ignored`). The ones that play a file play it through a
-    /// realtime endpoint that is one quantum ahead, as a session does: a machine too loaded to keep up misses
-    /// quanta and changes what they hear, so they run with the realtime gate on real hardware, not in CI.
+    /// latency, and with the delay test plugin. They need the helper and the test plugins built, so they are ignored
+    /// unless asked for (`cargo test -p plughost-remote-sender -- --include-ignored`). The ones that play a file play
+    /// it through a realtime endpoint that is one quantum ahead, as a session does: a machine too loaded to keep up
+    /// misses quanta and changes what they hear, so they run with the realtime gate on real hardware, not in CI.
     mod real_chain {
         use std::io::{Read, Write};
         use std::net::TcpListener;

@@ -273,7 +273,7 @@ pub fn chain(view: &View) -> ChainBody {
 /// The answer to a chain that was not changed or saved. A refused layout names the slot, counted from 0, and the
 /// main input and output it refused.
 pub fn change_problem(session: u64, error: &ChangeError) -> Response {
-    tracing::warn!(session, %error, "the chain was not changed");
+    tracing::warn!(session, %error, "{}", errors::CHAIN_NOT_CHANGED);
     let status = match error {
         ChangeError::Ended => StatusCode::NOT_FOUND,
         ChangeError::Full => StatusCode::CONFLICT,
@@ -319,7 +319,7 @@ fn not_signaled(error: &SignalError) -> Response {
         SignalError::NoSession => StatusCode::NOT_FOUND,
         SignalError::NotOffer => StatusCode::BAD_REQUEST,
         SignalError::Ice(_) | SignalError::Rtc(_) => {
-            tracing::warn!(%error, "a viewer was not connected");
+            tracing::warn!(%error, "{}", errors::VIEWER_NOT_CONNECTED);
             StatusCode::BAD_GATEWAY
         }
     };
@@ -561,7 +561,7 @@ async fn confirm(
     let mut stored = Vec::with_capacity(saved.states.len());
     for (state, reference) in saved.states.iter().zip(&confirm.states) {
         if let Err(failed) = sender.app().store_state(reference, &state.state).await {
-            tracing::warn!(session = id, error = %failed, "a state was not stored");
+            tracing::warn!(session = id, error = %failed, "{}", errors::STATE_NOT_STORED);
             return app_problem(&failed, ABSENT_IN_SESSION);
         }
         stored.push(StoredBody {

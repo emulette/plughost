@@ -466,6 +466,13 @@ struct Shared {
 #[derive(Clone, Default)]
 pub struct ParameterEventBuffer(Arc<Shared>);
 
+impl std::fmt::Debug for ParameterEventBuffer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ParameterEventBuffer")
+            .finish_non_exhaustive()
+    }
+}
+
 impl ParameterEventBuffer {
     /// The pending queue, with what the processing thread recorded so far moved in.
     fn pending(&self) -> MutexGuard<'_, Pending> {

@@ -422,6 +422,11 @@ mod tests {
 
     /// Paints, then makes the whole window to be painted again, as an editor that draws each
     /// frame on its paint does.
+    ///
+    /// # Safety
+    ///
+    /// Called by Windows as a window procedure, with a window of the class it is registered for
+    /// and the message's own parameters.
     unsafe extern "system" fn paint_again(
         window: HWND,
         message: u32,

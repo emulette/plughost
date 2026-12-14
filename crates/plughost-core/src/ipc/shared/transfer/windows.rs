@@ -12,7 +12,9 @@ use super::super::{
     realtime::{Ring, RingDescriptor},
 };
 
+#[derive(Debug)]
 pub struct Sender;
+#[derive(Debug)]
 pub struct Receiver;
 
 impl Sender {

@@ -6,6 +6,7 @@ const PORTS: &str = "the ports are";
 const NO_PORTS: &str = "there are none";
 const CONNECT: &str = "could not connect to the MIDI port";
 const THREAD: &str = "could not start the MIDI port's thread";
+pub(crate) const NEW_QUEUE: &str = "a new queue has no writer";
 
 /// Why a MIDI port could not be listed or opened.
 #[derive(Debug)]

@@ -35,12 +35,9 @@
 //! a WAV file and automation, writing the chain's output events to another Standard MIDI File if
 //! asked.
 //!
-//! The [overview](https://github.com/emulette/plughost/blob/v0.4.0/llms.txt) summarizes the
-//! isolation, threading and failure model.
-//!
 //! # Stereo effect rendering
 //!
-//! ```no_run
+//! ```
 //! use std::path::Path;
 //! use plughost::{
 //!     Chain, Events, Layout, PluginRef, RenderOptions, SpawnOptions, render,

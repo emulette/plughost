@@ -34,6 +34,11 @@ const EVENT_SLOT: &str = "the chain does not deliver the output events of this s
 const EVENTS_OVER_OUTPUT: &str = "the events file is the output file";
 const TEMPO_OPTION: &str = "the tempo is not one a Standard MIDI File holds, from 1 to 16 777 215 whole microseconds a quarter note: it is, in quarter notes a minute,";
 
+pub(super) const SEGMENTS: &str = "the segments start at tick 0";
+pub(super) const PENDING_FRAMES: &str = "every pending channel holds the same frames";
+pub(super) const OUTPUT_CAPACITY: &str = "every output channel holds the chunk's largest output";
+pub(super) const CHUNK_BUFFERS: &str = "the buffers hold the chunk the resampler asks for";
+
 /// Failures in reading, converting, rendering or writing audio files.
 #[derive(Debug)]
 #[non_exhaustive]

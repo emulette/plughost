@@ -24,6 +24,12 @@ pub struct Activity {
     pub(super) memory: Memory,
 }
 
+impl std::fmt::Debug for Activity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Activity").finish_non_exhaustive()
+    }
+}
+
 impl Activity {
     pub fn new() -> io::Result<Self> {
         Ok(Self {

@@ -9,6 +9,11 @@ const UNSUPPORTED: &str = "CoreGraphics lacks, or changed the methods of, the pr
 const NO_VIRTUAL_DISPLAY: &str = "the virtual display could not be made";
 const NOT_LISTED: &str = "the virtual display did not become active with a mode in time";
 
+pub(crate) const NOT_LISTED_AGAIN: &str = "the session displays were not listed again";
+pub(crate) const MODE_SET_BACK: &str = "a session display's mode was changed; set back";
+pub(crate) const MODE_NOT_SET_BACK: &str =
+    "a session display's mode was changed and could not be set back";
+pub(crate) const CLASS_CHANGED: &str = "a private CoreGraphics class changed";
 pub(crate) const BYTE_PUSHED: &str = "a byte is pushed before a bit is set in it";
 pub(crate) const SPS_NOT_REWRITTEN: &str = "an SPS of the stream was not read, so it does not say that no frame is \
      reordered: viewers' decoders may hold frames back";

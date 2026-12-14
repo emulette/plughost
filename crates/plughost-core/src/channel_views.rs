@@ -15,6 +15,12 @@ unsafe impl<S> Send for ChannelViews<S> {}
 // `&mut self`.
 unsafe impl<S> Sync for ChannelViews<S> {}
 
+impl<S> std::fmt::Debug for ChannelViews<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChannelViews").finish_non_exhaustive()
+    }
+}
+
 impl<S> Default for ChannelViews<S> {
     fn default() -> Self {
         Self {

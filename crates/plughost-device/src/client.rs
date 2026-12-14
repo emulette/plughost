@@ -120,7 +120,10 @@ mod run_loop {
     /// The thread's run loop and the source added to it, sent to the thread that started it.
     struct Source(CFRunLoopRef, CFRunLoopSourceRef);
 
-    // SAFETY: see `ClientThread`.
+    // SAFETY: the starting thread only keeps the run loop and the source in its `ClientThread`,
+    // which passes them to `CFRunLoopSourceSignal` and `CFRunLoopWakeUp` alone, both allowed
+    // from any thread; both live as long as the run loop's thread, which never ends once it
+    // sent them.
     unsafe impl Send for Source {}
 
     /// Runs the jobs `info`, a `mpsc::Receiver<Job>`, has.

@@ -26,7 +26,7 @@ use objc2_core_graphics::{
 
 use objc2_foundation::{NSDate, NSRunLoop};
 
-use crate::video::errors::DisplayError;
+use crate::video::errors::{self, DisplayError};
 
 /// More displays than a Mac drives at once.
 const MOST_DISPLAYS: u32 = 16;
@@ -108,7 +108,7 @@ pub fn watch(
                     there = now;
                 }
             }
-            Err(error) => tracing::warn!(%error, "the session displays were not listed again"),
+            Err(error) => tracing::warn!(%error, "{}", errors::NOT_LISTED_AGAIN),
         }
         for id in &there {
             if let Some(mode) = &seen[id].mode {
@@ -155,18 +155,14 @@ fn keep_mode(id: u32, wanted: &CGDisplayMode) {
         return;
     }
     match set_mode(id, wanted) {
-        Ok(()) => tracing::warn!(
-            display = id,
-            width,
-            height,
-            "a session display's mode was changed; set back"
-        ),
+        Ok(()) => tracing::warn!(display = id, width, height, "{}", errors::MODE_SET_BACK),
         Err(error) => tracing::error!(
             display = id,
             width,
             height,
             error = error.0,
-            "a session display's mode was changed and could not be set back"
+            "{}",
+            errors::MODE_NOT_SET_BACK
         ),
     }
 }

@@ -83,6 +83,15 @@ pub struct NoteLedger {
     owed: usize,
 }
 
+impl std::fmt::Debug for NoteLedger {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NoteLedger")
+            .field("used", &self.used)
+            .field("owed", &self.owed)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Default for NoteLedger {
     fn default() -> Self {
         NoteLedger::new()

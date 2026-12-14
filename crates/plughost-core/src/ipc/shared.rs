@@ -106,10 +106,6 @@ impl SlotConfig {
         self.storage(self.input_channels)
     }
 
-    pub fn output_storage(self) -> io::Result<super::AudioSamples> {
-        self.storage(self.output_channels)
-    }
-
     fn storage(self, channels: usize) -> io::Result<super::AudioSamples> {
         self.layout()?;
         fn reserve<S>(channels: usize, frames: usize) -> io::Result<Vec<Vec<S>>> {
@@ -221,6 +217,14 @@ pub struct SharedAudio {
     memory: Memory,
     descriptor: Descriptor,
     layout: Layout,
+}
+
+impl std::fmt::Debug for SharedAudio {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SharedAudio")
+            .field("descriptor", &self.descriptor)
+            .finish_non_exhaustive()
+    }
 }
 
 impl SharedAudio {
