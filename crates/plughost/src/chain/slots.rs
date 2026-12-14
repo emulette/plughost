@@ -45,6 +45,7 @@ impl Chain {
     /// As [`Chain::insert_slot`], for a `slot` the chain has.
     pub fn replace_slot(&mut self, slot: usize, plugin: &ChainSlot) -> Result<(), Error> {
         self.refuse_while_realtime()?;
+        self.check_position(slot, self.plugins.len() - 1)?;
         validate_slot(slot, plugin)?;
         let request = Request::ReplaceSlot {
             slot,
@@ -69,6 +70,13 @@ impl Chain {
     /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn remove_slot(&mut self, slot: usize) -> Result<(), Error> {
         self.refuse_while_realtime()?;
+        self.check_position(slot, self.plugins.len() - 1)?;
+        if self.plugins.len() == 1 {
+            return Err(Error::Input {
+                slot: Some(slot),
+                error: InputError::EmptyChain,
+            });
+        }
         self.change_slots(Request::RemoveSlot { slot })?;
         self.plugins.remove(slot);
         Ok(())

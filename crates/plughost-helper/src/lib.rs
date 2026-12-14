@@ -48,12 +48,6 @@ use plughost_core::{Failure, FailureKind};
 
 use crate::errors::{CONNECT, USAGE};
 
-/// The audit build counts the host's allocations on the processing thread. Unit tests count
-/// allocations with their own.
-#[cfg(all(feature = "realtime-audit", not(test)))]
-#[global_allocator]
-static ALLOCATOR: plughost_core::audit::Allocator = plughost_core::audit::Allocator;
-
 /// How often the main thread services OS events, including while requests keep arriving.
 const EVENT_INTERVAL: Duration = Duration::from_millis(10);
 

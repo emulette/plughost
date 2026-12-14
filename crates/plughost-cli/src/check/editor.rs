@@ -7,7 +7,7 @@ use plughost::{Chain, Error, FailureKind};
 
 use super::items::{Outcome, RATE};
 use super::session::{ItemError, Session};
-use crate::errors::EDITOR_SIZE_MISMATCH;
+use crate::errors::{EDITOR_SIZE_MISMATCH, SIZE_NOT_RESTORED};
 
 /// Times the editor opens and closes.
 const OPENINGS: usize = 5;
@@ -56,7 +56,7 @@ pub fn editor(session: &mut Session) -> Result<Outcome, ItemError> {
     match restored {
         Ok(Some(restored)) => details.push(format!("restored to {}", size(restored))),
         Ok(None) => {}
-        Err(error) => details.push(format!("not restored: {}", crate::describe(&error))),
+        Err(error) => details.push(format!("{SIZE_NOT_RESTORED}: {}", crate::describe(&error))),
     }
     Ok(Outcome::failed(format!(
         "{EDITOR_SIZE_MISMATCH}: {}; {}",

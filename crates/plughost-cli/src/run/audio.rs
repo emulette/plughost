@@ -10,13 +10,20 @@ use plughost::{BlockContext, Event, Events, Layout, RealtimeEndpoint, Transport}
 use super::histogram::Histogram;
 use super::midi::Midi;
 use crate::ToolError;
-use crate::errors::INPUT_FILE;
+use crate::errors::{INPUT_EMPTY, INPUT_FILE};
 
 /// The tone effects hear without a file, and the instruments' note.
 const PITCH: f64 = 220.0;
 const KEY: u8 = 57;
 /// The channels the callback passes the chain, in each direction: the most any layout has.
 const MOST_CHANNELS: usize = 25;
+const _: () = {
+    let mut index = 0;
+    while index < Layout::ALL.len() {
+        assert!(Layout::ALL[index].channels() <= MOST_CHANNELS);
+        index += 1;
+    }
+};
 
 /// The chain's input: a file looped, a tone, or for an instrument a note held one second of every
 /// two, or nothing but what a MIDI input port plays.
@@ -31,7 +38,7 @@ pub enum Source {
 }
 
 /// The file's audio at `sample_rate` on `channels` channels: a channel the file lacks repeats its
-/// last one.
+/// last one. A file without a frame is refused, as the callback loops at least one.
 pub fn read_wav(
     path: &Path,
     channels: usize,
@@ -39,6 +46,12 @@ pub fn read_wav(
 ) -> Result<Vec<Vec<f32>>, ToolError> {
     let audio = plughost::file::read_wav(path, sample_rate)
         .map_err(|error| ToolError::new(INPUT_FILE, &error))?;
+    if audio.first().is_none_or(Vec::is_empty) {
+        return Err(ToolError::message(format!(
+            "{INPUT_EMPTY}: {}",
+            path.display()
+        )));
+    }
     Ok((0..channels)
         .map(|channel| audio[channel.min(audio.len() - 1)].clone())
         .collect())
@@ -212,9 +225,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_layout_fits_the_channels_the_callback_passes() {
-        for layout in Layout::ALL {
-            assert!(layout.channels() <= MOST_CHANNELS, "{layout}");
-        }
+    fn an_input_file_without_frames_is_refused() {
+        let file = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        hound::WavWriter::create(file.path(), spec)
+            .unwrap()
+            .finalize()
+            .unwrap();
+        assert!(read_wav(file.path(), 2, 48_000).is_err());
     }
 }

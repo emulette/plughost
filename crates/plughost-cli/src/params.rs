@@ -10,7 +10,9 @@ use plughost::{
 };
 use serde::Serialize;
 
-use crate::errors::{CHAIN, CHAIN_WRITE, PARAMETER, PARAMETER_NAME, PARAMETER_SETTING, WRITE};
+use crate::errors::{
+    CHAIN, CHAIN_WRITE, ID_AMONG_INFOS, PARAMETER, PARAMETER_NAME, PARAMETER_SETTING, WRITE,
+};
 use crate::json::{self, Class, Output};
 use crate::open::{Definition, Plugin};
 use crate::{Exit, ToolError, state};
@@ -182,7 +184,7 @@ pub fn read(
             let index = infos
                 .iter()
                 .position(|info| info.id == id)
-                .expect("`id` finds IDs among `infos`");
+                .expect(ID_AMONG_INFOS);
             if !chosen.contains(&index) {
                 chosen.push(index);
             }

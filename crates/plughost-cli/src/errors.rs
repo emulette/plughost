@@ -25,6 +25,7 @@ pub const AUDIO_UNIT_BYPASS: &str =
 pub const EDITOR_SIZE_MISMATCH: &str =
     "the editor reports another size than the one it took from the host";
 pub const BLOCK_SIZE_DEPENDENT: &str = "the output depends on the block sizes";
+pub const SEQUENCES_NOT_EMPTY: &str = "SEQUENCES is not empty";
 pub const AUTOMATION_BLOCK_DEPENDENT: &str =
     "the output depends on the block sizes when a parameter changes within a block";
 pub const NON_FINITE: &str = "the plugin output NaN or infinite samples";
@@ -53,6 +54,10 @@ pub const MIDI_INPUT: &str = "could not open the MIDI input port";
 pub const MIDI_OUTPUT: &str = "could not open the MIDI output port";
 pub const DEVICE_XRUNS: &str = "output device underruns or overruns in the last second:";
 pub const EDITOR: &str = "could not open the plugin's editor";
+pub const NO_EDITOR: &str = "no editor";
+#[cfg(target_os = "macos")]
+pub const NOT_IN_FRONT: &str = "editor not kept in front";
+pub const SIZE_NOT_RESTORED: &str = "not restored";
 pub const RECOVERY: &str = "recovering the plugin in a new helper failed";
 pub const NO_STATE_FILE: &str = "no state file at";
 pub const STATE_READ: &str = "could not read the state file";
@@ -68,6 +73,7 @@ pub const STATE_NOT_RESTORED: &str = "the plugin could not restore the state fil
 pub const STATE_CHANGED: &str =
     "the restored state changed when saved and restored again, in its parameters and its output";
 pub const INPUT_FILE: &str = "could not read the input file";
+pub const INPUT_EMPTY: &str = "the input file has no audio to play";
 pub const INPUT_CHANNELS: &str = "no layout has the input file's channels:";
 pub const LAYOUT_CHANNELS: &str = "the layout does not take the input file's channels:";
 pub const UNKNOWN_LAYOUT: &str = "not a layout; one of";
@@ -95,6 +101,7 @@ pub const SLOTS_IT_HAS: &str = "of its";
 pub const PARAMETER_NAME: &str = "name a parameter by its ID or its title";
 pub const CHAIN_WRITE: &str = "could not write the chain definition";
 pub const PARAMETER: &str = "the plugin has no such parameter";
+pub const ID_AMONG_INFOS: &str = "`id` finds IDs among `infos`";
 pub const PARAMETER_SETTING: &str =
     "give PARAMETER=VALUE, the value from 0 to 1, plain:<value> or text:<text>";
 pub const FOLDERS_WITHOUT_JOB: &str =

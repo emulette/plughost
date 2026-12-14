@@ -155,7 +155,8 @@ fn edited(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<E
         && let Err(error) = chain.keep_editors_in_front()
     {
         lines.push(format!(
-            "editor not kept in front: {}",
+            "{}: {}",
+            crate::errors::NOT_IN_FRONT,
             crate::describe(&error)
         ));
     }

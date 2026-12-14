@@ -7,7 +7,9 @@ use plughost::{AutomationEvent, ParameterChange};
 
 use super::items::{BYPASS_TOLERANCE, Outcome, RATE, editable, edited_value};
 use super::session::{ItemError, Session, difference, finite, prepare, process_blocks, tones};
-use crate::errors::{AUTOMATION_BLOCK_DEPENDENT, BLOCK_SIZE_DEPENDENT, NO_AUDIO, NON_FINITE};
+use crate::errors::{
+    AUTOMATION_BLOCK_DEPENDENT, BLOCK_SIZE_DEPENDENT, NO_AUDIO, NON_FINITE, SEQUENCES_NOT_EMPTY,
+};
 
 /// The block sizes processed, each over and over: the prepared largest, a small one, and sizes
 /// that change at every block, odd and single frames among them, and lengths from 1 to 512, all
@@ -146,7 +148,7 @@ fn compare(session: &mut Session, automation: &[AutomationEvent]) -> Comparison 
     if let Some(name) = latency_changed {
         return Comparison::LatencyChanged(name);
     }
-    let ((_, reference), others) = outputs.split_first().expect("SEQUENCES is not empty");
+    let ((_, reference), others) = outputs.split_first().expect(SEQUENCES_NOT_EMPTY);
     let differences: Vec<_> = others
         .iter()
         .map(|(name, output)| (name, difference(reference, output)))

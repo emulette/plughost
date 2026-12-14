@@ -26,8 +26,8 @@ name = "events"
 harness = false
 
 [features]
-# Audits the processing thread for allocations, locks and system calls (see `plughost_core::audit`);
-# not for shipping.
+# Audits the processing thread for allocations, locks and system calls, which the helper example
+# counts with its allocator; not for shipping.
 realtime-audit = ["plughost-core/realtime-audit", "plughost-formats/realtime-audit"]
 
 [dependencies]

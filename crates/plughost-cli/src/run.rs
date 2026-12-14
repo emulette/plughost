@@ -31,8 +31,8 @@ use serde::Serialize;
 use crate::catalog::{Folders, not_found};
 use crate::errors::{
     CHAIN, CHAIN_FILE, CHAIN_SLOTS, DEVICE, DEVICE_REPORTED, DEVICE_SILENT, DEVICE_XRUNS,
-    FOLDERS_WITHOUT_CHAIN, NO_CLASS, NO_DEVICE, NO_TARGET_OR_CHAIN, RECOVERY, SCAN_FAILED, TEMPO,
-    TIME_SIGNATURE, WRITE,
+    FOLDERS_WITHOUT_CHAIN, NO_CLASS, NO_DEVICE, NO_EDITOR, NO_TARGET_OR_CHAIN, RECOVERY,
+    SCAN_FAILED, TEMPO, TIME_SIGNATURE, WRITE,
 };
 use crate::json::{self, Class, Output};
 use crate::target::{Dialogs, Discovery, Target, discover};
@@ -478,7 +478,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         if (arguments.keep_in_front || arguments.frames)
             && let Err(error) = chain.keep_editors_in_front()
         {
-            let note = format!("editor not kept in front: {}", describe(&error));
+            let note = format!("{}: {}", crate::errors::NOT_IN_FRONT, describe(&error));
             lines.push(note.clone());
             ran.notes.push(note);
         }
@@ -492,7 +492,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
             }
             Err(error) => {
                 let detail = describe(&error);
-                lines.push(format!("no editor: {detail}"));
+                lines.push(format!("{NO_EDITOR}: {detail}"));
                 Editor {
                     open: false,
                     detail: Some(detail),

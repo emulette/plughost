@@ -72,7 +72,7 @@ impl Layout {
     ];
 
     /// Number of planar channels in this layout.
-    pub fn channels(self) -> usize {
+    pub const fn channels(self) -> usize {
         match self {
             Layout::None => 0,
             Layout::Mono => 1,
