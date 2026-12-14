@@ -1,7 +1,10 @@
 //! Editor views. A version 2 unit's Cocoa view comes from the view factory the unit names, new
 //! for every opening: the v2 bridge hands out its view controller once, and that view does not
-//! survive being taken out of its window. Other units give their view controller on request.
-//! Units change the size of their views themselves, so an open editor's size is followed.
+//! survive being taken out of its window. Other units give their view controller on request, as
+//! a version 2 unit without a Cocoa view does only when it has
+//! `kAudioUnitProperty_RequestViewController`; without it, it has no editor, as plughost makes no
+//! generic view. Units change the size of their views themselves, so an open editor's size is
+//! followed.
 use std::ffi::{CString, c_void};
 use std::ptr::NonNull;
 
@@ -11,8 +14,8 @@ use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{NSView, NSViewController};
 use objc2_audio_toolbox::{
-    AUAudioUnitV2Bridge, AudioUnit, AudioUnitGetProperty, AudioUnitGetPropertyInfo,
-    kAudioUnitProperty_CocoaUI, kAudioUnitScope_Global,
+    AUAudioUnit, AUAudioUnitV2Bridge, AudioUnit, AudioUnitGetProperty, AudioUnitGetPropertyInfo,
+    kAudioUnitProperty_CocoaUI, kAudioUnitProperty_RequestViewController, kAudioUnitScope_Global,
 };
 use objc2_core_audio_kit::{AUAudioUnit_ViewController, AUViewControllerBase};
 use objc2_core_foundation::{CFBundle, CFRetained, CFString, CFURL};
@@ -121,13 +124,16 @@ impl Plugin {
     }
 
     fn view_controller(&self) -> Result<Retained<NSViewController>, AuError> {
+        let unit = self.shared_unit()?;
+        if !offers_view_controller(&unit) {
+            return Err(AuError::NoEditor);
+        }
         let slot: Slot<Handoff<Option<Retained<AUViewControllerBase>>>> = Slot::new();
         let fill = slot.clone();
         let completion = RcBlock::new(move |controller: *mut AUViewControllerBase| {
             // SAFETY: the completion handler gets a controller or null, which it retains.
             fill.fill(Handoff(unsafe { Retained::retain(controller) }));
         });
-        let unit = self.shared_unit()?;
         // SAFETY: the completion block captures only Send state, and the unit retains it while it
         // needs it.
         unsafe { unit.requestViewControllerWithCompletionHandler(&completion) };
@@ -198,6 +204,29 @@ impl Plugin {
         // SAFETY: `unit` is the bridge's live unit.
         Ok(unsafe { factory_view(class, unit) })
     }
+}
+
+/// Whether `unit` answers a request for its view controller: a version 2 unit only when it has
+/// `kAudioUnitProperty_RequestViewController`: the bridge may never answer a request to one
+/// without it.
+fn offers_view_controller(unit: &AUAudioUnit) -> bool {
+    let Some(bridge) = unit.downcast_ref::<AUAudioUnitV2Bridge>() else {
+        return true;
+    };
+    let mut bytes = 0u32;
+    // SAFETY: the bridge's AudioUnit lives as long as the bridge, `bytes` is a local, and a null
+    // writable pointer is allowed.
+    let status = unsafe {
+        AudioUnitGetPropertyInfo(
+            bridge.audioUnit(),
+            kAudioUnitProperty_RequestViewController,
+            kAudioUnitScope_Global,
+            0,
+            &mut bytes,
+            std::ptr::null_mut(),
+        )
+    };
+    status == 0
 }
 
 /// A view of `unit` from the Cocoa view factory `class`; `None` when the class does not make

@@ -13,7 +13,7 @@ use objc2_audio_toolbox::{
     AudioUnitElement, AudioUnitGetProperty, AudioUnitPropertyID,
     AudioUnitRemovePropertyListenerWithUserData, AudioUnitScope, kAudioUnitProperty_ClassInfo,
     kAudioUnitProperty_Latency, kAudioUnitProperty_ParameterValueStrings,
-    kAudioUnitProperty_TailTime, kAudioUnitScope_Global,
+    kAudioUnitProperty_PresentPreset, kAudioUnitProperty_TailTime, kAudioUnitScope_Global,
 };
 use objc2_foundation::NSInteger;
 use plughost_core::{ParameterEvent, ParameterEventBatch};
@@ -109,10 +109,13 @@ impl Drop for Observation {
 /// units announce none. `kAudioUnitProperty_ParameterValueStrings` is followed because the
 /// bridge replaces its tree when the unit announces a changed parameter list or parameter info,
 /// but keeps it, value strings included, when only value strings change.
-/// `kAudioUnitProperty_ClassInfo` is how a unit tells that its state changed.
-const FOLLOWED: [AudioUnitPropertyID; 4] = [
+/// `kAudioUnitProperty_ClassInfo` is how a unit tells that its state changed, and
+/// `kAudioUnitProperty_PresentPreset` what `AUBase` announces when its state was restored, which
+/// changes its values.
+const FOLLOWED: [AudioUnitPropertyID; 5] = [
     kAudioUnitProperty_ParameterValueStrings,
     kAudioUnitProperty_ClassInfo,
+    kAudioUnitProperty_PresentPreset,
     kAudioUnitProperty_Latency,
     kAudioUnitProperty_TailTime,
 ];
@@ -123,7 +126,9 @@ const FOLLOWED: [AudioUnitPropertyID; 4] = [
 struct Flags {
     value_strings: AtomicBool,
     class_info: AtomicBool,
+    present_preset: AtomicBool,
     latency: AtomicBool,
+    tail: AtomicBool,
     /// The latency or the tail, until the timing is read again.
     timing: AtomicBool,
 }
@@ -133,7 +138,9 @@ struct Flags {
 pub(super) struct Announced {
     pub value_strings: bool,
     pub class_info: bool,
+    pub present_preset: bool,
     pub latency: bool,
+    pub tail: bool,
 }
 
 /// Follows the [`FOLLOWED`] properties of a v2 unit.
@@ -176,7 +183,9 @@ impl Properties {
         Announced {
             value_strings: self.flags.value_strings.swap(false, Ordering::Relaxed),
             class_info: self.flags.class_info.swap(false, Ordering::Relaxed),
+            present_preset: self.flags.present_preset.swap(false, Ordering::Relaxed),
             latency: self.flags.latency.swap(false, Ordering::Relaxed),
+            tail: self.flags.tail.swap(false, Ordering::Relaxed),
         }
     }
 
@@ -242,10 +251,15 @@ unsafe extern "C-unwind" fn property_changed(
         flags.value_strings.store(true, Ordering::Relaxed);
     } else if property == kAudioUnitProperty_ClassInfo {
         flags.class_info.store(true, Ordering::Relaxed);
+    } else if property == kAudioUnitProperty_PresentPreset {
+        flags.present_preset.store(true, Ordering::Relaxed);
     } else if property == kAudioUnitProperty_Latency || property == kAudioUnitProperty_TailTime {
-        if property == kAudioUnitProperty_Latency {
-            flags.latency.store(true, Ordering::Relaxed);
-        }
+        let changed = if property == kAudioUnitProperty_Latency {
+            &flags.latency
+        } else {
+            &flags.tail
+        };
+        changed.store(true, Ordering::Relaxed);
         flags.timing.store(true, Ordering::Relaxed);
     }
 }
@@ -301,8 +315,9 @@ impl Plugin {
 
     /// Drains native value/gesture events and reports a replaced parameter tree or changed value
     /// strings, and what a v2 unit announced: its state changed (`kAudioUnitProperty_ClassInfo`,
-    /// reported as dirty, as AU has no clean notification) and its latency changed. Those two
-    /// come after the value and gesture events, as their order among them is not known.
+    /// reported as dirty, as AU has no clean notification), its values changed with its present
+    /// preset (`kAudioUnitProperty_PresentPreset`), and its latency or tail changed. Those come
+    /// after the value and gesture events, as their order among them is not known.
     pub(crate) fn take_parameter_events(&mut self) -> ParameterEventBatch {
         self.refresh_parameter_observer();
         let announced = self
@@ -365,8 +380,14 @@ impl Plugin {
         if announced.class_info {
             batch.events.push(ParameterEvent::Dirty { dirty: true });
         }
+        if announced.present_preset {
+            batch.events.push(ParameterEvent::ValuesChanged);
+        }
         if announced.latency {
             batch.events.push(ParameterEvent::LatencyChanged);
+        }
+        if announced.tail {
+            batch.events.push(ParameterEvent::TailChanged);
         }
         if batch.events.len() > CAPACITY {
             let excess = batch.events.len() - CAPACITY;

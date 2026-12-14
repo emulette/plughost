@@ -152,8 +152,11 @@ its arguments, starting with the helper executable.
   when rendering, and `RealtimeEndpoint::slot_events` after each callback. `take_parameter_events`
   returns the plugins' notifications apart from events, among them
   `ParameterEvent::LatencyChanged`, recorded when a VST3 plugin, a CLAP plugin or a version 2 Audio
-  Unit announces a new latency. The latency a CLAP plugin announces as it activates within a
-  successful preparation is in the chain's timing instead, without this event.
+  Unit announces a new latency, and `ParameterEvent::TailChanged`, when a CLAP plugin or a version 2
+  Audio Unit announces a new tail. The latency a CLAP plugin announces as it activates within a
+  successful preparation is in the chain's timing instead, without this event. A version 2 Audio
+  Unit that announces its present preset, as one does when its state was restored, records
+  `ParameterEvent::ValuesChanged`.
 - **MIDI devices.** `plughost-device` opens MIDI ports (midir: CoreMIDI, WinMM) and does not
   depend on plughost; the application converts between its message bytes and `Event`s. In the
   audio callback, read `Instant::now()` once a quantum, take `MidiReceiver::pop_before(start)` and

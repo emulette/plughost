@@ -586,6 +586,23 @@ fn stepped_host_edits_reach_the_plugin_as_whole_values() {
 
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
+fn a_tail_change_the_plugin_announces_is_recorded() {
+    let _serial = serial();
+    let mut plugin = plugin();
+    plugin.prepare(&config(48_000.0)).unwrap();
+    let _ = plugin.take_parameter_events();
+    plugin.set_parameter(TAIL, 1.0).unwrap();
+    run(&mut plugin, &signal(BLOCK));
+    assert!(
+        plugin
+            .take_parameter_events()
+            .events
+            .contains(&plughost_core::ParameterEvent::TailChanged)
+    );
+}
+
+#[test]
+#[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn a_restart_requested_while_processing_keeps_the_block_and_fails_the_next() {
     let _serial = serial();
     let mut plugin = plugin();

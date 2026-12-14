@@ -33,6 +33,7 @@ const RENDER: &str = "the Audio Unit's render call failed";
 const RENDER_OUTPUT: &str = "the Audio Unit returned render buffers that do not match the request";
 const RENDER_BLOCKS: &str = "the Audio Unit returned no render or parameter scheduling block";
 const STATE: &str = "the Audio Unit state could not be encoded or decoded";
+const STATE_REFUSED: &str = "the Audio Unit refused the state";
 const INVALIDATED: &str =
     "the Audio Unit extension connection was invalidated; create a new instance";
 const NO_EDITOR: &str = "the Audio Unit has no editor view";
@@ -99,6 +100,8 @@ pub(crate) enum AuError {
     RenderOutput,
     RenderBlocks,
     State,
+    /// A version 2 unit refused the state with this `OSStatus`.
+    StateRefused(i32),
     StateMismatch,
     Closed,
     Invalidated,
@@ -145,6 +148,7 @@ impl fmt::Display for AuError {
             AuError::RenderOutput => f.write_str(RENDER_OUTPUT),
             AuError::RenderBlocks => f.write_str(RENDER_BLOCKS),
             AuError::State => f.write_str(STATE),
+            AuError::StateRefused(status) => write!(f, "{STATE_REFUSED} (OSStatus {status})"),
             AuError::StateMismatch => f.write_str(STATE_MISMATCH),
             AuError::Closed => f.write_str(CLOSED),
             AuError::NoEditor => f.write_str(NO_EDITOR),
@@ -169,7 +173,9 @@ impl AuError {
     /// The `OSStatus` of the failed call, or the code of the `NSError` it returned.
     pub(crate) fn native_code(&self) -> Option<i32> {
         match self {
-            Self::Render(status) | Self::SetParameter(status) => Some(*status),
+            Self::Render(status) | Self::SetParameter(status) | Self::StateRefused(status) => {
+                Some(*status)
+            }
             Self::Instantiate(Some(error))
             | Self::LayoutRefused(_, error)
             | Self::RateRefused(error)
@@ -207,7 +213,7 @@ impl AuError {
             Self::Closed => FailureKind::Closed,
             Self::Invalidated => FailureKind::RestartRequired,
             Self::StateMismatch => FailureKind::StateMismatch,
-            Self::State => FailureKind::State,
+            Self::State | Self::StateRefused(_) => FailureKind::State,
             Self::Render(_) | Self::RenderOutput => FailureKind::Processing,
         }
     }

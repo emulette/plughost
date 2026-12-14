@@ -100,6 +100,8 @@ pub(crate) struct State {
     pub(crate) output: AudioStreamBasicDescription,
     pub(crate) max_frames: u32,
     pub(crate) initialized: bool,
+    /// Set through `kAudioUnitProperty_BypassEffect`, which only the instrument with it has.
+    pub(crate) bypassed: bool,
     pub(crate) gain: f32,
     /// In samples, as set; the delay is its nearest whole number.
     pub(crate) latency: f32,
@@ -168,7 +170,7 @@ pub(crate) fn new(
         interface: AudioComponentPlugInInterface {
             Open: open,
             Close: close,
-            Lookup: if variant == Variant::Midi {
+            Lookup: if variant.takes_midi() {
                 midi_lookup
             } else {
                 lookup
@@ -183,6 +185,7 @@ pub(crate) fn new(
             output: stereo(DEFAULT_SAMPLE_RATE),
             max_frames: DEFAULT_MAX_FRAMES,
             initialized: false,
+            bypassed: false,
             gain: 1.0,
             latency: 0.0,
             last_render_error: 0,
@@ -341,8 +344,7 @@ impl State {
 unsafe extern "C-unwind" fn initialize(this: NonNull<c_void>) -> OsStatus {
     // SAFETY: the component manager passes the instance `new` made.
     let mut state = unsafe { state(this) };
-    // The MIDI processor has no input.
-    if state.variant != Variant::Midi && state.input.mSampleRate != state.output.mSampleRate {
+    if state.variant.has_input() && state.input.mSampleRate != state.output.mSampleRate {
         return kAudioUnitErr_FormatNotSupported;
     }
     let frames = state.max_frames;
@@ -424,7 +426,7 @@ impl State {
 pub(crate) fn apply(mut state: MutexGuard<'_, State>, id: u32, value: f32) -> OsStatus {
     match state.set(id, value) {
         Ok(true) => {
-            notify(state, kAudioUnitProperty_Latency);
+            notify(state, &[kAudioUnitProperty_Latency]);
             0
         }
         Ok(false) => 0,
@@ -444,17 +446,22 @@ type BoundListenerProc = unsafe extern "C-unwind" fn(
     u32,
 );
 
-/// Calls the listeners of `property`, without the unit's lock, since they may query the unit.
-pub(crate) fn notify(state: MutexGuard<'_, State>, property: AudioUnitPropertyID) {
+/// Calls the listeners of each of `properties` in turn, without the unit's lock, since they may
+/// query the unit.
+pub(crate) fn notify(state: MutexGuard<'_, State>, properties: &[AudioUnitPropertyID]) {
     let unit = state.unit;
-    let listeners: Vec<_> = state
-        .listeners
-        .iter()
-        .filter(|listener| listener.property == property)
-        .filter_map(|listener| listener.proc.map(|proc| (proc, listener.user_data)))
-        .collect();
+    let mut listeners = Vec::new();
+    for &property in properties {
+        for listener in &state.listeners {
+            if let Some(proc) = listener.proc
+                && listener.property == property
+            {
+                listeners.push((proc, listener.user_data, property));
+            }
+        }
+    }
     drop(state);
-    for (proc, user_data) in listeners {
+    for (proc, user_data, property) in listeners {
         // SAFETY: the binding's non-null first parameter has the representation of a pointer
         // that may be null.
         let proc = unsafe { std::mem::transmute::<BoundListenerProc, ListenerProc>(proc) };
@@ -703,7 +710,13 @@ unsafe fn process(
         return kAudioUnitErr_TooManyFramesToProcess;
     }
     match guard.variant {
-        Variant::Working | Variant::KeepsRefusedValues | Variant::Midi => {}
+        Variant::Working
+        | Variant::KeepsOutOfRange
+        | Variant::Midi
+        | Variant::Instrument
+        | Variant::InstrumentWithoutBypass
+        | Variant::WithoutView
+        | Variant::GrowingView => {}
         Variant::CrashInRender => std::process::abort(),
         Variant::HangInRender => {
             drop(guard);
@@ -721,7 +734,12 @@ unsafe fn process(
             mData: guard.inputs[channel].as_mut_ptr().cast(),
         }),
     };
-    let source = guard.source;
+    let source = if guard.variant.plays() {
+        Source::Silence
+    } else {
+        guard.source
+    };
+    let (plays, bypassed) = (guard.variant.plays(), guard.bypassed);
     // The source may call into its own units, so it runs without this unit's lock. The input
     // buffers stay allocated while the unit is initialized.
     drop(guard);
@@ -729,9 +747,12 @@ unsafe fn process(
     let list = (&raw mut input).cast::<AudioBufferList>();
     let status = match source {
         Source::Silence => {
+            let level = if plays { 1.0 } else { 0.0 };
             for buffer in &input.buffers {
-                // SAFETY: each input buffer holds `max_frames` samples, at least `count`.
-                unsafe { std::ptr::write_bytes(buffer.mData.cast::<f32>(), 0, count) };
+                // SAFETY: each input buffer holds `max_frames` samples, at least `count`, and
+                // nothing else uses it during the render.
+                unsafe { std::slice::from_raw_parts_mut(buffer.mData.cast::<f32>(), count) }
+                    .fill(level);
             }
             0
         }
@@ -798,7 +819,11 @@ unsafe fn process(
         let mut position = start;
         for (index, (sample, out)) in source.iter().zip(target).enumerate() {
             delay[position] = *sample;
-            *out = gain_at(index, gain) * delay[(position + ring - latency) % ring];
+            *out = if bypassed {
+                0.0
+            } else {
+                gain_at(index, gain) * delay[(position + ring - latency) % ring]
+            };
             position = (position + 1) % ring;
         }
     }

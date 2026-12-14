@@ -98,6 +98,10 @@ component plughost-test-au-hang aufx pthg "plughost: test AU hang"
 component plughost-test-au-keep aufx ptkp "plughost: test AU keep"
 component plughost-test-au-midi aumi ptmi "plughost: test AU MIDI"
 component plughost-test-au-music aumf ptmf "plughost: test AU music"
+component plughost-test-au-instrument aumu ptin "plughost: test AU instrument"
+component plughost-test-au-instrument-no-bypass aumu ptnb "plughost: test AU instrument no bypass"
+component plughost-test-au-no-view aufx ptnv "plughost: test AU no view"
+component plughost-test-au-growing-view aufx ptgr "plughost: test AU growing view"
 
 cargo build --release --locked -p plughost-test-synth --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
 for extension in vst3 clap; do

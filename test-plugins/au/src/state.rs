@@ -4,7 +4,10 @@
 use std::ffi::c_void;
 use std::sync::MutexGuard;
 
-use objc2_audio_toolbox::{kAudioUnitErr_InvalidPropertyValue, kAudioUnitProperty_Latency};
+use objc2_audio_toolbox::{
+    kAudioUnitErr_InvalidPropertyValue, kAudioUnitProperty_Latency,
+    kAudioUnitProperty_PresentPreset,
+};
 use objc2_core_foundation::{
     CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType, ConcreteType,
 };
@@ -55,8 +58,8 @@ fn value<'a, T: ConcreteType>(dictionary: &'a CFDictionary, key: &str) -> Option
     unsafe { value.cast::<CFType>().as_ref() }?.downcast_ref::<T>()
 }
 
-/// Restores a state from `plist`, refusing one of another component, and tells the latency
-/// listeners when the latency changed.
+/// Restores a state from `plist`, refusing one of another component, and tells the present preset
+/// listeners, as `AUBase` does, and the latency listeners when the latency changed.
 pub(crate) fn restore(mut state: MutexGuard<'_, State>, plist: *const c_void) -> OsStatus {
     // SAFETY: the caller passes a property list, a CF object, or null.
     let Some(dictionary) = (unsafe { plist.cast::<CFType>().as_ref() })
@@ -85,22 +88,24 @@ pub(crate) fn restore(mut state: MutexGuard<'_, State>, plist: *const c_void) ->
     let Some(name) = value::<CFString>(dictionary, "name").map(CFString::to_string) else {
         return kAudioUnitErr_InvalidPropertyValue;
     };
-    if state.variant == Variant::KeepsRefusedValues
+    if state.variant == Variant::KeepsOutOfRange
         && !((0.0..=2.0).contains(&gain) && (0.0..=MAX_LATENCY as f32).contains(&latency))
     {
-        // Refused, though the parameters keep the state's values; the delay stays within its
-        // range as it processes.
+        // Taken as it is, without a refusal; the delay stays within its range as it processes.
         state.gain = gain;
         state.latency = latency;
-        return kAudioUnitErr_InvalidPropertyValue;
+        return 0;
     }
     let changed = match (state.set(GAIN, gain), state.set(LATENCY, latency)) {
         (Ok(_), Ok(changed)) => changed,
         (Err(status), _) | (_, Err(status)) => return status,
     };
     state.preset_name = name;
-    if changed {
-        notify(state, kAudioUnitProperty_Latency);
-    }
+    let announced: &[_] = if changed {
+        &[kAudioUnitProperty_PresentPreset, kAudioUnitProperty_Latency]
+    } else {
+        &[kAudioUnitProperty_PresentPreset]
+    };
+    notify(state, announced);
     0
 }

@@ -72,9 +72,9 @@ Runs each class of the target through its format's own API:
 - **editor** is skipped for a class without an editor, or without a display or an interactive
   desktop.
 - **corrupt state** passes if the plugin rejects the broken state with an error, or restores it
-  and keeps processing; it fails on a crash, a hang, or NaN or infinite output. An Audio Unit
-  restored through `AUAudioUnit` cannot report a refusal, so it fails when a writable parameter
-  that had a value in its range is left without one.
+  and keeps processing; it fails on a crash, a hang, or NaN or infinite output. An Audio Unit may
+  take a broken state without a refusal, and a version 3 unit cannot report one, so after a state
+  it took, it fails when a writable parameter that had a value in its range is left without one.
 - **determinism** warns when the two renders differ in any bit, as from unseeded random numbers,
   the clock, or modulation such as an LFO whose phase reset leaves running: a reset asks the plugin
   to start processing over (CLAP's names oscillators, envelopes and LFOs; a VST3 plugin is

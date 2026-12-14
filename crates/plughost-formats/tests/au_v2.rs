@@ -5,7 +5,8 @@
 //! `kAudioUnitProperty_ParameterValueStrings` listeners. Its third parameter is an index from 0 to
 //! 22, whose values the unit records as it receives them. Setting its fourth one to one of its
 //! values makes the change the value names, which the unit announces to that property's listeners
-//! on the setting thread, or not.
+//! on the setting thread, or not. Its state, `kAudioUnitProperty_ClassInfo`, holds its values and
+//! its registration's codes, and it refuses one of another registration as `AUBase` does.
 //!
 //! Five more registrations of the unit differ in one way each: one lowers a maximum block size
 //! above `FRAME_LIMIT` to it, one has a second stereo output and fails to initialize while its
@@ -78,11 +79,13 @@ use objc2_core_audio_types::{
     kAudioChannelLayoutTag_Quadraphonic, kAudioChannelLayoutTag_Stereo, kAudioFormatFlagIsFloat,
     kAudioFormatFlagIsNonInterleaved, kAudioFormatFlagIsPacked, kAudioFormatLinearPCM,
 };
-use objc2_core_foundation::{CFArray, CFRetained, CFString};
+use objc2_core_foundation::{
+    CFArray, CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType, ConcreteType,
+};
 use plughost_core::render::Tail;
 use plughost_core::{
-    AudioBusConfig, AudioConfig, AudioDirection, Event, EventConfig, Events, Layout,
-    ParameterEvent, SampleFormat,
+    AudioBusConfig, AudioConfig, AudioDirection, Event, EventConfig, Events, FailureKind, Layout,
+    ParameterEvent, PluginState, SampleFormat, StatePurpose,
 };
 use plughost_formats::HostedPlugin;
 use plughost_formats::au::{self, Plugin};
@@ -347,6 +350,7 @@ fn property_size(
     let layouts = state.subtype == LAYOUTS && output;
     Some(match id {
         SAMPLE_RATE | LATENCY | TAIL_TIME => size_of::<f64>(),
+        CLASS_INFO if global => size_of::<*const c_void>(),
         PARAMETER_LIST => usize::from(global) * NAMES.len() * size_of::<u32>(),
         PARAMETER_INFO if global && element <= CHANGE => size_of::<AudioUnitParameterInfo>(),
         PARAMETER_VALUE_STRINGS if global && element == MODE => size_of::<*const CFArray>(),
@@ -391,6 +395,7 @@ unsafe extern "C-unwind" fn get_property_info(
                     | CHANNEL_LAYOUT
                     | MAXIMUM_FRAMES_PER_SLICE
                     | MIDI_OUTPUT_CALLBACK
+                    | CLASS_INFO
             ));
         }
     }
@@ -479,6 +484,7 @@ unsafe extern "C-unwind" fn get_property(
             ),
             LATENCY => put(data, size, state.latency),
             TAIL_TIME => put(data, size, state.tail),
+            CLASS_INFO => put(data, size, save(&state)),
             PARAMETER_LIST if scope == kAudioUnitScope_Global => {
                 put(data, size, [MODE, RENAME, STEPS, CHANGE])
             }
@@ -628,9 +634,77 @@ unsafe extern "C-unwind" fn set_property(
                 state.output = Some(data.cast::<OutputTarget>().read_unaligned());
                 0
             }
+            CLASS_INFO if size == size_of::<*const c_void>() => {
+                restore(&mut state, data.cast::<*const c_void>().read_unaligned())
+            }
             // The bridge also sets properties this unit has no use for, such as host callbacks.
             _ => 0,
         }
+    }
+}
+
+/// The keys of the unit's state that name its registration.
+const CODES: [&str; 3] = ["type", "subtype", "manufacturer"];
+
+/// The registration's codes, in the order of [`CODES`].
+fn codes(state: &State) -> [i32; 3] {
+    [
+        kAudioUnitType_MIDIProcessor,
+        u32::from_be_bytes(state.subtype),
+        u32::from_be_bytes(*b"Plgh"),
+    ]
+    .map(|code| code as i32)
+}
+
+/// The unit's state as a retained property list, which the caller of the property releases.
+fn save(state: &State) -> *const c_void {
+    let data: Vec<u8> = state
+        .values
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect();
+    let numbers = codes(state).map(CFNumber::new_i32);
+    let version = CFNumber::new_i32(0);
+    let data = CFData::from_bytes(&data);
+    let keys = ["version", CODES[0], CODES[1], CODES[2], "data"].map(CFString::from_str);
+    let keys: Vec<&CFString> = keys.iter().map(|key| &**key).collect();
+    let values: [&CFType; 5] = [&version, &numbers[0], &numbers[1], &numbers[2], &data];
+    let dictionary = CFDictionary::<CFString, CFType>::from_slices(&keys, &values);
+    CFRetained::into_raw(dictionary)
+        .as_ptr()
+        .cast_const()
+        .cast()
+}
+
+/// The value of `key` in `dictionary` when it has type `T`.
+fn entry<'a, T: ConcreteType>(dictionary: &'a CFDictionary, key: &str) -> Option<&'a T> {
+    let key = CFString::from_str(key);
+    // SAFETY: the dictionary's keys and values are CF objects; the value stays alive with it.
+    let value = unsafe { dictionary.value((&raw const *key).cast()) };
+    // SAFETY: a non-null value is a CF object.
+    unsafe { value.cast::<CFType>().as_ref() }?.downcast_ref::<T>()
+}
+
+/// Restores the values of a state from `plist`, refusing one of another registration.
+fn restore(state: &mut State, plist: *const c_void) -> OsStatus {
+    // SAFETY: the caller passes a property list, a CF object, or null.
+    let Some(dictionary) = (unsafe { plist.cast::<CFType>().as_ref() })
+        .and_then(|plist| plist.downcast_ref::<CFDictionary>())
+    else {
+        return kAudioUnitErr_InvalidPropertyValue;
+    };
+    let ours = CODES.iter().zip(codes(state)).all(|(key, code)| {
+        entry::<CFNumber>(dictionary, key).and_then(CFNumber::as_i32) == Some(code)
+    });
+    let data = entry::<CFData>(dictionary, "data").map(CFData::to_vec);
+    match data.as_deref().map(<[u8; 16]>::try_from) {
+        Some(Ok(bytes)) if ours => {
+            for (value, bytes) in state.values.iter_mut().zip(bytes.chunks_exact(4)) {
+                *value = f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            }
+            0
+        }
+        _ => kAudioUnitErr_InvalidPropertyValue,
     }
 }
 
@@ -1088,6 +1162,40 @@ fn a_version_2_editor_runs_in_this_process() {
     assert!(!plugin.editor_in_extension());
 }
 
+/// The value of parameter `id` of `plugin`.
+fn value(plugin: &mut Plugin, id: u32) -> f64 {
+    plugin
+        .parameters()
+        .into_iter()
+        .find(|(parameter, _)| parameter.id == u64::from(id))
+        .unwrap()
+        .1
+        .unwrap()
+}
+
+#[test]
+fn a_state_of_another_registration_is_refused_and_the_parameters_stay() {
+    // SAFETY: the tests load only the repository's fixtures and Apple's own units.
+    let mut other = unsafe { Plugin::new(&registered(LIMITED)) }.unwrap();
+    other.set_parameter(u64::from(MODE), 1.0).unwrap();
+    let saved = other.save_state(StatePurpose::Project).unwrap();
+    // SAFETY: the tests load only the repository's fixtures and Apple's own units.
+    let mut plugin = unsafe { Plugin::new(&class_id()) }.unwrap();
+    let foreign = PluginState::new(plugin.info(), saved.component().to_vec(), None);
+    let error = plugin
+        .restore_state(&foreign, StatePurpose::Project)
+        .unwrap_err();
+    assert_eq!(error.kind(), FailureKind::State);
+    assert_eq!(value(&mut plugin, MODE), 0.0);
+
+    // Its own state, the same values, it takes.
+    plugin.set_parameter(u64::from(MODE), 1.0).unwrap();
+    let own = plugin.save_state(StatePurpose::Project).unwrap();
+    plugin.set_parameter(u64::from(MODE), 0.0).unwrap();
+    plugin.restore_state(&own, StatePurpose::Project).unwrap();
+    assert_eq!(value(&mut plugin, MODE), 1.0);
+}
+
 #[test]
 fn renamed_parameter_values_are_reported_as_changed_metadata() {
     // SAFETY: the tests load only the repository's fixtures and Apple's own units.
@@ -1344,7 +1452,7 @@ fn a_latency_the_unit_does_not_announce_is_read_with_the_timing_but_not_reported
 }
 
 #[test]
-fn an_announced_tail_is_read_at_once_without_a_latency_report() {
+fn an_announced_tail_is_read_at_once_and_reported_without_a_latency_report() {
     let mut plugin = prepared();
     let _ = plugin.take_parameter_events();
     let processor = plugin.processor();
@@ -1364,7 +1472,8 @@ fn an_announced_tail_is_read_at_once_without_a_latency_report() {
     );
     let events = plugin.take_parameter_events().events;
     assert!(
-        !events.contains(&ParameterEvent::LatencyChanged),
+        events.contains(&ParameterEvent::TailChanged)
+            && !events.contains(&ParameterEvent::LatencyChanged),
         "{events:?}"
     );
 }

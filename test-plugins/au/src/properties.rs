@@ -7,17 +7,17 @@ use objc2_audio_toolbox::{
     AUChannelInfo, AUPreset, AudioUnitCocoaViewInfo, AudioUnitConnection, AudioUnitParameterInfo,
     AudioUnitParameterOptions, AudioUnitParameterUnit, AudioUnitPropertyID, AudioUnitScope,
     kAudioUnitErr_FormatNotSupported, kAudioUnitErr_Initialized, kAudioUnitErr_InvalidProperty,
-    kAudioUnitErr_InvalidPropertyValue, kAudioUnitProperty_ClassInfo,
-    kAudioUnitProperty_ClassInfoFromDocument, kAudioUnitProperty_CocoaUI,
-    kAudioUnitProperty_ElementCount, kAudioUnitProperty_LastRenderError,
-    kAudioUnitProperty_Latency, kAudioUnitProperty_MIDIOutputCallback,
-    kAudioUnitProperty_MIDIOutputCallbackInfo, kAudioUnitProperty_MakeConnection,
-    kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitProperty_ParameterInfo,
-    kAudioUnitProperty_ParameterList, kAudioUnitProperty_PresentPreset,
-    kAudioUnitProperty_SampleRate, kAudioUnitProperty_SetRenderCallback,
-    kAudioUnitProperty_StreamFormat, kAudioUnitProperty_SupportedNumChannels,
-    kAudioUnitProperty_TailTime, kAudioUnitScope_Global, kAudioUnitScope_Input,
-    kAudioUnitScope_Output,
+    kAudioUnitErr_InvalidPropertyValue, kAudioUnitProperty_BypassEffect,
+    kAudioUnitProperty_ClassInfo, kAudioUnitProperty_ClassInfoFromDocument,
+    kAudioUnitProperty_CocoaUI, kAudioUnitProperty_ElementCount,
+    kAudioUnitProperty_LastRenderError, kAudioUnitProperty_Latency,
+    kAudioUnitProperty_MIDIOutputCallback, kAudioUnitProperty_MIDIOutputCallbackInfo,
+    kAudioUnitProperty_MakeConnection, kAudioUnitProperty_MaximumFramesPerSlice,
+    kAudioUnitProperty_ParameterInfo, kAudioUnitProperty_ParameterList,
+    kAudioUnitProperty_PresentPreset, kAudioUnitProperty_SampleRate,
+    kAudioUnitProperty_SetRenderCallback, kAudioUnitProperty_StreamFormat,
+    kAudioUnitProperty_SupportedNumChannels, kAudioUnitProperty_TailTime, kAudioUnitScope_Global,
+    kAudioUnitScope_Input, kAudioUnitScope_Output,
 };
 use objc2_core_audio_types::AudioStreamBasicDescription;
 use objc2_core_foundation::{CFArray, CFRetained, CFString};
@@ -47,6 +47,7 @@ const TAIL_TIME: AudioUnitPropertyID = kAudioUnitProperty_TailTime;
 const SET_RENDER_CALLBACK: AudioUnitPropertyID = kAudioUnitProperty_SetRenderCallback;
 const COCOA_UI: AudioUnitPropertyID = kAudioUnitProperty_CocoaUI;
 const PRESENT_PRESET: AudioUnitPropertyID = kAudioUnitProperty_PresentPreset;
+const BYPASS_EFFECT: AudioUnitPropertyID = kAudioUnitProperty_BypassEffect;
 const MIDI_OUTPUT_CALLBACK_INFO: AudioUnitPropertyID = kAudioUnitProperty_MIDIOutputCallbackInfo;
 const MIDI_OUTPUT_CALLBACK: AudioUnitPropertyID = kAudioUnitProperty_MIDIOutputCallback;
 /// The name of the MIDI processor's one MIDI output.
@@ -55,7 +56,8 @@ const MIDI_OUTPUT: &str = "MIDI Out";
 const USER_PRESET: i32 = -1;
 
 /// The size of a property, or `None` when the unit of `variant` does not have it there. The MIDI
-/// processor has no input, and has a MIDI output.
+/// processor and the instruments have no input, the MIDI processor has a MIDI output, one
+/// instrument has a bypass, and one variant has no Cocoa view.
 fn property_size(
     variant: Variant,
     id: AudioUnitPropertyID,
@@ -64,7 +66,7 @@ fn property_size(
 ) -> Option<usize> {
     let global = scope == kAudioUnitScope_Global;
     let midi = variant == Variant::Midi;
-    let input = scope == kAudioUnitScope_Input && element == 0 && !midi;
+    let input = scope == kAudioUnitScope_Input && element == 0 && variant.has_input();
     let bus = (input || scope == kAudioUnitScope_Output) && element == 0;
     Some(match id {
         MIDI_OUTPUT_CALLBACK_INFO if global && midi => size_of::<*const CFArray>(),
@@ -81,7 +83,10 @@ fn property_size(
         LATENCY_TIME | TAIL_TIME if global => size_of::<f64>(),
         SUPPORTED_NUM_CHANNELS if global => size_of::<AUChannelInfo>(),
         MAXIMUM_FRAMES_PER_SLICE if global => size_of::<u32>(),
-        COCOA_UI if global => size_of::<AudioUnitCocoaViewInfo>(),
+        COCOA_UI if global && variant != Variant::WithoutView => {
+            size_of::<AudioUnitCocoaViewInfo>()
+        }
+        BYPASS_EFFECT if global && variant == Variant::Instrument => size_of::<u32>(),
         PRESENT_PRESET if global => size_of::<AUPreset>(),
         _ => return None,
     })
@@ -91,7 +96,7 @@ fn property_size(
 fn writable(id: AudioUnitPropertyID, initialized: bool) -> bool {
     match id {
         CLASS_INFO | DOCUMENT_CLASS_INFO | MAKE_CONNECTION | SET_RENDER_CALLBACK
-        | PRESENT_PRESET | MIDI_OUTPUT_CALLBACK => true,
+        | PRESENT_PRESET | MIDI_OUTPUT_CALLBACK | BYPASS_EFFECT => true,
         SAMPLE_RATE | STREAM_FORMAT | MAXIMUM_FRAMES_PER_SLICE => !initialized,
         _ => false,
     }
@@ -213,7 +218,7 @@ pub(crate) unsafe extern "C-unwind" fn get_property(
             ELEMENT_COUNT => put(
                 data,
                 size,
-                u32::from(state.variant != Variant::Midi || scope != kAudioUnitScope_Input),
+                u32::from(state.variant.has_input() || scope != kAudioUnitScope_Input),
             ),
             LATENCY_TIME => put(
                 data,
@@ -225,12 +230,13 @@ pub(crate) unsafe extern "C-unwind" fn get_property(
                 data,
                 size,
                 AUChannelInfo {
-                    inChannels: if state.variant == Variant::Midi { 0 } else { 2 },
+                    inChannels: if state.variant.has_input() { 2 } else { 0 },
                     outChannels: 2,
                 },
             ),
             MAXIMUM_FRAMES_PER_SLICE => put(data, size, state.max_frames),
-            COCOA_UI => match view::info() {
+            BYPASS_EFFECT => put(data, size, u32::from(state.bypassed)),
+            COCOA_UI => match view::info(state.variant) {
                 Some(info) => put(data, size, info),
                 None => kAudioUnitErr_InvalidProperty,
             },
@@ -350,9 +356,13 @@ pub(crate) unsafe extern "C-unwind" fn set_property(
                     kAudioUnitErr_Initialized
                 } else {
                     state.set_max_frames(frames);
-                    notify(state, MAXIMUM_FRAMES_PER_SLICE);
+                    notify(state, &[MAXIMUM_FRAMES_PER_SLICE]);
                     0
                 }
+            }
+            (BYPASS_EFFECT, Some(_)) => {
+                state.bypassed = data.cast::<u32>().read_unaligned() != 0;
+                0
             }
             (MIDI_OUTPUT_CALLBACK, Some(_)) => {
                 state.midi_output = Some(data.cast::<MidiOutput>().read_unaligned());

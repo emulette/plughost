@@ -3,13 +3,13 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Maximum queued parameter notifications. Past it the oldest record is dropped, but not a
-/// metadata or latency change.
+/// metadata, latency or tail change.
 pub const PARAMETER_EVENT_CAPACITY: usize = 256;
 
 /// Notifications reported by the plugin, in observed order, but for three merges: a value reported
 /// for an ID replaces the one queued for it when no gesture of that ID or metadata change came
-/// between them, a values change replaces the one queued before it, and a latency change already
-/// queued stands for a later one. Values are normalized to 0..=1.
+/// between them, a values change replaces the one queued before it, and a latency or tail change
+/// already queued stands for a later one. Values are normalized to 0..=1.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ParameterEvent {
@@ -32,7 +32,8 @@ pub enum ParameterEvent {
     },
     /// Parameter metadata should be queried again.
     MetadataChanged,
-    /// Current parameter values should be queried again.
+    /// Current parameter values should be queried again, as after a version 2 Audio Unit
+    /// announced `kAudioUnitProperty_PresentPreset`, which it does when its state was restored.
     ValuesChanged,
     /// The plugin reported its persistent state’s dirty status. A version 2 Audio Unit reports
     /// unsaved changes by announcing `kAudioUnitProperty_ClassInfo`, which is `dirty: true`. A
@@ -53,6 +54,24 @@ pub enum ParameterEvent {
     /// change a version 2 Audio Unit does not announce is seen only by the timing reads, without
     /// this record.
     LatencyChanged,
+    /// The plugin announced that its tail changed: CLAP `tail.changed`, or a version 2 Audio Unit
+    /// announcing `kAudioUnitProperty_TailTime`. The tail itself is in the timing. VST3 has no
+    /// such announcement, and AUv3 units announce no property changes.
+    TailChanged,
+}
+
+impl ParameterEvent {
+    /// Whether the event carries no data and a queue keeps it through a flood: the helper
+    /// refreshes metadata only when a metadata change is there, and a latency or tail change
+    /// tells the application to read the timing again.
+    fn is_kept(&self) -> bool {
+        matches!(
+            self,
+            ParameterEvent::MetadataChanged
+                | ParameterEvent::LatencyChanged
+                | ParameterEvent::TailChanged
+        )
+    }
 }
 
 /// Overflow loses ordering continuity: cancel open gestures and requery metadata and values.
@@ -101,36 +120,25 @@ impl Default for Pending {
 }
 
 impl Pending {
-    /// Appends `event`. A full queue drops its oldest record, but not a metadata or latency
-    /// change: the helper refreshes metadata only when one is there, and a latency change tells
-    /// the application that the timing waits for the plugin to be prepared again or reset, so
-    /// both outlive the values a flood drops.
-    /// A metadata or latency change already queued stands for another: neither carries data, and
-    /// a plugin that announces its latency every block would otherwise fill the queue. A values
+    /// Appends `event`. A full queue drops its oldest record, but not a metadata, latency or tail
+    /// change ([`ParameterEvent::is_kept`]), which outlive the values a flood drops.
+    /// Such a change already queued stands for another of its kind: none carries data, and a
+    /// plugin that announces its latency every block would otherwise fill the queue. A values
     /// change replaces the one queued before it: the values are read again after every record
     /// before it.
     fn push(&mut self, event: ParameterEvent) {
         match event {
-            ParameterEvent::MetadataChanged | ParameterEvent::LatencyChanged
-                if self.events.contains(&event) =>
-            {
-                return;
-            }
+            _ if event.is_kept() && self.events.contains(&event) => return,
             ParameterEvent::ValuesChanged => self.events.retain(|queued| *queued != event),
             _ => {}
         }
         if self.events.len() == PARAMETER_EVENT_CAPACITY {
-            // At most one metadata and one latency change are queued, so the oldest other record
-            // is among the first three.
+            // At most one change of each kept kind is queued, so the oldest other record is
+            // among the first four.
             let oldest = self
                 .events
                 .iter()
-                .take_while(|queued| {
-                    matches!(
-                        queued,
-                        ParameterEvent::MetadataChanged | ParameterEvent::LatencyChanged
-                    )
-                })
+                .take_while(|queued| queued.is_kept())
                 .count();
             self.events.remove(oldest);
             self.dropped = self.dropped.saturating_add(1);
@@ -168,6 +176,7 @@ const VALUES_CHANGED: u8 = 4;
 const CLEAN: u8 = 5;
 const DIRTY: u8 = 6;
 const LATENCY_CHANGED: u8 = 7;
+const TAIL_CHANGED: u8 = 8;
 
 /// The value of a record that was taken. It is not a finite value's bits, so a producer that
 /// finds it knows the record is no longer queued.
@@ -195,6 +204,7 @@ fn encode(event: &ParameterEvent) -> (u8, u64, u64) {
         ParameterEvent::Dirty { dirty: false } => (CLEAN, 0, 0),
         ParameterEvent::Dirty { dirty: true } => (DIRTY, 0, 0),
         ParameterEvent::LatencyChanged => (LATENCY_CHANGED, 0, 0),
+        ParameterEvent::TailChanged => (TAIL_CHANGED, 0, 0),
     }
 }
 
@@ -211,7 +221,8 @@ fn decode(kind: u8, id: u64, value: u64) -> ParameterEvent {
         VALUES_CHANGED => ParameterEvent::ValuesChanged,
         CLEAN => ParameterEvent::Dirty { dirty: false },
         DIRTY => ParameterEvent::Dirty { dirty: true },
-        _ => ParameterEvent::LatencyChanged,
+        LATENCY_CHANGED => ParameterEvent::LatencyChanged,
+        _ => ParameterEvent::TailChanged,
     }
 }
 
@@ -227,11 +238,12 @@ struct Ring {
     writing: AtomicBool,
     /// Records a full ring dropped.
     dropped: AtomicU64,
-    /// A metadata change, and a latency change, the ring did not keep, as the position it held or
+    /// A metadata, latency and tail change the ring did not keep, as the position it held or
     /// would have held plus one, or 0 for none. The consumer queues each where that position
-    /// falls among the records: neither may be lost.
+    /// falls among the records: none may be lost.
     metadata_lost: AtomicUsize,
     latency_lost: AtomicUsize,
+    tail_lost: AtomicUsize,
 }
 
 impl Default for Ring {
@@ -251,6 +263,7 @@ impl Default for Ring {
             dropped: AtomicU64::new(0),
             metadata_lost: AtomicUsize::new(0),
             latency_lost: AtomicUsize::new(0),
+            tail_lost: AtomicUsize::new(0),
         }
     }
 }
@@ -260,18 +273,24 @@ impl Ring {
         &self.records[position % self.records.len()]
     }
 
-    /// Appends `event`, as the one producer writing. A metadata or latency change already
+    /// Where the ring notes a record of `kind` it did not keep, for the kinds it keeps.
+    fn lost(&self, kind: u8) -> Option<&AtomicUsize> {
+        match kind {
+            METADATA_CHANGED => Some(&self.metadata_lost),
+            LATENCY_CHANGED => Some(&self.latency_lost),
+            TAIL_CHANGED => Some(&self.tail_lost),
+            _ => None,
+        }
+    }
+
+    /// Appends `event`, as the one producer writing. A metadata, latency or tail change already
     /// queued stands for it, as does a values change written last. A full ring replaces the
     /// value queued last for a value's ID when no gesture of that ID or metadata change came
     /// after it; otherwise it takes its oldest record out, which is counted as dropped, but a
-    /// metadata or latency change keeps its place.
+    /// metadata, latency or tail change keeps its place.
     fn write(&self, event: &ParameterEvent) {
         let (kind, id, value) = encode(event);
-        let lost = match kind {
-            METADATA_CHANGED => Some(&self.metadata_lost),
-            LATENCY_CHANGED => Some(&self.latency_lost),
-            _ => None,
-        };
+        let lost = self.lost(kind);
         if lost.is_some_and(|lost| lost.load(Ordering::Acquire) != 0)
             || (lost.is_some() && self.queued().any(|(record, ..)| record == kind))
             || (kind == VALUES_CHANGED
@@ -292,10 +311,9 @@ impl Ring {
         // the write takes the slot once the consumer has freed it.
         if written.saturating_sub(self.taken.load(Ordering::Acquire)) >= self.records.len() {
             if let Some((position, oldest, ..)) = self.take(written + 1 - self.records.len()) {
-                match oldest {
-                    METADATA_CHANGED => self.metadata_lost.store(position + 1, Ordering::Release),
-                    LATENCY_CHANGED => self.latency_lost.store(position + 1, Ordering::Release),
-                    _ => {
+                match self.lost(oldest) {
+                    Some(lost) => lost.store(position + 1, Ordering::Release),
+                    None => {
                         self.dropped.fetch_add(1, Ordering::Release);
                     }
                 }
@@ -397,8 +415,8 @@ impl Ring {
         }
     }
 
-    /// Moves the records written before the drain began, and the metadata and latency changes
-    /// the ring did not keep among them, into `pending`, as the one consumer. Records the
+    /// Moves the records written before the drain began, and the metadata, latency and tail
+    /// changes the ring did not keep among them, into `pending`, as the one consumer. Records the
     /// producer writes meanwhile wait for the next drain, so that a drain under the lock ends.
     fn drain(&self, pending: &mut Pending) {
         let end = self.written.load(Ordering::Acquire);
@@ -414,12 +432,13 @@ impl Ring {
         pending.dropped = pending.dropped.saturating_add(dropped);
     }
 
-    /// Queues the metadata and latency changes the ring did not keep that came before the record
-    /// at `position`, in their order.
+    /// Queues the metadata, latency and tail changes the ring did not keep that came before the
+    /// record at `position`, in their order.
     fn queue_lost(&self, pending: &mut Pending, position: usize) {
         let mut lost = [
             (&self.metadata_lost, ParameterEvent::MetadataChanged),
             (&self.latency_lost, ParameterEvent::LatencyChanged),
+            (&self.tail_lost, ParameterEvent::TailChanged),
         ]
         .map(|(lost, event)| (lost.load(Ordering::Acquire), lost, event));
         lost.sort_by_key(|(at, ..)| *at);
@@ -605,9 +624,10 @@ mod tests {
     }
 
     #[test]
-    fn a_latency_change_outlives_a_flood_of_values() {
+    fn latency_and_tail_changes_outlive_a_flood_of_values() {
         let buffer = ParameterEventBuffer::default();
         buffer.record(ParameterEvent::LatencyChanged);
+        buffer.record(ParameterEvent::TailChanged);
         buffer.record(ParameterEvent::MetadataChanged);
         for id in 0..2 * PARAMETER_EVENT_CAPACITY as u64 {
             buffer.record(ParameterEvent::Value {
@@ -618,16 +638,17 @@ mod tests {
         let batch = buffer.take();
         assert_eq!(batch.events.len(), PARAMETER_EVENT_CAPACITY);
         assert_eq!(
-            batch.events[..2],
+            batch.events[..3],
             [
                 ParameterEvent::LatencyChanged,
+                ParameterEvent::TailChanged,
                 ParameterEvent::MetadataChanged
             ]
         );
         assert_eq!(
-            batch.events[2],
+            batch.events[3],
             ParameterEvent::Value {
-                id: PARAMETER_EVENT_CAPACITY as u64 + 2,
+                id: PARAMETER_EVENT_CAPACITY as u64 + 3,
                 normalized: 0.5
             }
         );
@@ -674,18 +695,21 @@ mod tests {
     }
 
     #[test]
-    fn a_latency_change_already_queued_stands_for_later_ones() {
+    fn a_latency_or_tail_change_already_queued_stands_for_later_ones() {
         let buffer = ParameterEventBuffer::default();
         buffer.record(ParameterEvent::LatencyChanged);
+        buffer.record(ParameterEvent::TailChanged);
         for _ in 0..2 * PARAMETER_EVENT_CAPACITY {
             buffer.record_value(7, 0.5);
             buffer.record(ParameterEvent::LatencyChanged);
+            buffer.record(ParameterEvent::TailChanged);
         }
         let batch = buffer.take();
         assert_eq!(
             batch.events,
             [
                 ParameterEvent::LatencyChanged,
+                ParameterEvent::TailChanged,
                 ParameterEvent::Value {
                     id: 7,
                     normalized: 0.5
@@ -731,6 +755,7 @@ mod tests {
         buffer.record_from_processing(value(7, 0.3));
         for _ in 0..3 {
             buffer.record_from_processing(ParameterEvent::LatencyChanged);
+            buffer.record_from_processing(ParameterEvent::TailChanged);
             buffer.record_from_processing(ParameterEvent::ValuesChanged);
         }
         let batch = buffer.take();
@@ -741,6 +766,7 @@ mod tests {
                 ParameterEvent::MetadataChanged,
                 value(7, 0.3),
                 ParameterEvent::LatencyChanged,
+                ParameterEvent::TailChanged,
                 ParameterEvent::ValuesChanged
             ]
         );
@@ -780,12 +806,14 @@ mod tests {
     fn a_full_ring_replaces_queued_values_and_drops_the_oldest_records() {
         let buffer = ParameterEventBuffer::default();
         buffer.record_from_processing(ParameterEvent::LatencyChanged);
-        for index in 1..PARAMETER_EVENT_CAPACITY as u64 {
-            buffer.record_from_processing(value(index % 2, 0.25));
+        buffer.record_from_processing(ParameterEvent::TailChanged);
+        for index in 2..PARAMETER_EVENT_CAPACITY as u64 {
+            buffer.record_from_processing(value((index + 1) % 2, 0.25));
         }
         buffer.record_from_processing(value(1, 0.75));
-        // Makes room by taking the latency change, which keeps its place.
+        // Makes room by taking the latency change, then the tail change, which keep their places.
         buffer.record_from_processing(ParameterEvent::BeginEdit { id: 0 });
+        buffer.record_from_processing(ParameterEvent::EndEdit { id: 0 });
         // Makes room by dropping the oldest value.
         buffer.record_from_processing(ParameterEvent::MetadataChanged);
         let batch = buffer.take();
@@ -793,9 +821,11 @@ mod tests {
             batch.events,
             [
                 ParameterEvent::LatencyChanged,
+                ParameterEvent::TailChanged,
                 value(0, 0.25),
                 value(1, 0.75),
                 ParameterEvent::BeginEdit { id: 0 },
+                ParameterEvent::EndEdit { id: 0 },
                 ParameterEvent::MetadataChanged,
             ]
         );

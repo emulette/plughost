@@ -1,9 +1,9 @@
 //! The `corrupt state` item: a session file can break, and the plugin must refuse or survive the
 //! state it holds, not take the application down. The payload is broken, not the serialized
-//! state, which plughost itself would refuse before the plugin saw it. An Audio Unit's state is
-//! restored through `AUAudioUnit`, whose setter does not tell the host the unit refused it, so
-//! after a state it seems to take, its writable parameters that held a value in their range must
-//! still hold one.
+//! state, which plughost itself would refuse before the plugin saw it. An Audio Unit may take a
+//! broken state without a refusal, and a version 3 unit's state setter cannot report one, so after
+//! a state it takes, its writable parameters that held a value in their range must still hold
+//! one.
 
 #[cfg(target_os = "macos")]
 use plughost::PluginFormat;

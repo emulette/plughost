@@ -232,10 +232,9 @@ fn an_uninstalled_audio_unit_bundle_is_checked_and_its_faults_fail() {
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "needs the test plugins (.sh build script)"]
-fn an_audio_unit_that_keeps_the_values_of_a_state_it_refused_fails() {
-    // The unit refuses the state whose data has a byte flipped, which the host does not learn
-    // through `AUAudioUnit`'s state setter, and keeps the state's values, one outside its range,
-    // in its parameters.
+fn an_audio_unit_that_takes_values_outside_their_ranges_from_a_state_fails() {
+    // The unit takes the state whose data has a byte flipped without a refusal, and keeps the
+    // state's values, one outside its range, in its parameters.
     let (code, report) = report("plughost-test-au-keep.component");
     assert_eq!(code, 1, "{report:#}");
     assert_eq!(statuses(&report, "corrupt state"), ["failed"]);

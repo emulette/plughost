@@ -603,6 +603,9 @@ impl HostTailImpl for AudioThread<'_> {
     fn changed(&mut self) {
         let _audit = plughost_core::audit::callback();
         self.shared.tail_changed.store(true, Ordering::Relaxed);
+        self.shared
+            .parameter_events
+            .record_from_processing(ParameterEvent::TailChanged);
     }
 }
 

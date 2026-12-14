@@ -30,7 +30,9 @@ use objc2_audio_toolbox::{
     AUHostTransportStateFlags, AUParameter, AUParameterAddress, AUParameterListenerNotify, AUValue,
     AudioComponentDescription, AudioComponentInstantiationOptions, AudioUnitGetParameter,
     AudioUnitParameter, AudioUnitParameterOptions, AudioUnitParameterUnit,
-    AudioUnitRenderActionFlags, AudioUnitSetParameter, kAudioUnitScope_Global,
+    AudioUnitRenderActionFlags, AudioUnitSetParameter, AudioUnitSetProperty,
+    kAudioUnitErr_InvalidProperty, kAudioUnitProperty_ClassInfo,
+    kAudioUnitProperty_ClassInfoFromDocument, kAudioUnitScope_Global,
 };
 use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp};
 use objc2_core_foundation::CFString;
@@ -628,7 +630,7 @@ impl Plugin {
         let engine = lock(&self.engine);
         let unit = engine.unit()?;
         let before = engine.prepared.is_none().then(|| snapshot(unit, purpose));
-        apply_state(unit, &dictionary, purpose);
+        apply_state(unit, &dictionary, purpose)?;
         self.restored_unprepared =
             before.map(|before| Restored::new(unit, before, dictionary, purpose));
         Ok(())
@@ -970,8 +972,12 @@ impl Engine {
             unit.allocateRenderResourcesAndReturnError()
                 .map_err(|error| AuError::Allocate(describe(&error)))?;
         }
-        if let Some((state, purpose)) = state {
-            apply_state(unit, &state, purpose);
+        if let Some((state, purpose)) = state
+            && let Err(error) = apply_state(unit, &state, purpose)
+        {
+            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
+            unsafe { unit.deallocateRenderResources() };
+            return Err(error);
         }
         let ranges = ranges(unit);
         let latency = read_latency(unit, audio_config.sample_rate);
@@ -1362,12 +1368,53 @@ impl Restored {
     }
 }
 
-fn apply_state(unit: &AUAudioUnit, state: &State, purpose: plughost_core::StatePurpose) {
-    // SAFETY: a Retained keeps the unit alive, and `state` is a live dictionary.
-    unsafe {
-        match purpose {
-            plughost_core::StatePurpose::Project => unit.setFullStateForDocument(Some(state)),
-            _ => unit.setFullState(Some(state)),
+/// Restores `state`. A version 2 unit takes it through `kAudioUnitProperty_ClassInfo`, or
+/// `kAudioUnitProperty_ClassInfoFromDocument` for a project when it has that property, whose
+/// status tells a state the unit refused: the bridge's `fullState` setters drop it. A version 3
+/// unit takes it through those setters, and its refusal goes unnoticed, as `AUAudioUnit` has no
+/// state setter that reports one.
+fn apply_state(
+    unit: &AUAudioUnit,
+    state: &State,
+    purpose: plughost_core::StatePurpose,
+) -> Result<(), AuError> {
+    let Some(bridge) = unit.downcast_ref::<AUAudioUnitV2Bridge>() else {
+        // SAFETY: a Retained keeps the unit alive, and `state` is a live dictionary.
+        unsafe {
+            match purpose {
+                plughost_core::StatePurpose::Project => unit.setFullStateForDocument(Some(state)),
+                _ => unit.setFullState(Some(state)),
+            }
         }
+        return Ok(());
+    };
+    // SAFETY: the bridge's AudioUnit lives as long as the bridge.
+    let audio_unit = unsafe { bridge.audioUnit() };
+    // An NSDictionary is a CFDictionary, the property list the properties take by reference.
+    let plist: *const State = state;
+    let set = |property| {
+        // SAFETY: the unit lives as long as the bridge, and the unit reads the local reference,
+        // of the size given, to a live dictionary during the call.
+        unsafe {
+            AudioUnitSetProperty(
+                audio_unit,
+                property,
+                kAudioUnitScope_Global,
+                0,
+                (&raw const plist).cast(),
+                size_of::<*const State>() as u32,
+            )
+        }
+    };
+    let mut status = kAudioUnitErr_InvalidProperty;
+    if purpose == plughost_core::StatePurpose::Project {
+        status = set(kAudioUnitProperty_ClassInfoFromDocument);
+    }
+    if status == kAudioUnitErr_InvalidProperty {
+        status = set(kAudioUnitProperty_ClassInfo);
+    }
+    match status {
+        0 => Ok(()),
+        status => Err(AuError::StateRefused(status)),
     }
 }
