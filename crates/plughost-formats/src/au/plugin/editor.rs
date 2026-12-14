@@ -207,33 +207,26 @@ impl Plugin {
 }
 
 /// Whether `unit` answers a request for its view controller: a version 2 unit only when it has
-/// `kAudioUnitProperty_RequestViewController` or a Cocoa view, which the bridge hands out in a
-/// view controller; the bridge may never answer a request to one without either.
+/// `kAudioUnitProperty_RequestViewController`: the bridge may never answer a request to one
+/// without it.
 fn offers_view_controller(unit: &AUAudioUnit) -> bool {
     let Some(bridge) = unit.downcast_ref::<AUAudioUnitV2Bridge>() else {
         return true;
     };
-    [
-        kAudioUnitProperty_RequestViewController,
-        kAudioUnitProperty_CocoaUI,
-    ]
-    .into_iter()
-    .any(|property| {
-        let mut bytes = 0u32;
-        // SAFETY: the bridge's AudioUnit lives as long as the bridge, `bytes` is a local, and a
-        // null writable pointer is allowed.
-        let status = unsafe {
-            AudioUnitGetPropertyInfo(
-                bridge.audioUnit(),
-                property,
-                kAudioUnitScope_Global,
-                0,
-                &mut bytes,
-                std::ptr::null_mut(),
-            )
-        };
-        status == 0
-    })
+    let mut bytes = 0u32;
+    // SAFETY: the bridge's AudioUnit lives as long as the bridge, `bytes` is a local, and a null
+    // writable pointer is allowed.
+    let status = unsafe {
+        AudioUnitGetPropertyInfo(
+            bridge.audioUnit(),
+            kAudioUnitProperty_RequestViewController,
+            kAudioUnitScope_Global,
+            0,
+            &mut bytes,
+            std::ptr::null_mut(),
+        )
+    };
+    status == 0
 }
 
 /// A view of `unit` from the Cocoa view factory `class`; `None` when the class does not make

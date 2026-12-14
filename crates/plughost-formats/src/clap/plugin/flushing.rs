@@ -46,11 +46,10 @@ impl Plugin {
             else {
                 return;
             };
-            let requested = shared.flush_requested.load(Ordering::Relaxed);
             let input = &mut prepared.input_events;
             input.clear();
             let mut edits = 0;
-            take_edits(shared, |id, value| {
+            let requested = take_edits(shared, |id, value| {
                 edits += 1;
                 input.parameter(0, id, value);
             });
@@ -73,14 +72,16 @@ impl Plugin {
     }
 }
 
-/// Takes the queued host edits for a flush, which delivers each at its start.
-fn take_edits(shared: &Shared, mut push: impl FnMut(ClapId, f64)) {
-    shared.flush_requested.store(false, Ordering::Relaxed);
+/// Takes the queued host edits for a flush, which delivers each at its start, and returns
+/// whether the plugin had asked for a flush.
+fn take_edits(shared: &Shared, mut push: impl FnMut(ClapId, f64)) -> bool {
+    let requested = shared.flush_requested.swap(false, Ordering::Relaxed);
     shared.take_pending(|id, value| {
         if let Some(id) = ClapId::from_raw(id) {
             push(id, value);
         }
     });
+    requested
 }
 
 /// Flushes `input`, queueing the parameter events the plugin outputs.

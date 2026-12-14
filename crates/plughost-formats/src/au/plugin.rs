@@ -1433,10 +1433,15 @@ fn apply_state(
         };
         status == 0 && writable != 0
     };
-    // A unit that refuses the state as a document may still take it as a state of its class.
+    // A unit that refuses the state as a document may still take it as a state of its class; one
+    // that refuses it as a document until it is initialized still says so when it fails both.
     let status = match document {
         true => match set(kAudioUnitProperty_ClassInfoFromDocument) {
             0 => 0,
+            kAudioUnitErr_Uninitialized => match set(kAudioUnitProperty_ClassInfo) {
+                0 => 0,
+                _ => kAudioUnitErr_Uninitialized,
+            },
             _ => set(kAudioUnitProperty_ClassInfo),
         },
         false => set(kAudioUnitProperty_ClassInfo),

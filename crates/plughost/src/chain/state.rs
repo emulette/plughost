@@ -162,6 +162,8 @@ impl Chain {
     ///
     /// Fails with [`Error::NotPrepared`] for a chain that is not prepared, and as
     /// [`Chain::restore_state`], with [`Error::Operation`] for a plugin that cannot save its state.
+    /// A CLAP slot fails with [`Error::Operation`] of `FailureKind::RestartRequired`, naming the
+    /// other slot and leaving the chain as it was, while another slot asks to be prepared again.
     pub fn reprepare_slot(&mut self, slot: usize) -> Result<(), Error> {
         if self.config.is_none() {
             return Err(Error::NotPrepared);

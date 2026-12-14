@@ -303,7 +303,9 @@ fn held<'a, S: plughost_core::Sample>(
         held = held
             && channel.iter().all(|sample| {
                 let sample = sample.to_f64();
-                (sample - *last).abs() <= tolerance || sample.is_nan() && last.is_nan()
+                sample == *last
+                    || (sample - *last).abs() <= tolerance
+                    || sample.is_nan() && last.is_nan()
             });
         if let Some(sample) = channel.last() {
             *last = sample.to_f64();
@@ -328,6 +330,13 @@ mod tests {
         let mut last = [0.0];
         assert!(!held(
             [&[1e-3f32][..]].into_iter(),
+            &mut last,
+            true,
+            SLEEP_TOLERANCE
+        ));
+        let mut last = [f64::INFINITY];
+        assert!(held(
+            [&[f32::INFINITY][..]].into_iter(),
             &mut last,
             true,
             SLEEP_TOLERANCE
