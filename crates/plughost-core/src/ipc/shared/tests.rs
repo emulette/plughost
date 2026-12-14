@@ -129,6 +129,7 @@ fn fixed_slots_preserve_precision_event_order_and_variable_frames() {
     let expected_edits = automation();
     let note = Note::new(15, 127, 1.0 / 3.0);
     let expression = NoteExpression::new(3, 64, ExpressionKind::Tuning, -0.1);
+    let own = NoteExpression::new(0, 60, ExpressionKind::Custom(200_000), 0.25);
     let expected_notes = [
         Event::note_on(0, 0, 64, 100),
         Event::sysex(0, &[0xF0, 0x7D, 0x12, 0x34, 0xF7]).on_port(3),
@@ -138,6 +139,7 @@ fn fixed_slots_preserve_precision_event_order_and_variable_frames() {
         Event::note_off(0, 0, 64, 32).on_port(1),
         Event::new(0, EventData::NoteOff(note)),
         Event::new(0, EventData::Choke(note)).on_port(2),
+        Event::new(0, EventData::Expression(own.with_id(crate::MAX_NOTE_ID))).on_port(1),
         Event::sysex(0, &[0xF0, 0xF7]),
     ];
     let mut produced = Events::for_block();

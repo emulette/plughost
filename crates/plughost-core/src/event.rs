@@ -152,8 +152,9 @@ pub struct NoteExpression {
     pub value: f64,
 }
 
-/// The expressions a single note has, with the value ranges CLAP defines for them. VST3 receives
-/// the first six as note expression values and pressure as poly pressure.
+/// The expressions a single note has. The first seven have the value ranges CLAP defines for them,
+/// and VST3 receives the first six as note expression values and pressure as poly pressure;
+/// [`ExpressionKind::Custom`] is a VST3 plugin's own note expression.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ExpressionKind {
@@ -171,10 +172,17 @@ pub enum ExpressionKind {
     Brightness,
     /// 0..=1. In MIDI 1.0, poly pressure.
     Pressure,
+    /// A VST3 plugin's own note expression, by its note expression type ID, from `kCustomStart`
+    /// to `kCustomEnd` (100000..=200000); an expression with another ID is invalid. 0..=1, across
+    /// the range the plugin gives the expression (its `NoteExpressionTypeInfo` minimum to
+    /// maximum), or as the normalized value where it gives none. Other formats have none, and
+    /// drop it.
+    Custom(u32),
 }
 
 impl ExpressionKind {
-    /// Every expression, in declaration order.
+    /// Every expression CLAP and VST3 define, in declaration order: all but
+    /// [`ExpressionKind::Custom`].
     pub const ALL: [ExpressionKind; 7] = [
         ExpressionKind::Volume,
         ExpressionKind::Pan,
@@ -194,7 +202,8 @@ impl ExpressionKind {
             | ExpressionKind::Vibrato
             | ExpressionKind::Expression
             | ExpressionKind::Brightness
-            | ExpressionKind::Pressure => 0.0..=1.0,
+            | ExpressionKind::Pressure
+            | ExpressionKind::Custom(_) => 0.0..=1.0,
         }
     }
 }
@@ -248,9 +257,17 @@ impl NoteExpression {
     }
 
     fn is_valid(&self) -> bool {
-        valid_address(self.id, self.channel, self.key) && self.kind.range().contains(&self.value)
+        valid_address(self.id, self.channel, self.key)
+            && self.kind.range().contains(&self.value)
+            && match self.kind {
+                ExpressionKind::Custom(id) => CUSTOM_EXPRESSIONS.contains(&id),
+                _ => true,
+            }
     }
 }
+
+/// The note expression type IDs VST3 leaves to plugins, `kCustomStart` to `kCustomEnd`.
+const CUSTOM_EXPRESSIONS: RangeInclusive<u32> = 100_000..=200_000;
 
 fn valid_address(id: Option<u32>, channel: u8, key: u8) -> bool {
     id.is_none_or(|id| id <= MAX_NOTE_ID) && channel < 16 && key < 0x80
@@ -725,6 +742,16 @@ mod tests {
         );
         let tuning = NoteExpression::new(1, 60, ExpressionKind::Tuning, 1.0);
         assert_eq!(EventData::Expression(tuning).to_midi(), None);
+    }
+
+    #[test]
+    fn a_plugin_s_own_expression_is_valid_only_with_an_id_vst3_leaves_to_plugins() {
+        let own = |id: u32| {
+            let expression = NoteExpression::new(0, 60, ExpressionKind::Custom(id), 0.5);
+            Event::new(0, EventData::Expression(expression)).is_valid()
+        };
+        assert!(own(100_000) && own(200_000));
+        assert!(!own(2) && !own(99_999) && !own(200_001) && !own(u32::MAX));
     }
 
     #[test]

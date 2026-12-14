@@ -46,6 +46,8 @@ const NOTE_ON_KIND: u64 = 2;
 const NOTE_OFF_KIND: u64 = 3;
 const EXPRESSION_KIND: u64 = 4;
 const CHOKE_KIND: u64 = 5;
+/// The expression code of a plugin's own expression.
+const CUSTOM_CODE: u64 = 7;
 /// A slot output event region: its event count, its records and its system exclusive bytes.
 const SLOT_EVENTS_BYTES: usize = 8 + MAX_BLOCK_EVENTS * EVENT_BYTES + MAX_BLOCK_SYSEX_BYTES;
 
@@ -329,6 +331,8 @@ impl SharedAudio {
                     id(choke.id),
                     choke.velocity.to_bits(),
                 ),
+                // A plugin's own expression keeps its type ID in the high half of the ID word,
+                // above the note ID plus one, which `MAX_NOTE_ID` keeps within the low half.
                 EventData::Expression(expression) => (
                     note(
                         EXPRESSION_KIND,
@@ -336,7 +340,7 @@ impl SharedAudio {
                         expression.key,
                         expression_code(expression.kind),
                     ),
-                    id(expression.id),
+                    id(expression.id) | custom_type(expression.kind) << 32,
                     expression.value.to_bits(),
                 ),
             };
@@ -391,10 +395,16 @@ impl SharedAudio {
             let port = self.load(offset + 8);
             let header = port >> 32;
             let (channel, key) = ((header >> 8) as u8, (header >> 16) as u8);
-            let id = match self.load(offset + 16) {
+            let id_word = self.load(offset + 16);
+            let custom = id_word >> 32;
+            let id = match id_word & u64::from(u32::MAX) {
                 0 => None,
-                id => Some(u32::try_from(id - 1).map_err(|_| invalid(EVENTS))?),
+                id => Some((id - 1) as u32),
             };
+            let code = header >> 24 & 0xFF;
+            if custom != 0 && (header & 0xFF != EXPRESSION_KIND || code != CUSTOM_CODE) {
+                return Err(invalid(EVENTS));
+            }
             let payload = self.load(offset + 24);
             let time = usize::try_from(self.load(offset)).map_err(|_| invalid(EVENTS))?;
             let port = (port & u64::from(u32::MAX)) as usize;
@@ -441,7 +451,10 @@ impl SharedAudio {
                     id,
                     channel,
                     key,
-                    kind: expression_kind(header >> 24 & 0xFF).ok_or_else(|| invalid(EVENTS))?,
+                    kind: match code {
+                        CUSTOM_CODE => ExpressionKind::Custom(custom as u32),
+                        code => expression_kind(code).ok_or_else(|| invalid(EVENTS))?,
+                    },
                     value: f64::from_bits(payload),
                 }),
                 _ => return Err(invalid(EVENTS)),
@@ -471,6 +484,15 @@ fn expression_code(kind: ExpressionKind) -> u64 {
         ExpressionKind::Expression => 4,
         ExpressionKind::Brightness => 5,
         ExpressionKind::Pressure => 6,
+        ExpressionKind::Custom(_) => CUSTOM_CODE,
+    }
+}
+
+/// The type ID of a plugin's own expression, 0 for the others.
+fn custom_type(kind: ExpressionKind) -> u64 {
+    match kind {
+        ExpressionKind::Custom(id) => u64::from(id),
+        _ => 0,
     }
 }
 

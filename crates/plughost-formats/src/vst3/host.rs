@@ -553,6 +553,8 @@ pub(crate) struct ComponentHandler {
     /// The controller changed its MIDI controller assignments; kept apart from the restart
     /// flags the processing path takes.
     midi_mapping_changed: AtomicBool,
+    /// The controller changed its note expressions or the gestures it maps to them.
+    note_expressions_changed: AtomicBool,
     /// The controller asked for its editor with requestOpenEditor.
     editor_requested: AtomicBool,
     /// The controller changed its parameter list or metadata; the cached list is stale.
@@ -575,6 +577,7 @@ impl Default for ComponentHandler {
             pending: Mutex::new(Vec::with_capacity(plughost_core::MAX_BLOCK_EVENTS)),
             restart_flags: AtomicI32::new(0),
             midi_mapping_changed: AtomicBool::new(false),
+            note_expressions_changed: AtomicBool::new(false),
             editor_requested: AtomicBool::new(false),
             parameters_changed: AtomicBool::new(false),
             values_generation: AtomicU32::new(0),
@@ -649,6 +652,10 @@ impl ComponentHandler {
 
     pub fn take_midi_mapping_changed(&self) -> bool {
         self.midi_mapping_changed.swap(false, Ordering::Relaxed)
+    }
+
+    pub fn take_note_expressions_changed(&self) -> bool {
+        self.note_expressions_changed.swap(false, Ordering::Relaxed)
     }
 
     pub fn take_editor_requested(&self) -> bool {
@@ -753,6 +760,9 @@ impl IComponentHandlerTrait for ComponentHandler {
         }
         if flags & RestartFlags_::kMidiCCAssignmentChanged as int32 != 0 {
             self.midi_mapping_changed.store(true, Ordering::Relaxed);
+        }
+        if flags & RestartFlags_::kNoteExpressionChanged as int32 != 0 {
+            self.note_expressions_changed.store(true, Ordering::Relaxed);
         }
         self.restart_flags.fetch_or(flags, Ordering::Relaxed);
         // After the flag, so that whoever drains the event also sees the pending latency.

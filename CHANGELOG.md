@@ -19,6 +19,7 @@ Upgrading from 0.4.0:
 ### Added
 
 - `plughost check` has a `process status` item, for CLAP plugins: it fails when a plugin changes its output after returning `CLAP_PROCESS_SLEEP` in a block with no events and its input as it was, or returns `CLAP_PROCESS_TAIL` without the tail extension. A CLAP processor reports such blocks as `DiagnosticSeverity::PluginMisbehaving` diagnostics, and processes on as before.
+- `ExpressionKind::Custom` is a VST3 plugin's own note expression, by its type ID, at 0 to 1 across the range the plugin gives it. Other formats drop it.
 - `EventData::Choke` ends the notes it addresses at once, without their release: a CLAP note port that takes CLAP notes gets it as a note choke, a VST3 plugin as a note off of release velocity 0 for the note's ID or key, and MIDI ports and Audio Units as a MIDI note off of velocity 0. A CLAP plugin's output choke arrives as one.
 
 ### Changed
@@ -31,6 +32,7 @@ Upgrading from 0.4.0:
 
 - A CLAP plugin that logs more than a diagnostic batch holds no longer crowds out the host's own counts of the output events it could not convert and the system messages its note ports dropped.
 - With MPE on, a CLAP note input that takes CLAP notes and not MIDI with MPE gets the notes of an MPE zone's member channels with note IDs, and their pitch bend, CC74 and channel pressure as tuning, brightness and pressure expressions by the rules VST3 plugins get them by, where it dropped them before.
+- With MPE on, a VST3 plugin that maps a gesture to a note expression of its own gets it as that expression, across the range it gives the expression, where the gesture went on as MIDI before; after the plugin reports changed note expressions (`kNoteExpressionChanged`), the mapping and ranges are read again.
 - A restart a CLAP plugin asks for between blocks, as from its editor, reaches `Chain::take_changes` and `HostedPlugin::poll_timing` at once, rather than only when a block fails with `FailureKind::RestartRequired`.
 
 ## [0.4.0] - 2026-12-13

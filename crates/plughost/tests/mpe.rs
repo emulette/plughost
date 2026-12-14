@@ -1,5 +1,6 @@
 //! MPE through real helper processes: with it on, the VST3 synth fixture plays each note of a
-//! zone with its own bend as its tuning, and the `routing-mpe` fixture's port that takes CLAP
+//! zone with its own bend as its tuning and its own CC74 as its weight, an expression of the
+//! plugin's own, and the `routing-mpe` fixture's port that takes CLAP
 //! notes and MIDI with MPE gets its notes as MIDI. Build the helper and the test plugins first
 //! (see `support`).
 
@@ -36,11 +37,15 @@ enum Change {
     On(f64),
     /// Semitones for one voice, by the order of the note ons, or for all.
     Tune(Option<usize>, f64),
+    /// The pressure all voices play at.
+    Press(f64),
 }
 
-/// What the synth fixture plays: each voice `velocity × cos(phase)` at its key plus its tuning.
+/// What the synth fixture plays: each voice `velocity × (1 + pressure) × cos(phase)` at its key
+/// plus its tuning.
 fn plays(changes: &[(usize, Change)]) -> Vec<f32> {
     let mut voices: Vec<(f64, f64, f64)> = Vec::new();
+    let mut pressure = 0.0;
     let mut pending = changes.iter().peekable();
     (0..FRAMES)
         .map(|frame| {
@@ -54,11 +59,12 @@ fn plays(changes: &[(usize, Change)]) -> Vec<f32> {
                             }
                         }
                     }
+                    Change::Press(value) => pressure = value,
                 }
             }
             let mut sample = 0.0;
             for (velocity, tuning, phase) in &mut voices {
-                sample += *velocity * (*phase * TAU).cos();
+                sample += *velocity * (1.0 + pressure) * (*phase * TAU).cos();
                 let frequency = 440.0 * 2f64.powf((f64::from(KEY) + *tuning - 69.0) / 12.0);
                 *phase = (*phase + frequency / SAMPLE_RATE).fract();
             }
@@ -120,6 +126,46 @@ fn with_mpe_a_vst3_instrument_bends_each_note_of_a_zone_by_its_own_channel() {
             (192, Change::Tune(None, semitones(8192 - 2048))),
         ],
         "without MPE",
+    );
+}
+
+#[test]
+#[ignore = "needs helper and synth fixtures (.ps1 or .sh build scripts)"]
+fn with_mpe_a_gesture_a_vst3_plugin_maps_to_its_own_expression_takes_its_range() {
+    // The synth maps CC74 to weight, which it lists from 0 to 0.5 at first and from 0 to 1 once
+    // a reset activated it again, when it maps channel pressure to weight too; it plays weight as
+    // pressure.
+    let events = Events::from_iter([
+        Event::note_on(0, 1, KEY, 127),
+        Event::midi(128, [0xB1, 74, 127]),
+    ]);
+    let mut chain = spawn(&[synth(PluginFormat::Vst3)]);
+    let config = chain
+        .main_bus_config(SAMPLE_RATE, FRAMES, Layout::None, &[Layout::Stereo])
+        .unwrap();
+    chain.prepare_audio(&config).unwrap();
+    let options = RenderOptions::new(TailPolicy::Reported, 0.0).with_mpe(true);
+    let output = render::<f32, _>(&mut chain, &[], FRAMES, &events, &options).unwrap();
+    assert_plays(
+        &output.channels[0],
+        &[(0, Change::On(1.0)), (128, Change::Press(0.5))],
+        "the first range",
+    );
+    chain.reset().unwrap();
+    // The channel's CC74 is the next note's from its start.
+    let events = Events::from_iter([
+        Event::note_on(0, 1, KEY, 127),
+        Event::midi(256, [0xD1, 0, 0]),
+    ]);
+    let output = render::<f32, _>(&mut chain, &[], FRAMES, &events, &options).unwrap();
+    assert_plays(
+        &output.channels[0],
+        &[
+            (0, Change::On(1.0)),
+            (0, Change::Press(1.0)),
+            (256, Change::Press(0.0)),
+        ],
+        "the range and mapping it changed to",
     );
 }
 

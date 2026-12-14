@@ -41,7 +41,9 @@ use super::buffers::AudioBuffers;
 use super::errors::Vst3Error;
 use super::host::{ComponentHandler, EventList, OutputEventList, ParameterChanges, ParameterInput};
 use super::input_notes::InputNotes;
-use super::instance::{Instance, MidiAssignment, midi_assignments, physical_ui_mappings};
+use super::instance::{
+    Instance, MidiAssignment, midi_assignments, note_expression_ranges, physical_ui_mappings,
+};
 use super::midi_learn::LiveControllers;
 use super::note_expression;
 use super::parameter_cache::ParameterCache;
@@ -107,9 +109,11 @@ pub(crate) struct Prepared {
     pub event_inputs: Vec<bool>,
     /// Event input buses the plugin declares. A controller-only port beyond them takes
     /// controllers alone.
-    event_buses: usize,
+    pub event_buses: usize,
     /// MIDI controller assignments by (event bus, channel, controller number).
     pub midi_assignments: HashMap<(u8, u8, u8), MidiAssignment>,
+    /// The ranges the plugin gives its own note expressions.
+    pub expression_ranges: note_expression::Ranges,
     /// MPE, for a plugin with note expressions.
     pub mpe: Option<Box<MpeInput>>,
     /// What an event the MPE takes becomes.
@@ -249,6 +253,7 @@ impl Engine {
         let event_inputs = instance.activate_events(&config.events)?;
         let event_buses = instance.event_buses();
         let midi_assignments = midi_assignments(&instance.controller, parameters, &event_inputs);
+        let expression_ranges = note_expression_ranges(&instance.controller, event_buses);
         let mpe = physical_ui_mappings(&instance.controller, event_buses).map(|gestures| {
             let mut mpe = Box::new(MpeInput::new(gestures, self.mpe));
             mpe.set_zones(&self.mpe_zones);
@@ -308,6 +313,7 @@ impl Engine {
             event_inputs,
             event_buses,
             midi_assignments,
+            expression_ranges,
             mpe,
             expanded,
         });
@@ -1137,7 +1143,17 @@ impl Prepared {
                         noteExpressionValue: NoteExpressionValueEvent {
                             typeId: note_expression::type_id(expression.kind)?,
                             noteId: id(expression.id),
-                            value: note_expression::normalized(expression.kind, expression.value),
+                            value: match expression.kind {
+                                ExpressionKind::Custom(type_id) => {
+                                    self.expression_ranges.normalized(
+                                        event.port,
+                                        expression.channel,
+                                        type_id,
+                                        expression.value,
+                                    )
+                                }
+                                kind => note_expression::normalized(kind, expression.value),
+                            },
                         },
                     },
                 );

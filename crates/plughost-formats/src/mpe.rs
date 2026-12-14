@@ -402,6 +402,15 @@ impl MpeInput {
         }
     }
 
+    /// Maps the gestures anew, as a plugin that changed its note expressions asks; MPE goes on
+    /// from where it is.
+    #[cfg(feature = "vst3")]
+    pub fn set_gestures(&mut self, gestures: Vec<[Gestures; CHANNELS]>) {
+        if gestures.len() == self.gestures.len() {
+            self.gestures = gestures;
+        }
+    }
+
     /// Turns MPE on or off, from the state before any message.
     pub fn set(&mut self, on: bool) {
         self.on = on;

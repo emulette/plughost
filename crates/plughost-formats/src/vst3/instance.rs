@@ -9,8 +9,9 @@ use vst3::Steinberg::Vst::{
     ControllerNumbers_, IAudioProcessor, IComponent, IComponentHandler, IComponentTrait,
     IConnectionPoint, IConnectionPointTrait, IEditController, IEditControllerTrait,
     IHostApplication, IMidiMapping, IMidiMappingTrait, INoteExpressionController,
-    INoteExpressionPhysicalUIMapping, INoteExpressionPhysicalUIMappingTrait, ParamID,
-    PhysicalUIMap, PhysicalUIMapList, PhysicalUITypeID,
+    INoteExpressionControllerTrait, INoteExpressionPhysicalUIMapping,
+    INoteExpressionPhysicalUIMappingTrait, NoteExpressionTypeInfo, ParamID, PhysicalUIMap,
+    PhysicalUIMapList, PhysicalUITypeID,
 };
 use vst3::Steinberg::{
     FIDString, FUnknown, IPluginBaseTrait, IPluginFactoryTrait, TUID, kResultOk, kResultTrue,
@@ -31,6 +32,8 @@ use vst3::Steinberg::Vst::PhysicalUITypeIDs_::{kPUIPressure, kPUIXMovement, kPUI
 /// and the SDK's aftertouch (128), pitch bend (129), and program change (130).
 const MIDI_CHANNELS: i16 = 16;
 const MIDI_CONTROLLERS: i16 = kCtrlProgramChange as i16 + 1;
+/// The most note expressions read for one channel of a bus.
+const NOTE_EXPRESSIONS: i32 = 128;
 
 /// A parameter a controller assigns to a MIDI controller: the parameter and the controller value
 /// that maps to 1.0.
@@ -262,7 +265,7 @@ pub(crate) fn physical_ui_mappings(
                 continue;
             }
             let [x, y, pressure] =
-                map.map(|entry| note_expression::kind(entry.noteExpressionTypeID));
+                map.map(|entry| note_expression::mapped_kind(entry.noteExpressionTypeID));
             *gestures = Gestures { x, y, pressure };
             mapped[channel] = true;
         }
@@ -273,6 +276,44 @@ pub(crate) fn physical_ui_mappings(
         }
     }
     Some(mappings)
+}
+
+/// The ranges the controller gives its own note expressions on `buses` event buses, of the
+/// normalized values from 0 to 1; a range outside them or reversed is none. Call on the thread
+/// that owns the controller.
+pub(crate) fn note_expression_ranges(
+    controller: &ComPtr<IEditController>,
+    buses: usize,
+) -> note_expression::Ranges {
+    let mut ranges = note_expression::Ranges::default();
+    let Some(expressions) = controller.cast::<INoteExpressionController>() else {
+        return ranges;
+    };
+    for bus in 0..buses {
+        let mut listed = Vec::new();
+        for channel in 0..MIDI_CHANNELS {
+            // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
+            let count = unsafe { expressions.getNoteExpressionCount(bus as i32, channel) };
+            for index in 0..count.clamp(0, NOTE_EXPRESSIONS) {
+                // SAFETY: NoteExpressionTypeInfo is plain data, valid zeroed.
+                let mut info: NoteExpressionTypeInfo = unsafe { std::mem::zeroed() };
+                // SAFETY: a ComPtr keeps the interface alive, and `info` is a local to fill.
+                let result = unsafe {
+                    expressions.getNoteExpressionInfo(bus as i32, channel, index, &mut info)
+                };
+                let (minimum, maximum) = (info.valueDesc.minimum, info.valueDesc.maximum);
+                if result == kResultOk
+                    && note_expression::custom(info.typeId)
+                    && (0.0..=maximum).contains(&minimum)
+                    && maximum <= 1.0
+                {
+                    listed.push((channel as u8, info.typeId, minimum, maximum));
+                }
+            }
+        }
+        ranges.buses.push(listed);
+    }
+    ranges
 }
 
 /// The component's edit controller, initialized, and whether it is an object of its own. A

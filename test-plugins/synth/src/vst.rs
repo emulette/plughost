@@ -2,7 +2,11 @@
 //! output and two event input buses, the second inverted like the second CLAP note port. It plays
 //! note events by their note IDs, poly pressure, and tuning note expression values; its controller
 //! lists tuning as the note expression of both buses and maps the X movement of each channel to
-//! it. Its MIDI mapping sends every channel's pitch bend to a parameter it does not list, which
+//! it. It also lists a note expression of its own, weight, which it plays as pressure at its
+//! normalized value, and maps the Y movement to it; weight's range is 0 to 0.5 until the plugin
+//! is activated a second time, as a reset does, which widens it to 0 to 1, maps the pressure to
+//! weight too, and reports the change.
+//! Its MIDI mapping sends every channel's pitch bend to a parameter it does not list, which
 //! tunes every voice by up to two semitones either way, from the sample the point is at.
 
 #![allow(non_snake_case)]
@@ -11,13 +15,14 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::{c_char, c_void};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use vst3::Steinberg::Vst::NoteExpressionTypeIDs_::kTuningTypeID;
+use vst3::Steinberg::Vst::NoteExpressionTypeIDs_::{kCustomStart, kTuningTypeID};
 use vst3::Steinberg::Vst::NoteExpressionTypeInfo_::NoteExpressionTypeFlags_::kIsBipolar;
 use vst3::Steinberg::Vst::*;
 use vst3::Steinberg::*;
-use vst3::{Class, ComRef, ComWrapper, uid};
+use vst3::{Class, ComPtr, ComRef, ComWrapper, uid};
 
 use crate::voices::{Expression, PORTS, Target, Voices};
 
@@ -27,6 +32,8 @@ const NOTE_ON: u32 = Event_::EventTypes_::kNoteOnEvent as u32;
 const NOTE_OFF: u32 = Event_::EventTypes_::kNoteOffEvent as u32;
 const POLY_PRESSURE: u32 = Event_::EventTypes_::kPolyPressureEvent as u32;
 const NOTE_EXPRESSION_VALUE: u32 = Event_::EventTypes_::kNoteExpressionValueEvent as u32;
+/// The note expression of the synth's own, weight.
+const WEIGHT: NoteExpressionTypeID = kCustomStart as NoteExpressionTypeID;
 /// The parameter the MIDI mapping sends pitch bend to.
 const BEND: ParamID = 1;
 /// Semitones either way the bend parameter tunes the voices.
@@ -51,6 +58,20 @@ fn copy_wide(text: &str, out: &mut [TChar]) {
 struct Synth {
     sample_rate: Mutex<f64>,
     voices: Mutex<Voices>,
+    /// Activations so far; from the second, weight has its wide range.
+    activations: AtomicU32,
+    handler: Mutex<Option<ComPtr<IComponentHandler>>>,
+}
+
+impl Synth {
+    /// The top of weight's range.
+    fn weight_maximum(&self) -> f64 {
+        if self.activations.load(Ordering::Relaxed) > 1 {
+            1.0
+        } else {
+            0.5
+        }
+    }
 }
 
 impl Class for Synth {
@@ -110,11 +131,14 @@ impl Synth {
                 }
                 NOTE_EXPRESSION_VALUE => {
                     let value = event.__field0.noteExpressionValue;
-                    if value.typeId == kTuningTypeID
-                        && let Some(target) = target(event.busIndex, -1, -1, value.noteId)
-                    {
+                    let Some(target) = target(event.busIndex, -1, -1, value.noteId) else {
+                        return;
+                    };
+                    if value.typeId == kTuningTypeID {
                         let semitones = (value.value - 0.5) * 240.0;
                         voices.expression(target, &Expression::Tuning(semitones));
+                    } else if value.typeId == WEIGHT {
+                        voices.expression(target, &Expression::Pressure(value.value));
                     }
                 }
                 _ => {}
@@ -243,8 +267,16 @@ impl IComponentTrait for Synth {
     ) -> tresult {
         kResultOk
     }
-    unsafe fn setActive(&self, _state: TBool) -> tresult {
+    unsafe fn setActive(&self, state: TBool) -> tresult {
         *lock(&self.voices) = Voices::new(*lock(&self.sample_rate));
+        if state != 0
+            && self.activations.fetch_add(1, Ordering::Relaxed) == 1
+            && let Some(handler) = lock(&self.handler).as_ref()
+        {
+            use vst3::Steinberg::Vst::RestartFlags_::kNoteExpressionChanged;
+            // SAFETY: `handler` is the live handler the host set.
+            unsafe { handler.restartComponent(kNoteExpressionChanged as int32) };
+        }
         kResultOk
     }
     unsafe fn setState(&self, _state: *mut IBStream) -> tresult {
@@ -405,7 +437,10 @@ impl IEditControllerTrait for Synth {
     unsafe fn setParamNormalized(&self, _id: ParamID, _value: ParamValue) -> tresult {
         kInvalidArgument
     }
-    unsafe fn setComponentHandler(&self, _handler: *mut IComponentHandler) -> tresult {
+    unsafe fn setComponentHandler(&self, handler: *mut IComponentHandler) -> tresult {
+        // SAFETY: the host passes its handler, or null, which gives `None`; `to_com_ptr` keeps it
+        // alive.
+        *lock(&self.handler) = unsafe { ComRef::from_raw(handler) }.map(|h| h.to_com_ptr());
         kResultOk
     }
     unsafe fn createView(&self, _name: FIDString) -> *mut IPlugView {
@@ -415,7 +450,7 @@ impl IEditControllerTrait for Synth {
 
 impl INoteExpressionControllerTrait for Synth {
     unsafe fn getNoteExpressionCount(&self, bus: int32, channel: int16) -> int32 {
-        i32::from((0..PORTS as i32).contains(&bus) && channel == 0)
+        2 * i32::from((0..PORTS as i32).contains(&bus) && channel == 0)
     }
     unsafe fn getNoteExpressionInfo(
         &self,
@@ -430,18 +465,32 @@ impl INoteExpressionControllerTrait for Synth {
         }
         // SAFETY: the host passes a valid NoteExpressionTypeInfo to fill; `index` is checked above.
         let info = unsafe { &mut *info };
+        info.unitId = 0;
+        info.associatedParameterId = 0;
+        if index == 1 {
+            info.typeId = WEIGHT;
+            copy_wide("Weight", &mut info.title);
+            info.shortTitle = info.title;
+            copy_wide("", &mut info.units);
+            info.valueDesc = NoteExpressionValueDescription {
+                defaultValue: 0.0,
+                minimum: 0.0,
+                maximum: self.weight_maximum(),
+                stepCount: 0,
+            };
+            info.flags = 0;
+            return kResultOk;
+        }
         info.typeId = kTuningTypeID;
         copy_wide("Tuning", &mut info.title);
         info.shortTitle = info.title;
         copy_wide("semitones", &mut info.units);
-        info.unitId = 0;
         info.valueDesc = NoteExpressionValueDescription {
             defaultValue: 0.5,
             minimum: 0.0,
             maximum: 1.0,
             stepCount: 0,
         };
-        info.associatedParameterId = 0;
         info.flags = kIsBipolar as int32;
         kResultOk
     }
@@ -503,6 +552,12 @@ impl INoteExpressionPhysicalUIMappingTrait for Synth {
             if map.physicalUITypeID == PhysicalUITypeIDs_::kPUIXMovement as PhysicalUITypeID {
                 map.noteExpressionTypeID = kTuningTypeID;
             }
+            if map.physicalUITypeID == PhysicalUITypeIDs_::kPUIYMovement as PhysicalUITypeID
+                || map.physicalUITypeID == PhysicalUITypeIDs_::kPUIPressure as PhysicalUITypeID
+                    && self.activations.load(Ordering::Relaxed) > 1
+            {
+                map.noteExpressionTypeID = WEIGHT;
+            }
         }
         kResultOk
     }
@@ -552,6 +607,8 @@ impl IPluginFactoryTrait for Factory {
         let synth = Synth {
             sample_rate: Mutex::new(48_000.0),
             voices: Mutex::new(Voices::new(48_000.0)),
+            activations: AtomicU32::new(0),
+            handler: Mutex::new(None),
         };
         let Some(instance) = ComWrapper::new(synth).to_com_ptr::<FUnknown>() else {
             return kResultFalse;

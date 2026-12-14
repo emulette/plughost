@@ -27,7 +27,7 @@ use super::errors::Vst3Error;
 use super::host::{
     ComponentHandler, HostApplication, MemoryStream, StateKind, stream_ptr, wide_string,
 };
-use super::instance::{Instance, midi_assignments};
+use super::instance::{Instance, midi_assignments, note_expression_ranges, physical_ui_mappings};
 use super::midi_learn::MidiLearn;
 use super::module::Module;
 use super::parameter_cache::ParameterCache;
@@ -446,7 +446,11 @@ impl Plugin {
     /// Clears the plugin's internal audio state (reverb tails, delay lines, envelopes) by
     /// deactivating and reactivating it, keeping its configuration, parameters, and editor.
     pub(crate) fn reset(&mut self) -> Result<(), Vst3Error> {
-        lock(&self.engine).reset()
+        lock(&self.engine).reset()?;
+        // A plugin may change its note expressions as it activates again; the next block takes
+        // them without waiting for `idle`.
+        self.refresh_note_expressions();
+        Ok(())
     }
 
     /// Opens the plugin's editor in `parent`, a native view the caller owns (`NSView` on macOS,
@@ -503,7 +507,8 @@ impl Plugin {
 
     /// Serves what the controller needs from the owning thread: values the processing thread
     /// handed back, the controllers queued for its MIDI learn, and new MIDI controller
-    /// assignments after it reports them. Call it regularly from that thread.
+    /// assignments and note expressions after it reports them. Call it regularly from that
+    /// thread.
     pub(crate) fn idle(&mut self) {
         self.sync_controller();
         if let Some(learn) = &self.midi_learn {
@@ -519,6 +524,29 @@ impl Plugin {
                 let assignments = midi_assignments(&self.controller, &parameters, &inputs);
                 if let Some(prepared) = &mut lock(&self.engine).prepared {
                     prepared.midi_assignments = assignments;
+                }
+            }
+        }
+        self.refresh_note_expressions();
+    }
+
+    /// Reads the ranges of the plugin's own note expressions and the gestures it maps again,
+    /// after it reports that they changed.
+    fn refresh_note_expressions(&mut self) {
+        if !self.handler.take_note_expressions_changed() {
+            return;
+        }
+        let buses = lock(&self.engine)
+            .prepared
+            .as_ref()
+            .map(|prepared| prepared.event_buses);
+        if let Some(buses) = buses {
+            let ranges = note_expression_ranges(&self.controller, buses);
+            let gestures = physical_ui_mappings(&self.controller, buses);
+            if let Some(prepared) = &mut lock(&self.engine).prepared {
+                prepared.expression_ranges = ranges;
+                if let (Some(mpe), Some(gestures)) = (&mut prepared.mpe, gestures) {
+                    mpe.set_gestures(gestures);
                 }
             }
         }
