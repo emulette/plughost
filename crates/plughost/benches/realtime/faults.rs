@@ -25,8 +25,6 @@ const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(1);
 const HEALTHY: Duration = Duration::from_millis(20);
 /// How long a recovered or restarted endpoint may take to play its first processed output.
 const COME_BACK: Duration = Duration::from_secs(10);
-/// How long dropping a replaced chain may take: longer would hold up the control thread's tick.
-pub const DROP_LIMIT: Duration = TICK;
 
 /// What a run injects.
 #[derive(Clone, Copy, PartialEq, Eq)]

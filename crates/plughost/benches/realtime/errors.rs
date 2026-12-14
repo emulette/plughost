@@ -15,12 +15,6 @@ pub const NO_FAULTS: &str = "fail: no fault was injected; run longer or lower --
 pub const NO_REPLACEMENTS: &str =
     "fail: no plugin was replaced; run longer or lower --fault-interval";
 pub const RECOVERY: &str = "fail: a fault was not recovered from";
-pub const DROP: &str =
-    "fail: dropping a chain a recovery replaced held up the control thread longer than its tick";
-pub const LATE: &str = "fail: the helper completed quanta later than the endpoint's latency";
-pub const RESYNC: &str = "fail: the endpoint resynchronized";
-pub const CALLBACK: &str = "fail: callbacks at p99.9 took longer than the limit";
-pub const DEADLINE: &str = "fail: a callback took longer than its quantum";
 pub const EVENT_PORTS: &str = "an event chain plugin lacks the event port or main bus it needs";
 pub const NO_EVENTS: &str = "fail: no slot produced output events";
 

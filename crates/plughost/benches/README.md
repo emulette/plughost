@@ -50,51 +50,40 @@ Measures one installed plugin in plughost (direct and isolated) and in
 The direct/isolated difference per block is the IPC cost. Name an Audio Unit `au:CLASS_ID` in the
 compare benchmark and by its `.component` bundle in the Python script.
 
-## Realtime gate
+## Realtime
 
 ```sh
 cargo bench -p plughost --bench realtime --locked -- --quantum 128
 ```
 
-Drives a realtime endpoint from a synthetic realtime audio thread. Run it on real hardware. It
-fails when a quantum completes later than the latency, the endpoint resynchronizes, callbacks at
-p99.9 exceed `--callback-limit`, or a callback exceeds its quantum.
+Drives a realtime endpoint from a synthetic realtime audio thread and reports how long the
+callbacks took, how late the helper completed quanta, how often the endpoint fell back or
+resynchronized, and the CPU and memory of the application and the helper. The timings depend on
+the machine, its power settings and what else runs on it, so the benchmark reports them and does
+not judge them: to see what a change costs, run the same options on a checkout before it and one
+after it, alternately, on the same otherwise idle machine.
 
 `--load`, `--automation`, `--control` and `--stall` add load. `--crash`, `--hang`, `--overflow`
 and `--rate-change` inject faults that the control thread recovers from, and `--reconfigure`
-replaces the plugin under the running endpoint; these runs also fail when a recovery fails. A
-recovery drops the chain it replaced while that chain's helper still hangs, and the run fails when
-the drop holds up the control thread, which serves every other chain, for longer than its 10 ms
-tick.
+replaces the plugin under the running endpoint; these runs report how long each recovery took and
+how long dropping the chain it replaced held up the control thread, and fail when a fault is not
+recovered from or none was injected.
 
 `--events N` runs a chain of the Audio Unit MIDI processor (macOS), then the routing fixture as
 VST3 and as CLAP, and gives each callback N events, notes on and off in pairs (an odd N rounds
 down), up to a block's budget less any `--automation` points (`--events max`). Every slot sends
-the notes on to the next, the earlier slots' outputs reach the application too, and the run also
-fails when no slot produces events. It goes with `--load` and `--automation` only.
+the notes on to the next, the earlier slots' outputs reach the application too, and the run fails
+when no slot produces events. It goes with `--load` and `--automation` only. The callback's work
+on the events, validating them, following the notes and reading the slots' outputs, grows with
+their number.
 
-The callback's own work on the events, validating them, following the notes and reading the
-slots' outputs, grows with their number, so `--events max` needs a higher `--callback-limit`: at
-`--quantum 128` its callbacks take well over the default, within the 2.67 ms quantum, while 64
-events stay within it. A run at a block's budget:
-
-```sh
-cargo bench -p plughost --bench realtime --locked -- --quantum 128 --events max --automation --callback-limit 2500
-```
-
-The remote sender's preview plays a file through a realtime endpoint one quantum ahead, as a
-session does. Its tests compare what plays with an offline render, so they run here too, on the
-same hardware, and not in CI:
+The remote sender's preview plays a file through a realtime endpoint one quantum ahead, at the
+audio rate, as a session does. Its tests compare what plays with an offline render, and a machine
+too loaded to keep up changes what plays, so they run by hand on an otherwise idle machine, not in
+CI:
 
 ```sh
 cargo test -p plughost-remote-sender --locked -- --ignored real_chain
-```
-
-The realtime tests that compare an endpoint's output with the offline output also require that
-no quantum completes late, so they run here as well:
-
-```sh
-cargo test -p plughost --locked --test realtime -- --ignored realtime_output_is_the_offline_output_latency_quanta_later
 ```
 
 ## Realtime audit

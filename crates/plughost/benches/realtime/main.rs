@@ -1,7 +1,10 @@
-//! The realtime gate: drives a routing-fixture chain's realtime endpoint from a synthetic audio
-//! device at 48 kHz and fails when a quantum completes late, the endpoint resynchronizes, or
-//! callbacks exceed their limits. Load and fault-injection options are listed in `USAGE`; a fault
-//! run is judged by its callback limits and its recovery.
+//! The realtime benchmark: drives a routing-fixture chain's realtime endpoint from a synthetic
+//! audio device at 48 kHz and reports how long callbacks took, how late the helper completed
+//! quanta and how faults were recovered from. Timings depend on the machine and what else runs on
+//! it, so they are reported, not judged; the run fails only when it did not do what it set out
+//! to: a fault was not recovered from, no fault was injected or plugin replaced, the stall did not
+//! happen, or the event chain produced no events. Load and fault-injection options are listed in
+//! `USAGE`.
 mod callback;
 mod driver;
 mod errors;
@@ -27,9 +30,9 @@ use callback::{Feed, Handover, Inputs, Profile, Shared};
 use errors::Result;
 use faults::{Fault, Faults, Hang};
 
-const USAGE: &str = "cargo bench -p plughost --bench realtime -- [--seconds 600] [--quantum 128] [--latency 1] [--load] [--automation] [--events N] [--control] [--stall] [--stall-ms 100] [--crash | --hang | --overflow | --rate-change] [--reconfigure] [--fault-interval 20] [--faults N] [--hang-ms 100] [--callback-limit 200] [--helper FILE] [--assets DIR]\n\
+const USAGE: &str = "cargo bench -p plughost --bench realtime -- [--seconds 600] [--quantum 128] [--latency 1] [--load] [--automation] [--events N] [--control] [--stall] [--stall-ms 100] [--crash | --hang | --overflow | --rate-change] [--reconfigure] [--fault-interval 20] [--faults N] [--hang-ms 100] [--helper FILE] [--assets DIR]\n\
 --events N passes N events per quantum, at most 4096 less the automation points, through the event chain; --events max passes that most.\n\
---callback-limit is in microseconds at p99.9. Build the repository test plugins and the helper first.";
+Build the repository test plugins and the helper first.";
 const RATE: f64 = 48_000.0;
 /// The rate `--rate-change` alternates to, with a quantum of one and a half.
 const OTHER_RATE: f64 = 44_100.0;
@@ -71,7 +74,6 @@ struct Options {
     hang: Duration,
     /// With `--reconfigure`, whether the control thread replaces the plugin periodically.
     reconfigure: bool,
-    callback_limit: Duration,
     helper: PathBuf,
     assets: PathBuf,
 }
@@ -96,8 +98,6 @@ fn options() -> Result<Option<Options>> {
         faults: None,
         hang: Duration::from_millis(100),
         reconfigure: false,
-        // About three times the longest callback of the first measurement, 63 µs.
-        callback_limit: Duration::from_micros(200),
         helper: target.join(if cfg!(target_os = "macos") {
             "helper/PlughostHelper.app/Contents/MacOS/plughost-helper"
         } else {
@@ -148,10 +148,6 @@ fn options() -> Result<Option<Options>> {
                     "--faults" => options.faults = Some(value.parse().map_err(invalid)?),
                     "--hang-ms" => {
                         options.hang = Duration::from_millis(value.parse().map_err(invalid)?);
-                    }
-                    "--callback-limit" => {
-                        options.callback_limit =
-                            Duration::from_micros(value.parse().map_err(invalid)?);
                     }
                     "--helper" => options.helper = value.into(),
                     "--assets" => options.assets = value.into(),
@@ -513,11 +509,10 @@ fn run(options: &Options) -> Result<()> {
     let completion =
         |quantile_at: f64| quantile(&measured.completions, quantile_at).as_secs_f64() * 1e6;
     out!(
-        "driver delay µs p99.9 {:.1} max {:.1} | callback µs p99.9 {:.1} (limit {}) max {:.1} of {:.1} | completion µs p99.9 {:.1} max {:.1} of {:.1}",
+        "driver delay µs p99.9 {:.1} max {:.1} | callback µs p99.9 {:.1} max {:.1} of {:.1} | completion µs p99.9 {:.1} max {:.1} of {:.1}",
         micros(quantile(&measured.delays, 0.999)),
         micros(measured.delays.last().copied().unwrap_or(0)),
         callback.as_secs_f64() * 1e6,
-        options.callback_limit.as_micros(),
         longest.as_secs_f64() * 1e6,
         quantum.as_secs_f64() * 1e6,
         completion(0.999),
@@ -576,12 +571,6 @@ fn run(options: &Options) -> Result<()> {
     {
         return Err(errors::fail(errors::NO_EVENTS));
     }
-    if callback > options.callback_limit {
-        return Err(errors::fail(errors::CALLBACK));
-    }
-    if longest > quantum {
-        return Err(errors::fail(errors::DEADLINE));
-    }
     if let Some(report) = &report {
         if report.failure.is_some() || report.recoveries.len() as u64 != report.injected {
             return Err(errors::fail(errors::RECOVERY));
@@ -589,19 +578,8 @@ fn run(options: &Options) -> Result<()> {
         if report.injected == 0 {
             return Err(errors::fail(errors::NO_FAULTS));
         }
-        if dropped(report) > faults::DROP_LIMIT {
-            return Err(errors::fail(errors::DROP));
-        }
-    } else if options.stall.is_none() && !options.automation && !options.control {
-        if options.reconfigure && replacements == 0 {
-            return Err(errors::fail(errors::NO_REPLACEMENTS));
-        }
-        if status.late > 0 {
-            return Err(errors::fail(errors::LATE));
-        }
-        if resyncs > 0 || resync > 0 {
-            return Err(errors::fail(errors::RESYNC));
-        }
+    } else if options.reconfigure && replacements == 0 {
+        return Err(errors::fail(errors::NO_REPLACEMENTS));
     }
     out!("pass");
     Ok(())

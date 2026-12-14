@@ -30,12 +30,9 @@ pwsh -NoProfile -File scripts/verify-windows.ps1     # Windows
 
 They skip some tests, and say so as they do:
 
-- The realtime tests that compare an endpoint's output with an offline render, and on macOS the
-  remote sender's tests that play a file through a realtime endpoint. They allow no late quantum,
-  which a loaded machine misses, so they run by hand on real hardware, with the realtime gate
-  (`cargo bench -p plughost --bench realtime --locked -- --quantum 128`):
-  `cargo test -p plughost --locked --test realtime -- --ignored realtime_output_is_the_offline_output_latency_quanta_later`
-  and, on macOS, `cargo test -p plughost-remote-sender --locked -- --ignored real_chain`.
+- On macOS, the remote sender's tests that play a file through a realtime endpoint at the audio
+  rate. A loaded machine misses quanta and changes what they hear, so they run by hand on an
+  otherwise idle Mac: `cargo test -p plughost-remote-sender --locked -- --ignored real_chain`.
 - On macOS, unless `PLUGHOST_TEST_DISPLAY` is set, the tests that need a display besides the main
   one, which the variable names, or a session display, an active display that is neither built in
   nor the main one. Set it only on a Mac that has both.
@@ -60,6 +57,9 @@ Heavier checks run locally when a change touches what they cover:
   `cargo-fuzz` 0.13.2.
 - **Packaged crates**, for a manifest, packaging or helper deployment change:
   `python3 scripts/package-consumer.py --allow-dirty` after building the test plugins.
+- **Realtime benchmark**, for a change to the realtime or event processing path: the
+  [realtime benchmark](crates/plughost/benches/README.md#realtime) with the same options on a
+  checkout before the change and one after it, alternately, on the same otherwise idle machine.
 
 ## Making a change
 
