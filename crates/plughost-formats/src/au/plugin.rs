@@ -1438,10 +1438,12 @@ fn apply_state(
     let status = match document {
         true => match set(kAudioUnitProperty_ClassInfoFromDocument) {
             0 => 0,
-            kAudioUnitErr_Uninitialized => match set(kAudioUnitProperty_ClassInfo) {
-                0 => 0,
-                _ => kAudioUnitErr_Uninitialized,
-            },
+            status if status == kAudioUnitErr_Uninitialized => {
+                match set(kAudioUnitProperty_ClassInfo) {
+                    0 => 0,
+                    _ => kAudioUnitErr_Uninitialized,
+                }
+            }
             _ => set(kAudioUnitProperty_ClassInfo),
         },
         false => set(kAudioUnitProperty_ClassInfo),
