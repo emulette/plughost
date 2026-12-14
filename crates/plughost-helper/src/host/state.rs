@@ -76,6 +76,20 @@ impl Host {
                 Err(error) => return failed(slot, &error),
             };
             let calls = self.calls.clone();
+            // The rest of the chain must still match its alignment for one slot to be retimed;
+            // otherwise the active instance stays as it is and the chain prepared.
+            let others = audio_timing::chain_timings(&self.slots, &calls)
+                .map_err(|(index, error)| (index, error.failure()))
+                .and_then(|timings| match &self.timing {
+                    Some(timing) => timing.applied(&timings, Some(slot)),
+                    None => Ok(()),
+                });
+            if let Err((index, failure)) = others {
+                return Response::Failed {
+                    slot: Some(index),
+                    failure,
+                };
+            }
             let reactivated = {
                 let _call = calls.enter(Caller::Main, slot);
                 self.slots[slot].prepare_audio(&config)

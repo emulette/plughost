@@ -232,9 +232,10 @@ impl Chain {
     /// A CLAP slot, which CLAP restarts by activating the same instance again, and a slot whose
     /// plugin cannot save its state (`FailureKind::Unsupported`) are instead prepared again in
     /// place after the others are staged; if preparation fails from then on, they are prepared
-    /// again as the prepared chain had them, with the state and host bypass they had and without
-    /// the audio they were still processing, and only when that does not bring back their buses,
-    /// event ports and latency is the chain left unprepared, its blocks failing with
+    /// again as the prepared chain had them, with the state and native bypass they had (a slot
+    /// that cannot save its state keeps what its activation left) and without the audio they were
+    /// still processing, and only when that does not bring back their buses, event ports and
+    /// latency is the chain left unprepared, its blocks failing with
     /// `FailureKind::NotPrepared` until it is prepared again. A CLAP slot that does not activate
     /// again is replaced by a fresh instance restored from the state it had. A CLAP plugin that
     /// asks for a restart each time it activates fails its preparation after ten activations.

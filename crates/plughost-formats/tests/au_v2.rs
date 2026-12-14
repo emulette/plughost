@@ -1229,6 +1229,23 @@ fn a_state_the_unit_takes_only_once_initialized_is_taken_when_prepared() {
 }
 
 #[test]
+fn a_state_refused_once_initialized_fails_one_preparation_and_is_dropped() {
+    let mut other = prepare(LIMITED, 48_000.0, 256).unwrap();
+    other.set_parameter(u64::from(MODE), 1.0).unwrap();
+    let saved = other.save_state(StatePurpose::Project).unwrap();
+    // SAFETY: the tests load only the repository's fixtures and Apple's own units.
+    let mut plugin = unsafe { Plugin::new(&registered(LATE_STATE)) }.unwrap();
+    let foreign = PluginState::new(plugin.info(), saved.component().to_vec(), None);
+    plugin
+        .restore_state(&foreign, StatePurpose::Project)
+        .unwrap();
+    let error = prepare_plugin(&mut plugin, 48_000.0, 512, Layout::Stereo).unwrap_err();
+    assert_eq!(error.kind(), FailureKind::State);
+    prepare_plugin(&mut plugin, 48_000.0, 512, Layout::Stereo).unwrap();
+    assert_eq!(value(&mut plugin, MODE), 0.0);
+}
+
+#[test]
 fn renamed_parameter_values_are_reported_as_changed_metadata() {
     // SAFETY: the tests load only the repository's fixtures and Apple's own units.
     let mut plugin = unsafe { Plugin::new(&class_id()) }.unwrap();

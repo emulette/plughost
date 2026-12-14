@@ -138,7 +138,13 @@ impl Plugin {
         {
             return Err(AuError::UnknownEventPort { id });
         }
-        engine.prepare_audio(config, self.restored_unprepared.as_ref())?;
+        let prepared = engine.prepare_audio(config, self.restored_unprepared.as_ref());
+        // A state the unit refused once allocated is dropped, so the next preparation goes on
+        // with the unit's own.
+        if matches!(prepared, Err(AuError::StateRefused(_))) {
+            self.restored_unprepared = None;
+        }
+        prepared?;
         self.restored_unprepared = None;
         buses(engine.unit()?, Some(config))
     }

@@ -6,8 +6,8 @@
 use std::time::{Duration, Instant};
 
 use plughost::{
-    Error, Events, ParameterEvent, PluginFormat, PluginState, RenderError, RenderOptions,
-    StatePurpose, Tail, TailPolicy, render,
+    Error, Events, FailureKind, ParameterEvent, PluginFormat, PluginState, RenderError,
+    RenderOptions, StatePurpose, Tail, TailPolicy, render,
 };
 
 mod support;
@@ -122,6 +122,32 @@ fn a_clap_restart_request_between_blocks_is_told_without_a_block() {
     told(&mut chain);
     chain.reprepare_slot(0).unwrap();
     assert_eq!(chain.latency(), LATENCY);
+}
+
+#[test]
+#[ignore = "needs helper and the delay fixture (.ps1 or .sh build scripts)"]
+fn a_clap_slot_is_not_prepared_again_while_another_asks_for_a_restart() {
+    const RESTART_MODE: u64 = 10;
+    let mut chain = spawn(&[delay(PluginFormat::Clap), delay(PluginFormat::Clap)]);
+    prepare(&mut chain);
+    chain.set_parameter(1, RESTART_MODE, 0.5).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !chain.take_changes().unwrap().snapshot[1]
+        .unwrap()
+        .restart_required
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the restart request was not told"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The chain cannot be retimed for one slot while another no longer matches it, and it stays
+    // prepared with both as they were.
+    let error = chain.reprepare_slot(0).unwrap_err();
+    assert_eq!(error.kind(), FailureKind::RestartRequired);
+    chain.reprepare_slot(1).unwrap();
+    assert_eq!(block(&mut chain, 512, 1.0).len(), 512);
 }
 
 #[test]

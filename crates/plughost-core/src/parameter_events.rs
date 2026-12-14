@@ -8,8 +8,8 @@ pub const PARAMETER_EVENT_CAPACITY: usize = 256;
 
 /// Notifications reported by the plugin, in observed order, but for three merges: a value reported
 /// for an ID replaces the one queued for it when no gesture of that ID or metadata change came
-/// between them, a values change replaces the one queued before it, and a latency or tail change
-/// already queued stands for a later one. Values are normalized to 0..=1.
+/// between them, a values change replaces the one queued before it, and a metadata, latency or
+/// tail change already queued stands for a later one. Values are normalized to 0..=1.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ParameterEvent {
@@ -506,8 +506,8 @@ impl ParameterEventBuffer {
     /// records wait in a ring of [`PARAMETER_EVENT_CAPACITY`]. A full ring replaces the value
     /// queued last for a value's ID when no gesture of that ID or metadata change came after it;
     /// otherwise it drops its oldest record, which the batch counts as lost and answers with a
-    /// resync, but a metadata, latency or tail change in the way keeps its place. A record made while
-    /// another thread records this way goes through the lock instead.
+    /// resync, but a metadata, latency or tail change in the way keeps its place. A record made
+    /// while another thread records this way goes through the lock instead.
     pub fn record_from_processing(&self, event: ParameterEvent) {
         let ring = &self.0.ring;
         if ring.writing.swap(true, Ordering::Acquire) {

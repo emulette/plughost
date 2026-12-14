@@ -148,6 +148,13 @@ impl AudioTiming {
         }
     }
 
+    /// Whether `slot`, timed `timing`, has the planned latency and asked not to be prepared again.
+    pub fn matches(&self, slot: usize, timing: &PluginTiming) -> bool {
+        self.native_latencies
+            .get(slot)
+            .is_some_and(|expected| timing.latency == *expected && !timing.restart_required)
+    }
+
     /// The first slot but `except` whose latency is not the planned one or that asked to be
     /// prepared again.
     fn stale(&self, native: &[PluginTiming], except: Option<usize>) -> Option<usize> {

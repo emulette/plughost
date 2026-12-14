@@ -630,15 +630,24 @@ impl Plugin {
         let engine = lock(&self.engine);
         let unit = engine.unit()?;
         let before = engine.prepared.is_none().then(|| snapshot(unit, purpose));
-        match apply_state(unit, &dictionary, purpose) {
-            // A unit that takes a state only once initialized takes it again after allocation,
-            // and a refusal then fails the preparation.
+        // A unit that takes a state only once initialized is given it again after allocation,
+        // and a refusal then fails the preparation.
+        let deferred = match apply_state(unit, &dictionary, purpose) {
             Err(AuError::StateRefused(status))
-                if status == kAudioUnitErr_Uninitialized && before.is_some() => {}
-            result => result?,
-        }
-        self.restored_unprepared =
-            before.map(|before| Restored::new(unit, before, dictionary, purpose));
+                if status == kAudioUnitErr_Uninitialized && before.is_some() =>
+            {
+                true
+            }
+            result => {
+                result?;
+                false
+            }
+        };
+        self.restored_unprepared = before.map(|before| {
+            let mut restored = Restored::new(unit, before, dictionary, purpose);
+            restored.taken &= !deferred;
+            restored
+        });
         Ok(())
     }
 
@@ -1370,9 +1379,9 @@ impl Restored {
     }
 }
 
-/// Restores `state`. A version 2 unit takes it through `kAudioUnitProperty_ClassInfo`, or
-/// `kAudioUnitProperty_ClassInfoFromDocument` for a project when that property is writable, whose
-/// status tells a state the unit refused: the bridge's `fullState` setters drop it. A version 3
+/// Restores `state`. A version 2 unit takes it through `kAudioUnitProperty_ClassInfo`, or for a
+/// project first through `kAudioUnitProperty_ClassInfoFromDocument` when that property is
+/// writable, whose status tells a state the unit refused: the bridge's `fullState` setters drop it. A version 3
 /// unit takes it through those setters, and its refusal goes unnoticed, as `AUAudioUnit` has no
 /// state setter that reports one.
 fn apply_state(
@@ -1424,11 +1433,14 @@ fn apply_state(
         };
         status == 0 && writable != 0
     };
-    let status = set(if document {
-        kAudioUnitProperty_ClassInfoFromDocument
-    } else {
-        kAudioUnitProperty_ClassInfo
-    });
+    // A unit that refuses the state as a document may still take it as a state of its class.
+    let status = match document {
+        true => match set(kAudioUnitProperty_ClassInfoFromDocument) {
+            0 => 0,
+            _ => set(kAudioUnitProperty_ClassInfo),
+        },
+        false => set(kAudioUnitProperty_ClassInfo),
+    };
     match status {
         0 => Ok(()),
         status => Err(AuError::StateRefused(status)),

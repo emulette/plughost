@@ -46,9 +46,17 @@ impl Plugin {
             else {
                 return;
             };
+            let requested = shared.flush_requested.load(Ordering::Relaxed);
             let input = &mut prepared.input_events;
             input.clear();
-            take_edits(shared, |id, value| input.parameter(0, id, value));
+            let mut edits = 0;
+            take_edits(shared, |id, value| {
+                edits += 1;
+                input.parameter(0, id, value);
+            });
+            // Edits, or a flush the plugin asked for, wake a sleeping plugin, which may sound
+            // different from the next block.
+            let wakes = requested || edits > 0;
             deliver(
                 &shared.parameter_events,
                 &parameters,
@@ -60,6 +68,7 @@ impl Plugin {
                     });
                 },
             );
+            prepared.asleep &= !wakes;
         });
     }
 }

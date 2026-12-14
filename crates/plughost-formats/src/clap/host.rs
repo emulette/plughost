@@ -123,6 +123,8 @@ pub struct Shared {
     pub tail_changed: AtomicBool,
     pub callback_requested: AtomicBool,
     pub flush_requested: AtomicBool,
+    /// The plugin asked to be processed, as one woken from sleep between blocks does.
+    pub process_requested: AtomicBool,
     /// Counts the blocks that processed, which take the queued host edits.
     pub blocks: AtomicU64,
     /// The plugin rescanned its parameter info; the cached parameter list is stale.
@@ -167,6 +169,7 @@ impl Shared {
             tail_changed: AtomicBool::new(false),
             callback_requested: AtomicBool::new(false),
             flush_requested: AtomicBool::new(false),
+            process_requested: AtomicBool::new(false),
             blocks: AtomicU64::new(0),
             parameters_changed: AtomicBool::new(true),
             resize_requested: Mutex::new(None),
@@ -273,6 +276,7 @@ impl<'a> SharedHandler<'a> for Shared {
 
     fn request_process(&self) {
         let _audit = plughost_core::audit::callback();
+        self.process_requested.store(true, Ordering::Relaxed);
     }
 
     fn request_callback(&self) {

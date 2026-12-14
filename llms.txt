@@ -141,9 +141,11 @@ its arguments, starting with the helper executable.
   offline processing. MPE (`RenderOptions::with_mpe`, `RealtimeConfig::with_mpe`,
   `Process::set_mpe`), off by default, turns an MPE zone's notes into notes with IDs and their
   channels' pitch bend, CC74 and pressure into the note expressions a VST3 plugin maps them to,
-  its own (`ExpressionKind::Custom`, across the range it gives them) included, and gives a CLAP port that takes MIDI with MPE the notes that came as MIDI as MIDI, and a CLAP port
-  that takes CLAP notes only the gestures as tuning, brightness and pressure expressions. A version 2
-  Audio Unit takes system exclusive data at the start of the block, whatever its offset. Each slot's
+  its own (`ExpressionKind::Custom`, across the range it gives them) included, and gives a CLAP port
+  that takes MIDI with MPE the notes that came as MIDI as MIDI, and a CLAP port that takes CLAP
+  notes and not MIDI with MPE the gestures as tuning, brightness and pressure expressions. A
+  version 2 Audio Unit takes system exclusive data at the start of the block, whatever its offset. Each
+  slot's
   routes take events from the chain's event inputs or the previous slot's collected outputs
   (`SlotEventConfig`). The chain's event outputs, in `produced`, are the last slot's.
   `RoutedChainConfig::with_event_output_slots` chooses earlier slots, such as a MIDI effect before
@@ -155,7 +157,7 @@ its arguments, starting with the helper executable.
   Unit announces a new latency, and `ParameterEvent::TailChanged`, when a CLAP plugin or a version 2
   Audio Unit announces a new tail. The latency a CLAP plugin announces as it activates within a
   successful preparation is in the chain's timing instead, without this event. A version 2 Audio
-  Unit that announces its present preset, as one does when its state was restored, records
+  Unit that announces its present preset, as `AUBase` does when its state is restored, records
   `ParameterEvent::ValuesChanged`.
 - **MIDI devices.** `plughost-device` opens MIDI ports (midir: CoreMIDI, WinMM) and does not
   depend on plughost; the application converts between its message bytes and `Event`s. In the

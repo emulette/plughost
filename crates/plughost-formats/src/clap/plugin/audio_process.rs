@@ -117,13 +117,16 @@ impl Processor {
         // queued until the plugin has processed the block.
         let input_events_buffer = &mut prepared.input_events;
         input_events_buffer.clear();
-        let edits = started.access_shared_handler(|shared| {
-            shared.flush_requested.store(false, Ordering::Relaxed);
-            shared.copy_pending(|id, value| {
+        // A plugin that asked to be processed or flushed may have been woken between blocks.
+        let (woken, edits) = started.access_shared_handler(|shared| {
+            let flush = shared.flush_requested.swap(false, Ordering::Relaxed);
+            let process = shared.process_requested.swap(false, Ordering::Relaxed);
+            let edits = shared.copy_pending(|id, value| {
                 if let Some(id) = ClapId::from_raw(id) {
                     input_events_buffer.parameter(0, id, value);
                 }
-            })
+            });
+            (flush || process, edits)
         });
         for &(offset, id, value) in &prepared.automation {
             input_events_buffer.parameter(offset, id, value);
@@ -216,7 +219,7 @@ impl Processor {
             });
         }
         // Whether the plugin gets nothing new but its input: no events and no edits.
-        let quiet = events.is_empty() && automation.is_empty() && edits.is_empty();
+        let quiet = !woken && events.is_empty() && automation.is_empty() && edits.is_empty();
         let result = in_audio_context(|| {
             let processed = {
                 let _call = crate::float_mode::PluginCall::enter();
@@ -262,11 +265,12 @@ impl Processor {
         let watched = prepared.asleep && quiet;
         let inputs = input.len().min(prepared.last_samples.len());
         let (last_input, last_output) = prepared.last_samples.split_at_mut(inputs);
-        let input_held = held(input.iter().copied(), last_input, watched);
+        let input_held = held(input.iter().copied(), last_input, watched, 0.0);
         let output_held = held(
             output.iter().map(|channel| &**channel),
             last_output,
             watched,
+            SLEEP_TOLERANCE,
         );
         prepared.asleep = status == ProcessStatus::Sleep;
         processor.access_shared_handler(|shared| {
@@ -281,23 +285,52 @@ impl Processor {
     }
 }
 
+/// How far a sleeping plugin's output may move from where it slept, -120 dBFS: a plugin may sleep
+/// once its tail falls below its own threshold of silence and, processed again, play on below it.
+const SLEEP_TOLERANCE: f64 = 1e-6;
+
 /// Keeps the last sample of each of `channels` in `last`, and with `compare` returns whether each
-/// channel stayed at the last sample it had before throughout; `false` without it.
+/// channel stayed within `tolerance` of the last sample it had before throughout; `false`
+/// without it.
 fn held<'a, S: plughost_core::Sample>(
     channels: impl Iterator<Item = &'a [S]>,
     last: &mut [f64],
     compare: bool,
+    tolerance: f64,
 ) -> bool {
     let mut held = compare;
     for (channel, last) in channels.zip(last) {
         held = held
             && channel.iter().all(|sample| {
                 let sample = sample.to_f64();
-                sample == *last || sample.is_nan() && last.is_nan()
+                (sample - *last).abs() <= tolerance || sample.is_nan() && last.is_nan()
             });
         if let Some(sample) = channel.last() {
             *last = sample.to_f64();
         }
     }
     held
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn output_within_the_sleep_tolerance_of_where_it_slept_is_held() {
+        let mut last = [1e-7];
+        assert!(held(
+            [&[0.0f32][..]].into_iter(),
+            &mut last,
+            true,
+            SLEEP_TOLERANCE
+        ));
+        let mut last = [0.0];
+        assert!(!held(
+            [&[1e-3f32][..]].into_iter(),
+            &mut last,
+            true,
+            SLEEP_TOLERANCE
+        ));
+    }
 }

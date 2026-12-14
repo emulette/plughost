@@ -748,3 +748,37 @@ fn blocks_that_break_their_process_status_are_reported_as_misbehaving() {
     // block than a batch holds.
     assert_eq!(misbehaving.len(), 2, "{misbehaving:?}");
 }
+
+#[test]
+#[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
+fn a_sleeping_plugin_woken_by_a_flush_between_blocks_may_sound_again() {
+    let _serial = serial();
+    let bundle = test_plugin("plughost-test-sleepwalk");
+    let mut plugin = Plugin::new(
+        &entry(&bundle),
+        "com.studio.plughost.test-delay.79000031",
+        &plughost_core::HostIdentity::default(),
+    )
+    .unwrap();
+    plugin.prepare(&config(48_000.0)).unwrap();
+    let _ = plugin.take_diagnostics();
+    // An edit reaches the plugin between each two blocks, through the flush a timing read makes.
+    let silence = vec![vec![0.0; BLOCK]; 2];
+    for block in 0..8 {
+        run(&mut plugin, &silence);
+        plugin
+            .set_parameter(GAIN, if block % 2 == 0 { 0.25 } else { 0.5 })
+            .unwrap();
+        plugin.timing().unwrap();
+    }
+    let misbehaving = plugin
+        .take_diagnostics()
+        .records
+        .into_iter()
+        .filter(|record| record.severity == plughost_core::DiagnosticSeverity::PluginMisbehaving)
+        .map(|record| record.message)
+        .collect::<Vec<_>>();
+    // It still returns TAIL without the tail extension, but humming after SLEEP is no fault of a
+    // plugin woken since.
+    assert_eq!(misbehaving.len(), 1, "{misbehaving:?}");
+}

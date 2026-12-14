@@ -5,9 +5,8 @@
 //! first note port's voices minus the second's. MIDI control change 7 and the system exclusive
 //! message `F0 7D 01 vv F7` set the volume to `vv / 127`. Both CLAP note ports take CLAP and MIDI
 //! note events, with tuning and pressure note expressions. Note ons for keys 0 to 2 drive the CLAP
-//! editor (see `gui.rs`) instead of sounding. The CLAP side returns `CLAP_PROCESS_SLEEP` while no
-//! voice sounds. The VST3 side (`vst.rs`) plays notes, tuning and
-//! poly pressure on two event buses.
+//! editor instead of sounding. The CLAP side returns `CLAP_PROCESS_SLEEP` while no voice sounds.
+//! The VST3 side plays notes, tuning and poly pressure on two event buses.
 
 mod errors;
 mod gui;

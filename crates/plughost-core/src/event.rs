@@ -527,7 +527,8 @@ impl<'a> Event<'a> {
     }
 
     /// Whether the data is a MIDI 1.0 message [`EventData::Midi`] carries, a complete system
-    /// exclusive message, or a note or expression with values in their ranges.
+    /// exclusive message, a note or expression with values in their ranges, or a choke of a note
+    /// whose ID, channel and key are in their ranges, whatever its velocity.
     pub fn is_valid(&self) -> bool {
         match self.data {
             EventData::Midi(_) => self.message().is_some(),

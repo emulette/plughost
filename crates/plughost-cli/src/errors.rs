@@ -18,7 +18,7 @@ pub const BYPASS_CHANGED: &str = "the host-bypassed output differs from the inpu
 pub const BYPASS_NOT_RESTORED: &str =
     "a state saved while the plugin was bypassed restores it unbypassed";
 pub const BYPASS_NOT_REPORTED: &str =
-    "the instance a state saved while the plugin was bypassed was restored into reports no bypass";
+    "the new instance the bypassed state was restored into reports no bypass state";
 pub const NO_NATIVE_BYPASS: &str = "the plugin has no bypass of its own";
 pub const AUDIO_UNIT_BYPASS: &str =
     "an Audio Unit's state does not hold its bypass, which hosts save apart";

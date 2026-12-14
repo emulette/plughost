@@ -115,9 +115,10 @@ impl Host {
     }
 
     /// Prepares `slots` again in place with the configuration the prepared chain gave them and
-    /// the state and bypass they had, as a plugin may change its values in an activation that
-    /// fails, and returns whether each came back with the buses, event ports and latency the
-    /// chain routes and aligns it by.
+    /// the state and native bypass they had, as a plugin may change its values in an activation
+    /// that fails, and returns whether each came back with the buses, event ports and latency the
+    /// chain routes and aligns it by. The other slots stay as they were, a restart request
+    /// included.
     fn restore_in_place(&mut self, slots: &[(usize, Option<Fallback>)]) -> bool {
         let calls = self.calls.clone();
         for (slot, fallback) in slots {
@@ -144,15 +145,18 @@ impl Host {
                     return false;
                 }
             }
+            let planned = plugin.timing().is_ok_and(|current| {
+                self.timing
+                    .as_ref()
+                    .is_some_and(|timing| timing.matches(slot, &current))
+            });
             self.invalidate_parameters(slot);
+            self.progress();
+            if !planned {
+                return false;
+            }
         }
-        let timings = match audio_timing::chain_timings(&self.slots, &calls) {
-            Ok(timings) => timings,
-            Err(_) => return false,
-        };
-        self.timing
-            .as_ref()
-            .is_some_and(|timing| timing.applied(&timings, None).is_ok())
+        true
     }
 
     /// Stages a fresh instance of each slot, restored from and prepared like the active one, and
