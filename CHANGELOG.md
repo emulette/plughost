@@ -21,6 +21,7 @@ Upgrading from 0.4.0:
 
 - `plughost check` has a `process status` item, for CLAP plugins: it fails when a plugin changes its output after returning `CLAP_PROCESS_SLEEP` in a block with no events and its input as it was, or returns `CLAP_PROCESS_TAIL` without the tail extension. A CLAP processor reports such blocks as `DiagnosticSeverity::PluginMisbehaving` diagnostics, and processes on as before.
 - `ExpressionKind::Custom` is a VST3 plugin's own note expression, by its type ID, at 0 to 1 across the range the plugin gives it. Other formats drop it.
+- `plughost check` has a `bypass persistence` item: it turns the plugin's own bypass on, saves its state and restores it into a new instance, and fails when that instance is not bypassed, as the VST3 validator's bypass persistence test fails a plugin whose restored state is not. It runs on instruments and effects alike, and is skipped for a plugin without a bypass of its own and for Audio Units, whose state does not hold their bypass.
 - `ParameterEvent::TailChanged`, recorded when a CLAP plugin calls `tail.changed` or a version 2 Audio Unit announces `kAudioUnitProperty_TailTime`. A queue keeps it through a flood of values as it keeps a latency change.
 - A version 2 Audio Unit that announces `kAudioUnitProperty_PresentPreset`, as `AUBase` does when its state is restored, records `ParameterEvent::ValuesChanged`.
 - `EventData::Choke` ends the notes it addresses at once, without their release: a CLAP note port that takes CLAP notes gets it as a note choke, a VST3 plugin as a note off of release velocity 0 for the note's ID or key, and MIDI ports and Audio Units as a MIDI note off of velocity 0. A CLAP plugin's output choke arrives as one.
@@ -39,6 +40,7 @@ Upgrading from 0.4.0:
 - A version 2 Audio Unit's state is restored through `kAudioUnitProperty_ClassInfo` (`kAudioUnitProperty_ClassInfoFromDocument` for a project, when the unit has it), so a state the unit refuses, such as another unit's, fails with `FailureKind::State` instead of passing for restored. A version 3 unit still cannot report a refusal: `AUAudioUnit`'s state setters give no result.
 - A version 2 Audio Unit instrument that has `kAudioUnitProperty_BypassEffect` has a native bypass, as other hosts give it, where plughost reported bypass unsupported for every unit but effects.
 - Opening the editor of a version 2 Audio Unit that has neither a Cocoa view nor `kAudioUnitProperty_RequestViewController` fails at once with `FailureKind::Unsupported`, instead of waiting for a view controller the unit does not give.
+- `plughost check` checks an Audio Unit MIDI processor (`aumi`) with no audio input and at most one output, and any MIDI effect like it, by the events it outputs, as it checks a MIDI effect without audio buses, instead of failing its items for want of a main input.
 - A restart a CLAP plugin asks for between blocks, as from its editor, reaches `Chain::take_changes` and `HostedPlugin::poll_timing` at once, rather than only when a block fails with `FailureKind::RestartRequired`.
 
 ## [0.4.0] - 2026-12-13

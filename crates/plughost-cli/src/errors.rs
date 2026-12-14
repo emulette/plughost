@@ -9,12 +9,19 @@ pub const SCAN_CRASHED: &str = "the scan helper crashed";
 pub const WRITE: &str = "could not write the report";
 pub const NO_EDIT_RESTORED: &str = "no edited parameter was restored";
 pub const NOT_CLEARED: &str = "reset left audio above the plugin's idle output";
-pub const NO_AUDIO: &str = "the plugin has no audio buses; it is checked by its output events";
+pub const NO_AUDIO: &str = "the plugin makes no audio to check; it is checked by its output events";
 pub const EVENTS_NOT_DETERMINISTIC: &str =
     "the output events differ between two renders of the same note, each after a reset";
 pub const NOT_DETERMINISTIC: &str =
     "the output differs between two renders of the same input, each after a reset";
 pub const BYPASS_CHANGED: &str = "the host-bypassed output differs from the input";
+pub const BYPASS_NOT_RESTORED: &str =
+    "a state saved while the plugin was bypassed restores it unbypassed";
+pub const BYPASS_NOT_REPORTED: &str =
+    "the instance a state saved while the plugin was bypassed was restored into reports no bypass";
+pub const NO_NATIVE_BYPASS: &str = "the plugin has no bypass of its own";
+pub const AUDIO_UNIT_BYPASS: &str =
+    "an Audio Unit's state does not hold its bypass, which hosts save apart";
 pub const EDITOR_SIZE_MISMATCH: &str =
     "the editor reports another size than the one it took from the host";
 pub const BLOCK_SIZE_DEPENDENT: &str = "the output depends on the block sizes";

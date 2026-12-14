@@ -7,8 +7,8 @@ use crate::errors::LATENCY_TOO_LONG;
 
 use plughost::{
     AudioBusRole, AudioDirection, AutomationEvent, BlockContext, Chain, Error, Event, Events,
-    Layout, ParameterChange, PluginFormat, PluginRef, RenderOptions, SpawnOptions, TailPolicy,
-    render,
+    Layout, ParameterChange, PluginFormat, PluginKind, PluginRef, RenderOptions, SpawnOptions,
+    TailPolicy, render,
 };
 
 pub const BLOCK: usize = 1024;
@@ -43,14 +43,16 @@ pub struct Session<'a> {
     options: SpawnOptions,
     chain: Option<Chain>,
     /// Main input and output layouts, as the plugin declares them; `None` input for instruments,
-    /// and both `None` for a plugin without audio buses.
+    /// and both `None` for a plugin checked by the events it outputs.
     pub buses: (Layout, Layout),
     /// Whether the plugin plays notes, as an instrument or a plugin without audio does, rather
     /// than process tones.
     pub instrument: bool,
-    /// Whether the plugin has no audio buses, as a MIDI effect may, so that it is checked by the
-    /// events it outputs.
+    /// Whether the plugin is checked by the events it outputs: it has no audio buses, or it is a
+    /// MIDI effect without an audio input and with at most one output, as an Audio Unit MIDI
+    /// processor (`aumi`) has to tell its sample rate by, whose audio means nothing.
     pub events_only: bool,
+    midi_effect: bool,
 }
 
 impl<'a> Session<'a> {
@@ -58,7 +60,7 @@ impl<'a> Session<'a> {
         helper: &'a Path,
         plugin: &'a PluginRef,
         options: SpawnOptions,
-        instrument: bool,
+        kind: PluginKind,
     ) -> Session<'a> {
         Session {
             helper,
@@ -66,8 +68,9 @@ impl<'a> Session<'a> {
             options,
             chain: None,
             buses: (Layout::Stereo, Layout::Stereo),
-            instrument,
+            instrument: kind == PluginKind::Instrument,
             events_only: false,
+            midi_effect: kind == PluginKind::MidiEffect,
         }
     }
 
@@ -86,12 +89,21 @@ impl<'a> Session<'a> {
     }
 
     /// Starts the session's chain and reads the main layouts the plugin declares. A layout the
-    /// plugin leaves undeclared is tried as stereo; a plugin without audio buses plays notes and
-    /// takes none.
+    /// plugin leaves undeclared is tried as stereo; a plugin checked by its events plays notes
+    /// and takes no audio buses.
     pub fn load(&mut self) -> Result<(Layout, Layout), Error> {
         let mut chain = self.spawn()?;
         let buses = chain.audio_buses(0)?;
-        if buses.is_empty() {
+        let count = |direction| {
+            buses
+                .iter()
+                .filter(|bus| bus.direction == direction)
+                .count()
+        };
+        let audio_free_midi_effect = self.midi_effect
+            && count(AudioDirection::Input) == 0
+            && count(AudioDirection::Output) <= 1;
+        if buses.is_empty() || audio_free_midi_effect {
             self.events_only = true;
             self.instrument = true;
             self.buses = (Layout::None, Layout::None);
@@ -212,8 +224,8 @@ fn render_all(
     render(chain, &slices, frames, &notes, &options)
 }
 
-/// A second of a plugin's output: its audio, or for a plugin without audio buses, its output
-/// events.
+/// A second of a plugin's output: its audio, or for a plugin checked by the events it outputs,
+/// those events.
 #[derive(PartialEq)]
 pub enum Output {
     Audio(Vec<Vec<f32>>),

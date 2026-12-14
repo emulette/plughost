@@ -125,6 +125,7 @@ package "$root/target/release/libplughost_test_routing.dylib" plughost-test-rout
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-mpe clap
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-strict vst3
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-no-controller vst3
+package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-forgets-bypass vst3
 
 vst3sdk="$root/.vst3sdk"
 samples="again again-simple adelay note-expression-synth host-checker utf16-name"

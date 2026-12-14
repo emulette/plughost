@@ -37,6 +37,7 @@ Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destina
 Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destination "$out/plughost-test-routing-mpe.clap"
 Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destination "$out/plughost-test-routing-strict.vst3"
 Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destination "$out/plughost-test-routing-no-controller.vst3"
+Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destination "$out/plughost-test-routing-forgets-bypass.vst3"
 
 $vst3sdk = "$root/.vst3sdk"
 $samples = @('again', 'again-simple', 'adelay', 'note-expression-synth', 'host-checker', 'utf16-name')

@@ -14,8 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use plughost::{
-    HostIdentity, PluginInfo, PluginKind, PluginRef, PluginState, SpawnOptions, StatePurpose,
-    Timeouts,
+    HostIdentity, PluginInfo, PluginRef, PluginState, SpawnOptions, StatePurpose, Timeouts,
 };
 
 use crate::json::Class;
@@ -139,8 +138,7 @@ fn check_class(
     options: &SpawnOptions,
     state: Option<&PluginState>,
 ) -> ClassReport {
-    let instrument = info.kind == PluginKind::Instrument;
-    let mut session = Session::new(helper, plugin, options.clone(), instrument);
+    let mut session = Session::new(helper, plugin, options.clone(), info.kind);
     let mut items = Vec::new();
     let mut record = |session: &mut Session,
                       name: &'static str,
@@ -181,6 +179,8 @@ fn check_class(
         record(&mut session, "determinism", None, result);
         let result = items::host_bypass(&mut session);
         record(&mut session, "host bypass", None, result);
+        let result = items::bypass_persistence(&mut session);
+        record(&mut session, "bypass persistence", None, result);
         let result = blocks::block_sizes(&mut session);
         let block_size_dependent =
             matches!(&result, Ok(outcome) if outcome.status == Status::Warning);

@@ -57,17 +57,18 @@ Runs each class of the target through its format's own API:
 | `process` | Processing at 44.1, 48, 88.2, 96, 176.4 and 192 kHz |
 | `latency` | The reported latency and tail, and a latency change reported while processing |
 | `state (project)`, `state (preset)` | State saved and restored into a new instance |
+| `state file` | With `--state`: a state file an earlier build saved |
+| `corrupt state` | The saved state, emptied, cut in half and with bytes flipped, restored into new instances |
 | `reset` | Reset leaves no audio above the plugin's idle output |
 | `determinism` | The same input rendered twice, each after a reset, comes out the same in every bit |
 | `host bypass` | The host bypass |
-| `parameters` | Automatable parameters read back what was written |
-| `editor` | Opened and closed 5 times without taking the focus; when it takes host sizes, asked for a tiny and a huge size to see that it reports the size it took, then asked for the size it opened at before it closes |
-| `corrupt state` | The saved state, emptied, cut in half and with bytes flipped, restored into new instances |
+| `bypass persistence` | The plugin's own bypass, on, saved in its state and restored into a new instance |
 | `block sizes` | The same input in blocks of 1024, of 64, of a size that changes every block and of sizes from 1 to 512 frames |
 | `block automation` | The block sizes of `block sizes`, with a parameter changed within blocks |
 | `process status` | A CLAP plugin keeps to the process status it returns |
 | `output` | Output level, DC offset and noise after the tail |
-| `state file` | With `--state`: a state file an earlier build saved |
+| `parameters` | Automatable parameters read back what was written |
+| `editor` | Opened and closed 5 times without taking the focus; when it takes host sizes, asked for a tiny and a huge size to see that it reports the size it took, then asked for the size it opened at before it closes |
 
 - **editor** is skipped for a class without an editor, or without a display or an interactive
   desktop.
@@ -82,6 +83,10 @@ Runs each class of the target through its format's own API:
   dither, warns too. A first render after a reset, the first audio since the plugin started
   processing, is left out of the comparison. The renders remove the latency and render no tail, so
   both are as long as the input. It is skipped when `reset` failed.
+- **bypass persistence** fails when the new instance is not bypassed, as a session saved with the
+  plugin bypassed would open with it playing. It runs on instruments and effects alike, through
+  the VST3 or CLAP bypass parameter, and is skipped for a plugin without one and for Audio Units,
+  whose state does not hold their bypass.
 - **block sizes** warns when the outputs differ by more than float rounding; NaN or infinite
   output fails.
 - **block automation** changes the first automatable parameter, continuous ones first, twice
@@ -102,10 +107,11 @@ Runs each class of the target through its format's own API:
   differ, the same output. Use it to check that a new build restores old sessions. A file of
   another plugin is a usage error.
 
-A plugin without audio buses, as a MIDI effect may be, plays middle C and is checked by the events
-it outputs, at the offsets it gives them: `process` reports them, and `determinism`, `state` and
-`state file` compare them where other plugins compare audio. `reset`, `host bypass`, `block
-sizes`, `block automation` and `output` are skipped.
+A plugin without audio buses, as a MIDI effect may be, and a MIDI effect without an audio input and
+with at most one output, as an Audio Unit MIDI processor (`aumi`) has to tell its sample rate by,
+plays middle C and is checked by the events it outputs, at the offsets it gives them: `process`
+reports them, and `determinism`, `state` and `state file` compare them where other plugins compare
+audio. `reset`, `host bypass`, `block sizes`, `block automation` and `output` are skipped.
 
 A warning is past a limit that some correct plugins pass too, such as a plugin that updates once a
 block, saturates asymmetrically or reports a wrong tail: it is reported and does not fail the
@@ -117,9 +123,10 @@ as saving state, and a scan may go 30 seconds without progress; `--timeout` sets
 helper stays in the background and takes no focus, so a plugin that waits for an answer to a
 dialog fails the scan.
 
-Exit codes: 0 when no item failed (warnings included, unless `--strict`), 1 when an item failed or,
-with `--strict`, warned, 2 when the command could not run (no such bundle or class, or no helper),
-which prints no report.
+Exit codes: 0 when no item failed (warnings included, unless `--strict`), 1 when an item failed,
+as the `scan` item does for a bundle that exists but fails to scan, or, with `--strict`, warned, 2
+when the command could not run (no such bundle or class, a `--state` file that cannot be read, or
+no helper), which prints no report.
 
 `--json` prints the report as one JSON object:
 
@@ -158,7 +165,7 @@ meters and analyzers stay still; use `run` to hear the plugin.
 |---|---|---|
 | `--class <ID>` | Class to open | the first class |
 | `--state <file>` | State file to restore when it exists and save at the end, as `run` saves it | no state read or saved |
-| `--seconds <n>` | Also end after this many seconds | |
+| `--seconds <n>` | Also end after this many seconds, at least 1 | |
 | `--keep-in-front` | macOS: keep the editor and its plugin's windows in front of other apps' windows | |
 | `--json` | Print what the edit did as JSON once it ends, with the lines for people on stderr | |
 
@@ -183,11 +190,11 @@ plughost run <target> [options]
 plughost run --chain <chain.json> [--folder <dir>]... [--cache <file>] [options]
 ```
 
-Plays the plugin through the default output device with its editor open. Effects process the
-`--input` WAV file, looped and converted to the device's sample rate, or a tone without one;
-instruments play a note held one second of every two, unless `--midi-input` plays them. The
-transport plays from bar 0 at `--tempo` in `--time-signature`, and its position runs on when a WAV
-file loops.
+Plays the plugin through the default output device, which must take 32-bit float samples, with
+its editor open. Effects process the `--input` WAV file, looped and converted to the device's
+sample rate, or a tone without one; instruments play a note held one second of every two, unless
+`--midi-input` plays them. The transport plays from bar 0 at `--tempo` in `--time-signature`, and
+its position runs on when a WAV file loops.
 
 The plugin processes every channel of `--layout`. The device plays the layout's first channels, as
 many as it has, and silence on any channels past them, so a surround layout runs, and can be
@@ -200,18 +207,18 @@ channel.
 | `--class <ID>` | Class to play | the first class |
 | `--input <file.wav>` | Input for an effect | a tone |
 | `--state <file>` | State file to restore and save | `<class ID>.plughost-state` in the current directory |
-| `--quantum <frames>` | Frames per callback asked of the device | 256 |
+| `--quantum <frames>` | Frames per callback asked of the device, kept within the range of sizes the device takes when it gives one | 256 |
 | `--layout <name>` | The plugin's main output layout, and an effect's input layout, by the names `render --layout` takes | `stereo` |
 | `--no-editor` | Play without opening the editor | |
-| `--keep-in-front` | macOS: keep the editor and its plugin's windows in front of other apps' windows, so an editor that stops drawing while covered draws on | |
-| `--frames` | macOS: count how often the editor's window changes, in frames a second; needs screen recording permission for the terminal | |
-| `--seconds <n>` | Also end the run after this many seconds | Enter ends it |
+| `--keep-in-front` | macOS: keep the editor and its plugin's windows in front of other apps' windows, so an editor that stops drawing while covered draws on; not with `--no-editor` | |
+| `--frames` | macOS: count how often the editor's window changes, in frames a second; needs screen recording permission for the terminal; not with `--no-editor` | |
+| `--seconds <n>` | Also end the run after this many seconds, at least 1 | Enter ends it |
 | `--tempo <BPM>` | Transport tempo | 120 |
 | `--time-signature <N/D>` | Transport time signature | 4/4 |
 | `--midi-input <port>` | MIDI input port that plays the plugin | |
 | `--midi-output <port>` | MIDI output port the plugin's output events go to | |
 | `--midi-learn` | Pass the MIDI controllers a VST3 plugin's MIDI mapping does not assign to its MIDI learn, as a player's from `--midi-input` | dropped |
-| `--mpe` | Take the MPE of `--midi-input`'s messages as per-note expression where the plugin has it, as `render --mpe` does | off |
+| `--mpe` | Take the MPE of `--midi-input`'s messages as per-note expression where the plugin has it, as `render --mpe` does; needs `--midi-input` | off |
 | `--json` | Print what the run did as JSON when it ends; needs `--seconds` | |
 
 **A chain definition.** `--chain` plays the one slot of a chain definition file, as `render --job`
@@ -219,7 +226,8 @@ reads one, in place of a target: its plugin, found in the scan cache as `plughos
 takes its parameter values and its host bypass, and its state unless `--state` names a file that
 exists; the default state file is not read in its place. The state is saved to the state file,
 `--state` or the default, so the values stay in it. The definition's `layout` is not used:
-`--layout` sets the layout. A definition of more slots is an error.
+`--layout` sets the layout. A definition of more slots is an error, and so is `--chain` with a
+target or `--class`.
 
 Enter, or `--seconds`, ends the run and saves the plugin's state to the state file, which the next
 `run`, `edit --state` or `render --state` restores. A plugin that saves no state leaves no file.
@@ -370,8 +378,8 @@ only, and a render job, which plays its MIDI files as they are, refuses it.
 |---|---|---|
 | `--class <ID>` | Class to render with | the first class |
 | `--state <file>` | Restore this state file, as `run` saves it, before rendering | |
-| `--sample-rate <Hz>` | Rate the plugin runs at | the input's rate; 44100 for MIDI |
-| `--output-rate <Hz>` | Rate of the output file | the input's rate; the plugin's for MIDI |
+| `--sample-rate <Hz>` | Rate the plugin runs at, at least 1 | the input's rate; 44100 for MIDI |
+| `--output-rate <Hz>` | Rate of the output file, at least 1 | the input's rate; the plugin's for MIDI |
 | `--format <int8 \| int16 \| int24 \| int32 \| float32>` | Sample format of the output file | the input's; int24 for MIDI |
 | `--events <file>` | With a MIDI input, also write the instrument's output events to this Standard MIDI File | |
 | `--mpe` | With a MIDI input, take its MPE as per-note expression where the plugin has it, as above | off |
@@ -379,8 +387,9 @@ only, and a render job, which plays its MIDI files as they are, refuses it.
 | `--layout <name>` | Main bus layout of the plugin: `mono`, `stereo`, `lcr`, `quad`, `surround50`, `surround51`, `surround70`, `surround71`, `surround512`, `surround514`, `surround712`, `surround714`, `surround916`, `ambisonics1` to `ambisonics4` | by the input's channels; stereo for MIDI |
 
 A missing state file, or one of another plugin, is an error. An instrument has no input to render
-a WAV file through. The exit code is 0 when the file was written and 2 when the command could not
-run.
+a WAV file through, and a MIDI input plays through an instrument alone: any other kind, a MIDI
+effect included, refuses it. The exit code is 0 when the file was written and 2 when the command
+could not run.
 
 `--json` prints one JSON object on stdout in place of the lines for people:
 
@@ -408,7 +417,8 @@ fields are not part of the format.
 
 **A render job.** `plughost render --job <job.json> [--folder <dir>]... [--cache <file>]`
 renders a chain of plugins as a JSON5 job file says, in place of the target, input and output.
-A job written by hand may have comments:
+It refuses a target, `--class`, `--state`, `--sample-rate`, `--output-rate`, `--format`,
+`--layout`, `--events` and `--mpe`. A job written by hand may have comments:
 
 ```json5
 {
@@ -456,6 +466,13 @@ once: such a plugin usually waits for someone to answer a dialog, as a license c
 name without loading any plugin code; a bundle whose classes are known only by loading it is
 listed as not inspected until `scan` loads it.
 
+The commands that take a bundle as their target scan it in a helper of their own, without the
+scan cache. `check`'s helper stays in the background, and its scan fails when it goes 30 seconds,
+or `--timeout`, without progress; the other commands' helper comes to the front, for someone to
+answer a dialog the plugin shows, and they wait up to 24 hours for it. An `au:` target is looked
+up in the system's Audio Unit registry, which fails as a scan does after 30 seconds without
+progress.
+
 `--json` prints one object: `schema` 1, counted apart from the other commands' schemas, and
 `stable` `true`. `scan`'s has `cache`, the cache file, `bundles`, each with its
 `path`, its `outcome` (`found`, `not_inspected`, `blocked`, `unsupported_architecture`,
@@ -470,8 +487,10 @@ scan. A class has the fields of a class in `check`'s report but `items`.
 
 Both exit with 0 once they have printed what they found, a bundle that failed to scan included:
 `scan` reports its outcome, and `list` leaves it out. `scan` exits with 2 when it cannot run, as
-when the cache cannot be read or written; `list` takes a cache it cannot read as empty: it lists
-the classes the bundles' metadata name, and the other bundles as not inspected. `render --job` and `run --chain` take `--folder` and
+when the cache cannot be read or written, and `list` when it does not know the cache folder, as
+when the platform's cache folder is not known from the environment and no `--cache` is given;
+`list` takes a cache it cannot read as empty: it lists the classes the bundles' metadata name, and
+the other bundles as not inspected. `render --job` and `run --chain` take `--folder` and
 `--cache` too, to find their plugins; other calls of `render` and `run` refuse them.
 
 ## params, state and preset
@@ -490,12 +509,13 @@ scan cache as `run --chain` finds them.
 plugin's units, and as the plugin shows it), default, steps and flags, or with `--get` only the
 ones named. A parameter is named by its ID when the name is digits only, and by its title,
 matched exactly, otherwise; a title two parameters share is an error that names their IDs.
-`--set` writes a value: `Gain=0.5` from 0 to 1, `Gain=plain:-6` in the plugin's units, or
-`Gain=text:-6 dB` as the plugin shows it, in the order given, after the state and the
-definition's own values. The values written are kept: in the chain definition, by ID and
-normalized in place of the slot's earlier values of those parameters, the file written again as
-JSON, so a JSON5 file loses its comments; or, for a target, in the `--state` file, which is also
-restored first when it exists. Without either they are read back and not kept.
+`--set` writes a value: `Gain=0.5` from 0 to 1, `Gain=plain:-6` in the plugin's units, a finite
+number, or `Gain=text:-6 dB` as the plugin shows it, in the order given, after the state and the
+definition's own values; a normalized value outside 0 to 1 is an error. The values written are
+kept: in the chain definition, by ID and normalized in place of the slot's earlier values of
+those parameters, the file written again as JSON, so a JSON5 file loses its comments; or, for a
+target, in the `--state` file, which is also restored first when it exists, and saved only when
+there is a `--set`. Without either they are read back and not kept.
 
 `state` restores the plugin from the `--load` state file and saves its state, the project state
 or with `--purpose preset` the preset state, to the `--save` state file, and reports its size.
@@ -519,7 +539,8 @@ when they could not.
 
 ```sh
 plughost analyze --file <file.wav> [--against <file.wav>] [--json]
-plughost analyze <target> | --chain <file> [--slot <index>] [--aliasing] [--silence] [--json]
+plughost analyze (<target> [--class <ID>] | --chain <file> [--slot <index>] [--folder <dir>]... [--cache <file>])
+    [--file <file.wav> [--against <file.wav>]] [--aliasing] [--silence] [--json]
 ```
 
 `--file` measures a WAV file: its integrated loudness by EBU R 128 in LUFS, and its largest true
@@ -596,23 +617,23 @@ a stdio server with the command `plughost mcp`. It ends when the client closes s
 call is working on close, and calls still running end with the server, their helpers with them.
 What the plugins and helpers log goes to stderr.
 
-Each tool's result is the JSON the command prints with `--json`, in the same schema. A failure is
-that JSON's `error` object in a result marked as an error; for `check`, which prints none, it is
-an `error` object alone. A command that ends with exit code 1 still gives its result, not marked as
-an error: a `check` report whose `passed` is `false`, or a `run` whose `device_stopped` or
-`recovery_failed` is there. The command tools `scan`, `list`, `check`, `render`, `analyze` and
-`run` take the command's arguments as a list, `arguments`, without `--json`; `run` needs
-`--seconds`, since nothing is typed to it.
+Each tool's result is the JSON the command prints with `--json`, in the same schema, as the
+result's `structuredContent` and as its text. A failure is that JSON's `error` object in a result
+marked as an error; for `check`, which prints none, it is an `error` object alone. A command that
+ends with exit code 1 still gives its result, not marked as an error: a `check` report whose
+`passed` is `false`, or a `run` whose `device_stopped` or `recovery_failed` is there. The command
+tools `scan`, `list`, `check`, `render`, `analyze` and `run` take the command's arguments as a
+list, `arguments`, without `--json`; `run` needs `--seconds`, since nothing is typed to it.
 
 The session tools keep plugins open between calls:
 
 | Tool | Does |
 | --- | --- |
-| `open` | Opens a plugin, prepared at 48 kHz, from the arguments that pick it: the target, `--class`, `--chain` for a chain definition, `--folder` and `--cache`. Returns its `handle` and the class of each slot. At most 8 are open at once |
+| `open` | Opens a plugin, prepared at 48 kHz, from the arguments that pick it: the target, `--class`, `--chain` for a chain definition, `--folder` and `--cache`; it also takes `--slot`, which has no effect but that a slot the definition lacks is an error. Returns its `handle` and the class of each slot. At most 8 are open or being opened at once |
 | `close` | Closes a handle's chain once the calls on it that started before have ended |
-| `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`) and write values (`set`); restore (`load`) and save (`save`) state files, the `purpose` state, `project` by default, or `preset`; select a factory preset (`factory`) and import and export native preset files; save a picture of the editor (`out`, `wait`). Without `handle`, they run the command with its `arguments` and take no other field; a call that mixes the two is refused |
+| `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`) and write values (`set`); restore (`load`) and save (`save`) state files, both of the `purpose` state, `project` by default, or `preset`; select a factory preset (`factory`) and import and export native preset files; save a picture of the editor (`out`, and `wait`, which applies only when the editor is closed and opens for the picture). Without `handle`, they run the command with its `arguments` and take no other field; a call that mixes the two is refused |
 | `edit` | Opens (`open: true`) or closes a slot's editor, for someone to look at and operate |
-| `recover` | Opens a handle's chain again in a new helper, from the state it last kept, after its helper ended |
+| `recover` | Opens a handle's chain again in a new helper, from the state it last kept, at any time: after its helper ended, or to start over |
 
 Calls on one handle run one after another, and calls on different handles at once. A handle keeps
 the state of its chain after each change through a tool, also one that then fails, and what

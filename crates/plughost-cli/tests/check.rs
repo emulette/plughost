@@ -133,6 +133,35 @@ fn midi_effects_have_kinds_of_their_own() {
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_plugin_whose_state_loses_its_bypass_fails_bypass_persistence() {
+    let (_, kept) = report("plughost-test-routing.vst3");
+    assert_eq!(
+        statuses(&kept, "bypass persistence"),
+        ["passed"],
+        "{kept:#}"
+    );
+    // This build saves its bypass as off.
+    let (code, lost) = report("plughost-test-routing-forgets-bypass.vst3");
+    assert_eq!(code, 1, "{lost:#}");
+    assert_eq!(statuses(&lost, "bypass persistence"), ["failed"]);
+    // The synth has no bypass of its own.
+    let (_, without) = report("plughost-test-synth.clap");
+    assert_eq!(statuses(&without, "bypass persistence"), ["skipped"]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs the test plugins (.sh build script)"]
+fn an_audio_unit_midi_processor_passes_by_the_events_it_outputs() {
+    // The unit has a stereo output and no input, and sends back the MIDI it receives.
+    let (code, report) = report("plughost-test-au-midi.component");
+    assert_eq!(code, 0, "{report:#}");
+    assert_eq!(statuses(&report, "load"), ["passed"]);
+    assert!(detail(&report, "process").contains(" 90 3C "), "{report:#}");
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_midi_effect_without_audio_passes_by_the_events_it_outputs() {
     let (code, report) = report("plughost-test-routing-note-effect.clap");
     assert_eq!(code, 0, "{report:#}");

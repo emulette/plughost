@@ -103,7 +103,10 @@ unsafe fn save_values(values: &Mutex<[f64; 2]>, state: *mut IBStream) -> tresult
     let Some(stream) = (unsafe { ComRef::from_raw(state) }) else {
         return kInvalidArgument;
     };
-    let values = *lock(values);
+    let mut values = *lock(values);
+    if controller::forgets_bypass() {
+        values[1] = 0.0;
+    }
     let bytes: Vec<_> = values.into_iter().flat_map(f64::to_le_bytes).collect();
     let mut written = 0;
     // SAFETY: `stream` is live and only reads the 16 bytes of `bytes`.

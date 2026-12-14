@@ -5,14 +5,17 @@ use std::time::Instant;
 
 use plughost_core::messages::{SOUND_AFTER_SLEEP, TAIL_WITHOUT_EXTENSION};
 
-use plughost::{Events, FailureKind, ParameterInfo, PluginFormat, PluginState, StatePurpose, Tail};
+use plughost::{
+    Events, FailureKind, ParameterInfo, PluginFormat, PluginState, StatePurpose, Support, Tail,
+};
 
 use super::session::{
     ItemError, Session, difference, peak, prepare, render_events, render_input, render_output,
     stream, tones,
 };
 use crate::errors::{
-    BYPASS_CHANGED, EVENTS_NOT_DETERMINISTIC, NO_AUDIO, NO_EDIT_RESTORED, NO_PROCESS_STATUS,
+    AUDIO_UNIT_BYPASS, BYPASS_CHANGED, BYPASS_NOT_REPORTED, BYPASS_NOT_RESTORED,
+    EVENTS_NOT_DETERMINISTIC, NO_AUDIO, NO_EDIT_RESTORED, NO_NATIVE_BYPASS, NO_PROCESS_STATUS,
     NOT_CLEARED, NOT_DETERMINISTIC, PROCESS_STATUS_BROKEN, READ_BACK, STATE_CHANGED,
     STATE_NOT_RESTORED,
 };
@@ -366,7 +369,7 @@ pub fn reset(session: &mut Session) -> Result<Outcome, ItemError> {
 /// comes out the same in every bit. Each format's reset starts processing over, so output that
 /// changes from one render to the next comes from unseeded random numbers, the clock, or state
 /// such as an LFO's phase that reset leaves running. The render removes the latency and renders
-/// no tail, so both outputs are as long as the input. A plugin without audio buses is judged by
+/// no tail, so both outputs are as long as the input. A plugin checked by its events is judged by
 /// the events it outputs for a note, which no latency moves. A reset that failed, as
 /// `reset_failed` says, is left to `reset`, so it does not fail twice.
 pub fn determinism(session: &mut Session, reset_failed: bool) -> Result<Outcome, ItemError> {
@@ -468,6 +471,39 @@ pub fn host_bypass(session: &mut Session) -> Result<Outcome, ItemError> {
         Outcome::passed(detail)
     } else {
         Outcome::failed(format!("{BYPASS_CHANGED}: {detail}"))
+    })
+}
+
+/// Turns the plugin's own bypass on, saves its project state, and restores it into a new
+/// instance, which must be bypassed: a session saved with a bypassed plugin opens with it
+/// bypassed. Instruments and effects alike; a plugin without a bypass of its own is skipped, and
+/// so is an Audio Unit, whose state does not hold its bypass.
+pub fn bypass_persistence(session: &mut Session) -> Result<Outcome, ItemError> {
+    if session.format() == PluginFormat::AudioUnit {
+        return Ok(Outcome::skipped(AUDIO_UNIT_BYPASS.to_owned()));
+    }
+    let chain = session.prepare(RATE)?;
+    let loaded = chain.bypass(0)?;
+    if loaded.support == Support::Unsupported {
+        return Ok(Outcome::skipped(NO_NATIVE_BYPASS.to_owned()));
+    }
+    // The items after this one play the plugin bypassed as it loaded.
+    let loaded = loaded.enabled == Some(true);
+    chain.set_bypass(0, true)?;
+    let saved = match chain.save_state(0, StatePurpose::Project) {
+        Err(error) if error.kind() == FailureKind::Unsupported => {
+            chain.set_bypass(0, loaded)?;
+            return Ok(Outcome::skipped(crate::describe(&error)));
+        }
+        result => result?,
+    };
+    chain.set_bypass(0, loaded)?;
+    let mut fresh = session.spawn()?;
+    fresh.restore_state(0, &saved, StatePurpose::Project)?;
+    Ok(match fresh.bypass(0)?.enabled {
+        Some(true) => Outcome::passed("bypassed after saving and restoring".to_owned()),
+        Some(false) => Outcome::failed(BYPASS_NOT_RESTORED.to_owned()),
+        None => Outcome::failed(BYPASS_NOT_REPORTED.to_owned()),
     })
 }
 

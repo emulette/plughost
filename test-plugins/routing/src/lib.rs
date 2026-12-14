@@ -29,7 +29,8 @@
 //! connection handshake; the controller reads the processor's gain-point counter through messages.
 //! The `routing-strict` VST3 bundle's controller takes every `setParamNormalized` value but
 //! answers `kResultFalse`, as some commercial plugins do, and counts the writes to its bypass
-//! parameter in a read-only parameter. The `routing-no-controller` VST3 bundle's component names
+//! parameter in a read-only parameter. The `routing-forgets-bypass` VST3 bundle saves its bypass as
+//! off, whatever it is. The `routing-no-controller` VST3 bundle's component names
 //! no controller class and activates unconnected. Restoring a VST3 state whose gain is 0.375
 //! makes the controller's next read of the gain wait for a block that brings a gain point; blocks
 //! without one output -1 meanwhile.
