@@ -532,6 +532,30 @@ test("a key without a code that AppKit knows by name goes as that key", async ()
   );
 });
 
+test("a phone keyboard's Backspace without a code over typed text is left to the textarea", async () => {
+  const page = browser();
+  open(page);
+  await settled();
+  const [peer] = page.peers;
+  peer.become("connected");
+  const [sink] = page.sinks;
+  const backspace = { key: "Backspace", code: "", keyCode: 8, isComposing: false, repeat: false };
+  sink.value = "ㅎ";
+  sink.fire("input", { isComposing: false });
+
+  assert.equal(sink.fire("keydown", backspace), false);
+  sink.value = "";
+  sink.fire("input", { isComposing: false });
+  sink.fire("keyup", backspace);
+
+  assert.deepEqual(
+    peer.sent
+      .filter((message) => message.t === "text" || message.t === "key")
+      .map((message) => (message.t === "text" ? message.text : `${message.code}${message.down ? "↓" : "↑"}`)),
+    ["ㅎ", "51↓", "51↑"],
+  );
+});
+
 test("on a Mac, Command's release releases the keys pressed with it, whose own release the browser never tells", async () => {
   const real = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   Object.defineProperty(globalThis, "navigator", {

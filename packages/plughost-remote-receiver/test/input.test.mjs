@@ -162,6 +162,15 @@ test("AltGr picks the character it types, and the plugin hears no Command or Opt
   assert.equal(keyMessage(key({ key: "AltGraph", code: "AltRight", ctrlKey: true, altKey: true }), true, () => 1).t, "mods");
 });
 
+test("Caps Lock on is a modifier the plugin hears with each key", () => {
+  const message = sent({
+    key: "A",
+    code: "KeyA",
+    getModifierState: (modifier) => modifier === "CapsLock",
+  });
+  assert.equal(message.mods, 16);
+});
+
 test("a key without a code that AppKit knows by name has its key code", () => {
   assert.equal(sent({ key: "Backspace", code: "" }).code, 51);
   assert.equal(sent({ key: "Enter", code: "" }).chars, "\r");

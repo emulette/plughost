@@ -88,8 +88,8 @@ const unsubscribe = session.subscribe(() => draw(session.getState()));
   joins a letter to the one before it, as an iPhone's Korean keyboard does, types the syllable.
   Text that comes in without a key, from an emoji picker, dictation or a paste from the browser's
   menu, goes the same way. Pressing the picture during a composition commits it first. A key
-  without a code that has a macOS key code by its `key`, such as a phone keyboard's Backspace or
-  Enter, goes as that key while the textarea holds no text.
+  without a code that has a macOS key code by its `key`, such as a phone keyboard's Enter, goes as
+  that key, and so does such a Backspace while the textarea holds no text.
 - AltGr only picks the character a key types: the plugin hears no Command, Control or Option with
   it.
 - A Mac browser fires no `keyup` for a key released while Command is down, so the plugin hears

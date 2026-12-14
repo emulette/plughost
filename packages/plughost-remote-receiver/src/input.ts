@@ -5,6 +5,7 @@ const SHIFT = 1;
 const CONTROL = 2;
 const OPTION = 4;
 const COMMAND = 8;
+const CAPS_LOCK = 16;
 
 /** `kVK_Delete`, the key Backspace is on a Mac. */
 const BACKSPACE_KEY_CODE = 51;
@@ -192,6 +193,7 @@ function isMac(): boolean {
 function modifiers(event: MouseEvent | KeyboardEvent): number {
   let bits = 0;
   if (event.shiftKey) bits |= SHIFT;
+  if (event.getModifierState?.("CapsLock")) bits |= CAPS_LOCK;
   // AltGr reports Control and Alt too, but only picks the character it types.
   if (event.getModifierState?.("AltGraph")) return bits;
   if (event.altKey) bits |= OPTION;
@@ -684,7 +686,7 @@ class SurfaceInput implements RemoteInput {
   private sinkTakes(event: KeyboardEvent): boolean {
     if (MODIFIER_KEYS.includes(event.key)) return false;
     if (keyName(event) === undefined) return true;
-    return event.code === "Backspace" && this.typedText !== "";
+    return keyName(event) === "Backspace" && this.typedText !== "";
   }
 
   /** Sends the plugin the sink's edit of the typed text: Backspace for each character gone from its end, then the new ones. */

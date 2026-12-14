@@ -39,6 +39,8 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 - Opening the editor of a version 2 Audio Unit that has neither a Cocoa view nor `kAudioUnitProperty_RequestViewController` fails at once with `FailureKind::Unsupported`, instead of waiting for a view controller the unit does not give.
 - `plughost check` checks an Audio Unit MIDI processor (`aumi`) with no audio input and at most one output, and any MIDI effect like it, by the events it outputs, as it checks a MIDI effect without audio buses, instead of failing its items for want of a main input.
 - A restart a CLAP plugin asks for between blocks, as from its editor, reaches `Chain::take_changes` and `HostedPlugin::poll_timing` at once, rather than only when a block fails with `FailureKind::RestartRequired`.
+- `plughost-remote-receiver` leaves a phone keyboard's Backspace, which comes without a key code, to the keyboard's text while text typed there is left, as it does a Backspace with a code, so a keyboard that joins a letter to the one before it types the syllable; with no typed text it goes as the key, where it always went as the key.
+- `plughost-remote-receiver` sends Caps Lock, bit 16 of an input's modifiers, while it is on, as the `control` channel's messages define it, where the plugin never heard it.
 
 ## [0.4.0] - 2026-12-13
 
