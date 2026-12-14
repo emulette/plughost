@@ -84,18 +84,16 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 .map_or(0.0, |s| s[frame])
         };
         for (bus, mut port) in audio.output_ports().enumerate() {
+            // The main input and output come first, then the key input and auxiliary output.
             let value = |channel: usize, frame: usize| {
-                let key = read(1, 0, frame);
-                let main = read(0, channel, frame);
-                if !active[1][bus] {
-                    0.0
-                } else if bus == 1 {
-                    if channel == 0 { read(0, 0, frame) } else { key }
-                } else if values[frame][1] >= 0.5 {
-                    main
-                } else {
-                    main * values[frame][0] * (1.0 - key.abs().min(1.0))
-                }
+                crate::output_sample(
+                    active[1][bus],
+                    bus == 1,
+                    channel,
+                    |channel| read(0, channel, frame),
+                    read(1, 0, frame),
+                    values[frame],
+                )
             };
             match port.channels()? {
                 SampleType::F32(mut channels) => {

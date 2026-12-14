@@ -648,8 +648,7 @@ impl Plugin {
         let mut engine = lock(&self.engine);
         let unit = engine.unit()?;
         {
-            let _audit = plughost_core::audit::plugin();
-            let _floats = crate::float_mode::FlushToZero::enter();
+            let _call = crate::float_mode::PluginCall::enter();
             // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             unsafe { unit.reset() };
         }
@@ -1153,8 +1152,7 @@ impl Engine {
             ));
         }
         for &(id, offset, value) in &prepared.automation {
-            let _audit = plughost_core::audit::plugin();
-            let _floats = crate::float_mode::FlushToZero::enter();
+            let _call = crate::float_mode::PluginCall::enter();
             prepared.schedule.call((
                 prepared.position as AUEventSampleTime + offset as AUEventSampleTime,
                 0,
@@ -1201,8 +1199,7 @@ impl Engine {
                     }
                     (_, None) => continue,
                 };
-                let _audit = plughost_core::audit::plugin();
-                let _floats = crate::float_mode::FlushToZero::enter();
+                let _call = crate::float_mode::PluginCall::enter();
                 schedule.call((
                     position as AUEventSampleTime + event.offset as AUEventSampleTime,
                     0,
@@ -1236,8 +1233,7 @@ impl Engine {
             return Err(AuError::Input(plughost_core::InputError::Automation));
         }
         let plain = plain(*min, *max, info, value).ok_or(AuError::ParameterResult)?;
-        let _audit = plughost_core::audit::plugin();
-        let _floats = crate::float_mode::FlushToZero::enter();
+        let _call = crate::float_mode::PluginCall::enter();
         prepared.schedule.call((
             prepared.position as AUEventSampleTime + offset as AUEventSampleTime,
             0,

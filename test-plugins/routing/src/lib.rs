@@ -57,6 +57,30 @@ fn transpose(port: usize, key: u8) -> u8 {
     (usize::from(key) + 12 * (port + 1)).min(127) as u8
 }
 
+/// One frame's sample of `channel` on an output. An inactive output is silent. The auxiliary
+/// output carries the main input's first channel on its first channel and the key on the others.
+/// A main output carries the main input, scaled by the gain and ducked by the key unless bypassed.
+/// `main` reads a channel of the main input and `key` is the key input's first channel, both at
+/// the frame, and `values` are the frame's gain and bypass.
+fn output_sample(
+    active: bool,
+    auxiliary: bool,
+    channel: usize,
+    main: impl Fn(usize) -> f64,
+    key: f64,
+    [gain, bypass]: [f64; 2],
+) -> f64 {
+    if !active {
+        0.0
+    } else if auxiliary {
+        if channel == 0 { main(0) } else { key }
+    } else if bypass >= 0.5 {
+        main(channel)
+    } else {
+        main(channel) * gain * (1.0 - key.abs().min(1.0))
+    }
+}
+
 /// Per-frame values of the fixture's two parameters, starting at `initial`. Each point sets its
 /// parameter from its frame on; later points at one frame win. One pass over the block.
 fn frame_values(

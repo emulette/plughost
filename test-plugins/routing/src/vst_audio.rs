@@ -212,18 +212,15 @@ impl Routing {
                 // owns.
                 let samples = unsafe { std::slice::from_raw_parts_mut(ptr, frames) };
                 for (frame, sample) in samples.iter_mut().enumerate() {
-                    let key = read(0, 0, frame);
-                    let main = read(1, channel, frame);
-                    let value = if !active[1][bus] {
-                        0.0
-                    } else if bus == 0 {
-                        if channel == 0 { read(1, 0, frame) } else { key }
-                    } else if values[frame][1] >= 0.5 {
-                        main
-                    } else {
-                        main * values[frame][0] * (1.0 - key.abs().min(1.0))
-                    };
-                    *sample = convert(value);
+                    // The key input and auxiliary output come first, then the main ones.
+                    *sample = convert(crate::output_sample(
+                        active[1][bus],
+                        bus == 0,
+                        channel,
+                        |channel| read(1, channel, frame),
+                        read(0, 0, frame),
+                        values[frame],
+                    ));
                 }
             }
             output.silenceFlags = 0;

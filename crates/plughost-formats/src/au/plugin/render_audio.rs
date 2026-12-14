@@ -264,8 +264,7 @@ fn call(
     // SAFETY: `render` is the unit's live render block; every pointer it takes is a local or the
     // list, sized for this bus.
     let status = unsafe {
-        let _audit = plughost_core::audit::plugin();
-        let _floats = crate::float_mode::FlushToZero::enter();
+        let _call = crate::float_mode::PluginCall::enter();
         (*render).call((
             NonNull::from(&mut flags),
             NonNull::from(&mut time),

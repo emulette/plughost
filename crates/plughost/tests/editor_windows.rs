@@ -66,20 +66,41 @@ fn window(pid: u32, class: &str) -> Option<HWND> {
     (!search.found.is_null()).then_some(search.found)
 }
 
-/// Waits until the chain reports `open` and the window is in `window`.
-fn expect(chain: &mut Chain, open: bool, window: Option<bool>) {
+/// Calls `poll` every 20 milliseconds until it succeeds, and fails with its last error after 5
+/// seconds.
+fn wait_for<T, E: std::fmt::Debug>(mut poll: impl FnMut() -> Result<T, E>) -> T {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
+        match poll() {
+            Ok(value) => return value,
+            Err(error) => assert!(Instant::now() < deadline, "{error:?}"),
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Waits until the chain reports `open` and the window is in `window`.
+fn expect(chain: &mut Chain, open: bool, window: Option<bool>) {
+    wait_for(|| {
         let state = (
             chain.editor_open(0).unwrap(),
             editor_window(chain.helper_monitor().process_id()),
         );
         if state == (open, window) {
-            return;
+            Ok(())
+        } else {
+            Err(state)
         }
-        assert!(Instant::now() < deadline, "{state:?}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    });
+}
+
+/// The editor window of the helper with process ID `pid` and its client area, once it has a size.
+fn sized_editor(pid: u32) -> Option<(HWND, RECT)> {
+    let window = window(pid, "PlughostEditorWindow")?;
+    let mut rect = RECT::default();
+    // SAFETY: window queries take a handle by value and fail on a stale one; outputs are locals.
+    let sized = unsafe { GetClientRect(window, &mut rect) } != 0 && rect.right > 0;
+    sized.then_some((window, rect))
 }
 
 /// A note on the synth's editor keys: 0 hides, 1 shows, 2 closes.
@@ -183,17 +204,12 @@ fn an_editor_keeps_its_window_when_its_instance_is_replaced() {
     prepare(&mut chain);
     let pid = chain.helper_monitor().process_id();
     chain.open_editor(0).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let editor = loop {
+    let editor = wait_for(|| {
         assert!(chain.editor_open(0).unwrap());
-        if let Some(editor) = window(pid, "PlughostEditorWindow")
-            && frame(editor).1
-        {
-            break editor;
-        }
-        assert!(Instant::now() < deadline, "the editor window never showed");
-        std::thread::sleep(Duration::from_millis(20));
-    };
+        window(pid, "PlughostEditorWindow")
+            .filter(|editor| frame(*editor).1)
+            .ok_or("the editor window never showed")
+    });
     // Restoring a state and preparing the chain again each replace the plugin's instance.
     let replace = |chain: &mut Chain| {
         let state = chain.save_state(0, StatePurpose::Project).unwrap();
@@ -231,16 +247,16 @@ fn an_editor_keeps_its_window_when_its_instance_is_replaced() {
     // The user minimized it and went on in another window.
     // SAFETY: a window call taking the handle by value, with no pointer.
     unsafe { ShowWindowAsync(editor, SW_MINIMIZE) };
-    let deadline = Instant::now() + Duration::from_secs(5);
-    // SAFETY: window queries take a handle by value and fail on a stale one; outputs are locals.
-    while unsafe { IsIconic(editor) } == 0 || unsafe { GetForegroundWindow() } == editor {
-        assert!(
-            Instant::now() < deadline,
-            "the editor window never minimized"
-        );
+    wait_for(|| {
         assert!(chain.editor_open(0).unwrap());
-        std::thread::sleep(Duration::from_millis(20));
-    }
+        // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
+        // locals.
+        let minimized =
+            unsafe { IsIconic(editor) } != 0 && unsafe { GetForegroundWindow() } != editor;
+        minimized
+            .then_some(())
+            .ok_or("the editor window never minimized")
+    });
     let minimized = frame(editor);
     assert_eq!(replace(&mut chain), [(Some(editor), minimized); 2]);
     // SAFETY: GetForegroundWindow takes no argument.
@@ -257,18 +273,13 @@ fn unfocused_editor_leaves_the_foreground_window() {
     // SAFETY: GetForegroundWindow takes no argument.
     let foreground = unsafe { GetForegroundWindow() };
     chain.open_editor_without_focus(0).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let editor = loop {
-        if let Some(window) = window(pid, "PlughostEditorWindow")
+    let editor = wait_for(|| {
+        window(pid, "PlughostEditorWindow")
             // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
             // locals.
-            && unsafe { IsWindowVisible(window) } != 0
-        {
-            break window;
-        }
-        assert!(Instant::now() < deadline, "the editor window never showed");
-        std::thread::sleep(Duration::from_millis(20));
-    };
+            .filter(|window| unsafe { IsWindowVisible(*window) } != 0)
+            .ok_or("the editor window never showed")
+    });
     std::thread::sleep(Duration::from_millis(300));
     // SAFETY: GetForegroundWindow takes no argument.
     assert_ne!(unsafe { GetForegroundWindow() }, editor);
@@ -293,30 +304,28 @@ fn an_activated_editor_window_gives_the_editor_keyboard_focus() {
     )]);
     prepare(&mut chain);
     chain.open_editor(0).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
     let pid = chain.helper_monitor().process_id();
-    let (window, focus) = loop {
+    let (window, focus) = wait_for(|| {
+        const NEVER_ACTIVE: &str = "the editor window never became active";
         chain.editor_open(0).unwrap();
-        if let Some(window) = window(pid, "PlughostEditorWindow") {
-            // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
-            // locals.
-            let thread = unsafe { GetWindowThreadProcessId(window, std::ptr::null_mut()) };
-            // SAFETY: GUITHREADINFO is plain C data, for which all zeros is a valid value.
-            let mut info: GUITHREADINFO = unsafe { std::mem::zeroed() };
-            info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
-            // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
-            // locals.
-            let found = unsafe { GetGUIThreadInfo(thread, &mut info) } != 0;
-            if found && info.hwndActive == window && !info.hwndFocus.is_null() {
-                break (window, info.hwndFocus);
-            }
+        let Some(window) = window(pid, "PlughostEditorWindow") else {
+            return Err(NEVER_ACTIVE);
+        };
+        // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
+        // locals.
+        let thread = unsafe { GetWindowThreadProcessId(window, std::ptr::null_mut()) };
+        // SAFETY: GUITHREADINFO is plain C data, for which all zeros is a valid value.
+        let mut info: GUITHREADINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
+        // locals.
+        let found = unsafe { GetGUIThreadInfo(thread, &mut info) } != 0;
+        if found && info.hwndActive == window && !info.hwndFocus.is_null() {
+            Ok((window, info.hwndFocus))
+        } else {
+            Err(NEVER_ACTIVE)
         }
-        assert!(
-            Instant::now() < deadline,
-            "the editor window never became active"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    });
     // Keys reach the plugin's view inside the window, not the host's frame around it.
     assert_ne!(focus, window);
     // SAFETY: window queries take a handle by value and fail on a stale one; outputs are locals.
@@ -335,19 +344,8 @@ fn a_window_the_system_widens_past_the_editor_is_not_offered_to_it() {
     let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
     chain.open_editor_without_focus(0).unwrap();
     let pid = chain.helper_monitor().process_id();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let width = loop {
-        if let Some(window) = window(pid, "PlughostEditorWindow") {
-            let mut rect = RECT::default();
-            // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
-            // locals.
-            if unsafe { GetClientRect(window, &mut rect) } != 0 && rect.right > 0 {
-                break rect.right - rect.left;
-            }
-        }
-        assert!(Instant::now() < deadline, "the editor window never opened");
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    let (_, rect) = wait_for(|| sized_editor(pid).ok_or("the editor window never opened"));
+    let width = rect.right - rect.left;
     assert!(width > WIDTH, "the window is {width} pixels wide");
     // The helper checks the window's size each time it serves its editors.
     let deadline = Instant::now() + Duration::from_millis(300);
@@ -394,31 +392,16 @@ fn a_size_the_window_cannot_take_returns_the_editor_to_the_size_it_had() {
     let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
     chain.open_editor_without_focus(0).unwrap();
     let pid = chain.helper_monitor().process_id();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let (window, size) = loop {
-        if let Some(window) = window(pid, "PlughostEditorWindow") {
-            let mut rect = RECT::default();
-            // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
-            // locals.
-            if unsafe { GetClientRect(window, &mut rect) } != 0 && rect.right > 0 {
-                break (window, rect);
-            }
-        }
-        assert!(Instant::now() < deadline, "the editor window never opened");
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    let (window, size) = wait_for(|| sized_editor(pid).ok_or("the editor window never opened"));
     assert_eq!(plain(&mut chain, ACCEPTED_SIZES), 0.0);
     chain
         .set_parameter_text(0, EDITOR_WINDOW, ONE_PIXEL_WIDE)
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while plain(&mut chain, ACCEPTED_SIZES) == 0.0 {
-        assert!(
-            Instant::now() < deadline,
-            "the editor was never given its size back"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    wait_for(|| {
+        (plain(&mut chain, ACCEPTED_SIZES) != 0.0)
+            .then_some(())
+            .ok_or("the editor was never given its size back")
+    });
     // The window refused the size and kept its own; the editor got back only the size it had.
     let mut rect = RECT::default();
     // SAFETY: window queries take a handle by value and fail on a stale one; outputs are locals.

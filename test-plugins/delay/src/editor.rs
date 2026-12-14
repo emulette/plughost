@@ -17,12 +17,10 @@
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock, PoisonError};
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use clack_extensions::gui::{
-    GuiApiType, GuiConfiguration, GuiSize, PluginGuiImpl, Window as ParentWindow,
-};
+use clack_extensions::gui::{GuiApiType, GuiSize, Window as ParentWindow};
 use clack_plugin::prelude::*;
 use objc2::rc::Retained;
 use objc2::{
@@ -48,7 +46,9 @@ pub const KEY: u32 = 2;
 /// A key the host sent reached the view, not the view's own.
 pub const HOST_KEY: u32 = 3;
 
-const SIZE: GuiSize = GuiSize {
+/// The API the editor embeds in.
+pub(crate) const API: GuiApiType<'static> = GuiApiType::COCOA;
+pub(crate) const SIZE: GuiSize = GuiSize {
     width: 240,
     height: 120,
 };
@@ -1115,98 +1115,14 @@ impl Drop for Editor {
     }
 }
 
-fn embedded(configuration: &GuiConfiguration) -> bool {
-    configuration.api_type == GuiApiType::COCOA && !configuration.is_floating
-}
-
-impl PluginGuiImpl for MainThread<'_> {
-    fn is_api_supported(&self, configuration: GuiConfiguration) -> bool {
-        embedded(&configuration)
-    }
-
-    fn get_preferred_api(&self) -> Option<GuiConfiguration<'_>> {
-        Some(GuiConfiguration {
-            api_type: GuiApiType::COCOA,
-            is_floating: false,
-        })
-    }
-
-    fn create(&self, configuration: GuiConfiguration) -> Result<(), PluginError> {
-        if embedded(&configuration) {
-            Ok(())
-        } else {
-            Err(PluginError::Message(errors::GUI_API))
-        }
-    }
-
-    fn destroy(&self) {
-        self.editor().borrow_mut().take();
-    }
-
-    fn set_scale(&self, _scale: f64) -> Result<(), PluginError> {
-        Ok(())
-    }
-
-    fn get_size(&self) -> Option<GuiSize> {
-        // The `resizable` variant reports the size the host set, once it set one.
-        let set = *self
-            .shared
-            .set_size
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        Some(set.map_or(SIZE, |(width, height)| GuiSize { width, height }))
-    }
-
-    fn can_resize(&self) -> bool {
-        true
-    }
-
-    fn set_size(&self, size: GuiSize) -> Result<(), PluginError> {
-        // The `lying-size` variant takes any size and goes on reporting its own; the `resizable`
-        // variant takes any size and reports it.
-        let variant = crate::variant::variant();
-        if variant == crate::variant::Variant::Resizable {
-            *self
-                .shared
-                .set_size
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some((size.width, size.height));
-        }
-        if size == SIZE
-            || matches!(
-                variant,
-                crate::variant::Variant::LyingSize | crate::variant::Variant::Resizable
-            )
-        {
-            self.shared.accepted_sizes.fetch_add(1, Ordering::Relaxed);
-            Ok(())
-        } else {
-            self.shared.refused_sizes.fetch_add(1, Ordering::Relaxed);
-            Err(PluginError::Message(errors::GUI_API))
-        }
-    }
-
-    fn set_parent(&self, window: ParentWindow) -> Result<(), PluginError> {
+impl MainThread<'_> {
+    /// Adds the editor's view to the host's `window`.
+    pub(crate) fn open_editor(&self, window: ParentWindow) -> Result<Editor, PluginError> {
         let parent = window
             .as_cocoa_nsview()
             .ok_or(PluginError::Message(errors::GUI_PARENT))?;
         // SAFETY: the host passes its NSView, and the CLAP GUI calls run on the main thread.
-        let editor = unsafe { open(parent, self.focus()) }
-            .ok_or(PluginError::Message(errors::GUI_PARENT))?;
-        *self.editor().borrow_mut() = Some(editor);
-        Ok(())
-    }
-
-    fn set_transient(&self, _window: ParentWindow) -> Result<(), PluginError> {
-        Ok(())
-    }
-
-    fn show(&self) -> Result<(), PluginError> {
-        Ok(())
-    }
-
-    fn hide(&self) -> Result<(), PluginError> {
-        Ok(())
+        unsafe { open(parent, self.focus()) }.ok_or(PluginError::Message(errors::GUI_PARENT))
     }
 }
 

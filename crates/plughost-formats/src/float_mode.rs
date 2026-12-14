@@ -42,6 +42,26 @@ impl FlushToZero {
     }
 }
 
+/// What a call into a plugin's code runs under until it drops: the real-time audit's mark for
+/// plugin code and the floating-point mode of [`FlushToZero`].
+#[must_use]
+pub(crate) struct PluginCall {
+    // Fields drop in order: the mode, entered last, is restored first.
+    _floats: FlushToZero,
+    _audit: plughost_core::audit::Scope,
+}
+
+impl PluginCall {
+    #[inline]
+    pub(crate) fn enter() -> PluginCall {
+        let audit = plughost_core::audit::plugin();
+        PluginCall {
+            _floats: FlushToZero::enter(),
+            _audit: audit,
+        }
+    }
+}
+
 impl Drop for FlushToZero {
     #[inline]
     fn drop(&mut self) {

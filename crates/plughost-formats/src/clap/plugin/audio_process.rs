@@ -109,8 +109,7 @@ impl Processor {
         // Starting can fail without processing anything. Keep host edits queued until it
         // succeeds so the next block can retry them.
         let started = in_audio_context(|| {
-            let _audit = plughost_core::audit::plugin();
-            let _floats = crate::float_mode::FlushToZero::enter();
+            let _call = crate::float_mode::PluginCall::enter();
             processor.ensure_processing_started()
         })
         .map_err(ClapError::Process)?;
@@ -220,8 +219,7 @@ impl Processor {
         let quiet = events.is_empty() && automation.is_empty() && edits.is_empty();
         let result = in_audio_context(|| {
             let processed = {
-                let _audit = plughost_core::audit::plugin();
-                let _floats = crate::float_mode::FlushToZero::enter();
+                let _call = crate::float_mode::PluginCall::enter();
                 started.process(
                     &input_audio,
                     &mut output_audio,

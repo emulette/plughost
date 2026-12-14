@@ -54,8 +54,7 @@ impl Plugin {
                 &parameters,
                 &InputEvents::from_buffer(input),
                 |input, output| {
-                    let _audit = plughost_core::audit::plugin();
-                    let _floats = crate::float_mode::FlushToZero::enter();
+                    let _call = crate::float_mode::PluginCall::enter();
                     in_audio_context(|| {
                         params.flush_active(&mut processor.plugin_handle(), input, output)
                     });

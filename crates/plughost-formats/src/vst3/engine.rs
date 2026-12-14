@@ -349,8 +349,7 @@ impl Engine {
         // restart the plugin asked for before still stands.
         let requested = instance.handler.restart_flags() & RESTART_REQUIRED;
         let activation = {
-            let _audit = plughost_core::audit::plugin();
-            let _floats = crate::float_mode::FlushToZero::enter();
+            let _call = crate::float_mode::PluginCall::enter();
             // SAFETY: ComPtrs keep the interfaces alive, and the calls take plain values.
             let result = unsafe {
                 instance.processor.setProcessing(0);
@@ -547,8 +546,7 @@ fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<()
         return Err(Vst3Error::SetupRejected(result));
     }
     let result = {
-        let _audit = plughost_core::audit::plugin();
-        let _floats = crate::float_mode::FlushToZero::enter();
+        let _call = crate::float_mode::PluginCall::enter();
         // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         let result = unsafe { instance.component.setActive(1) };
         if result == kResultOk {
@@ -580,8 +578,7 @@ fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<()
         processContext: &mut context,
     };
     let result = {
-        let _audit = plughost_core::audit::plugin();
-        let _floats = crate::float_mode::FlushToZero::enter();
+        let _call = crate::float_mode::PluginCall::enter();
         // SAFETY: ComPtrs keep the interfaces alive; `data` points to locals and to lists that
         // outlive the call.
         unsafe {
@@ -1319,8 +1316,7 @@ fn call_process(
         // Always present: many plugins read the sample rate and time from it without checking.
         processContext: &mut context,
     };
-    let _audit = plughost_core::audit::plugin();
-    let _floats = crate::float_mode::FlushToZero::enter();
+    let _call = crate::float_mode::PluginCall::enter();
     // SAFETY: a ComPtr keeps the processor alive; `data` points to the prepared buffers, lists and
     // the local context, which outlive the call, and its counts match the arrays.
     unsafe { instance.processor.process(&mut data) }

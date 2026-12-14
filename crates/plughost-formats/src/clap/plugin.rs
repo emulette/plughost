@@ -340,8 +340,7 @@ impl Plugin {
         };
         if let Some(processor) = processor {
             let stopped = self.audio.run(|| {
-                let _audit = plughost_core::audit::plugin();
-                let _floats = crate::float_mode::FlushToZero::enter();
+                let _call = crate::float_mode::PluginCall::enter();
                 in_audio_context(|| processor.into_stopped())
             });
             self.instance.deactivate(stopped);
@@ -607,8 +606,7 @@ impl Plugin {
                 return Ok(());
             };
             {
-                let _audit = plughost_core::audit::plugin();
-                let _floats = crate::float_mode::FlushToZero::enter();
+                let _call = crate::float_mode::PluginCall::enter();
                 in_audio_context(|| processor.reset());
             }
             if let Some(prepared) = &mut engine.prepared {

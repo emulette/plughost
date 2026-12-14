@@ -1,0 +1,98 @@
+//! The CLAP GUI of the `editor` variant's editor, on every platform it has one: an embedded
+//! editor of the platform's API (`editor::API`) and `editor::SIZE`. It claims to be resizable
+//! but accepts only its own size, counting the sizes it accepted and refused; the `lying-size`
+//! variant takes any size and goes on reporting its own, and the `resizable` variant takes any
+//! size and reports it. The platform's file opens the editor's window in the host's.
+
+use std::sync::PoisonError;
+use std::sync::atomic::Ordering;
+
+use clack_extensions::gui::{GuiConfiguration, GuiSize, PluginGuiImpl, Window as ParentWindow};
+use clack_plugin::prelude::*;
+
+use crate::clap::MainThread;
+use crate::editor::{API, SIZE};
+use crate::errors;
+use crate::variant::{Variant, variant};
+
+fn embedded(configuration: &GuiConfiguration) -> bool {
+    configuration.api_type == API && !configuration.is_floating
+}
+
+impl PluginGuiImpl for MainThread<'_> {
+    fn is_api_supported(&self, configuration: GuiConfiguration) -> bool {
+        embedded(&configuration)
+    }
+
+    fn get_preferred_api(&self) -> Option<GuiConfiguration<'_>> {
+        Some(GuiConfiguration {
+            api_type: API,
+            is_floating: false,
+        })
+    }
+
+    fn create(&self, configuration: GuiConfiguration) -> Result<(), PluginError> {
+        if embedded(&configuration) {
+            Ok(())
+        } else {
+            Err(PluginError::Message(errors::GUI_API))
+        }
+    }
+
+    fn destroy(&self) {
+        self.editor().borrow_mut().take();
+    }
+
+    fn set_scale(&self, _scale: f64) -> Result<(), PluginError> {
+        Ok(())
+    }
+
+    fn get_size(&self) -> Option<GuiSize> {
+        let set = *self
+            .shared
+            .set_size
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Some(set.map_or(SIZE, |(width, height)| GuiSize { width, height }))
+    }
+
+    fn can_resize(&self) -> bool {
+        true
+    }
+
+    fn set_size(&self, size: GuiSize) -> Result<(), PluginError> {
+        let variant = variant();
+        if variant == Variant::Resizable {
+            *self
+                .shared
+                .set_size
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some((size.width, size.height));
+        }
+        if size == SIZE || matches!(variant, Variant::LyingSize | Variant::Resizable) {
+            self.shared.accepted_sizes.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        } else {
+            self.shared.refused_sizes.fetch_add(1, Ordering::Relaxed);
+            Err(PluginError::Message(errors::GUI_API))
+        }
+    }
+
+    fn set_parent(&self, window: ParentWindow) -> Result<(), PluginError> {
+        let editor = self.open_editor(window)?;
+        *self.editor().borrow_mut() = Some(editor);
+        Ok(())
+    }
+
+    fn set_transient(&self, _window: ParentWindow) -> Result<(), PluginError> {
+        Ok(())
+    }
+
+    fn show(&self) -> Result<(), PluginError> {
+        Ok(())
+    }
+
+    fn hide(&self) -> Result<(), PluginError> {
+        Ok(())
+    }
+}
