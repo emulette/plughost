@@ -364,8 +364,9 @@ pub fn determinism(session: &mut Session, reset_failed: bool) -> Result<Outcome,
     // renders start from a reset alone.
     let mut renders = Vec::new();
     for _ in 0..3 {
-        // Reset also applies a latency the plugin changed while processing, which the render
-        // removes.
+        // A VST3 or Audio Unit reset also applies a latency the plugin announced while
+        // processing, which the render removes. A CLAP plugin changes its latency only as it is
+        // prepared again, so it asks for a restart, which fails the render.
         chain.reset()?;
         renders.push(render_input(chain, &input, frames, instrument)?);
     }

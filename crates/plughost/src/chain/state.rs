@@ -147,6 +147,15 @@ impl Chain {
     /// state, such as an invalidated Audio Unit, fails the call and stays as it is; restore a
     /// state the application saved instead.
     ///
+    /// A CLAP plugin is deactivated and activated again instead, as CLAP restarts a plugin: it
+    /// keeps what it holds outside its state, such as a latency it measured while processing,
+    /// and its notes end. While the realtime endpoint runs, the slot's output is silent until it
+    /// is active again. One that fails to activate again, or that asks for a restart each time it
+    /// activates, or whose new buses or event ports the prepared chain cannot route, is replaced
+    /// by a fresh instance restored from the state it had. Should that fail too, or the plugin
+    /// not save its state, the chain is left unprepared: blocks fail with
+    /// `FailureKind::NotPrepared` until it is prepared again.
+    ///
     /// # Errors
     ///
     /// Fails with [`Error::NotPrepared`] for a chain that is not prepared, and as

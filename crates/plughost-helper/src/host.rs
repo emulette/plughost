@@ -689,7 +689,8 @@ impl Host {
             self.processing.request(Command::Reset(None));
             return Response::Done;
         };
-        // Native reset activates the plugins again, which applies a latency they changed.
+        // A VST3 or Audio Unit reset applies a latency the plugin announced. A CLAP plugin's
+        // latency changes only as it activates, so its reset leaves a restart it asked for.
         let timings = match audio_timing::chain_timings(&self.slots, &calls) {
             Ok(timings) => timings,
             Err((slot, error)) => return self.failed_reset(slot, &error),

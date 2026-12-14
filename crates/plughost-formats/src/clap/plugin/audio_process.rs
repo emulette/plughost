@@ -13,11 +13,18 @@ impl Processor {
         // The plugin's events are admitted straight into `produced`, within its reserved room.
         produced.reserve_block();
         let mut engine = lock(&self.engine);
+        if engine.processor.is_none() && engine.reactivating.is_some() {
+            for channel in output.iter_mut() {
+                channel.fill(S::default());
+            }
+            return Ok(());
+        }
         let Engine {
             processor: Some(processor),
             prepared: Some(prepared),
             restart_deferred,
             mpe,
+            ..
         } = &mut *engine
         else {
             return Err(ClapError::NotPrepared);

@@ -159,6 +159,8 @@ impl DefaultPluginFactory for TestPlugin {
             loaded_context: AtomicU32::new(0),
             tail: AtomicU32::new(0),
             restart_mode: AtomicU32::new(0),
+            restart_later: AtomicBool::new(false),
+            activated: AtomicBool::new(false),
             probe: AtomicU32::new(0),
             clock: AtomicU64::new(0),
             gain: AtomicU64::new(1.0f64.to_bits()),
@@ -220,6 +222,10 @@ pub struct Shared {
     probe: AtomicU32,
     tail: AtomicU32,
     restart_mode: AtomicU32,
+    /// A restart mode edit flushed between blocks, whose restart the main thread asks for.
+    restart_later: AtomicBool,
+    /// Whether the instance activated before; at gain 43 it activates only once.
+    activated: AtomicBool,
     clock: AtomicU64,
     /// The upper end of the gain's range: 1, or 2 once the range parameter is set.
     gain_max: AtomicU64,
@@ -368,6 +374,9 @@ impl<'a> PluginMainThread<'a, Shared> for MainThread<'a> {
         static STALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if variant() == Variant::StallMainThread && !STALLED.swap(true, Ordering::Relaxed) {
             crate::stall::stall(self.shared.stall_endpoint);
+        }
+        if self.shared.restart_later.swap(false, Ordering::Relaxed) {
+            self.host.shared().request_restart();
         }
     }
 }
@@ -1007,6 +1016,9 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
         if shared.gain() == 42.0 {
             return Err(PluginError::Message(crate::errors::PREPARE_STATE));
         }
+        if shared.activated.swap(true, Ordering::Relaxed) && shared.gain() == 43.0 {
+            return Err(PluginError::Message(crate::errors::REACTIVATE_STATE));
+        }
         let restart_mode = shared.restart_mode.load(Ordering::Relaxed);
         let latency = (LATENCY as f64 * config.sample_rate / 48_000.0).round() as usize
             + 32 * restart_mode as usize;
@@ -1125,7 +1137,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
         }
         self.shared.apply(events.input);
         report_edits(events.input, events.output);
-        self.apply_timing(events.input);
+        self.apply_timing(events.input, false);
         if variant() == Variant::Meters {
             let level = (self.shared.clock.load(Ordering::Relaxed) % 1000) as f64 / 1000.0;
             for id in 16..16 + METERS {
@@ -1302,8 +1314,10 @@ impl Processor<'_> {
     }
 
     /// Applies the tail and restart mode parameters, reporting a tail change from this audio
-    /// thread as CLAP asks, whether the edits arrive with a block or a flush between blocks.
-    fn apply_timing(&mut self, input: &InputEvents) {
+    /// thread as CLAP asks, whether the edits arrive with a block or a flush between blocks. A
+    /// restart mode edit in a block asks for the restart from this thread; one `flushed` between
+    /// blocks asks for it from the main thread, as an editor that changes the latency would.
+    fn apply_timing(&mut self, input: &InputEvents, flushed: bool) {
         for event in input {
             if let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event() {
                 match change.param_id().map(|id| id.get()) {
@@ -1319,7 +1333,12 @@ impl Processor<'_> {
                         self.shared
                             .restart_mode
                             .store(change.value() as u32, Ordering::Relaxed);
-                        self.host.shared().request_restart();
+                        if flushed {
+                            self.shared.restart_later.store(true, Ordering::Relaxed);
+                            self.host.shared().request_callback();
+                        } else {
+                            self.host.shared().request_restart();
+                        }
                     }
                     _ => {}
                 }
@@ -1334,7 +1353,7 @@ impl PluginAudioProcessorParams for Processor<'_> {
         self.shared.flush_calls.fetch_add(1, Ordering::Relaxed);
         self.shared.apply(input);
         report_edits(input, output);
-        self.apply_timing(input);
+        self.apply_timing(input, true);
     }
 }
 

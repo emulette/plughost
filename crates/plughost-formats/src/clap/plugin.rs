@@ -18,7 +18,7 @@ mod thread_tests;
 use std::ffi::{CString, c_void};
 mod capabilities;
 use std::io::Cursor;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -100,6 +100,9 @@ struct Engine {
     restart_deferred: bool,
     /// Whether the application turned MPE on (see `BlockProcessor::set_mpe`).
     mpe: bool,
+    /// While the owning thread activates an active plugin again, the timing it had: blocks
+    /// come out silent rather than failing, as hosts pause a plugin they restart.
+    reactivating: Option<PluginTiming>,
 }
 
 struct Prepared {
@@ -161,6 +164,8 @@ pub struct Plugin {
     /// waiting, and when: edits that waited that long with no block are flushed.
     idle_edits: Option<(u64, Instant)>,
     audio_active: std::collections::HashMap<(bool, u64), bool>,
+    /// Whether the timing [`Plugin::poll_timing`] last gave asked for a restart.
+    restart_polled: AtomicBool,
 }
 
 impl std::fmt::Debug for Plugin {
@@ -225,6 +230,7 @@ impl Plugin {
                 prepared: None,
                 restart_deferred: false,
                 mpe: false,
+                reactivating: None,
             })),
             audio: AudioCalls::default(),
             parameters: Arc::default(),
@@ -232,6 +238,7 @@ impl Plugin {
             editor_size: None,
             idle_edits: None,
             audio_active: std::collections::HashMap::new(),
+            restart_polled: AtomicBool::new(false),
         })
     }
 
@@ -274,6 +281,12 @@ impl Plugin {
     fn deactivate(&mut self) {
         let processor = {
             let mut engine = lock(&self.engine);
+            engine.reactivating = match (&engine.processor, &engine.prepared) {
+                (Some(_), Some(prepared)) => {
+                    Some(PluginTiming::new(prepared.latency, prepared.tail))
+                }
+                _ => None,
+            };
             engine.prepared = None;
             engine.processor.take()
         };
@@ -350,6 +363,31 @@ impl Plugin {
         self.shared().tail_changed.store(false, Ordering::Relaxed);
         prepared.tail = read_tail(processor);
         Ok(timing(processor, prepared))
+    }
+
+    /// The timing, when the plugin asked for a restart or the request went since this was last
+    /// read: CLAP lets a plugin ask from any thread at any time, and the owning thread tells it
+    /// without waiting for a block to refuse. `None` otherwise, or while a block holds the
+    /// engine, so that the next read tells it.
+    pub(crate) fn poll_timing(&self) -> Option<PluginTiming> {
+        let shared = self.shared();
+        let requested = shared.restart_requested.load(Ordering::Relaxed)
+            || shared.latency_changed.load(Ordering::Relaxed);
+        if requested == self.restart_polled.load(Ordering::Relaxed) {
+            return None;
+        }
+        let engine = match self.engine.try_lock() {
+            Ok(engine) => engine,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        let (Some(processor), Some(prepared)) = (&engine.processor, &engine.prepared) else {
+            return None;
+        };
+        let timing = timing(processor, prepared);
+        self.restart_polled
+            .store(timing.restart_required, Ordering::Relaxed);
+        Some(timing)
     }
 
     /// The cached parameter list, read again after the plugin rescanned its parameter info. The
@@ -752,6 +790,7 @@ impl Drop for Plugin {
     fn drop(&mut self) {
         self.close_editor();
         self.deactivate();
+        lock(&self.engine).reactivating = None;
     }
 }
 
@@ -912,12 +951,13 @@ impl Processor {
             })
     }
 
-    /// The latency read as the plugin activated and the tail last read; no call into the plugin.
+    /// The latency read as the plugin activated and the tail last read, or while it is activated
+    /// again the ones it had; no call into the plugin.
     pub(crate) fn timing(&self) -> Result<PluginTiming, ClapError> {
         let engine = lock(&self.engine);
         match (&engine.processor, &engine.prepared) {
             (Some(processor), Some(prepared)) => Ok(timing(processor, prepared)),
-            _ => Err(ClapError::NotPrepared),
+            _ => engine.reactivating.ok_or(ClapError::NotPrepared),
         }
     }
 }

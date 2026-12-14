@@ -26,6 +26,7 @@ const NOTE_PORT_METADATA: &str = "the CLAP plugin returned invalid note port met
 const PRESET_LOCATION: &str = "the CLAP preset location could not be read";
 const BAR_POSITION_REQUIRED: &str = "CLAP beat transport requires an explicit bar position because it has no separate bar-valid flag";
 const RESTART_REQUIRED: &str = "the plugin requested explicit re-preparation";
+const RESTART_LOOP: &str = "the CLAP plugin asked for a restart each time it was activated";
 const EVENT_STORAGE: &str = "could not reserve the prepared CLAP input events";
 const LOAD: &str = "the CLAP module could not be loaded";
 const NO_FACTORY: &str = "the CLAP module has no plugin factory";
@@ -95,6 +96,8 @@ pub(crate) enum ClapError {
     Activate(PluginInstanceError),
     NotPrepared,
     RestartRequired,
+    /// The plugin asked for a restart from each of the activations a preparation allows.
+    RestartLoop,
     BarPositionRequired,
     ProcessingStorage,
     EventStorage,
@@ -144,6 +147,7 @@ impl fmt::Display for ClapError {
             ClapError::Activate(_) => f.write_str(ACTIVATE),
             ClapError::BarPositionRequired => f.write_str(BAR_POSITION_REQUIRED),
             ClapError::RestartRequired => f.write_str(RESTART_REQUIRED),
+            ClapError::RestartLoop => f.write_str(RESTART_LOOP),
             ClapError::NotPrepared => f.write_str(NOT_PREPARED),
             ClapError::EventStorage => f.write_str(EVENT_STORAGE),
             ClapError::ProcessingStorage => f.write_str(PROCESSING_STORAGE),
@@ -200,7 +204,9 @@ impl ClapError {
             | Self::StateUnsupported
             | Self::NoEditor => FailureKind::Unsupported,
             Self::Load(_) | Self::NoFactory | Self::Instantiate(_) => FailureKind::Load,
-            Self::LayoutRefused { .. } | Self::Activate(_) => FailureKind::Configuration,
+            Self::LayoutRefused { .. } | Self::Activate(_) | Self::RestartLoop => {
+                FailureKind::Configuration
+            }
             Self::BarPositionRequired => FailureKind::Unsupported,
             Self::RestartRequired => FailureKind::RestartRequired,
             Self::NotPrepared => FailureKind::NotPrepared,

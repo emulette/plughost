@@ -3,14 +3,16 @@
 //! processes is reported, and rendering keeps one alignment. Its tail is read again whenever the
 //! timing is. Build the helper and the test plugins first (see `support`).
 
+use std::time::{Duration, Instant};
+
 use plughost::{
-    Error, Events, ParameterEvent, PluginFormat, RenderError, RenderOptions, Tail, TailPolicy,
-    render,
+    Error, Events, ParameterEvent, PluginFormat, PluginState, RenderError, RenderOptions,
+    StatePurpose, Tail, TailPolicy, render,
 };
 
 mod support;
 
-use support::{delay, delay_variant, prepare, spawn};
+use support::{block, delay, delay_variant, prepare, spawn};
 
 /// The latency the delay fixture reports, and the one its `latency-change` variant announces
 /// after it processed 2,400 frames.
@@ -75,6 +77,69 @@ fn a_latency_change_takes_effect_when_the_chain_is_reset() {
     .unwrap();
     assert_eq!(rendered.latency, CHANGED);
     assert_eq!(rendered.channels, [input.clone(), input]);
+}
+
+#[test]
+#[ignore = "needs helper and the delay fixture (.ps1 or .sh build scripts)"]
+fn a_clap_restart_request_between_blocks_is_told_without_a_block() {
+    /// The CLAP delay fixture's parameter whose edit makes it ask for a restart, and its latency
+    /// after the restart at half of the parameter's range.
+    const RESTART_MODE: u64 = 10;
+    const RESTARTED: u32 = LATENCY + 32;
+    let mut chain = spawn(&[delay(PluginFormat::Clap)]);
+    prepare(&mut chain);
+    // Flushed between blocks, the edit has the plugin ask for the restart from its main thread
+    // after the edit's own timing read.
+    let told = |chain: &mut plughost::Chain| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !chain.take_changes().unwrap().snapshot[0]
+            .unwrap()
+            .restart_required
+        {
+            assert!(
+                Instant::now() < deadline,
+                "the restart request was not told"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    chain.set_parameter(0, RESTART_MODE, 0.5).unwrap();
+    told(&mut chain);
+    // The same instance activates again, with the latency it chose while it was active, which a
+    // fresh instance restored from its state would not have.
+    chain.reprepare_slot(0).unwrap();
+    let timing = chain.take_changes().unwrap().snapshot[0].unwrap();
+    assert_eq!(
+        (timing.latency, timing.restart_required),
+        (RESTARTED, false)
+    );
+    assert_eq!(chain.latency(), RESTARTED);
+    // So does the whole chain prepared again.
+    prepare(&mut chain);
+    assert_eq!(chain.latency(), RESTARTED);
+    // A request after the restart is told too.
+    chain.set_parameter(0, RESTART_MODE, 0.0).unwrap();
+    told(&mut chain);
+    chain.reprepare_slot(0).unwrap();
+    assert_eq!(chain.latency(), LATENCY);
+}
+
+#[test]
+#[ignore = "needs helper and the delay fixture (.ps1 or .sh build scripts)"]
+fn a_clap_slot_that_does_not_activate_again_goes_on_as_a_fresh_instance() {
+    let mut chain = spawn(&[delay(PluginFormat::Clap)]);
+    // At gain 43 the delay fixture activates once per instance.
+    let state = PluginState::new(&chain.plugins()[0], 43f64.to_le_bytes().to_vec(), None);
+    chain
+        .restore_state(0, &state, StatePurpose::Project)
+        .unwrap();
+    prepare(&mut chain);
+    // The fixture plays its input at the gain once its latency passed: the fresh instances keep
+    // the state.
+    chain.reprepare_slot(0).unwrap();
+    assert_eq!(block(&mut chain, 512, 1.0).last(), Some(&43.0));
+    prepare(&mut chain);
+    assert_eq!(block(&mut chain, 512, 1.0).last(), Some(&43.0));
 }
 
 #[test]

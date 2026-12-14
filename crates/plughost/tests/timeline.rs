@@ -413,9 +413,11 @@ fn timing_callbacks_coalesce_and_restart_requests_never_loop_automatically() {
         );
         chain.reprepare().unwrap();
         let snapshot = chain.take_changes().unwrap().snapshot[0].unwrap();
-        // Atomic reprepare restores serialized plugin state into a candidate. This fixture saves
-        // gain, but deliberately excludes its runtime-only restart/tail probes from that state.
-        assert_eq!(snapshot.latency, 480);
+        // The same instance activates again, keeping its restart mode, which this fixture leaves
+        // out of its state. In its last mode it asks again each time it activates, so a fresh
+        // instance restored from the state it had replaces it.
+        let (latency, kept) = if mode == 0.5 { (512, mode) } else { (480, 0.0) };
+        assert_eq!(snapshot.latency, latency);
         assert!(!snapshot.restart_required);
         let parameters = chain.parameters(0).unwrap();
         assert_eq!(
@@ -424,7 +426,7 @@ fn timing_callbacks_coalesce_and_restart_requests_never_loop_automatically() {
         );
         assert_eq!(
             parameters.iter().find(|(info, _)| info.id == 10).unwrap().1,
-            Some(0.0)
+            Some(kept)
         );
         chain
             .process_audio_f32(

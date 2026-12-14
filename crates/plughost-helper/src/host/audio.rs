@@ -1,14 +1,23 @@
 //! Bus preparation. Preparing an already prepared chain stages every slot on a fresh instance
 //! restored from the active one and commits only when every slot succeeds, so a failure leaves
 //! the prepared chain and its pending audio intact. Initial setup has no old DSP to retain. A
-//! slot whose plugin cannot save its state is prepared again in place instead; once one is, a
-//! failure leaves the chain unprepared.
+//! CLAP slot, which CLAP restarts by activating the same instance again, and a slot whose plugin
+//! cannot save its state are prepared again in place instead; once one is, a failure leaves the
+//! chain unprepared. A CLAP slot that does not activate again is replaced by a fresh instance
+//! restored from the state it had.
 use super::*;
 use crate::process;
 use plughost_core::AudioBusInfo;
 use plughost_core::AudioDirection;
 use plughost_core::ipc::shared::Descriptor;
 use plughost_formats::BlockProcessor;
+
+/// The state and bypass a slot prepared again in place had, which a fresh instance takes should
+/// the slot not prepare.
+pub(super) struct Fallback {
+    state: plughost_core::PluginState,
+    bypass: Option<bool>,
+}
 
 /// What the processing thread routes a slot by: the active audio buses with their native
 /// positions and layouts, and the native positions of the event ports. What else an instance
@@ -71,8 +80,11 @@ impl Host {
         // a slot of a prepared chain whose plugin cannot save the state a fresh instance needs.
         let mut candidates: Vec<Option<Box<dyn HostedPlugin>>> = Vec::new();
         let mut reports = Vec::new();
+        let mut fallbacks = Vec::new();
         if staged {
-            if let Some(response) = self.stage(&config, &mut candidates, &mut reports) {
+            if let Some(response) =
+                self.stage(&config, &mut candidates, &mut reports, &mut fallbacks)
+            {
                 self.discard(candidates);
                 return response;
             }
@@ -83,7 +95,7 @@ impl Host {
         // Fresh instances are all staged before any active one is changed. From then on a
         // failure cannot leave the prepared chain as it was, so it leaves the chain unprepared.
         let in_place = staged && candidates.iter().any(Option::is_none);
-        let response = self.prepare_slots(config, transport, &mut candidates, reports);
+        let response = self.prepare_slots(config, transport, &mut candidates, reports, fallbacks);
         if !matches!(response, Response::AudioPrepared { .. }) {
             self.discard(candidates);
             if in_place {
@@ -94,12 +106,14 @@ impl Host {
     }
 
     /// Stages a fresh instance of each slot, restored from and prepared like the active one, and
-    /// returns the failure that stopped it.
+    /// returns the failure that stopped it. A CLAP slot is prepared again in place, as CLAP asks
+    /// of a restart, with its state in `fallbacks` for a fresh instance should it not activate.
     fn stage(
         &mut self,
         config: &RoutedChainConfig,
         candidates: &mut Vec<Option<Box<dyn HostedPlugin>>>,
         reports: &mut Vec<Option<Vec<AudioBusInfo>>>,
+        fallbacks: &mut Vec<Option<Fallback>>,
     ) -> Option<Response> {
         let calls = self.calls.clone();
         for slot in 0..self.slots.len() {
@@ -109,42 +123,59 @@ impl Host {
                 Err(error) => return Some(failed(slot, &error)),
             };
             let state = match self.slots[slot].save_state(plughost_core::StatePurpose::Project) {
-                Ok(state) => state,
-                // A CLAP restart likewise deactivates and activates the same instance.
-                Err(error) if error.failure().kind == FailureKind::Unsupported => {
+                Ok(state) => Some(state),
+                Err(error) if error.failure().kind == FailureKind::Unsupported => None,
+                Err(error) => return Some(failed(slot, &error)),
+            };
+            let in_place = self.slots[slot].info().id.format() == plughost_core::PluginFormat::Clap;
+            let state = match state {
+                Some(state) if !in_place => state,
+                state => {
                     candidates.push(None);
                     reports.push(None);
+                    fallbacks.push(state.map(|state| Fallback { state, bypass }));
                     continue;
                 }
-                Err(error) => return Some(failed(slot, &error)),
             };
-            let mut candidate = match self.load_slot(slot, &self.references[slot], &self.identity) {
-                Ok(candidate) => candidate,
-                Err(error) => return Some(failed(slot, &error)),
-            };
-            let result = candidate
-                .restore_state(&state, plughost_core::StatePurpose::Project)
-                .and_then(|()| {
-                    let report = prepare(config, slot, candidate.as_mut())?;
-                    if let Some(enabled) = bypass {
-                        carry_bypass(candidate.as_mut(), enabled)?;
-                    }
-                    carry_mpe(self.slots[slot].as_ref(), candidate.as_ref());
-                    Ok(report)
-                });
-            match result {
-                Ok(report) => {
+            fallbacks.push(None);
+            match self.fresh(config, slot, &Fallback { state, bypass }) {
+                Ok((candidate, report)) => {
                     reports.push(Some(report));
                     candidates.push(Some(candidate));
                     self.progress();
                 }
-                Err(error) => {
-                    self.retain_diagnostics(slot, candidate.as_ref());
-                    return Some(failed(slot, &error));
-                }
+                Err(error) => return Some(failed(slot, &error)),
             }
         }
         None
+    }
+
+    /// A fresh instance of `slot` restored from `fallback`, prepared for `config`, with the
+    /// active instance's bypass and MPE zones.
+    fn fresh(
+        &mut self,
+        config: &RoutedChainConfig,
+        slot: usize,
+        fallback: &Fallback,
+    ) -> Result<(Box<dyn HostedPlugin>, Vec<AudioBusInfo>), Error> {
+        let mut candidate = self.load_slot(slot, &self.references[slot], &self.identity)?;
+        let result = candidate
+            .restore_state(&fallback.state, plughost_core::StatePurpose::Project)
+            .and_then(|()| {
+                let report = prepare(config, slot, candidate.as_mut())?;
+                if let Some(enabled) = fallback.bypass {
+                    carry_bypass(candidate.as_mut(), enabled)?;
+                }
+                carry_mpe(self.slots[slot].as_ref(), candidate.as_ref());
+                Ok(report)
+            });
+        match result {
+            Ok(report) => Ok((candidate, report)),
+            Err(error) => {
+                self.retain_diagnostics(slot, candidate.as_ref());
+                Err(error)
+            }
+        }
     }
 
     /// Drops staged instances that were not committed, keeping what they logged and naming
@@ -166,10 +197,38 @@ impl Host {
         transport: process::shared::Transport,
         candidates: &mut Vec<Option<Box<dyn HostedPlugin>>>,
         mut reports: Vec<Option<Vec<AudioBusInfo>>>,
+        mut fallbacks: Vec<Option<Fallback>>,
     ) -> Response {
         let generation = transport.descriptor().generation;
         let staged = self.audio_config.is_some();
         let calls = self.calls.clone();
+        for slot in 0..reports.len() {
+            if reports[slot].is_some() {
+                continue;
+            }
+            let _call = calls.enter(Caller::Main, slot);
+            let prepared = prepare(&config, slot, self.slots[slot].as_mut());
+            match (prepared, fallbacks.get_mut(slot).and_then(Option::take)) {
+                (Ok(prepared), _) => reports[slot] = Some(prepared),
+                (Err(error), Some(fallback)) => {
+                    // Why the slot goes on as a fresh instance.
+                    crate::record_failure(&self.diagnostics, Some(slot), &error.failure());
+                    match self.fresh(&config, slot, &fallback) {
+                        Ok((candidate, report)) => {
+                            candidates[slot] = Some(candidate);
+                            reports[slot] = Some(report);
+                        }
+                        Err(error) => return failed(slot, &error),
+                    }
+                }
+                (Err(error), None) => return failed(slot, &error),
+            }
+            // A slot prepared in place in a staged preparation renews the deadline, as a staged
+            // one does. A failed write means the application disconnected.
+            if staged {
+                let _ = self.responder.send(&Response::Progress);
+            }
+        }
         let mut next: Vec<&mut (dyn HostedPlugin + 'static)> = candidates
             .iter_mut()
             .zip(&mut self.slots)
@@ -178,20 +237,6 @@ impl Host {
                 None => active.as_mut(),
             })
             .collect();
-        for (slot, report) in reports.iter_mut().enumerate() {
-            if report.is_none() {
-                let _call = calls.enter(Caller::Main, slot);
-                match prepare(&config, slot, &mut *next[slot]) {
-                    Ok(prepared) => *report = Some(prepared),
-                    Err(error) => return failed(slot, &error),
-                }
-                // A slot prepared in place in a staged preparation renews the deadline, as a
-                // staged one does. A failed write means the application disconnected.
-                if staged {
-                    let _ = self.responder.send(&Response::Progress);
-                }
-            }
-        }
         // Every slot has its report now.
         let reports: Vec<Vec<AudioBusInfo>> = reports.into_iter().flatten().collect();
         for (slot, report) in reports.iter().enumerate() {

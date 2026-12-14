@@ -15,6 +15,8 @@ use plughost_core::{
 /// More port configurations than a plugin offers; a plugin that reports more fails to list them,
 /// as one with more ports than callers receive does.
 const MAX_AUDIO_CONFIGURATIONS: u32 = 1024;
+/// How many activations in a row may each ask for a restart before preparation fails.
+const ACTIVATIONS: usize = 10;
 /// The ambisonic format of the portable ambisonic layouts.
 const ACN_SN3D: AmbisonicConfig =
     AmbisonicConfig::new(AmbisonicOrdering::ACN, AmbisonicNormalization::SN3D);
@@ -195,6 +197,10 @@ impl Plugin {
     /// memory requirements; native plugin code and control callbacks may still allocate while processing.
     pub(crate) fn prepare(&mut self, config: &ProcessConfig) -> Result<(), ClapError> {
         config.validate().map_err(ClapError::Input)?;
+        self.activate_until_settled(|plugin| plugin.prepare_once(config))
+    }
+
+    fn prepare_once(&mut self, config: &ProcessConfig) -> Result<(), ClapError> {
         self.deactivate();
         let mut buses = self.read_audio_buses()?;
         let wanted: Vec<_> = buses
@@ -258,6 +264,10 @@ impl Plugin {
         config: &AudioConfig,
     ) -> Result<Vec<AudioBusInfo>, ClapError> {
         config.validate().map_err(ClapError::Input)?;
+        self.activate_until_settled(|plugin| plugin.prepare_audio_once(config))
+    }
+
+    fn prepare_audio_once(&mut self, config: &AudioConfig) -> Result<Vec<AudioBusInfo>, ClapError> {
         self.deactivate();
         if let Some(id) = config.configuration {
             let id = u32::try_from(id)
@@ -378,6 +388,31 @@ impl Plugin {
         )?;
         Ok(buses)
     }
+    /// Activates the plugin with `activate` again while it asks for a restart as it activates,
+    /// as hosts restart such a plugin, and fails after [`ACTIVATIONS`] activations that each
+    /// asked, as clap-validator does. Blocks that come while an active plugin is activated again
+    /// come out silent. A plugin that fails to activate is left inactive, and its blocks fail.
+    fn activate_until_settled<T>(
+        &mut self,
+        mut activate: impl FnMut(&mut Self) -> Result<T, ClapError>,
+    ) -> Result<T, ClapError> {
+        let mut result = Err(ClapError::RestartLoop);
+        for _ in 0..ACTIVATIONS {
+            match activate(self) {
+                Ok(_) if self.shared().restart_requested.load(Ordering::Relaxed) => {}
+                settled => {
+                    result = settled;
+                    break;
+                }
+            }
+        }
+        if result.is_err() {
+            self.deactivate();
+        }
+        lock(&self.engine).reactivating = None;
+        result
+    }
+
     /// Asks a plugin with configurable ports for the wanted layouts its ports do not have, all at
     /// once. Returns whether the plugin applied them; the caller then reads the ports again.
     /// Nothing is asked when a wanted bus is unknown or its layout has no CLAP form, since that
@@ -483,6 +518,8 @@ impl Plugin {
         self.shared()
             .restart_requested
             .store(false, Ordering::Relaxed);
+        // The activation answers the restart told before, so a later request is told again.
+        self.restart_polled.store(false, Ordering::Relaxed);
         let processor = self
             .instance
             .activate(

@@ -618,7 +618,8 @@ fn a_restart_requested_while_processing_keeps_the_block_and_fails_the_next() {
     assert_eq!(plugin.timing().map(|timing| timing.latency).unwrap(), 512);
     assert!(!plugin.processor().restart_required());
     assert!(process(&[]).is_ok());
-    // In its last mode the plugin asks again while it activates; that request stands.
+    // In its last mode the plugin asks again each time it activates: preparation gives up after
+    // a limited number of activations and leaves it inactive.
     let automation = [{
         let mut value = automation[0];
         value.value = 1.0;
@@ -629,13 +630,11 @@ fn a_restart_requested_while_processing_keeps_the_block_and_fails_the_next() {
         process(&[]).unwrap_err().kind(),
         FailureKind::RestartRequired
     );
-    plugin.prepare(&config).unwrap();
-    assert_eq!(plugin.timing().map(|timing| timing.latency).unwrap(), 544);
-    assert!(plugin.processor().restart_required());
     assert_eq!(
-        process(&[]).unwrap_err().kind(),
-        FailureKind::RestartRequired
+        plugin.prepare(&config).unwrap_err().kind(),
+        FailureKind::Configuration
     );
+    assert_eq!(process(&[]).unwrap_err().kind(), FailureKind::NotPrepared);
 }
 
 #[test]

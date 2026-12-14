@@ -189,10 +189,11 @@ pub trait HostedPlugin: sealed::Sealed {
     fn timing(&self) -> Result<PluginTiming, Error>;
     /// The timing a change the plugin announced to this thread brings, read without waiting for
     /// its processing, which takes it with its next block; `None` when it announced none since
-    /// the timing was last read, or the timing cannot be read. Only version 2 Audio Units
-    /// announce changes so ([`Self::timing_announced`]). A CLAP plugin's tail is read on its
-    /// audio thread after the block in which it announced a change, and a CLAP or VST3 plugin's
-    /// latency change waits for it to be prepared again, so every other plugin answers `None`.
+    /// the timing was last read, or the timing cannot be read. Version 2 Audio Units announce
+    /// changes so ([`Self::timing_announced`]), and a CLAP plugin announces its restart requests,
+    /// which it may make between blocks. A CLAP plugin's tail is read on its audio thread after
+    /// the block in which it announced a change, and a CLAP or VST3 plugin's latency change waits
+    /// for it to be prepared again, so every other change answers `None`.
     /// Use [`Self::timing`] for a fresh read, which the plugin is not asked for otherwise but as
     /// it is prepared or reset, or given a state.
     fn poll_timing(&self) -> Option<PluginTiming> {
@@ -954,6 +955,9 @@ impl HostedPlugin for clap::Plugin {
 
     fn timing(&self) -> Result<PluginTiming, Error> {
         Ok(clap::Plugin::timing(self)?)
+    }
+    fn poll_timing(&self) -> Option<PluginTiming> {
+        clap::Plugin::poll_timing(self)
     }
 
     fn parameters(&mut self) -> Vec<(ParameterInfo, Option<f64>)> {

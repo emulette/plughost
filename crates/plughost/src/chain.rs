@@ -410,7 +410,8 @@ impl Chain {
     }
 
     /// Explicitly reactivates the saved configuration once. A repeated plugin restart request
-    /// remains visible and never causes an automatic retry loop. DSP history may be discarded.
+    /// remains visible and never causes an automatic retry loop, but for a CLAP plugin that asks
+    /// as it activates, which is activated again up to ten times. DSP history may be discarded.
     /// [`Chain::reprepare_slot`] prepares one slot again, also while the realtime endpoint runs.
     ///
     /// # Errors

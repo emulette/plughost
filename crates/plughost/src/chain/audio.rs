@@ -229,13 +229,17 @@ impl Chain {
     /// concatenated in `config.inputs` order; active output buses use native index order.
     /// Reconfiguration of a prepared chain stages fresh instances and commits only on success.
     /// Initial preparation can partially configure an unprepared native instance on failure.
-    /// A slot whose plugin cannot save its state (`FailureKind::Unsupported`) is instead prepared
-    /// again in place after the others are staged; if preparation fails from then on, the chain
-    /// is left unprepared and blocks fail with `FailureKind::NotPrepared` until it is prepared
-    /// again.
+    /// A CLAP slot, which CLAP restarts by activating the same instance again, and a slot whose
+    /// plugin cannot save its state (`FailureKind::Unsupported`) are instead prepared again in
+    /// place after the others are staged; if preparation fails from then on, the chain is left
+    /// unprepared and blocks fail with `FailureKind::NotPrepared` until it is prepared again. A
+    /// CLAP slot that does not activate again is replaced by a fresh instance restored from the
+    /// state it had. A CLAP plugin that asks for a restart each time it activates fails its
+    /// preparation after ten activations.
     /// Reserves helper-owned audio storage for the configured maximum block size.
     /// External-input alignment storage is also reserved, up to a 256 MiB budget.
-    /// Exceeding that budget fails preparation before replacing a prepared chain.
+    /// Exceeding that budget fails preparation before replacing a prepared chain, and leaves it
+    /// unprepared once a slot was prepared again in place.
     /// Larger maxima and latencies increase memory requirements; processing is not allocation-free.
     /// Shared PCM/event slots have a separate 256 MiB budget per prepared generation. Candidate
     /// storage is reserved before replacing a prepared chain; both generations can coexist.

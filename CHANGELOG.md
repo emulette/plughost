@@ -10,10 +10,19 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 ## [Unreleased]
 
+Upgrading from 0.4.0:
+
+- Expect `Chain::reprepare_slot`, and `Chain::reprepare` or `Chain::prepare_audio` on a prepared chain, to deactivate and activate a CLAP plugin's instance again rather than replace it with a fresh one restored from its state: it keeps what it holds outside its state. Where an application relied on the fresh instance to drop that, restore a state instead. Expect a failure of such a preparation to leave the chain unprepared, as one with a plugin that cannot save its state did, rather than as it was.
+
 ### Changed
 
 - The crates and the `plughost-remote-receiver` npm package name
   [plugaudio.org](https://plugaudio.org), the guide to plugframe and plughost, as their homepage.
+- A CLAP slot prepared again, by `Chain::reprepare_slot` or as a prepared chain is prepared again, is deactivated and activated again, as CLAP restarts a plugin and other CLAP hosts do, so a latency it measured while processing applies. One that does not activate again is replaced by a fresh instance restored from the state it had. While the realtime endpoint runs, the slot is silent until it is active again. A CLAP plugin that asks for a restart from each activation fails preparation with `FailureKind::Configuration` after ten activations.
+
+### Fixed
+
+- A restart a CLAP plugin asks for between blocks, as from its editor, reaches `Chain::take_changes` and `HostedPlugin::poll_timing` at once, rather than only when a block fails with `FailureKind::RestartRequired`.
 
 ## [0.4.0] - 2026-12-13
 
