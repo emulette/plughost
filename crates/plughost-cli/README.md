@@ -403,7 +403,7 @@ plays its MIDI files as they are, refuses it.
 | `--track-color <RRGGBB[AA]>` | The track's color, in hexadecimal; Audio Units are not told it; needs `--track` | none |
 | `--track-kind <track \| return \| bus \| master>` | What the track is, which only CLAP plugins are told; needs `--track` | track |
 | `--json` | Print what the render wrote as JSON | |
-| `--layout <name>` | Main bus layout of the plugin: `mono`, `stereo`, `lcr`, `quad`, `surround50`, `surround51`, `surround70`, `surround71`, `surround512`, `surround514`, `surround712`, `surround714`, `surround916`, `ambisonics1` to `ambisonics4` | by the input's channels; stereo for MIDI |
+| `--layout <name>` | Main bus layout of the plugin: `mono`, `stereo`, `lcr`, `quad`, `surround50`, `surround51`, `surround70`, `surround71`, `surround512`, `surround514`, `surround712`, `surround714`, `surround916`, `ambisonics1` to `ambisonics4`, `surround716`, `surround702` (not for Audio Units) | by the input's channels; stereo for MIDI |
 
 A missing state file, or one of another plugin, is an error. An instrument has no input to render
 a WAV file through, and a MIDI input plays through an instrument alone: any other kind, a MIDI

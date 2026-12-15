@@ -748,6 +748,8 @@ pub(super) enum LayoutDef {
     Ambisonics2,
     Ambisonics3,
     Ambisonics4,
+    Surround716,
+    Surround702,
 }
 remote!(LayoutDef, crate::Layout);
 

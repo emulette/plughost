@@ -127,7 +127,9 @@
             "ambisonics1",
             "ambisonics2",
             "ambisonics3",
-            "ambisonics4"
+            "ambisonics4",
+            "surround716",
+            "surround702"
           ],
           "type": "string"
         },
@@ -621,7 +623,9 @@
             "ambisonics1",
             "ambisonics2",
             "ambisonics3",
-            "ambisonics4"
+            "ambisonics4",
+            "surround716",
+            "surround702"
           ],
           "type": "string"
         },
@@ -828,7 +832,9 @@
             "ambisonics1",
             "ambisonics2",
             "ambisonics3",
-            "ambisonics4"
+            "ambisonics4",
+            "surround716",
+            "surround702"
           ],
           "type": "string"
         },
@@ -991,7 +997,9 @@
             "ambisonics1",
             "ambisonics2",
             "ambisonics3",
-            "ambisonics4"
+            "ambisonics4",
+            "surround716",
+            "surround702"
           ],
           "type": "string"
         },

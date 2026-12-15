@@ -20,10 +20,11 @@ use objc2_core_audio_types::{
     kAudioChannelLayoutTag_Atmos_9_1_6 as SURROUND_916,
     kAudioChannelLayoutTag_AudioUnit_7_0 as SURROUND_70,
     kAudioChannelLayoutTag_DiscreteInOrder as DISCRETE_IN_ORDER,
-    kAudioChannelLayoutTag_HOA_ACN_SN3D as HOA_ACN_SN3D, kAudioChannelLayoutTag_MPEG_3_0_A as LCR,
-    kAudioChannelLayoutTag_MPEG_5_0_A as SURROUND_50, kAudioChannelLayoutTag_Mono as MONO,
-    kAudioChannelLayoutTag_Quadraphonic as QUAD, kAudioChannelLayoutTag_Stereo as STEREO,
-    kAudioChannelLayoutTag_WAVE_5_1_A as SURROUND_51,
+    kAudioChannelLayoutTag_HOA_ACN_SN3D as HOA_ACN_SN3D,
+    kAudioChannelLayoutTag_Logic_Atmos_7_1_6 as SURROUND_716,
+    kAudioChannelLayoutTag_MPEG_3_0_A as LCR, kAudioChannelLayoutTag_MPEG_5_0_A as SURROUND_50,
+    kAudioChannelLayoutTag_Mono as MONO, kAudioChannelLayoutTag_Quadraphonic as QUAD,
+    kAudioChannelLayoutTag_Stereo as STEREO, kAudioChannelLayoutTag_WAVE_5_1_A as SURROUND_51,
     kAudioChannelLayoutTag_WAVE_7_1 as SURROUND_71,
 };
 use objc2_foundation::{NSError, NSOSStatusErrorDomain};
@@ -349,6 +350,9 @@ fn tag(layout: Layout) -> Result<u32, AuError> {
         Layout::Surround712 => Ok(SURROUND_712),
         Layout::Surround714 => Ok(SURROUND_714),
         Layout::Surround916 => Ok(SURROUND_916),
+        Layout::Surround716 => Ok(SURROUND_716),
+        // Core Audio has no 7.0.2 tag, and units take layouts by tag; `Surround702` is refused
+        // here with the layouts no format expresses.
         // The ambisonic tag carries the channel count, not the order.
         Layout::Ambisonics1 | Layout::Ambisonics2 | Layout::Ambisonics3 | Layout::Ambisonics4 => {
             Ok(HOA_ACN_SN3D | layout.channels() as u32)
@@ -411,6 +415,8 @@ fn native_order(layout: Layout) -> Option<&'static [usize]> {
         Layout::Surround714 => Some(&[0, 1, 2, 3, 6, 7, 4, 5, 8, 9, 10, 11]),
         // L R C LFE Ls Rs Rls Rrs Lw Rw Vhl Vhr Ltm Rtm Ltr Rtr
         Layout::Surround916 => Some(&[0, 1, 2, 3, 6, 7, 4, 5, 14, 15, 8, 9, 12, 13, 10, 11]),
+        // L R Rls Rrs Ls Rs C LFE Vhl Vhr Ltm Rtm Ltr Rtr
+        Layout::Surround716 => Some(&[0, 1, 4, 5, 6, 7, 2, 3, 8, 9, 12, 13, 10, 11]),
         _ => None,
     }
 }
@@ -920,6 +926,9 @@ mod tests {
                 Layout::Surround916 => vec![
                     L, R, C, LFE, RLS, RRS, LS, RS, LTF, RTF, LTR, RTR, LTM, RTM, LW, RW,
                 ],
+                Layout::Surround716 => {
+                    vec![L, R, C, LFE, RLS, RRS, LS, RS, LTF, RTF, LTR, RTR, LTM, RTM]
+                }
                 Layout::Ambisonics1
                 | Layout::Ambisonics2
                 | Layout::Ambisonics3
@@ -927,9 +936,10 @@ mod tests {
                 _ => Vec::new(),
             }
         };
+        assert!(tag(Layout::Surround702).is_err());
         for layout in Layout::ALL
             .into_iter()
-            .filter(|&layout| layout != Layout::None)
+            .filter(|&layout| layout != Layout::None && layout != Layout::Surround702)
         {
             let expected = portable(layout);
             assert_eq!(expected.len(), layout.channels(), "{layout:?}");

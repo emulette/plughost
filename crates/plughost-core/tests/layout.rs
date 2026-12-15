@@ -17,6 +17,8 @@ fn a_channel_count_takes_the_first_layout_with_it() {
     assert_eq!(Layout::for_channels(4), Some(Layout::Quad));
     assert_eq!(Layout::for_channels(6), Some(Layout::Surround51));
     assert_eq!(Layout::for_channels(8), Some(Layout::Surround71));
+    assert_eq!(Layout::for_channels(9), Some(Layout::Ambisonics2));
+    assert_eq!(Layout::for_channels(14), Some(Layout::Surround716));
     assert_eq!(Layout::for_channels(0), None);
     assert_eq!(Layout::for_channels(11), None);
 }

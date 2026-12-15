@@ -46,11 +46,16 @@ pub enum Layout {
     Ambisonics3,
     /// Fourth-order ambisonics: ACN channel order, SN3D normalization.
     Ambisonics4,
+    /// L R C LFE Ls Rs Lss Rss Ltf Rtf Ltr Rtr Ltm Rtm
+    Surround716,
+    /// L R C Ls Rs Lss Rss Ltm Rtm. Audio Units have no layout tag for it and refuse it.
+    Surround702,
 }
 
 impl Layout {
-    /// Every layout, in declaration order.
-    pub const ALL: [Layout; 18] = [
+    /// Every layout, in declaration order. Layouts a release adds come last, so that
+    /// [`Layout::for_channels`] keeps its answer for a channel count.
+    pub const ALL: [Layout; 20] = [
         Layout::None,
         Layout::Mono,
         Layout::Stereo,
@@ -69,6 +74,8 @@ impl Layout {
         Layout::Ambisonics2,
         Layout::Ambisonics3,
         Layout::Ambisonics4,
+        Layout::Surround716,
+        Layout::Surround702,
     ];
 
     /// Number of planar channels in this layout.
@@ -83,9 +90,10 @@ impl Layout {
             Layout::Surround51 => 6,
             Layout::Surround70 => 7,
             Layout::Surround71 | Layout::Surround512 => 8,
-            Layout::Ambisonics2 => 9,
+            Layout::Ambisonics2 | Layout::Surround702 => 9,
             Layout::Surround514 | Layout::Surround712 => 10,
             Layout::Surround714 => 12,
+            Layout::Surround716 => 14,
             Layout::Surround916 | Layout::Ambisonics3 => 16,
             Layout::Ambisonics4 => 25,
         }
@@ -113,6 +121,8 @@ impl Layout {
             Layout::Ambisonics2 => "ambisonics2",
             Layout::Ambisonics3 => "ambisonics3",
             Layout::Ambisonics4 => "ambisonics4",
+            Layout::Surround716 => "surround716",
+            Layout::Surround702 => "surround702",
         }
     }
 
@@ -123,7 +133,8 @@ impl Layout {
 
     /// The first layout of [`Layout::ALL`] with `channels` channels, for audio that says nothing
     /// else of its channels: mono for one, stereo for two, [`Layout::Surround51`] for six, and
-    /// for eight [`Layout::Surround71`] rather than [`Layout::Surround512`]. `None` for zero and
+    /// for eight [`Layout::Surround71`] rather than [`Layout::Surround512`], and for nine
+    /// [`Layout::Ambisonics2`] rather than [`Layout::Surround702`]. `None` for zero and
     /// for counts no layout has.
     pub fn for_channels(channels: usize) -> Option<Layout> {
         Layout::ALL

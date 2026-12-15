@@ -31,6 +31,8 @@ impl IAudioProcessorTrait for Routing {
                 SpeakerArr::k71_2,
                 SpeakerArr::k71_4,
                 SpeakerArr::k91_6_W,
+                SpeakerArr::k71_6,
+                SpeakerArr::k70_2,
                 SpeakerArr::kAmbi1stOrderACN,
                 SpeakerArr::kAmbi2cdOrderACN,
                 SpeakerArr::kAmbi3rdOrderACN,

@@ -45,6 +45,8 @@ pub(crate) fn arrangement(layout: Layout) -> Option<SpeakerArrangement> {
         Layout::Ambisonics2 => SpeakerArr::kAmbi2cdOrderACN,
         Layout::Ambisonics3 => SpeakerArr::kAmbi3rdOrderACN,
         Layout::Ambisonics4 => SpeakerArr::kAmbi4thOrderACN,
+        Layout::Surround716 => SpeakerArr::k71_6,
+        Layout::Surround702 => SpeakerArr::k70_2,
         _ => return None,
     })
 }
