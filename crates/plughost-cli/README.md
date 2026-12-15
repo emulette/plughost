@@ -159,8 +159,8 @@ item has `name` (as in the table above), `sample_rate` (in Hz, on `process` item
 (`"passed"`, `"warning"`, `"failed"` or `"skipped"`) and `detail`, a text for people that any
 release may word differently.
 
-The report keeps to schema 2 as the stable output above does, and its items are values too: a
-release may add items, kinds and statuses, and removing or renaming an item takes a new schema.
+The report keeps to schema 2 as the stable output above does. Its item names are values: a
+release may add, remove or rename an item, and says so in the changelog.
 
 ## edit
 

@@ -6,10 +6,11 @@ use serde::Serialize;
 
 use crate::json::{Class, Output};
 
-/// The JSON report's schema. Within one schema the report only gains fields, items and statuses,
-/// which tools that do not know them ignore. Removing or renaming a field or an item, or changing
-/// a field's type or what a value means, takes a new schema, in a release of plughost-cli that
-/// Semantic Versioning counts as breaking.
+/// The JSON report's schema. Within one schema the report only gains fields and statuses, which
+/// tools that do not know them ignore. Removing or renaming a field, or changing a field's type or
+/// what a value means, takes a new schema, in a release of plughost-cli that Semantic Versioning
+/// counts as breaking. Item names are values: a release that adds, removes or renames one says so
+/// in the changelog.
 pub const SCHEMA: u32 = 2;
 
 /// The report's frame: [`SCHEMA`], and stable, keeping to it.
