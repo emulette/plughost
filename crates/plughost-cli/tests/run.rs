@@ -11,18 +11,44 @@ use plughost::PluginState;
 mod schema;
 mod support;
 
-/// Whether there is a default output device for `plughost run` to play through, as hosted Windows
-/// runners have none. A test that plays returns without judging where there is none, and says so.
+/// Whether there is an audio output device for `plughost run` to play through, as hosted Windows
+/// runners have none. A test that plays returns without judging where there is none, and says so
+/// on the standard error itself, which the test harness does not capture, so that every run shows
+/// it.
 fn plays() -> bool {
-    use cpal::traits::HostTrait;
-    let present = cpal::default_host().default_output_device().is_some();
+    static PRESENT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let present = *PRESENT.get_or_init(output_device);
     if !present {
         use std::io::Write;
-        // The standard error itself, which the test harness does not capture, so that every run
-        // shows why the test does not judge.
         let _ = writeln!(std::io::stderr(), "skipped: no audio output device");
     }
     present
+}
+
+/// Whether Windows has an active render endpoint. The registry is read in a child process: the
+/// audio API, asked from the test threads at once, crashes the test process.
+#[cfg(windows)]
+fn output_device() -> bool {
+    Command::new("reg")
+        .args([
+            "query",
+            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render",
+            "/s",
+            "/v",
+            "DeviceState",
+        ])
+        .output()
+        .is_ok_and(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .any(|line| line.split_whitespace().last() == Some("0x1"))
+        })
+}
+
+/// A Mac has a built-in output device.
+#[cfg(not(windows))]
+fn output_device() -> bool {
+    true
 }
 
 /// CLAP's transport flags (`clap_transport_flags`).
