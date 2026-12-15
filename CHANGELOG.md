@@ -5,9 +5,6 @@ All notable changes to plughost are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Every release that changes the internal helper protocol needs the helper rebuilt and shipped with
-the application; mismatched versions fail the handshake with `Error::ProtocolVersion`.
-
 ## [Unreleased]
 
 ### Added

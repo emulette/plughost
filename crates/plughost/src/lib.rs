@@ -5,8 +5,8 @@
 //! processes audio through them in order. If a plugin crashes or hangs, only its helper ends,
 //! and errors report the last known plugin slot when available.
 //!
-//! The helper is a small executable the application builds around `plughost_helper::run`, from
-//! the same plughost version. On macOS it is a background `.app` signed with the Hardened Runtime
+//! The helper is a small executable the application builds around `plughost_helper::run`. On
+//! macOS it is a background `.app` signed with the Hardened Runtime
 //! and the `disable-library-validation` and `allow-unsigned-executable-memory` entitlements.
 //!
 //! The helper's main thread runs the operating system's events between requests, whether or not

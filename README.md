@@ -220,8 +220,7 @@ fn main() -> std::process::ExitCode {
 }
 ```
 
-Pass the helper's path to `Scanner::new` and `Chain::spawn`, and build it from the same plughost
-version as the app. The [plughost-helper README](https://github.com/emulette/plughost/blob/v0.4.1/crates/plughost-helper/README.md) explains
+Pass the helper's path to `Scanner::new` and `Chain::spawn`. The [plughost-helper README](https://github.com/emulette/plughost/blob/v0.4.1/crates/plughost-helper/README.md) explains
 how to package it on macOS.
 
 ## Remote editing

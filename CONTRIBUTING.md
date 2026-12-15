@@ -68,7 +68,9 @@ Heavier checks run locally when a change touches what they cover:
 - One logical change per pull request. A behavior change comes with tests, and a bug fix with a
   test that fails without it.
 - plughost follows [Semantic Versioning](https://semver.org/); while it is 0.x, a breaking change
-  raises the minor version. Changed defaults, errors, output and helper protocol messages count.
+  raises the minor version. Changed defaults, errors and output count. The helper protocol is
+  internal and exempt: a change to it raises `PROTOCOL_VERSION`, and an application rebuilds its
+  helper with the release it uses.
 - Public items have rustdoc that states the contract. Update the README, `llms.txt`, crate READMEs
   and examples that describe what you changed.
 - A user-visible change gets one line under `## [Unreleased]` in `CHANGELOG.md`, written for users.
