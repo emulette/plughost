@@ -12,6 +12,8 @@ mod events;
 mod faults;
 mod usage;
 
+include!("../../../../test-plugins/delay/class.rs");
+
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -262,7 +264,10 @@ fn stall_fixture(assets: &Path, address: String) -> (PluginRef, HostIdentity) {
     };
     let plugin = PluginRef::clap(
         assets.join("plughost-test-stall-in-process.clap"),
-        "com.studio.plughost.test-delay.79000018",
+        format!(
+            "com.studio.plughost.test-delay.{:x}",
+            delay_class("stall-in-process")
+        ),
     );
     (plugin, identity)
 }

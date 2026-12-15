@@ -1282,14 +1282,15 @@ mod tests {
             apple_effect("lmtr")
         }
 
-        /// A variant of the delay fixture as a CLAP plugin: the bundle `plughost-test-<name>` with class ID
-        /// `0x79000000 + variant`.
-        fn delay_variant(name: &str, variant: u32) -> PluginRef {
+        include!("../../../test-plugins/delay/class.rs");
+
+        /// A variant of the delay fixture as a CLAP plugin: the bundle `plughost-test-<name>`.
+        fn delay_variant(name: &str) -> PluginRef {
             PluginRef::clap(
                 PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
                     "../../target/test-plugins/plughost-test-{name}.clap"
                 )),
-                format!("com.studio.plughost.test-delay.{:x}", 0x7900_0000 + variant),
+                format!("com.studio.plughost.test-delay.{:x}", delay_class(name)),
             )
         }
 
@@ -1543,7 +1544,7 @@ mod tests {
             }
             let samples = tone(48_000);
             let expected = rendered_by(
-                delay_variant("delay", 1).into(),
+                delay_variant("delay").into(),
                 Layout::Stereo,
                 &[&samples, &samples],
                 48_000,
@@ -1554,7 +1555,7 @@ mod tests {
             barrier.set_nonblocking(true).expect("a barrier");
             let mut options = SpawnOptions::default();
             options.host.name = barrier.local_addr().expect("its address").to_string();
-            let stalling = delay_variant("stall-in-process", 0x18);
+            let stalling = delay_variant("stall-in-process");
             let mut chain =
                 Chain::spawn(&helper(), &[stalling.clone().into()], &options).expect("a chain");
             let view = view(&stalling, "stall in process", None);

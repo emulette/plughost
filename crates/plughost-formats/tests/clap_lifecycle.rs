@@ -16,13 +16,15 @@ fn entry(bundle: &std::path::Path) -> plughost_formats::clap::Entry {
     unsafe { plughost_formats::clap::Entry::load(bundle) }.unwrap()
 }
 
-fn plugin(variant: &str, suffix: u32) -> Plugin {
+include!("../../../test-plugins/delay/class.rs");
+
+fn plugin(variant: &str) -> Plugin {
     let bundle = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/test-plugins")
         .join(format!("plughost-test-{variant}.clap"));
     Plugin::new(
         &entry(&bundle),
-        &format!("com.studio.plughost.test-delay.{:x}", 0x79000000 + suffix),
+        &format!("com.studio.plughost.test-delay.{:x}", delay_class(variant)),
         &HostIdentity::default(),
     )
     .unwrap()
@@ -67,7 +69,7 @@ fn value(plugin: &mut Plugin, id: u64) -> f64 {
 #[test]
 #[ignore = "needs start-failure CLAP fixture"]
 fn failed_start_keeps_host_edits_for_the_next_block() {
-    let mut plugin = plugin("start-failure", 0x10);
+    let mut plugin = plugin("start-failure");
     prepare(&mut plugin);
     plugin.set_parameter(0, 0.25).unwrap();
     let error = process(&mut plugin).unwrap_err();
@@ -85,13 +87,13 @@ fn failed_start_keeps_host_edits_for_the_next_block() {
 #[test]
 #[ignore = "needs flush-request CLAP fixture"]
 fn processing_consumes_a_flush_request_without_an_extra_idle_flush() {
-    let mut unprocessed = plugin("flush-request", 0x11);
+    let mut unprocessed = plugin("flush-request");
     prepare(&mut unprocessed);
     assert_eq!(value(&mut unprocessed, 15), 0.0);
     unprocessed.idle();
     assert_eq!(value(&mut unprocessed, 15), 0.001);
 
-    let mut processed = plugin("flush-request", 0x11);
+    let mut processed = plugin("flush-request");
     prepare(&mut processed);
     process(&mut processed).unwrap();
     processed.idle();
@@ -101,7 +103,7 @@ fn processing_consumes_a_flush_request_without_an_extra_idle_flush() {
 #[test]
 #[ignore = "needs mpe-ports CLAP fixture"]
 fn mpe_only_ports_advertise_note_input_and_output() {
-    let mut plugin = plugin("mpe-ports", 0x12);
+    let mut plugin = plugin("mpe-ports");
     let ports = plugin.event_ports().unwrap();
     assert_eq!(ports.len(), 2);
     for port in ports {
@@ -125,7 +127,7 @@ fn took_edit(plugin: &mut Plugin, id: u64) -> bool {
 #[test]
 #[ignore = "needs delay CLAP fixture"]
 fn an_inactive_plugin_takes_a_host_edit_right_away() {
-    let mut plugin = plugin("delay", 1);
+    let mut plugin = plugin("delay");
     let _ = plugin.take_parameter_events();
     plugin.set_parameter(0, 0.25).unwrap();
     assert!(took_edit(&mut plugin, 0));
@@ -134,7 +136,7 @@ fn an_inactive_plugin_takes_a_host_edit_right_away() {
 #[test]
 #[ignore = "needs delay CLAP fixture"]
 fn an_active_plugin_without_blocks_takes_a_host_edit_from_idle() {
-    let mut plugin = plugin("delay", 1);
+    let mut plugin = plugin("delay");
     prepare(&mut plugin);
     let _ = plugin.take_parameter_events();
     plugin.set_parameter(0, 0.25).unwrap();
@@ -161,7 +163,7 @@ fn an_active_plugin_without_blocks_takes_a_host_edit_from_idle() {
 fn meters_that_report_every_block_take_one_record_each() {
     // 200 meters report their values in every block; eight blocks come before the events are
     // drained, as small blocks between two helper ticks do.
-    let mut plugin = plugin("meters", 0x1D);
+    let mut plugin = plugin("meters");
     prepare(&mut plugin);
     let _ = plugin.take_parameter_events();
     let input = [1.0f32; 64];
