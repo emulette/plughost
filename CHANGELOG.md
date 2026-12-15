@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Changed
 
-- `plughost check`'s `parameters` and `state` items pass a continuous parameter that reads back nearer the value written than the value before, where they required it within 1e-3: a plugin may keep values on a coarser grid, such as a MIDI controller's 128 steps. `state file` compares the parameters of the two instances bit for bit, where it allowed 1e-3, and still passes when only the output is the same.
+- `plughost check`'s `parameters` and `state` items pass a continuous parameter that reads back within half a step of 7 bits (1/254) of the value written, where they required 1e-3: a plugin may keep values on a grid as coarse as a MIDI controller's 128 values. `state file` allows two instances' parameters to differ by 1e-6, the rounding of values kept in `f32` through a save and a restore, where it allowed 1e-3, and still passes when only the output is the same.
 
 ### Fixed
 

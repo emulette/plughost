@@ -211,15 +211,22 @@ fn value(parameters: &[(ParameterInfo, Option<f64>)], id: u64) -> Option<f64> {
         .and_then(|(_, value)| *value)
 }
 
-/// Whether `read` shows that `written` replaced `before`: it is nearer the written value. A plugin
-/// may keep a value on a grid of its own, such as a MIDI controller's 128 steps, and read back the
-/// grid point nearest the write; [`edited_value`] writes a quarter of the range or more away, so any
-/// grid finer than that reads nearer the write, and a plugin that ignores the write reads nearer
-/// the value before. Without a value before, [`edited_value`] wrote 0.75, and the read is judged
-/// against 0.25 as far the other way.
-fn took(read: f64, written: f64, before: Option<f64>) -> bool {
-    let before = before.unwrap_or(1.0 - written);
-    (read - written).abs() < (read - before).abs()
+/// How far a continuous parameter may read back from the value written: half a step of the
+/// coarsest grid a plugin is taken to keep values on, a MIDI controller's 7 bits (127 steps over
+/// the range), whose nearest point is at most 1/254 away. A plugin that ignores the write reads
+/// back the value before, which [`edited_value`] put a quarter of the range or more away.
+const HALF_STEP: f64 = 0.5 / 127.0;
+
+/// How far a parameter may move through a save and a restore: a plugin that keeps its values in
+/// `f32` rounds each by half an `f32` ulp, 2^-24 of the value, once as it saves and once as it
+/// restores. On a linear range whose upper end is at most twice its width, as one from zero or
+/// below is, that moves the normalized value by at most 2 · 2^-24 each time, 2.4e-7 in all, and a
+/// logarithmic range moves it less; this allows about four times that.
+const SAVE_ROUNDING: f64 = 1e-6;
+
+/// Whether `read` is the value written, on the coarsest grid [`HALF_STEP`] allows.
+fn holds(read: f64, written: f64) -> bool {
+    (read - written).abs() <= HALF_STEP
 }
 
 /// A value away from `before`, on the parameter's steps.
@@ -286,7 +293,7 @@ pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, It
         // Some Audio Units list their parameters only once prepared.
         prepare(&mut fresh, buses, RATE)?;
         let restored = value(&fresh.parameters(0)?, parameter.id);
-        if restored.is_some_and(|restored| took(restored, expected, before)) {
+        if restored.is_some_and(|restored| holds(restored, expected)) {
             return Ok(Outcome::passed(format!(
                 "\"{}\" restored at {expected:.3}",
                 parameter.title
@@ -309,8 +316,7 @@ pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, It
 
 /// Restores `state`, which an earlier build of the plugin saved, into a new instance, saves that
 /// instance's state, and restores it into another, which must be the same: its parameters, or
-/// where they differ, its output. A plugin that keeps values on a grid of its own restores the
-/// grid points it saved, so the two hold the same values bit for bit.
+/// where they differ by more than [`SAVE_ROUNDING`], its output.
 pub fn state_file(session: &mut Session, state: &PluginState) -> Result<Outcome, ItemError> {
     let (buses, shape) = (session.buses, session.shape());
     let mut restored = session.spawn()?;
@@ -335,7 +341,7 @@ pub fn state_file(session: &mut Session, state: &PluginState) -> Result<Outcome,
         .iter()
         .filter(
             |(parameter, first)| match (*first, value(&values, parameter.id)) {
-                (Some(first), Some(second)) => first != second,
+                (Some(first), Some(second)) => (first - second).abs() > SAVE_ROUNDING,
                 (first, second) => first.is_some() != second.is_some(),
             },
         )
@@ -599,7 +605,7 @@ fn write_and_read(
     let written = edited_value(parameter, before);
     chain.set_parameter(0, id, written)?;
     let read = chain.parameter_value(0, id)?;
-    Ok((!read.is_some_and(|read| took(read, written, before)))
+    Ok((!read.is_some_and(|read| holds(read, written)))
         .then(|| format!("wrote {written:.3}, read {read:.3?}")))
 }
 
@@ -614,22 +620,17 @@ fn text(chain: &mut Chain, id: u64, value: f64) -> Result<Option<String>, ItemEr
 
 #[cfg(test)]
 mod tests {
-    use super::took;
+    use super::holds;
 
     #[test]
-    fn a_write_takes_when_read_back_on_a_coarser_grid_and_not_when_ignored() {
-        let on_grid = |value: f64| (value * 127.0).round() / 127.0;
-        for before in [Some(0.1), Some(0.9), None] {
-            let written = if before.is_some_and(|before| before > 0.5) {
-                0.25
-            } else {
-                0.75
-            };
-            assert!(took(on_grid(written), written, before));
-            assert!(took(written, written, before));
-            if let Some(before) = before {
-                assert!(!took(before, written, Some(before)));
-            }
+    fn a_read_holds_on_a_7_bit_grid_and_not_after_a_wrong_conversion() {
+        for written in [0.25, 0.75] {
+            assert!(holds((written * 127.0_f64).round() / 127.0, written));
+            assert!(holds(written, written));
         }
+        // Ignoring the write reads back the value before.
+        assert!(!holds(0.2, 0.75));
+        // A wrong conversion reads back another value nearer the write than the value before.
+        assert!(!holds(0.5625, 0.75));
     }
 }

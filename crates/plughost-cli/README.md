@@ -68,7 +68,7 @@ Runs each class of the target through its format's own API:
 | `block automation` | The block sizes of `block sizes`, with a parameter changed within blocks |
 | `process status` | A CLAP plugin keeps to the process status it returns |
 | `output` | Output level, DC offset and noise after the tail |
-| `parameters` | Every automatable parameter reads back nearer the value written than the one before; a stepped one is written on a step whose text differs from its current value's and read back by its text |
+| `parameters` | Every automatable parameter reads back what was written, a continuous one within half a step of 7 bits (1/254); a stepped one is written on a step whose text differs from its current value's and read back by its text |
 | `editor` | Opened and closed 5 times without taking the focus; when it takes host sizes, asked for a tiny and a huge size to see that it reports the size it took, then asked for the size it opened at before it closes |
 
 - **editor** warns when the editor reports another size than it took for the tiny or the huge
@@ -114,8 +114,8 @@ Runs each class of the target through its format's own API:
   than both 60 dB below its peak, where a tail measured as a reverb's RT60 ends, and -96 dBFS (not
   checked for an infinite tail or one over ten seconds).
 - **state file** restores the `--state` file into a new instance, saves that instance's state and
-  restores it into another. It passes when the two have the same parameter values, or where those
-  differ, the same output. Use it to check that a new build restores old sessions. A file of
+  restores it into another. It passes when the two have the same parameter values, within the
+  rounding of a value kept in `f32` (1e-6), or where those differ, the same output. Use it to check that a new build restores old sessions. A file of
   another plugin is a usage error.
 
 A plugin without audio buses, as a MIDI effect may be, and a MIDI effect without an audio input and
