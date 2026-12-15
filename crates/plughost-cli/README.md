@@ -68,7 +68,7 @@ Runs each class of the target through its format's own API:
 | `block automation` | The block sizes of `block sizes`, with a parameter changed within blocks |
 | `process status` | A CLAP plugin keeps to the process status it returns |
 | `output` | Output level, DC offset and noise after the tail |
-| `parameters` | Every automatable parameter reads back what was written; a stepped one is written on a step whose text differs from its current value's and read back by its text |
+| `parameters` | Every automatable parameter reads back nearer the value written than the one before; a stepped one is written on a step whose text differs from its current value's and read back by its text |
 | `editor` | Opened and closed 5 times without taking the focus; when it takes host sizes, asked for a tiny and a huge size to see that it reports the size it took, then asked for the size it opened at before it closes |
 
 - **editor** warns when the editor reports another size than it took for the tiny or the huge

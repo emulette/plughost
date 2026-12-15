@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+### Changed
+
+- `plughost check`'s `parameters` and `state` items pass a continuous parameter that reads back nearer the value written than the value before, where they required it within 1e-3: a plugin may keep values on a coarser grid, such as a MIDI controller's 128 steps. `state file` compares the parameters of the two instances bit for bit, where it allowed 1e-3, and still passes when only the output is the same.
+
 ### Fixed
 
 - The documentation link of `plughost-remote-sender` leads to its README: docs.rs cannot build the crate for macOS, because `ring` compiles C for the target there.

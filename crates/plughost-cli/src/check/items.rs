@@ -24,8 +24,6 @@ use crate::report::Status;
 
 pub const RATES: [f64; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
 pub const RATE: f64 = 48_000.0;
-/// Plugins may store normalized values with reduced precision.
-const TOLERANCE: f64 = 1e-3;
 /// Output peak after reset that still counts as cleared, -80 dBFS, unless the plugin's idle output
 /// is louder. A plugin that keeps its audio through a reset plays on the tones it held, at up to
 /// -12 dBFS, 68 dB above this; one that clears it plays its idle output, allowed twice over. With
@@ -213,6 +211,17 @@ fn value(parameters: &[(ParameterInfo, Option<f64>)], id: u64) -> Option<f64> {
         .and_then(|(_, value)| *value)
 }
 
+/// Whether `read` shows that `written` replaced `before`: it is nearer the written value. A plugin
+/// may keep a value on a grid of its own, such as a MIDI controller's 128 steps, and read back the
+/// grid point nearest the write; [`edited_value`] writes a quarter of the range or more away, so any
+/// grid finer than that reads nearer the write, and a plugin that ignores the write reads nearer
+/// the value before. Without a value before, [`edited_value`] wrote 0.75, and the read is judged
+/// against 0.25 as far the other way.
+fn took(read: f64, written: f64, before: Option<f64>) -> bool {
+    let before = before.unwrap_or(1.0 - written);
+    (read - written).abs() < (read - before).abs()
+}
+
 /// A value away from `before`, on the parameter's steps.
 pub fn edited_value(parameter: &ParameterInfo, before: Option<f64>) -> f64 {
     let requested = if before.is_some_and(|before| before > 0.5) {
@@ -277,7 +286,7 @@ pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, It
         // Some Audio Units list their parameters only once prepared.
         prepare(&mut fresh, buses, RATE)?;
         let restored = value(&fresh.parameters(0)?, parameter.id);
-        if restored.is_some_and(|restored| (restored - expected).abs() < TOLERANCE) {
+        if restored.is_some_and(|restored| took(restored, expected, before)) {
             return Ok(Outcome::passed(format!(
                 "\"{}\" restored at {expected:.3}",
                 parameter.title
@@ -300,7 +309,8 @@ pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, It
 
 /// Restores `state`, which an earlier build of the plugin saved, into a new instance, saves that
 /// instance's state, and restores it into another, which must be the same: its parameters, or
-/// where they differ, as plugins that store values with reduced precision do, its output.
+/// where they differ, its output. A plugin that keeps values on a grid of its own restores the
+/// grid points it saved, so the two hold the same values bit for bit.
 pub fn state_file(session: &mut Session, state: &PluginState) -> Result<Outcome, ItemError> {
     let (buses, shape) = (session.buses, session.shape());
     let mut restored = session.spawn()?;
@@ -325,7 +335,7 @@ pub fn state_file(session: &mut Session, state: &PluginState) -> Result<Outcome,
         .iter()
         .filter(
             |(parameter, first)| match (*first, value(&values, parameter.id)) {
-                (Some(first), Some(second)) => (first - second).abs() >= TOLERANCE,
+                (Some(first), Some(second)) => first != second,
                 (first, second) => first.is_some() != second.is_some(),
             },
         )
@@ -589,10 +599,8 @@ fn write_and_read(
     let written = edited_value(parameter, before);
     chain.set_parameter(0, id, written)?;
     let read = chain.parameter_value(0, id)?;
-    Ok(
-        (!read.is_some_and(|read| (read - written).abs() < TOLERANCE))
-            .then(|| format!("wrote {written:.3}, read {read:.3?}")),
-    )
+    Ok((!read.is_some_and(|read| took(read, written, before)))
+        .then(|| format!("wrote {written:.3}, read {read:.3?}")))
 }
 
 /// The plugin's text for `value`, or `None` when it gives none.
@@ -601,5 +609,27 @@ fn text(chain: &mut Chain, id: u64, value: f64) -> Result<Option<String>, ItemEr
         Ok(text) => Ok(Some(text)),
         Err(Error::Operation { .. }) => Ok(None),
         Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::took;
+
+    #[test]
+    fn a_write_takes_when_read_back_on_a_coarser_grid_and_not_when_ignored() {
+        let on_grid = |value: f64| (value * 127.0).round() / 127.0;
+        for before in [Some(0.1), Some(0.9), None] {
+            let written = if before.is_some_and(|before| before > 0.5) {
+                0.25
+            } else {
+                0.75
+            };
+            assert!(took(on_grid(written), written, before));
+            assert!(took(written, written, before));
+            if let Some(before) = before {
+                assert!(!took(before, written, Some(before)));
+            }
+        }
     }
 }
