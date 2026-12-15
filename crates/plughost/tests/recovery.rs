@@ -52,7 +52,7 @@ fn recovery_prepares_a_separate_chain_from_the_snapshot() {
 #[ignore = "needs helper and delay fixtures (.ps1 or .sh build scripts)"]
 fn a_crashed_chain_recovers_from_its_last_snapshot() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let mut chain = spawn(&[delay(format), delay_variant(format, "crash-in-process", 2)]);
+        let mut chain = spawn(&[delay(format), delay_variant(format, "crash-in-process")]);
         prepare(&mut chain);
         chain.set_parameter(0, GAIN, 0.25).unwrap();
         let states = snapshot(&mut chain);

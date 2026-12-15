@@ -161,7 +161,7 @@ fn a_midi_file_s_tempo_and_time_signature_reach_the_plugin_through_the_tail() {
     let input = directory.path().join("conductor.mid");
     let output = directory.path().join("conductor.wav");
     write_midi(&input, &[conductor()]);
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "transport", 0x1E)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "transport")]);
     let config = chain
         .main_bus_config(48_000.0, 512, Layout::Stereo, &[Layout::Stereo])
         .unwrap();

@@ -201,7 +201,7 @@ fn frame(window: HWND) -> ((i32, i32, i32, i32), bool, bool, bool) {
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn an_editor_keeps_its_window_when_its_instance_is_replaced() {
     let _serial = support::editor_test();
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor")]);
     prepare(&mut chain);
     let pid = chain.helper_monitor().process_id();
     chain.open_editor(0).unwrap();
@@ -269,7 +269,7 @@ fn an_editor_keeps_its_window_when_its_instance_is_replaced() {
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn unfocused_editor_leaves_the_foreground_window() {
     let _serial = support::editor_test();
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor")]);
     let pid = chain.helper_monitor().process_id();
     // SAFETY: GetForegroundWindow takes no argument.
     let foreground = unsafe { GetForegroundWindow() };
@@ -343,7 +343,7 @@ fn a_window_the_system_widens_past_the_editor_is_not_offered_to_it() {
     // to be resizable, accepts only its own size and counts the sizes it refused.
     const WIDTH: i32 = 40;
     const REFUSED_SIZES: u64 = 16;
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor")]);
     chain.open_editor_without_focus(0).unwrap();
     let pid = chain.helper_monitor().process_id();
     let (_, rect) = wait_for(|| sized_editor(pid).ok_or("the editor window never opened"));
@@ -391,7 +391,7 @@ fn a_size_the_window_cannot_take_returns_the_editor_to_the_size_it_had() {
     const EDITOR_WINDOW: u64 = 17;
     const ACCEPTED_SIZES: u64 = 40;
     const ONE_PIXEL_WIDE: &str = "27";
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor")]);
     chain.open_editor_without_focus(0).unwrap();
     let pid = chain.helper_monitor().process_id();
     let (window, size) = wait_for(|| sized_editor(pid).ok_or("the editor window never opened"));

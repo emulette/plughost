@@ -64,7 +64,7 @@ fn request(chain: &mut Chain, key: u8) {
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn an_editor_size_of_zero_or_past_i32_is_refused_and_the_editor_keeps_its_own() {
     let _serial = support::editor_test();
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "resizable", 0x27)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "resizable")]);
     chain.open_editor_without_focus(0).unwrap();
     let before = chain.editor_size(0).unwrap();
     for (width, height) in [(0, 100), (100, 0), (u32::MAX, 100)] {
@@ -84,7 +84,7 @@ fn an_editor_size_of_zero_or_past_i32_is_refused_and_the_editor_keeps_its_own() 
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn a_size_past_the_screen_gives_the_editor_the_size_its_window_keeps() {
     let _serial = support::editor_test();
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "resizable", 0x27)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "resizable")]);
     chain.open_editor_without_focus(0).unwrap();
     // The editor drags its window 60 points past its 240 by 120 size once open.
     wait(
@@ -117,7 +117,7 @@ fn an_opened_editor_window_gives_the_editor_keyboard_focus() {
     // The editor variant reports 1 once its view is its window's first responder, and 2 once a
     // key it sends to its window reaches it.
     const FOCUS: u64 = 15;
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor")]);
     chain.open_editor(0).unwrap();
     wait(
         &mut chain,
@@ -139,7 +139,7 @@ fn an_opened_editor_window_gives_the_editor_keyboard_focus() {
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn unfocused_editor_leaves_the_front_application() {
     let _serial = support::editor_test();
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor")]);
     let pid = chain.helper_monitor().process_id();
     let front = frontmost();
     assert_eq!(chain.editor_window(0).unwrap(), None);
@@ -170,7 +170,7 @@ fn unfocused_editor_returns_activation_on_close() {
     let _serial = support::editor_test();
     // The editor activates its application, as a click in it does.
     const ACTIVATE: u8 = 4;
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor")]);
     let pid = chain.helper_monitor().process_id();
     let front = frontmost();
     chain.open_editor_without_focus(0).unwrap();
@@ -231,7 +231,7 @@ fn an_editor_kept_in_front_comes_over_other_applications_windows_and_draws_on() 
     const FRAMES: u64 = 42;
     const OPEN_BEHIND: u8 = 27;
     const COVER_SCREEN: u8 = 31;
-    let editor = delay_variant(PluginFormat::Clap, "editor", 0xB);
+    let editor = delay_variant(PluginFormat::Clap, "editor");
     let mut kept = spawn(std::slice::from_ref(&editor));
     let kept_pid = kept.helper_monitor().process_id();
     kept.open_editor_without_focus(0).unwrap();
@@ -294,7 +294,7 @@ fn a_window_size_the_editor_refuses_returns_to_the_size_it_accepted() {
             .parameter_to_plain(0, REFUSED_SIZES, value.unwrap())
             .unwrap()
     };
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor")]);
     let pid = chain.helper_monitor().process_id();
     chain.open_editor_without_focus(0).unwrap();
     wait(
@@ -415,7 +415,7 @@ fn an_editor_keeps_its_window_when_its_state_is_restored() {
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn a_hidden_helper_keeps_its_editors_open() {
     let _serial = support::editor_test();
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor")]);
     let pid = chain.helper_monitor().process_id();
     let shown = || windows(pid).iter().any(|window| window.on_screen);
     chain.open_editor_without_focus(0).unwrap();
@@ -442,7 +442,7 @@ fn a_hidden_helper_keeps_its_editors_open() {
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn an_editor_whose_window_the_user_closes_is_closed() {
     let _serial = support::editor_test();
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor", 0xB)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor")]);
     let pid = chain.helper_monitor().process_id();
     chain.open_editor_without_focus(0).unwrap();
     wait(

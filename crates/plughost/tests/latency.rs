@@ -23,7 +23,7 @@ const FRAMES: usize = 9600;
 #[test]
 #[ignore = "needs helper and the latency-change fixture (.ps1 or .sh build scripts)"]
 fn a_latency_change_takes_effect_when_the_chain_is_reset() {
-    let mut chain = spawn(&[delay_variant(PluginFormat::Vst3, "latency-change", 0xE)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Vst3, "latency-change")]);
     prepare(&mut chain);
     assert_eq!(chain.latency(), LATENCY);
     let _ = chain.take_parameter_events(0).unwrap();

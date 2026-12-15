@@ -8,8 +8,6 @@ mod support;
 
 use support::{delay_variant, helper};
 
-const SUPPORT_FOLDER: u32 = 0x2E;
-
 /// The variable the support-folder fixture finds its support folder from, set to `home`.
 fn environment(home: &Path) -> Vec<(OsString, OsString)> {
     let name = if cfg!(windows) { "APPDATA" } else { "HOME" };
@@ -33,7 +31,7 @@ fn scan_and_chain_helpers_take_the_environment_given() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let home = tempfile::tempdir().unwrap();
         let cache = tempfile::tempdir().unwrap();
-        let plugin = delay_variant(format, "support-folder", SUPPORT_FOLDER);
+        let plugin = delay_variant(format, "support-folder");
         let bundle = plugin.bundle().unwrap().to_path_buf();
 
         let scan = Scanner::new(&helper(), &cache.path().join("cache.json"))

@@ -235,7 +235,7 @@ fn crash_recovery(plugin: PluginRef) {
 #[ignore = "needs helper and the stall-in-process fixture (.ps1 or .sh build scripts)"]
 fn recovery_keeps_counting_late_completions_from_the_old_helper_on() {
     let mut stall = support::stall::Stall::new();
-    let plugin = delay_variant(PluginFormat::Clap, "stall-in-process", 0x18);
+    let plugin = delay_variant(PluginFormat::Clap, "stall-in-process");
     let mut chain = spawn_with(
         std::slice::from_ref(&plugin),
         &stall.identity(),
@@ -266,7 +266,7 @@ fn recovery_keeps_counting_late_completions_from_the_old_helper_on() {
 #[ignore = "needs helper and the stall-in-process fixture (.ps1 or .sh build scripts)"]
 fn a_hung_helper_shows_as_stalled_and_is_recovered_while_it_still_runs() {
     let mut stall = support::stall::Stall::new();
-    let plugin = delay_variant(PluginFormat::Clap, "stall-in-process", 0x18);
+    let plugin = delay_variant(PluginFormat::Clap, "stall-in-process");
     let mut chain = spawn_with(
         std::slice::from_ref(&plugin),
         &stall.identity(),
@@ -338,7 +338,7 @@ fn a_hung_helper_shows_as_stalled_and_is_recovered_while_it_still_runs() {
 #[ignore = "needs helper and the stall-in-process fixture (.ps1 or .sh build scripts)"]
 fn dropping_the_chain_a_recovery_replaced_does_not_wait_for_its_hung_helper() {
     let mut stall = support::stall::Stall::new();
-    let plugin = delay_variant(PluginFormat::Clap, "stall-in-process", 0x18);
+    let plugin = delay_variant(PluginFormat::Clap, "stall-in-process");
     let mut chain = spawn_with(
         std::slice::from_ref(&plugin),
         &stall.identity(),

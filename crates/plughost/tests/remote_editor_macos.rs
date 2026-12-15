@@ -28,7 +28,7 @@ use support::{delay_variant, fixture, helper, spawn};
 /// The delay fixture's editor variant: a 240 by 120 editor that drags its window wider once
 /// open and refuses that size.
 fn editor() -> PluginRef {
-    delay_variant(PluginFormat::Clap, "editor", 0xB)
+    delay_variant(PluginFormat::Clap, "editor")
 }
 
 fn spawn_remote(plugins: &[PluginRef]) -> Chain {

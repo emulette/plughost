@@ -447,7 +447,7 @@ fn check_restored_alignment(replaced: usize) {
 #[test]
 #[ignore = "needs helper, routing and latency-overflow fixtures (.ps1 or .sh build scripts)"]
 fn excessive_alignment_is_rejected_before_replacing_a_working_chain() {
-    let overflow = delay_variant(PluginFormat::Vst3, "latency-overflow", 7);
+    let overflow = delay_variant(PluginFormat::Vst3, "latency-overflow");
     let mut chain = spawn(&[overflow, routing(PluginFormat::Vst3)]);
     let original = config(
         vec![Layout::Stereo, Layout::Mono],

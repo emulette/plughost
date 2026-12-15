@@ -10,7 +10,7 @@ use support::{delay, delay_variant, prepare, spawn, spawn_with};
 #[ignore = "needs scripts/build-helper and scripts/build-test-plugins (.ps1 or .sh)"]
 fn large_native_state_crosses_ipc_and_oversized_native_output_is_not_accepted() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let plugin = delay_variant(format, "large-state", 8);
+        let plugin = delay_variant(format, "large-state");
         let mut chain = spawn(&[plugin]);
         prepare(&mut chain);
         chain.set_parameter(0, 0, 0.25).unwrap();
@@ -96,7 +96,7 @@ fn recovery_restores_states_that_together_exceed_one_message() {
 #[ignore = "needs scripts/build-helper and scripts/build-test-plugins (.ps1 or .sh)"]
 fn state_save_timeout_kills_the_helper_and_recovery_replaces_it() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let plugin = delay_variant(format, "large-state", 8);
+        let plugin = delay_variant(format, "large-state");
         let mut chain = spawn_with(&[plugin], &HostIdentity::default(), {
             let mut timeouts = Timeouts::default();
             timeouts.control = Duration::from_millis(500);

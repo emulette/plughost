@@ -394,7 +394,7 @@ fn host_bypass_of_a_mono_to_stereo_slot_puts_its_input_on_both_sides() {
 #[ignore = "needs helper and the latency-overflow fixture (.ps1 or .sh build scripts)"]
 fn excess_latency_refuses_host_bypass_but_not_preparation() {
     // The fixture reports a latency of u32::MAX samples, whose delay no chain can reserve.
-    let overflow = support::delay_variant(PluginFormat::Vst3, "latency-overflow", 7);
+    let overflow = support::delay_variant(PluginFormat::Vst3, "latency-overflow");
     let mut chain = spawn(&[overflow]);
     prepare(&mut chain);
     let refused = |result: Result<(), Error>| match result.unwrap_err() {
@@ -411,7 +411,6 @@ fn excess_latency_refuses_host_bypass_but_not_preparation() {
         &[ChainSlot::new(support::delay_variant(
             PluginFormat::Vst3,
             "latency-overflow",
-            7,
         ))
         .with_host_bypass(true)],
         &SpawnOptions::new(HostIdentity::default(), Timeouts::default()),

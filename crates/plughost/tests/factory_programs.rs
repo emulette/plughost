@@ -89,7 +89,7 @@ fn failed_factory_program_selection_preserves_live_delay_history() {
 fn a_factory_program_is_selected_when_the_controller_refuses_every_write() {
     // The controller answers `kResultFalse` to every `setParamNormalized`; the program change
     // still reaches the processor.
-    let mut chain = spawn(&[delay_variant(PluginFormat::Vst3, "refuse-writes", 0x28)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Vst3, "refuse-writes")]);
     prepare(&mut chain);
     let presets = chain.factory_presets(0).unwrap();
     assert_eq!(presets[1].name, "Quarter");

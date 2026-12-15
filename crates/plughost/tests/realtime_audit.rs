@@ -151,7 +151,7 @@ fn the_realtime_callback_allocates_nothing() {
     // output once the helper catches up.
     let mut stall = support::stall::Stall::new();
     let mut chain = spawn_with(
-        &[delay_variant(PluginFormat::Clap, "stall-in-process", 0x18)],
+        &[delay_variant(PluginFormat::Clap, "stall-in-process")],
         &stall.identity(),
         Timeouts::default(),
     );
@@ -176,7 +176,7 @@ fn the_realtime_callback_allocates_nothing() {
     // A stalled plugin misses outputs and then fills the ring.
     let mut stall = support::stall::Stall::new();
     let mut chain = spawn_with(
-        &[delay_variant(PluginFormat::Clap, "stall-in-process", 0x18)],
+        &[delay_variant(PluginFormat::Clap, "stall-in-process")],
         &stall.identity(),
         Timeouts::default(),
     );
@@ -312,7 +312,7 @@ fn the_realtime_callback_allocates_nothing() {
         let mut chain = spawn_with(
             &[
                 routing(PluginFormat::Clap),
-                delay_variant(PluginFormat::Clap, "stall-in-process", 0x18),
+                delay_variant(PluginFormat::Clap, "stall-in-process"),
             ],
             &stall.identity(),
             Timeouts::default(),
@@ -377,7 +377,7 @@ fn the_realtime_callback_allocates_nothing() {
 
     // A VST3 effect reads notes, a mapped controller and automation, and with MIDI learn on the
     // helper passes a controller its MIDI mapping does not assign to its MIDI learn.
-    let mut chain = spawn(&[delay_variant(PluginFormat::Vst3, "midi-learn", 0x2C)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Vst3, "midi-learn")]);
     prepare(&mut chain);
     let config = RealtimeConfig::new(QUANTUM).with_midi_learn(true);
     let mut endpoint = chain.realtime_endpoint(&config).unwrap();

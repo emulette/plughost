@@ -257,7 +257,7 @@ fn a_latency_change_starts_a_new_generation() {
     /// The latency the `latency-change` variant announces and takes once it has processed 2,400
     /// frames.
     const CHANGED: usize = 2 * LATENCY;
-    let plugin = delay_variant(PluginFormat::Vst3, "latency-change", 0xE);
+    let plugin = delay_variant(PluginFormat::Vst3, "latency-change");
     let mut chain = prepared(&plugin, None);
     let fresh = chain.save_state(0, StatePurpose::Project).unwrap();
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
@@ -350,7 +350,7 @@ fn a_latency_change_starts_a_new_generation() {
 fn a_resync_after_an_overflow_plays_the_offline_output_without_a_stop() {
     let mut stall = support::stall::Stall::new();
     let mut chain = spawn_with(
-        &[delay_variant(PluginFormat::Clap, "stall-in-process", 0x18)],
+        &[delay_variant(PluginFormat::Clap, "stall-in-process")],
         &stall.identity(),
         Timeouts::default(),
     );
@@ -403,7 +403,7 @@ fn a_missed_outputs_events_arrive_at_offset_0_of_a_later_callback_and_are_counte
     let mut stall = support::stall::Stall::new();
     let mut chain = spawn_with(
         &[
-            delay_variant(PluginFormat::Clap, "stall-in-process", 0x18),
+            delay_variant(PluginFormat::Clap, "stall-in-process"),
             routing(PluginFormat::Clap),
         ],
         &stall.identity(),

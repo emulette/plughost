@@ -290,7 +290,7 @@ fn chains_of_mixed_formats_render_aligned_output() {
 #[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn a_crash_releasing_an_instance_replaced_by_preparation_names_its_slot() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let crashing = delay_variant(format, "crash-on-destroy", 0x15);
+        let crashing = delay_variant(format, "crash-on-destroy");
         let mut chain = spawn(&[again(), crashing.clone()]);
         if format == PluginFormat::Clap {
             // CLAP activates the same instance again, and replaces it only when it will not: at
@@ -318,7 +318,7 @@ fn a_crash_releasing_an_instance_replaced_by_preparation_names_its_slot() {
 #[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn a_crash_names_the_slot_and_the_chain_can_recover() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let crashing = delay_variant(format, "crash-in-process", 2);
+        let crashing = delay_variant(format, "crash-in-process");
         let mut chain = spawn(&[again(), crashing]);
         prepare(&mut chain);
         match try_process_block(&mut chain, &signal(512)) {
@@ -347,7 +347,7 @@ fn a_hang_times_out_and_names_the_slot() {
     };
     // The CLAP fixture keeps logging while it hangs, which must not extend the timeout.
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let hanging = delay_variant(format, "hang-in-process", 3);
+        let hanging = delay_variant(format, "hang-in-process");
         let mut chain = spawn_with(&[hanging], &HostIdentity::default(), timeouts);
         prepare(&mut chain);
         let started = Instant::now();
@@ -376,7 +376,7 @@ fn a_call_held_up_by_a_plugin_is_cancelled_from_another_thread() {
         timeouts
     };
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let hanging = delay_variant(format, "hang-in-process", 3);
+        let hanging = delay_variant(format, "hang-in-process");
         let mut chain = spawn_with(&[hanging], &HostIdentity::default(), timeouts);
         prepare(&mut chain);
         let canceller = chain.canceller();
@@ -424,7 +424,7 @@ fn a_start_held_up_by_a_plugin_is_cancelled_with_a_canceller_made_before() {
         })
     };
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let hanging = ChainSlot::from(delay_variant(format, "hang-on-scan", 5));
+        let hanging = ChainSlot::from(delay_variant(format, "hang-on-scan"));
         let mut options = SpawnOptions::new(HostIdentity::default(), timeouts);
         let canceller = ChainCanceller::new();
         options.canceller = Some(canceller.clone());
@@ -514,7 +514,7 @@ fn the_load_timeout_applies_to_each_plugin_of_a_chain() {
         timeouts
     };
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let slow = delay_variant(format, "slow-load", 0x1B);
+        let slow = delay_variant(format, "slow-load");
         // macOS checks a newly built module the first time any process loads it, which takes
         // seconds while parallel tests load others; load it once so no slot's deadline pays that.
         drop(spawn(std::slice::from_ref(&slow)));
@@ -539,7 +539,7 @@ fn the_load_timeout_applies_to_each_plugin_of_a_chain() {
 fn blocks_keep_processing_while_a_plugin_holds_up_the_main_thread() {
     let mut stall = support::stall::Stall::new();
     let mut chain = spawn_with(
-        &[delay_variant(PluginFormat::Clap, "stall-main-thread", 9)],
+        &[delay_variant(PluginFormat::Clap, "stall-main-thread")],
         &stall.identity(),
         {
             let mut timeouts = Timeouts::default();
@@ -579,7 +579,7 @@ fn a_plugin_holding_up_the_idle_main_thread_is_named_when_a_request_times_out() 
     let mut chain = spawn_with(
         &[
             delay(PluginFormat::Clap),
-            delay_variant(PluginFormat::Clap, "stall-main-thread", 9),
+            delay_variant(PluginFormat::Clap, "stall-main-thread"),
         ],
         &stall.identity(),
         {
@@ -609,7 +609,7 @@ fn taking_changes_waits_for_the_main_thread_as_long_as_a_control_request() {
         timeouts
     };
     let mut chain = spawn_with(
-        &[delay_variant(PluginFormat::Clap, "stall-main-thread", 9)],
+        &[delay_variant(PluginFormat::Clap, "stall-main-thread")],
         &stall.identity(),
         timeouts,
     );

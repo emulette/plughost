@@ -60,7 +60,7 @@ fn wrong_threads(chain: &mut Chain) -> Vec<String> {
 #[test]
 #[ignore = "needs helper and the thread-check fixture (.ps1 or .sh build scripts)"]
 fn the_helper_calls_each_clap_function_on_its_thread() {
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "thread-check", 0xF)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "thread-check")]);
     // Edits reach an inactive plugin with a flush on the main thread.
     chain.set_parameter(0, GAIN, 0.5).unwrap();
     chain.parameters(0).unwrap();
@@ -97,7 +97,7 @@ fn the_helper_calls_each_clap_function_on_its_thread() {
 fn the_helper_scans_clap_ports_only_while_the_plugin_is_inactive() {
     // The fixture counts audio and note port scans between its activation and deactivation.
     const ACTIVE_PORT_SCANS: u64 = 20;
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "thread-check", 0xF)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "thread-check")]);
     let inactive = (
         chain.audio_buses(0).unwrap(),
         chain.event_ports(0).unwrap(),

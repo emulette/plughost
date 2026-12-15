@@ -22,7 +22,7 @@ fn check(error: Error, expected: FailureKind, slot: usize) {
 #[test]
 #[ignore = "needs scripts/build-helper.ps1 and scripts/build-test-plugins.ps1 (or .sh)"]
 fn a_reset_that_fails_partway_leaves_the_chain_to_be_prepared_again() {
-    let failing = delay_variant(PluginFormat::Vst3, "reset-failure", 0x1C);
+    let failing = delay_variant(PluginFormat::Vst3, "reset-failure");
     let mut chain = spawn(&[delay(PluginFormat::Vst3), failing]);
     prepare(&mut chain);
     support::block(&mut chain, 512, 0.25);
@@ -57,7 +57,7 @@ fn a_reset_that_fails_partway_leaves_the_chain_to_be_prepared_again() {
 #[test]
 #[ignore = "needs scripts/build-helper.ps1 and scripts/build-test-plugins.ps1 (or .sh)"]
 fn overflowing_chain_latency_is_reported_without_losing_the_helper() {
-    let plugin = delay_variant(PluginFormat::Vst3, "latency-overflow", 7);
+    let plugin = delay_variant(PluginFormat::Vst3, "latency-overflow");
     let mut chain = spawn(&[plugin.clone(), plugin]);
     let config = chain
         .main_bus_config(48_000.0, 512, Layout::Stereo, &[Layout::Stereo; 2])

@@ -65,18 +65,26 @@ pub fn fixture(format: PluginFormat, name: &str, class_id: &str) -> PluginRef {
     }
 }
 
-/// A variant of the delay fixture. Variant 1 is the plain delay, and each variant is a bundle
-/// named `plughost-test-<name>` with class ID `0x79000000 + variant`.
-pub fn delay_variant(format: PluginFormat, name: &str, variant: u32) -> PluginRef {
+/// A variant of the delay fixture: the bundle `plughost-test-<name>`, with the class ID the
+/// fixture's variant list gives that module name.
+pub fn delay_variant(format: PluginFormat, name: &str) -> PluginRef {
+    const VARIANTS: &str = include_str!("../../../../test-plugins/delay/src/variant.rs");
+    let module = format!("plughost-test-{name}");
+    let class = VARIANTS
+        .split_once(&format!("\"{module}\","))
+        .and_then(|(_, after)| after.trim_start().strip_prefix("0x"))
+        .and_then(|after| after.split(',').next())
+        .and_then(|hex| u32::from_str_radix(&hex.replace('_', ""), 16).ok())
+        .unwrap_or_else(|| panic!("no delay variant {name}"));
     let class_id = match format {
-        PluginFormat::Vst3 => format!("706C7567686F737444656C61{:08X}", 0x7900_0000 + variant),
-        _ => format!("com.studio.plughost.test-delay.{:x}", 0x7900_0000 + variant),
+        PluginFormat::Vst3 => format!("706C7567686F737444656C61{class:08X}"),
+        _ => format!("com.studio.plughost.test-delay.{class:x}"),
     };
-    fixture(format, &format!("plughost-test-{name}"), &class_id)
+    fixture(format, &module, &class_id)
 }
 
 pub fn delay(format: PluginFormat) -> PluginRef {
-    delay_variant(format, "delay", 1)
+    delay_variant(format, "delay")
 }
 
 pub fn routing(format: PluginFormat) -> PluginRef {

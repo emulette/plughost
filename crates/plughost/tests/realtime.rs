@@ -459,7 +459,7 @@ fn a_callback_of_another_size_resyncs_until_the_endpoint_restarts() {
 fn the_completion_times_count_the_quanta_the_callback_missed() {
     let mut stall = support::stall::Stall::new();
     let mut chain = spawn_with(
-        &[delay_variant(PluginFormat::Clap, "stall-in-process", 0x18)],
+        &[delay_variant(PluginFormat::Clap, "stall-in-process")],
         &stall.identity(),
         Timeouts::default(),
     );
@@ -501,7 +501,7 @@ fn the_processing_time_is_the_plugins_and_leaves_out_the_helpers_wake_up() {
     /// The fixture spins this long in every process call.
     const BUSY_FOR: Duration = Duration::from_millis(1);
     const CALLBACKS: usize = 200;
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "busy-process", 0x2D)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "busy-process")]);
     prepare(&mut chain);
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
     let (mut processing, mut completion) = (Vec::new(), Vec::new());
@@ -550,7 +550,7 @@ fn the_processing_time_is_the_plugins_and_leaves_out_the_helpers_wake_up() {
 fn a_stalled_plugin_misses_overflows_and_recovers_after_a_restart() {
     let mut stall = support::stall::Stall::new();
     let mut chain = spawn_with(
-        &[delay_variant(PluginFormat::Clap, "stall-in-process", 0x18)],
+        &[delay_variant(PluginFormat::Clap, "stall-in-process")],
         &stall.identity(),
         Timeouts::default(),
     );
@@ -625,7 +625,7 @@ fn a_stalled_plugin_misses_overflows_and_recovers_after_a_restart() {
 fn a_slow_state_save_does_not_hold_up_the_endpoint() {
     let mut stall = support::stall::Stall::new();
     let mut chain = spawn_with(
-        &[delay_variant(PluginFormat::Vst3, "stall-in-state", 0x19)],
+        &[delay_variant(PluginFormat::Vst3, "stall-in-state")],
         &stall.identity(),
         Timeouts::default(),
     );
@@ -716,7 +716,7 @@ fn only_an_endpoint_with_midi_learn_passes_unassigned_controllers_to_it() {
         Event::control_change(0, 0, 7, 64),
         Event::control_change(1, 3, 20, 10),
     ]);
-    let mut chain = spawn(&[delay_variant(PluginFormat::Vst3, "midi-learn", 0x2C)]);
+    let mut chain = spawn(&[delay_variant(PluginFormat::Vst3, "midi-learn")]);
     prepare(&mut chain);
     let offline = |chain: &mut Chain| {
         let input = sine(0);
