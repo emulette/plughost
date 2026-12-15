@@ -42,7 +42,7 @@ for variant in delay crash-in-process hang-in-process crash-on-scan hang-on-scan
     meters transport slow-process repaint lying-size block-steps hot dc endless \
     crash-on-truncated-state resizable refuse-writes unrecoverable block-start-automation \
     unseeded-noise midi-learn busy-process support-folder square subnormal-cost sleepwalk \
-    slotted-choice faint-steps; do
+    slotted-choice faint-steps ringing; do
     for extension in vst3 clap; do
         package "$root/target/release/libplughost_test_delay.dylib" "plughost-test-$variant" "$extension"
     done

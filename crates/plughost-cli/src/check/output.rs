@@ -4,7 +4,9 @@
 
 use plughost::{Event, Events, RenderOptions, Tail, TailPolicy, render};
 
-use super::items::{Outcome, RATE, RESIDUE_LIMIT, tail};
+use plughost_core::internal::SILENCE;
+
+use super::items::{Outcome, RATE, tail};
 use super::session::{BLOCK, ItemError, Session, finite, peak, prepare, process_blocks, tones};
 use crate::errors::{DC_OFFSET, ENDLESS_OUTPUT, NO_AUDIO, NON_FINITE, TOO_LOUD};
 
@@ -16,6 +18,10 @@ const DC_LIMIT: f64 = 0.01;
 const MAX_TAIL_SECONDS: f64 = 10.0;
 /// The silence processed after the reported tail.
 const AFTER_TAIL_SECONDS: f64 = 1.0;
+/// How far below the output's peak a reported tail ends, 60 dB: the decay of a reverb's RT60, the
+/// longest that plugins report a tail by. A decay is at its loudest where the tail ends, so the
+/// second after it stays below this, and never below -96 dBFS, rendering's silence.
+const TAIL_DECAY: f64 = 1e-3;
 
 fn dbfs(level: f64) -> f64 {
     20.0 * level.log10()
@@ -94,7 +100,7 @@ pub fn output(session: &mut Session) -> Result<Outcome, ItemError> {
                     dbfs(after)
                 )));
             }
-            if after > RESIDUE_LIMIT {
+            if after > (TAIL_DECAY * loudest).max(SILENCE) {
                 warnings.push(format!(
                     "{ENDLESS_OUTPUT}: peak {after:.2e} in the {AFTER_TAIL_SECONDS} s of silence after its tail of {}",
                     tail(reported)

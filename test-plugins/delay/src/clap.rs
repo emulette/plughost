@@ -172,7 +172,11 @@ impl DefaultPluginFactory for TestPlugin {
                 .map(|s| s.map(|s| s.to_bytes().to_vec()).unwrap_or_default()),
             saved_context: AtomicU32::new(0),
             loaded_context: AtomicU32::new(0),
-            tail: AtomicU32::new(0),
+            tail: AtomicU32::new(if variant() == Variant::Ringing {
+                LATENCY as u32 + crate::RING_SAMPLES
+            } else {
+                0
+            }),
             restart_mode: AtomicU32::new(0),
             restart_later: AtomicBool::new(false),
             activated: AtomicBool::new(false),
@@ -1084,6 +1088,8 @@ pub struct Processor<'a> {
     start_attempted: bool,
     /// The `subnormal-cost` variant's decaying level of its input.
     level: f32,
+    /// The `ringing` variant's last output of each channel.
+    rings: [f32; 2],
 }
 
 impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
@@ -1118,6 +1124,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
         shared.active.store(true, Ordering::Relaxed);
         Ok(Processor {
             level: 0.0,
+            rings: [0.0; 2],
             start_attempted: false,
             rate: config.sample_rate,
             log: host.get_extension(),
@@ -1255,8 +1262,11 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
             let Some(channels) = port.channels()?.into_f32() else {
                 continue;
             };
-            for (channel, (pair, line)) in
-                channels.into_iter().zip(self.lines.iter_mut()).enumerate()
+            for (channel, ((pair, line), ring)) in channels
+                .into_iter()
+                .zip(self.lines.iter_mut())
+                .zip(self.rings.iter_mut())
+                .enumerate()
             {
                 let mut index = 0;
                 let probe = self.shared.probe.load(Ordering::Relaxed) != 0;
@@ -1318,6 +1328,10 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                         }
                         Variant::UnseededNoise => out + crate::NOISE_LEVEL * noise(),
                         Variant::Square => out * out,
+                        Variant::Ringing => {
+                            *ring = out + crate::RING_FEEDBACK * *ring;
+                            *ring
+                        }
                         _ => out,
                     }
                 };
@@ -1378,6 +1392,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 line.iter_mut().for_each(|sample| *sample = 0.0);
             }
             self.level = 0.0;
+            self.rings = [0.0; 2];
         }
     }
 }

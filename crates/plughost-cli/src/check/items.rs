@@ -26,9 +26,11 @@ pub const RATES: [f64; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 
 pub const RATE: f64 = 48_000.0;
 /// Plugins may store normalized values with reduced precision.
 const TOLERANCE: f64 = 1e-3;
-/// Output peak after reset that still counts as cleared, unless the plugin's idle output is
-/// louder.
-pub const RESIDUE_LIMIT: f64 = 1e-4;
+/// Output peak after reset that still counts as cleared, -80 dBFS, unless the plugin's idle output
+/// is louder. A plugin that keeps its audio through a reset plays on the tones it held, at up to
+/// -12 dBFS, 68 dB above this; one that clears it plays its idle output, allowed twice over. With
+/// that gap the value does not decide the outcome.
+const RESIDUE_LIMIT: f64 = 1e-4;
 /// Bypassed output may differ from its input by float rounding alone.
 const BYPASS_TOLERANCE: f64 = 1e-6;
 /// Parameters edited, one after another, until one is restored from the saved state.

@@ -108,8 +108,9 @@ Runs each class of the target through its format's own API:
   processes on whatever the status says. It is skipped for other formats, which have no process
   status.
 - **output** fails a peak at +24 dBFS or above. It warns of a channel whose mean is 0.01 (-40 dBFS)
-  or more away from zero, and of output above -80 dBFS in the second of silence after the reported
-  tail (not checked for an infinite tail or one over ten seconds).
+  or more away from zero, and of output in the second of silence after the reported tail more than
+  60 dB below its peak, where a tail measured as a reverb's RT60 ends, and above -96 dBFS (not
+  checked for an infinite tail or one over ten seconds).
 - **state file** restores the `--state` file into a new instance, saves that instance's state and
   restores it into another. It passes when the two have the same parameter values, or where those
   differ, the same output. Use it to check that a new build restores old sessions. A file of

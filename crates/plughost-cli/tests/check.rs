@@ -349,6 +349,9 @@ fn output_that_depends_on_block_sizes_or_harms_ears_is_reported() {
     // recursive path may.
     let (_, faint) = report("plughost-test-faint-steps.clap");
     assert_eq!(statuses(&faint, "block sizes"), ["passed"], "{faint:#}");
+    // `ringing` reports the tail in which it falls 60 dB, and rings on below that after it.
+    let (_, ringing) = report("plughost-test-ringing.clap");
+    assert_eq!(statuses(&ringing, "output"), ["passed"], "{ringing:#}");
     // Warnings leave the check passed.
     for (bundle, name, warned) in [
         (
