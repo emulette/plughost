@@ -98,6 +98,8 @@ fn a_quantum_travels_to_the_worker_and_back_with_its_events() {
             &[],
             Finished {
                 latency: 32,
+                latency_changed: true,
+                restart_required: true,
                 tail: Tail::Samples(64),
                 refused: 3,
             },
@@ -112,6 +114,8 @@ fn a_quantum_travels_to_the_worker_and_back_with_its_events() {
         Some((
             Outcome::Done {
                 latency: 32,
+                latency_changed: true,
+                restart_required: true,
                 tail: Tail::Samples(64),
                 refused: 3,
                 ..
@@ -162,6 +166,8 @@ fn output_events_beyond_the_readers_room_are_counted_instead() {
             &[],
             Finished {
                 latency: 32,
+                latency_changed: false,
+                restart_required: false,
                 tail: Tail::Samples(64),
                 refused: 0,
             },
@@ -209,6 +215,8 @@ fn a_lane_is_reused_only_after_its_previous_quantum_completed() {
             &[],
             Finished {
                 latency: 0,
+                latency_changed: false,
+                restart_required: false,
                 tail: Tail::Samples(0),
                 refused: 0,
             },
@@ -275,6 +283,8 @@ fn completions_after_their_deadline_are_counted_late() {
             &[],
             Finished {
                 latency: 0,
+                latency_changed: false,
+                restart_required: false,
                 tail: Tail::Samples(0),
                 refused: 0,
             },
@@ -314,6 +324,8 @@ fn completions_sum_their_times_and_keep_the_longest() {
                 &[],
                 Finished {
                     latency: 0,
+                    latency_changed: false,
+                    restart_required: false,
                     tail: Tail::Samples(0),
                     refused: 0,
                 },
@@ -453,6 +465,8 @@ fn a_new_generation_reads_and_frees_only_its_own_quanta() {
                 &[],
                 Finished {
                     latency: 0,
+                    latency_changed: false,
+                    restart_required: false,
                     tail: Tail::Samples(0),
                     refused: 0,
                 },
@@ -500,6 +514,8 @@ fn a_resync_numbers_the_adopted_generation_from_one() {
             &[],
             Finished {
                 latency: 0,
+                latency_changed: false,
+                restart_required: false,
                 tail: Tail::Samples(0),
                 refused: 0,
             },
@@ -542,6 +558,8 @@ fn a_resync_numbers_the_adopted_generation_from_one() {
             &[],
             Finished {
                 latency: 0,
+                latency_changed: false,
+                restart_required: false,
                 tail: Tail::Samples(0),
                 refused: 0,
             },

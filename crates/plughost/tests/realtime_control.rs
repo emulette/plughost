@@ -261,8 +261,14 @@ fn a_latency_change_starts_a_new_generation() {
     let mut chain = prepared(&plugin, None);
     let fresh = chain.save_state(0, StatePurpose::Project).unwrap();
     let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM));
+    // The plugin announces its new latency in the quantum that reaches 2,400 frames, the
+    // nineteenth, which the twentieth callback plays; the endpoint says so and keeps its
+    // alignment.
     for index in 0..20 {
         callback(&chain, &mut endpoint, &sine(index));
+        let status = chain.realtime_status().unwrap();
+        assert_eq!(status.latency_changed, index >= 19, "callback {index}");
+        assert_eq!(status.latency, (LATENCY + QUANTUM) as u32);
     }
     // The resync's reset applies the announced latency, which the new generation reports.
     assert_eq!(chain.resync_realtime().unwrap(), (CHANGED + QUANTUM) as u32);
@@ -278,7 +284,10 @@ fn a_latency_change_starts_a_new_generation() {
     }
     assert!(delayed(&old_outputs, &old_inputs, CHANGED));
     let status = chain.realtime_status().unwrap();
-    assert!(status.running && !status.resync, "{status:?}");
+    assert!(
+        status.running && !status.resync && !status.latency_changed,
+        "{status:?}"
+    );
     assert_eq!(status.latency, (CHANGED + QUANTUM) as u32);
 
     // A fresh instance has the first latency again. The callbacks go on while the slot is
@@ -659,9 +668,15 @@ fn a_slot_prepared_again_drops_its_restart_request() {
         assert_eq!(callback(&chain, &mut endpoint, &sine(index)).0, PROCESSED);
     }
     assert!(restart_required(&mut chain));
+    assert!(chain.realtime_status().unwrap().restart_required);
     settle(&chain);
     chain.reprepare_slot(0).unwrap();
     assert!(!restart_required(&mut chain));
+    // The first callback after it plays the quantum the old activation processed.
+    for index in [100, 101] {
+        callback(&chain, &mut endpoint, &sine(index));
+    }
+    assert!(!chain.realtime_status().unwrap().restart_required);
     settle(&chain);
     serve(&mut endpoint, &sine(4), &restart, &Events::new());
     for index in 5..9 {

@@ -182,6 +182,16 @@ pub struct RealtimeStatus {
     /// The endpoint's whole latency in frames: the chain's latency the helper last reported,
     /// plus `latency * quantum`.
     pub latency: u32,
+    /// A VST3 plugin or an Audio Unit had reported a new latency by the output last played. The
+    /// endpoint keeps the alignment it started with until [`crate::Chain::resync_realtime`]
+    /// applies the new latency. [`crate::Chain::take_changes`] names the slot. The flag clears
+    /// when a generation starts.
+    pub latency_changed: bool,
+    /// A plugin had asked to be prepared again by the output last played, as a CLAP plugin does
+    /// to change its latency. The endpoint keeps the plugin's activation until
+    /// [`crate::Chain::reprepare_slot`] prepares the slot that
+    /// [`crate::Chain::take_changes`] names.
+    pub restart_required: bool,
     /// While quanta the callback submitted are not all completed, the time since the helper's
     /// worker last completed one, or since the endpoint started, or was recovered, when the
     /// worker has completed none since; zero while none are outstanding or the endpoint is not
@@ -240,6 +250,11 @@ pub(crate) struct State {
     late_events: AtomicU64,
     /// The chain's latency the helper last reported.
     latency: AtomicU32,
+    /// Whether a plugin reported a latency the chain does not apply yet, with the output last
+    /// played.
+    latency_changed: AtomicBool,
+    /// Whether a plugin asked to be prepared again, with the output last played.
+    restart_required: AtomicBool,
     /// The dry path's delay for the current generation, in frames.
     dry_delay: AtomicU64,
     dry: mailbox::Mailbox<dry::DryDelay>,
@@ -299,6 +314,8 @@ impl State {
             dropped_events: load(&self.dropped_events),
             late_events: load(&self.late_events),
             latency: self.latency.load(Ordering::Relaxed).saturating_add(added),
+            latency_changed: self.latency_changed.load(Ordering::Relaxed),
+            restart_required: self.restart_required.load(Ordering::Relaxed),
             stalled,
         }
     }
@@ -312,6 +329,8 @@ impl State {
     /// adopted it.
     pub(crate) fn start(&self, generation: u64, latency: u32, dry_delay: u64) {
         self.latency.store(latency, Ordering::Relaxed);
+        self.latency_changed.store(false, Ordering::Relaxed);
+        self.restart_required.store(false, Ordering::Relaxed);
         self.dry_delay.store(dry_delay, Ordering::Relaxed);
         self.resync.store(false, Ordering::Relaxed);
         self.generation.store(generation, Ordering::Release);

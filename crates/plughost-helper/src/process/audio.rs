@@ -34,6 +34,19 @@ impl Failed {
     }
 }
 
+/// The chain's timing after a block.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ChainTiming {
+    /// The latency the chain aligns to.
+    pub latency: u32,
+    pub tail: plughost_core::render::Tail,
+    /// A plugin reported a new latency, which the chain applies when it is prepared again or
+    /// reset.
+    pub latency_changed: bool,
+    /// A plugin asked to be prepared again, which a realtime lane defers.
+    pub restart_required: bool,
+}
+
 /// Where a block's result goes: the reply to the application's request, or a realtime lane.
 pub(super) trait Sink {
     /// The block failed in `slot`, or in the chain, after DSP may have advanced.
@@ -48,8 +61,7 @@ pub(super) trait Sink {
         output: &[&[f32]],
         events: &Events,
         slot_events: &[Events],
-        latency: u32,
-        tail: plughost_core::render::Tail,
+        timing: ChainTiming,
         refused: &[u64],
     ) -> io::Result<()>;
     fn complete_f64(
@@ -57,8 +69,7 @@ pub(super) trait Sink {
         output: &[&[f64]],
         events: &Events,
         slot_events: &[Events],
-        latency: u32,
-        tail: plughost_core::render::Tail,
+        timing: ChainTiming,
         refused: &[u64],
     ) -> io::Result<()>;
 }
@@ -77,8 +88,7 @@ trait WireSample: Sample + Add<Output = Self> + Mul<Output = Self> + From<f32> {
         output: &[&[Self]],
         events: &Events,
         slot_events: &[Events],
-        latency: u32,
-        tail: plughost_core::render::Tail,
+        timing: ChainTiming,
         refused: &[u64],
         sink: &mut dyn Sink,
     ) -> io::Result<()>;
@@ -101,12 +111,11 @@ macro_rules! wire_sample {
                 output: &[&[Self]],
                 events: &Events,
                 slot_events: &[Events],
-                latency: u32,
-                tail: plughost_core::render::Tail,
+                timing: ChainTiming,
                 refused: &[u64],
                 sink: &mut dyn Sink,
             ) -> io::Result<()> {
-                sink.$finish(output, events, slot_events, latency, tail, refused)
+                sink.$finish(output, events, slot_events, timing, refused)
             }
         }
     };
@@ -340,6 +349,20 @@ fn run<S: WireSample>(
             Err((slot, failure)) => return sink.fail(Some(slot), failure),
         }
     };
+    let timing = ChainTiming {
+        latency: state.plan.latency(),
+        tail,
+        latency_changed: state
+            .storage
+            .timings
+            .iter()
+            .any(|timing| timing.latency_changed),
+        restart_required: state
+            .storage
+            .timings
+            .iter()
+            .any(|timing| timing.restart_required),
+    };
     // The outputs' ledgers follow only what a completed block delivers.
     state
         .events_plan
@@ -355,8 +378,7 @@ fn run<S: WireSample>(
                 output,
                 &state.event_buffers.output,
                 &state.event_buffers.slot_outputs,
-                state.plan.latency(),
-                tail,
+                timing,
                 &state.event_buffers.refused,
                 sink,
             )

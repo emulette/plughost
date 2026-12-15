@@ -14,7 +14,6 @@ use std::time::Duration;
 
 use plughost_core::ipc::AudioSamples;
 use plughost_core::ipc::shared::realtime::{Control, Finished, Quantum, Ring};
-use plughost_core::render::Tail;
 use plughost_core::{AutomationEvent, Events, Failure, FailureKind, InputError, MAX_BLOCK_EVENTS};
 
 use super::{Command, HandBack, Pipeline, Work, audio};
@@ -255,13 +254,14 @@ impl audio::Sink for Lane<'_> {
         output: &[&[f32]],
         events: &Events,
         slot_events: &[Events],
-        latency: u32,
-        tail: Tail,
+        timing: audio::ChainTiming,
         refused: &[u64],
     ) -> io::Result<()> {
         let finished = Finished {
-            latency,
-            tail,
+            latency: timing.latency,
+            latency_changed: timing.latency_changed,
+            restart_required: timing.restart_required,
+            tail: timing.tail,
             refused: refused.iter().sum(),
         };
         self.ring
@@ -273,13 +273,14 @@ impl audio::Sink for Lane<'_> {
         output: &[&[f64]],
         events: &Events,
         slot_events: &[Events],
-        latency: u32,
-        tail: Tail,
+        timing: audio::ChainTiming,
         refused: &[u64],
     ) -> io::Result<()> {
         let finished = Finished {
-            latency,
-            tail,
+            latency: timing.latency,
+            latency_changed: timing.latency_changed,
+            restart_required: timing.restart_required,
+            tail: timing.tail,
             refused: refused.iter().sum(),
         };
         self.ring

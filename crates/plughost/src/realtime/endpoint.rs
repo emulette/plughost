@@ -456,6 +456,8 @@ impl RealtimeEndpoint {
             Ok(Some((
                 Outcome::Done {
                     latency,
+                    latency_changed,
+                    restart_required,
                     elapsed,
                     processing,
                     refused,
@@ -502,6 +504,12 @@ impl RealtimeEndpoint {
                     .dropped_events
                     .fetch_add(dropped, Ordering::Relaxed);
                 self.state.latency.store(latency, Ordering::Relaxed);
+                self.state
+                    .latency_changed
+                    .store(latency_changed, Ordering::Relaxed);
+                self.state
+                    .restart_required
+                    .store(restart_required, Ordering::Relaxed);
                 self.play(output);
                 if level(output, 0..frames).non_finite.is_some() {
                     State::count(&self.state.non_finite_outputs);

@@ -195,6 +195,12 @@ When `events` come from a MIDI input device, `RealtimeConfig::new(QUANTUM).with_
 lets a VST3 plugin learn a knob: the MIDI controllers its MIDI mapping does not assign reach its
 MIDI learn. Leave it off for events from a sequence.
 
+A plugin may change its latency while the endpoint runs, which the endpoint does not apply on its
+own: it keeps the alignment it started with. `RealtimeStatus::latency_changed` says that a VST3
+plugin or an Audio Unit reported a new latency, which `Chain::resync_realtime` applies, and
+`RealtimeStatus::restart_required` that a plugin asked to be prepared again, as a CLAP plugin does
+for a new latency, which `Chain::reprepare_slot` does for the slot `Chain::take_changes` names.
+
 [plughost-device](https://crates.io/crates/plughost-device) opens MIDI input and output ports for
 the callback without depending on plughost: each callback takes the messages that arrived during
 the previous quantum, places each with `quantum_offset` at the offset where it arrived, and gives

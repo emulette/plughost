@@ -86,6 +86,10 @@ its arguments, starting with the helper executable.
   crash, timeout, protocol error or cancellation ends the helper; later calls return
   `Error::Crashed` until the application recovers the chain with `recover` or
   `recover_realtime` from a `snapshot()`. `HelperMonitor` observes the process without IPC.
+- **Realtime latency.** The realtime endpoint keeps its alignment when a plugin changes its
+  latency. `RealtimeStatus::latency_changed` (VST3, AU: apply with `Chain::resync_realtime`) and
+  `RealtimeStatus::restart_required` (a restart, as CLAP asks for a new latency: apply with
+  `Chain::reprepare_slot` on the slot `Chain::take_changes` names) say so.
 - **Timeouts.** `Timeouts` bounds loading, control and block processing separately (300, 60 and
   10 seconds by default), and how long a menu that a remote editor's plugin opens stays open without
   a choice (60 seconds). A timeout bounds how long the helper goes without answering, so loading

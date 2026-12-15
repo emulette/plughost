@@ -106,8 +106,7 @@ macro_rules! complete {
             output: &[&[$sample]],
             events: &Events,
             slot_events: &[Events],
-            latency: u32,
-            tail: plughost_core::render::Tail,
+            timing: audio::ChainTiming,
             refused: &[u64],
         ) -> io::Result<()> {
             for (slot, &count) in refused.iter().enumerate() {
@@ -141,8 +140,8 @@ macro_rules! complete {
             self.responder.send(&Response::Processed {
                 submission: self.submission,
                 events: events.len(),
-                latency,
-                tail,
+                latency: timing.latency,
+                tail: timing.tail,
             })
         }
     };

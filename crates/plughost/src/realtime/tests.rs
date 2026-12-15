@@ -240,6 +240,8 @@ fn outputs_with_non_finite_samples_play_and_are_counted() {
         &[],
         Finished {
             latency: 0,
+            latency_changed: false,
+            restart_required: false,
             tail: Tail::Samples(0),
             refused: 0,
         },
@@ -306,6 +308,8 @@ fn a_missed_quantums_events_go_out_with_the_first_callback_after_it_completed() 
             &[],
             Finished {
                 latency: 0,
+                latency_changed: false,
+                restart_required: false,
                 tail: Tail::Samples(0),
                 refused: 0,
             },
@@ -372,6 +376,8 @@ fn chosen_slot_events_arrive_late_and_end_their_notes_apart_from_the_chain_outpu
                 &[slot],
                 Finished {
                     latency: 0,
+                    latency_changed: false,
+                    restart_required: false,
                     tail: Tail::Samples(0),
                     refused: 0,
                 },
@@ -492,6 +498,8 @@ fn a_new_generation_counts_the_events_of_a_missed_quantum_it_drops() {
             &[],
             Finished {
                 latency: 0,
+                latency_changed: false,
+                restart_required: false,
                 tail: Tail::Samples(0),
                 refused: 0,
             },
@@ -572,6 +580,8 @@ fn a_new_generation_counts_a_chosen_slots_events_of_a_missed_quantum_it_drops() 
             ])],
             Finished {
                 latency: 0,
+                latency_changed: false,
+                restart_required: false,
                 tail: Tail::Samples(0),
                 refused: 0,
             },

@@ -66,6 +66,10 @@ const STAMP: usize = 40;
 const STATUS: usize = 48;
 const SLOT: usize = 56;
 const LATENCY: usize = 64;
+/// The bits of the latency word above the latency that mark a latency the chain does not apply
+/// yet and a plugin that asked to be prepared again.
+const LATENCY_CHANGED_BIT: u32 = 32;
+const RESTART_REQUIRED_BIT: u32 = 33;
 /// The output's processing time in [`clock`] ticks.
 const PROCESSING: usize = 72;
 /// The output's events the worker left out because a block's room was full.
@@ -143,11 +147,15 @@ impl Completions {
 /// How the worker finished a quantum.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outcome {
-    /// The output holds the quantum; `latency` and `tail` are the chain's afterwards. The worker
-    /// completed it `elapsed` [`clock`] ticks after its submission, `processing` of them spent
-    /// processing it, and left out `refused` events because a block's room was full.
+    /// The output holds the quantum; `latency` and `tail` are the chain's afterwards,
+    /// `latency_changed` whether a plugin reported a latency the chain does not apply yet, and
+    /// `restart_required` whether a plugin asked to be prepared again. The
+    /// worker completed it `elapsed` [`clock`] ticks after its submission, `processing` of them
+    /// spent processing it, and left out `refused` events because a block's room was full.
     Done {
         latency: u32,
+        latency_changed: bool,
+        restart_required: bool,
         tail: Tail,
         elapsed: u64,
         processing: u64,
@@ -161,10 +169,13 @@ pub enum Outcome {
 }
 
 /// What the worker reports with a completed quantum's output: the chain's `latency` and `tail`
-/// afterwards, and how many events it left out because a block's room was full.
+/// afterwards, whether a plugin reported a latency the chain does not apply yet or asked to be
+/// prepared again, and how many events it left out because a block's room was full.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Finished {
     pub latency: u32,
+    pub latency_changed: bool,
+    pub restart_required: bool,
     pub tail: Tail,
     pub refused: u64,
 }
@@ -606,6 +617,8 @@ impl Ring {
     ) -> io::Result<()> {
         let Finished {
             latency,
+            latency_changed,
+            restart_required,
             tail,
             refused,
         } = finished;
@@ -629,9 +642,12 @@ impl Ring {
         control
             .word(header + STATUS)
             .store(STATUS_DONE, Ordering::Relaxed);
-        control
-            .word(header + LATENCY)
-            .store(u64::from(latency), Ordering::Relaxed);
+        control.word(header + LATENCY).store(
+            u64::from(latency)
+                | u64::from(latency_changed) << LATENCY_CHANGED_BIT
+                | u64::from(restart_required) << RESTART_REQUIRED_BIT,
+            Ordering::Relaxed,
+        );
         control
             .word(header + FRAMES)
             .store(quantum.context.frames as u64, Ordering::Relaxed);
@@ -788,8 +804,12 @@ impl Ring {
             report,
         ) {
             (STATUS_DONE, Report::Done(tail)) => {
-                let latency = u32::try_from(control.word(header + LATENCY).load(Ordering::Relaxed))
-                    .map_err(|_| invalid(BLOCK))?;
+                let word = control.word(header + LATENCY).load(Ordering::Relaxed);
+                let flag = |bit: u32| word >> bit & 1 == 1;
+                let (latency_changed, restart_required) =
+                    (flag(LATENCY_CHANGED_BIT), flag(RESTART_REQUIRED_BIT));
+                let flags = 1 << LATENCY_CHANGED_BIT | 1 << RESTART_REQUIRED_BIT;
+                let latency = u32::try_from(word & !flags).map_err(|_| invalid(BLOCK))?;
                 let submitted = control.header(lane, false) + STAMP;
                 let elapsed = control
                     .word(header + STAMP)
@@ -797,6 +817,8 @@ impl Ring {
                     .saturating_sub(control.word(submitted).load(Ordering::Relaxed));
                 Outcome::Done {
                     latency,
+                    latency_changed,
+                    restart_required,
                     tail,
                     elapsed,
                     processing: control.word(header + PROCESSING).load(Ordering::Relaxed),
