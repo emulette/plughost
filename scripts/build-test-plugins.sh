@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the test plugins, VST3 SDK examples and Audio Unit test bundles the integration tests
 # load into target/test-plugins. The delay and Audio Unit variants are copies of one binary that
-# picks its behavior from its bundle name. For macOS; use build-test-plugins.ps1 on Windows.
+# picks its behavior from its bundle name. With --no-sdk-samples it leaves out the VST3 SDK examples,
+# which take the SDK to build. For macOS; use build-test-plugins.ps1 on Windows.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 # The release profile strips debug information with rust-objcopy, which drops the padding that
@@ -128,6 +129,10 @@ package "$root/target/release/libplughost_test_routing.dylib" plughost-test-rout
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-no-controller vst3
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-forgets-bypass vst3
 
+if [ "${1:-}" = --no-sdk-samples ]; then
+    echo "$out"
+    exit 0
+fi
 vst3sdk="$root/.vst3sdk"
 samples="again again-simple adelay note-expression-synth host-checker utf16-name"
 # The sample plugins built from the pinned SDK are kept here and reused while every one is present;

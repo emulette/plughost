@@ -49,21 +49,9 @@ jobs:
           persist-credentials: false
       - name: Install the pinned toolchain
         run: rustup show
-      - name: Cache the VST3 SDK sample plugins built from the pinned SDK
-        id: vst3-plugins
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .vst3sdk/plugins-3.8.1-build-84
-          key: vst3-plugins-3.8.1-build-84-${{ runner.os }}-${{ hashFiles('scripts/build-test-plugins.sh', 'scripts/build-test-plugins.ps1') }}
-      # The fixture script needs the SDK only to build the sample plugins.
-      - name: Cache the pinned VST3 SDK archive
-        if: steps.vst3-plugins.outputs.cache-hit != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .vst3sdk/vst-sdk.zip
-          key: vst3-sdk-3.8.1-build-84
+      # The consumer checks the repository's own test plugins, not the VST3 SDK examples.
       - name: Build the test plugins
-        run: scripts/build-test-plugins.sh
+        run: scripts/build-test-plugins.sh --no-sdk-samples
       - name: Render with a clean app and helper built from cargo package artifacts
         run: python3 scripts/package-consumer.py
 

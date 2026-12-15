@@ -49,7 +49,7 @@ jobs:
           path: |
             .vst3sdk/plugins-3.8.1-build-84
             .vst3sdk/VST_SDK/vst3sdk/public.sdk/samples/vst/hostchecker/source/logevents.h
-          key: vst3-plugins-logevents-3.8.1-build-84-${{ runner.os }}-${{ hashFiles('scripts/build-test-plugins.sh', 'scripts/build-test-plugins.ps1') }}
+          key: vst3-plugins-logevents-3.8.1-build-84-${{ runner.os }}
       # The fixture script needs the rest of the SDK only to build the sample plugins.
       - name: Cache the pinned VST3 SDK archive
         if: steps.vst3-plugins.outputs.cache-hit != 'true'
