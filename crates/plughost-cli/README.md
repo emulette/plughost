@@ -36,7 +36,8 @@ validate against the file of that release, since a later one may add what the ru
 The output of `check`, `render`, `run`, `scan`, `list` and `params` is `stable`. Within its schema,
 a release only adds fields, and values to the sets a field takes its values from, such as kinds,
 statuses and outcomes: ignore the ones you do not know. Removing or renaming a field, changing a
-field's type or what a value means takes a new schema, and comes only in a release that changes
+field's type or what a value means takes a new schema, except for `check`'s item names (see
+[check](#check)), and comes only in a release that changes
 plughost-cli's minor version while it is 0.x, and its major version from 1.0 on. The other
 commands' output, and that of the MCP session tools other than `params`, which prints what
 `plughost params` does, is not `stable`: any release may change it.
@@ -109,8 +110,8 @@ Runs each class of the target through its format's own API:
   processes on whatever the status says. It is skipped for other formats, which have no process
   status.
 - **output** fails a peak at +24 dBFS or above. It warns of a channel whose mean is 0.01 (-40 dBFS)
-  or more away from zero, and of output in the second of silence after the reported tail more than
-  60 dB below its peak, where a tail measured as a reverb's RT60 ends, and above -96 dBFS (not
+  or more away from zero, and of output in the second of silence after the reported tail louder
+  than both 60 dB below its peak, where a tail measured as a reverb's RT60 ends, and -96 dBFS (not
   checked for an infinite tail or one over ten seconds).
 - **state file** restores the `--state` file into a new instance, saves that instance's state and
   restores it into another. It passes when the two have the same parameter values, or where those

@@ -419,8 +419,8 @@ impl Plugin {
         // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
         // across the call.
         controller_result(unsafe { self.controller.setComponentState(stream_ptr(&component)) })?;
-        // An empty controller state is not passed on, as before 0.2.0: some controllers that
-        // write nothing refuse to read nothing.
+        // An empty controller state is not passed on: some controllers that write nothing refuse
+        // to read nothing.
         if let Some(controller) = state.controller().filter(|state| !state.is_empty()) {
             let stream = MemoryStream::from_bytes(controller, kind);
             // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive

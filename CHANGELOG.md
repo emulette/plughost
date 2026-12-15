@@ -24,7 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `plughost check`'s item names are values of its JSON report: a release may add, remove or rename an item within schema 2 and says so in the changelog, where removing or renaming one took a new schema.
 - `plughost check`'s `editor` item warns of an editor that reports another size than it took for the tiny and huge sizes it asks for, where it failed: hosts ask for sizes near those an editor takes.
 - `plughost check`'s `determinism` item renders 48,017 frames, where it rendered 48,000: an LFO that reset leaves running at a whole number of Hz came back to its phase after a second, so a plugin without latency rendered the same twice.
-- `plughost check`'s `output` item warns of output after the reported tail more than 60 dB below the output's peak, where a tail measured as a reverb's RT60 ends, and above -96 dBFS, where it warned above -80 dBFS: a reverb that reports its RT60 rings on above -80 dBFS after a louder input.
+- `plughost check`'s `output` item warns of output after the reported tail that is louder than 60 dB below the output's peak, where a tail measured as a reverb's RT60 ends, and louder than -96 dBFS, where it warned above -80 dBFS: a reverb that reports its RT60 rings on above -80 dBFS after a louder input.
 - `plughost check`'s `block sizes` and `block automation` items warn when the outputs differ from blocks of 1024 by more than 2^-12 (-72 dB) of their peak, where they warned above 1e-6 (-120 dBFS) as `host bypass` does: a recursive path amplifies a rounding that differs at a block boundary.
 
 ### Fixed

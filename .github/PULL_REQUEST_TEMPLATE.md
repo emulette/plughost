@@ -1,6 +1,6 @@
 ## Summary
 
-<!-- What changes for users, and why. Flag breaking changes, including helper protocol changes. -->
+<!-- What changes for users, and why. Flag breaking changes. -->
 
 Fixes #
 

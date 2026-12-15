@@ -28,7 +28,8 @@ docs.rs; this file covers behaviour that spans several types.
   prints one JSON object on stdout in its command's own schema: `check`'s report, or what each
   other command did, such as what `render` wrote and what `run --seconds <n>` measured. The output
   of `check`, `render`, `run`, `scan`, `list` and `params` is `stable: true`: within its schema a
-  release only adds fields and values, which a reader ignores when it does not know them; the
+  release only adds fields and values, which a reader ignores when it does not know them, but may
+  also remove or rename one of `check`'s items; the
   other commands' is `stable: false`, so any release may change it. With `--json`, the commands but
   `check` also print a failure as an `error` object. `scan` then `list` find installed plugins;
   `params`, `state` and `preset` read and write parameters, state files and presets; `analyze`
