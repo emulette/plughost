@@ -243,7 +243,7 @@ fn peer(name: &str, token: u64) {
                 validations += 1;
                 assert_eq!(validations, 1);
                 assert_eq!(blocks, 0, "all targets must be checked before DSP");
-                assert_eq!(targets, [(0, 0), (0, 1), (0, 77)]);
+                assert_eq!(targets, [(0, 0, false), (0, 1, false), (0, 77, false)]);
                 write
                     .write(&Response::Rejected {
                         slot: Some(0),

@@ -32,6 +32,13 @@ impl Parameter {
         })
     }
 
+    /// A normalized modulation `amount` as CLAP gives it, in the plain units of the range, or
+    /// `None` when the plugin's range is not finite.
+    pub fn plain_amount(&self, amount: f64) -> Option<f64> {
+        let (min, max) = crate::parameter_values::range(self.min, self.max)?;
+        Some(amount * (max - min))
+    }
+
     /// `plain` normalized over the range and clamped to it, or `None` when either is not finite.
     pub fn normalized(&self, plain: f64) -> Option<f64> {
         crate::parameter_values::normalized(plain, self.min, self.max)
@@ -87,6 +94,8 @@ impl ParameterCache {
                             parameter_flags.hidden = flags.contains(ParamInfoFlags::IS_HIDDEN);
                             parameter_flags.bypass = flags.contains(ParamInfoFlags::IS_BYPASS);
                             parameter_flags.list = flags.contains(ParamInfoFlags::IS_ENUM);
+                            parameter_flags.modulatable =
+                                flags.contains(ParamInfoFlags::IS_MODULATABLE);
                             parameter_flags
                         };
                         parameter_info

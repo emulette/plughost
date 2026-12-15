@@ -137,7 +137,7 @@ pub(super) fn process(
     for event in automation {
         let result = pipeline.parameters[event.slot]
             .get(event.change.id)
-            .and_then(|info| info.automation_value(event.change.value));
+            .and_then(|info| info.change_value(&event.change));
         if let Err(error) = result {
             return sink.reject(Some(event.slot), error);
         }

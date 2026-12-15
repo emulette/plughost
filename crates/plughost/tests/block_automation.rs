@@ -168,3 +168,81 @@ fn apple_ramp_matches_independent_control_edits() {
         }
     }
 }
+
+#[test]
+#[ignore = "needs helper and the modulation fixture (.ps1 or .sh build scripts)"]
+fn a_modulation_moves_a_clap_plugin_s_output_from_its_offset_and_leaves_the_value() {
+    let mut chain = spawn(&[support::delay_variant(PluginFormat::Clap, "modulation")]);
+    let gain = chain
+        .parameters(0)
+        .unwrap()
+        .into_iter()
+        .find(|(parameter, _)| parameter.id == 0)
+        .unwrap()
+        .0;
+    assert!(gain.flags.modulatable);
+    // The gain's range doubles, from 0 to 2, so that an amount is shown in the range's units.
+    chain.set_parameter(0, 1, 1.0).unwrap();
+    support::prepare(&mut chain);
+    chain.set_parameter(0, 0, 0.5).unwrap();
+    let modulations = [
+        AutomationEvent::new(0, ParameterChange::modulation(0, 3000, -0.25)),
+        AutomationEvent::new(0, ParameterChange::modulation(0, 5000, 0.0)),
+    ];
+    let input = vec![1.0f32; 8000];
+    let result = render_with_schedule(
+        &mut chain,
+        &[&input, &input],
+        input.len(),
+        &Events::new(),
+        &RenderOptions::new(TailPolicy::Reported, 0.0),
+        &RenderSchedule::default().with_automation(&modulations),
+    )
+    .unwrap();
+    // The fixture applies its gain after its delay, which the render takes off its output.
+    let latency = chain.latency() as usize;
+    for (frame, &sample) in result.channels[0].iter().enumerate() {
+        let expected = if (3000 - latency..5000 - latency).contains(&frame) {
+            0.5
+        } else {
+            1.0
+        };
+        assert!(
+            (f64::from(sample) - expected).abs() < 1e-6,
+            "sample {frame}: {sample} != {expected}"
+        );
+    }
+    assert_eq!(chain.parameter_value(0, 0).unwrap(), Some(0.5));
+}
+
+#[test]
+#[ignore = "needs helper and test plugins"]
+fn a_parameter_that_takes_no_modulation_refuses_it() {
+    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
+        let mut chain = spawn(&[support::delay(format)]);
+        support::prepare(&mut chain);
+        let modulation = [AutomationEvent::new(
+            0,
+            ParameterChange::modulation(0, 0, 0.5),
+        )];
+        let error = render_with_schedule(
+            &mut chain,
+            &[&[0.0f32; 64], &[0.0f32; 64]],
+            64,
+            &Events::new(),
+            &RenderOptions::new(TailPolicy::Reported, 0.0),
+            &RenderSchedule::default().with_automation(&modulation),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                Error::Input {
+                    error: InputError::NotModulatable { id: 0 },
+                    ..
+                }
+            ),
+            "{format:?}: {error:?}"
+        );
+    }
+}

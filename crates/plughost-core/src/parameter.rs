@@ -16,6 +16,9 @@ pub struct ParameterFlags {
     pub list: bool,
     /// This parameter selects a native program.
     pub program_change: bool,
+    /// The plugin takes modulation of this parameter ([`ParameterChange::modulation`]): CLAP's
+    /// `CLAP_PARAM_IS_MODULATABLE`. Other formats have no modulation.
+    pub modulatable: bool,
 }
 
 /// Native parameter identity, labels, normalized default, and edit capabilities.
@@ -112,6 +115,31 @@ impl ParameterInfo {
         })
     }
 
+    /// What a block's `change` gives this parameter: [`Self::automation_value`] for a value,
+    /// and for a modulation its amount.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::automation_value`] for a value. For a modulation,
+    /// [`crate::InputError::ReadOnlyParameter`] for a read-only parameter,
+    /// [`crate::InputError::NotModulatable`] when the parameter does not take modulation, and
+    /// [`crate::InputError::ParameterValue`] for an amount not in `-1..=1`.
+    pub fn change_value(&self, change: &ParameterChange) -> Result<f64, crate::InputError> {
+        if !change.modulation {
+            return self.automation_value(change.value);
+        }
+        if self.flags.read_only {
+            return Err(crate::InputError::ReadOnlyParameter { id: self.id });
+        }
+        if !self.flags.modulatable {
+            return Err(crate::InputError::NotModulatable { id: self.id });
+        }
+        if !(-1.0..=1.0).contains(&change.value) {
+            return Err(crate::InputError::ParameterValue);
+        }
+        Ok(change.value)
+    }
+
     /// Rejects a host edit before a controller or processing queue is changed.
     #[doc(hidden)]
     pub fn validate_edit(&self, value: f64) -> Result<(), crate::InputError> {
@@ -123,7 +151,8 @@ impl ParameterInfo {
     }
 }
 
-/// A normalized parameter value that takes effect at a sample offset within a block.
+/// A normalized parameter value that takes effect at a sample offset within a block, or a
+/// modulation of the parameter from that offset ([`ParameterChange::modulation`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ParameterChange {
@@ -131,26 +160,52 @@ pub struct ParameterChange {
     pub id: u64,
     /// Zero-based sample offset relative to the supplied processing block.
     pub offset: usize,
-    /// Finite normalized value in `0..=1`.
+    /// Finite normalized value in `0..=1`; for a modulation, its amount in `-1..=1`.
     pub value: f64,
+    /// Whether this is a modulation, whose `value` is an amount the plugin adds to the
+    /// parameter's normalized value, rather than a value.
+    pub modulation: bool,
 }
 
 impl ParameterChange {
     /// Native parameter `id` taking normalized `value` from sample `offset`.
     #[must_use]
     pub const fn new(id: u64, offset: usize, value: f64) -> ParameterChange {
-        ParameterChange { id, offset, value }
+        ParameterChange {
+            id,
+            offset,
+            value,
+            modulation: false,
+        }
+    }
+
+    /// Parameter `id` modulated by `amount` from sample `offset`, in normalized units: a CLAP
+    /// plugin adds `amount` times the parameter's range to its value, which stays as it is,
+    /// until the next modulation of the parameter, across blocks and renders: an amount of 0
+    /// ends it, which a reset or the end of a render does not do. Only
+    /// a parameter whose [`ParameterFlags::modulatable`] is set takes it: others, and every
+    /// parameter of a VST3 plugin or an Audio Unit, refuse it as
+    /// [`InputError::NotModulatable`](crate::InputError::NotModulatable).
+    #[must_use]
+    pub const fn modulation(id: u64, offset: usize, amount: f64) -> ParameterChange {
+        ParameterChange {
+            id,
+            offset,
+            value: amount,
+            modulation: true,
+        }
     }
 }
 
 /// A point on one slot's automation lane. Offsets are relative to the supplied block/render.
-/// Points hold their value until the next point; simultaneous points preserve input order.
+/// Points hold their value, or a modulation its amount, until the next point of their kind;
+/// simultaneous points preserve input order.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct AutomationEvent {
     /// Zero-based index of the plugin slot receiving the change.
     pub slot: usize,
-    /// Parameter ID, sample offset, and normalized value.
+    /// Parameter ID, sample offset, and normalized value or modulation amount.
     pub change: ParameterChange,
 }
 
@@ -162,15 +217,16 @@ impl AutomationEvent {
     }
 }
 
-/// Checks nondecreasing offsets strictly below `frames` and finite normalized values.
-/// Does not query parameter metadata or enforce the per-block event budget.
+/// Checks nondecreasing offsets strictly below `frames`, finite normalized values and
+/// modulation amounts in `-1..=1`. Does not query parameter metadata or enforce the per-block
+/// event budget.
 pub fn changes_fit(changes: &[ParameterChange], frames: usize) -> bool {
-    changes
-        .iter()
-        .all(|c| c.offset < frames && (0.0..=1.0).contains(&c.value))
-        && changes
-            .windows(2)
-            .all(|pair| pair[0].offset <= pair[1].offset)
+    changes.iter().all(|c| {
+        let lowest = if c.modulation { -1.0 } else { 0.0 };
+        c.offset < frames && (lowest..=1.0).contains(&c.value)
+    }) && changes
+        .windows(2)
+        .all(|pair| pair[0].offset <= pair[1].offset)
 }
 
 /// Bound for caller text and native UTF-8 displays (VST3 has its own String128 output bound).

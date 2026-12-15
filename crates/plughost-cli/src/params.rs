@@ -178,6 +178,7 @@ fn flags(info: &ParameterInfo) -> Vec<&'static str> {
         (flags.hidden, "hidden"),
         (flags.bypass, "bypass"),
         (flags.program_change, "program-change"),
+        (flags.modulatable, "modulatable"),
     ]
     .into_iter()
     .filter_map(|(set, name)| set.then_some(name))

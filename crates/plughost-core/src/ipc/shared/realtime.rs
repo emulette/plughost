@@ -35,7 +35,7 @@ use crate::{AutomationEvent, BlockContext, Events, FailureKind, Transport};
 /// The most lanes a ring has: a latency of three quanta plus two.
 pub const MAX_LANES: usize = 5;
 /// Changes whenever the control mapping's layout changes; the helper refuses another.
-const FORMAT: u64 = 5;
+const FORMAT: u64 = 6;
 
 const VERSION: usize = 0;
 const GENERATION_WORD: usize = 64;

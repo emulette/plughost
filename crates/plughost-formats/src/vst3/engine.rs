@@ -787,7 +787,7 @@ impl Prepared {
             let value = self
                 .parameters
                 .info(index)
-                .automation_value(change.value)
+                .change_value(change)
                 .map_err(Vst3Error::Input)?;
             self.automation.push((index, change.offset as i32, value));
         }

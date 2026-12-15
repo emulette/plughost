@@ -720,7 +720,11 @@ impl PluginMainThreadParams for MainThread<'_> {
             }),
             0 => info.set(&ParamInfo {
                 id: GAIN,
-                flags: ParamInfoFlags::IS_AUTOMATABLE,
+                flags: if variant() == Variant::Modulation {
+                    ParamInfoFlags::IS_AUTOMATABLE | ParamInfoFlags::IS_MODULATABLE
+                } else {
+                    ParamInfoFlags::IS_AUTOMATABLE
+                },
                 cookie: Cookie::empty(),
                 name: b"Gain",
                 module: b"Effects/Delay",
@@ -1114,6 +1118,8 @@ pub struct Processor<'a> {
     rings: [f32; 2],
     /// The frames the `lfo` variant processed, which set its LFO's phase.
     lfo_frames: u64,
+    /// The `modulation` variant's modulation of its gain, which lasts until the next one.
+    modulation: f64,
 }
 
 impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
@@ -1154,6 +1160,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
             level: 0.0,
             rings: [0.0; 2],
             lfo_frames: 0,
+            modulation: 0.0,
             start_attempted: false,
             rate: config.sample_rate,
             log: host.get_extension(),
@@ -1238,7 +1245,8 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 .transport_beats
                 .store(time.song_pos_beats.to_float().to_bits(), Ordering::Relaxed);
         }
-        let mut gains = vec![self.shared.gain() as f32; count as usize];
+        let mut gain = self.shared.gain();
+        let mut gains = vec![(gain + self.modulation) as f32; count as usize];
         for event in events.input {
             if let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event()
                 && change.param_id() == Some(GAIN)
@@ -1249,7 +1257,15 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 } else {
                     change.header().time() as usize
                 };
-                gains[from..].fill(change.value() as f32);
+                gain = change.value();
+                gains[from..].fill((gain + self.modulation) as f32);
+            }
+            if let Some(CoreEventSpace::ParamMod(modulation)) = event.as_core_event()
+                && variant() == Variant::Modulation
+                && modulation.param_id() == Some(GAIN)
+            {
+                self.modulation = modulation.amount();
+                gains[modulation.header().time() as usize..].fill((gain + self.modulation) as f32);
             }
         }
         self.shared.apply(events.input);

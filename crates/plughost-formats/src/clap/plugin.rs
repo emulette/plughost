@@ -112,8 +112,9 @@ struct Engine {
 
 struct Prepared {
     input_events: input_events::InputBuffer,
-    /// Validated block edits in native form, before pending host edits may be consumed.
-    automation: Vec<(u32, ClapId, f64)>,
+    /// Validated block edits in native form, before pending host edits may be consumed, and
+    /// whether each is a modulation.
+    automation: Vec<(u32, ClapId, f64, bool)>,
     buffers: buffers::AudioBuffers,
     config: ProcessConfig,
     audio_config: Option<plughost_core::AudioConfig>,

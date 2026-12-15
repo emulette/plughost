@@ -7,8 +7,7 @@ use crate::errors::LATENCY_TOO_LONG;
 
 use plughost::{
     AudioBusRole, AudioDirection, AutomationEvent, BlockContext, Chain, Error, Event, Events,
-    Layout, ParameterChange, PluginFormat, PluginKind, PluginRef, RenderOptions, SpawnOptions,
-    TailPolicy, render,
+    Layout, PluginFormat, PluginKind, PluginRef, RenderOptions, SpawnOptions, TailPolicy, render,
 };
 
 pub const BLOCK: usize = 1024;
@@ -345,11 +344,9 @@ pub fn process_blocks(
             .iter()
             .filter(|event| (start..end).contains(&event.change.offset))
             .map(|event| {
-                let change = event.change;
-                AutomationEvent::new(
-                    event.slot,
-                    ParameterChange::new(change.id, change.offset - start, change.value),
-                )
+                let mut change = event.change;
+                change.offset -= start;
+                AutomationEvent::new(event.slot, change)
             })
             .collect();
         chain.process_audio_f32(

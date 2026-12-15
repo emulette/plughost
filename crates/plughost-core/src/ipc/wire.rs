@@ -921,6 +921,9 @@ pub(super) enum InputErrorDef {
     RemoteEditor,
     EditorSize,
     TrackName,
+    NotModulatable {
+        id: u64,
+    },
 }
 remote!(InputErrorDef, crate::InputError);
 
@@ -1033,6 +1036,7 @@ pub(super) struct ParameterFlagsDef {
     bypass: bool,
     list: bool,
     program_change: bool,
+    modulatable: bool,
 }
 remote!(ParameterFlagsDef, crate::ParameterFlags);
 

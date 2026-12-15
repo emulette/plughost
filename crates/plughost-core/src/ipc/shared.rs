@@ -36,6 +36,9 @@ use memory::{Handle, Memory};
 /// Total mapping budget per prepared generation, including both PCM slots and events.
 pub const MAX_SHARED_BYTES: usize = 256 << 20;
 const AUTOMATION_BYTES: usize = 32;
+/// The bit of an automation point's slot word that marks a modulation; no chain has that many
+/// slots.
+const MODULATION_BIT: u32 = 63;
 /// One event record, four words: the offset; the port, with the kind, channel, key and
 /// expression above it; the note ID plus one, or 0 without one; and the payload: the MIDI bytes,
 /// the system exclusive start and length in the region's arena, the velocity, or the value.
@@ -287,7 +290,10 @@ impl SharedAudio {
     fn write_automation(&self, automation: &[AutomationEvent]) {
         for (index, event) in automation.iter().enumerate() {
             let offset = self.layout.automation + index * AUTOMATION_BYTES;
-            self.store(offset, event.slot as u64);
+            self.store(
+                offset,
+                event.slot as u64 | u64::from(event.change.modulation) << MODULATION_BIT,
+            );
             self.store(offset + 8, event.change.id);
             self.store(offset + 16, event.change.offset as u64);
             self.store(offset + 24, event.change.value.to_bits());
@@ -367,12 +373,15 @@ impl SharedAudio {
         automation.clear();
         for index in 0..count {
             let offset = self.layout.automation + index * AUTOMATION_BYTES;
+            let slot = self.load(offset);
             automation.push(AutomationEvent {
-                slot: usize::try_from(self.load(offset)).map_err(|_| invalid(EVENTS))?,
+                slot: usize::try_from(slot & !(1 << MODULATION_BIT))
+                    .map_err(|_| invalid(EVENTS))?,
                 change: crate::ParameterChange {
                     id: self.load(offset + 8),
                     offset: usize::try_from(self.load(offset + 16)).map_err(|_| invalid(EVENTS))?,
                     value: f64::from_bits(self.load(offset + 24)),
+                    modulation: slot >> MODULATION_BIT != 0,
                 },
             });
         }

@@ -86,16 +86,22 @@ impl Processor {
             let parameter = prepared.parameters.get(change.id).ok_or(ClapError::Input(
                 plughost_core::InputError::UnknownParameter { id: change.id },
             ))?;
-            parameter
+            let value = parameter
                 .info
-                .automation_value(change.value)
+                .change_value(change)
                 .map_err(ClapError::Input)?;
-            let plain = parameter
-                .plain(change.value)
-                .ok_or(ClapError::ParameterResult)?;
-            prepared
-                .automation
-                .push((change.offset as u32, parameter.native, plain));
+            let plain = if change.modulation {
+                parameter.plain_amount(value)
+            } else {
+                parameter.plain(change.value)
+            }
+            .ok_or(ClapError::ParameterResult)?;
+            prepared.automation.push((
+                change.offset as u32,
+                parameter.native,
+                plain,
+                change.modulation,
+            ));
         }
         let transport = context
             .transport
@@ -128,8 +134,12 @@ impl Processor {
             });
             (flush || process, edits)
         });
-        for &(offset, id, value) in &prepared.automation {
-            input_events_buffer.parameter(offset, id, value);
+        for &(offset, id, value, modulation) in &prepared.automation {
+            if modulation {
+                input_events_buffer.modulation(offset, id, value);
+            } else {
+                input_events_buffer.parameter(offset, id, value);
+            }
         }
         let mut undelivered_system = 0;
         // The MPE state the block's events change becomes the state once the plugin processed it.

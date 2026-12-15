@@ -106,6 +106,7 @@ const PRESET_SIZE: &str = "the preset file exceeds the maximum size";
 const AUTOMATION: &str =
     "automation must be ordered, normalized, inside the block and address a loaded slot";
 const NOT_AUTOMATABLE: &str = "parameter cannot be automated";
+const NOT_MODULATABLE: &str = "parameter cannot be modulated";
 const TRANSPORT: &str =
     "transport values must be finite, representable, and describe a valid tempo, meter and loop";
 const SAMPLE_RATE: &str = "sample rate must be finite and greater than zero";
@@ -215,6 +216,12 @@ pub enum InputError {
     Automation,
     /// The addressed parameter does not support sample-timed automation.
     NotAutomatable {
+        /// Native ID associated with the invalid request.
+        id: u64,
+    },
+    /// The addressed parameter does not take modulation, as no parameter of a VST3 plugin or
+    /// an Audio Unit does.
+    NotModulatable {
         /// Native ID associated with the invalid request.
         id: u64,
     },
@@ -341,6 +348,7 @@ impl fmt::Display for InputError {
             Self::PresetSize => write!(f, "{PRESET_SIZE} ({} MiB)", crate::MAX_PRESET_BYTES >> 20),
             Self::Automation => f.write_str(AUTOMATION),
             Self::NotAutomatable { id } => write!(f, "{NOT_AUTOMATABLE} ({id})"),
+            Self::NotModulatable { id } => write!(f, "{NOT_MODULATABLE} ({id})"),
             Self::Transport => f.write_str(TRANSPORT),
             Self::HostIdentity => f.write_str(HOST_IDENTITY),
             Self::TrackName => f.write_str(TRACK_NAME),

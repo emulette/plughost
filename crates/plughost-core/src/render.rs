@@ -169,7 +169,9 @@ pub trait Process<S: Sample> {
         Ok(())
     }
     /// Validate all scheduled targets before the render advances DSP state. Implementors with
-    /// automation must check slot/parameter identity, write access and automatable metadata.
+    /// automation must check slot/parameter identity, write access and automatable metadata,
+    /// and refuse a modulation ([`crate::ParameterChange::modulation`]) of a parameter that
+    /// does not take one, as [`crate::ParameterInfo::change_value`] does for both kinds.
     ///
     /// # Errors
     ///
@@ -198,7 +200,8 @@ pub trait Process<S: Sample> {
     }
     /// Processes one block. Every input and output slice has the same length, at most
     /// `max_block_size`; automation and MIDI are in offset order, inside the block. Points hold
-    /// their values from their offsets, including equal-offset input order. Native adapters own
+    /// their values, and modulations their amounts, from their offsets, including equal-offset
+    /// input order. Native adapters own
     /// any subdivision needed to avoid implicit interpolation between point edits. `produced`
     /// holds one block's events ([`Events::for_block`]) and is replaced with the block's output
     /// events in offset order, with block offsets, beside the output audio of the block: a
@@ -625,6 +628,7 @@ fn render_reusing<S: Sample, P: Process<S>>(
                     id: ramp.id,
                     offset: ramp.start,
                     value: ramp.from,
+                    modulation: false,
                 },
             })),
     );

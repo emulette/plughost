@@ -28,7 +28,8 @@ pub struct RenderSchedule<'a> {
     pub transport: &'a [TransportChange],
     /// Point edits in nondecreasing offset order, strictly inside the input.
     pub automation: &'a [AutomationEvent],
-    /// Ramps may be unordered, but cannot overlap each other or point edits on the same parameter.
+    /// Ramps may be unordered, but cannot overlap each other or point edits on the same
+    /// parameter; modulations of it may fall inside them.
     pub ramps: &'a [AutomationRamp],
 }
 
@@ -147,7 +148,12 @@ impl RenderSchedule<'_> {
         }) {
             return Err(InputError::Automation);
         }
-        let mut points: Vec<_> = self.automation.iter().collect();
+        // A modulation moves the parameter about the ramp's values rather than setting one.
+        let mut points: Vec<_> = self
+            .automation
+            .iter()
+            .filter(|point| !point.change.modulation)
+            .collect();
         points.sort_unstable_by_key(|point| (point.slot, point.change.id, point.change.offset));
         for ramp in ramps {
             let at = points.partition_point(|point| {
@@ -361,6 +367,7 @@ impl<'a> Timeline<'a> {
                                         / (ramp.end - ramp.start) as f64)
                                     .clamp(ramp.from.min(ramp.to), ramp.from.max(ramp.to))
                             },
+                            modulation: false,
                         },
                     }),
             );

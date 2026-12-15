@@ -116,7 +116,7 @@ pub(crate) enum Command {
     },
     Parameters(usize, Parameters),
     /// Checks the complete render's distinct targets using the same metadata as block checks.
-    ValidateAutomation(Vec<(usize, u64)>, Option<(usize, InputError)>),
+    ValidateAutomation(Vec<(usize, u64, bool)>, Option<(usize, InputError)>),
     /// Takes the timing changes collected so far into the batch, whose room the main thread
     /// allocated.
     Changes(ChangeBatch),
@@ -241,12 +241,17 @@ impl Pipeline {
             }
             Command::Changes(batch) => self.changes.take_into(batch),
             Command::ValidateAutomation(targets, failure) => {
-                *failure = targets.iter().find_map(|&(slot, id)| {
+                *failure = targets.iter().find_map(|&(slot, id, modulation)| {
+                    let change = if modulation {
+                        plughost_core::ParameterChange::modulation(id, 0, 0.0)
+                    } else {
+                        plughost_core::ParameterChange::new(id, 0, 0.0)
+                    };
                     self.parameters
                         .get(slot)
                         .ok_or(InputError::Slot)
                         .and_then(|parameters| parameters.get(id))
-                        .and_then(|info| info.automation_value(0.0))
+                        .and_then(|info| info.change_value(&change))
                         .err()
                         .map(|error| (slot, error))
                 });

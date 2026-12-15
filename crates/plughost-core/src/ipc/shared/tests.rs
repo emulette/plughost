@@ -102,17 +102,13 @@ fn peer(owner: &SharedAudio, descriptor: Descriptor) -> SharedAudio {
 }
 
 fn automation() -> Vec<AutomationEvent> {
-    vec![0.25, 0.75]
-        .into_iter()
-        .map(|value| AutomationEvent {
-            slot: 1,
-            change: crate::ParameterChange {
-                id: u64::MAX,
-                offset: 0,
-                value,
-            },
-        })
-        .collect()
+    vec![
+        crate::ParameterChange::new(u64::MAX, 0, 0.25),
+        crate::ParameterChange::modulation(u64::MAX, 0, -0.75),
+    ]
+    .into_iter()
+    .map(|change| AutomationEvent::new(1, change))
+    .collect()
 }
 
 fn views<T>(channels: &mut [Vec<T>]) -> Vec<&mut [T]> {

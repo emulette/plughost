@@ -120,9 +120,10 @@ pub enum Request<'a> {
     },
     /// Scan mode: report the Audio Units in the system registry, without loading them.
     ListAudioUnits,
-    /// Validate each distinct render automation target before the first block advances DSP.
+    /// Validate each distinct render automation target, as a slot, a parameter and whether it
+    /// is modulated, before the first block advances DSP.
     ValidateAutomation {
-        targets: Vec<(usize, u64)>,
+        targets: Vec<(usize, u64, bool)>,
     },
     /// Host mode: load the chain. `activity` is the transfer token of the application's
     /// [`shared::Activity`], through which the helper announces the slot each of its threads calls.

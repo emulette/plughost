@@ -1177,9 +1177,7 @@ impl Engine {
             let (min, max, info) = prepared.ranges.get(&change.id).ok_or(AuError::Input(
                 plughost_core::InputError::UnknownParameter { id: change.id },
             ))?;
-            let value = info
-                .automation_value(change.value)
-                .map_err(AuError::Input)?;
+            let value = info.change_value(change).map_err(AuError::Input)?;
             prepared.automation.push((
                 change.id,
                 change.offset,

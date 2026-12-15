@@ -57,7 +57,7 @@ impl<S: Sample> Process<S> for Plugin {
                     .ok_or(InputError::UnknownParameter {
                         id: event.change.id,
                     })?;
-            parameter.info.automation_value(event.change.value)?;
+            parameter.info.change_value(&event.change)?;
         }
         Ok(())
     }

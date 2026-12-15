@@ -1,7 +1,7 @@
 //! Owned, bounded standard input events; Clack supplies the native list callbacks.
 use super::*;
 use clack_host::events::event_types::{
-    MidiSysExEvent, NoteChokeEvent, NoteExpressionEvent, NoteExpressionType,
+    MidiSysExEvent, NoteChokeEvent, NoteExpressionEvent, NoteExpressionType, ParamModEvent,
 };
 use clack_host::events::io::InputEventBuffer;
 use clack_host::events::{Event as _, UnknownEvent};
@@ -12,6 +12,7 @@ const CAPACITY: usize = 2 * plughost_core::MAX_BLOCK_EVENTS;
 
 enum NativeEvent {
     Parameter(ParamValueEvent),
+    Modulation(ParamModEvent),
     NoteOn(NoteOnEvent),
     NoteOff(NoteOffEvent),
     Choke(NoteChokeEvent),
@@ -24,6 +25,7 @@ impl NativeEvent {
     fn unknown(&self) -> &UnknownEvent {
         match self {
             Self::Parameter(event) => event.as_unknown(),
+            Self::Modulation(event) => event.as_unknown(),
             Self::NoteOn(event) => event.as_unknown(),
             Self::NoteOff(event) => event.as_unknown(),
             Self::Choke(event) => event.as_unknown(),
@@ -81,6 +83,15 @@ impl InputBuffer {
             id,
             Pckn::match_all(),
             value,
+        )));
+    }
+    /// Queues a modulation of `id` by `amount`, in plain units, for every note.
+    pub fn modulation(&mut self, offset: u32, id: ClapId, amount: f64) {
+        self.push(NativeEvent::Modulation(ParamModEvent::new(
+            offset,
+            id,
+            Pckn::match_all(),
+            amount,
         )));
     }
     /// Queues `event` for its port, whose dialects decide the native form. Ports that take the

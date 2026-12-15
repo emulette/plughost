@@ -370,3 +370,23 @@ fn ramps_reach_exact_endpoints_without_leaving_the_normalized_range() {
         }
     }
 }
+
+#[test]
+fn a_modulation_may_fall_inside_a_ramp_of_its_parameter_where_a_value_may_not() {
+    let ramps = [AutomationRamp::new(0, 0, 0, 7, 0.0, 1.0)];
+    let render = |change| {
+        let automation = [AutomationEvent::new(0, change)];
+        render_with_schedule(
+            &mut Instrument::new(16),
+            &[],
+            8,
+            &Events::new(),
+            &options(),
+            &RenderSchedule::default()
+                .with_ramps(&ramps)
+                .with_automation(&automation),
+        )
+    };
+    assert!(render(ParameterChange::modulation(0, 3, -0.5)).is_ok());
+    assert!(render(ParameterChange::new(0, 3, 0.5)).is_err());
+}

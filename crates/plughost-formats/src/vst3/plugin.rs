@@ -712,7 +712,7 @@ impl<S: Sample> Process<S> for Plugin {
                 .ok_or(plughost_core::InputError::UnknownParameter {
                     id: event.change.id,
                 })?
-                .automation_value(event.change.value)?;
+                .change_value(&event.change)?;
         }
         Ok(())
     }

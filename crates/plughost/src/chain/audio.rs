@@ -389,13 +389,14 @@ impl Chain {
                     error: InputError::Slot,
                 });
             }
-            if !(0.0..=1.0).contains(&event.change.value) {
+            let lowest = if event.change.modulation { -1.0 } else { 0.0 };
+            if !(lowest..=1.0).contains(&event.change.value) {
                 return Err(Error::Input {
                     slot: Some(event.slot),
                     error: InputError::ParameterValue,
                 });
             }
-            let target = (event.slot, event.change.id);
+            let target = (event.slot, event.change.id, event.change.modulation);
             if seen.insert(target) {
                 targets.push(target);
             }

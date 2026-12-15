@@ -72,7 +72,7 @@ impl Process<f32> for Native {
                     id: event.change.id,
                 })?
                 .0
-                .automation_value(event.change.value)?;
+                .change_value(&event.change)?;
         }
         Ok(())
     }
