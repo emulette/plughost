@@ -13,6 +13,7 @@ const PRESET_UNSUPPORTED: &str = "this format has no supported preset file codec
 const FACTORY_PRESETS_UNSUPPORTED: &str = "this format has no supported factory program interface";
 const PRESET_DISCOVERY_UNSUPPORTED: &str = "this format has no supported discovery preset loader";
 const PROGRAM_DATA_UNSUPPORTED: &str = "this format has no program data interface";
+const USER_PRESETS_UNSUPPORTED: &str = "this format has no user presets a plugin keeps itself";
 pub(crate) const INPUT: &str = "invalid input";
 pub(crate) const RENDER: &str = "rendering failed";
 
@@ -89,6 +90,7 @@ pub(crate) enum Repr {
     FactoryPresetsUnsupported,
     PresetDiscoveryUnsupported,
     ProgramDataUnsupported,
+    UserPresetsUnsupported,
     Input(InputError),
     #[cfg(feature = "vst3")]
     Vst3(Vst3Error),
@@ -114,7 +116,8 @@ impl Error {
             | Repr::ContinuousParameter
             | Repr::FactoryPresetsUnsupported
             | Repr::PresetDiscoveryUnsupported
-            | Repr::ProgramDataUnsupported => FailureKind::Unsupported,
+            | Repr::ProgramDataUnsupported
+            | Repr::UserPresetsUnsupported => FailureKind::Unsupported,
             Repr::Render(error) => error.kind(),
             #[cfg(feature = "vst3")]
             Repr::Vst3(error) => error.kind(),
@@ -211,6 +214,7 @@ impl fmt::Display for Error {
             Repr::FactoryPresetsUnsupported => f.write_str(FACTORY_PRESETS_UNSUPPORTED),
             Repr::PresetDiscoveryUnsupported => f.write_str(PRESET_DISCOVERY_UNSUPPORTED),
             Repr::ProgramDataUnsupported => f.write_str(PROGRAM_DATA_UNSUPPORTED),
+            Repr::UserPresetsUnsupported => f.write_str(USER_PRESETS_UNSUPPORTED),
             Repr::Input(_) => f.write_str(INPUT),
             #[cfg(feature = "vst3")]
             Repr::Vst3(error) => error.fmt(f),

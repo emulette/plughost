@@ -90,6 +90,15 @@ pub enum Request<'a> {
         #[serde_as(as = "wire::FactoryPresetIdDef")]
         preset: crate::FactoryPresetId,
     },
+    /// The slot's user presets. Answered with `UserPresets`.
+    UserPresets {
+        slot: usize,
+    },
+    /// Selects the user preset `number` on a fresh instance, staged like `SelectFactoryPreset`.
+    SelectUserPreset {
+        slot: usize,
+        number: i64,
+    },
     LoadDiscoveredPreset {
         slot: usize,
         #[serde_as(as = "wire::PresetLocationDef")]
@@ -398,6 +407,8 @@ impl Request<'_> {
             | Self::ParameterEvents { slot }
             | Self::FactoryPresets { slot }
             | Self::SelectFactoryPreset { slot, .. }
+            | Self::UserPresets { slot }
+            | Self::SelectUserPreset { slot, .. }
             | Self::LoadDiscoveredPreset { slot, .. }
             | Self::Parameters { slot }
             | Self::ParameterValue { slot, .. }
@@ -510,6 +521,7 @@ pub enum Response {
     PresetInfo(#[serde_as(as = "wire::PresetInfoDef")] PresetInfo),
     Preset(Vec<u8>),
     ProgramData(Vec<u8>),
+    UserPresets(#[serde_as(as = "Vec<wire::UserPresetDef>")] Vec<crate::UserPreset>),
     StateRestored {
         #[serde_as(as = "Option<(_, wire::TailDef)>")]
         timing: Option<(u32, Tail)>,

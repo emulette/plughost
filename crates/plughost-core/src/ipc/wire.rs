@@ -1340,6 +1340,14 @@ pub(super) struct FactoryPresetDef {
 }
 remote!(FactoryPresetDef, crate::FactoryPreset);
 
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::UserPreset")]
+pub(super) struct UserPresetDef {
+    number: i64,
+    name: String,
+}
+remote!(UserPresetDef, crate::UserPreset);
+
 #[serde_as]
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "crate::FactoryPresetId")]

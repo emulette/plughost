@@ -15,6 +15,11 @@ const FACTORY_PRESET: &str = "the Audio Unit factory preset is unavailable";
 const FACTORY_PRESET_METADATA: &str =
     "the Audio Unit returned invalid or excessive factory preset metadata";
 const FACTORY_PRESET_SELECTION: &str = "the Audio Unit did not select the requested factory preset";
+const USER_PRESETS_UNSUPPORTED: &str = "the Audio Unit does not support user presets";
+const USER_PRESET: &str = "the Audio Unit has no such user preset";
+const USER_PRESET_SELECTION: &str = "the Audio Unit did not select the requested user preset";
+const USER_PRESET_METADATA: &str =
+    "the Audio Unit returned invalid or excessive user preset metadata";
 const CLASS_ID: &str = "not an Audio Unit class ID (24 hexadecimal digits)";
 const CLASS_NOT_FOUND: &str = "no registered Audio Unit has class ID";
 const BUNDLE: &str = "the Audio Unit bundle could not be read or loaded";
@@ -73,6 +78,10 @@ pub(crate) enum AuError {
     FactoryPreset,
     FactoryPresetMetadata,
     FactoryPresetSelection,
+    UserPresetsUnsupported,
+    UserPreset,
+    UserPresetSelection,
+    UserPresetMetadata,
     StatePurposeUnsupported,
     ParameterConversion,
     ParameterResult,
@@ -118,6 +127,10 @@ impl fmt::Display for AuError {
             AuError::FactoryPreset => f.write_str(FACTORY_PRESET),
             AuError::FactoryPresetMetadata => f.write_str(FACTORY_PRESET_METADATA),
             AuError::FactoryPresetSelection => f.write_str(FACTORY_PRESET_SELECTION),
+            AuError::UserPresetsUnsupported => f.write_str(USER_PRESETS_UNSUPPORTED),
+            AuError::UserPreset => f.write_str(USER_PRESET),
+            AuError::UserPresetSelection => f.write_str(USER_PRESET_SELECTION),
+            AuError::UserPresetMetadata => f.write_str(USER_PRESET_METADATA),
             AuError::ParameterConversion => f.write_str(PARAMETER_CONVERSION),
             AuError::ParameterResult => f.write_str(PARAMETER_RESULT),
             AuError::StatePurposeUnsupported => f.write_str(STATE_PURPOSE_UNSUPPORTED),
@@ -194,6 +207,10 @@ impl AuError {
             Self::FactoryPreset => FailureKind::InvalidInput,
             Self::FactoryPresetMetadata => FailureKind::Host,
             Self::FactoryPresetSelection => FailureKind::State,
+            Self::UserPresetsUnsupported => FailureKind::Unsupported,
+            Self::UserPreset => FailureKind::InvalidInput,
+            Self::UserPresetSelection => FailureKind::State,
+            Self::UserPresetMetadata => FailureKind::Host,
             Self::StatePurposeUnsupported => FailureKind::Unsupported,
             Self::ParameterConversion => FailureKind::Unsupported,
             Self::ParameterResult => FailureKind::Host,

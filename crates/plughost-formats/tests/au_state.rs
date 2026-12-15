@@ -20,7 +20,9 @@ use objc2_avf_audio::AVAudioFormat;
 use objc2_core_audio_types::AudioBufferList;
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSInteger, NSNumber, NSString};
 use plughost_core::render::Tail;
-use plughost_core::{FactoryPresetId, Layout, ProcessConfig, SampleFormat, StatePurpose};
+use plughost_core::{
+    FactoryPresetId, Layout, ProcessConfig, SampleFormat, StatePurpose, UserPreset,
+};
 use plughost_formats::HostedPlugin;
 use plughost_formats::au::{self, Plugin};
 
@@ -39,6 +41,11 @@ static EDITOR: Mutex<Option<Values>> = Mutex::new(None);
 static SERIAL: Mutex<()> = Mutex::new(());
 /// Instances created while set ignore a state restored before render resources are allocated.
 static IGNORE_UNALLOCATED: AtomicBool = AtomicBool::new(false);
+/// Instances created while set support user presets: [`USER_PRESETS`], kept in the unit itself
+/// rather than in a folder of the user's.
+static SUPPORTS_USER_PRESETS: AtomicBool = AtomicBool::new(false);
+/// The user presets, by number and name, and the value each gives both parameters.
+const USER_PRESETS: [(isize, &str, f32); 2] = [(-1, "Bright", 0.75), (-2, "Dark", 0.125)];
 
 #[derive(Default)]
 struct Ivars {
@@ -49,6 +56,9 @@ struct Ivars {
     values: Values,
     bypass: Cell<bool>,
     ignore_unallocated: Cell<bool>,
+    user_presets: Cell<bool>,
+    /// The number of the current preset.
+    current: Cell<isize>,
 }
 
 define_class!(
@@ -86,9 +96,26 @@ define_class!(
         #[unsafe(method_id(factoryPresets))]
         fn presets(&self) -> Retained<NSArray<AUAudioUnitPreset>> { NSArray::from_retained_slice(&[Self::preset()]) }
         #[unsafe(method_id(currentPreset))]
-        fn current_preset(&self) -> Retained<AUAudioUnitPreset> { Self::preset() }
+        fn current_preset(&self) -> Retained<AUAudioUnitPreset> {
+            let current = self.ivars().current.get();
+            let name = USER_PRESETS.iter().find(|preset| preset.0 == current).map_or("Initial", |preset| preset.1);
+            Self::named(current, name)
+        }
         #[unsafe(method(setCurrentPreset:))]
-        fn set_preset(&self, _: Option<&AUAudioUnitPreset>) { *self.ivars().values.lock().unwrap() = [0.5; 2]; }
+        fn set_preset(&self, preset: Option<&AUAudioUnitPreset>) {
+            // SAFETY: the preset is live, and the getter takes no arguments.
+            let number = preset.map_or(0, |preset| unsafe { preset.number() });
+            let value = USER_PRESETS.iter().find(|preset| preset.0 == number).map_or(0.5, |preset| preset.2);
+            self.ivars().current.set(number);
+            *self.ivars().values.lock().unwrap() = [value; 2];
+        }
+        #[unsafe(method(supportsUserPresets))]
+        fn supports_user_presets(&self) -> Bool { Bool::new(self.ivars().user_presets.get()) }
+        #[unsafe(method_id(userPresets))]
+        fn user_presets(&self) -> Retained<NSArray<AUAudioUnitPreset>> {
+            let presets = USER_PRESETS.iter().filter(|_| self.ivars().user_presets.get());
+            NSArray::from_retained_slice(&presets.map(|preset| Self::named(preset.0, preset.1)).collect::<Vec<_>>())
+        }
         #[unsafe(method(allocateRenderResourcesAndReturnError:))]
         fn allocate(&self, error: *mut *mut NSError) -> Bool {
             // This unit requires state to be replayed after allocation, like affected native AUs.
@@ -109,12 +136,15 @@ define_class!(
 
 impl RestoredUnit {
     fn preset() -> Retained<AUAudioUnitPreset> {
+        Self::named(0, "Initial")
+    }
+    fn named(number: isize, name: &str) -> Retained<AUAudioUnitPreset> {
         // SAFETY: `new` takes no arguments.
         let preset = unsafe { AUAudioUnitPreset::new() };
         // SAFETY: the preset is live, and the setters take values.
         unsafe {
-            preset.setNumber(0);
-            preset.setName(&NSString::from_str("Initial"));
+            preset.setNumber(number);
+            preset.setName(&NSString::from_str(name));
         }
         preset
     }
@@ -159,6 +189,7 @@ impl RestoredUnit {
     ) -> Option<Retained<Self>> {
         let this = this.set_ivars(Ivars {
             ignore_unallocated: Cell::new(IGNORE_UNALLOCATED.load(Ordering::Relaxed)),
+            user_presets: Cell::new(SUPPORTS_USER_PRESETS.load(Ordering::Relaxed)),
             ..Ivars::default()
         });
         // SAFETY: forwards the arguments AudioToolbox passed to the superclass's initializer.
@@ -334,6 +365,38 @@ fn a_unit_refuses_state_purposes_audio_units_do_not_have() {
             "{purpose:?}"
         );
     }
+}
+
+#[test]
+fn a_unit_lists_the_user_presets_it_keeps_and_selects_one() {
+    let _serial = SERIAL.lock().unwrap();
+    SUPPORTS_USER_PRESETS.store(true, Ordering::Relaxed);
+    let mut plugin = plugin();
+    SUPPORTS_USER_PRESETS.store(false, Ordering::Relaxed);
+    assert_eq!(
+        plugin.user_presets().unwrap(),
+        [UserPreset::new(-1, "Bright"), UserPreset::new(-2, "Dark")]
+    );
+    plugin.select_user_preset(-2).unwrap();
+    plugin.prepare(&config()).unwrap();
+    // Latency and tail follow the unit's values, which Dark sets to 0.125: 4 and 8 samples.
+    let timing = plugin.timing().unwrap();
+    assert_eq!((timing.latency, timing.tail), (4, Tail::Samples(8)));
+    // A prepared unit takes a selection at once, as a chain that is already prepared gives it.
+    // Its tail, which Bright sets to 0.75, shows it; the latency holds until the unit reports it.
+    plugin.select_user_preset(-1).unwrap();
+    assert_eq!(plugin.timing().unwrap().tail, Tail::Samples(48));
+    assert_eq!(
+        plugin.select_user_preset(-3).unwrap_err().kind(),
+        plughost_core::FailureKind::InvalidInput
+    );
+    // A unit that does not support user presets lists none and is given none.
+    let mut plugin = self::plugin();
+    assert!(plugin.user_presets().unwrap().is_empty());
+    assert_eq!(
+        plugin.select_user_preset(-1).unwrap_err().kind(),
+        plughost_core::FailureKind::Unsupported
+    );
 }
 
 #[test]

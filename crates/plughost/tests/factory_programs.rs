@@ -138,3 +138,14 @@ fn a_program_s_data_set_back_after_a_change_gives_its_sound_again() {
         FailureKind::Unsupported
     );
 }
+
+#[test]
+#[ignore = "needs helper and test plugins"]
+fn a_plugin_that_keeps_no_user_presets_lists_none_and_is_given_none() {
+    let mut chain = spawn_delay();
+    assert!(chain.user_presets(0).unwrap().is_empty());
+    assert_eq!(
+        chain.select_user_preset(0, -1).unwrap_err().kind(),
+        FailureKind::Unsupported
+    );
+}

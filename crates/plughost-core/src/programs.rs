@@ -1,4 +1,5 @@
-/// Maximum native factory program catalog returned by one plugin instance.
+/// Maximum native factory program catalog returned by one plugin instance, and the most user
+/// presets one lists.
 pub const MAX_FACTORY_PRESETS: usize = 4096;
 
 /// Native factory program identity, scoped to one plugin class.
@@ -41,6 +42,29 @@ impl FactoryPreset {
             id,
             name: name.into(),
             group: None,
+        }
+    }
+}
+
+/// A user preset a plugin keeps itself, as an Audio Unit does in its `userPresets`. The
+/// application selects it by `number`, which the plugin gives and which is negative for an
+/// Audio Unit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct UserPreset {
+    /// The plugin's number for the preset.
+    pub number: i64,
+    /// The preset's name.
+    pub name: String,
+}
+
+impl UserPreset {
+    /// The preset `number`, called `name`.
+    #[must_use]
+    pub fn new(number: i64, name: impl Into<String>) -> UserPreset {
+        UserPreset {
+            number,
+            name: name.into(),
         }
     }
 }

@@ -119,6 +119,37 @@ impl Chain {
             data: data.into(),
         })
     }
+    /// Lists the user presets the slot's plugin keeps itself, with the numbers that select them:
+    /// those of an Audio Unit that supports user presets, in its `userPresets`. Other plugins
+    /// give none. Where the unit keeps them is its own, and the list may differ from the
+    /// `.aupreset` files of the user's preset folders, which
+    /// [`crate::standard_preset_directories`] and [`crate::discover_preset_files`] find and
+    /// [`Chain::import_preset`] loads.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`]
+    /// when the plugin's list is not valid, and [`Error::Crashed`], [`Error::TimedOut`],
+    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    pub fn user_presets(&mut self, slot: usize) -> Result<Vec<plughost_core::UserPreset>, Error> {
+        match self.request(Request::UserPresets { slot }, self.timeouts.control)? {
+            Response::UserPresets(presets) => Ok(presets),
+            _ => Err(self.protocol_error()),
+        }
+    }
+    /// Selects one of the slot's user presets by its number, on a fresh instance, replacing the
+    /// whole slot only on success, as [`Chain::select_factory_preset`] does.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`]
+    /// with `FailureKind::Unsupported` for a plugin without user presets,
+    /// `FailureKind::InvalidInput` for a number it does not list, or when the fresh instance
+    /// fails, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
+    /// [`Error::Protocol`] when the helper fails.
+    pub fn select_user_preset(&mut self, slot: usize, number: i64) -> Result<(), Error> {
+        self.accept_restored(Request::SelectUserPreset { slot, number })
+    }
     /// Applies a CLAP discovery location/key on a fresh instance. The caller selects a compatible
     /// plugin using discovery metadata. Native rejection leaves the active slot unchanged.
     ///

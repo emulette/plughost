@@ -102,6 +102,26 @@ pub trait HostedPlugin: sealed::Sealed {
     ) -> Result<(), Error> {
         Err(Error::new(Repr::FactoryPresetsUnsupported))
     }
+    /// Lists the user presets the plugin keeps itself: an Audio Unit's `userPresets` when it
+    /// supports them. A plugin without any, and the default, gives none.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the plugin cannot list them, and when its list is not valid: more than
+    /// [`plughost_core::MAX_FACTORY_PRESETS`], or a number twice or not negative.
+    fn user_presets(&mut self) -> Result<Vec<plughost_core::UserPreset>, Error> {
+        Ok(Vec::new())
+    }
+    /// Selects one of the plugin's user presets by its number. The default reports unsupported.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::Unsupported` for a plugin without user presets,
+    /// `FailureKind::InvalidInput` for a number it does not list, and when the plugin does not
+    /// select the preset.
+    fn select_user_preset(&mut self, _number: i64) -> Result<(), Error> {
+        Err(Error::new(Repr::UserPresetsUnsupported))
+    }
     /// Saves the data of one of the plugin's factory programs, as [`HostedPlugin::factory_presets`]
     /// names it: what the program holds, whether or not it is selected. VST3 allows this only
     /// before the plugin is prepared. The default reports unsupported.
@@ -862,6 +882,12 @@ impl HostedPlugin for au::Plugin {
         preset: &plughost_core::FactoryPresetId,
     ) -> Result<(), Error> {
         Ok(au::Plugin::select_factory_preset(self, preset)?)
+    }
+    fn user_presets(&mut self) -> Result<Vec<plughost_core::UserPreset>, Error> {
+        Ok(au::Plugin::user_presets(self)?)
+    }
+    fn select_user_preset(&mut self, number: i64) -> Result<(), Error> {
+        Ok(au::Plugin::select_user_preset(self, number)?)
     }
 
     fn capabilities(&mut self) -> Result<Capabilities, Error> {

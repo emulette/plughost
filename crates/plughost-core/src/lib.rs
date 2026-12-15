@@ -25,7 +25,7 @@ mod host;
 pub mod ipc;
 mod parameter;
 mod programs;
-pub use programs::{FactoryPreset, FactoryPresetId, MAX_FACTORY_PRESETS};
+pub use programs::{FactoryPreset, FactoryPresetId, MAX_FACTORY_PRESETS, UserPreset};
 mod parameter_events;
 mod plugin;
 pub mod remote;

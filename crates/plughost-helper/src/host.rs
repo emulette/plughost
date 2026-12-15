@@ -202,6 +202,10 @@ impl Host {
             Request::FactoryPresets { slot } => self.with_slot(slot, |plugin| {
                 plugin.factory_presets().map(Response::FactoryPresets)
             }),
+            Request::UserPresets { slot } => self.with_slot(slot, |plugin| {
+                plugin.user_presets().map(Response::UserPresets)
+            }),
+            Request::SelectUserPreset { slot, number } => self.select_user_preset(slot, number),
             Request::SelectFactoryPreset { slot, preset } => {
                 self.select_factory_preset(slot, &preset)
             }

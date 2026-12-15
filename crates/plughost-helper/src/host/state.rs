@@ -48,6 +48,19 @@ impl Host {
         })
     }
 
+    /// Selects a user preset on a fresh instance. A slot of another format than Audio Unit is
+    /// refused before one is loaded for it, since only an Audio Unit keeps user presets.
+    pub(super) fn select_user_preset(&mut self, slot: usize, number: i64) -> Response {
+        if self.slots[slot].info().id.format() != plughost_core::PluginFormat::AudioUnit {
+            return Response::failed(
+                Some(slot),
+                FailureKind::Unsupported,
+                crate::errors::USER_PRESETS_UNSUPPORTED,
+            );
+        }
+        self.replace_candidate(slot, true, |candidate| candidate.select_user_preset(number))
+    }
+
     /// Reads a program's data on a fresh instance restored from the active one's project state:
     /// VST3 gives it only of an instance that is not prepared, and the active one may be
     /// processing. A plugin that keeps no state gives its programs' own data.
