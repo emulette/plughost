@@ -4,6 +4,7 @@ mod entry;
 mod errors;
 mod host;
 mod host_note_ports;
+mod host_thread_pool;
 mod host_track_info;
 mod plugin;
 

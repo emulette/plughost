@@ -233,14 +233,16 @@ impl Processor {
         let result = in_audio_context(|| {
             let processed = {
                 let _call = crate::float_mode::PluginCall::enter();
-                started.process(
-                    &input_audio,
-                    &mut output_audio,
-                    &input_events,
-                    &mut output_events,
-                    Some(steady_time),
-                    transport.as_ref(),
-                )
+                super::super::host_thread_pool::processing(|| {
+                    started.process(
+                        &input_audio,
+                        &mut output_audio,
+                        &input_events,
+                        &mut output_events,
+                        Some(steady_time),
+                        transport.as_ref(),
+                    )
+                })
             };
             processed.map_err(ClapError::Process)
         });

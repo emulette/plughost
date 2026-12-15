@@ -176,6 +176,8 @@ its arguments, starting with the helper executable.
   name. Plugins loaded later, by a slot change or `Chain::recover`, are told it too; a chain never
   told one tells nothing. `plughost render` and `run` take `--track`, `--track-color` and
   `--track-kind`.
+- **CLAP thread pool.** A CLAP plugin's `thread-pool` tasks run on worker threads offline; in
+  realtime (`ProcessMode::Realtime`) the host refuses them and the plugin runs them itself.
 - **Render quality.** `Chain::set_render_quality` gives the chain's Audio Units a render quality
   from 0 to `MAX_RENDER_QUALITY` (127), as `kAudioUnitProperty_RenderQuality`; units loaded later
   get it too, and a chain never given one leaves each unit its default. VST3 and CLAP plugins

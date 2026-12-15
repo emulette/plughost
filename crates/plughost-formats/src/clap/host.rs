@@ -45,6 +45,7 @@ use plughost_core::internal::{DiagnosticBuffer, ParameterEventBuffer};
 use plughost_core::{Diagnostic, DiagnosticSeverity, ParameterEvent, PluginId};
 
 use super::host_note_ports::HostNotePorts;
+use super::host_thread_pool::{HostThreadPool, PluginThreadPool};
 use super::host_track_info::HostTrackInfo;
 
 thread_local! {
@@ -84,6 +85,7 @@ impl HostHandlers for Host {
             .register::<HostState>()
             .register::<HostSurround>()
             .register::<HostThreadCheck>()
+            .register::<HostThreadPool>()
             .register::<HostTimer>()
             .register::<HostTrackInfo>();
     }
@@ -109,6 +111,7 @@ pub struct Extensions {
     pub state_context: Option<PluginStateContext>,
     pub surround: Option<PluginSurround>,
     pub tail: Option<PluginTail>,
+    pub thread_pool: Option<PluginThreadPool>,
     pub timer: Option<PluginTimer>,
     pub track_info: Option<clack_extensions::track_info::PluginTrackInfo>,
 }
@@ -127,6 +130,8 @@ pub struct Shared {
     /// The plugin renamed note ports, which a prepared plugin reads again when asked for them.
     pub note_ports_renamed: AtomicBool,
     pub latency_changed: AtomicBool,
+    /// The plugin is active for offline processing, where the host runs the tasks it hands over.
+    pub offline: AtomicBool,
     /// The plugin reported a changed tail from its audio thread, which reads it after the block.
     pub tail_changed: AtomicBool,
     pub callback_requested: AtomicBool,
@@ -176,6 +181,7 @@ impl Shared {
             audio_ports_renamed: AtomicBool::new(false),
             note_ports_renamed: AtomicBool::new(false),
             latency_changed: AtomicBool::new(false),
+            offline: AtomicBool::new(false),
             tail_changed: AtomicBool::new(false),
             callback_requested: AtomicBool::new(false),
             flush_requested: AtomicBool::new(false),
@@ -277,6 +283,9 @@ impl<'a> SharedHandler<'a> for Shared {
             state_context: instance.get_extension(),
             surround: instance.get_extension(),
             tail: instance.get_extension(),
+            // SAFETY: the plugin is initializing, and the extension is used only while it
+            // processes.
+            thread_pool: unsafe { PluginThreadPool::read(instance.as_raw()) },
             timer: instance.get_extension(),
             track_info: instance.get_extension(),
         });

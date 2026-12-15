@@ -119,6 +119,9 @@ impl Plugin for TestPlugin {
         if variant() == Variant::TrackInfo {
             builder.register::<clack_extensions::track_info::PluginTrackInfo>();
         }
+        if variant() == Variant::ThreadPool {
+            builder.register::<clack_extensions::thread_pool::PluginThreadPool>();
+        }
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         if matches!(
             variant(),
@@ -211,6 +214,7 @@ impl DefaultPluginFactory for TestPlugin {
             transport_beats: AtomicU64::new(0),
             preset_pages: AtomicBool::new(false),
             track: Mutex::new(crate::track_info::UNTOLD.to_owned()),
+            tasks: crate::thread_pool::Tasks::default(),
         })
     }
 
@@ -289,6 +293,8 @@ pub struct Shared {
     pub(crate) preset_pages: AtomicBool,
     /// The track the host told, as the `track-info` variant gives it.
     pub(crate) track: Mutex<String>,
+    /// The `thread-pool` variant's tasks.
+    pub(crate) tasks: crate::thread_pool::Tasks,
     /// The `slotted-choice` variant's mode, as the choice it reads as, and its levels.
     slotted: Vec<AtomicU64>,
 }
@@ -952,6 +958,9 @@ impl PluginMainThreadParams for MainThread<'_> {
         if variant() == Variant::TrackInfo {
             return writer.write_str(&self.shared.track.lock().unwrap());
         }
+        if variant() == Variant::ThreadPool {
+            return writer.write_str(self.shared.tasks.runner());
+        }
         if variant() == Variant::SlottedChoice && (id == MODE || id == IGNORED) {
             return writer.write_str(CHOICES[choice(value) as usize]);
         }
@@ -1267,6 +1276,10 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 self.modulation = modulation.amount();
                 gains[modulation.header().time() as usize..].fill((gain + self.modulation) as f32);
             }
+        }
+        if variant() == Variant::ThreadPool {
+            let share = crate::thread_pool::run(self.shared, &mut self.host);
+            gains.iter_mut().for_each(|gain| *gain *= share);
         }
         self.shared.apply(events.input);
         report_edits(events.input, events.output);

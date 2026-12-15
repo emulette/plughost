@@ -542,6 +542,9 @@ impl Plugin {
         self.shared()
             .restart_requested
             .store(false, Ordering::Relaxed);
+        self.shared()
+            .offline
+            .store(config.mode == ProcessMode::Offline, Ordering::Relaxed);
         // The activation answers the restart told before, so a later request is told again.
         self.restart_polled.store(false, Ordering::Relaxed);
         let processor = self

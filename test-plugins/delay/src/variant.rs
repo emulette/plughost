@@ -64,10 +64,11 @@ pub enum Variant {
     Semantics,
     TrackInfo,
     Modulation,
+    ThreadPool,
 }
 
 /// Module file name (without extension), class ID suffix, and plugin name of each variant.
-const VARIANTS: [(Variant, &str, u32, &str); 56] = [
+const VARIANTS: [(Variant, &str, u32, &str); 57] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -403,6 +404,12 @@ const VARIANTS: [(Variant, &str, u32, &str); 56] = [
         "plughost-test-modulation",
         0x79000038,
         "plughost test modulation",
+    ),
+    (
+        Variant::ThreadPool,
+        "plughost-test-thread-pool",
+        0x79000039,
+        "plughost test thread pool",
     ),
 ];
 

@@ -120,6 +120,7 @@ mod remote_controls;
 mod stall;
 mod state_payload;
 mod system_timer;
+mod thread_pool;
 mod timers;
 mod track_info;
 mod units;
