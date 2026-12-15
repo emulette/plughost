@@ -266,12 +266,11 @@ async fn until<T>(
     .unwrap_or_else(|_| panic!("no {what} within {WAIT:?}"))
 }
 
-#[expect(
-    clippy::print_stderr,
-    reason = "a test that does not judge says why, where the test harness shows it"
-)]
+/// Says why a test returns without judging, on the standard error itself, which the test harness
+/// does not capture, so that every run shows it.
 fn skipped(why: &str) {
-    eprintln!("skipped: {why}");
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "skipped: {why}");
 }
 
 #[tokio::test]

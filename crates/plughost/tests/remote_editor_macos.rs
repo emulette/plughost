@@ -398,14 +398,10 @@ fn a_session_starts_with_the_current_state_and_a_later_one_ends_it() {
 
 #[test]
 #[ignore = "needs helper and delay fixtures and a desktop session; judges only where PLUGHOST_TEST_DISPLAY names another display than the main one"]
-#[expect(
-    clippy::print_stderr,
-    reason = "a test that does not judge says why, where the test harness shows it"
-)]
 fn a_dialog_opened_on_another_display_moves_into_the_region() {
     // SAFETY: CGMainDisplayID takes no argument.
     if test_display() == unsafe { CGMainDisplayID() } {
-        eprintln!("skipped: PLUGHOST_TEST_DISPLAY names no display besides the main one");
+        support::skipped("PLUGHOST_TEST_DISPLAY names no display besides the main one");
         return;
     }
     let _serial = support::editor_test();

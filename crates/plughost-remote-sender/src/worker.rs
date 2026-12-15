@@ -1241,18 +1241,19 @@ mod tests {
         const HELPER_MISSING: &str = "the plugin helper is not built; run scripts/build-helper.sh";
 
         /// Whether `PLUGHOST_TEST_IDLE` is set, which says the machine is otherwise idle, as a test that plays at the
-        /// audio rate needs. Such a test returns without judging where it is not, and says so.
-        #[expect(
-            clippy::print_stderr,
-            reason = "a test that does not judge says why, where the test harness shows it"
-        )]
+        /// audio rate needs. Such a test returns without judging where it is not, and says so on the standard error
+        /// itself, which the test harness does not capture, so that every run shows it.
         fn idle() -> bool {
             let idle = std::env::var_os("PLUGHOST_TEST_IDLE").is_some();
             if !idle {
-                eprintln!("skipped: set PLUGHOST_TEST_IDLE on an otherwise idle machine");
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "skipped: set PLUGHOST_TEST_IDLE on an otherwise idle machine"
+                );
             }
             idle
         }
+
         /// How far apart a preview and a render may be, sample by sample, once aligned: the 16-bit samples the
         /// viewer gets and the resampler's edges.
         const CLOSE: f32 = 0.01;

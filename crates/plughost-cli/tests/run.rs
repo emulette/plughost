@@ -13,15 +13,14 @@ mod support;
 
 /// Whether there is a default output device for `plughost run` to play through, as hosted Windows
 /// runners have none. A test that plays returns without judging where there is none, and says so.
-#[expect(
-    clippy::print_stderr,
-    reason = "a test that does not judge says why, where the test harness shows it"
-)]
 fn plays() -> bool {
     use cpal::traits::HostTrait;
     let present = cpal::default_host().default_output_device().is_some();
     if !present {
-        eprintln!("skipped: no audio output device");
+        use std::io::Write;
+        // The standard error itself, which the test harness does not capture, so that every run
+        // shows why the test does not judge.
+        let _ = writeln!(std::io::stderr(), "skipped: no audio output device");
     }
     present
 }
