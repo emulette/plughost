@@ -60,10 +60,11 @@ pub enum Variant {
     SlottedChoice,
     FaintSteps,
     Ringing,
+    Lfo,
 }
 
 /// Module file name (without extension), class ID suffix, and plugin name of each variant.
-const VARIANTS: [(Variant, &str, u32, &str); 52] = [
+const VARIANTS: [(Variant, &str, u32, &str); 53] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -375,6 +376,12 @@ const VARIANTS: [(Variant, &str, u32, &str); 52] = [
         "plughost-test-ringing",
         0x79000034,
         "plughost test ringing",
+    ),
+    (
+        Variant::Lfo,
+        "plughost-test-lfo",
+        0x79000035,
+        "plughost test lfo",
     ),
 ];
 

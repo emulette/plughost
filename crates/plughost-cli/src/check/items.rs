@@ -35,6 +35,11 @@ const RESIDUE_LIMIT: f64 = 1e-4;
 /// it is the same bit for bit; a conversion between sample formats on the way rounds the tones,
 /// at most 0.25, by 2^-24 of that (1.5e-8), and this allows about 67 times as much.
 const BYPASS_TOLERANCE: f64 = 1e-6;
+/// The frames `determinism` renders: a second and 17. An LFO that reset leaves running at a whole
+/// number of Hz would come back to its phase after a whole second, and with no latency to add
+/// frames, render the same again; 17 shares no factor with 48,000, so after this many frames only
+/// a rate that is a multiple of 48 kHz does.
+const DETERMINISM_FRAMES: usize = 48_017;
 /// Parameters edited, one after another, until one is restored from the saved state.
 const EDITS: usize = 5;
 
@@ -384,7 +389,7 @@ pub fn determinism(session: &mut Session, reset_failed: bool) -> Result<Outcome,
     let (buses, instrument) = (session.buses, session.instrument);
     let events_only = session.events_only;
     let chain = session.prepare(RATE)?;
-    let frames = RATE as usize;
+    let frames = DETERMINISM_FRAMES;
     if events_only {
         let mut renders = Vec::new();
         for _ in 0..3 {

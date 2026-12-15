@@ -437,9 +437,19 @@ fn output_that_differs_between_renders_after_a_reset_is_reported() {
         ["skipped"],
         "{failing:#}"
     );
-    let (code, report) = report("plughost-test-unseeded-noise.clap");
-    assert_eq!(code, 0, "{report:#}");
-    assert_eq!(statuses(&report, "determinism"), ["warning"], "{report:#}");
+    // `lfo`, without latency, moves its gain at 1 Hz from where the last render left it.
+    for bundle in [
+        "plughost-test-unseeded-noise.clap",
+        "plughost-test-lfo.clap",
+    ] {
+        let (code, report) = report(bundle);
+        assert_eq!(code, 0, "{bundle}: {report:#}");
+        assert_eq!(
+            statuses(&report, "determinism"),
+            ["warning"],
+            "{bundle}: {report:#}"
+        );
+    }
 }
 
 #[test]

@@ -17,8 +17,8 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 ### Changed
 
 - Helper protocol 59.
-
 - A CLAP plugin that returned `CLAP_PROCESS_SLEEP` may move its output by up to -96 dBFS, the level rendering counts as silence, before a CLAP processor reports a `DiagnosticSeverity::PluginMisbehaving` diagnostic and `plughost check`'s `process status` item fails, where -120 dBFS did: a plugin sleeps once its tail falls below its own threshold of silence and, processed again, may play on below it.
+- `plughost check`'s `determinism` item renders 48,017 frames, where it rendered 48,000: an LFO that reset leaves running at a whole number of Hz came back to its phase after a second, so a plugin without latency rendered the same twice.
 - `plughost check`'s `output` item warns of output after the reported tail more than 60 dB below the output's peak, where a tail measured as a reverb's RT60 ends, and above -96 dBFS, where it warned above -80 dBFS: a reverb that reports its RT60 rings on above -80 dBFS after a louder input.
 - `plughost check`'s `block sizes` and `block automation` items warn when the outputs differ from blocks of 1024 by more than 2^-12 (-72 dB) of their peak, where they warned above 1e-6 (-120 dBFS) as `host bypass` does: a recursive path amplifies a rounding that differs at a block boundary.
 

@@ -1090,6 +1090,8 @@ pub struct Processor<'a> {
     level: f32,
     /// The `ringing` variant's last output of each channel.
     rings: [f32; 2],
+    /// The frames the `lfo` variant processed, which set its LFO's phase.
+    lfo_frames: u64,
 }
 
 impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
@@ -1107,8 +1109,12 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
             return Err(PluginError::Message(crate::errors::REACTIVATE_STATE));
         }
         let restart_mode = shared.restart_mode.load(Ordering::Relaxed);
-        let latency = (LATENCY as f64 * config.sample_rate / 48_000.0).round() as usize
-            + 32 * restart_mode as usize;
+        let latency = if variant() == Variant::Lfo {
+            0
+        } else {
+            (LATENCY as f64 * config.sample_rate / 48_000.0).round() as usize
+                + 32 * restart_mode as usize
+        };
         shared.latency.store(latency as u32, Ordering::Relaxed);
         if let Some(extension) = main_thread.host.get_extension::<HostLatency>() {
             extension.changed(&main_thread.host);
@@ -1125,6 +1131,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
         Ok(Processor {
             level: 0.0,
             rings: [0.0; 2],
+            lfo_frames: 0,
             start_attempted: false,
             rate: config.sample_rate,
             log: host.get_extension(),
@@ -1271,6 +1278,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 let mut index = 0;
                 let probe = self.shared.probe.load(Ordering::Relaxed) != 0;
                 let rate = self.rate;
+                let lfo_frames = self.lfo_frames;
                 let mut delay = |sample: f32| {
                     let sample = if probe {
                         process.transport.map_or(-1.0, |time| {
@@ -1328,6 +1336,11 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                         }
                         Variant::UnseededNoise => out + crate::NOISE_LEVEL * noise(),
                         Variant::Square => out * out,
+                        Variant::Lfo => {
+                            let phase =
+                                (lfo_frames + index as u64 - 1) as f64 * crate::LFO_RATE / rate;
+                            out * (1.0 + 0.5 * (phase * std::f64::consts::TAU).sin() as f32)
+                        }
                         Variant::Ringing => {
                             *ring = out + crate::RING_FEEDBACK * *ring;
                             *ring
@@ -1351,6 +1364,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 }
             }
         }
+        self.lfo_frames += count;
         if variant() == Variant::SubnormalCost && self.level.is_subnormal() {
             let started = std::time::Instant::now();
             while started.elapsed() < crate::SUBNORMAL_COST {

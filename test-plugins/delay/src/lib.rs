@@ -64,7 +64,9 @@
 //! writes and stays on its last. `faint-steps` lowers the gain as `block-steps` does, by
 //! [`FAINT_STEP`], within what float rounding amplified by a recursive path can make. The CLAP
 //! side of `ringing` feeds its output back at [`RING_FEEDBACK`], as a reverb rings on, and reports
-//! a tail of its latency and the [`RING_SAMPLES`] in which the ringing falls 60 dB.
+//! a tail of its latency and the [`RING_SAMPLES`] in which the ringing falls 60 dB. The CLAP side
+//! of `lfo` has no latency and moves its gain with an LFO at [`LFO_RATE`], whose phase reset leaves
+//! running.
 
 #![allow(
     non_snake_case,
@@ -147,6 +149,8 @@ pub const FAINT_STEP: f32 = 1.0 - 1.0 / 65_536.0;
 pub const RING_FEEDBACK: f32 = 0.999;
 /// The fewest samples in which [`RING_FEEDBACK`] falls 60 dB: 0.999^6905 < 1e-3.
 pub const RING_SAMPLES: u32 = 6_905;
+/// The `lfo` variant's LFO, in Hz, which moves its gain between 0.5 and 1.5.
+pub const LFO_RATE: f64 = 1.0;
 /// The gain the `hot` variant's CLAP side adds, which takes the test tones above +24 dBFS.
 pub const HOT_GAIN: f32 = 100.0;
 /// The offset the `dc` variant's CLAP side adds to every sample.
