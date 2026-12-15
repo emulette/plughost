@@ -103,7 +103,7 @@ Runs each class of the target through its format's own API:
   the block sizes without a change.
 - **process status** renders a second of sound and a second of silence after it (for an
   instrument or a plugin checked by its events, a note held one second), and fails when a CLAP
-  plugin changed its output by more than -120 dBFS after it returned `CLAP_PROCESS_SLEEP` in a
+  plugin changed its output by more than -96 dBFS after it returned `CLAP_PROCESS_SLEEP` in a
   block with no events and the input as it was, with no edit or request of its own waking it between blocks, or returned `CLAP_PROCESS_TAIL` without the tail extension. The host
   processes on whatever the status says. It is skipped for other formats, which have no process
   status.

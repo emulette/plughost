@@ -63,8 +63,7 @@ impl Default for RenderOptions {
     fn default() -> RenderOptions {
         RenderOptions {
             tail: TailPolicy::UntilSilence {
-                // -96 dBFS
-                threshold: 1.585e-5,
+                threshold: crate::sample::SILENCE,
                 hold_seconds: 1.0,
             },
             max_tail_seconds: 30.0,

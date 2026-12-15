@@ -35,6 +35,10 @@ impl Sample for f64 {
     }
 }
 
+/// The linear peak below which output counts as silent, -96 dBFS: about half the step of a 16-bit
+/// sample, which rounds to zero there.
+pub const SILENCE: f64 = 1.585e-5;
+
 /// The peak and first non-finite frame of a block of audio. Rendering checks each block it
 /// delivers, and the realtime endpoint each output it plays.
 #[derive(Clone, Copy, Debug, PartialEq)]

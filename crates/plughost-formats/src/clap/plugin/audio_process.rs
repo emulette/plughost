@@ -285,9 +285,10 @@ impl Processor {
     }
 }
 
-/// How far a sleeping plugin's output may move from where it slept, -120 dBFS: a plugin may sleep
-/// once its tail falls below its own threshold of silence and, processed again, play on below it.
-const SLEEP_TOLERANCE: f64 = 1e-6;
+/// How far a sleeping plugin's output may move from where it slept, the -96 dBFS that rendering
+/// counts as silence: a plugin may sleep once its tail falls below its own threshold of silence
+/// and, processed again, play on below it.
+const SLEEP_TOLERANCE: f64 = plughost_core::internal::SILENCE;
 
 /// Keeps the last sample of each of `channels` in `last`, and with `compare` returns whether each
 /// channel stayed within `tolerance` of the last sample it had before throughout; `false`
@@ -323,6 +324,14 @@ mod tests {
         let mut last = [1e-7];
         assert!(held(
             [&[0.0f32][..]].into_iter(),
+            &mut last,
+            true,
+            SLEEP_TOLERANCE
+        ));
+        // -100 dBFS, below the silence the plugin slept in.
+        let mut last = [0.0];
+        assert!(held(
+            [&[1e-5f32][..]].into_iter(),
             &mut last,
             true,
             SLEEP_TOLERANCE
