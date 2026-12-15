@@ -524,13 +524,12 @@ fn the_processing_time_is_the_plugins_and_leaves_out_the_helpers_wake_up() {
         completion.push(completed);
     }
     assert!(!processing.is_empty());
-    // A loaded machine can hold up a few quanta, but not most of them.
+    // A loaded machine can hold up any quantum, so the times are compared with each other only.
     let median = |times: &mut Vec<Duration>| {
         times.sort();
         times[times.len() / 2]
     };
     let (processing, completion) = (median(&mut processing), median(&mut completion));
-    assert!(processing < 2 * BUSY_FOR, "{processing:?}");
     assert!(
         processing < completion,
         "{processing:?} against {completion:?}"

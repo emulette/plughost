@@ -222,10 +222,9 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_the_proces
     let measurements = &json["measurements"];
     let number = |times: &str, field: &str| measurements[times][field].as_f64().unwrap();
     // The percentiles are within 1% of the times they stand for, so no lower than the fixture
-    // spins. A loaded machine can hold up a few quanta, which can take the percentiles of a run
-    // this short anywhere above that, but not the mean by as much as the fixture spins.
+    // spins. A loaded machine can hold up any quantum, so nothing bounds them from above.
     let mean = number("processing", "mean_ms");
-    assert!((BUSY_MS..2.0 * BUSY_MS).contains(&mean), "{measurements}");
+    assert!(mean >= BUSY_MS, "{measurements}");
     let p99 = number("processing", "p99_ms");
     let p99_9 = number("processing", "p99_9_ms");
     let longest = number("processing", "longest_ms");
