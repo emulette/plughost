@@ -70,8 +70,9 @@ Runs each class of the target through its format's own API:
 | `parameters` | Every automatable parameter reads back what was written; a stepped one is written on a step whose text differs from its current value's and read back by its text |
 | `editor` | Opened and closed 5 times without taking the focus; when it takes host sizes, asked for a tiny and a huge size to see that it reports the size it took, then asked for the size it opened at before it closes |
 
-- **editor** is skipped for a class without an editor, or without a display or an interactive
-  desktop.
+- **editor** warns when the editor reports another size than it took for the tiny or the huge
+  size, which hosts do not ask for. It is skipped for a class without an editor, or without
+  a display or an interactive desktop.
 - **state (project)** and **state (preset)** are skipped for a plugin that saves no state of that
   kind.
 - **corrupt state** passes if the plugin rejects the broken state with an error, or restores it

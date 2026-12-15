@@ -58,7 +58,8 @@ pub fn editor(session: &mut Session) -> Result<Outcome, ItemError> {
         Ok(None) => {}
         Err(error) => details.push(format!("{SIZE_NOT_RESTORED}: {}", crate::describe(&error))),
     }
-    Ok(Outcome::failed(format!(
+    // Hosts ask an editor for sizes near those it can take, not these, so this warns.
+    Ok(Outcome::warning(format!(
         "{EDITOR_SIZE_MISMATCH}: {}; {}",
         mismatches.join("; "),
         details.join(", ")

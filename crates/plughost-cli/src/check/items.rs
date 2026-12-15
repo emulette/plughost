@@ -485,7 +485,9 @@ pub fn host_bypass(session: &mut Session) -> Result<Outcome, ItemError> {
 /// Turns the plugin's own bypass on, saves its project state, and restores it into a new
 /// instance, which must be bypassed: a session saved with a bypassed plugin opens with it
 /// bypassed. Instruments and effects alike; a plugin without a bypass of its own is skipped, and
-/// so is an Audio Unit, whose state does not hold its bypass.
+/// so is an Audio Unit, whose state does not hold its bypass. The VST3 validator tests the same,
+/// but only where a project runs it; `check` runs on its own, and a session that opens with a
+/// bypassed plugin playing is wrong in every host.
 pub fn bypass_persistence(session: &mut Session) -> Result<Outcome, ItemError> {
     if session.format() == PluginFormat::AudioUnit {
         return Ok(Outcome::skipped(AUDIO_UNIT_BYPASS.to_owned()));

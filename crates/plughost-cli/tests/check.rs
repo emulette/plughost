@@ -277,7 +277,7 @@ fn an_audio_unit_that_takes_values_outside_their_ranges_from_a_state_fails() {
 #[cfg(any(target_os = "macos", windows))]
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and a display"]
-fn an_editor_that_reports_another_size_than_it_took_fails() {
+fn an_editor_that_reports_another_size_than_it_took_warns() {
     // This editor takes any size and reports it, in a window the screen keeps smaller than the
     // largest size asked.
     let (code, honest) = report("plughost-test-resizable.clap");
@@ -295,8 +295,8 @@ fn an_editor_that_reports_another_size_than_it_took_fails() {
     assert_eq!(code, 0, "{without:#}");
     assert_eq!(statuses(&without, "editor"), ["skipped"]);
     let (code, lying) = report("plughost-test-lying-size.clap");
-    assert_eq!(code, 1, "{lying:#}");
-    assert_eq!(statuses(&lying, "editor"), ["failed"]);
+    assert_eq!(code, 0, "{lying:#}");
+    assert_eq!(statuses(&lying, "editor"), ["warning"]);
 }
 
 #[cfg(any(target_os = "macos", windows))]
