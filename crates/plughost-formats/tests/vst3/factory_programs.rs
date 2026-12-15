@@ -111,3 +111,30 @@ fn invalid_factory_program_identity_does_not_edit_the_current_state() {
         );
     }
 }
+
+#[test]
+#[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
+fn a_prepared_plugin_refuses_program_data() {
+    let _serial = serial();
+    let mut plugin = plugin("plughost-test-delay");
+    let program = plugin.factory_presets().unwrap()[1].id.clone();
+    assert_eq!(
+        plugin.program_data(&program).unwrap(),
+        0.25f64.to_le_bytes()
+    );
+    plugin
+        .prepare(&config(48_000.0, SampleFormat::F32))
+        .unwrap();
+    // VST3 gives a program's data only of a plugin that is not prepared.
+    assert_eq!(
+        plugin.program_data(&program).unwrap_err().kind(),
+        FailureKind::InvalidInput
+    );
+    assert_eq!(
+        plugin
+            .set_program_data(&program, &0.5f64.to_le_bytes())
+            .unwrap_err()
+            .kind(),
+        FailureKind::InvalidInput
+    );
+}

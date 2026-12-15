@@ -48,6 +48,88 @@ impl Host {
         })
     }
 
+    /// Reads a program's data on a fresh instance restored from the active one's project state:
+    /// VST3 gives it only of an instance that is not prepared, and the active one may be
+    /// processing. A plugin that keeps no state gives its programs' own data.
+    pub(super) fn program_data(
+        &mut self,
+        slot: usize,
+        program: &plughost_core::FactoryPresetId,
+    ) -> Response {
+        if let Some(refused) = self.refuse_program(slot, program) {
+            return refused;
+        }
+        let state = match self.slots[slot].save_state(plughost_core::StatePurpose::Project) {
+            Ok(state) => Some(state),
+            Err(error) if error.failure().kind == FailureKind::Unsupported => None,
+            Err(error) => return failed(slot, &error),
+        };
+        let mut candidate = match self.load_slot(slot, &self.references[slot], &self.identity) {
+            Ok(candidate) => candidate,
+            Err(error) => return failed(slot, &error),
+        };
+        let data = state
+            .as_ref()
+            .map_or(Ok(()), |state| {
+                candidate.restore_state(state, plughost_core::StatePurpose::Project)
+            })
+            .and_then(|()| candidate.program_data(program));
+        self.retain_diagnostics(slot, candidate.as_ref());
+        match data {
+            Ok(data) => Response::ProgramData(data),
+            Err(error) => failed(slot, &error),
+        }
+    }
+
+    /// Replaces a program's data on a fresh instance restored from the active one's project
+    /// state, which replaces the active one as a restored state does. An active instance that
+    /// cannot save its state stays, rather than lose its settings to a fresh one.
+    pub(super) fn set_program_data(
+        &mut self,
+        slot: usize,
+        program: &plughost_core::FactoryPresetId,
+        data: &[u8],
+    ) -> Response {
+        if let Some(refused) = self.refuse_program(slot, program) {
+            return refused;
+        }
+        let state = match self.slots[slot].save_state(plughost_core::StatePurpose::Project) {
+            Ok(state) => state,
+            Err(error) => return failed(slot, &error),
+        };
+        self.replace_candidate(slot, false, |candidate| {
+            candidate.restore_state(&state, plughost_core::StatePurpose::Project)?;
+            candidate.set_program_data(program, data)
+        })
+    }
+
+    /// Refuses, before a fresh instance is loaded for it, a program that has no data: one of
+    /// another format than VST3, or one the active instance does not list.
+    fn refuse_program(
+        &mut self,
+        slot: usize,
+        program: &plughost_core::FactoryPresetId,
+    ) -> Option<Response> {
+        if !matches!(program, plughost_core::FactoryPresetId::Vst3 { .. })
+            || self.slots[slot].info().id.format() != plughost_core::PluginFormat::Vst3
+        {
+            return Some(Response::failed(
+                Some(slot),
+                FailureKind::Unsupported,
+                crate::errors::PROGRAM_DATA_UNSUPPORTED,
+            ));
+        }
+        match self.slots[slot].factory_presets() {
+            Ok(presets) if presets.iter().any(|preset| preset.id == *program) => None,
+            Ok(_) => Some(Response::failed(
+                Some(slot),
+                FailureKind::InvalidInput,
+                crate::errors::UNLISTED_PROGRAM,
+            )),
+            Err(error) => Some(failed(slot, &error)),
+        }
+    }
+
     pub(super) fn load_discovered_preset(
         &mut self,
         slot: usize,

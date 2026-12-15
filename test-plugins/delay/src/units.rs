@@ -24,7 +24,7 @@ impl<L: Learn> IUnitInfoTrait for Delay<L> {
             }
             _ => return kInvalidArgument,
         }
-        info.programListId = if info.id == 7 { 100 } else { -1 };
+        info.programListId = if info.id == 7 { program_data::LIST } else { -1 };
         kResultOk
     }
     unsafe fn getProgramListCount(&self) -> i32 {
@@ -38,7 +38,7 @@ impl<L: Learn> IUnitInfoTrait for Delay<L> {
         if index != 0 {
             return kInvalidArgument;
         }
-        info.id = 100;
+        info.id = program_data::LIST;
         info.programCount = 3;
         copy_wide("Factory delay", &mut info.name);
         kResultOk
@@ -48,7 +48,7 @@ impl<L: Learn> IUnitInfoTrait for Delay<L> {
         let Some(name) = (unsafe { name.as_mut() }) else {
             return kInvalidArgument;
         };
-        if list != 100 {
+        if list != program_data::LIST {
             return kInvalidArgument;
         }
         let Some(program) = ["Unity", "Quarter", "Half"].get(index as usize) else {

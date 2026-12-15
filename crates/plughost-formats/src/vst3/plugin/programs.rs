@@ -1,10 +1,12 @@
-use super::{Plugin, Vst3Error, lock, wide_string};
-use plughost_core::{FactoryPreset, FactoryPresetId, MAX_FACTORY_PRESETS};
-use vst3::Steinberg::Vst::{
-    IComponentHandlerTrait, IEditControllerTrait, IUnitInfo, IUnitInfoTrait, ProgramListInfo,
-    UnitInfo,
+use super::{MemoryStream, Plugin, StateKind, Vst3Error, lock, stream_ptr, wide_string};
+use plughost_core::{
+    FactoryPreset, FactoryPresetId, InputError, MAX_FACTORY_PRESETS, MAX_STATE_BYTES,
 };
-use vst3::Steinberg::kResultOk;
+use vst3::Steinberg::Vst::{
+    IComponentHandlerTrait, IEditControllerTrait, IProgramListData, IProgramListDataTrait,
+    IUnitInfo, IUnitInfoTrait, ProgramListInfo, UnitInfo,
+};
+use vst3::Steinberg::{kResultOk, kResultTrue};
 
 impl Plugin {
     /// Lists each unit's factory programs. IDs are scoped to this plugin class. Lists and
@@ -123,5 +125,83 @@ impl Plugin {
             }
         }
         self.flush_edits()
+    }
+
+    /// Saves the data the component's `IProgramListData` gives of a listed program.
+    pub(crate) fn program_data(&mut self, id: &FactoryPresetId) -> Result<Vec<u8>, Vst3Error> {
+        let (programs, list_id, program_index) = self.program_list_data(id)?;
+        let stream = MemoryStream::bounded(StateKind::Preset, MAX_STATE_BYTES);
+        // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
+        // across the call.
+        let result =
+            unsafe { programs.getProgramData(list_id, program_index, stream_ptr(&stream)) };
+        if stream.exceeded() {
+            return Err(Vst3Error::StateTooLarge);
+        }
+        if result != kResultOk {
+            return Err(Vst3Error::GetProgramData(result));
+        }
+        Ok(stream.take_bytes())
+    }
+
+    /// Replaces a listed program's data through the component's `IProgramListData`.
+    pub(crate) fn set_program_data(
+        &mut self,
+        id: &FactoryPresetId,
+        data: &[u8],
+    ) -> Result<(), Vst3Error> {
+        if data.len() > MAX_STATE_BYTES {
+            return Err(Vst3Error::Input(InputError::StateSize));
+        }
+        let (programs, list_id, program_index) = self.program_list_data(id)?;
+        let stream = MemoryStream::from_bytes(data, StateKind::Preset);
+        // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
+        // across the call.
+        let result =
+            unsafe { programs.setProgramData(list_id, program_index, stream_ptr(&stream)) };
+        if result != kResultOk {
+            return Err(Vst3Error::SetProgramData(result));
+        }
+        Ok(())
+    }
+
+    /// The component's `IProgramListData`, when it gives the data of the list of `id`, a
+    /// program the controller lists, and the program's list ID and index. The SDK allows its
+    /// calls only on an initialized instance that is not set up for processing, so a prepared
+    /// plugin refuses them.
+    fn program_list_data(
+        &self,
+        id: &FactoryPresetId,
+    ) -> Result<(vst3::ComPtr<IProgramListData>, i32, i32), Vst3Error> {
+        let FactoryPresetId::Vst3 {
+            list_id,
+            program_index,
+            ..
+        } = *id
+        else {
+            return Err(Vst3Error::InvalidFactoryPreset);
+        };
+        if !self
+            .factory_presets()?
+            .iter()
+            .any(|preset| preset.id == *id)
+        {
+            return Err(Vst3Error::InvalidFactoryPreset);
+        }
+        let engine = lock(&self.engine);
+        if engine.prepared.is_some() {
+            return Err(Vst3Error::ProgramDataWhilePrepared);
+        }
+        let instance = engine.handle()?;
+        drop(engine);
+        let programs = instance
+            .component
+            .cast::<IProgramListData>()
+            .ok_or(Vst3Error::ProgramDataUnsupported)?;
+        // SAFETY: a ComPtr keeps the interface alive, and the call takes a plain value.
+        if unsafe { programs.programDataSupported(list_id) } != kResultTrue {
+            return Err(Vst3Error::ProgramDataUnsupported);
+        }
+        Ok((programs, list_id, program_index))
     }
 }

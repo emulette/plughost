@@ -102,6 +102,39 @@ pub trait HostedPlugin: sealed::Sealed {
     ) -> Result<(), Error> {
         Err(Error::new(Repr::FactoryPresetsUnsupported))
     }
+    /// Saves the data of one of the plugin's factory programs, as [`HostedPlugin::factory_presets`]
+    /// names it: what the program holds, whether or not it is selected. VST3 allows this only
+    /// before the plugin is prepared. The default reports unsupported.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::Unsupported` for a plugin that gives no data of the program's
+    /// list (VST3's `IProgramListData`), `FailureKind::InvalidInput` for a program it does not
+    /// list or a prepared plugin, and `FailureKind::State` when the plugin cannot save the data
+    /// or it is over [`plughost_core::MAX_STATE_BYTES`].
+    fn program_data(
+        &mut self,
+        _program: &plughost_core::FactoryPresetId,
+    ) -> Result<Vec<u8>, Error> {
+        Err(Error::new(Repr::ProgramDataUnsupported))
+    }
+    /// Replaces the data of one of the plugin's factory programs with data
+    /// [`HostedPlugin::program_data`] saved. VST3 allows this only before the plugin is prepared.
+    /// The plugin applies it when the program is selected, and may apply it at once to the
+    /// program it has selected. The default reports unsupported.
+    ///
+    /// # Errors
+    ///
+    /// As [`HostedPlugin::program_data`], with `FailureKind::InvalidInput` for data over
+    /// [`plughost_core::MAX_STATE_BYTES`], and `FailureKind::State` when the plugin refuses the
+    /// data.
+    fn set_program_data(
+        &mut self,
+        _program: &plughost_core::FactoryPresetId,
+        _data: &[u8],
+    ) -> Result<(), Error> {
+        Err(Error::new(Repr::ProgramDataUnsupported))
+    }
     /// Loads a provider-discovered preset by native location and optional load key.
     ///
     /// # Errors
@@ -596,6 +629,16 @@ impl HostedPlugin for vst3::Plugin {
         preset: &plughost_core::FactoryPresetId,
     ) -> Result<(), Error> {
         Ok(vst3::Plugin::select_factory_preset(self, preset)?)
+    }
+    fn program_data(&mut self, program: &plughost_core::FactoryPresetId) -> Result<Vec<u8>, Error> {
+        Ok(vst3::Plugin::program_data(self, program)?)
+    }
+    fn set_program_data(
+        &mut self,
+        program: &plughost_core::FactoryPresetId,
+        data: &[u8],
+    ) -> Result<(), Error> {
+        Ok(vst3::Plugin::set_program_data(self, program, data)?)
     }
 
     fn capabilities(&mut self) -> Result<Capabilities, Error> {

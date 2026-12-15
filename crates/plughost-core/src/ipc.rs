@@ -235,6 +235,21 @@ pub enum Request<'a> {
         slot: usize,
         bytes: Cow<'a, [u8]>,
     },
+    /// The data of one of the slot's factory programs, read on a fresh instance restored from the
+    /// active one's project state. Answered with `ProgramData`.
+    ProgramData {
+        slot: usize,
+        #[serde_as(as = "wire::FactoryPresetIdDef")]
+        program: crate::FactoryPresetId,
+    },
+    /// Replaces the data of one of the slot's factory programs on a fresh instance restored from
+    /// the active one's project state, staged like `RestoreState` and answered as it is.
+    SetProgramData {
+        slot: usize,
+        #[serde_as(as = "wire::FactoryPresetIdDef")]
+        program: crate::FactoryPresetId,
+        data: Cow<'a, [u8]>,
+    },
     /// Replaces the slot's instance with a fresh one restored from the active one's project
     /// state, staged like `RestoreState`.
     ReprepareSlot {
@@ -400,6 +415,8 @@ impl Request<'_> {
             | Self::InspectPreset { slot, .. }
             | Self::ExportPreset { slot }
             | Self::ImportPreset { slot, .. }
+            | Self::ProgramData { slot, .. }
+            | Self::SetProgramData { slot, .. }
             | Self::ReprepareSlot { slot }
             | Self::ReplaceSlot { slot, .. }
             | Self::RemoveSlot { slot }
@@ -492,6 +509,7 @@ pub enum Response {
     State(#[serde(with = "state")] PluginState),
     PresetInfo(#[serde_as(as = "wire::PresetInfoDef")] PresetInfo),
     Preset(Vec<u8>),
+    ProgramData(Vec<u8>),
     StateRestored {
         #[serde_as(as = "Option<(_, wire::TailDef)>")]
         timing: Option<(u32, Tail)>,

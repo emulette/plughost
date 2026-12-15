@@ -53,6 +53,72 @@ impl Chain {
             preset: preset.clone(),
         })
     }
+    /// Saves the data of one of the slot's factory programs, as [`Chain::factory_presets`] names
+    /// it: what the program holds, whether or not it is selected, as a VST3 plugin gives it
+    /// through `IProgramListData`. The data is the plugin's own and only that plugin class reads
+    /// it back. VST3 gives it only of an instance that is not prepared, so the helper loads a
+    /// fresh instance restored from the slot's project state and reads it there: the data is
+    /// that of the active instance as far as the plugin keeps its programs' data in its state.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`]
+    /// with `FailureKind::Unsupported` for a plugin that gives no data of the program's list, as
+    /// no CLAP plugin or Audio Unit does, `FailureKind::InvalidInput` for a program it does not
+    /// list, and `FailureKind::State` when the plugin cannot save the data or it is over
+    /// [`crate::MAX_STATE_BYTES`], with [`Error::Operation`] when the active instance cannot save
+    /// its state or the fresh one cannot be loaded or restored, and with [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    pub fn program_data(
+        &mut self,
+        slot: usize,
+        program: &plughost_core::FactoryPresetId,
+    ) -> Result<Vec<u8>, Error> {
+        match self.request(
+            Request::ProgramData {
+                slot,
+                program: program.clone(),
+            },
+            self.timeouts.load,
+        )? {
+            Response::ProgramData(data) => Ok(data),
+            _ => Err(self.protocol_error()),
+        }
+    }
+    /// Replaces the data of one of the slot's factory programs with data
+    /// [`Chain::program_data`] saved. As [`Chain::restore_state`] does, the helper gives it to a
+    /// fresh instance restored from the slot's project state, before preparing it, and replaces
+    /// the active instance with it only when that succeeds; an active instance that cannot save
+    /// its state stays. The data reaches the sound when the plugin applies it at once to the
+    /// program it has selected, as a plugin may, or through a state saved after it, when the
+    /// plugin keeps its programs' data in its state. [`Chain::select_factory_preset`] loads a
+    /// fresh instance without the slot's state, whose programs hold the plugin's own data.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or data over
+    /// [`crate::MAX_STATE_BYTES`], as [`Chain::program_data`] for a program it cannot take data
+    /// of, with `FailureKind::State` when the plugin refuses the data, and as
+    /// [`Chain::restore_state`] when the fresh instance cannot be loaded or prepared; the active
+    /// instance then stays as it was.
+    pub fn set_program_data(
+        &mut self,
+        slot: usize,
+        program: &plughost_core::FactoryPresetId,
+        data: &[u8],
+    ) -> Result<(), Error> {
+        if data.len() > plughost_core::MAX_STATE_BYTES {
+            return Err(Error::Input {
+                slot: Some(slot),
+                error: plughost_core::InputError::StateSize,
+            });
+        }
+        self.accept_restored(Request::SetProgramData {
+            slot,
+            program: program.clone(),
+            data: data.into(),
+        })
+    }
     /// Applies a CLAP discovery location/key on a fresh instance. The caller selects a compatible
     /// plugin using discovery metadata. Native rejection leaves the active slot unchanged.
     ///
@@ -110,7 +176,8 @@ impl Chain {
     /// result, so one it drops restores as the state it keeps. A version 2 unit's refusal fails.
     ///
     /// While the realtime endpoint runs, the slot is replaced between quanta and the stream goes
-    /// on, as it does for presets, factory presets and [`Chain::reprepare_slot`]. A replacement
+    /// on, as it does for presets, factory presets, [`Chain::set_program_data`] and
+    /// [`Chain::reprepare_slot`]. A replacement
     /// that changes the chain's latency resynchronizes the endpoint right after, as
     /// [`Chain::resync_realtime`] does, so that the new latency starts with a new generation;
     /// that resets every plugin. The replacement succeeds even when that resync does not

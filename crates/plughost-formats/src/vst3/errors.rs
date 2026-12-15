@@ -20,6 +20,12 @@ const FACTORY_PRESETS_UNSUPPORTED: &str =
     "the plugin does not support native factory program selection";
 const INVALID_FACTORY_PRESET: &str = "the factory program does not belong to this plugin";
 const FACTORY_PRESET_METADATA: &str = "the plugin returned invalid factory program metadata";
+const PROGRAM_DATA_UNSUPPORTED: &str =
+    "the plugin does not give the data of this program's list through IProgramListData";
+const PROGRAM_DATA_WHILE_PREPARED: &str =
+    "VST3 lets a host take or give a program's data only while the plugin is not prepared";
+const GET_PROGRAM_DATA: &str = "the plugin failed to save the program's data";
+const SET_PROGRAM_DATA: &str = "the plugin failed to take the program's data";
 const EVENT_STORAGE: &str = "could not reserve the prepared VST3 event storage";
 #[cfg(target_os = "macos")]
 const BUNDLE_OPEN: &str = "could not open the VST3 bundle";
@@ -131,6 +137,12 @@ pub(crate) enum Vst3Error {
     StateTooLarge,
     /// The plugin failed to restore its state. The payload is a native result code.
     SetState(i32),
+    ProgramDataUnsupported,
+    ProgramDataWhilePrepared,
+    /// The plugin failed to save a program's data. The payload is a native result code.
+    GetProgramData(i32),
+    /// The plugin failed to take a program's data. The payload is a native result code.
+    SetProgramData(i32),
     StateMismatch,
     Preset,
     Closed,
@@ -198,6 +210,10 @@ impl fmt::Display for Vst3Error {
             Vst3Error::GetState(code) => write!(f, "{GET_STATE} (tresult {code})"),
             Vst3Error::StateTooLarge => state_too_large(f),
             Vst3Error::SetState(code) => write!(f, "{SET_STATE} (tresult {code})"),
+            Vst3Error::ProgramDataUnsupported => f.write_str(PROGRAM_DATA_UNSUPPORTED),
+            Vst3Error::ProgramDataWhilePrepared => f.write_str(PROGRAM_DATA_WHILE_PREPARED),
+            Vst3Error::GetProgramData(code) => write!(f, "{GET_PROGRAM_DATA} (tresult {code})"),
+            Vst3Error::SetProgramData(code) => write!(f, "{SET_PROGRAM_DATA} (tresult {code})"),
             Vst3Error::StateMismatch => f.write_str(STATE_MISMATCH),
             Vst3Error::Preset => f.write_str(PRESET),
             Vst3Error::Closed => f.write_str(CLOSED),
@@ -229,6 +245,8 @@ impl Vst3Error {
             | Self::Process(code)
             | Self::GetState(code)
             | Self::SetState(code)
+            | Self::GetProgramData(code)
+            | Self::SetProgramData(code)
             | Self::EditorAttach(code) => Some(*code),
             _ => None,
         }
@@ -245,8 +263,12 @@ impl Vst3Error {
                 FailureKind::Unsupported
             }
             Self::AudioBusActivation { .. } => FailureKind::Configuration,
-            Self::FactoryPresetsUnsupported => FailureKind::Unsupported,
-            Self::InvalidFactoryPreset => FailureKind::InvalidInput,
+            Self::FactoryPresetsUnsupported | Self::ProgramDataUnsupported => {
+                FailureKind::Unsupported
+            }
+            Self::InvalidFactoryPreset | Self::ProgramDataWhilePrepared => {
+                FailureKind::InvalidInput
+            }
             Self::FactoryPresetMetadata => FailureKind::Host,
             Self::ParameterGroups => FailureKind::Host,
             Self::StatePurposeUnsupported => FailureKind::Unsupported,
@@ -284,7 +306,11 @@ impl Vst3Error {
             {
                 FailureKind::Unsupported
             }
-            Self::GetState(_) | Self::SetState(_) | Self::StateTooLarge => FailureKind::State,
+            Self::GetState(_)
+            | Self::SetState(_)
+            | Self::StateTooLarge
+            | Self::GetProgramData(_)
+            | Self::SetProgramData(_) => FailureKind::State,
             Self::Process(_) => FailureKind::Processing,
             Self::EditorAttach(_) => FailureKind::Editor,
         }

@@ -6,6 +6,9 @@ pub const PROCESS_SCOPE: &str =
     "the helper must run in its own process group with its application parent";
 pub const CONNECT: &str = "the helper lost its connection to the application";
 pub const WRONG_MODE: &str = "the request does not belong to this helper mode";
+pub const PROGRAM_DATA_UNSUPPORTED: &str =
+    "only a VST3 plugin's factory programs have data a host can take or give";
+pub const UNLISTED_PROGRAM: &str = "the plugin does not list the factory program";
 pub const LATENCY_OVERFLOW: &str = "the chain latency exceeds the supported sample count";
 #[cfg(target_os = "macos")]
 pub const NOT_MAIN_THREAD: &str = "editors can only open on the helper's main thread";

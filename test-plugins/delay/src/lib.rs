@@ -116,6 +116,7 @@ mod mapping_probe;
 #[cfg(target_os = "macos")]
 mod metal_layer;
 mod midi_learn;
+mod program_data;
 mod remote_controls;
 mod stall;
 mod state_payload;
@@ -247,10 +248,6 @@ fn fail() {
     }
 }
 
-fn program_gain(value: f64) -> f64 {
-    [1.0, 0.25, 0.5][(value * 2.0).round() as usize]
-}
-
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -303,6 +300,8 @@ struct Delay<L: Learn = NoLearn> {
     learn: L,
     /// The track the host told, as the `track-info` variant gives it.
     track: Mutex<String>,
+    /// The gain of each factory program, which the program's data holds.
+    programs: Mutex<[f64; 3]>,
 }
 
 // SAFETY: the component handler is only called from the thread the host calls the controller on.
@@ -342,6 +341,7 @@ impl<L: Learn> Delay<L> {
             owner: std::thread::current().id(),
             learn: L::default(),
             track: Mutex::new(track_info::UNTOLD.to_owned()),
+            programs: Mutex::new(program_data::GAINS),
         }
     }
 
@@ -436,7 +436,7 @@ impl<L: Learn> Delay<L> {
                 // SAFETY: `queue` is a live queue of `changes`.
                 match unsafe { queue.getParameterId() } {
                     GAIN => *lock(&self.gain) = value,
-                    PROGRAM => *lock(&self.gain) = program_gain(value),
+                    PROGRAM => *lock(&self.gain) = self.program_gain(value),
                     _ => {}
                 }
             }
@@ -521,6 +521,7 @@ impl Class for Delay {
         IMidiMapping,
         IProcessContextRequirements,
         vst3::Steinberg::Vst::IUnitInfo,
+        vst3::Steinberg::Vst::IProgramListData,
         vst3::Steinberg::Vst::IParameterFunctionName,
         vst3::Steinberg::Vst::ChannelContext::IInfoListener,
     );
@@ -648,6 +649,8 @@ impl<L: Learn> IComponentTrait for Delay<L> {
         let step = unsafe { Self::state_type(state) };
         lock(&self.values)[STATE_TYPE as usize] = step as f64 / STATE_TYPES.len() as f64;
         *lock(&self.gain) = gain;
+        // SAFETY: as above; the stream is past the gain.
+        *lock(&self.programs) = unsafe { program_data::read(state) };
         // A corrupt payload can partially mutate a real plugin before it reports failure.
         if gain < 0.0 {
             return kResultFalse;
@@ -673,6 +676,11 @@ impl<L: Learn> IComponentTrait for Delay<L> {
         let mut written = 0;
         // SAFETY: `stream` is live and only reads the 8 bytes of `bytes`.
         let result = unsafe { stream.write(bytes.as_ptr().cast_mut().cast(), 8, &mut written) };
+        // SAFETY: `stream` is live for this call.
+        let programs = unsafe { program_data::write(&stream, *lock(&self.programs)) };
+        if programs != kResultOk {
+            return programs;
+        }
         if variant() == Variant::LargeState {
             state_payload::write(gain, |bytes| {
                 // Deliberately ignore rejected writes, as a misbehaving native plugin might.
@@ -988,7 +996,7 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
             let changed = *slot != value;
             *slot = value;
             if id == PROGRAM {
-                values[GAIN as usize] = program_gain(value);
+                values[GAIN as usize] = self.program_gain(value);
             }
             changed
         };
@@ -1333,7 +1341,7 @@ impl<L: Learn> Delay<L> {
                                     gains[offset as usize..].fill(value)
                                 }
                                 PROGRAM if (offset as usize) < gains.len() => {
-                                    gains[offset as usize..].fill(program_gain(value))
+                                    gains[offset as usize..].fill(self.program_gain(value))
                                 }
                                 4 => lock(&self.values)[4] = value,
                                 LOW_LATENCY_MODE if variant() == Variant::Semantics => {

@@ -346,6 +346,12 @@ impl Host {
                 plughost_formats::preset::encode(&state).map(Response::Preset)
             }),
             Request::ImportPreset { slot, bytes } => self.import_preset(slot, &bytes),
+            Request::ProgramData { slot, program } => self.program_data(slot, &program),
+            Request::SetProgramData {
+                slot,
+                program,
+                data,
+            } => self.set_program_data(slot, &program, &data),
             Request::ReprepareSlot { slot } => self.reprepare_slot(slot),
             Request::InsertSlot {
                 slot,

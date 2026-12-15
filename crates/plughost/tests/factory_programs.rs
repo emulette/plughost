@@ -96,3 +96,45 @@ fn a_factory_program_is_selected_when_the_controller_refuses_every_write() {
     chain.select_factory_preset(0, &presets[1].id).unwrap();
     assert_eq!(&block(&mut chain, 512, 1.0)[480..], &[0.25; 32]);
 }
+
+#[test]
+#[ignore = "needs helper and test plugins"]
+fn a_program_s_data_set_back_after_a_change_gives_its_sound_again() {
+    let mut chain = spawn_delay();
+    prepare(&mut chain);
+    let presets = chain.factory_presets(0).unwrap();
+    let (unity, half) = (&presets[0].id, &presets[2].id);
+    assert_eq!(&block(&mut chain, 512, 1.0)[480..], &[1.0; 32]);
+    // The test delay's program data is its gain, which takes effect at once for the selected
+    // program, Unity, and which its state keeps.
+    let saved = chain.program_data(0, unity).unwrap();
+    assert_eq!(saved, 1.0f64.to_le_bytes());
+    chain
+        .set_program_data(0, unity, &0.75f64.to_le_bytes())
+        .unwrap();
+    assert_eq!(&block(&mut chain, 512, 1.0)[480..], &[0.75; 32]);
+    assert_eq!(chain.program_data(0, unity).unwrap(), 0.75f64.to_le_bytes());
+    assert_eq!(chain.program_data(0, half).unwrap(), 0.5f64.to_le_bytes());
+    chain.set_program_data(0, unity, &saved).unwrap();
+    assert_eq!(&block(&mut chain, 512, 1.0)[480..], &[1.0; 32]);
+    // Refused data leaves the active instance as it was.
+    assert_eq!(
+        chain.set_program_data(0, unity, &[]).unwrap_err().kind(),
+        FailureKind::State
+    );
+    assert_eq!(&block(&mut chain, 512, 1.0)[480..], &[1.0; 32]);
+    let unlisted = FactoryPresetId::Vst3 {
+        unit_id: 0,
+        list_id: 100,
+        program_index: 1,
+    };
+    assert_eq!(
+        chain.program_data(0, &unlisted).unwrap_err().kind(),
+        FailureKind::InvalidInput
+    );
+    let mut clap = spawn(&[delay(PluginFormat::Clap)]);
+    assert_eq!(
+        clap.program_data(0, unity).unwrap_err().kind(),
+        FailureKind::Unsupported
+    );
+}
