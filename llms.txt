@@ -49,8 +49,7 @@ docs.rs; this file covers behaviour that spans several types.
 - [plughost-helper](https://docs.rs/plughost-helper/0.4.2/plughost_helper/): helper runtime
 - [plughost-device](https://docs.rs/plughost-device/0.4.2/plughost_device/): MIDI input and output devices timed to an audio callback, independent of the host
 - [plughost-capture](https://docs.rs/plughost-capture/0.4.2/plughost_capture/): remote editor capture (macOS)
-- [plughost-remote-sender](https://docs.rs/plughost-remote-sender/0.4.2/plughost_remote_sender/): remote editor sessions in a browser over WebRTC (macOS)
-- [Remote editing guide](https://github.com/emulette/plughost/blob/v0.4.2/crates/plughost-remote-sender/README.md): how a remote editor session runs, preparing the Mac, session displays, the management API, network and troubleshooting
+- [plughost-remote-sender](https://github.com/emulette/plughost/blob/v0.4.2/crates/plughost-remote-sender/README.md): remote editor sessions in a browser over WebRTC (macOS): how a session runs, preparing the Mac, session displays, the management API, network and troubleshooting
 - [plughost-remote-receiver](https://github.com/emulette/plughost/blob/v0.4.2/packages/plughost-remote-receiver/README.md): the browser side, on npm
 - [The plughost command](https://github.com/emulette/plughost/blob/v0.4.2/crates/plughost-cli/README.md): options of every command, the JSON output and the MCP server
 - [Changelog](https://github.com/emulette/plughost/blob/v0.4.2/CHANGELOG.md)

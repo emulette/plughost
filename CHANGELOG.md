@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+### Fixed
+
+- The documentation link of `plughost-remote-sender` leads to its README: docs.rs cannot build the crate for macOS, because `ring` compiles C for the target there.
+
 ## [0.4.2] - 2026-12-15
 
 ### Added

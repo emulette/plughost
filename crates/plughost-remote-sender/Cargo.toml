@@ -8,15 +8,11 @@ license.workspace = true
 readme = "README.md"
 repository.workspace = true
 homepage.workspace = true
-documentation = "https://docs.rs/plughost-remote-sender"
+documentation = "https://github.com/emulette/plughost/blob/main/crates/plughost-remote-sender/README.md"
 publish = true
 include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 keywords = ["audio", "plugin", "remote", "webrtc"]
 categories = ["multimedia::video", "web-programming::http-server"]
-
-[package.metadata.docs.rs]
-default-target = "aarch64-apple-darwin"
-targets = ["aarch64-apple-darwin"]
 
 [lints]
 workspace = true
