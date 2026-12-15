@@ -31,7 +31,9 @@ const TOLERANCE: f64 = 1e-3;
 /// -12 dBFS, 68 dB above this; one that clears it plays its idle output, allowed twice over. With
 /// that gap the value does not decide the outcome.
 const RESIDUE_LIMIT: f64 = 1e-4;
-/// Bypassed output may differ from its input by float rounding alone.
+/// How far the host-bypassed output may be from its input, -120 dBFS. The host copies the input, so
+/// it is the same bit for bit; a conversion between sample formats on the way rounds the tones,
+/// at most 0.25, by 2^-24 of that (1.5e-8), and this allows about 67 times as much.
 const BYPASS_TOLERANCE: f64 = 1e-6;
 /// Parameters edited, one after another, until one is restored from the saved state.
 const EDITS: usize = 5;

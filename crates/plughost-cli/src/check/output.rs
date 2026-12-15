@@ -10,9 +10,15 @@ use super::items::{Outcome, RATE, tail};
 use super::session::{BLOCK, ItemError, Session, finite, peak, prepare, process_blocks, tones};
 use crate::errors::{DC_OFFSET, ENDLESS_OUTPUT, NO_AUDIO, NON_FINITE, TOO_LOUD};
 
-/// The peak that fails, +24 dBFS.
+/// The peak that fails, +24 dBFS: 36 dB above the tones' -12 dBFS, more gain than a plugin gives
+/// on purpose, so what reaches it is unstable or applies a wrong gain. It stays a level rather than
+/// a check that the output is finite, which a render already makes, to catch those before they
+/// overflow.
 const LOUDEST: f64 = 15.848_931_924_611_133;
-/// The mean of a channel's output that counts as a DC offset, -40 dBFS.
+/// The mean of a channel's output that counts as a DC offset, -40 dBFS. The tones hold whole
+/// periods in their second, so their mean is 0, and a plugin without an offset moves its output's
+/// mean only by the transients where they start and end, far below this; an offset of 1% of full
+/// scale is one a speaker carries.
 const DC_LIMIT: f64 = 0.01;
 /// The longest reported tail rendered; output after a longer one is not looked at.
 const MAX_TAIL_SECONDS: f64 = 10.0;

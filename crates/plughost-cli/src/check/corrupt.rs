@@ -203,7 +203,9 @@ mod audio_unit {
     use super::Break;
 
     /// How far past an end of its range a value may be and still be in it: rounding, as a share of
-    /// the range's span, or of 1 for a narrower range.
+    /// the range's span, or of 1 for a narrower range. An Audio Unit keeps values as 32-bit
+    /// floats, which round to 2^-24 of their magnitude, so this covers the rounding of an end up
+    /// to 168 times the span away from zero (20 Hz to 20 kHz is 1.001 times).
     const ROUNDING: f64 = 1e-5;
 
     /// The ends of the parameter's range, low first.
