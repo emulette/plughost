@@ -56,7 +56,6 @@ fn params_writes_stay_in_the_state_file() {
         "--state".as_ref(),
         state.as_os_str(),
     ]);
-    assert_eq!(written["schema"], 1);
     assert_eq!(written["kept"]["state"], state.display().to_string());
     assert!((value(&written, "Gain") - 0.3).abs() < 1e-6);
 

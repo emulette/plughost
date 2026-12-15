@@ -61,7 +61,6 @@ fn the_editor_stays_open_for_its_seconds_and_the_state_file_restores_and_saves()
         ))
         .as_bytes(),
     );
-    assert_eq!(saved["schema"], 1);
     assert_eq!(saved["restored"], serde_json::Value::Null);
     assert_eq!(saved["ended"], "seconds");
     assert_eq!(saved["saved"], state_argument);

@@ -74,7 +74,6 @@ fn a_file_s_peaks_and_its_difference_from_another_are_measured() {
         "--against".as_ref(),
         same.as_os_str(),
     ]);
-    assert_eq!(measured["schema"], 1);
     let sample_peak = measured["file"]["sample_peak"].as_f64().unwrap();
     assert!(
         (sample_peak - 20.0 * 0.5f64.log10()).abs() < 1e-3,

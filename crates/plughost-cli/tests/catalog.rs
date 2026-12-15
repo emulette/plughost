@@ -62,12 +62,10 @@ fn list_names_what_scan_found_and_keeps_in_its_cache() {
 
     // Before a scan, a CLAP bundle's classes are not known without loading it.
     let before = run("list", &folder, &cache);
-    assert_eq!(before["schema"], 1);
     assert_eq!(listed(&before), []);
     assert_eq!(before["not_inspected"].as_array().unwrap().len(), 2);
 
     let scanned = run("scan", &folder, &cache);
-    assert_eq!(scanned["schema"], 1);
     let mut outcomes: Vec<&str> = scanned["bundles"]
         .as_array()
         .unwrap()

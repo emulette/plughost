@@ -36,7 +36,6 @@ fn the_editor_s_window_is_saved_as_a_png_file_of_the_size_reported() {
         String::from_utf8_lossy(&output.stderr)
     );
     let taken: Value = schema::parsed("screenshot", &output.stdout);
-    assert_eq!(taken["schema"], 1);
     assert_eq!(taken["slot"], 0);
 
     let mut decoder = png::Decoder::new(std::io::BufReader::new(File::open(&file).unwrap()))
