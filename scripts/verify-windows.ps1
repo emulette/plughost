@@ -16,20 +16,7 @@ Push-Location $root
 try {
     Invoke-Step 'pwsh' @('-NoProfile', '-File', "$PSScriptRoot/build-test-plugins.ps1")
     Invoke-Step 'pwsh' @('-NoProfile', '-File', "$PSScriptRoot/build-helper.ps1")
-    $skip = @()
-    # `plughost run` plays through the default output device, which needs an active render
-    # endpoint; hosted runners have none.
-    $render = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render'
-    $active = @(Get-ChildItem $render -ErrorAction SilentlyContinue |
-        Where-Object { (Get-ItemProperty $_.PSPath).DeviceState -eq 1 })
-    if ($active.Count -eq 0) {
-        Write-Output 'No active audio output device: skipping the plughost run tests that play'
-        $skip += @('--skip', 'a_timed_run_ends_after_its_seconds_and_saves_the_state',
-            '--skip', 'the_plugin_plays_with_a_transport_that_plays_at_the_tempo_and_meter_given',
-            '--skip', 'the_run_reports_the_processing_time_of_a_plugin_that_takes_long',
-            '--skip', 'a_chain_definition_s_values_play_and_stay_in_the_saved_state')
-    }
-    Invoke-Step 'cargo' (@('test', '--workspace', '--locked', '--', '--include-ignored') + $skip)
+    Invoke-Step 'cargo' @('test', '--workspace', '--locked', '--', '--include-ignored')
     Invoke-Step 'cargo' @('clippy', '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings')
     $env:RUSTDOCFLAGS = '-D warnings'
     Invoke-Step 'cargo' @('doc', '--workspace', '--no-deps', '--locked')

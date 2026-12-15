@@ -11,6 +11,21 @@ use plughost::PluginState;
 mod schema;
 mod support;
 
+/// Whether there is a default output device for `plughost run` to play through, as hosted Windows
+/// runners have none. A test that plays returns without judging where there is none, and says so.
+#[expect(
+    clippy::print_stderr,
+    reason = "a test that does not judge says why, where the test harness shows it"
+)]
+fn plays() -> bool {
+    use cpal::traits::HostTrait;
+    let present = cpal::default_host().default_output_device().is_some();
+    if !present {
+        eprintln!("skipped: no audio output device");
+    }
+    present
+}
+
 /// CLAP's transport flags (`clap_transport_flags`).
 const HAS_TEMPO: u32 = 1 << 0;
 const HAS_BEATS_TIMELINE: u32 = 1 << 1;
@@ -94,6 +109,9 @@ fn received(state: &Path) -> Received {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
 fn a_timed_run_ends_after_its_seconds_and_saves_the_state() {
+    if !plays() {
+        return;
+    }
     let directory = tempfile::tempdir().unwrap();
     let state = directory.path().join("delay.plughost-state");
     let started = Instant::now();
@@ -111,6 +129,9 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
 fn the_plugin_plays_with_a_transport_that_plays_at_the_tempo_and_meter_given() {
+    if !plays() {
+        return;
+    }
     let directory = tempfile::tempdir().unwrap();
     for (arguments, tempo, meter) in [
         (&[][..], 120.0, (4, 4)),
@@ -176,6 +197,9 @@ fn a_tempo_or_time_signature_the_transport_cannot_carry_is_a_usage_error() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
 fn the_run_reports_the_processing_time_of_a_plugin_that_takes_long() {
+    if !plays() {
+        return;
+    }
     let directory = tempfile::tempdir().unwrap();
     let state = directory.path().join("slow.plughost-state");
     // The fixture sleeps 25 ms in every eighth process call, more than a quantum of 256 frames
@@ -200,11 +224,13 @@ fn the_run_reports_the_processing_time_of_a_plugin_that_takes_long() {
 }
 
 /// A timed run reports the plugin's processing time apart from the completion time, which adds
-/// the helper's wake-up. Its name begins with the plain timed run's, so that skipping the runs
-/// that play skips it too.
+/// the helper's wake-up.
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
 fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_the_processing_time() {
+    if !plays() {
+        return;
+    }
     /// The fixture spins this long in every process call, well within a quantum of 256 frames.
     const BUSY_MS: f64 = 1.0;
     let directory = tempfile::tempdir().unwrap();
@@ -242,11 +268,13 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_the_proces
 }
 
 /// A timed run with `--json` reads no input and prints one JSON object on standard output, with
-/// the lines for people on standard error: the object says what the lines say. Its name begins
-/// with the plain timed run's, so that skipping the runs that play skips it too.
+/// the lines for people on standard error: the object says what the lines say.
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
 fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_it_as_json() {
+    if !plays() {
+        return;
+    }
     let directory = tempfile::tempdir().unwrap();
     let state = directory.path().join("delay.plughost-state");
     let output = run(
@@ -345,11 +373,13 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_it_as_json
     assert!(number("quanta") > 0.0, "{measurements}");
 }
 
-/// A run in a layout of more channels than the device may have plays on it all the same. Its name
-/// begins with the plain timed run's, so that skipping the runs that play skips it too.
+/// A run in a layout of more channels than the device may have plays on it all the same.
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
 fn a_timed_run_ends_after_its_seconds_and_saves_the_state_in_the_layout_given() {
+    if !plays() {
+        return;
+    }
     let directory = tempfile::tempdir().unwrap();
     let state = directory.path().join("routing.plughost-state");
     let output = run(
@@ -378,11 +408,13 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_in_the_layout_given() 
 }
 
 /// A timed run whose helper crashes and is lost, as no new helper can replace it, ends then, saves
-/// the state of the last snapshot and fails. Its name begins with the plain timed run's, so that
-/// skipping the runs that play skips it too.
+/// the state of the last snapshot and fails.
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
 fn a_timed_run_ends_after_its_seconds_and_saves_the_state_or_fails_on_a_lost_helper() {
+    if !plays() {
+        return;
+    }
     let directory = tempfile::tempdir().unwrap();
     let state = directory.path().join("unrecoverable.plughost-state");
     // The fixture saves its state for the snapshot the run takes as it starts playing, crashes in
@@ -423,6 +455,9 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_or_fails_on_a_lost_hel
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
 fn midi_from_an_input_port_plays_the_plugin_and_its_output_goes_to_an_output_port() {
+    if !plays() {
+        return;
+    }
     use std::io::BufRead;
 
     use midir::os::unix::{VirtualInput, VirtualOutput};
@@ -537,6 +572,9 @@ fn a_json_run_s_failure_is_an_error_object_on_standard_output() {
 #[test]
 #[ignore = "needs the test plugins, an output device, a desktop session and screen recording permission"]
 fn the_run_counts_how_often_the_editor_window_changes() {
+    if !plays() {
+        return;
+    }
     // The editor presents a frame through a Metal layer at every frame of the display while the
     // layer has a drawable free, and saves how many frames were due and how many it presented. A
     // capture that holds the layer's drawables back makes it skip frames.
@@ -599,6 +637,9 @@ fn presenting(arguments: &[&str]) -> Presenting {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
 fn a_chain_definition_s_values_play_and_stay_in_the_saved_state() {
+    if !plays() {
+        return;
+    }
     let directory = tempfile::tempdir().unwrap();
     let folder = directory.path().join("plugins");
     std::fs::create_dir(&folder).unwrap();

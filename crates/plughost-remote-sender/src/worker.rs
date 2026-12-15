@@ -1219,8 +1219,9 @@ mod tests {
     /// latency, and with the delay test plugin. They need the helper and the test plugins built, so they are ignored
     /// unless asked for (`cargo test -p plughost-remote-sender -- --include-ignored`). The ones that play a file play
     /// it through a realtime endpoint that is one quantum ahead, at the audio rate, as a session does: a machine too
-    /// loaded to keep up misses quanta and changes what they hear, so they run by hand on an otherwise idle machine,
-    /// not in CI. The one whose helper falls behind on purpose resynchronizes and runs with the others.
+    /// loaded to keep up misses quanta and changes what they hear, so they judge only where `PLUGHOST_TEST_IDLE` says
+    /// the machine is otherwise idle, not in CI. The one whose helper falls behind on purpose resynchronizes and runs
+    /// with the others.
     mod real_chain {
         use std::io::{Read, Write};
         use std::net::TcpListener;
@@ -1238,6 +1239,20 @@ mod tests {
         use super::super::*;
 
         const HELPER_MISSING: &str = "the plugin helper is not built; run scripts/build-helper.sh";
+
+        /// Whether `PLUGHOST_TEST_IDLE` is set, which says the machine is otherwise idle, as a test that plays at the
+        /// audio rate needs. Such a test returns without judging where it is not, and says so.
+        #[expect(
+            clippy::print_stderr,
+            reason = "a test that does not judge says why, where the test harness shows it"
+        )]
+        fn idle() -> bool {
+            let idle = std::env::var_os("PLUGHOST_TEST_IDLE").is_some();
+            if !idle {
+                eprintln!("skipped: set PLUGHOST_TEST_IDLE on an otherwise idle machine");
+            }
+            idle
+        }
         /// How far apart a preview and a render may be, sample by sample, once aligned: the 16-bit samples the
         /// viewer gets and the resampler's edges.
         const CLOSE: f32 = 0.01;
@@ -1501,8 +1516,11 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "plays through a realtime endpoint at the audio rate; run by hand on an idle machine"]
+        #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
         fn a_file_previewed_sounds_as_its_render() {
+            if !idle() {
+                return;
+            }
             let samples = tone(48_000);
             let expected = rendered(&samples, 48_000);
             // The limiter changes the sound, so hearing the file itself would not pass.
@@ -1588,8 +1606,11 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "plays through a realtime endpoint at the audio rate; run by hand on an idle machine"]
+        #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
         fn a_file_at_another_rate_is_previewed_at_its_rate_and_heard_at_48_khz() {
+            if !idle() {
+                return;
+            }
             let samples = tone(44_100);
             let expected = resampled(rendered(&samples, 44_100), 44_100, 48_000);
 
@@ -1601,8 +1622,11 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "plays through a realtime endpoint at the audio rate; run by hand on an idle machine"]
+        #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
         fn the_whole_chain_bypassed_is_the_file_itself() {
+            if !idle() {
+                return;
+            }
             let samples = tone(48_000);
 
             let previewed = previewed(loaded(samples.clone(), 48_000), Bypass::Always);
@@ -1613,8 +1637,11 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "plays through a realtime endpoint at the audio rate; run by hand on an idle machine"]
+        #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
         fn bypassing_the_chain_while_it_plays_keeps_the_place_in_the_file() {
+            if !idle() {
+                return;
+            }
             let samples = tone(48_000);
             let expected = rendered(&samples, 48_000);
 

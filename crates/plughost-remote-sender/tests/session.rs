@@ -12,7 +12,7 @@ use bytes::BytesMut;
 use plughost::{HostIdentity, PluginFormat, PluginId, PluginRef, PluginState};
 use plughost_remote_sender::{
     App, Ending, ListedPlugin, OpenedPreview, PreviewAudio, Problem, ProblemKind, RemoteSession,
-    SenderConfig,
+    SenderConfig, SenderError,
 };
 use rtc::interceptor::Registry;
 use rtc::peer_connection::configuration::RTCConfigurationBuilder;
@@ -266,9 +266,17 @@ async fn until<T>(
     .unwrap_or_else(|_| panic!("no {what} within {WAIT:?}"))
 }
 
+#[expect(
+    clippy::print_stderr,
+    reason = "a test that does not judge says why, where the test harness shows it"
+)]
+fn skipped(why: &str) {
+    eprintln!("skipped: {why}");
+}
+
 #[tokio::test]
-#[ignore = "opens a session on a session display, which needs an active display that is neither built in nor the \
-            main one, screen recording, the helper and the test plugins"]
+#[ignore = "opens a session on a session display, where there is one, and needs screen recording, the helper and the \
+            test plugins"]
 async fn a_viewer_sees_hears_and_works_a_session_the_application_opened_and_stores() {
     let editor = PluginRef::clap(
         target().join("test-plugins/plughost-test-editor.clap"),
@@ -290,9 +298,19 @@ async fn a_viewer_sees_hears_and_works_a_session_the_application_opened_and_stor
     );
     config.bind = Some(IpAddr::from(LOOPBACK));
     let app = Arc::new(Stored::default());
-    let sender =
-        plughost_remote_sender::RemoteSender::new(config, Arc::clone(&app) as Arc<dyn App>)
-            .expect("a sender on a session display");
+    let sender = match plughost_remote_sender::RemoteSender::new(
+        config,
+        Arc::clone(&app) as Arc<dyn App>,
+    ) {
+        Ok(sender) => sender,
+        Err(SenderError::NoDisplays) => {
+            skipped(
+                "no session display, an active display that is neither built in nor the main one",
+            );
+            return;
+        }
+        Err(error) => panic!("no sender: {error}"),
+    };
     let listener = tokio::net::TcpListener::bind((IpAddr::from(LOOPBACK), 0))
         .await
         .expect("a port");

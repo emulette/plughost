@@ -28,15 +28,17 @@ scripts/verify-macos.sh                              # macOS
 pwsh -NoProfile -File scripts/verify-windows.ps1     # Windows
 ```
 
-They skip some tests, and say so as they do:
+Some tests return without judging where what they need is not there, and print `skipped:` and
+why:
 
-- On macOS, the remote sender's tests that play a file through a realtime endpoint at the audio
-  rate. A loaded machine misses quanta and changes what they hear, so they run by hand on an
-  otherwise idle Mac: `cargo test -p plughost-remote-sender --locked -- --ignored real_chain`.
-- On macOS, unless `PLUGHOST_TEST_DISPLAY` is set, the tests that need a display besides the main
-  one, which the variable names, or a session display, an active display that is neither built in
-  nor the main one. Set it only on a Mac that has both.
-- On Windows without an active audio output device, the `plughost run` tests that play.
+- The remote sender's tests that play a file through a realtime endpoint at the audio rate judge
+  only where `PLUGHOST_TEST_IDLE` is set. A loaded machine misses quanta and changes what they
+  hear, so set it on an otherwise idle Mac:
+  `PLUGHOST_TEST_IDLE=1 cargo test -p plughost-remote-sender --locked -- --ignored real_chain`.
+- On macOS, the test that moves a dialog in from another display needs `PLUGHOST_TEST_DISPLAY` to
+  name a display besides the main one, and the remote sender's session test needs a session
+  display, an active display that is neither built in nor the main one.
+- The `plughost run` tests that play need a default audio output device.
 
 CI's verify job runs the scripts and then, with the commands in `.github/workflows/ci.yml`: Clippy
 on `plughost-formats` with each native format alone (the AU one on macOS) and with none, Clippy and
