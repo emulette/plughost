@@ -924,6 +924,7 @@ pub(super) enum InputErrorDef {
     NotModulatable {
         id: u64,
     },
+    RenderQuality,
 }
 remote!(InputErrorDef, crate::InputError);
 

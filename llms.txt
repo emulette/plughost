@@ -172,6 +172,10 @@ its arguments, starting with the helper executable.
   name. Plugins loaded later, by a slot change or `Chain::recover`, are told it too; a chain never
   told one tells nothing. `plughost render` and `run` take `--track`, `--track-color` and
   `--track-kind`.
+- **Render quality.** `Chain::set_render_quality` gives the chain's Audio Units a render quality
+  from 0 to `MAX_RENDER_QUALITY` (127), as `kAudioUnitProperty_RenderQuality`; units loaded later
+  get it too, and a chain never given one leaves each unit its default. VST3 and CLAP plugins
+  have none.
 - **MIDI devices.** `plughost-device` opens MIDI ports (midir: CoreMIDI, WinMM) and does not
   depend on plughost; the application converts between its message bytes and `Event`s. In the
   audio callback, read `Instant::now()` once a quantum, take `MidiReceiver::pop_before(start)` and

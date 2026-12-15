@@ -192,6 +192,8 @@ pub struct Chain {
     mpe: bool,
     /// The track the helper's plugins were told ([`Chain::set_track_info`]).
     track: Option<TrackInfo>,
+    /// The render quality the helper's Audio Units were given ([`Chain::set_render_quality`]).
+    render_quality: Option<u8>,
 }
 
 /// A chain's helper. A chain [`Chain::recover_realtime`] replaced ends it on another thread as it
@@ -285,7 +287,8 @@ impl Chain {
 
     /// Starts a separate chain of `slots` with this chain's helper, host identity, timeouts,
     /// remote mode, helper environment, [`SpawnOptions::keep_subnormals`], MPE
-    /// ([`Chain::set_mpe`]) and track ([`Chain::set_track_info`]), as [`Chain::spawn`] does, and
+    /// ([`Chain::set_mpe`]), track ([`Chain::set_track_info`]) and render quality
+    /// ([`Chain::set_render_quality`]), as [`Chain::spawn`] does, and
     /// prepares it with this chain's configuration when this chain has one. Take the slots from [`Chain::snapshot`]: each holds
     /// the slot's plugin, its state saved with [`plughost_core::StatePurpose::Project`], its
     /// native bypass and its host bypass; for the plugins' initial states, take
@@ -338,6 +341,9 @@ impl Chain {
         chain.turn_mpe(self.mpe)?;
         if self.track.is_some() {
             chain.set_track_info(self.track.clone())?;
+        }
+        if let Some(quality) = self.render_quality {
+            chain.set_render_quality(quality)?;
         }
         if let Some(config) = &self.config {
             chain.prepare_audio(config)?;
@@ -760,6 +766,32 @@ impl Chain {
         Ok(())
     }
 
+    /// Gives the chain's Audio Units `quality`, from 0 to
+    /// [`MAX_RENDER_QUALITY`](crate::MAX_RENDER_QUALITY), as their render quality, which a unit
+    /// may trade against CPU, as `kAudioUnitProperty_RenderQuality`. The units get it at once,
+    /// prepared or not, also while the realtime endpoint runs. Units loaded later get it as they
+    /// load: those that replace a slot's, those [`Chain::insert_slot`] adds, and those of a chain
+    /// [`Chain::recover`] or [`Chain::recover_realtime`] starts. A chain never given one leaves
+    /// each unit its own default; VST3 and CLAP plugins have no render quality and are given
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `quality` over
+    /// [`MAX_RENDER_QUALITY`](crate::MAX_RENDER_QUALITY), and [`Error::Crashed`],
+    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    pub fn set_render_quality(&mut self, quality: u8) -> Result<(), Error> {
+        if quality > plughost_core::MAX_RENDER_QUALITY {
+            return Err(Error::Input {
+                slot: None,
+                error: plughost_core::InputError::RenderQuality,
+            });
+        }
+        self.request_done(Request::SetRenderQuality { quality }, self.timeouts.control)?;
+        self.render_quality = Some(quality);
+        Ok(())
+    }
+
     /// Turns MPE on or off in the helper, unless it already is.
     pub(crate) fn turn_mpe(&mut self, enabled: bool) -> Result<(), Error> {
         if self.mpe != enabled {
@@ -1151,6 +1183,7 @@ fn start(
         realtime: None,
         mpe: false,
         track: None,
+        render_quality: None,
     };
     for (slot, spec) in slots.iter().enumerate() {
         if let Some(enabled) = spec.bypass {

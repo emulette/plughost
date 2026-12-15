@@ -285,6 +285,10 @@ pub enum Request<'a> {
         #[serde_as(as = "Option<wire::TrackInfoDef>")]
         track: Option<crate::TrackInfo>,
     },
+    /// The render quality Audio Units take, which units loaded later are given too.
+    SetRenderQuality {
+        quality: u8,
+    },
     /// Turns MPE on or off for the plugins, those loaded later included
     /// (`BlockProcessor::set_mpe`).
     SetMpe {

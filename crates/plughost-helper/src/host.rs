@@ -40,6 +40,8 @@ pub struct Host {
     mpe: bool,
     /// The track the application told, for the plugins loaded and those loaded later.
     track: Option<plughost_core::TrackInfo>,
+    /// The render quality the application set, for the plugins loaded and those loaded later.
+    render_quality: Option<u8>,
     diagnostics: DiagnosticBuffer,
     /// Sends progress while a request goes through the slots one at a time.
     responder: crate::Responder,
@@ -95,6 +97,7 @@ impl Host {
             retired_diagnostics: Default::default(),
             mpe: false,
             track: None,
+            render_quality: None,
             diagnostics: responder.diagnostics.clone(),
             responder,
             editors: Vec::new(),
@@ -375,6 +378,15 @@ impl Host {
                     plugin.set_track_info(track.as_ref());
                 }
                 self.track = track;
+                Response::Done
+            }
+            Request::SetRenderQuality { quality } => {
+                let calls = self.calls.clone();
+                for (slot, plugin) in self.slots.iter_mut().enumerate() {
+                    let _call = calls.enter(Caller::Main, slot);
+                    plugin.set_render_quality(quality);
+                }
+                self.render_quality = Some(quality);
                 Response::Done
             }
             Request::Timing => self.timing(),
@@ -675,6 +687,9 @@ impl Host {
         }
         if self.track.is_some() {
             loaded.set_track_info(self.track.as_ref());
+        }
+        if let Some(quality) = self.render_quality {
+            loaded.set_render_quality(quality);
         }
         #[cfg(target_os = "macos")]
         if crate::remote::rebind::take_unbound() {

@@ -97,3 +97,24 @@ fn discrete_surround_routing_survives_reconfiguration_and_preset_restore() {
         render_markers(&mut chain, layout);
     }
 }
+
+#[test]
+#[ignore = "needs scripts/build-helper.sh"]
+fn a_render_quality_reaches_the_units_up_to_the_highest() {
+    let mut chain = chain();
+    assert!(matches!(
+        chain.set_render_quality(MAX_RENDER_QUALITY + 1),
+        Err(Error::Input {
+            error: InputError::RenderQuality,
+            ..
+        })
+    ));
+    chain.set_render_quality(MAX_RENDER_QUALITY).unwrap();
+    let config = chain
+        .main_bus_config(48_000.0, 512, Layout::Stereo, &[Layout::Stereo])
+        .unwrap();
+    chain.prepare_audio(&config).unwrap();
+    // With no delay the unit passes its input through, which the markers check.
+    chain.set_parameter(0, 0, 0.0).unwrap();
+    render_markers(&mut chain, Layout::Stereo);
+}

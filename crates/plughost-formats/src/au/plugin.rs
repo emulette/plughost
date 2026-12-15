@@ -541,6 +541,16 @@ impl Plugin {
         unsafe { unit.setContextName(name.as_deref()) };
     }
 
+    /// Gives the unit `quality` as its render quality, which the system passes to a version 2
+    /// unit as `kAudioUnitProperty_RenderQuality`.
+    pub(crate) fn set_render_quality(&self, quality: u8) {
+        let Ok(unit) = self.shared_unit() else {
+            return;
+        };
+        // SAFETY: a Retained keeps the unit alive, and the setter takes a plain value.
+        unsafe { unit.setRenderQuality(quality.into()) };
+    }
+
     /// Sets a parameter's normalized value; the Audio Unit passes it to its render thread.
     pub(crate) fn set_parameter(&mut self, id: u64, value: f64) -> Result<(), AuError> {
         let unit = self.shared_unit()?;

@@ -121,6 +121,7 @@ const PLAIN_PARAMETER_VALUE: &str =
     "plain parameter value must be finite and within the native parameter range";
 const UNKNOWN_PARAMETER: &str = "the parameter does not exist";
 const READ_ONLY_PARAMETER: &str = "the parameter is read-only";
+const RENDER_QUALITY: &str = "a render quality must be at most 127";
 const TRACK_NAME: &str = "a track name must be NUL-free and at most 255 UTF-8 bytes";
 const HOST_IDENTITY: &str =
     "host identity must be NUL-free, with a non-empty name of at most 127 UTF-16 code units";
@@ -307,6 +308,8 @@ pub enum InputError {
     /// A track name contains NUL or exceeds [`TRACK_NAME_BYTES`](crate::TRACK_NAME_BYTES)
     /// UTF-8 bytes.
     TrackName,
+    /// A render quality exceeds [`MAX_RENDER_QUALITY`](crate::MAX_RENDER_QUALITY).
+    RenderQuality,
 }
 
 impl fmt::Display for InputError {
@@ -352,6 +355,7 @@ impl fmt::Display for InputError {
             Self::Transport => f.write_str(TRANSPORT),
             Self::HostIdentity => f.write_str(HOST_IDENTITY),
             Self::TrackName => f.write_str(TRACK_NAME),
+            Self::RenderQuality => f.write_str(RENDER_QUALITY),
             Self::PresetDiscoveryTarget => f.write_str(PRESET_DISCOVERY_TARGET),
             Self::EmptyChain => f.write_str(EMPTY_CHAIN),
             Self::SampleRate => f.write_str(SAMPLE_RATE),

@@ -247,6 +247,10 @@ pub trait HostedPlugin: sealed::Sealed {
     /// the track's name alone, as its context name. A plugin without the interface is told
     /// nothing, and one that refuses it goes on as it was.
     fn set_track_info(&mut self, _track: Option<&plughost_core::TrackInfo>) {}
+    /// Gives an Audio Unit `quality`, from 0 to [`plughost_core::MAX_RENDER_QUALITY`], as its
+    /// render quality (`kAudioUnitProperty_RenderQuality`), which it may trade against CPU.
+    /// Other formats have no render quality and are given nothing.
+    fn set_render_quality(&mut self, _quality: u8) {}
     /// Reads native units, grouping, flags, and value-range metadata for a parameter.
     ///
     /// # Errors
@@ -852,6 +856,10 @@ impl HostedPlugin for au::Plugin {
 
     fn set_track_info(&mut self, track: Option<&plughost_core::TrackInfo>) {
         au::Plugin::set_track_info(self, track);
+    }
+
+    fn set_render_quality(&mut self, quality: u8) {
+        au::Plugin::set_render_quality(self, quality);
     }
 
     fn parameter_details(&mut self, id: u64) -> Result<plughost_core::ParameterDetails, Error> {

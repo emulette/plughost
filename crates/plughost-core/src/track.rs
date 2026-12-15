@@ -1,5 +1,8 @@
 use crate::InputError;
 
+/// The highest render quality, as Audio Units take it: `kRenderQuality_Max`.
+pub const MAX_RENDER_QUALITY: u8 = 127;
+
 /// The most UTF-8 bytes of a [`TrackInfo`] name: CLAP's name buffer less its terminating NUL.
 pub const TRACK_NAME_BYTES: usize = 255;
 
