@@ -4,6 +4,11 @@ use serde::Serialize;
 
 use crate::errors::{self, Result};
 
+/// How far an output sample may be from the model's. The same operations in another order round
+/// each of up to 8 slots' samples, within ±1, by at most half an `f32` ulp of 1 (2^-24, 6e-8):
+/// 4.8e-7 in all, and this allows four times that.
+const CLOSE: f32 = 2e-6;
+
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Path {
@@ -219,7 +224,7 @@ impl Case {
                 &expected[2..]
             };
             for (channel, value) in output.channels.iter().zip(expected) {
-                if !channel[frame].is_finite() || (channel[frame] - value).abs() > 2e-6 {
+                if !channel[frame].is_finite() || (channel[frame] - value).abs() > CLOSE {
                     return Err(errors::fail(errors::AUDIO));
                 }
             }
