@@ -60,8 +60,7 @@ Heavier checks run locally when a change touches what they cover:
 - **Packaged crates**, for a manifest, packaging or helper deployment change:
   `python3 scripts/package-consumer.py --allow-dirty` after building the test plugins.
 - **Realtime benchmark**, for a change to the realtime or event processing path: the
-  [realtime benchmark](crates/plughost/benches/README.md#realtime) with the same options on a
-  checkout before the change and one after it, alternately, on the same otherwise idle machine.
+  [realtime benchmark](crates/plughost/benches/README.md#realtime), before and after the change.
 
 ## Making a change
 

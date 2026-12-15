@@ -77,15 +77,6 @@ when no slot produces events. It goes with `--load` and `--automation` only. The
 on the events, validating them, following the notes and reading the slots' outputs, grows with
 their number.
 
-The remote sender's preview plays a file through a realtime endpoint one quantum ahead, at the
-audio rate, as a session does. Its tests compare what plays with an offline render, and a machine
-too loaded to keep up changes what plays, so they run by hand on an otherwise idle machine, not in
-CI:
-
-```sh
-cargo test -p plughost-remote-sender --locked -- --ignored real_chain
-```
-
 ## Realtime audit
 
 `scripts/build-helper.sh --audit` (Windows: `build-helper.ps1 -Audit`) builds a helper that
