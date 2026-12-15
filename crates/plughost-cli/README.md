@@ -92,7 +92,8 @@ Runs each class of the target through its format's own API:
   plugin bypassed would open with it playing. It runs on instruments and effects alike, through
   the VST3 or CLAP bypass parameter, and is skipped for a plugin without one, for one that saves
   no project state, and for Audio Units, whose state does not hold their bypass.
-- **block sizes** warns when the outputs differ by more than float rounding; NaN or infinite
+- **block sizes** warns when the outputs differ from blocks of 1024 by more than 2^-12 (-72 dB)
+  of their peak, what float rounding amplified by a recursive path can make; NaN or infinite
   output fails.
 - **block automation** changes the first automatable parameter, continuous ones first, twice
   within blocks, at the same frames for every block size. It warns and fails as `block sizes`

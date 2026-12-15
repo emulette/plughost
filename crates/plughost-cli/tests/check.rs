@@ -345,6 +345,10 @@ fn output_that_depends_on_block_sizes_or_harms_ears_is_reported() {
     for name in ["block sizes", "output", "corrupt state"] {
         assert_eq!(statuses(&working, name), ["passed"], "{name}: {working:#}");
     }
+    // `faint-steps` differs between block sizes by 2^-16 of its level, as rounding amplified by a
+    // recursive path may.
+    let (_, faint) = report("plughost-test-faint-steps.clap");
+    assert_eq!(statuses(&faint, "block sizes"), ["passed"], "{faint:#}");
     // Warnings leave the check passed.
     for (bundle, name, warned) in [
         (

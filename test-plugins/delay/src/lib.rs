@@ -61,7 +61,8 @@
 //! extension and adds the `endless` hum, returning `CLAP_PROCESS_SLEEP` and `CLAP_PROCESS_TAIL` in
 //! turn. The CLAP side of `slotted-choice` adds a choice of four in eight slots, which reads a slot
 //! past the last choice as the last, [`SLOTTED_LEVELS`] levels, and then a choice that ignores
-//! writes and stays on its last.
+//! writes and stays on its last. `faint-steps` lowers the gain as `block-steps` does, by
+//! [`FAINT_STEP`], within what float rounding amplified by a recursive path can make.
 
 #![allow(
     non_snake_case,
@@ -140,6 +141,7 @@ pub const SUBNORMAL_DECAY: f32 = 0.999;
 pub const SUBNORMAL_COST: std::time::Duration = std::time::Duration::from_millis(2);
 /// The gain the `block-steps` variant's CLAP side applies in every other block.
 pub const BLOCK_STEP: f32 = 0.99;
+pub const FAINT_STEP: f32 = 1.0 - 1.0 / 65_536.0;
 /// The gain the `hot` variant's CLAP side adds, which takes the test tones above +24 dBFS.
 pub const HOT_GAIN: f32 = 100.0;
 /// The offset the `dc` variant's CLAP side adds to every sample.

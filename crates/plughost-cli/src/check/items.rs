@@ -30,7 +30,7 @@ const TOLERANCE: f64 = 1e-3;
 /// louder.
 pub const RESIDUE_LIMIT: f64 = 1e-4;
 /// Bypassed output may differ from its input by float rounding alone.
-pub const BYPASS_TOLERANCE: f64 = 1e-6;
+const BYPASS_TOLERANCE: f64 = 1e-6;
 /// Parameters edited, one after another, until one is restored from the saved state.
 const EDITS: usize = 5;
 

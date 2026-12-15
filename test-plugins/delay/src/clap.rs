@@ -1232,14 +1232,17 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 );
             }
         }
-        // The `block-steps` variant's gain steps at every block boundary.
+        // The `block-steps` and `faint-steps` variants' gain steps at every block boundary.
         static BLOCKS: AtomicU32 = AtomicU32::new(0);
-        let step = if variant() == Variant::BlockSteps
-            && BLOCKS.fetch_add(1, Ordering::Relaxed).is_multiple_of(2)
-        {
-            crate::BLOCK_STEP
-        } else {
-            1.0
+        let step = match variant() {
+            Variant::BlockSteps | Variant::FaintSteps
+                if !BLOCKS.fetch_add(1, Ordering::Relaxed).is_multiple_of(2) =>
+            {
+                1.0
+            }
+            Variant::BlockSteps => crate::BLOCK_STEP,
+            Variant::FaintSteps => crate::FAINT_STEP,
+            _ => 1.0,
         };
         // The `endless` and `sleepwalk` variants' hum, counted in samples from their first block.
         static HUMMED: AtomicU64 = AtomicU64::new(0);
@@ -1307,7 +1310,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                     line.push_back(sample);
                     let out = line.pop_front().unwrap_or_default() * gain;
                     match variant() {
-                        Variant::BlockSteps => out * step,
+                        Variant::BlockSteps | Variant::FaintSteps => out * step,
                         Variant::Hot => out * crate::HOT_GAIN,
                         Variant::Dc => out + crate::DC_OFFSET,
                         Variant::Endless | Variant::Sleepwalk => {

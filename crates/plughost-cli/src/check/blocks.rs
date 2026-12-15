@@ -5,8 +5,10 @@
 
 use plughost::{AutomationEvent, ParameterChange};
 
-use super::items::{BYPASS_TOLERANCE, Outcome, RATE, editable, edited_value};
-use super::session::{ItemError, Session, difference, finite, prepare, process_blocks, tones};
+use super::items::{Outcome, RATE, editable, edited_value};
+use super::session::{
+    ItemError, Session, difference, finite, peak, prepare, process_blocks, tones,
+};
 use crate::errors::{
     AUTOMATION_BLOCK_DEPENDENT, BLOCK_SIZE_DEPENDENT, NO_AUDIO, NON_FINITE, SEQUENCES_NOT_EMPTY,
 };
@@ -21,6 +23,12 @@ const SEQUENCES: [(&str, &[usize]); 4] = [
     ("1 to 512", &[1, 3, 7, 13, 37, 113, 257, 512]),
 ];
 
+/// The largest difference from blocks of 1024, relative to their peak, that float rounding alone
+/// makes. A 32-bit float rounds to 2^-24 of a level, and a recursive path amplifies a rounding that
+/// differs at a block boundary by up to the sum of its impulse response's magnitudes: 2^12 covers
+/// a two-pole resonance at 1 kHz with a pole radius of 0.998 (about 2,400).
+const BLOCK_ROUNDING: f64 = 1.0 / 4096.0;
+
 /// The frames at which `block automation` changes its parameter, away from the edges of blocks of
 /// 1024 and of 64.
 const CHANGES: [usize; 2] = [12_345, 34_567];
@@ -31,7 +39,7 @@ enum Comparison {
     Failed(Outcome),
     /// The latency changed while processing the named sequence, so the outputs do not line up.
     LatencyChanged(&'static str),
-    /// Whether every sequence came out within float rounding of blocks of 1024, and the largest
+    /// Whether every sequence came out within [`BLOCK_ROUNDING`] of blocks of 1024, and the largest
     /// difference of each.
     Compared { within: bool, detail: String },
 }
@@ -149,6 +157,7 @@ fn compare(session: &mut Session, automation: &[AutomationEvent]) -> Comparison 
         return Comparison::LatencyChanged(name);
     }
     let ((_, reference), others) = outputs.split_first().expect(SEQUENCES_NOT_EMPTY);
+    let limit = BLOCK_ROUNDING * peak(reference);
     let differences: Vec<_> = others
         .iter()
         .map(|(name, output)| (name, difference(reference, output)))
@@ -161,7 +170,7 @@ fn compare(session: &mut Session, automation: &[AutomationEvent]) -> Comparison 
     Comparison::Compared {
         within: differences
             .iter()
-            .all(|(_, difference)| *difference <= BYPASS_TOLERANCE),
+            .all(|(_, difference)| *difference <= limit),
         detail: format!("largest difference from blocks of 1024: {detail}"),
     }
 }

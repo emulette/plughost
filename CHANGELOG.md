@@ -18,6 +18,8 @@ the application; mismatched versions fail the handshake with `Error::ProtocolVer
 
 - Helper protocol 59.
 
+- `plughost check`'s `block sizes` and `block automation` items warn when the outputs differ from blocks of 1024 by more than 2^-12 (-72 dB) of their peak, where they warned above 1e-6 (-120 dBFS) as `host bypass` does: a recursive path amplifies a rounding that differs at a block boundary.
+
 ### Fixed
 
 - `plughost check`'s `parameters` item writes every automatable parameter, where it stopped after 32, and reads a stepped one back by its text on a step whose text differs from its current value's: a plugin that reads a step past its last choice as the last, such as a plugframe slotted choice, passes, and one that ignores the write fails even when it already showed the last choice.
