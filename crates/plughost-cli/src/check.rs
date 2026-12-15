@@ -164,6 +164,8 @@ fn check_class(
         }
         let result = items::latency(&mut session);
         record(&mut session, "latency", None, result);
+        let result = items::rate_changes(&mut session);
+        record(&mut session, "rate changes", None, result);
         let result = items::state(&mut session, StatePurpose::Project);
         record(&mut session, "state (project)", None, result);
         let result = items::state(&mut session, StatePurpose::Preset);

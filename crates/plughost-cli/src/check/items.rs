@@ -12,18 +12,22 @@ use plughost::{
 
 use super::session::{
     ItemError, Session, difference, peak, prepare, render_events, render_input, render_output,
-    stream, tones,
+    stream, stream_finite, tones,
 };
 use crate::errors::{
     AUDIO_UNIT_BYPASS, BYPASS_CHANGED, BYPASS_NOT_REPORTED, BYPASS_NOT_RESTORED,
     EVENTS_NOT_DETERMINISTIC, NO_AUDIO, NO_EDIT_RESTORED, NO_NATIVE_BYPASS, NO_PROCESS_STATUS,
-    NOT_CLEARED, NOT_DETERMINISTIC, PROCESS_STATUS_BROKEN, READ_BACK, STATE_CHANGED,
+    NON_FINITE, NOT_CLEARED, NOT_DETERMINISTIC, PROCESS_STATUS_BROKEN, READ_BACK, STATE_CHANGED,
     STATE_NOT_RESTORED,
 };
 use crate::report::Status;
 
 pub const RATES: [f64; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
 pub const RATE: f64 = 48_000.0;
+/// The rates `rate changes` takes one instance through, in order, up and then down.
+pub const RATE_CHANGES: [f64; 3] = [48_000.0, 96_000.0, 44_100.0];
+/// The time `rate changes` processes at each rate, in seconds.
+const RATE_CHANGE_SECONDS: f64 = 0.25;
 /// Output peak after reset that still counts as cleared, -80 dBFS, unless the plugin's idle output
 /// is louder. A plugin that keeps its audio through a reset plays on the tones it held, at up to
 /// -12 dBFS, 68 dB above this; one that clears it plays its idle output, allowed twice over. With
@@ -202,6 +206,73 @@ pub fn latency(session: &mut Session) -> Result<Outcome, ItemError> {
         "latency {reported} samples, then {} as reported while processing, tail {reported_tail}",
         chain.latency()
     )))
+}
+
+/// Whether a plugin goes on through rate changes as an application makes them mid-stream: one
+/// instance is prepared at each of [`RATE_CHANGES`] in turn, with no reset or render between, and
+/// processes [`RATE_CHANGE_SECONDS`] of tones, or of a note started at each rate, at each. Its
+/// output must stay finite. The latency and tail it reports at a rate it changed to should be
+/// those a fresh instance reports at that rate; a plugin that keeps those of the rate before
+/// warns. A plugin checked by its output events has no audio to check, only its timing.
+pub fn rate_changes(session: &mut Session) -> Result<Outcome, ItemError> {
+    let (buses, instrument) = (session.buses, session.instrument);
+    let mut fresh = Vec::new();
+    for &rate in &RATE_CHANGES[1..] {
+        session.discard();
+        let chain = session.prepare(rate)?;
+        fresh.push((rate, chain.latency(), chain.tail()));
+    }
+    session.discard();
+    let mut reported = Vec::new();
+    let mut stale = Vec::new();
+    for (index, &rate) in RATE_CHANGES.iter().enumerate() {
+        let chain = session.prepare(rate)?;
+        let timing = (chain.latency(), chain.tail());
+        reported.push(format!("{} at {}", timing.0, khz(rate)));
+        if let Some(&(_, latency, tail)) = fresh.iter().find(|(fresh, ..)| *fresh == rate)
+            && (latency, tail) != timing
+        {
+            stale.push(format!(
+                "at {} after {}: latency {} samples and tail {} where a fresh instance reports {} \
+                 and {}",
+                khz(rate),
+                khz(RATE_CHANGES[index - 1]),
+                timing.0,
+                self::tail(timing.1),
+                latency,
+                self::tail(tail),
+            ));
+        }
+        let frames = (rate * RATE_CHANGE_SECONDS) as usize;
+        if !stream_finite(chain, buses, instrument, rate, frames)? {
+            // Later items take a new instance rather than one whose output broke.
+            session.discard();
+            return Ok(Outcome::failed(format!(
+                "{NON_FINITE} at {}{}",
+                khz(rate),
+                index
+                    .checked_sub(1)
+                    .map_or_else(String::new, |before| format!(
+                        " after {}",
+                        khz(RATE_CHANGES[before])
+                    ))
+            )));
+        }
+    }
+    let reported = format!("latency {} samples", reported.join(", "));
+    if stale.is_empty() {
+        Ok(Outcome::passed(reported))
+    } else {
+        Ok(Outcome::warning(format!(
+            "{reported}; {}",
+            stale.join("; ")
+        )))
+    }
+}
+
+/// `rate` in kHz, as `96 kHz` or `44.1 kHz`.
+fn khz(rate: f64) -> String {
+    format!("{} kHz", rate / 1000.0)
 }
 
 fn value(parameters: &[(ParameterInfo, Option<f64>)], id: u64) -> Option<f64> {

@@ -529,3 +529,18 @@ fn parameters_are_read_back_by_their_steps_text_up_to_the_last_one() {
         "{detail}"
     );
 }
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_plugin_that_keeps_its_first_rate_s_latency_through_rate_changes_warns() {
+    let (code, report) = report("plughost-test-sticky-latency.clap");
+    assert_eq!(code, 0, "{report:#}");
+    assert_eq!(statuses(&report, "rate changes"), ["warning"]);
+    let detail = detail(&report, "rate changes");
+    assert!(
+        detail.contains("at 96 kHz after 48 kHz: latency 480 samples")
+            && detail.contains("a fresh instance reports 960")
+            && detail.contains("at 44.1 kHz after 96 kHz: latency 480 samples"),
+        "{detail}"
+    );
+}

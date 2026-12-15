@@ -215,6 +215,7 @@ impl DefaultPluginFactory for TestPlugin {
             preset_pages: AtomicBool::new(false),
             track: Mutex::new(crate::track_info::UNTOLD.to_owned()),
             tasks: crate::thread_pool::Tasks::default(),
+            first_rate: std::sync::OnceLock::new(),
         })
     }
 
@@ -295,6 +296,8 @@ pub struct Shared {
     pub(crate) track: Mutex<String>,
     /// The `thread-pool` variant's tasks.
     pub(crate) tasks: crate::thread_pool::Tasks,
+    /// The sample rate of the instance's first activation, as bits.
+    first_rate: std::sync::OnceLock<u64>,
     /// The `slotted-choice` variant's mode, as the choice it reads as, and its levels.
     slotted: Vec<AtomicU64>,
 }
@@ -1146,11 +1149,19 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
             return Err(PluginError::Message(crate::errors::REACTIVATE_STATE));
         }
         let restart_mode = shared.restart_mode.load(Ordering::Relaxed);
+        // The `sticky-latency` variant keeps the rate it first activated at for its latency.
+        let first_rate = shared
+            .first_rate
+            .get_or_init(|| config.sample_rate.to_bits());
+        let rate = if variant() == Variant::StickyLatency {
+            f64::from_bits(*first_rate)
+        } else {
+            config.sample_rate
+        };
         let latency = if variant() == Variant::Lfo {
             0
         } else {
-            (LATENCY as f64 * config.sample_rate / 48_000.0).round() as usize
-                + 32 * restart_mode as usize
+            (LATENCY as f64 * rate / 48_000.0).round() as usize + 32 * restart_mode as usize
         };
         shared.latency.store(latency as u32, Ordering::Relaxed);
         if let Some(extension) = main_thread.host.get_extension::<HostLatency>() {

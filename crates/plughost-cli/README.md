@@ -57,6 +57,7 @@ Runs each class of the target through its format's own API:
 | `load` | The plugin loads |
 | `process` | Processing at 44.1, 48, 88.2, 96, 176.4 and 192 kHz |
 | `latency` | The reported latency and tail, and a latency change reported while processing |
+| `rate changes` | One instance prepared at 48, then 96, then 44.1 kHz with no reset between, processing a quarter second at each |
 | `state (project)`, `state (preset)` | State saved and restored into a new instance |
 | `state file` | With `--state`: a state file an earlier build saved |
 | `corrupt state` | The saved state, emptied, cut in half and with bytes flipped, restored into new instances |
@@ -81,6 +82,10 @@ Runs each class of the target through its format's own API:
   take a broken state without a refusal, and a version 3 unit cannot report one, so after a state
   it took, it fails when a writable parameter that had a value in its range is left without one.
   It is skipped for a plugin that saves no project state, or whose state holds nothing to break.
+- **rate changes** fails on NaN or infinite output, and warns when the latency or tail the plugin
+  reports at a rate it changed to is not what a fresh instance reports at that rate, as from a
+  plugin that keeps what it worked out for the rate before. A plugin checked by the events it
+  outputs has only its latency and tail compared.
 - **host bypass** is skipped for instruments, which have no main input, and passes without
   comparing for a plugin whose input and output have different channel counts.
 - **determinism** warns when the two renders differ in any bit, as from unseeded random numbers,
