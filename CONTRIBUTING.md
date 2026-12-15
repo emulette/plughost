@@ -81,10 +81,11 @@ Heavier checks run locally when a change touches what they cover:
 
 ## Releases
 
-The maintainer moves the workspace and receiver versions together, dates the changelog section,
-and pushes the tag `vX.Y.Z` on a commit CI passed. The Release workflow checks that the tag matches
-both versions, builds a clean application from the packaged crates and a clean project from the
-packed receiver, publishes the crates and the receiver, and creates the GitHub release from the
+The maintainer runs `scripts/bump-version.sh X.Y.Z`, which moves the workspace and receiver
+versions, the links and install lines that name the version, and opens the dated changelog section,
+then pushes the tag `vX.Y.Z` on a commit CI passed. The Release workflow checks that the tag
+matches both versions, builds a clean application from the packaged crates and a clean project from
+the packed receiver, publishes the crates and the receiver, and creates the GitHub release from the
 changelog section.
 
 ## License
