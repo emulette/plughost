@@ -467,6 +467,63 @@ impl Chain {
         }
     }
 
+    /// The parameter the plugin in `slot` names for `function`, by its ID, or `None` when it
+    /// names none. Only VST3 plugins name parameters so, with `IParameterFunctionName` in their
+    /// root unit; others answer `None`.
+    ///
+    /// ```no_run
+    /// # fn run(chain: &mut plughost::Chain) -> Result<(), plughost::Error> {
+    /// use plughost::ParameterFunction;
+    ///
+    /// if let Some(id) = chain.parameter_for_function(0, ParameterFunction::LowLatencyMode)? {
+    ///     chain.set_parameter(0, id, 1.0)?;
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`]
+    /// when the plugin or the helper cannot do it, and [`Error::Crashed`], [`Error::TimedOut`],
+    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    pub fn parameter_for_function(
+        &mut self,
+        slot: usize,
+        function: plughost_core::ParameterFunction,
+    ) -> Result<Option<u64>, Error> {
+        match self.request(
+            Request::ParameterForFunction { slot, function },
+            self.timeouts.control,
+        )? {
+            Response::ParameterForFunction(id) => Ok(id),
+            _ => Err(self.protocol_error()),
+        }
+    }
+
+    /// The remote controls pages of the plugin in `slot`, in its order: the parameters it maps to
+    /// eight controls a page, for a hardware controller or quick controls. Only CLAP plugins give
+    /// pages, with `remote-controls`; others give none, and a plugin gives at most
+    /// [`MAX_REMOTE_CONTROL_PAGES`](crate::MAX_REMOTE_CONTROL_PAGES). A plugin that changes its
+    /// pages records
+    /// [`ParameterEvent::RemoteControlsChanged`](crate::ParameterEvent::RemoteControlsChanged),
+    /// which [`Chain::take_parameter_events`] returns; read the pages again then.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`]
+    /// when the plugin or the helper cannot do it, and [`Error::Crashed`], [`Error::TimedOut`],
+    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    pub fn remote_control_pages(
+        &mut self,
+        slot: usize,
+    ) -> Result<Vec<plughost_core::RemoteControlPage>, Error> {
+        match self.request(Request::RemoteControlPages { slot }, self.timeouts.control)? {
+            Response::RemoteControlPages(pages) => Ok(pages),
+            _ => Err(self.protocol_error()),
+        }
+    }
+
     /// Reads current native range, default availability and group identity without editing.
     ///
     /// # Errors

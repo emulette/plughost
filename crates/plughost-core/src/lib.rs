@@ -79,7 +79,8 @@ pub use event_routing::{
 };
 pub use host::HostIdentity;
 pub use parameter::{
-    AutomationEvent, PARAMETER_TEXT_BYTES, ParameterChange, ParameterFlags, ParameterInfo,
+    AutomationEvent, MAX_REMOTE_CONTROL_PAGES, PARAMETER_TEXT_BYTES, ParameterChange,
+    ParameterFlags, ParameterFunction, ParameterInfo, REMOTE_CONTROLS_PER_PAGE, RemoteControlPage,
 };
 pub use parameter_events::{PARAMETER_EVENT_CAPACITY, ParameterEvent, ParameterEventBatch};
 pub use plugin::{ClassId, PluginFormat, PluginId, PluginInfo, PluginKind, PluginRef};

@@ -60,7 +60,7 @@ fn calls_interface(iid: &[u8; 16]) -> bool {
     use vst3::Steinberg::IPlugViewContentScaleSupport;
     use vst3::Steinberg::Vst::{
         IAudioProcessor, IComponent, IEditController, IMidiMapping, INoteExpressionController,
-        IProcessContextRequirements, IUnitInfo,
+        IParameterFunctionName, IProcessContextRequirements, IUnitInfo,
     };
     [
         IComponent::IID,
@@ -71,6 +71,7 @@ fn calls_interface(iid: &[u8; 16]) -> bool {
         IMidiMapping::IID,
         IProcessContextRequirements::IID,
         INoteExpressionController::IID,
+        IParameterFunctionName::IID,
     ]
     .contains(iid)
         // Editors are told their content scale only on Windows; macOS scales views itself.

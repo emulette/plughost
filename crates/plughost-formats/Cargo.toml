@@ -135,6 +135,7 @@ clack-extensions = { workspace = true, optional = true, features = [
     "note-ports",
     "params",
     "preset-discovery",
+    "remote-controls",
     "render",
     "state",
     "state-context",

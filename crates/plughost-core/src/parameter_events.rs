@@ -3,13 +3,14 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Maximum queued parameter notifications. Past it the oldest record is dropped, but not a
-/// metadata, latency or tail change.
+/// metadata, latency, tail or remote controls change.
 pub const PARAMETER_EVENT_CAPACITY: usize = 256;
 
 /// Notifications reported by the plugin, in observed order, but for three merges: a value reported
 /// for an ID replaces the one queued for it when no gesture of that ID or metadata change came
-/// between them, a values change replaces the one queued before it, and a metadata, latency or
-/// tail change already queued stands for a later one. Values are normalized to 0..=1.
+/// between them, a values change replaces the one queued before it, and a metadata, latency, tail
+/// or remote controls change already queued stands for a later one. Values are normalized to
+/// 0..=1.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ParameterEvent {
@@ -58,6 +59,11 @@ pub enum ParameterEvent {
     /// announcing `kAudioUnitProperty_TailTime`. The tail itself is in the timing. VST3 has no
     /// such announcement, and AUv3 units announce no property changes.
     TailChanged,
+    /// The plugin's remote controls pages should be read again: CLAP `remote-controls.changed`.
+    /// A chain also records it, with a metadata and a values change, when it reset the slot or
+    /// replaced its instance, as a state restored into a fresh instance does: what the plugin
+    /// recorded meanwhile is not kept.
+    RemoteControlsChanged,
 }
 
 impl ParameterEvent {
@@ -70,18 +76,20 @@ impl ParameterEvent {
             ParameterEvent::MetadataChanged
                 | ParameterEvent::LatencyChanged
                 | ParameterEvent::TailChanged
+                | ParameterEvent::RemoteControlsChanged
         )
     }
 }
 
-/// Overflow loses ordering continuity: cancel open gestures and requery metadata and values.
+/// Overflow loses ordering continuity: cancel open gestures and requery metadata, values and
+/// remote controls pages.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 #[must_use]
 pub struct ParameterEventBatch {
     /// Notifications retained in observed order, merged as [`ParameterEvent`] says.
     pub events: Vec<ParameterEvent>,
-    /// Cancel open gestures and requery metadata and values when true.
+    /// Cancel open gestures and requery metadata, values and remote controls pages when true.
     pub resync_required: bool,
     /// Number of lost records since the previous drain, including upstream loss.
     pub dropped: u64,
@@ -120,9 +128,9 @@ impl Default for Pending {
 }
 
 impl Pending {
-    /// Appends `event`. A full queue drops its oldest record, but not a metadata, latency or tail
-    /// change ([`ParameterEvent::is_kept`]), which outlive the values a flood drops.
-    /// Such a change already queued stands for another of its kind: none carries data, and a
+    /// Appends `event`. A full queue drops its oldest record, but not a metadata, latency, tail or
+    /// remote controls change ([`ParameterEvent::is_kept`]), which outlive the values a flood
+    /// drops. Such a change already queued stands for another of its kind: none carries data, and a
     /// plugin that announces its latency every block would otherwise fill the queue. A values
     /// change replaces the one queued before it: the values are read again after every record
     /// before it.
@@ -134,7 +142,7 @@ impl Pending {
         }
         if self.events.len() == PARAMETER_EVENT_CAPACITY {
             // At most one change of each kept kind is queued, so the oldest other record is
-            // among the first four.
+            // among the first five.
             let oldest = self
                 .events
                 .iter()
@@ -177,6 +185,7 @@ const CLEAN: u8 = 5;
 const DIRTY: u8 = 6;
 const LATENCY_CHANGED: u8 = 7;
 const TAIL_CHANGED: u8 = 8;
+const REMOTE_CONTROLS_CHANGED: u8 = 9;
 
 /// The value of a record that was taken. It is not a finite value's bits, so a producer that
 /// finds it knows the record is no longer queued.
@@ -205,6 +214,7 @@ fn encode(event: &ParameterEvent) -> (u8, u64, u64) {
         ParameterEvent::Dirty { dirty: true } => (DIRTY, 0, 0),
         ParameterEvent::LatencyChanged => (LATENCY_CHANGED, 0, 0),
         ParameterEvent::TailChanged => (TAIL_CHANGED, 0, 0),
+        ParameterEvent::RemoteControlsChanged => (REMOTE_CONTROLS_CHANGED, 0, 0),
     }
 }
 
@@ -222,6 +232,7 @@ fn decode(kind: u8, id: u64, value: u64) -> ParameterEvent {
         CLEAN => ParameterEvent::Dirty { dirty: false },
         DIRTY => ParameterEvent::Dirty { dirty: true },
         LATENCY_CHANGED => ParameterEvent::LatencyChanged,
+        REMOTE_CONTROLS_CHANGED => ParameterEvent::RemoteControlsChanged,
         _ => ParameterEvent::TailChanged,
     }
 }
@@ -238,12 +249,13 @@ struct Ring {
     writing: AtomicBool,
     /// Records a full ring dropped.
     dropped: AtomicU64,
-    /// A metadata, latency and tail change the ring did not keep, as the position it held or
-    /// would have held plus one, or 0 for none. The consumer queues each where that position
-    /// falls among the records: none may be lost.
+    /// A metadata, latency, tail and remote controls change the ring did not keep, as the position
+    /// it held or would have held plus one, or 0 for none. The consumer queues each where that
+    /// position falls among the records: none may be lost.
     metadata_lost: AtomicUsize,
     latency_lost: AtomicUsize,
     tail_lost: AtomicUsize,
+    remote_controls_lost: AtomicUsize,
 }
 
 impl Default for Ring {
@@ -264,6 +276,7 @@ impl Default for Ring {
             metadata_lost: AtomicUsize::new(0),
             latency_lost: AtomicUsize::new(0),
             tail_lost: AtomicUsize::new(0),
+            remote_controls_lost: AtomicUsize::new(0),
         }
     }
 }
@@ -279,15 +292,16 @@ impl Ring {
             METADATA_CHANGED => Some(&self.metadata_lost),
             LATENCY_CHANGED => Some(&self.latency_lost),
             TAIL_CHANGED => Some(&self.tail_lost),
+            REMOTE_CONTROLS_CHANGED => Some(&self.remote_controls_lost),
             _ => None,
         }
     }
 
-    /// Appends `event`, as the one producer writing. A metadata, latency or tail change already
-    /// queued stands for it, as does a values change written last. A full ring replaces the
-    /// value queued last for a value's ID when no gesture of that ID or metadata change came
-    /// after it; otherwise it takes its oldest record out, which is counted as dropped, but a
-    /// metadata, latency or tail change keeps its place.
+    /// Appends `event`, as the one producer writing. A metadata, latency, tail or remote controls
+    /// change already queued stands for it, as does a values change written last. A full ring
+    /// replaces the value queued last for a value's ID when no gesture of that ID or metadata
+    /// change came after it; otherwise it takes its oldest record out, which is counted as dropped,
+    /// but a metadata, latency, tail or remote controls change keeps its place.
     fn write(&self, event: &ParameterEvent) {
         let (kind, id, value) = encode(event);
         let lost = self.lost(kind);
@@ -415,8 +429,8 @@ impl Ring {
         }
     }
 
-    /// Moves the records written before the drain began, and the metadata, latency and tail
-    /// changes the ring did not keep among them, into `pending`, as the one consumer. Records the
+    /// Moves the records written before the drain began, and the metadata, latency, tail and
+    /// remote controls changes the ring did not keep among them, into `pending`, as the one consumer. Records the
     /// producer writes meanwhile wait for the next drain, so that a drain under the lock ends.
     fn drain(&self, pending: &mut Pending) {
         let end = self.written.load(Ordering::Acquire);
@@ -432,13 +446,17 @@ impl Ring {
         pending.dropped = pending.dropped.saturating_add(dropped);
     }
 
-    /// Queues the metadata, latency and tail changes the ring did not keep that came before the
-    /// record at `position`, in their order.
+    /// Queues the metadata, latency, tail and remote controls changes the ring did not keep that
+    /// came before the record at `position`, in their order.
     fn queue_lost(&self, pending: &mut Pending, position: usize) {
         let mut lost = [
             (&self.metadata_lost, ParameterEvent::MetadataChanged),
             (&self.latency_lost, ParameterEvent::LatencyChanged),
             (&self.tail_lost, ParameterEvent::TailChanged),
+            (
+                &self.remote_controls_lost,
+                ParameterEvent::RemoteControlsChanged,
+            ),
         ]
         .map(|(lost, event)| (lost.load(Ordering::Acquire), lost, event));
         lost.sort_by_key(|(at, ..)| *at);
@@ -513,8 +531,8 @@ impl ParameterEventBuffer {
     /// records wait in a ring of [`PARAMETER_EVENT_CAPACITY`]. A full ring replaces the value
     /// queued last for a value's ID when no gesture of that ID or metadata change came after it;
     /// otherwise it drops its oldest record, which the batch counts as lost and answers with a
-    /// resync, but a metadata, latency or tail change in the way keeps its place. A record made
-    /// while another thread records this way goes through the lock instead.
+    /// resync, but a metadata, latency, tail or remote controls change in the way keeps its place.
+    /// A record made while another thread records this way goes through the lock instead.
     pub fn record_from_processing(&self, event: ParameterEvent) {
         let ring = &self.0.ring;
         if ring.writing.swap(true, Ordering::Acquire) {
@@ -636,6 +654,7 @@ mod tests {
         buffer.record(ParameterEvent::LatencyChanged);
         buffer.record(ParameterEvent::TailChanged);
         buffer.record(ParameterEvent::MetadataChanged);
+        buffer.record(ParameterEvent::RemoteControlsChanged);
         for id in 0..2 * PARAMETER_EVENT_CAPACITY as u64 {
             buffer.record(ParameterEvent::Value {
                 id,
@@ -645,17 +664,18 @@ mod tests {
         let batch = buffer.take();
         assert_eq!(batch.events.len(), PARAMETER_EVENT_CAPACITY);
         assert_eq!(
-            batch.events[..3],
+            batch.events[..4],
             [
                 ParameterEvent::LatencyChanged,
                 ParameterEvent::TailChanged,
-                ParameterEvent::MetadataChanged
+                ParameterEvent::MetadataChanged,
+                ParameterEvent::RemoteControlsChanged
             ]
         );
         assert_eq!(
-            batch.events[3],
+            batch.events[4],
             ParameterEvent::Value {
-                id: PARAMETER_EVENT_CAPACITY as u64 + 3,
+                id: PARAMETER_EVENT_CAPACITY as u64 + 4,
                 normalized: 0.5
             }
         );
@@ -706,10 +726,12 @@ mod tests {
         let buffer = ParameterEventBuffer::default();
         buffer.record(ParameterEvent::LatencyChanged);
         buffer.record(ParameterEvent::TailChanged);
+        buffer.record(ParameterEvent::RemoteControlsChanged);
         for _ in 0..2 * PARAMETER_EVENT_CAPACITY {
             buffer.record_value(7, 0.5);
             buffer.record(ParameterEvent::LatencyChanged);
             buffer.record(ParameterEvent::TailChanged);
+            buffer.record(ParameterEvent::RemoteControlsChanged);
         }
         let batch = buffer.take();
         assert_eq!(
@@ -717,6 +739,7 @@ mod tests {
             [
                 ParameterEvent::LatencyChanged,
                 ParameterEvent::TailChanged,
+                ParameterEvent::RemoteControlsChanged,
                 ParameterEvent::Value {
                     id: 7,
                     normalized: 0.5

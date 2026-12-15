@@ -1070,8 +1070,38 @@ pub(super) enum ParameterEventDef {
     Dirty { dirty: bool },
     LatencyChanged,
     TailChanged,
+    RemoteControlsChanged,
 }
 remote!(ParameterEventDef, crate::ParameterEvent);
+
+#[serde_as]
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::ParameterFunction")]
+pub(super) enum ParameterFunctionDef {
+    LowLatencyMode,
+    DryWetMix,
+    Randomize,
+    GainReduction,
+    GainReductionMax,
+    GainReductionPeakHold,
+    ResetGainReductionMax,
+    PanX,
+    PanY,
+    PanZ,
+}
+remote!(ParameterFunctionDef, crate::ParameterFunction);
+
+#[serde_as]
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::RemoteControlPage")]
+pub(super) struct RemoteControlPageDef {
+    section: String,
+    id: u32,
+    name: String,
+    parameters: [Option<u64>; crate::REMOTE_CONTROLS_PER_PAGE],
+    for_preset: bool,
+}
+remote!(RemoteControlPageDef, crate::RemoteControlPage);
 
 #[serde_as]
 #[derive(Serialize, Deserialize)]

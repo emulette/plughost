@@ -7,8 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+### Added
+
+- `Chain::parameter_for_function` finds the parameter a VST3 plugin names for a function with `IParameterFunctionName`, such as `ParameterFunction::LowLatencyMode`, `ParameterFunction::DryWetMix` or `ParameterFunction::PanX`, and answers `None` for a plugin that names none and for other formats.
+- `Chain::remote_control_pages` reads a CLAP plugin's `remote-controls` pages: each page's section, ID and name, the parameters of its eight controls, and whether it belongs to the preset. A plugin gives at most `MAX_REMOTE_CONTROL_PAGES` pages. `ParameterEvent::RemoteControlsChanged` is recorded when the plugin changes them, and when a chain resets a slot or replaces its instance. `HostedPlugin::parameter_for_function` and `HostedPlugin::remote_control_pages` answer the two for a plugin hosted in process. `plughost params` lists each parameter's `functions` and the plugin's `remote_controls`.
+
 ### Changed
 
+- Helper protocol 60.
 - `plughost check`'s `parameters` and `state` items pass a continuous parameter that reads back within half a step of 7 bits (1/254) of the value written, where they required 1e-3: a plugin may keep values on a grid as coarse as a MIDI controller's 128 values. `state file` allows two instances' parameters to differ by 1e-6, the rounding of values kept in `f32` through a save and a restore, where it allowed 1e-3, and still passes when only the output is the same.
 
 ### Fixed

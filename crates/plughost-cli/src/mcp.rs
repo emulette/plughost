@@ -527,6 +527,7 @@ impl Server {
                 class,
                 slot,
                 parameters: params::read(&mut session.chain, slot, &addresses)?,
+                remote_controls: params::remote_controls(&mut session.chain, slot)?,
                 kept: None,
             })
         })

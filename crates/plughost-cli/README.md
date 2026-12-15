@@ -542,7 +542,10 @@ at 48 kHz, as some formats select factory presets only once prepared.
 
 `--json` prints one object, in a schema of its own (1), `stable` for `params` and not for `state`
 and `preset`, with
-the `class` and the `slot` worked on: `params` adds `parameters` and `kept` (`{"chain": file}`,
+the `class` and the `slot` worked on: `params` adds `parameters`, each with the `functions` a VST3
+plugin names it for (`LowLatencyMode`, `DryWetMix` and the others of `IParameterFunctionName`),
+`remote_controls`, a CLAP plugin's pages (`section`, `id`, `name`, the `parameters` of its eight
+controls, `null` for an empty one, and `for_preset`), and `kept` (`{"chain": file}`,
 `{"state": file}` or `null`, also on an MCP handle, which keeps the values itself); `state` adds `loaded`, `saved` (`null` when the plugin saves no
 state) and `bytes`; `preset` adds `factory`, each with its `name` and `group`, and `selected`,
 `imported`, `exported` and `state`. They exit with 0 when they did what they were asked and 2

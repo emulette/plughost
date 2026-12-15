@@ -113,6 +113,9 @@ impl Plugin for TestPlugin {
         if matches!(variant(), Variant::MpePorts | Variant::ThreadCheck) {
             builder.register::<PluginNotePorts>();
         }
+        if variant() == Variant::Semantics {
+            builder.register::<clack_extensions::remote_controls::PluginRemoteControls>();
+        }
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         if matches!(
             variant(),
@@ -203,6 +206,7 @@ impl DefaultPluginFactory for TestPlugin {
             transport_meter: AtomicU32::new(0),
             transport_seconds: AtomicU64::new(0),
             transport_beats: AtomicU64::new(0),
+            preset_pages: AtomicBool::new(false),
         })
     }
 
@@ -276,6 +280,9 @@ pub struct Shared {
     transport_meter: AtomicU32,
     transport_seconds: AtomicU64,
     transport_beats: AtomicU64,
+    /// The `semantics` variant loaded a state, or took a parameter while inactive, and gives the
+    /// preset's remote controls page.
+    pub(crate) preset_pages: AtomicBool,
     /// The `slotted-choice` variant's mode, as the choice it reads as, and its levels.
     slotted: Vec<AtomicU64>,
 }
@@ -954,6 +961,9 @@ impl PluginMainThreadParams for MainThread<'_> {
         self.check("params.flush (inactive)");
         self.shared.apply(input);
         report_edits(input, output);
+        if variant() == Variant::Semantics && !input.is_empty() {
+            crate::remote_controls::loaded(self);
+        }
         if input
             .iter()
             .any(|event| matches!(event.as_core_event(), Some(CoreEventSpace::ParamValue(_))))
@@ -1055,6 +1065,9 @@ impl PluginStateImpl for MainThread<'_> {
             .store(f64::from_le_bytes(bytes).to_bits(), Ordering::Relaxed);
         if f64::from_le_bytes(bytes) < 0.0 {
             return Err(PluginError::Message(crate::errors::PARTIAL_STATE));
+        }
+        if variant() == Variant::Semantics {
+            crate::remote_controls::loaded(self);
         }
         Ok(())
     }

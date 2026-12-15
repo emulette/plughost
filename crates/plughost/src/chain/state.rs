@@ -3,7 +3,8 @@ use super::*;
 use plughost_core::PluginState;
 
 impl Chain {
-    /// Drains plugin notifications. On overflow, cancel gestures and requery metadata and values.
+    /// Drains plugin notifications. On overflow, cancel gestures and requery metadata, values and
+    /// remote controls pages.
     ///
     /// # Errors
     ///

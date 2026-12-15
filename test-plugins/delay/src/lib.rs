@@ -116,6 +116,7 @@ mod mapping_probe;
 #[cfg(target_os = "macos")]
 mod metal_layer;
 mod midi_learn;
+mod remote_controls;
 mod stall;
 mod state_payload;
 mod system_timer;
@@ -130,6 +131,8 @@ use variant::{Variant, variant};
 pub const LATENCY: usize = 480;
 /// The frames the `latency-change` variant processes before it announces its new latency.
 pub const LATENCY_CHANGE_AFTER: usize = 2400;
+/// The latency the `semantics` variant takes with its low latency mode on.
+pub const LOW_LATENCY: usize = 120;
 /// The CLAP process call, counted from 0, that the `stall-in-process` variant holds up.
 pub const STALL_AT: u32 = 8;
 /// The `slow-process` variant's CLAP side sleeps [`SLOW_FOR`] in every `SLOW_EVERY`th process
@@ -172,7 +175,10 @@ const HOST_NAME: ParamID = 3;
 const PROGRAM: ParamID = 6;
 const EVENT_PROBE: ParamID = 7;
 const RESTART_PROBE: ParamID = 8;
-const PARAMETERS: [(&str, i32, ParamValue, i32); 11] = [
+/// The `semantics` variant's twelfth parameter, which it names `LowLatencyMode` and which
+/// lowers its latency to [`LOW_LATENCY`] the next time it activates.
+const LOW_LATENCY_MODE: ParamID = 11;
+const PARAMETERS: [(&str, i32, ParamValue, i32); 12] = [
     ("Gain", 0, 1.0, ParameterFlags_::kCanAutomate),
     ("Project State", 1, 0.0, ParameterFlags_::kIsReadOnly),
     ("Gain Controller", 1, 0.0, ParameterFlags_::kIsList),
@@ -189,7 +195,17 @@ const PARAMETERS: [(&str, i32, ParamValue, i32); 11] = [
     ("Restart probe", 1, 0.0, 0),
     ("Tail samples", 32, 0.0, ParameterFlags_::kCanAutomate),
     ("Concurrent mapping", 1, 0.0, ParameterFlags_::kIsReadOnly),
+    ("Low latency", 1, 0.0, ParameterFlags_::kCanAutomate),
 ];
+
+/// The parameters a variant lists: the `semantics` variant has a twelfth.
+fn parameter_count() -> usize {
+    if variant() == Variant::Semantics {
+        PARAMETERS.len()
+    } else {
+        PARAMETERS.len() - 1
+    }
+}
 
 fn class_id() -> TUID {
     uid(0x706C7567, 0x686F7374, 0x44656C61, variant().id())
@@ -487,6 +503,7 @@ impl Class for Delay {
         IMidiMapping,
         IProcessContextRequirements,
         vst3::Steinberg::Vst::IUnitInfo,
+        vst3::Steinberg::Vst::IParameterFunctionName,
     );
 }
 
@@ -579,6 +596,13 @@ impl<L: Learn> IComponentTrait for Delay<L> {
             let mut latency = lock(&self.latency);
             if variant() == Variant::LatencyChange && latency.1 >= LATENCY_CHANGE_AFTER {
                 latency.0 = 2 * LATENCY;
+            }
+            if variant() == Variant::Semantics {
+                latency.0 = if lock(&self.values)[LOW_LATENCY_MODE as usize] > 0.5 {
+                    LOW_LATENCY
+                } else {
+                    LATENCY
+                };
             }
             for line in lock(&self.lines).iter_mut() {
                 line.clear();
@@ -787,11 +811,13 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
     }
 
     unsafe fn getParameterCount(&self) -> int32 {
-        PARAMETERS.len() as int32
+        parameter_count() as int32
     }
 
     unsafe fn getParameterInfo(&self, index: int32, info: *mut ParameterInfo) -> tresult {
-        let Some(&(title, steps, default, flags)) = PARAMETERS.get(index as usize) else {
+        let Some(&(title, steps, default, flags)) =
+            PARAMETERS[..parameter_count()].get(index as usize)
+        else {
             return kInvalidArgument;
         };
         let flags = if index == GAIN as i32 && lock(&self.values)[EVENT_PROBE as usize] > 0.5 {
@@ -933,7 +959,7 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
         }
         let changed = {
             let mut values = lock(&self.values);
-            let Some(slot) = values.get_mut(id as usize) else {
+            let Some(slot) = values[..parameter_count()].get_mut(id as usize) else {
                 return kInvalidArgument;
             };
             let changed = *slot != value;
@@ -971,6 +997,14 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
             // SAFETY: `handler` is the live handler the host set.
             unsafe { handler.restartComponent(kMidiCCAssignmentChanged as int32) };
         }
+        if id == LOW_LATENCY_MODE
+            && changed
+            && let Some(handler) = &handler
+        {
+            use vst3::Steinberg::Vst::RestartFlags_::kLatencyChanged;
+            // SAFETY: `handler` is the live handler the host set.
+            unsafe { handler.restartComponent(kLatencyChanged as int32) };
+        }
         if id == RESTART_PROBE
             && changed
             && value > 0.5
@@ -992,6 +1026,34 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
 
     unsafe fn createView(&self, _name: FIDString) -> *mut IPlugView {
         std::ptr::null_mut()
+    }
+}
+
+impl<L: Learn> vst3::Steinberg::Vst::IParameterFunctionNameTrait for Delay<L> {
+    /// The `semantics` variant names its low latency parameter; every variant names nothing else.
+    unsafe fn getParameterIDFromFunctionName(
+        &self,
+        unitID: vst3::Steinberg::Vst::UnitID,
+        functionName: FIDString,
+        paramID: *mut ParamID,
+    ) -> tresult {
+        if functionName.is_null() || paramID.is_null() {
+            return kInvalidArgument;
+        }
+        // SAFETY: the host passes a NUL-terminated name, checked not null above.
+        let name = unsafe { std::ffi::CStr::from_ptr(functionName) };
+        let found = variant() == Variant::Semantics
+            && unitID == vst3::Steinberg::Vst::kRootUnitId
+            && name == c"LowLatencyMode";
+        // SAFETY: `paramID` is not null, checked above, and points to the ID to fill.
+        unsafe {
+            *paramID = if found {
+                LOW_LATENCY_MODE
+            } else {
+                vst3::Steinberg::Vst::kNoParamId
+            };
+        }
+        if found { kResultTrue } else { kResultFalse }
     }
 }
 
@@ -1251,6 +1313,9 @@ impl<L: Learn> Delay<L> {
                                     gains[offset as usize..].fill(program_gain(value))
                                 }
                                 4 => lock(&self.values)[4] = value,
+                                LOW_LATENCY_MODE if variant() == Variant::Semantics => {
+                                    lock(&self.values)[LOW_LATENCY_MODE as usize] = value
+                                }
                                 9 => *lock(&self.tail) = (value * 32.0).round() as u32,
                                 _ => {}
                             }

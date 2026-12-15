@@ -18,7 +18,7 @@ use crate::render::Tail;
 use crate::state::{PluginState, PresetInfo, StatePurpose};
 use crate::{CapabilityReport, DiagnosticBatch, Failure, HostIdentity};
 
-pub const PROTOCOL_VERSION: u32 = 59;
+pub const PROTOCOL_VERSION: u32 = 60;
 /// The environment variable the application sets in each helper it starts, and in no other
 /// process, so an executable that is also the helper can tell how it was started.
 pub const HELPER_VARIABLE: &str = "PLUGHOST_HELPER";
@@ -156,6 +156,14 @@ pub enum Request<'a> {
     ParameterValue {
         slot: usize,
         id: u64,
+    },
+    ParameterForFunction {
+        slot: usize,
+        #[serde_as(as = "wire::ParameterFunctionDef")]
+        function: crate::ParameterFunction,
+    },
+    RemoteControlPages {
+        slot: usize,
     },
     Capabilities {
         slot: usize,
@@ -368,6 +376,8 @@ impl Request<'_> {
             | Self::LoadDiscoveredPreset { slot, .. }
             | Self::Parameters { slot }
             | Self::ParameterValue { slot, .. }
+            | Self::ParameterForFunction { slot, .. }
+            | Self::RemoteControlPages { slot }
             | Self::Capabilities { slot }
             | Self::SetParameter { slot, .. }
             | Self::ParameterDetails { slot, .. }
@@ -458,6 +468,12 @@ pub enum Response {
     ),
     /// One parameter's current normalized value.
     CurrentParameterValue(Option<f64>),
+    /// The parameter a plugin names for a function, or `None`.
+    ParameterForFunction(Option<u64>),
+    /// A plugin's remote controls pages.
+    RemoteControlPages(
+        #[serde_as(as = "Vec<wire::RemoteControlPageDef>")] Vec<crate::RemoteControlPage>,
+    ),
     Capabilities(#[serde_as(as = "wire::CapabilityReportDef")] CapabilityReport),
     ParameterDetails(#[serde_as(as = "wire::ParameterDetailsDef")] crate::ParameterDetails),
     ParameterChoices(#[serde_as(as = "wire::ParameterChoicePageDef")] crate::ParameterChoicePage),

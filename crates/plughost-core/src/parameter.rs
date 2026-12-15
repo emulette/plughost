@@ -332,3 +332,108 @@ pub fn validate_choice_page(start: u64, count: u32) -> Result<(), crate::InputEr
         Ok(())
     }
 }
+
+/// A function a VST3 plugin can name one of its parameters for, with `IParameterFunctionName`,
+/// so a host finds the parameter without knowing its title. Other formats name none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ParameterFunction {
+    /// Switches the plugin to a mode with lower latency (`LowLatencyMode`).
+    LowLatencyMode,
+    /// The mix of the processed and the unprocessed signal (`DryWetMix`).
+    DryWetMix,
+    /// Sets the plugin's parameters to random values (`Randomize`).
+    Randomize,
+    /// A compressor's gain reduction, read only (`Comp:GainReduction`).
+    GainReduction,
+    /// The largest gain reduction since it was last reset (`Comp:GainReductionMax`).
+    GainReductionMax,
+    /// The gain reduction held at its peak (`Comp:GainReductionPeakHold`).
+    GainReductionPeakHold,
+    /// Resets [`Self::GainReductionMax`] (`Comp:ResetGainReductionMax`).
+    ResetGainReductionMax,
+    /// A panner's position from left to right (`PanPosCenterX`).
+    PanX,
+    /// A panner's position from back to front (`PanPosCenterY`).
+    PanY,
+    /// A panner's position from bottom to top (`PanPosCenterZ`).
+    PanZ,
+}
+
+impl ParameterFunction {
+    /// Every function, in declaration order. A release may add functions.
+    pub const ALL: &'static [ParameterFunction] = &[
+        ParameterFunction::LowLatencyMode,
+        ParameterFunction::DryWetMix,
+        ParameterFunction::Randomize,
+        ParameterFunction::GainReduction,
+        ParameterFunction::GainReductionMax,
+        ParameterFunction::GainReductionPeakHold,
+        ParameterFunction::ResetGainReductionMax,
+        ParameterFunction::PanX,
+        ParameterFunction::PanY,
+        ParameterFunction::PanZ,
+    ];
+
+    /// The name VST3 gives the function, as `IParameterFunctionName` takes it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            ParameterFunction::LowLatencyMode => "LowLatencyMode",
+            ParameterFunction::DryWetMix => "DryWetMix",
+            ParameterFunction::Randomize => "Randomize",
+            ParameterFunction::GainReduction => "Comp:GainReduction",
+            ParameterFunction::GainReductionMax => "Comp:GainReductionMax",
+            ParameterFunction::GainReductionPeakHold => "Comp:GainReductionPeakHold",
+            ParameterFunction::ResetGainReductionMax => "Comp:ResetGainReductionMax",
+            ParameterFunction::PanX => "PanPosCenterX",
+            ParameterFunction::PanY => "PanPosCenterY",
+            ParameterFunction::PanZ => "PanPosCenterZ",
+        }
+    }
+}
+
+/// The most remote controls pages read from a plugin; the plugin's later pages are left out.
+pub const MAX_REMOTE_CONTROL_PAGES: usize = 1024;
+
+/// The number of parameters a remote controls page maps.
+pub const REMOTE_CONTROLS_PER_PAGE: usize = 8;
+
+/// A page of eight controls a CLAP plugin maps its parameters to with `remote-controls`, for a
+/// hardware controller or a host's quick controls. Other formats give no pages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RemoteControlPage {
+    /// The section the page is in, which hosts may show as a level above the pages; empty when
+    /// the plugin names none.
+    pub section: String,
+    /// The plugin's ID of the page.
+    pub id: u32,
+    /// The page's name.
+    pub name: String,
+    /// The parameter each control is mapped to, by its ID, or `None` for a control left empty.
+    pub parameters: [Option<u64>; REMOTE_CONTROLS_PER_PAGE],
+    /// Whether the page belongs to the loaded preset rather than to the plugin.
+    pub for_preset: bool,
+}
+
+impl RemoteControlPage {
+    /// Each field as given.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn new(
+        section: String,
+        id: u32,
+        name: String,
+        parameters: [Option<u64>; REMOTE_CONTROLS_PER_PAGE],
+        for_preset: bool,
+    ) -> RemoteControlPage {
+        RemoteControlPage {
+            section,
+            id,
+            name,
+            parameters,
+            for_preset,
+        }
+    }
+}

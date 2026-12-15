@@ -91,6 +91,13 @@
           },
           "type": "array"
         },
+        "functions": {
+          "description": "The functions the plugin names the parameter for, by their VST3 names, such as\n`LowLatencyMode`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "id": {
           "format": "uint64",
           "minimum": 0,
@@ -145,7 +152,50 @@
         "text",
         "default",
         "steps",
-        "flags"
+        "flags",
+        "functions"
+      ],
+      "type": "object"
+    },
+    "RemoteControls": {
+      "description": "A remote controls page, as the JSON output gives it.",
+      "properties": {
+        "for_preset": {
+          "description": "Whether the page belongs to the loaded preset.",
+          "type": "boolean"
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parameters": {
+          "description": "The parameter ID of each of the eight controls; `null` for a control left empty.",
+          "items": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "section": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "section",
+        "id",
+        "name",
+        "parameters",
+        "for_preset"
       ],
       "type": "object"
     }
@@ -173,6 +223,13 @@
           },
           "type": "array"
         },
+        "remote_controls": {
+          "description": "The plugin's remote controls pages, in its order.",
+          "items": {
+            "$ref": "#/$defs/RemoteControls"
+          },
+          "type": "array"
+        },
         "schema": {
           "const": 1
         },
@@ -191,6 +248,7 @@
         "class",
         "slot",
         "parameters",
+        "remote_controls",
         "kept"
       ],
       "title": "Listing",

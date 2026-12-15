@@ -502,6 +502,35 @@ impl Plugin {
             .and_then(|plain| parameter.normalized(plain)))
     }
 
+    /// The plugin's remote controls pages, in its order, or none when it has no
+    /// `remote-controls`: the first [`plughost_core::MAX_REMOTE_CONTROL_PAGES`] of those it
+    /// counts. A page the plugin does not give, or gives without a valid ID, is left out.
+    pub(crate) fn remote_control_pages(&mut self) -> Vec<plughost_core::RemoteControlPage> {
+        use clack_extensions::remote_controls::RemoteControlsPageBuffer;
+        let Some(remote) = self.shared().extensions().remote_controls else {
+            return Vec::new();
+        };
+        let handle = self.instance.plugin_handle();
+        let count = remote
+            .count(&handle)
+            .min(plughost_core::MAX_REMOTE_CONTROL_PAGES as u32);
+        (0..count)
+            .filter_map(|index| {
+                // A fresh buffer each time: a plugin that answers without writing gives a page
+                // without an ID, not the page before.
+                let mut buffer = RemoteControlsPageBuffer::new();
+                let page = remote.get(&handle, index, &mut buffer)?;
+                Some(plughost_core::RemoteControlPage::new(
+                    String::from_utf8_lossy(page.section_name).into_owned(),
+                    page.page_id.get(),
+                    String::from_utf8_lossy(page.page_name).into_owned(),
+                    page.param_ids.map(|id| id.map(|id| u64::from(id.get()))),
+                    page.is_for_preset,
+                ))
+            })
+            .collect()
+    }
+
     /// A parameter's current plain value, not clamped to its range, or `None` when the plugin
     /// gives none or one that is not finite. Queued host edits reach the plugin first.
     pub(crate) fn current_plain(&mut self, native: ClapId) -> Option<f64> {

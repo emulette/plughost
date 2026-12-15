@@ -29,6 +29,9 @@ use clack_extensions::params::{
     PluginParams,
 };
 use clack_extensions::preset_discovery::{HostPresetLoad, PluginPresetLoad};
+use clack_extensions::remote_controls::{
+    HostRemoteControls, HostRemoteControlsImpl, PluginRemoteControls,
+};
 use clack_extensions::render::PluginRender;
 mod presets;
 use clack_extensions::state::{HostState, HostStateImpl, PluginState};
@@ -76,6 +79,7 @@ impl HostHandlers for Host {
             .register::<HostNotePorts>()
             .register::<HostParams>()
             .register::<HostPresetLoad>()
+            .register::<HostRemoteControls>()
             .register::<HostState>()
             .register::<HostSurround>()
             .register::<HostThreadCheck>()
@@ -97,6 +101,7 @@ pub struct Extensions {
     pub latency: Option<PluginLatency>,
     pub note_ports: Option<PluginNotePorts>,
     pub params: Option<PluginParams>,
+    pub remote_controls: Option<PluginRemoteControls>,
     pub render: Option<PluginRender>,
     pub state: Option<PluginState>,
     pub state_context: Option<PluginStateContext>,
@@ -260,6 +265,7 @@ impl<'a> SharedHandler<'a> for Shared {
             latency: instance.get_extension(),
             note_ports: instance.get_extension(),
             params: instance.get_extension(),
+            remote_controls: instance.get_extension(),
             render: instance.get_extension(),
             state: instance.get_extension(),
             state_context: instance.get_extension(),
@@ -541,6 +547,18 @@ impl HostParamsImplMainThread for MainThread<'_> {
     }
 
     fn clear(&self, _param_id: ClapId, _flags: ParamClearFlags) {}
+}
+
+impl HostRemoteControlsImpl for MainThread<'_> {
+    fn changed(&self) {
+        self.shared
+            .parameter_events
+            .record(ParameterEvent::RemoteControlsChanged);
+    }
+
+    /// The page a plugin suggests is for a host that shows one page at a time; the application
+    /// reads every page and chooses itself.
+    fn suggest_page(&self, _page_id: ClapId) {}
 }
 
 impl HostStateImpl for MainThread<'_> {

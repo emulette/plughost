@@ -1,7 +1,7 @@
 use super::*;
 use vst3::Steinberg::Vst::{
     IAudioProcessor, IComponent, IEditController, IMidiMapping, INoteExpressionController,
-    IParameterFinder, IProcessContextRequirements, IUnitInfo,
+    IParameterFinder, IParameterFunctionName, IProcessContextRequirements, IUnitInfo,
 };
 
 fn supported(host: &ComWrapper<HostApplication>, iid: &[u8; 16]) -> tresult {
@@ -25,6 +25,7 @@ fn every_plugin_interface_the_host_calls_is_reported_as_supported() {
         IMidiMapping::IID,
         IProcessContextRequirements::IID,
         INoteExpressionController::IID,
+        IParameterFunctionName::IID,
     ] {
         assert_eq!(supported(&host, &iid), kResultOk);
     }

@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use plughost::{
-    Chain, ParameterAddress, ParameterInfo, ParameterSetting, ParameterValue, PluginState,
+    Chain, ParameterAddress, ParameterFunction, ParameterInfo, ParameterSetting, ParameterValue,
+    PluginState, REMOTE_CONTROLS_PER_PAGE,
 };
 use serde::Serialize;
 
@@ -127,6 +128,22 @@ pub struct Parameter {
     /// The number of steps; 0 for a continuous parameter.
     pub steps: u32,
     pub flags: Vec<&'static str>,
+    /// The functions the plugin names the parameter for, by their VST3 names, such as
+    /// `LowLatencyMode`.
+    pub functions: Vec<&'static str>,
+}
+
+/// A remote controls page, as the JSON output gives it.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct RemoteControls {
+    pub section: String,
+    pub id: u32,
+    pub name: String,
+    /// The parameter ID of each of the eight controls; `null` for a control left empty.
+    pub parameters: [Option<u64>; REMOTE_CONTROLS_PER_PAGE],
+    /// Whether the page belongs to the loaded preset.
+    pub for_preset: bool,
 }
 
 /// Where written values were kept.
@@ -146,6 +163,8 @@ pub struct Listing {
     pub class: Class,
     pub slot: usize,
     pub parameters: Vec<Parameter>,
+    /// The plugin's remote controls pages, in its order.
+    pub remote_controls: Vec<RemoteControls>,
     pub kept: Option<Kept>,
 }
 
@@ -191,6 +210,15 @@ pub fn read(
         }
         chosen
     };
+    let mut functions: Vec<(u64, &'static str)> = Vec::new();
+    for &function in ParameterFunction::ALL {
+        if let Some(id) = chain
+            .parameter_for_function(slot, function)
+            .map_err(|error| ToolError::new(CHAIN, &error))?
+        {
+            functions.push((id, function.name()));
+        }
+    }
     Ok(chosen
         .into_iter()
         .map(|index| {
@@ -208,7 +236,28 @@ pub fn read(
                 default: info.default_value,
                 steps: info.step_count,
                 flags: flags(info),
+                functions: functions
+                    .iter()
+                    .filter(|(id, _)| *id == info.id)
+                    .map(|(_, name)| *name)
+                    .collect(),
             }
+        })
+        .collect())
+}
+
+/// The remote controls pages of the plugin in `slot`.
+pub fn remote_controls(chain: &mut Chain, slot: usize) -> Result<Vec<RemoteControls>, ToolError> {
+    Ok(chain
+        .remote_control_pages(slot)
+        .map_err(|error| ToolError::new(CHAIN, &error))?
+        .into_iter()
+        .map(|page| RemoteControls {
+            section: page.section,
+            id: page.id,
+            name: page.name,
+            parameters: page.parameters,
+            for_preset: page.for_preset,
         })
         .collect())
 }
@@ -319,10 +368,12 @@ pub fn params(
         .map(|address| address.0.clone())
         .collect();
     let parameters = read(&mut opened.chain, opened.slot, &addresses)?;
+    let remote_controls = remote_controls(&mut opened.chain, opened.slot)?;
     let listing = Listing {
         class: opened.class.clone(),
         slot: opened.slot,
         parameters,
+        remote_controls,
         kept,
     };
     let written = if arguments.json {
@@ -346,7 +397,31 @@ fn write_listing(listing: &Listing, out: &mut dyn Write) -> io::Result<()> {
             (Some(value), None) => format!("{value:.4}"),
             (None, _) => "no value".to_owned(),
         };
-        writeln!(out, "  {:>10}  {}: {value}", parameter.id, parameter.title)?;
+        let functions = if parameter.functions.is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", parameter.functions.join(", "))
+        };
+        writeln!(
+            out,
+            "  {:>10}  {}: {value}{functions}",
+            parameter.id, parameter.title
+        )?;
+    }
+    for page in &listing.remote_controls {
+        let controls: Vec<String> = page
+            .parameters
+            .iter()
+            .map(|id| id.map_or_else(|| "-".to_owned(), |id| id.to_string()))
+            .collect();
+        writeln!(
+            out,
+            "  remote controls {} / {}{}: {}",
+            page.section,
+            page.name,
+            if page.for_preset { " (preset)" } else { "" },
+            controls.join(" ")
+        )?;
     }
     match &listing.kept {
         Some(Kept::Chain(path)) => writeln!(out, "values kept in {path}"),

@@ -274,6 +274,16 @@ impl Host {
                     .parameter_value(id)
                     .map(Response::CurrentParameterValue)
             }),
+            Request::ParameterForFunction { slot, function } => self.with_slot(slot, |plugin| {
+                plugin
+                    .parameter_for_function(function)
+                    .map(Response::ParameterForFunction)
+            }),
+            Request::RemoteControlPages { slot } => self.with_slot(slot, |plugin| {
+                plugin
+                    .remote_control_pages()
+                    .map(Response::RemoteControlPages)
+            }),
             Request::ParameterDetails { slot, id } => self.with_slot(slot, |plugin| {
                 plugin.parameter_details(id).map(Response::ParameterDetails)
             }),
@@ -506,6 +516,7 @@ impl Host {
             vec![
                 plughost_core::ParameterEvent::MetadataChanged,
                 plughost_core::ParameterEvent::ValuesChanged,
+                plughost_core::ParameterEvent::RemoteControlsChanged,
             ],
             true,
             0,

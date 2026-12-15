@@ -174,3 +174,100 @@ fn clap_metadata_refresh_reads_the_new_native_range_and_default() {
         .unwrap();
     assert_eq!(isolated.parameter_details(0, 0).unwrap(), updated);
 }
+
+#[test]
+#[ignore = "needs helper and the semantics fixture (.ps1 or .sh build scripts)"]
+fn the_parameter_named_for_low_latency_mode_lowers_the_latency() {
+    /// The latency the `semantics` variant takes with its low latency mode on, and without.
+    const LOW: u32 = 120;
+    const NORMAL: u32 = 480;
+    let mut chain = spawn(&[support::delay_variant(PluginFormat::Vst3, "semantics")]);
+    support::prepare(&mut chain);
+    assert_eq!(chain.latency(), NORMAL);
+    let id = chain
+        .parameter_for_function(0, ParameterFunction::LowLatencyMode)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        chain
+            .parameter_for_function(0, ParameterFunction::DryWetMix)
+            .unwrap(),
+        None
+    );
+    chain.set_parameter(0, id, 1.0).unwrap();
+    chain.reset().unwrap();
+    assert_eq!(chain.latency(), LOW);
+}
+
+#[test]
+#[ignore = "needs helper and test plugins"]
+fn a_plugin_without_parameter_function_names_gives_none() {
+    let mut chain = spawn(&[reference(PluginFormat::Vst3)]);
+    for &function in ParameterFunction::ALL {
+        assert_eq!(
+            chain.parameter_for_function(0, function).unwrap(),
+            None,
+            "{function:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs helper and the semantics fixture (.ps1 or .sh build scripts)"]
+fn remote_control_pages_are_read_in_order_and_again_after_the_plugin_changes_them() {
+    let page = |section: &str, id, name: &str, parameters, for_preset| {
+        RemoteControlPage::new(section.into(), id, name.into(), parameters, for_preset)
+    };
+    let levels = page(
+        "Main",
+        10,
+        "Levels",
+        [Some(0), Some(1), None, None, None, None, None, None],
+        false,
+    );
+    let sparse = page(
+        "Main",
+        11,
+        "Sparse",
+        [None, None, None, Some(1), None, None, None, None],
+        false,
+    );
+    let preset = page(
+        "Preset",
+        12,
+        "Loaded",
+        [Some(0), None, None, None, None, None, None, None],
+        true,
+    );
+    let plugin = support::delay_variant(PluginFormat::Clap, "semantics");
+    let mut chain = spawn(std::slice::from_ref(&plugin));
+    assert_eq!(
+        chain.remote_control_pages(0).unwrap(),
+        [levels.clone(), sparse.clone()]
+    );
+    let _ = chain.take_parameter_events(0).unwrap();
+    // The fixture adds a page for the preset once the host writes a parameter while it is
+    // inactive, or a state is loaded.
+    chain.set_parameter(0, 0, 0.5).unwrap();
+    let events = chain.take_parameter_events(0).unwrap().events;
+    assert!(
+        events.contains(&ParameterEvent::RemoteControlsChanged),
+        "{events:?}"
+    );
+    let all = [levels.clone(), sparse.clone(), preset];
+    assert_eq!(chain.remote_control_pages(0).unwrap(), all);
+
+    // A state restores into a fresh instance, whose pages the chain says to read again.
+    let mut fresh = spawn(&[plugin]);
+    let state = chain.save_state(0, StatePurpose::Preset).unwrap();
+    let _ = fresh.take_parameter_events(0).unwrap();
+    fresh
+        .restore_state(0, &state, StatePurpose::Preset)
+        .unwrap();
+    let events = fresh.take_parameter_events(0).unwrap().events;
+    assert!(
+        events.contains(&ParameterEvent::RemoteControlsChanged),
+        "{events:?}"
+    );
+    assert_eq!(fresh.remote_control_pages(0).unwrap(), all);
+}

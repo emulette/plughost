@@ -219,6 +219,29 @@ pub trait HostedPlugin: sealed::Sealed {
     ///
     /// Fails with `FailureKind::InvalidInput` for an unknown parameter.
     fn parameter_value(&mut self, id: u64) -> Result<Option<f64>, Error>;
+    /// The parameter the plugin names for `function`, by its ID, or `None` when it names none.
+    /// Only VST3 plugins name parameters so, with `IParameterFunctionName`; others answer
+    /// `None`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the plugin cannot answer; [`Error::kind`] tells why.
+    fn parameter_for_function(
+        &mut self,
+        _function: plughost_core::ParameterFunction,
+    ) -> Result<Option<u64>, Error> {
+        Ok(None)
+    }
+    /// The plugin's remote controls pages, in its order. Only CLAP plugins give pages, with
+    /// `remote-controls`; others give none. A plugin that changes them records
+    /// `ParameterEvent::RemoteControlsChanged`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the plugin cannot answer; [`Error::kind`] tells why.
+    fn remote_control_pages(&mut self) -> Result<Vec<plughost_core::RemoteControlPage>, Error> {
+        Ok(Vec::new())
+    }
     /// Reads native units, grouping, flags, and value-range metadata for a parameter.
     ///
     /// # Errors
@@ -601,6 +624,13 @@ impl HostedPlugin for vst3::Plugin {
 
     fn parameter_value(&mut self, id: u64) -> Result<Option<f64>, Error> {
         Ok(vst3::Plugin::known_parameter_value(self, id)?)
+    }
+
+    fn parameter_for_function(
+        &mut self,
+        function: plughost_core::ParameterFunction,
+    ) -> Result<Option<u64>, Error> {
+        Ok(vst3::Plugin::parameter_for_function(self, function))
     }
 
     fn parameter_details(&mut self, id: u64) -> Result<plughost_core::ParameterDetails, Error> {
@@ -989,6 +1019,10 @@ impl HostedPlugin for clap::Plugin {
 
     fn parameter_value(&mut self, id: u64) -> Result<Option<f64>, Error> {
         Ok(clap::Plugin::parameter_value(self, id)?)
+    }
+
+    fn remote_control_pages(&mut self) -> Result<Vec<plughost_core::RemoteControlPage>, Error> {
+        Ok(clap::Plugin::remote_control_pages(self))
     }
 
     fn parameter_choices(

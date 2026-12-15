@@ -274,6 +274,30 @@ impl Plugin {
         Ok(self.controller_value(native))
     }
 
+    /// The parameter the controller names for `function` with `IParameterFunctionName`, in its
+    /// root unit, or `None` when it names none, does not implement the interface, or names an ID
+    /// it does not list.
+    pub(crate) fn parameter_for_function(
+        &self,
+        function: plughost_core::ParameterFunction,
+    ) -> Option<u64> {
+        use vst3::Steinberg::Vst::{
+            IParameterFunctionName, IParameterFunctionNameTrait, kNoParamId, kRootUnitId,
+        };
+        let names = self.controller.cast::<IParameterFunctionName>()?;
+        let name = std::ffi::CString::new(function.name()).ok()?;
+        let mut id: ParamID = kNoParamId;
+        // SAFETY: a ComPtr keeps the interface alive, `name` is NUL-terminated and outlives the
+        // call, and `id` is a local the plugin fills in.
+        let result =
+            unsafe { names.getParameterIDFromFunctionName(kRootUnitId, name.as_ptr(), &mut id) };
+        let id = u64::from(id);
+        (result == kResultOk
+            && id != u64::from(kNoParamId)
+            && self.parameter_cache().index(id).is_some())
+        .then_some(id)
+    }
+
     /// The controller's value of `id`, clamped, or `None` when it has no normalized form.
     fn controller_value(&self, id: ParamID) -> Option<f64> {
         // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.

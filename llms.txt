@@ -158,6 +158,11 @@ its arguments, starting with the helper executable.
   successful preparation is in the chain's timing instead, without this event. A version 2 Audio
   Unit that announces its present preset, as `AUBase` does when its state is restored, records
   `ParameterEvent::ValuesChanged`.
+- **Parameters.** `Chain::parameters` lists a slot's parameters with their values, and
+  `ParameterInfo::find_by_title` finds one by its title. `Chain::parameter_for_function` finds the
+  one a VST3 plugin names for a function, such as `ParameterFunction::LowLatencyMode`, and answers
+  `None` for other formats. `Chain::remote_control_pages` reads a CLAP plugin's remote controls
+  pages, eight parameters a page; read them again after `ParameterEvent::RemoteControlsChanged`.
 - **MIDI devices.** `plughost-device` opens MIDI ports (midir: CoreMIDI, WinMM) and does not
   depend on plughost; the application converts between its message bytes and `Event`s. In the
   audio callback, read `Instant::now()` once a quantum, take `MidiReceiver::pop_before(start)` and

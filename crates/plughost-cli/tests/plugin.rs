@@ -75,6 +75,39 @@ fn params_writes_stay_in_the_state_file() {
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn params_lists_the_functions_and_remote_controls_a_plugin_names() {
+    let vst3 = plughost(&[
+        "params".as_ref(),
+        plugins().join("plughost-test-semantics.vst3").as_os_str(),
+    ]);
+    let named: Vec<&Value> = vst3["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|parameter| parameter["functions"] != Value::Array(Vec::new()))
+        .collect();
+    assert_eq!(named.len(), 1);
+    assert_eq!(named[0]["title"], "Low latency");
+    assert_eq!(named[0]["functions"], serde_json::json!(["LowLatencyMode"]));
+
+    let clap = plughost(&[
+        "params".as_ref(),
+        plugins().join("plughost-test-semantics.clap").as_os_str(),
+    ]);
+    assert_eq!(
+        clap["remote_controls"][1],
+        serde_json::json!({
+            "section": "Main",
+            "id": 11,
+            "name": "Sparse",
+            "parameters": [null, null, null, 1, null, null, null, null],
+            "for_preset": false,
+        })
+    );
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_title_two_parameters_share_and_a_slot_of_a_target_are_refused() {
     let delay = plugins().join("plughost-test-delay.clap");
     // The delay gives two parameters the title "plughost".
