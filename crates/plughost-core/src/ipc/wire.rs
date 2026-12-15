@@ -918,6 +918,7 @@ pub(super) enum InputErrorDef {
     RemoteRegion,
     RemoteEditor,
     EditorSize,
+    TrackName,
 }
 remote!(InputErrorDef, crate::InputError);
 
@@ -1102,6 +1103,40 @@ pub(super) struct RemoteControlPageDef {
     for_preset: bool,
 }
 remote!(RemoteControlPageDef, crate::RemoteControlPage);
+
+#[serde_as]
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::TrackColor")]
+pub(super) struct TrackColorDef {
+    red: u8,
+    green: u8,
+    blue: u8,
+    alpha: u8,
+}
+remote!(TrackColorDef, crate::TrackColor);
+
+#[serde_as]
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::TrackKind")]
+pub(super) enum TrackKindDef {
+    Track,
+    Return,
+    Bus,
+    Master,
+}
+remote!(TrackKindDef, crate::TrackKind);
+
+#[serde_as]
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::TrackInfo")]
+pub(super) struct TrackInfoDef {
+    name: Option<String>,
+    #[serde_as(as = "Option<TrackColorDef>")]
+    color: Option<crate::TrackColor>,
+    #[serde_as(as = "TrackKindDef")]
+    kind: crate::TrackKind,
+}
+remote!(TrackInfoDef, crate::TrackInfo);
 
 #[serde_as]
 #[derive(Serialize, Deserialize)]

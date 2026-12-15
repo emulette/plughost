@@ -279,6 +279,11 @@ pub enum Request<'a> {
         to: usize,
     },
     Reset,
+    /// The track the chain's plugins play on, which plugins loaded later are told too.
+    SetTrackInfo {
+        #[serde_as(as = "Option<wire::TrackInfoDef>")]
+        track: Option<crate::TrackInfo>,
+    },
     /// Turns MPE on or off for the plugins, those loaded later included
     /// (`BlockProcessor::set_mpe`).
     SetMpe {

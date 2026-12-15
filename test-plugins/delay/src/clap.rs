@@ -10,8 +10,8 @@ use std::collections::VecDeque;
 use std::ffi::CStr;
 use std::fmt::Write as _;
 use std::io::{Read, Write};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use clack_extensions::audio_ports::{
     AudioPortFlags, AudioPortInfo, AudioPortInfoWriter, AudioPortType, PluginAudioPorts,
@@ -116,6 +116,9 @@ impl Plugin for TestPlugin {
         if variant() == Variant::Semantics {
             builder.register::<clack_extensions::remote_controls::PluginRemoteControls>();
         }
+        if variant() == Variant::TrackInfo {
+            builder.register::<clack_extensions::track_info::PluginTrackInfo>();
+        }
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         if matches!(
             variant(),
@@ -207,6 +210,7 @@ impl DefaultPluginFactory for TestPlugin {
             transport_seconds: AtomicU64::new(0),
             transport_beats: AtomicU64::new(0),
             preset_pages: AtomicBool::new(false),
+            track: Mutex::new(crate::track_info::UNTOLD.to_owned()),
         })
     }
 
@@ -283,6 +287,8 @@ pub struct Shared {
     /// The `semantics` variant loaded a state, or took a parameter while inactive, and gives the
     /// preset's remote controls page.
     pub(crate) preset_pages: AtomicBool,
+    /// The track the host told, as the `track-info` variant gives it.
+    pub(crate) track: Mutex<String>,
     /// The `slotted-choice` variant's mode, as the choice it reads as, and its levels.
     slotted: Vec<AtomicU64>,
 }
@@ -939,6 +945,9 @@ impl PluginMainThreadParams for MainThread<'_> {
         writer: &mut ParamDisplayWriter,
     ) -> std::fmt::Result {
         self.check("params.value_to_text");
+        if variant() == Variant::TrackInfo {
+            return writer.write_str(&self.shared.track.lock().unwrap());
+        }
         if variant() == Variant::SlottedChoice && (id == MODE || id == IGNORED) {
             return writer.write_str(CHOICES[choice(value) as usize]);
         }

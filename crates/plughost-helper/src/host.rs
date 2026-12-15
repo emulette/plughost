@@ -38,6 +38,8 @@ pub struct Host {
     retired_diagnostics: plughost_core::DiagnosticBatch,
     /// Whether the application turned MPE on, for the plugins loaded and those loaded later.
     mpe: bool,
+    /// The track the application told, for the plugins loaded and those loaded later.
+    track: Option<plughost_core::TrackInfo>,
     diagnostics: DiagnosticBuffer,
     /// Sends progress while a request goes through the slots one at a time.
     responder: crate::Responder,
@@ -92,6 +94,7 @@ impl Host {
             identity: HostIdentity::default(),
             retired_diagnostics: Default::default(),
             mpe: false,
+            track: None,
             diagnostics: responder.diagnostics.clone(),
             responder,
             editors: Vec::new(),
@@ -363,6 +366,15 @@ impl Host {
                 for plugin in &self.slots {
                     plugin.processor().set_mpe(enabled);
                 }
+                Response::Done
+            }
+            Request::SetTrackInfo { track } => {
+                let calls = self.calls.clone();
+                for (slot, plugin) in self.slots.iter_mut().enumerate() {
+                    let _call = calls.enter(Caller::Main, slot);
+                    plugin.set_track_info(track.as_ref());
+                }
+                self.track = track;
                 Response::Done
             }
             Request::Timing => self.timing(),
@@ -660,6 +672,9 @@ impl Host {
         loaded.set_audio_thread(AudioThread::new(&self.processing, slot));
         if self.mpe {
             loaded.processor().set_mpe(true);
+        }
+        if self.track.is_some() {
+            loaded.set_track_info(self.track.as_ref());
         }
         #[cfg(target_os = "macos")]
         if crate::remote::rebind::take_unbound() {

@@ -107,7 +107,8 @@ pub use plughost_core::{
     PresetLocation, PresetLocationInfo, PresetMetadata, PresetPluginId, PresetProviderInfo,
     PresetSoundpack, ProcessMode, REMOTE_CONTROLS_PER_PAGE, RemoteControlPage, RenderError,
     RoutedChainConfig, Sample, SampleFormat, SlotAudioConfig, SlotChange, SlotEventConfig,
-    StatePurpose, Support, TimeSignature, Transport,
+    StatePurpose, Support, TRACK_NAME_BYTES, TimeSignature, TrackColor, TrackInfo, TrackKind,
+    Transport,
 };
 pub use preset_paths::{
     PresetDirectory, PresetFile, PresetSearchError, discover_preset_files,

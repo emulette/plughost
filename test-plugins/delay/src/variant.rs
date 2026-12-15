@@ -62,10 +62,11 @@ pub enum Variant {
     Ringing,
     Lfo,
     Semantics,
+    TrackInfo,
 }
 
 /// Module file name (without extension), class ID suffix, and plugin name of each variant.
-const VARIANTS: [(Variant, &str, u32, &str); 54] = [
+const VARIANTS: [(Variant, &str, u32, &str); 55] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -389,6 +390,12 @@ const VARIANTS: [(Variant, &str, u32, &str); 54] = [
         "plughost-test-semantics",
         0x79000036,
         "plughost test semantics",
+    ),
+    (
+        Variant::TrackInfo,
+        "plughost-test-track-info",
+        0x79000037,
+        "plughost test track info",
     ),
 ];
 

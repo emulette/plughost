@@ -143,6 +143,7 @@ clack-extensions = { workspace = true, optional = true, features = [
     "tail",
     "thread-check",
     "timer",
+    "track-info",
 ] }
 clack-host = { workspace = true, optional = true }
 clap-sys = { workspace = true, optional = true }

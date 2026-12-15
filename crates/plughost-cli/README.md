@@ -231,6 +231,9 @@ channel.
 | `--midi-output <port>` | MIDI output port the plugin's output events go to | |
 | `--midi-learn` | Pass the MIDI controllers a VST3 plugin's MIDI mapping does not assign to its MIDI learn, as a player's from `--midi-input` | dropped |
 | `--mpe` | Take the MPE of `--midi-input`'s messages as per-note expression where the plugin has it, as `render --mpe` does; needs `--midi-input` | off |
+| `--track <name>` | Tell the plugin it plays on a track of this name: a CLAP plugin through `track-info`, a VST3 plugin through `IInfoListener`, an Audio Unit as its context name | told none |
+| `--track-color <RRGGBB[AA]>` | The track's color, in hexadecimal; Audio Units are not told it; needs `--track` | none |
+| `--track-kind <track \| return \| bus \| master>` | What the track is, which only CLAP plugins are told; needs `--track` | track |
 | `--json` | Print what the run did as JSON when it ends; needs `--seconds` | |
 
 **A chain definition.** `--chain` plays the one slot of a chain definition file, as `render --job`
@@ -396,6 +399,9 @@ plays its MIDI files as they are, refuses it.
 | `--format <int8 \| int16 \| int24 \| int32 \| float32>` | Sample format of the output file | the input's; int24 for MIDI |
 | `--events <file>` | With a MIDI input, also write the instrument's output events to this Standard MIDI File | |
 | `--mpe` | With a MIDI input, take its MPE as per-note expression where the plugin has it, as above | off |
+| `--track <name>` | Tell the plugin it plays on a track of this name: a CLAP plugin through `track-info`, a VST3 plugin through `IInfoListener`, an Audio Unit as its context name | told none |
+| `--track-color <RRGGBB[AA]>` | The track's color, in hexadecimal; Audio Units are not told it; needs `--track` | none |
+| `--track-kind <track \| return \| bus \| master>` | What the track is, which only CLAP plugins are told; needs `--track` | track |
 | `--json` | Print what the render wrote as JSON | |
 | `--layout <name>` | Main bus layout of the plugin: `mono`, `stereo`, `lcr`, `quad`, `surround50`, `surround51`, `surround70`, `surround71`, `surround512`, `surround514`, `surround712`, `surround714`, `surround916`, `ambisonics1` to `ambisonics4` | by the input's channels; stereo for MIDI |
 
@@ -431,7 +437,7 @@ fields are not part of the format.
 **A render job.** `plughost render --job <job.json> [--folder <dir>]... [--cache <file>]`
 renders a chain of plugins as a JSON5 job file says, in place of the target, input and output.
 It refuses a target, `--class`, `--state`, `--sample-rate`, `--output-rate`, `--format`,
-`--layout`, `--events` and `--mpe`. A job written by hand may have comments:
+`--layout`, `--events`, `--mpe` and the `--track` options. A job written by hand may have comments:
 
 ```json5
 {

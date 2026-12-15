@@ -121,6 +121,7 @@ mod stall;
 mod state_payload;
 mod system_timer;
 mod timers;
+mod track_info;
 mod units;
 mod variant;
 
@@ -295,6 +296,8 @@ struct Delay<L: Learn = NoLearn> {
     owner: std::thread::ThreadId,
     /// What the `midi-learn` variant's MIDI learn was given.
     learn: L,
+    /// The track the host told, as the `track-info` variant gives it.
+    track: Mutex<String>,
 }
 
 // SAFETY: the component handler is only called from the thread the host calls the controller on.
@@ -333,6 +336,7 @@ impl<L: Learn> Delay<L> {
             queries_while_processing: AtomicU32::new(0),
             owner: std::thread::current().id(),
             learn: L::default(),
+            track: Mutex::new(track_info::UNTOLD.to_owned()),
         }
     }
 
@@ -504,6 +508,7 @@ impl Class for Delay {
         IProcessContextRequirements,
         vst3::Steinberg::Vst::IUnitInfo,
         vst3::Steinberg::Vst::IParameterFunctionName,
+        vst3::Steinberg::Vst::ChannelContext::IInfoListener,
     );
 }
 
@@ -851,6 +856,14 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
         value: ParamValue,
         string: *mut String128,
     ) -> tresult {
+        if variant() == Variant::TrackInfo {
+            // SAFETY: the host passes a String128 to fill, or null, which gives `None`.
+            let Some(string) = (unsafe { string.as_mut() }) else {
+                return kInvalidArgument;
+            };
+            copy_wide(&self.track.lock().unwrap(), string);
+            return kResultOk;
+        }
         if id == PROGRAM {
             // SAFETY: the host passes a String128 to fill, or null, which gives `None`.
             let Some(string) = (unsafe { string.as_mut() }) else {

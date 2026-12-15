@@ -120,6 +120,7 @@ const PLAIN_PARAMETER_VALUE: &str =
     "plain parameter value must be finite and within the native parameter range";
 const UNKNOWN_PARAMETER: &str = "the parameter does not exist";
 const READ_ONLY_PARAMETER: &str = "the parameter is read-only";
+const TRACK_NAME: &str = "a track name must be NUL-free and at most 255 UTF-8 bytes";
 const HOST_IDENTITY: &str =
     "host identity must be NUL-free, with a non-empty name of at most 127 UTF-16 code units";
 const PRESET_DISCOVERY_TARGET: &str = "a preset discovery target needs a non-empty, NUL-free provider \
@@ -296,6 +297,9 @@ pub enum InputError {
     RemoteEditor,
     /// An editor size is zero or exceeds `i32::MAX` in a dimension.
     EditorSize,
+    /// A track name contains NUL or exceeds [`TRACK_NAME_BYTES`](crate::TRACK_NAME_BYTES)
+    /// UTF-8 bytes.
+    TrackName,
 }
 
 impl fmt::Display for InputError {
@@ -339,6 +343,7 @@ impl fmt::Display for InputError {
             Self::NotAutomatable { id } => write!(f, "{NOT_AUTOMATABLE} ({id})"),
             Self::Transport => f.write_str(TRANSPORT),
             Self::HostIdentity => f.write_str(HOST_IDENTITY),
+            Self::TrackName => f.write_str(TRACK_NAME),
             Self::PresetDiscoveryTarget => f.write_str(PRESET_DISCOVERY_TARGET),
             Self::EmptyChain => f.write_str(EMPTY_CHAIN),
             Self::SampleRate => f.write_str(SAMPLE_RATE),

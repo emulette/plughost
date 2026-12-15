@@ -32,6 +32,7 @@ pub mod remote;
 pub mod render;
 mod sample;
 mod state;
+mod track;
 mod transport;
 
 pub use capabilities::{Capabilities, CapabilityReport, Support};
@@ -86,6 +87,7 @@ pub use parameter_events::{PARAMETER_EVENT_CAPACITY, ParameterEvent, ParameterEv
 pub use plugin::{ClassId, PluginFormat, PluginId, PluginInfo, PluginKind, PluginRef};
 pub use sample::Sample;
 pub use state::{MAX_STATE_BYTES, PluginState};
+pub use track::{TRACK_NAME_BYTES, TrackColor, TrackInfo, TrackKind};
 pub use transport::{BarPosition, BlockContext, LoopRegion, TimeSignature, Transport};
 
 mod changes;

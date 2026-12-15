@@ -58,6 +58,7 @@ impl Class for HostApplication {
 /// Whether the host calls the plugin interface `iid`, which plugins may ask before relying on it.
 fn calls_interface(iid: &[u8; 16]) -> bool {
     use vst3::Steinberg::IPlugViewContentScaleSupport;
+    use vst3::Steinberg::Vst::ChannelContext::IInfoListener;
     use vst3::Steinberg::Vst::{
         IAudioProcessor, IComponent, IEditController, IMidiMapping, INoteExpressionController,
         IParameterFunctionName, IProcessContextRequirements, IUnitInfo,
@@ -72,6 +73,7 @@ fn calls_interface(iid: &[u8; 16]) -> bool {
         IProcessContextRequirements::IID,
         INoteExpressionController::IID,
         IParameterFunctionName::IID,
+        IInfoListener::IID,
     ]
     .contains(iid)
         // Editors are told their content scale only on Windows; macOS scales views itself.

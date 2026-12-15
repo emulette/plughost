@@ -527,6 +527,20 @@ impl Plugin {
         Ok(plain_value(&unit, &parameter).and_then(|plain| normalized(&parameter, plain)))
     }
 
+    /// Gives the unit the track's name as its context name, which the system passes to a version
+    /// 2 unit as `kAudioUnitProperty_ContextName`, or none for no track or a track without a
+    /// name.
+    pub(crate) fn set_track_info(&self, track: Option<&plughost_core::TrackInfo>) {
+        let Ok(unit) = self.shared_unit() else {
+            return;
+        };
+        let name = track
+            .and_then(|track| track.name.as_deref())
+            .map(objc2_foundation::NSString::from_str);
+        // SAFETY: a Retained keeps the unit alive, and the name is a valid NSString or nil.
+        unsafe { unit.setContextName(name.as_deref()) };
+    }
+
     /// Sets a parameter's normalized value; the Audio Unit passes it to its render thread.
     pub(crate) fn set_parameter(&mut self, id: u64, value: f64) -> Result<(), AuError> {
         let unit = self.shared_unit()?;

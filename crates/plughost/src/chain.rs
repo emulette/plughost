@@ -17,6 +17,7 @@ use plughost_core::ipc::{Request, Response};
 use plughost_core::render::Tail;
 use plughost_core::{
     CapabilityReport, Events, HostIdentity, ParameterInfo, PluginInfo, PluginRef, PluginState,
+    TrackInfo,
 };
 
 use crate::errors::Error;
@@ -189,6 +190,8 @@ pub struct Chain {
     realtime: Option<realtime::Realtime>,
     /// Whether the helper has MPE on ([`crate::Process::set_mpe`]).
     mpe: bool,
+    /// The track the helper's plugins were told ([`Chain::set_track_info`]).
+    track: Option<TrackInfo>,
 }
 
 /// A chain's helper. A chain [`Chain::recover_realtime`] replaced ends it on another thread as it
@@ -281,9 +284,9 @@ impl Chain {
     }
 
     /// Starts a separate chain of `slots` with this chain's helper, host identity, timeouts,
-    /// remote mode, helper environment, [`SpawnOptions::keep_subnormals`] and MPE
-    /// ([`Chain::set_mpe`]), as [`Chain::spawn`] does, and prepares it with this chain's
-    /// configuration when this chain has one. Take the slots from [`Chain::snapshot`]: each holds
+    /// remote mode, helper environment, [`SpawnOptions::keep_subnormals`], MPE
+    /// ([`Chain::set_mpe`]) and track ([`Chain::set_track_info`]), as [`Chain::spawn`] does, and
+    /// prepares it with this chain's configuration when this chain has one. Take the slots from [`Chain::snapshot`]: each holds
     /// the slot's plugin, its state saved with [`plughost_core::StatePurpose::Project`], its
     /// native bypass and its host bypass; for the plugins' initial states, take
     /// [`Chain::references`]. The slots are not checked against this chain's plugins: other
@@ -333,6 +336,9 @@ impl Chain {
             canceller,
         )?;
         chain.turn_mpe(self.mpe)?;
+        if self.track.is_some() {
+            chain.set_track_info(self.track.clone())?;
+        }
         if let Some(config) = &self.config {
             chain.prepare_audio(config)?;
         }
@@ -726,6 +732,34 @@ impl Chain {
         self.turn_mpe(enabled)
     }
 
+    /// Tells the chain's plugins the track they play on, or with `None` that they play on none
+    /// it tells: a CLAP plugin through `track-info`, which gives it the track's kind too, a VST3
+    /// plugin through `IInfoListener`, and an Audio Unit the track's name alone, as its context
+    /// name. Plugins without the interface are told nothing. Plugins that replace a slot's,
+    /// those of [`Chain::insert_slot`] and those [`Chain::recover`] loads are told the track too;
+    /// a chain never told one tells its plugins nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a name [`TrackInfo::validate`] refuses, and
+    /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when
+    /// the helper fails.
+    pub fn set_track_info(&mut self, track: Option<TrackInfo>) -> Result<(), Error> {
+        if let Some(track) = &track {
+            track
+                .validate()
+                .map_err(|error| Error::Input { slot: None, error })?;
+        }
+        self.request_done(
+            Request::SetTrackInfo {
+                track: track.clone(),
+            },
+            self.timeouts.control,
+        )?;
+        self.track = track;
+        Ok(())
+    }
+
     /// Turns MPE on or off in the helper, unless it already is.
     pub(crate) fn turn_mpe(&mut self, enabled: bool) -> Result<(), Error> {
         if self.mpe != enabled {
@@ -1116,6 +1150,7 @@ fn start(
         tail: Tail::Samples(0),
         realtime: None,
         mpe: false,
+        track: None,
     };
     for (slot, spec) in slots.iter().enumerate() {
         if let Some(enabled) = spec.bypass {

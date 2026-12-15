@@ -25,7 +25,8 @@ use super::editor::Editor;
 use super::engine::{Engine, Processor, Shared, lock};
 use super::errors::Vst3Error;
 use super::host::{
-    ComponentHandler, HostApplication, MemoryStream, StateKind, stream_ptr, wide_string,
+    AttributeList, ComponentHandler, HostApplication, MemoryStream, StateKind, stream_ptr,
+    wide_string,
 };
 use super::instance::{Instance, midi_assignments, note_expression_ranges, physical_ui_mappings};
 use super::midi_learn::MidiLearn;
@@ -296,6 +297,41 @@ impl Plugin {
             && id != u64::from(kNoParamId)
             && self.parameter_cache().index(id).is_some())
         .then_some(id)
+    }
+
+    /// Tells the controller the track it plays on with `IInfoListener`, when it implements it:
+    /// the channel's name and color, or neither for no track.
+    pub(crate) fn set_track_info(&self, track: Option<&plughost_core::TrackInfo>) {
+        use vst3::Steinberg::Vst::ChannelContext::{
+            IInfoListener, IInfoListenerTrait, kChannelColorKey, kChannelNameKey,
+            kChannelNameLengthKey,
+        };
+        use vst3::Steinberg::Vst::{IAttributeList, IAttributeListTrait};
+        let Some(listener) = self.controller.cast::<IInfoListener>() else {
+            return;
+        };
+        let list = ComWrapper::new(AttributeList::default());
+        if let Some(name) = track.and_then(|track| track.name.as_deref()) {
+            let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+            // SAFETY: the keys are the SDK's NUL-terminated constants, and `wide` is a
+            // NUL-terminated string the list copies.
+            unsafe {
+                list.setString(kChannelNameKey, wide.as_ptr());
+                list.setInt(kChannelNameLengthKey, (wide.len() - 1) as i64);
+            }
+        }
+        if let Some(color) = track.and_then(|track| track.color) {
+            // VST3's ColorSpec packs alpha, red, green and blue from the high byte down.
+            let argb = u32::from_be_bytes([color.alpha, color.red, color.green, color.blue]);
+            // SAFETY: the key is the SDK's NUL-terminated constant.
+            unsafe { list.setInt(kChannelColorKey, i64::from(argb)) };
+        }
+        let Some(list) = list.to_com_ptr::<IAttributeList>() else {
+            return;
+        };
+        // SAFETY: a ComPtr keeps the listener alive, and the list outlives the call; a plugin
+        // that keeps it adds its own reference.
+        unsafe { listener.setChannelContextInfos(list.as_ptr()) };
     }
 
     /// The controller's value of `id`, clamped, or `None` when it has no normalized form.

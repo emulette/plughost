@@ -163,6 +163,12 @@ its arguments, starting with the helper executable.
   one a VST3 plugin names for a function, such as `ParameterFunction::LowLatencyMode`, and answers
   `None` for other formats. `Chain::remote_control_pages` reads a CLAP plugin's remote controls
   pages, eight parameters a page; read them again after `ParameterEvent::RemoteControlsChanged`.
+- **Track.** `Chain::set_track_info` tells the chain's plugins the track they play on
+  (`TrackInfo`: a name, a `TrackColor` and a `TrackKind`): CLAP plugins through `track-info`,
+  VST3 plugins the name and color through `IInfoListener`, Audio Units the name as their context
+  name. Plugins loaded later, by a slot change or `Chain::recover`, are told it too; a chain never
+  told one tells nothing. `plughost render` and `run` take `--track`, `--track-color` and
+  `--track-kind`.
 - **MIDI devices.** `plughost-device` opens MIDI ports (midir: CoreMIDI, WinMM) and does not
   depend on plughost; the application converts between its message bytes and `Event`s. In the
   audio callback, read `Instant::now()` once a quantum, take `MidiReceiver::pop_before(start)` and

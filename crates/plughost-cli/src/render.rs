@@ -10,14 +10,17 @@ use plughost::file::{
     MidiOptions, OutputEvents, RenderJob, WavFormat, WavOptions, render_midi,
     render_midi_with_events, render_wav, wav_info,
 };
-use plughost::{Chain, ChannelAdaptation, Layout, PluginKind, RenderStatus, SpawnOptions};
+use plughost::{
+    Chain, ChannelAdaptation, Layout, PluginKind, RenderStatus, SpawnOptions, TrackColor,
+    TrackInfo, TrackKind,
+};
 use serde::Serialize;
 
 use crate::catalog::{Folders, slot_classes};
 use crate::errors::{
     ARGUMENTS, CHAIN, EFFECT_MIDI, FOLDERS_WITHOUT_JOB, INPUT_CHANNELS, INPUT_FILE,
     INSTRUMENT_RENDER, JOB, LAYOUT_CHANNELS, NO_CLASS, NO_STATE_FILE, RENDER, SCAN_FAILED,
-    UNKNOWN_LAYOUT, WAV_EVENTS, WAV_MPE, WRITE,
+    TRACK_COLOR, UNKNOWN_LAYOUT, WAV_EVENTS, WAV_MPE, WRITE,
 };
 use crate::json::{self, Class, Output};
 use crate::target::{Dialogs, Discovery, Target, discover};
@@ -64,7 +67,7 @@ pub struct Arguments {
         value_name = "FILE",
         conflicts_with_all = [
             "target", "class", "state", "sample_rate", "output_rate", "format", "layout", "events",
-            "mpe",
+            "mpe", "track", "track_color", "track_kind",
         ]
     )]
     job: Option<PathBuf>,
@@ -103,6 +106,8 @@ pub struct Arguments {
     /// tuning, brightness and pressure
     #[arg(long)]
     mpe: bool,
+    #[command(flatten)]
+    track: Track,
     /// Print the result, or the failure, as JSON
     #[arg(long)]
     pub json: bool,
@@ -179,6 +184,70 @@ fn format_name(format: WavFormat) -> &'static str {
         WavFormat::Int32 => "int32",
         WavFormat::Float32 => "float32",
         _ => "other",
+    }
+}
+
+/// The track a command tells its plugin it plays on.
+#[derive(clap::Args, Clone, Debug, Default)]
+pub struct Track {
+    /// Tell the plugin it plays on a track of this name: a CLAP plugin through `track-info`, a
+    /// VST3 plugin through `IInfoListener`, and an Audio Unit as its context name
+    #[arg(long, value_name = "NAME")]
+    track: Option<String>,
+    /// The track's color, as `RRGGBB` or `RRGGBBAA` in hexadecimal; Audio Units are not told it
+    #[arg(long, value_name = "RRGGBB[AA]", value_parser = track_color, requires = "track")]
+    track_color: Option<TrackColor>,
+    /// What the track is, which only CLAP plugins are told
+    #[arg(long, value_enum, requires = "track")]
+    track_kind: Option<Kind>,
+}
+
+/// What a track is, as `--track-kind` names it.
+#[derive(clap::ValueEnum, Clone, Copy, Debug)]
+enum Kind {
+    Track,
+    Return,
+    Bus,
+    Master,
+}
+
+impl Track {
+    /// Tells the chain's plugins the track, when one was named.
+    pub fn tell(&self, chain: &mut Chain) -> Result<(), plughost::Error> {
+        let Some(name) = &self.track else {
+            return Ok(());
+        };
+        let mut track = TrackInfo::new(name.clone()).with_kind(match self.track_kind {
+            None | Some(Kind::Track) => TrackKind::Track,
+            Some(Kind::Return) => TrackKind::Return,
+            Some(Kind::Bus) => TrackKind::Bus,
+            Some(Kind::Master) => TrackKind::Master,
+        });
+        if let Some(color) = self.track_color {
+            track = track.with_color(color);
+        }
+        chain.set_track_info(Some(track))
+    }
+}
+
+fn track_color(text: &str) -> Result<TrackColor, String> {
+    // `from_str_radix` would take a sign, which is no digit of a color.
+    let bytes: Option<Vec<u8>> = (text.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && matches!(text.len(), 6 | 8))
+    .then(|| {
+        (0..text.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok())
+            .collect()
+    })
+    .flatten();
+    match bytes.as_deref() {
+        Some(&[red, green, blue]) => Ok(TrackColor::rgb(red, green, blue)),
+        Some(&[red, green, blue, alpha]) => Ok(TrackColor {
+            alpha,
+            ..TrackColor::rgb(red, green, blue)
+        }),
+        _ => Err(TRACK_COLOR.to_owned()),
     }
 }
 
@@ -397,6 +466,7 @@ pub fn render(
 
     let chain_error = |error: plughost::Error| ToolError::new(CHAIN, &error);
     let mut chain = Chain::spawn(helper, &[slot], &SpawnOptions::default()).map_err(chain_error)?;
+    arguments.track.tell(&mut chain).map_err(chain_error)?;
     let sample_rate = arguments
         .sample_rate
         .unwrap_or(wav.map_or(MIDI_SAMPLE_RATE, |(rate, _, _)| rate));
@@ -478,6 +548,23 @@ pub fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_track_color_is_six_or_eight_hexadecimal_digits() {
+        assert_eq!(track_color("ff8000"), Ok(TrackColor::rgb(0xff, 0x80, 0x00)));
+        assert_eq!(
+            track_color("FF800040"),
+            Ok(TrackColor {
+                alpha: 0x40,
+                ..TrackColor::rgb(0xff, 0x80, 0x00)
+            })
+        );
+        for text in [
+            "", "ff80", "ff800", "ff80004", "gg8000", "+f8000", "ff8000é",
+        ] {
+            assert!(track_color(text).is_err(), "{text}");
+        }
+    }
 
     fn rendered(tail_cut: bool) -> Rendered {
         Rendered {

@@ -83,6 +83,8 @@ pub struct Arguments {
     /// tuning, brightness and pressure
     #[arg(long, requires = "midi_input")]
     mpe: bool,
+    #[command(flatten)]
+    track: crate::render::Track,
     /// WAV file effects process, looped; a tone without one
     #[arg(long, value_name = "WAV")]
     input: Option<PathBuf>,
@@ -363,6 +365,10 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
                 .map_err(|error| ToolError::new(CHAIN, &error))?
         }
     };
+    arguments
+        .track
+        .tell(&mut chain)
+        .map_err(|error| chain_error(&error))?;
     let layout = arguments.layout;
     let input = if instrument { Layout::None } else { layout };
     let mut config = chain

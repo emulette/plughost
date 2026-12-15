@@ -77,6 +77,7 @@ pub const INPUT_EMPTY: &str = "the input file has no audio to play";
 pub const INPUT_CHANNELS: &str = "no layout has the input file's channels:";
 pub const LAYOUT_CHANNELS: &str = "the layout does not take the input file's channels:";
 pub const UNKNOWN_LAYOUT: &str = "not a layout; one of";
+pub const TRACK_COLOR: &str = "not a color: RRGGBB or RRGGBBAA in hexadecimal";
 pub const INSTRUMENT_RENDER: &str =
     "an instrument has no audio input to render a WAV file through; give it a .mid or .midi file";
 pub const EFFECT_MIDI: &str = "a MIDI file plays through an instrument, not an effect";

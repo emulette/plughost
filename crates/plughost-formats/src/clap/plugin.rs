@@ -531,6 +531,19 @@ impl Plugin {
             .collect()
     }
 
+    /// Keeps the track `track-info` gives the plugin, and tells a plugin that has the extension
+    /// that it changed.
+    pub(crate) fn set_track_info(&mut self, track: Option<&plughost_core::TrackInfo>) {
+        *self
+            .shared()
+            .track
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = track.cloned();
+        if let Some(extension) = self.shared().extensions().track_info {
+            extension.changed(&self.instance.plugin_handle());
+        }
+    }
+
     /// A parameter's current plain value, not clamped to its range, or `None` when the plugin
     /// gives none or one that is not finite. Queued host edits reach the plugin first.
     pub(crate) fn current_plain(&mut self, native: ClapId) -> Option<f64> {

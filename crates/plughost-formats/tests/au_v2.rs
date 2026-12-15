@@ -32,6 +32,9 @@ const FAIL_KEY: u8 = 127;
 /// The values the unit received for `STEPS`: set, or scheduled at a buffer offset.
 static STEPS_RECEIVED: Mutex<Vec<(Option<u32>, f32)>> = Mutex::new(Vec::new());
 
+/// The context names the units were given, `None` for none.
+static CONTEXT_NAMES: Mutex<Vec<Option<String>>> = Mutex::new(Vec::new());
+
 /// The largest maximum block size the `LIMITED` registration accepts.
 const FRAME_LIMIT: u32 = 256;
 
@@ -65,15 +68,15 @@ use objc2_audio_toolbox::{
     AudioUnitPropertyID, AudioUnitPropertyListenerProc, AudioUnitRenderActionFlags, AudioUnitScope,
     kAudioUnitErr_FormatNotSupported, kAudioUnitErr_InvalidElement, kAudioUnitErr_InvalidParameter,
     kAudioUnitErr_InvalidProperty, kAudioUnitErr_InvalidPropertyValue, kAudioUnitErr_Uninitialized,
-    kAudioUnitProperty_AudioChannelLayout, kAudioUnitProperty_ElementCount,
-    kAudioUnitProperty_Latency, kAudioUnitProperty_MIDIOutputCallback,
-    kAudioUnitProperty_MIDIOutputCallbackInfo, kAudioUnitProperty_MaximumFramesPerSlice,
-    kAudioUnitProperty_ParameterInfo, kAudioUnitProperty_ParameterList,
-    kAudioUnitProperty_ParameterStringFromValue, kAudioUnitProperty_ParameterValueStrings,
-    kAudioUnitProperty_SampleRate, kAudioUnitProperty_StreamFormat,
-    kAudioUnitProperty_SupportedChannelLayoutTags, kAudioUnitProperty_SupportedNumChannels,
-    kAudioUnitProperty_TailTime, kAudioUnitScope_Global, kAudioUnitScope_Input,
-    kAudioUnitScope_Output, kAudioUnitType_MIDIProcessor,
+    kAudioUnitProperty_AudioChannelLayout, kAudioUnitProperty_ContextName,
+    kAudioUnitProperty_ElementCount, kAudioUnitProperty_Latency,
+    kAudioUnitProperty_MIDIOutputCallback, kAudioUnitProperty_MIDIOutputCallbackInfo,
+    kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitProperty_ParameterInfo,
+    kAudioUnitProperty_ParameterList, kAudioUnitProperty_ParameterStringFromValue,
+    kAudioUnitProperty_ParameterValueStrings, kAudioUnitProperty_SampleRate,
+    kAudioUnitProperty_StreamFormat, kAudioUnitProperty_SupportedChannelLayoutTags,
+    kAudioUnitProperty_SupportedNumChannels, kAudioUnitProperty_TailTime, kAudioUnitScope_Global,
+    kAudioUnitScope_Input, kAudioUnitScope_Output, kAudioUnitType_MIDIProcessor,
 };
 use objc2_core_audio_types::{
     AudioBufferList, AudioChannelBitmap, AudioChannelDescription, AudioChannelFlags,
@@ -110,6 +113,7 @@ const CLASS_INFO: AudioUnitPropertyID = objc2_audio_toolbox::kAudioUnitProperty_
 const SUPPORTED_LAYOUT_TAGS: AudioUnitPropertyID = kAudioUnitProperty_SupportedChannelLayoutTags;
 const SUPPORTED_NUM_CHANNELS: AudioUnitPropertyID = kAudioUnitProperty_SupportedNumChannels;
 const TAIL_TIME: AudioUnitPropertyID = kAudioUnitProperty_TailTime;
+const CONTEXT_NAME: AudioUnitPropertyID = kAudioUnitProperty_ContextName;
 
 type OsStatus = i32;
 type OutputCallback = unsafe extern "C-unwind" fn(
@@ -644,6 +648,15 @@ unsafe extern "C-unwind" fn set_property(
             }
             CLASS_INFO if size == size_of::<*const c_void>() => {
                 restore(&mut state, data.cast::<*const c_void>().read_unaligned())
+            }
+            CONTEXT_NAME if size == size_of::<*const CFString>() => {
+                // A null name clears it; a name is a CFString live for the call.
+                let name = data.cast::<*const CFString>().read_unaligned().as_ref();
+                CONTEXT_NAMES
+                    .lock()
+                    .unwrap()
+                    .push(name.map(ToString::to_string));
+                0
             }
             // The bridge also sets properties this unit has no use for, such as host callbacks.
             _ => 0,
@@ -1602,4 +1615,19 @@ fn a_unit_without_audio_outputs_renders_into_no_buffers_and_sends_midi() {
         assert_eq!(produced, events);
     }
     assert_eq!(*SILENT_RENDERS.lock().unwrap(), [(0, Some(0)); 2]);
+}
+
+#[test]
+fn a_unit_is_given_the_track_s_name_as_its_context_name_and_none_for_no_track() {
+    // SAFETY: the tests load only the repository's fixtures and Apple's own units.
+    let mut plugin = unsafe { Plugin::new(&class_id()) }.unwrap();
+    let track =
+        plughost_core::TrackInfo::new("Drums").with_color(plughost_core::TrackColor::rgb(1, 2, 3));
+    plugin.set_track_info(Some(&track));
+    plugin.set_track_info(Some(&plughost_core::TrackInfo::new("Bass")));
+    plugin.set_track_info(None);
+    assert_eq!(
+        *CONTEXT_NAMES.lock().unwrap(),
+        [Some("Drums".to_owned()), Some("Bass".to_owned()), None]
+    );
 }

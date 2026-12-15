@@ -45,6 +45,7 @@ use plughost_core::internal::{DiagnosticBuffer, ParameterEventBuffer};
 use plughost_core::{Diagnostic, DiagnosticSeverity, ParameterEvent, PluginId};
 
 use super::host_note_ports::HostNotePorts;
+use super::host_track_info::HostTrackInfo;
 
 thread_local! {
     /// Set while this thread calls into the plugin's audio processor under the engine lock, which
@@ -83,7 +84,8 @@ impl HostHandlers for Host {
             .register::<HostState>()
             .register::<HostSurround>()
             .register::<HostThreadCheck>()
-            .register::<HostTimer>();
+            .register::<HostTimer>()
+            .register::<HostTrackInfo>();
     }
 }
 
@@ -108,6 +110,7 @@ pub struct Extensions {
     pub surround: Option<PluginSurround>,
     pub tail: Option<PluginTail>,
     pub timer: Option<PluginTimer>,
+    pub track_info: Option<clack_extensions::track_info::PluginTrackInfo>,
 }
 
 pub struct Shared {
@@ -144,6 +147,8 @@ pub struct Shared {
     pub editor_embedded: AtomicBool,
     /// Host edits not yet delivered to the plugin, as `(parameter ID, plain value)`.
     pub pending: Mutex<Vec<(u32, f64)>>,
+    /// The track the application told the plugin it plays on, which `track-info` gives it.
+    pub track: Mutex<Option<plughost_core::TrackInfo>>,
     /// How often a load dropped the pending edits; changed and read only under `pending`'s lock.
     pending_dropped: AtomicU64,
     /// MIDI system messages sent to note ports without a MIDI dialect, not reported yet. The
@@ -182,6 +187,7 @@ impl Shared {
             editor_open: AtomicBool::new(false),
             editor_embedded: AtomicBool::new(false),
             pending: Mutex::new(Vec::with_capacity(plughost_core::MAX_BLOCK_EVENTS)),
+            track: Mutex::new(None),
             pending_dropped: AtomicU64::new(0),
             undelivered_system: AtomicU64::new(0),
             unconvertible: AtomicU64::new(0),
@@ -272,6 +278,7 @@ impl<'a> SharedHandler<'a> for Shared {
             surround: instance.get_extension(),
             tail: instance.get_extension(),
             timer: instance.get_extension(),
+            track_info: instance.get_extension(),
         });
     }
 
@@ -477,6 +484,15 @@ impl<'a> MainThread<'a> {
 impl<'a> MainThreadHandler<'a> for MainThread<'a> {}
 
 impl MainThread<'_> {
+    /// The track the application told, which a plugin reads with `track-info`.
+    pub fn track_info(&self) -> Option<plughost_core::TrackInfo> {
+        self.shared
+            .track
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
     /// Refuses and reports a timer call made off the main thread, before it touches the timer
     /// list, which only the main thread may use. CLAP allows the calls on the main thread only.
     fn timer_call(&self) -> Result<(), HostError> {

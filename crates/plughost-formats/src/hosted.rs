@@ -242,6 +242,11 @@ pub trait HostedPlugin: sealed::Sealed {
     fn remote_control_pages(&mut self) -> Result<Vec<plughost_core::RemoteControlPage>, Error> {
         Ok(Vec::new())
     }
+    /// Tells the plugin the track it plays on, or that it plays on none it is told of: a CLAP
+    /// plugin through `track-info`, a VST3 plugin through `IInfoListener`, and an Audio Unit
+    /// the track's name alone, as its context name. A plugin without the interface is told
+    /// nothing, and one that refuses it goes on as it was.
+    fn set_track_info(&mut self, _track: Option<&plughost_core::TrackInfo>) {}
     /// Reads native units, grouping, flags, and value-range metadata for a parameter.
     ///
     /// # Errors
@@ -633,6 +638,10 @@ impl HostedPlugin for vst3::Plugin {
         Ok(vst3::Plugin::parameter_for_function(self, function))
     }
 
+    fn set_track_info(&mut self, track: Option<&plughost_core::TrackInfo>) {
+        vst3::Plugin::set_track_info(self, track);
+    }
+
     fn parameter_details(&mut self, id: u64) -> Result<plughost_core::ParameterDetails, Error> {
         Ok(vst3::Plugin::parameter_details(self, id)?)
     }
@@ -841,6 +850,10 @@ impl HostedPlugin for au::Plugin {
         Ok(au::Plugin::parameter_value(self, id)?)
     }
 
+    fn set_track_info(&mut self, track: Option<&plughost_core::TrackInfo>) {
+        au::Plugin::set_track_info(self, track);
+    }
+
     fn parameter_details(&mut self, id: u64) -> Result<plughost_core::ParameterDetails, Error> {
         Ok(au::Plugin::parameter_details(self, id)?)
     }
@@ -1023,6 +1036,10 @@ impl HostedPlugin for clap::Plugin {
 
     fn remote_control_pages(&mut self) -> Result<Vec<plughost_core::RemoteControlPage>, Error> {
         Ok(clap::Plugin::remote_control_pages(self))
+    }
+
+    fn set_track_info(&mut self, track: Option<&plughost_core::TrackInfo>) {
+        clap::Plugin::set_track_info(self, track);
     }
 
     fn parameter_choices(
