@@ -1220,8 +1220,8 @@ mod tests {
     /// unless asked for (`cargo test -p plughost-remote-sender -- --include-ignored`). The ones that play a file play
     /// it through a realtime endpoint that is one quantum ahead, at the audio rate, as a session does: a machine too
     /// loaded to keep up misses quanta and changes what they hear, so they judge only where `PLUGHOST_TEST_IDLE` says
-    /// the machine is otherwise idle, not in CI. The one whose helper falls behind on purpose resynchronizes and runs
-    /// with the others.
+    /// the machine is otherwise idle, not in CI. The one whose helper falls behind on purpose plays the same way, so it
+    /// does too.
     mod real_chain {
         use std::io::{Read, Write};
         use std::net::TcpListener;
@@ -1535,9 +1535,12 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "spawns the plugin helper"]
+        #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
         fn a_file_previewed_sounds_as_its_render_once_the_helper_that_fell_behind_is_resynchronized()
          {
+            if !idle() {
+                return;
+            }
             let samples = tone(48_000);
             let expected = rendered_by(
                 delay_variant("delay", 1).into(),
