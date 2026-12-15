@@ -80,10 +80,18 @@ mod tests {
         }
     }
 
+    /// A corpus cache in the current schema, whatever schema its file was written in, so the
+    /// files need no edit when the schema changes.
+    fn current(bytes: &[u8]) -> Vec<u8> {
+        let mut value: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+        value["schema"] = cache::SCHEMA.into();
+        serde_json::to_vec(&value).unwrap()
+    }
+
     #[test]
     fn corpus_cache_checks_schema_architecture_and_native_outcome() {
-        let arm = include_bytes!("corpus/cache/arm64.json");
-        let x64 = include_bytes!("corpus/cache/x86_64.json");
+        let arm = current(include_bytes!("corpus/cache/arm64.json"));
+        let x64 = current(include_bytes!("corpus/cache/x86_64.json"));
         for (bytes, arch) in [(&arm[..], "aarch64"), (&x64[..], "x86_64")] {
             assert_eq!(cache(bytes), usize::from(std::env::consts::ARCH == arch));
             if std::env::consts::ARCH == arch {
@@ -96,9 +104,10 @@ mod tests {
                 assert_eq!(entry.outcome, super::super::ScanOutcome::TimedOut);
             }
         }
+        // The old schema's file stays older than the current schema.
         for bytes in [
             &include_bytes!("corpus/cache/old-schema.json")[..],
-            include_bytes!("corpus/cache/unknown-outcome.json"),
+            &current(include_bytes!("corpus/cache/unknown-outcome.json")),
             include_bytes!("corpus/cache/truncated.json"),
         ] {
             assert_eq!(cache(bytes), 0);
