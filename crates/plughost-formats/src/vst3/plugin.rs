@@ -260,10 +260,18 @@ impl Plugin {
     ///
     /// [`HostedPlugin::save_state`]: crate::HostedPlugin::save_state
     pub fn parameter_value(&self, id: u64) -> Option<f64> {
+        self.known_parameter_value(id).ok().flatten()
+    }
+
+    /// [`Self::parameter_value`], failing for an ID the plugin does not have.
+    pub(crate) fn known_parameter_value(&self, id: u64) -> Result<Option<f64>, Vst3Error> {
         let parameters = self.parameter_cache();
-        let id = parameters.native_id(parameters.index(id)?);
+        let index = parameters.index(id).ok_or(Vst3Error::Input(
+            plughost_core::InputError::UnknownParameter { id },
+        ))?;
+        let native = parameters.native_id(index);
         self.sync_controller();
-        self.controller_value(id)
+        Ok(self.controller_value(native))
     }
 
     /// The controller's value of `id`, clamped, or `None` when it has no normalized form.

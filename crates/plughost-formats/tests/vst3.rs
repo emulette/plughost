@@ -272,6 +272,16 @@ fn invalid_parameter_edits_preserve_pending_value_and_state() {
         .unwrap();
     assert_eq!(plugin.parameter_value(AGAIN_GAIN), Some(0.25));
     assert_eq!(
+        HostedPlugin::parameter_value(&mut plugin, AGAIN_GAIN).unwrap(),
+        Some(0.25)
+    );
+    assert!(matches!(
+        HostedPlugin::parameter_value(&mut plugin, 0xFFFF)
+            .unwrap_err()
+            .input_error(),
+        Some(InputError::UnknownParameter { .. })
+    ));
+    assert_eq!(
         plugin
             .save_state(plughost_core::StatePurpose::Project)
             .unwrap(),

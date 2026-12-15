@@ -18,7 +18,7 @@ use crate::render::Tail;
 use crate::state::{PluginState, PresetInfo, StatePurpose};
 use crate::{CapabilityReport, DiagnosticBatch, Failure, HostIdentity};
 
-pub const PROTOCOL_VERSION: u32 = 58;
+pub const PROTOCOL_VERSION: u32 = 59;
 /// The environment variable the application sets in each helper it starts, and in no other
 /// process, so an executable that is also the helper can tell how it was started.
 pub const HELPER_VARIABLE: &str = "PLUGHOST_HELPER";
@@ -152,6 +152,10 @@ pub enum Request<'a> {
     },
     Parameters {
         slot: usize,
+    },
+    ParameterValue {
+        slot: usize,
+        id: u64,
     },
     Capabilities {
         slot: usize,
@@ -363,6 +367,7 @@ impl Request<'_> {
             | Self::SelectFactoryPreset { slot, .. }
             | Self::LoadDiscoveredPreset { slot, .. }
             | Self::Parameters { slot }
+            | Self::ParameterValue { slot, .. }
             | Self::Capabilities { slot }
             | Self::SetParameter { slot, .. }
             | Self::ParameterDetails { slot, .. }
@@ -451,6 +456,8 @@ pub enum Response {
     Parameters(
         #[serde_as(as = "Vec<(wire::ParameterInfoDef, _)>")] Vec<(ParameterInfo, Option<f64>)>,
     ),
+    /// One parameter's current normalized value.
+    CurrentParameterValue(Option<f64>),
     Capabilities(#[serde_as(as = "wire::CapabilityReportDef")] CapabilityReport),
     ParameterDetails(#[serde_as(as = "wire::ParameterDetailsDef")] crate::ParameterDetails),
     ParameterChoices(#[serde_as(as = "wire::ParameterChoicePageDef")] crate::ParameterChoicePage),

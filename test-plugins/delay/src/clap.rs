@@ -67,6 +67,18 @@ const EDITOR_FRAMES: ClapId = ClapId::new(42);
 /// host's parameter value reads.
 const METERS: u32 = 200;
 const VALUE_READS: ClapId = ClapId::new(15);
+/// The `slotted-choice` variant's choice of [`CHOICES`] in eight slots.
+const MODE: ClapId = ClapId::new(15);
+/// The `slotted-choice` variant's choice that ignores writes and stays on its last.
+const IGNORED: ClapId = ClapId::new(16 + crate::SLOTTED_LEVELS);
+/// The highest slot of the `slotted-choice` variant's choices.
+const LAST_SLOT: f64 = 7.0;
+const CHOICES: [&str; 4] = ["A", "B", "C", "D"];
+
+/// The choice a slot reads as: one past the last reads as the last.
+fn choice(slot: f64) -> f64 {
+    slot.round().clamp(0.0, (CHOICES.len() - 1) as f64)
+}
 static VALUE_READS_SEEN: AtomicU64 = AtomicU64::new(0);
 
 /// The `timers` variant's report of calls for a removed timer.
@@ -167,6 +179,10 @@ impl DefaultPluginFactory for TestPlugin {
             probe: AtomicU32::new(0),
             clock: AtomicU64::new(0),
             gain: AtomicU64::new(1.0f64.to_bits()),
+            slotted: std::iter::once(3.0f64)
+                .chain(std::iter::repeat_n(0.5, crate::SLOTTED_LEVELS as usize))
+                .map(|value| AtomicU64::new(value.to_bits()))
+                .collect(),
             gain_max: AtomicU64::new(1.0f64.to_bits()),
             latency: AtomicU32::new(0),
             editor_focus: Arc::new(AtomicU32::new(0)),
@@ -256,6 +272,8 @@ pub struct Shared {
     transport_meter: AtomicU32,
     transport_seconds: AtomicU64,
     transport_beats: AtomicU64,
+    /// The `slotted-choice` variant's mode, as the choice it reads as, and its levels.
+    slotted: Vec<AtomicU64>,
 }
 
 /// Set in `transport_flags` once a transport came; CLAP's own flags use the low bits.
@@ -316,6 +334,19 @@ impl Shared {
                 && change.param_id() == Some(GAIN)
             {
                 self.gain.store(change.value().to_bits(), Ordering::Relaxed);
+            }
+            if let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event()
+                && variant() == Variant::SlottedChoice
+                && let Some(id) = change.param_id()
+                && (MODE.get()..IGNORED.get()).contains(&id.get())
+            {
+                let value = if id == MODE {
+                    choice(change.value())
+                } else {
+                    change.value()
+                };
+                self.slotted[(id.get() - MODE.get()) as usize]
+                    .store(value.to_bits(), Ordering::Relaxed);
             }
         }
     }
@@ -440,11 +471,46 @@ impl PluginMainThreadParams for MainThread<'_> {
             + 3 * u32::from(variant() == Variant::Timers)
             + 5 * u32::from(variant() == Variant::ThreadCheck)
             + (1 + METERS) * u32::from(variant() == Variant::Meters)
+            + (2 + crate::SLOTTED_LEVELS) * u32::from(variant() == Variant::SlottedChoice)
     }
 
     fn get_info(&self, index: u32, info: &mut ParamInfoWriter) {
         self.check("params.get_info");
         match index {
+            15 if variant() == Variant::SlottedChoice => info.set(&ParamInfo {
+                id: MODE,
+                flags: ParamInfoFlags::IS_STEPPED | ParamInfoFlags::IS_AUTOMATABLE,
+                cookie: Cookie::empty(),
+                name: b"Mode",
+                module: b"",
+                min_value: 0.0,
+                max_value: LAST_SLOT,
+                default_value: 3.0,
+            }),
+            16.. if variant() == Variant::SlottedChoice && index < IGNORED.get() => {
+                info.set(&ParamInfo {
+                    id: ClapId::new(index),
+                    flags: ParamInfoFlags::IS_AUTOMATABLE,
+                    cookie: Cookie::empty(),
+                    name: b"Level",
+                    module: b"",
+                    min_value: 0.0,
+                    max_value: 1.0,
+                    default_value: 0.5,
+                });
+            }
+            _ if variant() == Variant::SlottedChoice && index == IGNORED.get() => {
+                info.set(&ParamInfo {
+                    id: IGNORED,
+                    flags: ParamInfoFlags::IS_STEPPED | ParamInfoFlags::IS_AUTOMATABLE,
+                    cookie: Cookie::empty(),
+                    name: b"Ignored",
+                    module: b"",
+                    min_value: 0.0,
+                    max_value: LAST_SLOT,
+                    default_value: 3.0,
+                });
+            }
             15 if variant() == Variant::Meters => info.set(&ParamInfo {
                 id: VALUE_READS,
                 flags: ParamInfoFlags::IS_READONLY | ParamInfoFlags::IS_STEPPED,
@@ -717,6 +783,15 @@ impl PluginMainThreadParams for MainThread<'_> {
 
     fn get_value(&self, id: ClapId) -> Option<f64> {
         self.check("params.get_value");
+        if variant() == Variant::SlottedChoice && (MODE.get()..=IGNORED.get()).contains(&id.get()) {
+            return Some(if id == IGNORED {
+                3.0
+            } else {
+                f64::from_bits(
+                    self.shared.slotted[(id.get() - MODE.get()) as usize].load(Ordering::Relaxed),
+                )
+            });
+        }
         if variant() == Variant::Meters {
             let reads = VALUE_READS_SEEN.fetch_add(1, Ordering::Relaxed) + 1;
             if id == VALUE_READS {
@@ -853,6 +928,9 @@ impl PluginMainThreadParams for MainThread<'_> {
         writer: &mut ParamDisplayWriter,
     ) -> std::fmt::Result {
         self.check("params.value_to_text");
+        if variant() == Variant::SlottedChoice && (id == MODE || id == IGNORED) {
+            return writer.write_str(CHOICES[choice(value) as usize]);
+        }
         if id.get() == 14 {
             return write!(writer, "Item {}", value as i64);
         }

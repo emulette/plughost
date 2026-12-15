@@ -2,7 +2,7 @@
 
 #![cfg(target_os = "macos")]
 
-use plughost_core::{Event, Events, Layout, PluginKind, ProcessConfig, SampleFormat};
+use plughost_core::{Event, Events, InputError, Layout, PluginKind, ProcessConfig, SampleFormat};
 use plughost_formats::HostedPlugin;
 use plughost_formats::au::{self, Plugin};
 
@@ -375,6 +375,11 @@ fn a_discrete_parameter_converts_to_the_whole_value_an_edit_selects() {
         .find(|(info, _)| info.id == FILTER_TYPE)
         .unwrap()
         .1;
+    assert_eq!(plugin.parameter_value(FILTER_TYPE).unwrap(), edited);
+    assert!(matches!(
+        plugin.parameter_value(u64::MAX).unwrap_err().input_error(),
+        Some(InputError::UnknownParameter { .. })
+    ));
     assert_eq!(
         plugin
             .parameter_to_plain(FILTER_TYPE, edited.unwrap())

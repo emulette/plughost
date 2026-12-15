@@ -450,6 +450,23 @@ impl Chain {
         }
     }
 
+    /// One parameter's current normalized value, as [`Chain::parameters`] gives it, without
+    /// reading the others: `None` when the plugin does not give one, or gives one or a range that
+    /// is not finite.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have or a parameter its plugin
+    /// does not have, [`Error::Operation`] when the plugin or the helper cannot do it, and
+    /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the
+    /// helper fails.
+    pub fn parameter_value(&mut self, slot: usize, id: u64) -> Result<Option<f64>, Error> {
+        match self.request(Request::ParameterValue { slot, id }, self.timeouts.control)? {
+            Response::CurrentParameterValue(value) => Ok(value),
+            _ => Err(self.protocol_error()),
+        }
+    }
+
     /// Reads current native range, default availability and group identity without editing.
     ///
     /// # Errors

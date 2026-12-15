@@ -269,6 +269,11 @@ impl Host {
                 plugin.set_parameter(id, value)?;
                 Ok(Response::Done)
             }),
+            Request::ParameterValue { slot, id } => self.with_slot(slot, |plugin| {
+                plugin
+                    .parameter_value(id)
+                    .map(Response::CurrentParameterValue)
+            }),
             Request::ParameterDetails { slot, id } => self.with_slot(slot, |plugin| {
                 plugin.parameter_details(id).map(Response::ParameterDetails)
             }),

@@ -479,3 +479,20 @@ fn a_clap_plugin_that_breaks_its_process_status_fails() {
     let (_, vst3) = report("plughost-test-synth.vst3");
     assert_eq!(statuses(&vst3, "process status"), ["skipped"], "{vst3:#}");
 }
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn parameters_are_read_back_by_their_steps_text_up_to_the_last_one() {
+    // `slotted-choice` reads a slot past its last choice as the last, and after its levels has a
+    // choice that ignores writes and stays on its last.
+    let (code, report) = report("plughost-test-slotted-choice.clap");
+    assert_eq!(code, 1, "{report:#}");
+    assert_eq!(statuses(&report, "parameters"), ["failed"], "{report:#}");
+    let detail = detail(&report, "parameters");
+    assert!(
+        detail.contains("\"Ignored\"")
+            && !detail.contains("\"Mode\"")
+            && !detail.contains("\"Level\""),
+        "{detail}"
+    );
+}

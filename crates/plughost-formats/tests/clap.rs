@@ -244,6 +244,11 @@ fn invalid_parameter_edits_preserve_pending_value_and_state() {
             .1,
         Some(0.25)
     );
+    assert_eq!(plugin.parameter_value(GAIN).unwrap(), Some(0.25));
+    assert!(matches!(
+        plugin.parameter_value(u64::MAX).unwrap_err().input_error(),
+        Some(InputError::UnknownParameter { .. })
+    ));
     assert_eq!(
         plugin
             .save_state(plughost_core::StatePurpose::Project)

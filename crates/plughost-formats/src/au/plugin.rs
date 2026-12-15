@@ -520,16 +520,17 @@ impl Plugin {
             .unwrap_or_default()
     }
 
+    /// One parameter's current value as [`Self::parameters`] gives it.
+    pub(crate) fn parameter_value(&self, id: u64) -> Result<Option<f64>, AuError> {
+        let unit = self.shared_unit()?;
+        let parameter = parameter_at(&unit, id)?;
+        Ok(plain_value(&unit, &parameter).and_then(|plain| normalized(&parameter, plain)))
+    }
+
     /// Sets a parameter's normalized value; the Audio Unit passes it to its render thread.
     pub(crate) fn set_parameter(&mut self, id: u64, value: f64) -> Result<(), AuError> {
         let unit = self.shared_unit()?;
-        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-        let parameter = (unsafe { unit.parameterTree() })
-            // SAFETY: a Retained keeps the object alive, and the call takes plain values.
-            .and_then(|tree| unsafe { tree.parameterWithAddress(id) })
-            .ok_or(AuError::Input(
-                plughost_core::InputError::UnknownParameter { id },
-            ))?;
+        let parameter = parameter_at(&unit, id)?;
         let info = parameter_info(&parameter);
         info.validate_edit(value).map_err(AuError::Input)?;
         // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
@@ -709,6 +710,17 @@ fn instantiate(description: AudioComponentDescription) -> Result<Retained<AUAudi
         );
     }
     slot.wait().0.map_err(AuError::Instantiate)
+}
+
+/// The parameter at `id`, or an input error for an address the unit does not have.
+fn parameter_at(unit: &AUAudioUnit, id: u64) -> Result<Retained<AUParameter>, AuError> {
+    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
+    (unsafe { unit.parameterTree() })
+        // SAFETY: a Retained keeps the object alive, and the call takes plain values.
+        .and_then(|tree| unsafe { tree.parameterWithAddress(id) })
+        .ok_or(AuError::Input(
+            plughost_core::InputError::UnknownParameter { id },
+        ))
 }
 
 fn all_parameters(unit: &AUAudioUnit) -> Vec<Retained<AUParameter>> {

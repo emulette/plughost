@@ -212,6 +212,13 @@ pub trait HostedPlugin: sealed::Sealed {
     /// Each parameter with its current normalized value, clamped to `0..=1`, or `None` when the
     /// plugin does not give one, or gives one or a range that is not finite.
     fn parameters(&mut self) -> Vec<(ParameterInfo, Option<f64>)>;
+    /// One parameter's current normalized value, as [`Self::parameters`] gives it, without
+    /// reading the others.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::InvalidInput` for an unknown parameter.
+    fn parameter_value(&mut self, id: u64) -> Result<Option<f64>, Error>;
     /// Reads native units, grouping, flags, and value-range metadata for a parameter.
     ///
     /// # Errors
@@ -586,10 +593,14 @@ impl HostedPlugin for vst3::Plugin {
         vst3::Plugin::parameters(self)
             .into_iter()
             .map(|info| {
-                let value = self.parameter_value(info.id);
+                let value = vst3::Plugin::parameter_value(self, info.id);
                 (info, value)
             })
             .collect()
+    }
+
+    fn parameter_value(&mut self, id: u64) -> Result<Option<f64>, Error> {
+        Ok(vst3::Plugin::known_parameter_value(self, id)?)
     }
 
     fn parameter_details(&mut self, id: u64) -> Result<plughost_core::ParameterDetails, Error> {
@@ -796,6 +807,10 @@ impl HostedPlugin for au::Plugin {
         au::Plugin::parameters(self)
     }
 
+    fn parameter_value(&mut self, id: u64) -> Result<Option<f64>, Error> {
+        Ok(au::Plugin::parameter_value(self, id)?)
+    }
+
     fn parameter_details(&mut self, id: u64) -> Result<plughost_core::ParameterDetails, Error> {
         Ok(au::Plugin::parameter_details(self, id)?)
     }
@@ -970,6 +985,10 @@ impl HostedPlugin for clap::Plugin {
 
     fn parameters(&mut self) -> Vec<(ParameterInfo, Option<f64>)> {
         clap::Plugin::parameters(self)
+    }
+
+    fn parameter_value(&mut self, id: u64) -> Result<Option<f64>, Error> {
+        Ok(clap::Plugin::parameter_value(self, id)?)
     }
 
     fn parameter_choices(

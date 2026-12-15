@@ -59,7 +59,9 @@
 //! ends stays at a subnormal number unless those are flushed to zero, and spins for
 //! [`SUBNORMAL_COST`] in each process call while it does. The CLAP side of `sleepwalk` has no tail
 //! extension and adds the `endless` hum, returning `CLAP_PROCESS_SLEEP` and `CLAP_PROCESS_TAIL` in
-//! turn.
+//! turn. The CLAP side of `slotted-choice` adds a choice of four in eight slots, which reads a slot
+//! past the last choice as the last, [`SLOTTED_LEVELS`] levels, and then a choice that ignores
+//! writes and stays on its last.
 
 #![allow(
     non_snake_case,
@@ -147,6 +149,8 @@ pub const HUM_PITCH: f64 = 50.0;
 pub const HUM_LEVEL: f32 = 1e-3;
 /// The peak of the noise the `unseeded-noise` variant's CLAP side adds, input or not.
 pub const NOISE_LEVEL: f32 = 1e-3;
+/// The continuous parameters of the `slotted-choice` variant, between its two choices.
+pub const SLOTTED_LEVELS: u32 = 40;
 
 /// VST3 parameters: the output gain, whether the last restored state was marked as project
 /// state (read-only), and the MIDI controller mapped to the gain (0: volume, 1: expression).

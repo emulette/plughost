@@ -6,7 +6,8 @@ use std::time::Instant;
 use plughost_core::messages::{SOUND_AFTER_SLEEP, TAIL_WITHOUT_EXTENSION};
 
 use plughost::{
-    Events, FailureKind, ParameterInfo, PluginFormat, PluginState, StatePurpose, Support, Tail,
+    Chain, Error, Events, FailureKind, ParameterInfo, PluginFormat, PluginState, StatePurpose,
+    Support, Tail,
 };
 
 use super::session::{
@@ -32,8 +33,6 @@ pub const RESIDUE_LIMIT: f64 = 1e-4;
 pub const BYPASS_TOLERANCE: f64 = 1e-6;
 /// Parameters edited, one after another, until one is restored from the saved state.
 const EDITS: usize = 5;
-/// Parameters written and read back.
-const WRITES: usize = 32;
 
 pub struct Outcome {
     pub status: Status,
@@ -507,28 +506,19 @@ pub fn bypass_persistence(session: &mut Session) -> Result<Outcome, ItemError> {
     })
 }
 
-/// Writes automatable parameters one at a time and reads each back.
+/// Writes every automatable parameter, one at a time, and reads each back.
 pub fn parameters(session: &mut Session) -> Result<Outcome, ItemError> {
     let chain = session.prepare(RATE)?;
     // A host may change an automatable parameter at any time; others, such as one that changes
     // the ranges of others, may take a value only while the plugin is inactive.
-    let writable: Vec<_> = editable(chain.parameters(0)?)
-        .into_iter()
-        .take(WRITES)
-        .collect();
+    let writable = editable(chain.parameters(0)?);
     if writable.is_empty() {
         return Ok(Outcome::skipped("no automatable parameter".to_owned()));
     }
     let mut differing = Vec::new();
     for (parameter, before) in &writable {
-        let written = edited_value(parameter, *before);
-        chain.set_parameter(0, parameter.id, written)?;
-        let read = value(&chain.parameters(0)?, parameter.id);
-        if !read.is_some_and(|read| (read - written).abs() < TOLERANCE) {
-            differing.push(format!(
-                "\"{}\" wrote {written:.3}, read {read:.3?}",
-                parameter.title
-            ));
+        if let Some(difference) = write_and_read(chain, parameter, *before)? {
+            differing.push(format!("\"{}\" {difference}", parameter.title));
         }
     }
     Ok(if differing.is_empty() {
@@ -539,4 +529,66 @@ pub fn parameters(session: &mut Session) -> Result<Outcome, ItemError> {
     } else {
         Outcome::failed(format!("{READ_BACK}: {}", differing.join("; ")))
     })
+}
+
+/// Writes a value away from `before` and reads it back: how the read differs, or `None` when it
+/// holds. A stepped parameter is written on a step whose text differs from the current value's
+/// and read back by its text, because a plugin may show several steps as one value (choices
+/// fewer than the steps around them, all past the last read as the last); comparing values would
+/// fail such a plugin, and comparing texts of a step that already shows would pass a plugin that
+/// ignores the write.
+fn write_and_read(
+    chain: &mut Chain,
+    parameter: &ParameterInfo,
+    before: Option<f64>,
+) -> Result<Option<String>, ItemError> {
+    let id = parameter.id;
+    if parameter.step_count != 0 {
+        let current = match before {
+            Some(before) => text(chain, id, before)?,
+            None => None,
+        };
+        if let Some(current) = current {
+            let steps = f64::from(parameter.step_count);
+            let edited = edited_value(parameter, before);
+            // The edited step, then the ends: a plugin whose text tells none of them from the
+            // current value has text that cannot tell a write, so its value is compared instead.
+            for written in [edited, 0.0, 1.0] {
+                let Some(written_text) = text(chain, id, written)? else {
+                    break;
+                };
+                if written_text == current {
+                    continue;
+                }
+                chain.set_parameter(0, id, written)?;
+                let read = chain.parameter_value(0, id)?;
+                let read_text = match read {
+                    Some(read) => text(chain, id, read)?,
+                    None => None,
+                };
+                return Ok((read_text.as_ref() != Some(&written_text)).then(|| {
+                    format!(
+                        "wrote step {} (\"{written_text}\"), read {read:.3?} ({read_text:?})",
+                        (written * steps).round()
+                    )
+                }));
+            }
+        }
+    }
+    let written = edited_value(parameter, before);
+    chain.set_parameter(0, id, written)?;
+    let read = chain.parameter_value(0, id)?;
+    Ok(
+        (!read.is_some_and(|read| (read - written).abs() < TOLERANCE))
+            .then(|| format!("wrote {written:.3}, read {read:.3?}")),
+    )
+}
+
+/// The plugin's text for `value`, or `None` when it gives none.
+fn text(chain: &mut Chain, id: u64, value: f64) -> Result<Option<String>, ItemError> {
+    match chain.parameter_text(0, id, value) {
+        Ok(text) => Ok(Some(text)),
+        Err(Error::Operation { .. }) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }

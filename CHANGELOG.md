@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 Every release that changes the internal helper protocol needs the helper rebuilt and shipped with
 the application; mismatched versions fail the handshake with `Error::ProtocolVersion`.
 
+## [Unreleased]
+
+### Added
+
+- `Chain::parameter_value` and `HostedPlugin::parameter_value` read one parameter's current normalized value without reading the others.
+
+### Changed
+
+- Helper protocol 59.
+
+### Fixed
+
+- `plughost check`'s `parameters` item writes every automatable parameter, where it stopped after 32, and reads a stepped one back by its text on a step whose text differs from its current value's: a plugin that reads a step past its last choice as the last, such as a plugframe slotted choice, passes, and one that ignores the write fails even when it already showed the last choice.
+
 ## [0.4.1] - 2026-12-14
 
 ### Added

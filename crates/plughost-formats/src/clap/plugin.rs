@@ -490,6 +490,18 @@ impl Plugin {
             .collect()
     }
 
+    /// One parameter's current value as [`Self::parameters`] gives it. Queued host edits reach
+    /// the plugin first.
+    pub(crate) fn parameter_value(&mut self, id: u64) -> Result<Option<f64>, ClapError> {
+        let cache = self.parameter_cache();
+        let parameter = cache.get(id).ok_or(ClapError::Input(
+            plughost_core::InputError::UnknownParameter { id },
+        ))?;
+        Ok(self
+            .current_plain(parameter.native)
+            .and_then(|plain| parameter.normalized(plain)))
+    }
+
     /// A parameter's current plain value, not clamped to its range, or `None` when the plugin
     /// gives none or one that is not finite. Queued host edits reach the plugin first.
     pub(crate) fn current_plain(&mut self, native: ClapId) -> Option<f64> {
