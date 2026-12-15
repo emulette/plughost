@@ -49,10 +49,37 @@ fn statuses(report: &Value, name: &str) -> Vec<String> {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn working_plugins_pass_every_item() {
-    for bundle in [
-        "plughost-test-delay.vst3",
-        "plughost-test-delay.clap",
-        "plughost-test-synth.vst3",
+    // Each item passes but those skipped for what the plugin lacks. The editor, which a machine
+    // without a display skips, is left to the editor tests.
+    for (bundle, skipped) in [
+        (
+            "plughost-test-delay.vst3",
+            &["bypass persistence", "process status"][..],
+        ),
+        ("plughost-test-delay.clap", &["bypass persistence"]),
+        (
+            "plughost-test-synth.vst3",
+            &[
+                "corrupt state",
+                "host bypass",
+                "bypass persistence",
+                "block automation",
+                "process status",
+                "parameters",
+            ],
+        ),
+        (
+            "plughost-test-synth.clap",
+            &[
+                "state (project)",
+                "state (preset)",
+                "corrupt state",
+                "host bypass",
+                "bypass persistence",
+                "block automation",
+                "parameters",
+            ],
+        ),
     ] {
         let (code, report) = report(bundle);
         assert_eq!(code, 0, "{bundle}: {report:#}");
@@ -60,6 +87,18 @@ fn working_plugins_pass_every_item() {
         assert_eq!(report["stable"], true);
         assert_eq!(report["passed"], true);
         assert_eq!(statuses(&report, "process").len(), 6);
+        for item in report["classes"][0]["items"].as_array().unwrap() {
+            let name = item["name"].as_str().unwrap();
+            if name == "editor" {
+                continue;
+            }
+            let expected = if skipped.contains(&name) {
+                "skipped"
+            } else {
+                "passed"
+            };
+            assert_eq!(item["status"], expected, "{bundle}, {name}: {report:#}");
+        }
     }
 }
 
@@ -144,9 +183,6 @@ fn a_plugin_whose_state_loses_its_bypass_fails_bypass_persistence() {
     let (code, lost) = report("plughost-test-routing-forgets-bypass.vst3");
     assert_eq!(code, 1, "{lost:#}");
     assert_eq!(statuses(&lost, "bypass persistence"), ["failed"]);
-    // The synth has no bypass of its own.
-    let (_, without) = report("plughost-test-synth.clap");
-    assert_eq!(statuses(&without, "bypass persistence"), ["skipped"]);
 }
 
 #[cfg(target_os = "macos")]
@@ -340,11 +376,6 @@ fn detail(report: &Value, name: &str) -> String {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn output_that_depends_on_block_sizes_or_harms_ears_is_reported() {
-    let (code, working) = report("plughost-test-delay.clap");
-    assert_eq!(code, 0, "{working:#}");
-    for name in ["block sizes", "output", "corrupt state"] {
-        assert_eq!(statuses(&working, name), ["passed"], "{name}: {working:#}");
-    }
     // `faint-steps` differs between block sizes by 2^-16 of its level, as rounding amplified by a
     // recursive path may.
     let (_, faint) = report("plughost-test-faint-steps.clap");
@@ -383,14 +414,6 @@ fn output_that_depends_on_block_sizes_or_harms_ears_is_reported() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn output_that_depends_on_block_sizes_only_under_automation_is_reported() {
-    for bundle in ["plughost-test-delay.vst3", "plughost-test-delay.clap"] {
-        let (_, report) = report(bundle);
-        assert_eq!(
-            statuses(&report, "block automation"),
-            ["passed"],
-            "{bundle}: {report:#}"
-        );
-    }
     // Output that depends on the block sizes without automation warns once, in `block sizes`.
     let (_, steps) = report("plughost-test-block-steps.clap");
     assert_eq!(statuses(&steps, "block sizes"), ["warning"], "{steps:#}");
@@ -416,19 +439,13 @@ fn output_that_depends_on_block_sizes_only_under_automation_is_reported() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn output_that_differs_between_renders_after_a_reset_is_reported() {
-    for bundle in [
-        "plughost-test-delay.vst3",
-        "plughost-test-delay.clap",
-        "plughost-test-synth.vst3",
-        "plughost-test-latency-change.vst3",
-    ] {
-        let (_, report) = report(bundle);
-        assert_eq!(
-            statuses(&report, "determinism"),
-            ["passed"],
-            "{bundle}: {report:#}"
-        );
-    }
+    // A latency announced while processing applies at the reset, which the render removes.
+    let (_, changing) = report("plughost-test-latency-change.vst3");
+    assert_eq!(
+        statuses(&changing, "determinism"),
+        ["passed"],
+        "{changing:#}"
+    );
     // A reset that failed fails once, in `reset`.
     let (_, failing) = report("plughost-test-reset-failure.vst3");
     assert_eq!(statuses(&failing, "reset"), ["failed"], "{failing:#}");
@@ -477,9 +494,6 @@ fn a_plugin_that_crashes_on_a_broken_state_fails_and_names_it() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_clap_plugin_that_breaks_its_process_status_fails() {
-    // The synth sleeps once its note ends and stays silent.
-    let (_, synth) = report("plughost-test-synth.clap");
-    assert_eq!(statuses(&synth, "process status"), ["passed"], "{synth:#}");
     // `sleepwalk` hums on after it returned SLEEP, and returns TAIL without the tail extension.
     let (code, sleepwalk) = report("plughost-test-sleepwalk.clap");
     assert_eq!(code, 1, "{sleepwalk:#}");
@@ -493,8 +507,6 @@ fn a_clap_plugin_that_breaks_its_process_status_fails() {
         detail.contains("CLAP_PROCESS_SLEEP") && detail.contains("CLAP_PROCESS_TAIL"),
         "{detail}"
     );
-    let (_, vst3) = report("plughost-test-synth.vst3");
-    assert_eq!(statuses(&vst3, "process status"), ["skipped"], "{vst3:#}");
 }
 
 #[test]
