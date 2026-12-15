@@ -1390,6 +1390,8 @@ pub(super) enum StatePurposeDef {
     Project,
     Preset,
     Duplicate,
+    DefaultPreset,
+    TrackPreset,
 }
 remote!(StatePurposeDef, crate::StatePurpose);
 

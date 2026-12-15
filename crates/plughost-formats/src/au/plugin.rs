@@ -624,9 +624,7 @@ impl Plugin {
         &mut self,
         purpose: plughost_core::StatePurpose,
     ) -> Result<PluginState, AuError> {
-        if purpose == plughost_core::StatePurpose::Duplicate {
-            return Err(AuError::StatePurposeUnsupported);
-        }
+        supported(purpose)?;
         if std::mem::take(&mut self.edited) {
             run_loop_for(EDIT_SETTLE);
         }
@@ -645,9 +643,7 @@ impl Plugin {
         purpose: plughost_core::StatePurpose,
     ) -> Result<(), AuError> {
         state.validate().map_err(AuError::Input)?;
-        if purpose == plughost_core::StatePurpose::Duplicate {
-            return Err(AuError::StatePurposeUnsupported);
-        }
+        supported(purpose)?;
         if state.id() != &self.info.id {
             return Err(AuError::StateMismatch);
         }
@@ -1376,6 +1372,15 @@ fn current_state(
     purpose: plughost_core::StatePurpose,
 ) -> Result<Retained<State>, AuError> {
     snapshot(unit, purpose).ok_or(AuError::State)
+}
+
+/// Audio Units tell a document's state from any other, and have no duplicate, default or track
+/// preset state.
+fn supported(purpose: plughost_core::StatePurpose) -> Result<(), AuError> {
+    match purpose {
+        plughost_core::StatePurpose::Project | plughost_core::StatePurpose::Preset => Ok(()),
+        _ => Err(AuError::StatePurposeUnsupported),
+    }
 }
 
 fn snapshot(unit: &AUAudioUnit, purpose: plughost_core::StatePurpose) -> Option<Retained<State>> {

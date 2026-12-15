@@ -776,6 +776,8 @@ fn state_kind(purpose: plughost_core::StatePurpose) -> Result<StateKind, Vst3Err
     match purpose {
         plughost_core::StatePurpose::Project => Ok(StateKind::Project),
         plughost_core::StatePurpose::Preset => Ok(StateKind::Preset),
+        plughost_core::StatePurpose::DefaultPreset => Ok(StateKind::Default),
+        plughost_core::StatePurpose::TrackPreset => Ok(StateKind::TrackPreset),
         _ => Err(Vst3Error::StatePurposeUnsupported),
     }
 }

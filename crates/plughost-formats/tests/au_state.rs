@@ -314,6 +314,29 @@ fn prepare_preserves_current_state_after_restore_or_factory_preset() {
 }
 
 #[test]
+fn a_unit_refuses_state_purposes_audio_units_do_not_have() {
+    let _serial = SERIAL.lock().unwrap();
+    let mut plugin = plugin();
+    let state = plugin.save_state(StatePurpose::Project).unwrap();
+    for purpose in [
+        StatePurpose::Duplicate,
+        StatePurpose::DefaultPreset,
+        StatePurpose::TrackPreset,
+    ] {
+        assert_eq!(
+            plugin.save_state(purpose).unwrap_err().kind(),
+            plughost_core::FailureKind::Unsupported,
+            "{purpose:?}"
+        );
+        assert_eq!(
+            plugin.restore_state(&state, purpose).unwrap_err().kind(),
+            plughost_core::FailureKind::Unsupported,
+            "{purpose:?}"
+        );
+    }
+}
+
+#[test]
 fn prepare_applies_a_restore_the_unit_did_not_take_before_allocation() {
     let _serial = SERIAL.lock().unwrap();
     let mut source = plugin();

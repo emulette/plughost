@@ -334,6 +334,10 @@ pub(crate) enum StateKind {
     Project,
     /// A normal preset, which VST3 marks by leaving the state type out.
     Preset,
+    /// The state kept as the plugin's default.
+    Default,
+    /// State saved in or restored from a track preset.
+    TrackPreset,
 }
 
 #[cfg(test)]
@@ -379,15 +383,21 @@ impl MemoryStream {
 
     fn with_bytes(bytes: &[u8], kind: StateKind, limit: usize) -> ComWrapper<MemoryStream> {
         let attributes = ComWrapper::new(AttributeList::default());
-        if kind == StateKind::Project {
-            // SAFETY: `kProject` is a static NUL-terminated string the SDK defines.
-            let project: Vec<TChar> = unsafe { CStr::from_ptr(StateType::kProject) }
+        let state_type = match kind {
+            StateKind::Project => Some(StateType::kProject),
+            StateKind::Preset => None,
+            StateKind::Default => Some(StateType::kDefault),
+            StateKind::TrackPreset => Some(StateType::kTrackPreset),
+        };
+        if let Some(state_type) = state_type {
+            // SAFETY: the state types are static NUL-terminated strings the SDK defines.
+            let state_type: Vec<TChar> = unsafe { CStr::from_ptr(state_type) }
                 .to_bytes()
                 .iter()
                 .map(|&b| TChar::from(b))
                 .collect();
             // SAFETY: `kStateType` is a static NUL-terminated string the SDK defines.
-            unsafe { attributes.set(PresetAttributes::kStateType, Attribute::String(project)) };
+            unsafe { attributes.set(PresetAttributes::kStateType, Attribute::String(state_type)) };
         }
         ComWrapper::new(MemoryStream {
             inner: Mutex::new((bytes.to_vec(), 0)),

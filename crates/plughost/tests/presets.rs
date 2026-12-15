@@ -36,6 +36,18 @@ fn native_and_helper_clap_state_contexts_reach_the_plugin() {
         assert_eq!(value(&chain.parameters(0).unwrap(), 12), code / 3.0);
         assert_eq!(&block(&mut chain, 512, 1.0)[480..], &[0.25; 32]);
     }
+    // CLAP's state contexts have no default or track preset.
+    let state = chain.save_state(0, StatePurpose::Project).unwrap();
+    for purpose in [StatePurpose::DefaultPreset, StatePurpose::TrackPreset] {
+        assert_eq!(
+            chain.save_state(0, purpose).unwrap_err().kind(),
+            FailureKind::Unsupported
+        );
+        assert_eq!(
+            chain.restore_state(0, &state, purpose).unwrap_err().kind(),
+            FailureKind::Unsupported
+        );
+    }
     assert_eq!(
         chain.export_preset(0).unwrap_err().kind(),
         FailureKind::Unsupported
@@ -85,7 +97,8 @@ fn vst3_preset_file_roundtrip_validates_class_and_preserves_output_on_failure() 
     chain
         .restore_state(0, &original, plughost::StatePurpose::Project)
         .unwrap();
-    assert_eq!(value(&chain.parameters(0).unwrap(), 1), 1.0);
+    // The test delay's parameter 1 tells the state type of the last restore, a project's at 1/3.
+    assert_eq!(value(&chain.parameters(0).unwrap(), 1), 1.0 / 3.0);
     let mut wrong = preset.clone();
     wrong.class_id = "00000000000000000000000000000000".into();
     assert_eq!(
@@ -133,7 +146,7 @@ fn vst3_preset_file_roundtrip_validates_class_and_preserves_output_on_failure() 
             FailureKind::Unsupported
         );
     }
-    assert_eq!(value(&chain.parameters(0).unwrap(), 1), 1.0);
+    assert_eq!(value(&chain.parameters(0).unwrap(), 1), 1.0 / 3.0);
     assert_eq!(&block(&mut chain, 512, 1.0)[480..], &[0.25; 32]);
     let oversized = vec![0; plughost_core::MAX_PRESET_BYTES + 1];
     assert_eq!(

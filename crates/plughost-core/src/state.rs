@@ -121,6 +121,14 @@ pub enum StatePurpose {
     Preset,
     /// Transfer state to a duplicate instance.
     Duplicate,
+    /// Save or restore the state the application keeps as the plugin's default, such as a
+    /// preset the user marked as the default for new instances: VST3's `kDefault` state type.
+    /// CLAP plugins and Audio Units have none and refuse it.
+    DefaultPreset,
+    /// Save or restore the plugin's state as part of a track preset, which also holds the
+    /// track's other plugins and settings: VST3's `kTrackPreset` state type. CLAP plugins and
+    /// Audio Units have none and refuse it.
+    TrackPreset,
 }
 
 /// Bound for encoded preset files, separate from opaque project state and the IPC frame limit.

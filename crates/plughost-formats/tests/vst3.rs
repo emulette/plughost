@@ -897,9 +897,10 @@ fn event_buses_report_the_note_expressions_their_controller_lists() {
     assert_eq!(input.mpe, plughost_core::Support::Unknown);
 }
 
-/// The test delay's parameters: gain, whether the last restored state was project state, and
-/// the MIDI controller mapped to the gain (0: volume, 1: expression).
-const TEST_DELAY_PROJECT_STATE: u64 = 1;
+/// The test delay's parameters: gain, the state type the last restored state was marked with
+/// (none, then project, default and track preset, at steps of a third), and the MIDI
+/// controller mapped to the gain (0: volume, 1: expression).
+const TEST_DELAY_STATE_TYPE: u64 = 1;
 const TEST_DELAY_GAIN_CONTROLLER: u64 = 2;
 
 #[test]
@@ -929,18 +930,28 @@ fn controller_values_clamp_and_drop_non_finite() {
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
-fn restored_state_is_marked_as_project_or_preset() {
+fn restored_state_is_marked_with_its_purpose() {
+    use plughost_core::StatePurpose;
     let _serial = serial();
     let state = plugin("plughost-test-delay")
-        .save_state(plughost_core::StatePurpose::Project)
+        .save_state(StatePurpose::Project)
         .unwrap();
     let mut target = plugin("plughost-test-delay");
-    target
-        .restore_state(&state, plughost_core::StatePurpose::Project)
-        .unwrap();
-    assert_eq!(target.parameter_value(TEST_DELAY_PROJECT_STATE), Some(1.0));
+    for (purpose, step) in [
+        (StatePurpose::Project, 1.0),
+        (StatePurpose::Preset, 0.0),
+        (StatePurpose::DefaultPreset, 2.0),
+        (StatePurpose::TrackPreset, 3.0),
+    ] {
+        target.restore_state(&state, purpose).unwrap();
+        assert_eq!(
+            target.parameter_value(TEST_DELAY_STATE_TYPE),
+            Some(step / 3.0),
+            "{purpose:?}"
+        );
+    }
     target.restore_preset(&Preset::from_state(&state)).unwrap();
-    assert_eq!(target.parameter_value(TEST_DELAY_PROJECT_STATE), Some(0.0));
+    assert_eq!(target.parameter_value(TEST_DELAY_STATE_TYPE), Some(0.0));
 }
 
 #[test]

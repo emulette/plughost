@@ -1,8 +1,8 @@
 //! Test plugin in VST3 and CLAP from one binary: a stereo effect that delays its input by exactly
 //! [`LATENCY`] samples and reports that latency. The VST3 side is a single component that
 //! processes 32-bit and 64-bit samples, with a gain kept in its state and mapped to a MIDI
-//! controller, a read-only parameter telling whether the last restored state was marked as
-//! project state, a parameter that switches the gain's MIDI controller (7 or 11) and reports
+//! controller, a read-only parameter telling the state type the last restored state was marked
+//! with, a parameter that switches the gain's MIDI controller (7 or 11) and reports
 //! the change with `kMidiCCAssignmentChanged`, and one whose edit in the controller asks for a
 //! new bus configuration with `kIoChanged`. Asked for six channels, it answers 6.0 instead
 //! of 5.1. The CLAP side scales the delay with
@@ -168,10 +168,14 @@ pub const NOISE_LEVEL: f32 = 1e-3;
 /// The continuous parameters of the `slotted-choice` variant, between its two choices.
 pub const SLOTTED_LEVELS: u32 = 40;
 
-/// VST3 parameters: the output gain, whether the last restored state was marked as project
-/// state (read-only), and the MIDI controller mapped to the gain (0: volume, 1: expression).
+/// VST3 parameters: the output gain, the state type the last restored state was marked with
+/// (read-only; see [`STATE_TYPES`]), and the MIDI controller mapped to the gain (0: volume, 1:
+/// expression).
 const GAIN: ParamID = 0;
-const PROJECT_STATE: ParamID = 1;
+const STATE_TYPE: ParamID = 1;
+/// The state types the `State Type` parameter tells apart, at its steps after the first, which
+/// is a state with none: a preset.
+const STATE_TYPES: [&str; 3] = ["Project", "Default", "TrackPreset"];
 const GAIN_CONTROLLER: ParamID = 2;
 const HOST_NAME: ParamID = 3;
 const PROGRAM: ParamID = 6;
@@ -182,7 +186,7 @@ const RESTART_PROBE: ParamID = 8;
 const LOW_LATENCY_MODE: ParamID = 11;
 const PARAMETERS: [(&str, i32, ParamValue, i32); 12] = [
     ("Gain", 0, 1.0, ParameterFlags_::kCanAutomate),
-    ("Project State", 1, 0.0, ParameterFlags_::kIsReadOnly),
+    ("State Type", 3, 0.0, ParameterFlags_::kIsReadOnly),
     ("Gain Controller", 1, 0.0, ParameterFlags_::kIsList),
     ("Host Name", 0, 0.0, ParameterFlags_::kIsReadOnly),
     ("Transport probe", 1, 0.0, ParameterFlags_::kCanAutomate),
@@ -368,19 +372,20 @@ impl<L: Learn> Delay<L> {
         (result == kResultOk && read == 8).then(|| f64::from_le_bytes(bytes))
     }
 
-    /// Whether the stream's attributes mark it as project state.
+    /// The step of [`STATE_TYPE`] for the state type the stream's attributes mark it with: 0 for
+    /// none, else one past its index in [`STATE_TYPES`].
     ///
     /// # Safety
     ///
     /// `state` is a valid stream, or null, for the duration of the call.
-    unsafe fn is_project_state(state: *mut IBStream) -> bool {
+    unsafe fn state_type(state: *mut IBStream) -> usize {
         // SAFETY: the caller passes a valid stream or null, which gives `None`.
         let Some(attributes) = unsafe { ComRef::from_raw(state) }
             .and_then(|stream| stream.cast::<IStreamAttributes>())
             // SAFETY: `stream` is live and returns its attribute list, or null, which gives `None`.
             .and_then(|stream| unsafe { ComRef::from_raw(stream.getAttributes()) })
         else {
-            return false;
+            return 0;
         };
         let mut value: [TChar; 64] = [0; 64];
         // SAFETY: `value` has room for the size passed and the key is a NUL-terminated string.
@@ -391,8 +396,16 @@ impl<L: Learn> Delay<L> {
                 size_of_val(&value) as u32,
             )
         } == kResultOk;
-        let project: Vec<TChar> = "Project".encode_utf16().chain([0]).collect();
-        found && value.starts_with(&project)
+        if !found {
+            return 0;
+        }
+        STATE_TYPES
+            .iter()
+            .position(|name| {
+                let name: Vec<TChar> = name.encode_utf16().chain([0]).collect();
+                value.starts_with(&name)
+            })
+            .map_or(0, |index| index + 1)
     }
 
     /// Takes the last gain change of the block.
@@ -632,12 +645,8 @@ impl<L: Learn> IComponentTrait for Delay<L> {
             return kResultFalse;
         };
         // SAFETY: as above.
-        let project = if unsafe { Self::is_project_state(state) } {
-            1.0
-        } else {
-            0.0
-        };
-        lock(&self.values)[PROJECT_STATE as usize] = project;
+        let step = unsafe { Self::state_type(state) };
+        lock(&self.values)[STATE_TYPE as usize] = step as f64 / STATE_TYPES.len() as f64;
         *lock(&self.gain) = gain;
         // A corrupt payload can partially mutate a real plugin before it reports failure.
         if gain < 0.0 {
