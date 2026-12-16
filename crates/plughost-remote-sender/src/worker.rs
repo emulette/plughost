@@ -1219,9 +1219,8 @@ mod tests {
     /// latency, and with the delay test plugin. They need the helper and the test plugins built, so they are ignored
     /// unless asked for (`cargo test -p plughost-remote-sender -- --include-ignored`). The ones that play a file play
     /// it through a realtime endpoint that is one quantum ahead, at the audio rate, as a session does: a machine too
-    /// loaded to keep up misses quanta and changes what they hear, so they judge only where `PLUGHOST_TEST_IDLE` says
-    /// the machine is otherwise idle, not in CI. The one whose helper falls behind on purpose plays the same way, so it
-    /// does too.
+    /// loaded to keep up misses quanta, which play the fallback, so they let the frames the endpoint's misses account
+    /// for differ and judge the rest.
     mod real_chain {
         use std::io::{Read, Write};
         use std::net::TcpListener;
@@ -1230,7 +1229,8 @@ mod tests {
 
         use plughost::remote::EditorId;
         use plughost::{
-            Events, Layout, RenderInput, RenderOptions, SpawnOptions, TailPolicy, render_stream,
+            Events, Layout, RealtimeStatus, RenderInput, RenderOptions, SpawnOptions, TailPolicy,
+            render_stream,
         };
         use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
         use rubato::{Fft, FixedSync, Indexing, Resampler};
@@ -1239,20 +1239,6 @@ mod tests {
         use super::super::*;
 
         const HELPER_MISSING: &str = "the plugin helper is not built; run scripts/build-helper.sh";
-
-        /// Whether `PLUGHOST_TEST_IDLE` is set, which says the machine is otherwise idle, as a test that plays at the
-        /// audio rate needs. Such a test returns without judging where it is not, and says so on the standard error
-        /// itself, which the test harness does not capture, so that every run shows it.
-        fn idle() -> bool {
-            let idle = std::env::var_os("PLUGHOST_TEST_IDLE").is_some();
-            if !idle {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "skipped: set PLUGHOST_TEST_IDLE on an otherwise idle machine"
-                );
-            }
-            idle
-        }
 
         /// How far apart a preview and a render may be, sample by sample, once aligned: the 16-bit samples the
         /// viewer gets and the resampler's edges.
@@ -1427,8 +1413,14 @@ mod tests {
             })
         }
 
+        /// What the viewer got while a file played, the left side, and the endpoint's status once it stopped.
+        struct Previewed {
+            left: Vec<f32>,
+            status: RealtimeStatus,
+        }
+
         /// Plays `loaded` once through the limiter as [`played`] does.
-        fn previewed(loaded: Arc<PreviewAudio>, bypass: Bypass) -> Vec<f32> {
+        fn previewed(loaded: Arc<PreviewAudio>, bypass: Bypass) -> Previewed {
             let mut chain =
                 Chain::spawn(&helper(), &[limiting()], &SpawnOptions::default()).expect("a chain");
             let view = view(&limiter(), "AUPeakLimiter", None);
@@ -1437,15 +1429,15 @@ mod tests {
         }
 
         /// Plays `playback` once through `chain` as a session's preview does, the chain's thread doing the resets
-        /// the preview asks for and the endpoint waits for as a session's does, and returns the left side of what
-        /// the viewer gets. `before` has the chain once the preview runs, before it plays.
+        /// the preview asks for and the endpoint waits for as a session's does, and returns what the viewer gets.
+        /// `before` has the chain once the preview runs, before it plays.
         fn played(
             chain: &mut Chain,
             view: &Mutex<View>,
             playback: &SharedPlayback,
             bypass: Bypass,
             before: impl FnOnce(&Chain),
-        ) -> Vec<f32> {
+        ) -> Previewed {
             let timing = Arc::new(Timing::default());
             let mut reset_failed = false;
             let (out, mut received) = broadcast::channel(16_384);
@@ -1487,8 +1479,9 @@ mod tests {
                     Err(error) => panic!("{error}"),
                 }
             }
+            let status = chain.realtime_status().expect("a running endpoint");
             drop(preview);
-            left
+            Previewed { left, status }
         }
 
         /// The first frame louder than -26 dBFS.
@@ -1499,49 +1492,85 @@ mod tests {
                 .expect("sound")
         }
 
-        /// How far `actual` is from `expected` at most, sample by sample, from their onsets on, at the lag near the
-        /// onsets that brings them closest; and how many frames were compared.
-        fn difference(actual: &[f32], expected: &[f32]) -> (f32, usize) {
+        /// The frames of the viewer's sound a quantum of the preview makes, whatever the file's rate.
+        fn viewer_quantum() -> usize {
+            preview::quantum(preview::BROWSER_RATE)
+        }
+
+        /// How many of the viewer's frames `missed` quanta may change: a missed quantum plays the fallback and the
+        /// endpoint crossfades from it over the next, and a resampler carries a change `spread` frames to either side.
+        fn excused(missed: u64, spread: usize) -> usize {
+            missed as usize * (2 * viewer_quantum() + 2 * spread)
+        }
+
+        /// Where `expected`'s sound starts in `actual`: near `actual`'s onset, up to two quanta before it, as far as a
+        /// missed quantum and the crossfade after it hide the sound, at the place where the fewest frames are `close`
+        /// or further from `expected`'s, of `frames` frames from the onsets on or as many as both have. Returns the
+        /// place, how many frames there differ and how many were compared.
+        fn aligned(
+            actual: &[f32],
+            expected: &[f32],
+            close: f32,
+            frames: usize,
+        ) -> (usize, usize, usize) {
             let (from_actual, from_expected) = (onset(actual), onset(expected));
-            let compared = (expected.len() - from_expected).min(actual.len() - from_actual - 8);
-            let worst = (0..=16)
-                .map(|lag| {
-                    let start = (from_actual + lag).saturating_sub(8);
-                    actual[start..start + compared]
+            let compared = frames
+                .min(expected.len() - from_expected)
+                .min(actual.len() - from_actual - 8);
+            let expected = &expected[from_expected..from_expected + compared];
+            (from_actual.saturating_sub(2 * viewer_quantum() + 8)..=from_actual + 8)
+                .map(|start| {
+                    let differing = actual[start..start + compared]
                         .iter()
-                        .zip(&expected[from_expected..from_expected + compared])
-                        .map(|(actual, expected)| (actual - expected).abs())
-                        .fold(0.0f32, f32::max)
+                        .zip(expected)
+                        .filter(|(actual, expected)| (*actual - *expected).abs() >= close)
+                        .count();
+                    (start, differing, compared)
                 })
-                .fold(f32::MAX, f32::min);
-            (worst, compared)
+                .min_by_key(|&(_, differing, _)| differing)
+                .expect("a place")
+        }
+
+        /// Asserts that `previewed` sounds as `expected` from their onsets on, within `close`, but for the frames the
+        /// endpoint's misses since `since` excuse, as [`excused`] takes `spread`; and that the helper did not fall a
+        /// whole pipeline behind since, which resets the plugins.
+        fn assert_heard(
+            previewed: &Previewed,
+            expected: &[f32],
+            close: f32,
+            spread: usize,
+            since: RealtimeStatus,
+        ) {
+            assert_eq!(
+                previewed.status.overflows, since.overflows,
+                "the helper fell behind and its plugins were reset"
+            );
+            let missed = previewed.status.missed - since.missed;
+            let (_, differing, compared) = aligned(&previewed.left, expected, close, usize::MAX);
+            assert!(compared >= 47_000, "{compared} frames compared");
+            assert!(
+                differing <= excused(missed, spread),
+                "{differing} frames differ with {missed} quanta missed"
+            );
         }
 
         #[test]
         #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
         fn a_file_previewed_sounds_as_its_render() {
-            if !idle() {
-                return;
-            }
             let samples = tone(48_000);
             let expected = rendered(&samples, 48_000);
             // The limiter changes the sound, so hearing the file itself would not pass.
-            assert!(difference(&expected, &samples).0 > 0.1);
+            assert!(aligned(&expected, &samples, 0.1, usize::MAX).1 > 0);
 
             let previewed = previewed(loaded(samples, 48_000), Bypass::Never);
 
-            let (worst, compared) = difference(&previewed, &expected);
-            assert!(compared >= 47_000, "{compared} frames compared");
-            assert!(worst < CLOSE, "{worst}");
+            assert_heard(&previewed, &expected, CLOSE, 0, RealtimeStatus::default());
         }
 
         #[test]
         #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
         fn a_file_previewed_sounds_as_its_render_once_the_helper_that_fell_behind_is_resynchronized()
          {
-            if !idle() {
-                return;
-            }
             let samples = tone(48_000);
             let expected = rendered_by(
                 delay_variant("delay").into(),
@@ -1573,6 +1602,8 @@ mod tests {
             // for one.
             locks::lock(&playback).seek(0.01);
 
+            // What the endpoint counted by the time the helper is released, all before the tone.
+            let mut released = RealtimeStatus::default();
             let previewed = played(&mut chain, &view, &playback, Bypass::Never, |chain| {
                 let deadline = Instant::now() + Duration::from_secs(10);
                 let mut held = loop {
@@ -1598,68 +1629,86 @@ mod tests {
                     assert!(Instant::now() < deadline, "the helper did not fall behind");
                     std::thread::sleep(Duration::from_millis(1));
                 }
+                // Waiting for the resync, the endpoint counts no more misses or overflows.
+                released = chain.realtime_status().expect("a running endpoint");
                 held.write_all(&[0]).expect("released");
             });
 
             assert!(
-                previewed.iter().any(|sample| sample.abs() > 0.05),
+                previewed.left.iter().any(|sample| sample.abs() > 0.05),
                 "the preview stayed silent"
             );
-            let (worst, compared) = difference(&previewed, &expected);
-            assert!(compared >= 47_000, "{compared} frames compared");
-            assert!(worst < CLOSE, "{worst}");
+            assert_heard(&previewed, &expected, CLOSE, 0, released);
         }
 
         #[test]
         #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
         fn a_file_at_another_rate_is_previewed_at_its_rate_and_heard_at_48_khz() {
-            if !idle() {
-                return;
-            }
             let samples = tone(44_100);
             let expected = resampled(rendered(&samples, 44_100), 44_100, 48_000);
 
+            // The preview resamples what it plays to the viewer's rate with a resampler made as this one, which
+            // carries a change as far as its delay.
+            let spread = Fft::<f32>::new(
+                44_100,
+                preview::BROWSER_RATE as usize,
+                preview::quantum(44_100),
+                2,
+                FixedSync::Input,
+            )
+            .expect("a resampler")
+            .output_delay();
+
             let previewed = previewed(loaded(samples, 44_100), Bypass::Never);
 
-            let (worst, compared) = difference(&previewed, &expected);
-            assert!(compared >= 47_000, "{compared} frames compared");
-            assert!(worst < CLOSE_RESAMPLED, "{worst}");
+            assert_heard(
+                &previewed,
+                &expected,
+                CLOSE_RESAMPLED,
+                spread,
+                RealtimeStatus::default(),
+            );
         }
 
         #[test]
         #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
         fn the_whole_chain_bypassed_is_the_file_itself() {
-            if !idle() {
-                return;
-            }
             let samples = tone(48_000);
 
             let previewed = previewed(loaded(samples.clone(), 48_000), Bypass::Always);
 
-            let (worst, compared) = difference(&previewed, &samples);
+            // The preview plays the file in place of the endpoint's output, so a missed quantum changes nothing.
+            let (_, differing, compared) = aligned(&previewed.left, &samples, CLOSE, usize::MAX);
             assert!(compared >= 47_000, "{compared} frames compared");
-            assert!(worst < CLOSE, "{worst}");
+            assert_eq!(differing, 0);
         }
 
         #[test]
         #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
         fn bypassing_the_chain_while_it_plays_keeps_the_place_in_the_file() {
-            if !idle() {
-                return;
-            }
             let samples = tone(48_000);
             let expected = rendered(&samples, 48_000);
 
             // The bypass comes in somewhere in the first half of the tone.
             let previewed = previewed(loaded(samples.clone(), 48_000), Bypass::After(36_000));
 
-            // The limiter's sound starts where the render's does: from there on the frames of the preview are the
-            // file's, the bypassed ones included.
-            let start = onset(&previewed) - onset(&expected);
+            // The limiter's sound starts where the render's does, as its first quarter second, which plays before the
+            // bypass, shows: from there on the frames of the preview are the file's, the bypassed ones included. The
+            // bypassed ones are the file's whatever the endpoint missed.
+            assert_eq!(
+                previewed.status.overflows, 0,
+                "the helper fell behind and its plugins were reset"
+            );
+            let (place, differing, _) = aligned(&previewed.left, &expected, CLOSE, 12_000);
+            assert!(
+                differing <= excused(previewed.status.missed, 0),
+                "{differing}"
+            );
+            let start = place - onset(&expected);
             let late = 48_000..59_000;
             let worst = late
                 .clone()
-                .map(|frame| (previewed[start + frame] - samples[frame]).abs())
+                .map(|frame| (previewed.left[start + frame] - samples[frame]).abs())
                 .fold(0.0f32, f32::max);
             assert!(worst < CLOSE, "{worst}");
         }
