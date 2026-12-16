@@ -4,6 +4,11 @@ mod support;
 
 use support::{routing as reference, spawn};
 
+/// How far an output below 1 may be from its exact value: the fixtures compute in `f64`, and the
+/// output passes through `f32` at most twice, once per slot, each time rounding by at most half an
+/// ulp, which is 2^-24 for a value below 1.
+const F32_ROUNDING: f64 = f32::EPSILON as f64;
+
 fn point(slot: usize, id: u64, offset: usize, value: f64) -> AutomationEvent {
     AutomationEvent::new(slot, ParameterChange::new(id, offset, value))
 }
@@ -54,7 +59,7 @@ fn overlapping_ramps_points_and_duplicates_keep_samples() {
                     gain * (1.0 - gain)
                 };
                 assert!(
-                    (f64::from(sample) - expected).abs() < 1e-6,
+                    (f64::from(sample) - expected).abs() <= F32_ROUNDING,
                     "{format:?}, block {block}, sample {frame}: {sample} != {expected}"
                 );
             }
@@ -240,7 +245,7 @@ fn apple_ramp_matches_independent_control_edits() {
             for (frame, actual) in channel.iter().enumerate() {
                 let expected = expected[frame];
                 assert!(
-                    (actual - expected).abs() < 1e-6,
+                    f64::from((actual - expected).abs()) <= F32_ROUNDING,
                     "block {block}, frame {frame}: {actual} != {expected}"
                 );
             }
@@ -286,10 +291,8 @@ fn a_modulation_moves_a_clap_plugin_s_output_from_its_offset_and_leaves_the_valu
         } else {
             1.0
         };
-        assert!(
-            (f64::from(sample) - expected).abs() < 1e-6,
-            "sample {frame}: {sample} != {expected}"
-        );
+        // A gain of 1 or 0.5 times an input of 1 is exact in `f32`.
+        assert_eq!(f64::from(sample), expected, "sample {frame}");
     }
     assert_eq!(chain.parameter_value(0, 0).unwrap(), Some(0.5));
 }
@@ -362,7 +365,7 @@ fn a_vst3_plugin_takes_a_ramp_as_one_segment_per_block_and_follows_it_exactly() 
         for channel in &result.channels {
             for (frame, &sample) in channel.iter().enumerate() {
                 assert!(
-                    (f64::from(sample) - gain(frame)).abs() < 1e-6,
+                    (f64::from(sample) - gain(frame)).abs() <= F32_ROUNDING,
                     "native {native}, frame {frame}: {sample} != {}",
                     gain(frame)
                 );
@@ -378,10 +381,9 @@ fn a_vst3_plugin_takes_a_ramp_as_one_segment_per_block_and_follows_it_exactly() 
             .unwrap()
             .1
             .unwrap();
+        // The fixture divides the count by 100 in `f64`, as the literal 0.02 is rounded, and the
+        // host clamps 5.12 to 1.
         let expected = if native { 0.02 } else { 1.0 };
-        assert!(
-            (points - expected).abs() < 1e-9,
-            "native {native}: {points}"
-        );
+        assert_eq!(points, expected, "native {native}");
     }
 }
