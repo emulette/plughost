@@ -116,16 +116,15 @@ impl Host {
         })
     }
 
-    /// Refuses, before a fresh instance is loaded for it, a program that has no data: one of
-    /// another format than VST3, or one the active instance does not list.
+    /// Refuses, before a fresh instance is loaded for it, a program that has no data: any of a
+    /// plugin of another format than VST3, or one the active instance does not list, as a program
+    /// of another format is not.
     fn refuse_program(
         &mut self,
         slot: usize,
         program: &plughost_core::FactoryPresetId,
     ) -> Option<Response> {
-        if !matches!(program, plughost_core::FactoryPresetId::Vst3 { .. })
-            || self.slots[slot].info().id.format() != plughost_core::PluginFormat::Vst3
-        {
+        if self.slots[slot].info().id.format() != plughost_core::PluginFormat::Vst3 {
             return Some(Response::failed(
                 Some(slot),
                 FailureKind::Unsupported,

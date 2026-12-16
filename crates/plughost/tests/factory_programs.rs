@@ -128,10 +128,21 @@ fn a_program_s_data_set_back_after_a_change_gives_its_sound_again() {
         list_id: 100,
         program_index: 1,
     };
-    assert_eq!(
-        chain.program_data(0, &unlisted).unwrap_err().kind(),
-        FailureKind::InvalidInput
-    );
+    // A program of another format is one the plugin does not list either, as it is for the
+    // plugin hosted in process.
+    for program in [unlisted, FactoryPresetId::AudioUnit { number: 0 }] {
+        assert_eq!(
+            chain.program_data(0, &program).unwrap_err().kind(),
+            FailureKind::InvalidInput
+        );
+        assert_eq!(
+            chain
+                .set_program_data(0, &program, &saved)
+                .unwrap_err()
+                .kind(),
+            FailureKind::InvalidInput
+        );
+    }
     let mut clap = spawn(&[delay(PluginFormat::Clap)]);
     assert_eq!(
         clap.program_data(0, unity).unwrap_err().kind(),
