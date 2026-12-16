@@ -8,8 +8,11 @@ use std::process::Command;
 
 use serde_json::Value;
 
+mod messages;
 mod schema;
 mod support;
+
+use messages::message;
 
 fn plugins() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins")
@@ -300,4 +303,20 @@ fn a_preset_that_cannot_be_exported_writes_no_state_file_either() {
         .unwrap();
     assert!(!output.status.success());
     assert!(!state.exists() && !preset.exists());
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_plugin_without_user_presets_lists_none_and_has_none_to_select() {
+    let delay = plugins().join("plughost-test-delay.vst3");
+    let listed = plughost(&["preset".as_ref(), delay.as_os_str()]);
+    assert_eq!(listed["user"], Value::Array(Vec::new()));
+    let output = Command::new(env!("CARGO_BIN_EXE_plughost"))
+        .args(["preset".as_ref(), delay.as_os_str()])
+        .args(["--user", "Mine"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(message("USER_PRESET")), "{stderr}");
 }

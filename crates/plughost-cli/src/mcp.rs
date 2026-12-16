@@ -189,6 +189,8 @@ struct PresetRequest {
     slot: Option<usize>,
     /// With `handle`: select the factory preset or program with this name
     factory: Option<String>,
+    /// With `handle`: select the user preset with this name, of an Audio Unit that keeps them
+    user: Option<String>,
     /// With `handle`: load this native preset file
     import: Option<PathBuf>,
     /// With `handle`: save the plugin's preset as a native preset file
@@ -569,7 +571,7 @@ impl Server {
     }
 
     #[tool(
-        description = "List a plugin's factory presets, select one, and load or save a native preset file: of a handle's slot, or with `plughost preset`'s arguments"
+        description = "List a plugin's factory and user presets, select one, and load or save a native preset file: of a handle's slot, or with `plughost preset`'s arguments"
     )]
     async fn preset(&self, Parameters(request): Parameters<PresetRequest>) -> CallToolResult {
         let handle = match handle_of(preset::OUTPUT, request.handle, &request, &request.arguments) {
@@ -580,13 +582,15 @@ impl Server {
         let slot = request.slot.unwrap_or_default();
         self.on(preset::OUTPUT, handle, move |session| {
             let class = session.slot(slot)?;
-            let changes = request.factory.is_some() || request.import.is_some();
+            let changes =
+                request.factory.is_some() || request.user.is_some() || request.import.is_some();
             let presets = preset::on_chain(
                 &mut session.chain,
                 slot,
                 class,
                 &preset::Request {
                     factory: request.factory.as_deref(),
+                    user: request.user.as_deref(),
                     import: request.import.as_deref(),
                     export: request.export.as_deref(),
                     state: None,

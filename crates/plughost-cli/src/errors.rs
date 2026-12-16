@@ -62,6 +62,7 @@ pub const RECOVERY: &str = "recovering the plugin in a new helper failed";
 pub const NO_STATE_FILE: &str = "no state file at";
 pub const STATE_READ: &str = "could not read the state file";
 pub const FACTORY_PRESET: &str = "the plugin has no single factory preset named";
+pub const USER_PRESET: &str = "the plugin has no single user preset named";
 pub const PRESET_READ: &str = "could not read the preset file";
 pub const PRESET_WRITE: &str = "could not write the preset file";
 pub const PRESET_IMPORT: &str = "the plugin could not load the preset file";

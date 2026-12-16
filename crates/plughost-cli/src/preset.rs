@@ -1,14 +1,15 @@
-//! `plughost preset`: lists a plugin's factory presets, selects one, imports and exports its
-//! native preset files, and saves the state that results.
+//! `plughost preset`: lists a plugin's factory and user presets, selects one, imports and exports
+//! its native preset files, and saves the state that results.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use plughost::{Chain, FactoryPreset, StatePurpose};
+use plughost::{Chain, FactoryPreset, StatePurpose, UserPreset};
 use serde::Serialize;
 
 use crate::errors::{
-    CHAIN, FACTORY_PRESET, PRESET_EXPORT, PRESET_IMPORT, PRESET_READ, PRESET_WRITE, WRITE,
+    CHAIN, FACTORY_PRESET, PRESET_EXPORT, PRESET_IMPORT, PRESET_READ, PRESET_WRITE, USER_PRESET,
+    WRITE,
 };
 use crate::json::{self, Class, Output};
 use crate::open::Plugin;
@@ -32,14 +33,20 @@ pub struct Arguments {
     /// Select the factory preset or program with this name
     #[arg(long, value_name = "NAME")]
     factory: Option<String>,
+    /// Select the user preset with this name, of an Audio Unit that keeps user presets, after
+    /// `--factory`
+    #[arg(long, value_name = "NAME")]
+    user: Option<String>,
     /// Load this native preset file: a `.vstpreset` for a VST3 plugin, an `.aupreset` for an
     /// Audio Unit
     #[arg(long, value_name = "FILE")]
     import: Option<PathBuf>,
-    /// Save the plugin's preset as a native preset file, after `--factory` and `--import`
+    /// Save the plugin's preset as a native preset file, after the presets selected and
+    /// `--import`
     #[arg(long, value_name = "FILE")]
     export: Option<PathBuf>,
-    /// Save the plugin's project state to this state file, after `--factory` and `--import`;
+    /// Save the plugin's project state to this state file, after the presets selected and
+    /// `--import`;
     /// with `--chain`, nothing is kept in the chain definition
     #[arg(long, value_name = "FILE")]
     state: Option<PathBuf>,
@@ -63,13 +70,26 @@ pub struct Factory {
     pub group: Option<String>,
 }
 
+/// A user preset, as the JSON output gives it.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct User {
+    pub name: String,
+    /// The number the plugin selects it by.
+    pub number: i64,
+}
+
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Presets {
     class: Class,
     slot: usize,
     factory: Vec<Factory>,
+    /// The user presets the plugin keeps itself: those of an Audio Unit that supports them.
+    user: Vec<User>,
     selected: Option<String>,
+    /// The user preset selected; `null` without `--user`.
+    selected_user: Option<String>,
     imported: Option<String>,
     exported: Option<String>,
     /// The state file written; `null` without `--state` or when the plugin saves no state.
@@ -101,10 +121,28 @@ pub fn select(
         .map_err(|error| ToolError::new(CHAIN, &error))
 }
 
+/// Selects the user preset named `name` among `presets` for the plugin in `slot`.
+fn select_user(
+    chain: &mut Chain,
+    slot: usize,
+    presets: &[UserPreset],
+    name: &str,
+) -> Result<(), ToolError> {
+    let mut named = presets.iter().filter(|preset| preset.name == name);
+    let (Some(preset), None) = (named.next(), named.next()) else {
+        return Err(ToolError::message(format!("{USER_PRESET} \"{name}\"")));
+    };
+    chain
+        .select_user_preset(slot, preset.number)
+        .map_err(|error| ToolError::new(CHAIN, &error))
+}
+
 /// What to do with a plugin's presets, in this order.
 pub struct Request<'a> {
     /// The factory preset to select.
     pub factory: Option<&'a str>,
+    /// The user preset to select.
+    pub user: Option<&'a str>,
     /// The native preset file to load.
     pub import: Option<&'a Path>,
     /// The state file to save.
@@ -113,8 +151,8 @@ pub struct Request<'a> {
     pub export: Option<&'a Path>,
 }
 
-/// Lists the factory presets of the plugin in `slot` of `chain`, which is prepared, and does
-/// what `request` asks.
+/// Lists the factory and user presets of the plugin in `slot` of `chain`, which is prepared, and
+/// does what `request` asks.
 pub fn on_chain(
     chain: &mut Chain,
     slot: usize,
@@ -122,8 +160,14 @@ pub fn on_chain(
     request: &Request<'_>,
 ) -> Result<Presets, ToolError> {
     let presets = factory(chain, slot)?;
+    let users = chain
+        .user_presets(slot)
+        .map_err(|error| ToolError::new(CHAIN, &error))?;
     if let Some(name) = request.factory {
         select(chain, slot, &presets, name)?;
+    }
+    if let Some(name) = request.user {
+        select_user(chain, slot, &users, name)?;
     }
     if let Some(path) = request.import {
         let bytes = std::fs::read(path).map_err(|error| ToolError::new(PRESET_READ, &error))?;
@@ -163,7 +207,15 @@ pub fn on_chain(
                 group: preset.group,
             })
             .collect(),
+        user: users
+            .into_iter()
+            .map(|preset| User {
+                name: preset.name,
+                number: preset.number,
+            })
+            .collect(),
         selected: request.factory.map(str::to_owned),
+        selected_user: request.user.map(str::to_owned),
         imported: shown(request.import),
         exported: shown(request.export),
         state,
@@ -183,6 +235,7 @@ pub fn preset(
         opened.class.clone(),
         &Request {
             factory: arguments.factory.as_deref(),
+            user: arguments.user.as_deref(),
             import: arguments.import.as_deref(),
             export: arguments.export.as_deref(),
             state: arguments.state.as_deref(),
@@ -212,8 +265,15 @@ fn write_presets(presets: &Presets, out: &mut dyn Write) -> io::Result<()> {
             None => writeln!(out, "  {}", preset.name)?,
         }
     }
+    if !presets.user.is_empty() {
+        writeln!(out, "user presets")?;
+    }
+    for preset in &presets.user {
+        writeln!(out, "  {}", preset.name)?;
+    }
     for (done, path) in [
         ("selected", &presets.selected),
+        ("selected", &presets.selected_user),
         ("imported", &presets.imported),
         ("exported to", &presets.exported),
         ("state saved to", &presets.state),

@@ -70,6 +70,24 @@
         "group"
       ],
       "type": "object"
+    },
+    "User": {
+      "description": "A user preset, as the JSON output gives it.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "number": {
+          "description": "The number the plugin selects it by.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "number"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -106,6 +124,13 @@
             "null"
           ]
         },
+        "selected_user": {
+          "description": "The user preset selected; `null` without `--user`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "slot": {
           "format": "uint",
           "minimum": 0,
@@ -120,6 +145,13 @@
             "string",
             "null"
           ]
+        },
+        "user": {
+          "description": "The user presets the plugin keeps itself: those of an Audio Unit that supports them.",
+          "items": {
+            "$ref": "#/$defs/User"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -128,7 +160,9 @@
         "class",
         "slot",
         "factory",
+        "user",
         "selected",
+        "selected_user",
         "imported",
         "exported",
         "state"

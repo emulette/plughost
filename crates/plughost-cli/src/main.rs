@@ -62,8 +62,8 @@ enum Command {
     Params(params::Arguments),
     /// Load a plugin's state from a state file, or save it to one
     State(state::Arguments),
-    /// List a plugin's factory presets, select one, load or save a native preset file, and save
-    /// the state that results
+    /// List a plugin's factory and user presets, select one, load or save a native preset file,
+    /// and save the state that results
     Preset(preset::Arguments),
     /// Measure a WAV file's loudness and peaks, null it against another, and measure a plugin's
     /// latency, its aliasing and the time it takes to process silence
