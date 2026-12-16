@@ -357,3 +357,47 @@ fn clap_metadata_cannot_be_misreported_as_vst3_classes() {
         .discover();
     assert_eq!(catalog.bundles[0].outcome, ScanOutcome::NotInspected);
 }
+
+#[test]
+#[ignore = "needs helper and the compatibility VST3 fixture (.ps1 or .sh build scripts)"]
+fn a_vst3_class_lists_the_classes_its_factory_says_it_replaces() {
+    let scanner = Scanner::without_cache(&helper());
+    let replaces = |bundle: &str| {
+        let scan = scanner.inspect(&plugins().join(bundle)).unwrap();
+        classes(&scan.outcome)[0].replaces.clone()
+    };
+    let expected = [
+        "56535432706C676864656C6179000000",
+        "706C7567686F737444656C61790000FF",
+    ]
+    .map(|id| plughost::PluginId::new(plughost::PluginFormat::Vst3, id));
+    assert_eq!(replaces("plughost-test-compatibility.vst3"), expected);
+    assert!(replaces("plughost-test-delay.vst3").is_empty());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs helper and the compatibility VST3 fixture (.sh build script)"]
+fn a_bundle_s_module_info_lists_what_its_classes_replace_in_place_of_the_factory() {
+    const OLD: &str = "0123456789ABCDEF0123456789ABCDEF";
+    let directory = tempfile::tempdir().unwrap();
+    let bundle = directory.path().join("plughost-test-compatibility.vst3");
+    copy(&plugins().join("plughost-test-compatibility.vst3"), &bundle);
+    let resources = bundle.join("Contents/Resources");
+    fs::create_dir_all(&resources).unwrap();
+    // The module info names the audio class by the ID the factory gives it.
+    let class = Scanner::without_cache(&helper())
+        .inspect(&plugins().join("plughost-test-compatibility.vst3"))
+        .unwrap();
+    let new = classes(&class.outcome)[0].id.class_id().to_string();
+    fs::write(
+        resources.join("moduleinfo.json"),
+        format!(r#"{{"Compatibility": [{{"New": "{new}", "Old": ["{OLD}"]}}]}}"#),
+    )
+    .unwrap();
+    let scan = Scanner::without_cache(&helper()).inspect(&bundle).unwrap();
+    assert_eq!(
+        classes(&scan.outcome)[0].replaces,
+        [plughost::PluginId::new(plughost::PluginFormat::Vst3, OLD)]
+    );
+}

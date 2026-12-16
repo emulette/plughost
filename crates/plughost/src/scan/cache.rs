@@ -20,7 +20,7 @@ mod stored;
 mod tests;
 
 /// Increment when the meaning or representation of native results changes.
-pub(super) const SCHEMA: u32 = 5;
+pub(super) const SCHEMA: u32 = 6;
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Cache {

@@ -177,10 +177,13 @@ no helper), which prints no report.
 | `passed` | `true` when no item failed (or, with `--strict`, warned), as exit code 0 says |
 
 Each class has `id` (its class ID), `format` (`"vst3"`, `"clap"` or `"audio-unit"`), `name`,
-`vendor`, `version`, `kind` and `items`, in the order they ran. `kind` is `"effect"`,
+`vendor`, `version`, `kind`, `replaces` and `items`, in the order they ran. `kind` is `"effect"`,
 `"instrument"`, `"midi-effect"` (a CLAP `note-effect` without `audio-effect`, or an Audio Unit MIDI
 processor, `aumi`) or `"music-effect"` (a CLAP `audio-effect` that is also a `note-effect`, or an
-Audio Unit music effect, `aumf`); a VST3 MIDI effect is an `"effect"`. Each
+Audio Unit music effect, `aumf`); a VST3 MIDI effect is an `"effect"`. `replaces` holds the
+class IDs of the classes the class replaces, which a VST3 class lists in its module info or its
+factory's compatibility class (`Compatibility`), naming earlier VST3 classes and VST2 plugins by
+their VST3 class IDs; it is empty for other classes. Each
 item has `name` (as in the table above), `sample_rate` (in Hz, on `process` items only), `status`
 (`"passed"`, `"warning"`, `"failed"` or `"skipped"`) and `detail`, a text for people that any
 release may word differently.

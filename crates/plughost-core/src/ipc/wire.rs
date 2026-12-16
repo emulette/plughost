@@ -1168,6 +1168,7 @@ pub(super) struct PluginInfoDef {
     #[serde_as(as = "PluginKindDef")]
     kind: PluginKind,
     categories: Vec<String>,
+    replaces: Vec<PluginId>,
 }
 remote!(PluginInfoDef, crate::PluginInfo);
 

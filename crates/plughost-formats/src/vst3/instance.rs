@@ -59,7 +59,7 @@ struct Connection {
     to_component: ComWrapper<ConnectionProxy>,
 }
 
-fn create<I: Interface>(module: &Module, cid: &TUID) -> Option<ComPtr<I>> {
+pub(super) fn create<I: Interface>(module: &Module, cid: &TUID) -> Option<ComPtr<I>> {
     let mut object: *mut c_void = std::ptr::null_mut();
     // SAFETY: the factory lives as long as `module`, the IDs are 16-byte TUIDs, and `object` is a
     // local.

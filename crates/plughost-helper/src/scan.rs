@@ -47,6 +47,14 @@ pub fn scan(bundle: &Path, host: &HostIdentity, responder: &Responder) -> io::Re
         };
         responder.send(&Response::ModuleLoaded)?;
         send(module.classes(), responder)?;
+        // The application reads the JSON: the helper has no JSON reader of its own. A module with
+        // module info is not asked, as the SDK has a host read that instead.
+        let module_info = bundle.join("Contents/Resources/moduleinfo.json");
+        if !module_info.is_file()
+            && let Some(compatibility) = module.compatibility()
+        {
+            responder.send(&Response::Compatibility(compatibility))?;
+        }
         // The module unloads after its classes are reported.
         drop(module);
     }

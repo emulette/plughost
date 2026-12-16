@@ -227,10 +227,15 @@ pub struct PluginInfo {
     pub kind: PluginKind,
     /// Format sub-categories, for example `Fx` and `EQ`.
     pub categories: Vec<String>,
+    /// The classes this one replaces, whose sessions an application may load into it: a VST3
+    /// class's `Compatibility` entries, as its module info gives them, or for a module without
+    /// one its factory's compatibility class, which name earlier VST3 classes and VST2 plugins by their VST3 class IDs.
+    /// Empty for other formats.
+    pub replaces: Vec<PluginId>,
 }
 
 impl PluginInfo {
-    /// A class with no vendor, version, SDK version or categories yet.
+    /// A class with no vendor, version, SDK version, categories or replaced classes yet.
     #[must_use]
     pub fn new(id: PluginId, name: impl Into<String>, kind: PluginKind) -> PluginInfo {
         PluginInfo {
@@ -241,6 +246,7 @@ impl PluginInfo {
             sdk_version: String::new(),
             kind,
             categories: Vec::new(),
+            replaces: Vec::new(),
         }
     }
 }

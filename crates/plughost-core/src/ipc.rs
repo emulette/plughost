@@ -172,6 +172,13 @@ pub enum Request<'a> {
         #[serde_as(as = "wire::ParameterFunctionDef")]
         function: crate::ParameterFunction,
     },
+    /// The parameter that takes the place of `old` of the replaced class `old_class`. Answered
+    /// with `CompatibleParameter`.
+    CompatibleParameter {
+        slot: usize,
+        old_class: crate::PluginId,
+        old: u64,
+    },
     RemoteControlPages {
         slot: usize,
     },
@@ -413,6 +420,7 @@ impl Request<'_> {
             | Self::Parameters { slot }
             | Self::ParameterValue { slot, .. }
             | Self::ParameterForFunction { slot, .. }
+            | Self::CompatibleParameter { slot, .. }
             | Self::RemoteControlPages { slot }
             | Self::Capabilities { slot }
             | Self::SetParameter { slot, .. }
@@ -522,6 +530,10 @@ pub enum Response {
     Preset(Vec<u8>),
     ProgramData(Vec<u8>),
     UserPresets(#[serde_as(as = "Vec<wire::UserPresetDef>")] Vec<crate::UserPreset>),
+    /// Scan progress: the JSON a VST3 module's compatibility class gave, as module info's
+    /// `Compatibility` holds it, which the application reads.
+    Compatibility(String),
+    CompatibleParameter(Option<u64>),
     StateRestored {
         #[serde_as(as = "Option<(_, wire::TailDef)>")]
         timing: Option<(u32, Tail)>,

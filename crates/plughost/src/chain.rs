@@ -513,6 +513,34 @@ impl Chain {
         }
     }
 
+    /// The parameter of the slot's plugin that takes the place of parameter `old` of
+    /// `old_class`, a class it replaces as [`PluginInfo::replaces`] lists, by its ID, or `None` when the plugin names none. An application that loads a
+    /// session of the replaced class moves its automation and values to it. Only VST3 plugins
+    /// name one, with `IRemapParamID`, whose IDs a VST2 plugin's parameter indices are; other
+    /// plugins answer `None`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`]
+    /// when the plugin or the helper cannot do it, and [`Error::Crashed`], [`Error::TimedOut`],
+    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    pub fn compatible_parameter(
+        &mut self,
+        slot: usize,
+        old_class: &plughost_core::PluginId,
+        old: u64,
+    ) -> Result<Option<u64>, Error> {
+        let request = Request::CompatibleParameter {
+            slot,
+            old_class: old_class.clone(),
+            old,
+        };
+        match self.request(request, self.timeouts.control)? {
+            Response::CompatibleParameter(id) => Ok(id),
+            _ => Err(self.protocol_error()),
+        }
+    }
+
     /// The remote controls pages of the plugin in `slot`, in its order: the parameters it maps to
     /// eight controls a page, for a hardware controller or quick controls. Only CLAP plugins give
     /// pages, with `remote-controls`; others give none, and a plugin gives at most

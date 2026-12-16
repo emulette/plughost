@@ -20,6 +20,11 @@ use super::host::{HostApplication, wide_string};
 use super::uid;
 
 const AUDIO_MODULE_CLASS: &str = "Audio Module Class";
+/// The category of the class whose `IPluginCompatibility` lists the classes the module's replace.
+const COMPATIBILITY_CLASS: &str = "Plugin Compatibility Class";
+/// The most compatibility JSON read: a module lists a few replaced classes, and a factory that
+/// writes on and on is not waited for.
+const MAX_COMPATIBILITY_BYTES: usize = 1 << 20;
 
 /// A loaded VST3 module. Plugins created from it keep it loaded.
 pub struct Module {
@@ -109,6 +114,36 @@ impl Module {
             .into_iter()
             .map(|(_, info)| info)
             .collect()
+    }
+
+    /// The JSON the module's compatibility class gives with `IPluginCompatibility`, which lists
+    /// the classes its audio module classes replace in the form of module info's `Compatibility`.
+    /// `None` when the module has no such class, or it gives no JSON or more than a megabyte.
+    pub fn compatibility(&self) -> Option<String> {
+        use vst3::Steinberg::{IPluginCompatibility, IPluginCompatibilityTrait};
+        // SAFETY: a ComPtr keeps the factory alive, and the call takes no arguments.
+        let count = unsafe { self.factory.countClasses() };
+        let class = (0..count)
+            .filter_map(|index| self.class_info(index))
+            .find(|class| class.category == COMPATIBILITY_CLASS)?;
+        let compatibility = super::instance::create::<IPluginCompatibility>(self, &class.cid)?;
+        // A preset stream has no state type, which JSON written to it is not.
+        let stream = super::host::MemoryStream::bounded(
+            super::host::StateKind::Preset,
+            MAX_COMPATIBILITY_BYTES,
+        );
+        // SAFETY: a ComPtr keeps the interface alive, and the stream outlives the call.
+        let result =
+            unsafe { compatibility.getCompatibilityJSON(super::host::stream_ptr(&stream)) };
+        if result != kResultOk || stream.exceeded() {
+            return None;
+        }
+        let mut bytes = stream.take_bytes();
+        // Some factories write the terminating NUL of a C string, which JSON does not take.
+        while bytes.last() == Some(&0) {
+            bytes.pop();
+        }
+        String::from_utf8(bytes).ok()
     }
 
     pub(crate) fn find_class(&self, class_id: &str) -> Result<(TUID, PluginInfo), Vst3Error> {

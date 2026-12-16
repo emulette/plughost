@@ -92,3 +92,22 @@ fn a_bundle_without_classes_has_no_references() {
             .is_empty()
     );
 }
+
+#[test]
+fn the_class_that_replaces_another_is_found_by_the_old_id() {
+    const OLD: &str = "565354327061726B7370616365000000";
+    let old = PluginId::new(PluginFormat::Vst3, OLD);
+    let mut catalog = catalog();
+    let ScanOutcome::Found(classes) = &mut catalog.bundles[0].outcome else {
+        unreachable!("the first delay bundle has its class");
+    };
+    classes[0].replaces.push(old.clone());
+    let (plugin, info) = catalog.replacement(&old).unwrap();
+    assert_eq!(plugin, PluginRef::vst3("first/delay.vst3", DELAY));
+    assert_eq!(info.id, PluginId::new(PluginFormat::Vst3, DELAY));
+    assert!(
+        catalog
+            .replacement(&PluginId::new(PluginFormat::Vst3, DELAY))
+            .is_none()
+    );
+}

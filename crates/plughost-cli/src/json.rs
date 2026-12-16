@@ -80,6 +80,8 @@ pub struct Class {
     pub vendor: String,
     pub version: String,
     pub kind: &'static str,
+    // The VST3 class IDs of the classes this one replaces.
+    pub replaces: Vec<String>,
 }
 
 impl Class {
@@ -90,6 +92,11 @@ impl Class {
             name: info.name.clone(),
             vendor: info.vendor.clone(),
             version: info.version.clone(),
+            replaces: info
+                .replaces
+                .iter()
+                .map(|old| old.class_id().to_string())
+                .collect(),
             kind: match info.kind {
                 PluginKind::Instrument => "instrument",
                 PluginKind::MidiEffect => "midi-effect",

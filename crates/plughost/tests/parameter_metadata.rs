@@ -271,3 +271,15 @@ fn remote_control_pages_are_read_in_order_and_again_after_the_plugin_changes_the
     );
     assert_eq!(fresh.remote_control_pages(0).unwrap(), all);
 }
+
+#[test]
+#[ignore = "needs helper and the compatibility fixture (.ps1 or .sh build scripts)"]
+fn a_parameter_of_a_replaced_class_maps_to_the_one_the_plugin_names() {
+    let first = PluginId::new(PluginFormat::Vst3, "56535432706C676864656C6179000000");
+    let second = PluginId::new(PluginFormat::Vst3, "706C7567686F737444656C61790000FF");
+    let mut chain = spawn(&[support::delay_variant(PluginFormat::Vst3, "compatibility")]);
+    // The gain, parameter 0, takes the place of parameter 7 of the first class only.
+    assert_eq!(chain.compatible_parameter(0, &first, 7).unwrap(), Some(0));
+    assert_eq!(chain.compatible_parameter(0, &first, 8).unwrap(), None);
+    assert_eq!(chain.compatible_parameter(0, &second, 7).unwrap(), None);
+}

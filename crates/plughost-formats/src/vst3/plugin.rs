@@ -299,6 +299,32 @@ impl Plugin {
         .then_some(id)
     }
 
+    /// The parameter the controller names, with `IRemapParamID`, in place of parameter `old` of
+    /// the VST3 class `old_class`; `None` for a class of another format, an ID out of VST3's range,
+    /// a controller without the interface, or a parameter it does not list.
+    pub(crate) fn compatible_parameter(
+        &self,
+        old_class: &plughost_core::PluginId,
+        old: u64,
+    ) -> Option<u64> {
+        use vst3::Steinberg::Vst::{IRemapParamID, IRemapParamIDTrait, kNoParamId};
+        if old_class.format() != plughost_core::PluginFormat::Vst3 {
+            return None;
+        }
+        let class = super::uid::from_string(old_class.class_id().as_str())?;
+        let old = ParamID::try_from(old).ok()?;
+        let remap = self.controller.cast::<IRemapParamID>()?;
+        let mut id: ParamID = kNoParamId;
+        // SAFETY: a ComPtr keeps the interface alive, `class` is a 16-byte ID that outlives the
+        // call, and `id` is a local the plugin fills in.
+        let result = unsafe { remap.getCompatibleParamID(&class, old, &mut id) };
+        let id = u64::from(id);
+        (result == kResultOk
+            && id != u64::from(kNoParamId)
+            && self.parameter_cache().index(id).is_some())
+        .then_some(id)
+    }
+
     /// Tells the controller the track it plays on with `IInfoListener`, when it implements it:
     /// the channel's name and color, or neither for no track.
     pub(crate) fn set_track_info(&self, track: Option<&plughost_core::TrackInfo>) {

@@ -29,6 +29,10 @@ fn outcomes_read_back_from_the_cache_form() {
     instrument.version = "1.2.3".into();
     instrument.sdk_version = "VST 3.7".into();
     instrument.categories = vec!["Instrument".into(), "Synth".into()];
+    instrument.replaces = vec![plughost_core::PluginId::new(
+        plughost_core::PluginFormat::Vst3,
+        "56535432706C676864656C6179000000",
+    )];
     let mut midi_effect = entry_info("midi effect");
     midi_effect.kind = plughost_core::PluginKind::MidiEffect;
     let mut music_effect = entry_info("music effect");

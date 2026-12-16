@@ -959,6 +959,7 @@ mod tests {
                 vendor: "Vendor".to_owned(),
                 version: "1.0".to_owned(),
                 kind: "instrument",
+                replaces: Vec::new(),
             },
             classes: 2,
             state: StateFile {
@@ -1031,6 +1032,7 @@ mod tests {
                     "vendor": "Vendor",
                     "version": "1.0",
                     "kind": "instrument",
+                    "replaces": [],
                 },
                 "classes": 2,
                 "state": {"path": "class.plughost-state", "restored": true, "saved": false},

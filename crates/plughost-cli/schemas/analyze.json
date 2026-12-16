@@ -88,6 +88,12 @@
         "name": {
           "type": "string"
         },
+        "replaces": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "vendor": {
           "type": "string"
         },
@@ -101,7 +107,8 @@
         "name",
         "vendor",
         "version",
-        "kind"
+        "kind",
+        "replaces"
       ],
       "type": "object"
     },

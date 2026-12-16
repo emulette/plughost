@@ -9,6 +9,16 @@ pub fn to_string(tuid: &TUID) -> String {
     format!("{a:08X}{b:08X}{c:08X}{d:08X}")
 }
 
+/// The class ID a 32-digit hexadecimal string names, as [`to_string`] writes it; `None` for any
+/// other text.
+pub fn from_string(text: &str) -> Option<TUID> {
+    if text.len() != 32 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let word = |i: usize| u32::from_str_radix(&text[i * 8..i * 8 + 8], 16).ok();
+    Some(vst3::uid(word(0)?, word(1)?, word(2)?, word(3)?))
+}
+
 fn words(tuid: &TUID) -> [u32; 4] {
     let b: [u8; 16] = tuid.map(|byte| byte as u8);
     let be = |i: usize| u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
@@ -33,5 +43,7 @@ mod tests {
     fn string_is_the_same_on_every_platform() {
         let tuid = vst3::uid(0x84E8DE5F, 0x92554F53, 0x96FAE413, 0x3C935A18);
         assert_eq!(to_string(&tuid), "84E8DE5F92554F5396FAE4133C935A18");
+        assert_eq!(from_string("84e8de5f92554f5396fae4133c935a18"), Some(tuid));
+        assert_eq!(from_string("84E8DE5F"), None);
     }
 }

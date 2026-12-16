@@ -80,7 +80,9 @@ pub enum ScanStage {
     Loading,
     /// Native module loading completed and class enumeration can proceed.
     ModuleLoaded,
-    /// One native class was enumerated. More classes may follow.
+    /// One native class was enumerated. More classes may follow. Its
+    /// [`PluginInfo::replaces`] is empty: the classes a module's classes replace are known once
+    /// they are all enumerated, in the outcome.
     ClassFound(PluginInfo),
 }
 

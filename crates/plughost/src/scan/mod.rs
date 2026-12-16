@@ -164,6 +164,18 @@ impl Catalog {
             .collect()
     }
 
+    /// The class that replaces `old`, a class no longer installed or of an earlier version or
+    /// format, as [`PluginInfo::replaces`] lists it, with the reference that loads it: the first
+    /// of [`Catalog::plugins`] that lists it, in their priority order, which is not the order of
+    /// versions when several replace it. An application that opens a session of `old` and finds
+    /// no such class with [`Catalog::resolve`] loads this class in its place and maps its
+    /// parameters with [`crate::Chain::compatible_parameter`]. `None` when no class replaces it.
+    pub fn replacement(&self, old: &PluginId) -> Option<(PluginRef, &PluginInfo)> {
+        self.plugins()
+            .into_iter()
+            .find(|(_, info)| info.replaces.contains(old))
+    }
+
     /// Where the class `id` is installed: the reference [`Catalog::plugins`] gives it, from the
     /// highest priority directory that has it. `None` when the catalog has no such class.
     pub fn resolve(&self, id: &PluginId) -> Option<PluginRef> {

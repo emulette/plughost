@@ -21,6 +21,12 @@
         "name": {
           "type": "string"
         },
+        "replaces": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "vendor": {
           "type": "string"
         },
@@ -35,6 +41,7 @@
         "vendor",
         "version",
         "kind",
+        "replaces",
         "items"
       ],
       "type": "object"

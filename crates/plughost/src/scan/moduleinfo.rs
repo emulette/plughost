@@ -12,6 +12,11 @@ mod value;
 const AUDIO_MODULE_CLASS: &str = "Audio Module Class";
 
 pub fn read(bundle: &Path) -> Option<Vec<PluginInfo>> {
+    parse(&text(bundle)?)
+}
+
+/// The text of a `.vst3` bundle's module info, when it has one.
+fn text(bundle: &Path) -> Option<String> {
     if !bundle.extension()?.eq_ignore_ascii_case("vst3") {
         return None;
     }
@@ -19,12 +24,74 @@ pub fn read(bundle: &Path) -> Option<Vec<PluginInfo>> {
         .join("Contents")
         .join("Resources")
         .join("moduleinfo.json");
-    let text = fs::read_to_string(path).ok()?;
-    parse(&text)
+    fs::read_to_string(path).ok()
+}
+
+/// Gives each of `classes` the classes it replaces: from the bundle's module info when it has
+/// one that parses, which the SDK has a host read in place of the factory's compatibility class,
+/// and otherwise from `factory`, the JSON that class gave.
+pub(super) fn apply_bundle_compatibility(
+    bundle: &Path,
+    factory: Option<&str>,
+    classes: &mut [PluginInfo],
+) {
+    let module_info = text(bundle).and_then(|text| json5::from_str::<value::Document>(&text).ok());
+    match (module_info, factory) {
+        (Some(document), _) => apply(&document.0["Compatibility"], classes),
+        (None, Some(factory)) => apply_compatibility(factory, classes),
+        (None, None) => {}
+    }
 }
 
 pub(super) fn parse(text: &str) -> Option<Vec<PluginInfo>> {
     let root = json5::from_str::<value::Document>(text).ok()?.0;
+    let mut classes = classes(&root)?;
+    apply(&root["Compatibility"], &mut classes);
+    Some(classes)
+}
+
+/// Gives each of `classes` the classes it replaces, as `IPluginCompatibility`'s JSON lists them,
+/// in the form of module info's `Compatibility`: `[{ "New": <class ID>, "Old": [<class IDs>] }]`.
+/// JSON that does not parse, and entries without a class ID, are left out.
+pub(super) fn apply_compatibility(text: &str, classes: &mut [PluginInfo]) {
+    if let Ok(document) = json5::from_str::<value::Document>(text) {
+        apply(&document.0, classes);
+    }
+}
+
+fn apply(compatibility: &serde_json::Value, classes: &mut [PluginInfo]) {
+    let Some(entries) = compatibility.as_array() else {
+        return;
+    };
+    let id = |value: &serde_json::Value| {
+        value
+            .as_str()
+            .filter(|id| is_class_id(id))
+            .map(|id| PluginId::new(PluginFormat::Vst3, id))
+    };
+    for entry in entries {
+        let Some(new) = id(&entry["New"]) else {
+            continue;
+        };
+        let Some(class) = classes.iter_mut().find(|class| class.id == new) else {
+            continue;
+        };
+        // A set, as the JSON comes from the plugin and may list one class many times.
+        let mut listed: std::collections::HashSet<PluginId> =
+            class.replaces.iter().cloned().collect();
+        for old in entry["Old"].as_array().into_iter().flatten().filter_map(id) {
+            if old != new && listed.insert(old.clone()) {
+                class.replaces.push(old);
+            }
+        }
+    }
+}
+
+fn is_class_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn classes(root: &serde_json::Value) -> Option<Vec<PluginInfo>> {
     let factory_vendor = root["Factory Info"]["Vendor"].as_str().unwrap_or_default();
     root["Classes"]
         .as_array()?
@@ -41,7 +108,7 @@ pub(super) fn parse(text: &str) -> Option<Vec<PluginInfo>> {
                 })
                 .unwrap_or_default();
             let class_id = text("CID")?;
-            if class_id.len() != 32 || !class_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            if !is_class_id(&class_id) {
                 return None;
             }
             Some({
@@ -128,5 +195,35 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn compatibility_gives_a_class_the_classes_it_replaces() {
+        const NEW: &str = "ABCDEF019182FAEB4163747A44784C76";
+        const OLD: &str = "565354327061726B7370616365000000";
+        let text = format!(
+            r#"{{
+              Classes: [{{ CID: '{NEW}', Category: 'Audio Module Class', Name: 'x' }}],
+              Compatibility: [
+                {{ New: '{}', Old: ['{OLD}', 'short', '{}', '{NEW}'] }},
+                {{ New: '00000000000000000000000000000001', Old: ['{OLD}'] }},
+              ],
+            }}"#,
+            NEW.to_ascii_lowercase(),
+            OLD.to_ascii_lowercase()
+        );
+        let classes = parse(&text).unwrap();
+        assert_eq!(
+            classes[0].replaces,
+            [PluginId::new(PluginFormat::Vst3, OLD)]
+        );
+        // A factory's JSON is the array alone; JSON that does not parse changes nothing.
+        let mut classes = classes;
+        apply_compatibility("[{", &mut classes);
+        apply_compatibility(
+            &format!(r#"[{{"New": "{NEW}", "Old": ["00000000000000000000000000000002"]}}]"#),
+            &mut classes,
+        );
+        assert_eq!(classes[0].replaces.len(), 2);
     }
 }

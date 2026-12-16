@@ -29,6 +29,7 @@ struct StoredClass {
     sdk_version: String,
     kind: StoredPluginKind,
     categories: Vec<String>,
+    replaces: Vec<PluginId>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -133,6 +134,7 @@ impl From<&PluginInfo> for StoredClass {
                 _ => StoredPluginKind::Effect,
             },
             categories: info.categories.clone(),
+            replaces: info.replaces.clone(),
         }
     }
 }
@@ -150,6 +152,7 @@ impl From<StoredClass> for PluginInfo {
         info.version = class.version;
         info.sdk_version = class.sdk_version;
         info.categories = class.categories;
+        info.replaces = class.replaces;
         info
     }
 }

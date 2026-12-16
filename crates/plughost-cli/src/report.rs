@@ -152,6 +152,7 @@ mod tests {
                 vendor: "Vendor".to_owned(),
                 version: "1.0".to_owned(),
                 kind: "effect",
+                replaces: Vec::new(),
             },
             items: vec![
                 item("process", Some(48_000.0), Status::Passed),
@@ -183,6 +184,7 @@ mod tests {
                     "vendor": "Vendor",
                     "version": "1.0",
                     "kind": "effect",
+                    "replaces": [],
                     "items": [
                         {
                             "name": "process",

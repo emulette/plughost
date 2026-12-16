@@ -17,6 +17,10 @@ impl Scanner {
         timeout: Duration,
         work: &Work<'_>,
     ) -> Result<ScanOutcome, Error> {
+        let bundle = match &request {
+            Request::Scan { bundle, .. } => Some(bundle.clone()),
+            _ => None,
+        };
         if let Some(outcome) = work.stage(ScanStage::StartingHelper) {
             return Ok(outcome);
         }
@@ -39,6 +43,7 @@ impl Scanner {
             None => return Ok(work.stopped().unwrap()),
         }
         let mut classes = Vec::new();
+        let mut compatibility = None;
         loop {
             let stage = match helper.receive_controlled(timeout, &stopped) {
                 Ok(Some(Response::ModuleLoaded)) => ScanStage::ModuleLoaded,
@@ -52,7 +57,20 @@ impl Scanner {
                     classes.push(class);
                     stage
                 }
-                Ok(Some(Response::Done)) => return Ok(ScanOutcome::Found(classes)),
+                Ok(Some(Response::Compatibility(text))) => {
+                    compatibility = Some(text);
+                    continue;
+                }
+                Ok(Some(Response::Done)) => {
+                    if let Some(bundle) = &bundle {
+                        super::moduleinfo::apply_bundle_compatibility(
+                            bundle,
+                            compatibility.as_deref(),
+                            &mut classes,
+                        );
+                    }
+                    return Ok(ScanOutcome::Found(classes));
+                }
                 Ok(Some(Response::Failed { failure, .. })) => {
                     return Ok(ScanOutcome::Failed(failure));
                 }

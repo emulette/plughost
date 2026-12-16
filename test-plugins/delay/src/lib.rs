@@ -66,7 +66,8 @@
 //! side of `ringing` feeds its output back at [`RING_FEEDBACK`], as a reverb rings on, and reports
 //! a tail of its latency and the [`RING_SAMPLES`] in which the ringing falls 60 dB. The CLAP side
 //! of `lfo` has no latency and moves its gain with an LFO at [`LFO_RATE`], whose phase reset leaves
-//! running.
+//! running. `compatibility` lists the classes it replaces and remaps a parameter of one, as the
+//! `compatibility` module says.
 
 #![allow(
     non_snake_case,
@@ -104,6 +105,7 @@ use vst3::Steinberg::{
 use vst3::{Class, ComPtr, ComRef, ComWrapper, uid};
 
 mod clap;
+mod compatibility;
 #[cfg(target_os = "macos")]
 mod editor;
 #[cfg(target_os = "windows")]
@@ -524,6 +526,7 @@ impl Class for Delay {
         vst3::Steinberg::Vst::IProgramListData,
         vst3::Steinberg::Vst::IParameterFunctionName,
         vst3::Steinberg::Vst::ChannelContext::IInfoListener,
+        vst3::Steinberg::Vst::IRemapParamID,
     );
 }
 
@@ -1131,10 +1134,23 @@ impl IPluginFactoryTrait for Factory {
     }
 
     unsafe fn countClasses(&self) -> int32 {
-        1
+        if variant() == Variant::Compatibility {
+            2
+        } else {
+            1
+        }
     }
 
     unsafe fn getClassInfo(&self, index: int32, info: *mut PClassInfo) -> tresult {
+        if index == 1 && variant() == Variant::Compatibility {
+            // SAFETY: the host passes a valid PClassInfo to fill.
+            let info = unsafe { &mut *info };
+            info.cid = compatibility::class_id();
+            info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
+            copy_c("Plugin Compatibility Class", &mut info.category);
+            copy_c("Compatibility", &mut info.name);
+            return kResultOk;
+        }
         if index != 0 {
             return kInvalidArgument;
         }
@@ -1154,7 +1170,18 @@ impl IPluginFactoryTrait for Factory {
         obj: *mut *mut c_void,
     ) -> tresult {
         // SAFETY: the host passes a 16-byte class ID.
-        if unsafe { *(cid as *const TUID) } != class_id() {
+        let cid = unsafe { *(cid as *const TUID) };
+        if variant() == Variant::Compatibility && cid == compatibility::class_id() {
+            let instance = ComWrapper::new(compatibility::Compatibility).to_com_ptr::<FUnknown>();
+            let Some(instance) = instance else {
+                return kResultFalse;
+            };
+            let ptr = instance.as_ptr();
+            // SAFETY: `ptr` is the live instance just made, and the host passes a valid IID and
+            // out pointer.
+            return unsafe { ((*(*ptr).vtbl).queryInterface)(ptr, iid as *mut TUID, obj) };
+        }
+        if cid != class_id() {
             return kInvalidArgument;
         }
         if variant() == Variant::SlowLoad {
@@ -1177,6 +1204,16 @@ impl IPluginFactoryTrait for Factory {
 
 impl IPluginFactory2Trait for Factory {
     unsafe fn getClassInfo2(&self, index: int32, info: *mut PClassInfo2) -> tresult {
+        if index == 1 && variant() == Variant::Compatibility {
+            // SAFETY: the host passes a valid PClassInfo2 to fill.
+            let info = unsafe { &mut *info };
+            info.cid = compatibility::class_id();
+            info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
+            copy_c("Plugin Compatibility Class", &mut info.category);
+            copy_c("Compatibility", &mut info.name);
+            copy_c("plughost", &mut info.vendor);
+            return kResultOk;
+        }
         if index != 0 {
             return kInvalidArgument;
         }

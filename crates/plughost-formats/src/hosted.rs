@@ -285,6 +285,20 @@ pub trait HostedPlugin: sealed::Sealed {
     ) -> Result<Option<u64>, Error> {
         Ok(None)
     }
+    /// The parameter that takes the place of parameter `old` of `old_class`, a class this one
+    /// replaces, by its ID, or `None` when the plugin names none. Only VST3 plugins name one, with
+    /// `IRemapParamID`; others answer `None`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the plugin cannot answer; [`Error::kind`] tells why.
+    fn compatible_parameter(
+        &mut self,
+        _old_class: &plughost_core::PluginId,
+        _old: u64,
+    ) -> Result<Option<u64>, Error> {
+        Ok(None)
+    }
     /// The plugin's remote controls pages, in its order. Only CLAP plugins give pages, with
     /// `remote-controls`; others give none. A plugin that changes them records
     /// `ParameterEvent::RemoteControlsChanged`.
@@ -703,6 +717,13 @@ impl HostedPlugin for vst3::Plugin {
         function: plughost_core::ParameterFunction,
     ) -> Result<Option<u64>, Error> {
         Ok(vst3::Plugin::parameter_for_function(self, function))
+    }
+    fn compatible_parameter(
+        &mut self,
+        old_class: &plughost_core::PluginId,
+        old: u64,
+    ) -> Result<Option<u64>, Error> {
+        Ok(vst3::Plugin::compatible_parameter(self, old_class, old))
     }
 
     fn set_track_info(&mut self, track: Option<&plughost_core::TrackInfo>) {

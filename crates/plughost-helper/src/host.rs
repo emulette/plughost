@@ -289,6 +289,15 @@ impl Host {
                     .parameter_for_function(function)
                     .map(Response::ParameterForFunction)
             }),
+            Request::CompatibleParameter {
+                slot,
+                old_class,
+                old,
+            } => self.with_slot(slot, |plugin| {
+                plugin
+                    .compatible_parameter(&old_class, old)
+                    .map(Response::CompatibleParameter)
+            }),
             Request::RemoteControlPages { slot } => self.with_slot(slot, |plugin| {
                 plugin
                     .remote_control_pages()

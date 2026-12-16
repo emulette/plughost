@@ -121,7 +121,10 @@ its arguments, starting with the helper executable.
   unchanged bundle exclude it until `retry`; one scan that stops responding holds it
   (`BundleScan::held`), as a plugin waiting on a license dialog does, until it changes, `retry`
   scans it with a day's timeout or `inspect` scans it again. Persist a `PluginId`, not a path, and resolve it
-  with `Catalog::resolve`. `PluginInfo::kind` comes from metadata: `Instrument`, `Effect`,
+  with `Catalog::resolve`. A session of a class no longer installed, as of a VST2 plugin whose
+  VST3 build replaces it, loads into the class `Catalog::replacement` finds by the old `PluginId`
+  in `PluginInfo::replaces`; `Chain::compatible_parameter` maps each old parameter ID to the new
+  one, or `None`. `PluginInfo::kind` comes from metadata: `Instrument`, `Effect`,
   `MidiEffect` (CLAP `note-effect` without `audio-effect`, Audio Unit `aumi`) or `MusicEffect`
   (CLAP `audio-effect` with `note-effect`, Audio Unit `aumf`); a CLAP `instrument` is always an
   `Instrument`. VST3 names no MIDI effects, so a VST3 MIDI effect is an `Effect`. Match it with a
