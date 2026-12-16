@@ -56,7 +56,32 @@ Heavier checks run locally when a change touches what they cover:
 - **Packaged crates**, for a manifest, packaging or helper deployment change:
   `python3 scripts/package-consumer.py --allow-dirty` after building the test plugins.
 - **Realtime benchmark**, for a change to the realtime or event processing path: the
-  [realtime benchmark](crates/plughost/benches/README.md#realtime), before and after the change.
+  [realtime benchmark](crates/plughost/benches/README.md#realtime), before and after the change,
+  and on macOS and Windows its fault injections, which CI does not run, on the change alone, with
+  nothing else building or testing:
+
+  ```sh
+  cargo bench -p plughost --bench realtime --locked -- --quantum 128 --overflow
+  cargo bench -p plughost --bench realtime --locked -- --quantum 128 --reconfigure --fault-interval 10
+  cargo bench -p plughost --bench realtime --locked -- --quantum 128 --rate-change
+  ```
+
+- **Helper audit**, for a change to the helper's processing thread: the
+  [realtime audit](crates/plughost/benches/README.md#realtime-audit) with the audit helper, whose
+  report names none of the paths changed. CI's `realtime_audit` covers the application side only.
+- **MIDI devices on Windows**, for a change to `plughost-device`'s or `plughost run`'s MIDI path:
+  Windows has no virtual MIDI port, so CI tests devices on macOS alone. With a USB MIDI device that
+  has an input and an output, and a silent WAV so that no test tone goes in:
+
+  ```sh
+  cargo build -p plughost-cli --locked
+  target/debug/plughost run --midi-input "<device port>" --midi-output "Microsoft GS Wavetable Synth" --input <silent WAV> --no-editor --seconds 60 --json target/test-plugins/plughost-test-routing.clap
+  ```
+
+  Notes played on the device sound through the routing fixture as the GS Wavetable synth;
+  unplugging and plugging the device back leaves `disconnected` and `connected again` in `notes`
+  and the notes still sound; with `--midi-output` set to the device's port the notes come back to
+  the device. A port name that does not exist makes `run` list the ports there are.
 
 ## Making a change
 
@@ -78,12 +103,38 @@ Heavier checks run locally when a change touches what they cover:
 
 ## Releases
 
-The maintainer runs `scripts/bump-version.sh X.Y.Z`, which moves the workspace and receiver
-versions, the links and install lines that name the version, and opens the dated changelog section,
-then pushes the tag `vX.Y.Z` on a commit CI passed. The Release workflow checks that the tag
-matches both versions, builds a clean application from the packaged crates and a clean project from
-the packed receiver, publishes the crates and the receiver, and creates the GitHub release from the
-changelog section.
+The maintainer releases in this order, each step after the one before has finished. A check that
+passed is not run again unless the code changes after it.
+
+1. On the last code commit, the verify scripts on both systems, where the tests that print
+   `skipped:` can judge, and the heavier checks above that the release's changes touch. A fix after
+   this is checked by what it touches.
+2. On `main`, `scripts/bump-version.sh X.Y.Z`, which moves the workspace and receiver versions and
+   the links and install lines that name the version, and opens the dated changelog section. The
+   changelog section names a new helper `PROTOCOL_VERSION`, scan cache `SCHEMA` or `--json`
+   `schema`. The bump changes no code, so the checks are not run again.
+3. Push `main` alone, without the tag and without pushing the same commit to another branch, and
+   wait for that commit's CI. If it fails, there is no tag: fix it and push again.
+
+   ```sh
+   git push origin main
+   SHA=$(git rev-parse HEAD)
+   until RUN=$(gh run list --workflow ci.yml --commit "$SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty') && [ -n "$RUN" ]; do sleep 5; done
+   gh run watch "$RUN" --exit-status
+   ```
+
+4. Tag the commit CI passed:
+
+   ```sh
+   git tag -a "vX.Y.Z" -m "plughost X.Y.Z" "$SHA"
+   git push origin "vX.Y.Z"
+   ```
+
+The Release workflow checks that the tag matches both versions, builds a clean application from the
+packaged crates and a clean project from the packed receiver, publishes the crates and the
+receiver, and creates the GitHub release from the changelog section. If it fails before anything is
+published, the tag is deleted and the fixed commit goes through steps 3 and 4. A published version
+is never reused: a fix ships as the next patch.
 
 ## License
 
