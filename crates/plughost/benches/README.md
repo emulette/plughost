@@ -32,7 +32,7 @@ checks each against its expected fingerprints and prints the time each took.
 ## Soak
 
 ```sh
-cargo bench -p plughost --bench soak -- --plugin BUNDLE [--plugin BUNDLE ...]
+cargo bench --locked -p plughost --bench soak -- --plugin BUNDLE [--plugin BUNDLE ...]
 ```
 
 Renders a chain of installed effects repeatedly, restoring state and resetting each round, and
@@ -41,7 +41,7 @@ reports reproducibility, render time and helper memory.
 ## Comparison with Pedalboard
 
 ```sh
-cargo bench -p plughost --bench compare -- --plugin BUNDLE
+cargo bench --locked -p plughost --bench compare -- --plugin BUNDLE
 python crates/plughost/benches/compare/with_pedalboard.py BUNDLE
 ```
 

@@ -5,6 +5,8 @@
 # which take the SDK to build. For macOS; use build-test-plugins.ps1 on Windows.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
+# rustup takes the toolchain from the working directory, so cargo runs from the repository.
+cd "$root"
 # The release profile strips debug information with rust-objcopy, which drops the padding that
 # keeps the symbol string table 8-byte aligned, and dyld on macOS 27 refuses to load a binary
 # whose string table is not aligned; the plugins are built unstripped instead.

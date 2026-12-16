@@ -18,4 +18,7 @@ if [ ! -d "$receiver/node_modules" ]; then
     npm --prefix "$receiver" ci
 fi
 npm --prefix "$receiver" run build
-exec cargo run --release --locked -p plughost-remote-example --manifest-path "$root/Cargo.toml" -- "$@"
+# rustup takes the toolchain from the working directory, so cargo runs from the repository, and
+# the example from where it was started, for paths among its arguments.
+(cd "$root" && cargo build --release --locked -p plughost-remote-example)
+exec "$root/target/release/plughost-remote-example" "$@"

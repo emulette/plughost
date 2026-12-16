@@ -2,29 +2,31 @@
 # VST3_SDK_DIR can point to an existing complete SDK; otherwise use the official SDK archive.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+# rustup takes the toolchain from the working directory, so cargo runs from the repository.
+function Invoke-Cargo {
+    Push-Location $root
+    try { & cargo @args } finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 $out = "$root/target/test-plugins"
 New-Item -ItemType Directory -Force $out | Out-Null
 
 # One binary; the plugin picks its variant from the name of the module the host loads.
-& cargo build --release --locked -p plughost-test-delay --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Invoke-Cargo build --release --locked -p plughost-test-delay --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
 foreach ($variant in @('delay', 'crash-in-process', 'hang-in-process', 'crash-on-scan', 'hang-on-scan', 'noop-reset', 'latency-overflow', 'large-state', 'stall-main-thread', 'arrangement-false', 'editor', 'restart-on-activate', 'timers', 'latency-change', 'thread-check', 'start-failure', 'flush-request', 'mpe-ports', 'context-required', 'mapping-probe', 'crash-on-destroy', 'no-factory', 'slow-unload', 'stall-in-process', 'stall-in-state', 'float-mode', 'slow-load', 'reset-failure', 'meters', 'transport', 'slow-process', 'repaint', 'lying-size', 'block-steps', 'hot', 'dc', 'endless', 'crash-on-truncated-state', 'resizable', 'refuse-writes', 'unrecoverable', 'block-start-automation', 'unseeded-noise', 'midi-learn', 'busy-process', 'support-folder', 'square', 'subnormal-cost', 'sleepwalk', 'slotted-choice', 'faint-steps', 'ringing', 'lfo', 'semantics', 'track-info', 'modulation', 'thread-pool', 'sticky-latency', 'compatibility')) {
     foreach ($extension in @('vst3', 'clap')) {
         Copy-Item -LiteralPath "$root/target/release/plughost_test_delay.dll" -Destination "$out/plughost-test-$variant.$extension"
     }
 }
-& cargo build --release --locked -p plughost-test-synth --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Invoke-Cargo build --release --locked -p plughost-test-synth --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
 foreach ($extension in @('vst3', 'clap')) {
     Copy-Item -LiteralPath "$root/target/release/plughost_test_synth.dll" -Destination "$out/plughost-test-synth.$extension"
 }
 
-& cargo build --release --locked -p plughost-test-presets --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Invoke-Cargo build --release --locked -p plughost-test-presets --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
 Copy-Item -LiteralPath "$root/target/release/plughost_test_presets.dll" -Destination "$out/plughost-test-presets.clap"
 
-& cargo build --release --locked -p plughost-test-routing --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Invoke-Cargo build --release --locked -p plughost-test-routing --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
 foreach ($extension in @('vst3', 'clap')) {
     Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destination "$out/plughost-test-routing.$extension"
 }
