@@ -19,7 +19,7 @@ mod support;
 use support::realtime::{
     DEADLINE, LATENCY, PACE, QUANTUM, STALL_AT, Stereo, settle, silence, sine, started, wait_for,
 };
-use support::{block, delay, delay_variant, prepare, routing, spawn, spawn_with, stereo_config};
+use support::{delay, delay_variant, prepare, routing, spawn, spawn_with, stereo_config};
 
 /// Serves one callback in the endpoint's quantum, or in the input's length.
 fn serve(endpoint: &mut RealtimeEndpoint, input: &Stereo) -> (RealtimeOutput, Stereo) {
@@ -789,7 +789,7 @@ fn an_audio_unit_is_told_of_the_realtime_worker_s_workgroup_and_of_its_end() {
         (chain.parameter_value(0, WORKGROUPS).unwrap().unwrap() * MAX_COUNT).round()
     };
     let in_workgroup = |chain: &mut Chain| chain.parameter_value(0, IN_WORKGROUP).unwrap();
-    block(&mut chain, QUANTUM, 0.5);
+    support::block(&mut chain, QUANTUM, 0.5);
     let mut endpoint = chain
         .realtime_endpoint(&RealtimeConfig::new(QUANTUM).with_latency(2))
         .unwrap();
@@ -802,7 +802,7 @@ fn an_audio_unit_is_told_of_the_realtime_worker_s_workgroup_and_of_its_end() {
         chain.stop_realtime().unwrap();
         assert!(workgroups(&mut chain) > before, "run {run}");
         assert_eq!(in_workgroup(&mut chain), Some(1.0), "run {run}");
-        block(&mut chain, QUANTUM, 0.5);
+        support::block(&mut chain, QUANTUM, 0.5);
         assert_eq!(in_workgroup(&mut chain), Some(0.0), "run {run}");
     }
 }
