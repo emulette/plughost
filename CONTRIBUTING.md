@@ -20,8 +20,8 @@ by `VST3_SDK_DIR`.
 
 ## Checking a change
 
-The verify scripts build the test plugins and the helper, then run the tests, Clippy and rustdoc,
-and on macOS rustfmt and cargo-deny's license, ban and source checks.
+The verify scripts build the test plugins and the helper, then run the tests, Clippy and rustdoc
+with every feature, and on macOS rustfmt and cargo-deny's license, ban and source checks.
 
 ```sh
 scripts/verify-macos.sh                              # macOS
@@ -41,8 +41,8 @@ why:
 - The `plughost run` tests that play need a default audio output device.
 
 CI's verify job runs the scripts and then, with the commands in `.github/workflows/ci.yml`: Clippy
-on `plughost-formats` with each native format alone (the AU one on macOS) and with none, Clippy and
-the `realtime_audit` test with the `realtime-audit` feature, and on macOS cargo-deny's advisories
+on `plughost-formats` with each native format alone (the AU one on macOS) and with none, the
+`realtime_audit` test, under RealtimeSanitizer on macOS, and on macOS cargo-deny's advisories
 check, which reports without failing. Run those when a change touches format features or the
 processing path. CI's receiver job checks the `plughost-remote-receiver` npm package.
 

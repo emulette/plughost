@@ -16,10 +16,10 @@ Push-Location $root
 try {
     Invoke-Step 'pwsh' @('-NoProfile', '-File', "$PSScriptRoot/build-test-plugins.ps1")
     Invoke-Step 'pwsh' @('-NoProfile', '-File', "$PSScriptRoot/build-helper.ps1")
-    Invoke-Step 'cargo' @('test', '--workspace', '--locked', '--', '--include-ignored')
-    Invoke-Step 'cargo' @('clippy', '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings')
+    Invoke-Step 'cargo' @('test', '--workspace', '--all-features', '--locked', '--', '--include-ignored')
+    Invoke-Step 'cargo' @('clippy', '--workspace', '--all-targets', '--all-features', '--locked', '--', '-D', 'warnings')
     $env:RUSTDOCFLAGS = '-D warnings'
-    Invoke-Step 'cargo' @('doc', '--workspace', '--no-deps', '--locked')
+    Invoke-Step 'cargo' @('doc', '--workspace', '--no-deps', '--all-features', '--locked')
     Remove-Item Env:RUSTDOCFLAGS
 }
 finally {

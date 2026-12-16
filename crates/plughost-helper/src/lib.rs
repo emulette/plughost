@@ -100,11 +100,7 @@ pub fn run() -> ExitCode {
         return ExitCode::FAILURE;
     }
     match serve(mode, name, token) {
-        Ok(()) => {
-            #[cfg(feature = "realtime-audit")]
-            errors::report(&plughost_core::audit::report());
-            ExitCode::SUCCESS
-        }
+        Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             errors::report(&format!("{CONNECT}: {error}"));
             ExitCode::FAILURE

@@ -10,10 +10,10 @@ run() {
 }
 run scripts/build-test-plugins.sh
 run scripts/build-helper.sh
-run cargo test --workspace --locked -- --include-ignored
+run cargo test --workspace --all-features --locked -- --include-ignored
 run cargo fmt --all -- --check
-run cargo clippy --workspace --all-targets --locked -- -D warnings
+run cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 export RUSTDOCFLAGS='-D warnings'
-run cargo doc --workspace --no-deps --locked
+run cargo doc --workspace --no-deps --all-features --locked
 unset RUSTDOCFLAGS
 run cargo deny --locked --all-features check licenses bans sources
