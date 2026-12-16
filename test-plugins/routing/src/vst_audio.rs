@@ -124,7 +124,17 @@ impl IAudioProcessorTrait for Routing {
             *lock(&self.gain_points) = points.iter().filter(|(_, id, _)| *id == 0).count();
         }
         let reading = seed_probe::block(points.iter().any(|(_, id, _)| *id == 0));
+        let gain: Vec<_> = points
+            .iter()
+            .filter(|(_, id, _)| *id == 0)
+            .map(|&(offset, _, value)| (offset, value))
+            .collect();
         let mut values = crate::frame_values(initial, frames, points);
+        if controller::ramps() {
+            for (frame, value) in values.iter_mut().enumerate() {
+                value[0] = interpolated(initial[0], &gain, frame);
+            }
+        }
         if reading {
             values.fill([seed_probe::READING, 0.0]);
         }
@@ -228,4 +238,19 @@ impl Routing {
             output.silenceFlags = 0;
         }
     }
+}
+
+/// The gain at `frame` moving linearly from the previous block's value, at the sample before
+/// this block, through the queue's `points`, in offset order, and holding after the last.
+fn interpolated(initial: f64, points: &[(usize, f64)], frame: usize) -> f64 {
+    let mut before = (-1.0, initial);
+    for &(offset, value) in points {
+        if offset >= frame {
+            let (start, from) = before;
+            let span = offset as f64 - start;
+            return from + (value - from) * (frame as f64 - start) / span;
+        }
+        before = (offset as f64, value);
+    }
+    before.1
 }

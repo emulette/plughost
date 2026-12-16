@@ -1,6 +1,6 @@
 use super::super::audio_timing::{AudioTiming, DelayBank};
 use super::*;
-use plughost_core::{AudioBusConfig, AudioInputRoute, Layout, SlotAudioConfig};
+use plughost_core::{AudioBusConfig, AudioInputRoute, AutomationEvent, Layout, SlotAudioConfig};
 
 fn bus(id: u64, layout: Layout) -> AudioBusConfig {
     AudioBusConfig::new(id, layout, true)
@@ -42,14 +42,14 @@ fn short_and_long_blocks_clear_silence_and_outputs_and_preserve_f64_routing() {
     for frames in [8, 1, 5, 0, 8] {
         let external = [vec![value; frames]];
         let slot = &mut prepared.slots[0];
-        slot.begin(0, frames, &[]);
+        slot.begin(0, frames, BlockAutomation::default());
         slot.process(
             &external,
             &[],
             frames,
             &mut delays,
             0,
-            |input, output, _| {
+            |input, output, _, _| {
                 assert_eq!(input.len(), 3);
                 assert_eq!(input[0], external[0]);
                 assert_eq!(input[1], external[0]);
@@ -88,8 +88,8 @@ fn prepared_audio_storage_and_channel_views_need_no_processing_allocations() {
         for input in &inputs {
             let frames = input[0].len();
             let slot = &mut prepared.slots[0];
-            slot.begin(0, frames, &[]);
-            slot.process(input, &[], frames, &mut delays, 0, |input, output, _| {
+            slot.begin(0, frames, BlockAutomation::default());
+            slot.process(input, &[], frames, &mut delays, 0, |input, output, _, _| {
                 output[0].copy_from_slice(input[0]);
             });
         }
@@ -135,19 +135,19 @@ fn undelayed_exact_routes_pass_their_source_and_delayed_routes_are_aligned() {
     .unwrap();
     let external = [vec![1.0, 2.0, 3.0, 4.0, 5.0]];
     let (first, second) = prepared.slots.split_at_mut(1);
-    first[0].begin(0, 5, &[]);
-    first[0].process(&external, &[], 5, &mut delays, 0, |input, output, _| {
+    first[0].begin(0, 5, BlockAutomation::default());
+    first[0].process(&external, &[], 5, &mut delays, 0, |input, output, _, _| {
         assert!(std::ptr::eq(input[0], external[0].as_slice()));
         output[0].copy_from_slice(&[6.0, 7.0, 8.0, 9.0, 10.0]);
     });
-    second[0].begin(1, 5, &[]);
+    second[0].begin(1, 5, BlockAutomation::default());
     second[0].process(
         &external,
         &first[0].output,
         5,
         &mut delays,
         1,
-        |input, _, _| {
+        |input, _, _, _| {
             assert!(std::ptr::eq(input[0], first[0].output[0].as_slice()));
             assert_eq!(input[1], [0.0, 0.0, 0.0, 1.0, 2.0]);
         },
@@ -166,16 +166,29 @@ fn dense_automation_keeps_duplicate_order_without_initial_growth() {
             )
         })
         .collect();
+    // Segments take two rooms each; those of another slot are left out.
+    let ramps: Vec<_> = (0..plughost_core::MAX_BLOCK_EVENTS / 2)
+        .map(|index| AutomationRamp::new(index % 2, index as u64, 0, 4, 0.0, 1.0))
+        .collect();
     let counts = allocation::measure(|| {
-        slots[0].begin(0, 1, &[]);
+        slots[0].begin(0, 1, BlockAutomation::default());
         assert!(slots[0].changes.is_empty());
-        slots[0].begin(0, 5, &dense);
+        slots[0].begin(0, 5, BlockAutomation::new(&dense, &[]));
     });
     assert_eq!(counts, [0, 0, 0]);
     assert_eq!(slots[0].changes.len(), dense.len());
     for (actual, expected) in slots[0].changes.iter().zip(&dense) {
         assert_eq!(*actual, expected.change);
     }
+    let counts = allocation::measure(|| slots[0].begin(0, 5, BlockAutomation::new(&[], &ramps)));
+    assert_eq!(counts, [0, 0, 0]);
+    assert!(slots[0].changes.is_empty());
+    assert!(
+        slots[0]
+            .ramps
+            .iter()
+            .eq(ramps.iter().filter(|ramp| ramp.slot == 0))
+    );
 }
 
 fn info(id: u64, direction: AudioDirection, role: AudioBusRole) -> AudioBusInfo {
@@ -290,8 +303,8 @@ fn bypass_block(
     let frames = input.len();
     let external = [input.to_vec()];
     let slot = &mut prepared.slots[0];
-    slot.begin(0, frames, &[]);
-    slot.process(&external, &[], frames, delays, 0, |_, output, _| {
+    slot.begin(0, frames, BlockAutomation::default());
+    slot.process(&external, &[], frames, delays, 0, |_, output, _, _| {
         for channel in output {
             channel.fill(wet);
         }
@@ -408,8 +421,8 @@ fn a_stereo_main_input_is_averaged_into_a_mono_main_output() {
     let mut delays = DelayBank::new(&config, &plan, &dry, &[true]).unwrap();
     let external = [vec![1.0, 0.5], vec![0.0, 0.25]];
     let slot = &mut prepared.slots[0];
-    slot.begin(0, 2, &[]);
-    slot.process(&external, &[], 2, &mut delays, 0, |_, _, _| {});
+    slot.begin(0, 2, BlockAutomation::default());
+    slot.process(&external, &[], 2, &mut delays, 0, |_, _, _, _| {});
     slot.bypass(
         &external,
         &[],
@@ -436,8 +449,8 @@ fn host_bypass_needs_no_processing_allocations() {
         for (index, input) in inputs.iter().enumerate() {
             let frames = input[0].len();
             let slot = &mut prepared.slots[0];
-            slot.begin(0, frames, &[]);
-            slot.process(input, &[], frames, &mut delays, 0, |_, _, _| {});
+            slot.begin(0, frames, BlockAutomation::default());
+            slot.process(input, &[], frames, &mut delays, 0, |_, _, _, _| {});
             slot.bypass(
                 input,
                 &[],

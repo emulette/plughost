@@ -76,18 +76,43 @@ impl SharedAudio {
         automation: &[AutomationEvent],
         events: &Events,
     ) -> io::Result<Submission> {
+        self.write_ramped_input(
+            sequence,
+            frames,
+            input,
+            crate::render::BlockAutomation::new(automation, &[]),
+            events,
+        )
+    }
+
+    /// [`SharedAudio::write_input`] with ramp segments, each of which takes the room of two
+    /// points.
+    pub fn write_ramped_input<T: crate::Sample>(
+        &mut self,
+        sequence: u64,
+        frames: usize,
+        input: &[&[T]],
+        automation: crate::render::BlockAutomation<'_>,
+        events: &Events,
+    ) -> io::Result<Submission> {
         self.check_source(input, self.descriptor.config.input_channels, frames)?;
-        if crate::event::validate_event_budget(automation.len(), events).is_err() {
+        let records = automation
+            .ramps
+            .len()
+            .checked_mul(2)
+            .and_then(|ramps| ramps.checked_add(automation.points.len()))
+            .ok_or_else(|| invalid(BLOCK))?;
+        if crate::event::validate_event_budget(records, events).is_err() {
             return Err(invalid(BLOCK));
         }
         self.write_pcm(self.layout.input, input);
-        self.write_automation(automation);
+        self.write_automation(automation.points, automation.ramps);
         self.write_events(self.layout.input_events, events);
         Ok(Submission {
             generation: self.descriptor.generation,
             sequence,
             frames,
-            automation: automation.len(),
+            automation: records,
             events: events.len(),
         })
     }
@@ -109,7 +134,28 @@ impl SharedAudio {
             submission.frames,
             scratch,
         )?;
-        self.read_automation(submission.automation, automation)?;
+        self.read_automation(submission.automation, automation, None)?;
+        self.read_events(self.layout.input_events, submission.events, events, None)
+    }
+
+    /// [`SharedAudio::read_input`] that also takes ramp segments, into `ramps`, whose reserved
+    /// room bounds them.
+    pub fn read_ramped_input<T: crate::Sample>(
+        &mut self,
+        submission: Submission,
+        scratch: &mut [Vec<T>],
+        automation: &mut Vec<AutomationEvent>,
+        ramps: &mut Vec<AutomationRamp>,
+        events: &mut Events,
+    ) -> io::Result<()> {
+        self.check_submission(submission)?;
+        self.read_pcm(
+            self.layout.input,
+            self.descriptor.config.input_channels,
+            submission.frames,
+            scratch,
+        )?;
+        self.read_automation(submission.automation, automation, Some(ramps))?;
         self.read_events(self.layout.input_events, submission.events, events, None)
     }
 

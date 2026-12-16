@@ -275,6 +275,16 @@ impl Host {
                     _ => unreachable!(),
                 }
             }
+            Request::TakeRamps { targets } => {
+                self.collect_parameter_events();
+                // The processing thread, which may be the realtime worker, fills the answer's
+                // room without allocating.
+                let answer = Vec::with_capacity(targets.len());
+                match self.processing.request(Command::TakeRamps(targets, answer)) {
+                    Command::TakeRamps(_, taken) => Response::RampsTaken(taken),
+                    _ => unreachable!(),
+                }
+            }
             Request::SetParameter { slot, id, value } => self.with_slot(slot, |plugin| {
                 plugin.set_parameter(id, value)?;
                 Ok(Response::Done)

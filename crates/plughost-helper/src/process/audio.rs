@@ -123,11 +123,30 @@ macro_rules! wire_sample {
 wire_sample!(f32, process_audio_f32, complete_f32);
 wire_sample!(f64, process_audio_f64, complete_f64);
 
+/// Whether `slot` takes the ramps of parameter `id` as segments: its processor takes them, and
+/// the parameter is automatable and continuous.
+pub(super) fn takes_ramps(
+    processors: &[Box<dyn BlockProcessor>],
+    parameters: &[super::Parameters],
+    slot: usize,
+    id: u64,
+) -> bool {
+    processors
+        .get(slot)
+        .is_some_and(|processor| processor.takes_ramps())
+        && parameters
+            .get(slot)
+            .and_then(|parameters| parameters.get(id).ok())
+            .is_some_and(|info| {
+                info.flags.automatable && !info.flags.discrete && info.step_count == 0
+            })
+}
+
 pub(super) fn process(
     pipeline: &mut Pipeline,
     input: &AudioSamples,
     context: &plughost_core::BlockContext,
-    automation: &[plughost_core::AutomationEvent],
+    automation: plughost_core::render::BlockAutomation<'_>,
     events: &Events,
     sink: &mut dyn Sink,
 ) -> io::Result<()> {
@@ -143,12 +162,33 @@ pub(super) fn process(
             Failed::Host(FailureKind::Processing, crate::errors::EVENT_RESYNC),
         );
     }
-    for event in automation {
+    for event in automation.points {
         let result = pipeline.parameters[event.slot]
             .get(event.change.id)
             .and_then(|info| info.change_value(&event.change));
         if let Err(error) = result {
             return sink.reject(Some(event.slot), error);
+        }
+    }
+    // Only a slot that took a ramp's parameter gets its segments, as `TakeRamps` answered.
+    for ramp in automation.ramps {
+        let fits = takes_ramps(
+            &pipeline.processors,
+            &pipeline.parameters,
+            ramp.slot,
+            ramp.id,
+        ) && ramp.start <= ramp.end
+            && ramp.end < context.frames
+            && [ramp.from, ramp.to].iter().all(|&value| {
+                pipeline.parameters[ramp.slot]
+                    .get(ramp.id)
+                    .and_then(|info| {
+                        info.change_value(&plughost_core::ParameterChange::new(ramp.id, 0, value))
+                    })
+                    .is_ok()
+            });
+        if !fits {
+            return sink.reject(Some(ramp.slot), InputError::Automation);
         }
     }
     let step = super::bypass::step(config.sample_rate);
@@ -235,7 +275,7 @@ fn run<S: WireSample>(
     state: AudioState<'_, S>,
     input: &[Vec<S>],
     context: &plughost_core::BlockContext,
-    automation: &[plughost_core::AutomationEvent],
+    automation: plughost_core::render::BlockAutomation<'_>,
     events: &Events,
     sink: &mut dyn Sink,
 ) -> io::Result<()> {
@@ -250,7 +290,17 @@ fn run<S: WireSample>(
     let event_buffers = &mut *state.event_buffers;
     event_buffers.refused.fill(0);
     for (slot, processor) in state.processors.iter().enumerate() {
-        let slot_automation = automation.iter().filter(|event| event.slot == slot).count();
+        // A segment takes the room of its two ends.
+        let slot_automation = automation
+            .points
+            .iter()
+            .filter(|event| event.slot == slot)
+            .count()
+            + 2 * automation
+                .ramps
+                .iter()
+                .filter(|ramp| ramp.slot == slot)
+                .count();
         if let Err(error) = state.events_plan.gather(
             slot,
             events,
@@ -279,7 +329,8 @@ fn run<S: WireSample>(
                 context.frames,
                 state.delays,
                 slot,
-                |inputs, outputs, changes| {
+                |inputs, outputs, changes, ramps| {
+                    processor.stage_ramps(ramps)?;
                     S::call(
                         processor.as_ref(),
                         context,

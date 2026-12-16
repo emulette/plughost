@@ -129,6 +129,7 @@ package "$root/target/release/libplughost_test_routing.dylib" plughost-test-rout
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-strict vst3
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-no-controller vst3
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-forgets-bypass vst3
+package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-ramps vst3
 
 if [ "${1:-}" = --no-sdk-samples ]; then
     echo "$out"

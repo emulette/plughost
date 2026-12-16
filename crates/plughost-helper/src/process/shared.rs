@@ -4,6 +4,7 @@ use std::io;
 
 use plughost_core::ipc::shared::{Descriptor, SharedAudio, Submission, transfer};
 use plughost_core::ipc::{AudioSamples, Response};
+use plughost_core::render::{AutomationRamp, BlockAutomation};
 use plughost_core::{
     AutomationEvent, BlockContext, Events, Failure, FailureKind, InputError, MAX_BLOCK_EVENTS,
 };
@@ -15,6 +16,7 @@ pub(crate) struct Transport {
     memory: SharedAudio,
     input: AudioSamples,
     automation: Vec<AutomationEvent>,
+    ramps: Vec<AutomationRamp>,
     events: Events,
 }
 
@@ -32,6 +34,8 @@ impl Transport {
             memory,
             input,
             automation: Vec::with_capacity(MAX_BLOCK_EVENTS),
+            // A segment takes the room of two points.
+            ramps: Vec::with_capacity(MAX_BLOCK_EVENTS / 2),
             events: Events::for_block(),
         })
     }
@@ -57,16 +61,18 @@ pub(super) fn process(
     };
     let result = (|| {
         let read = match &mut transport.input {
-            AudioSamples::F32(input) => transport.memory.read_input(
+            AudioSamples::F32(input) => transport.memory.read_ramped_input(
                 submission,
                 input,
                 &mut transport.automation,
+                &mut transport.ramps,
                 &mut transport.events,
             ),
-            AudioSamples::F64(input) => transport.memory.read_input(
+            AudioSamples::F64(input) => transport.memory.read_ramped_input(
                 submission,
                 input,
                 &mut transport.automation,
+                &mut transport.ramps,
                 &mut transport.events,
             ),
         };
@@ -82,7 +88,7 @@ pub(super) fn process(
             pipeline,
             &transport.input,
             context,
-            &transport.automation,
+            BlockAutomation::new(&transport.automation, &transport.ramps),
             &transport.events,
             &mut completion,
         )

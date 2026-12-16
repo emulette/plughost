@@ -83,6 +83,85 @@ fn overlapping_ramps_points_and_duplicates_keep_samples() {
     }
 }
 
+#[test]
+#[ignore = "needs helper and routing CLAP fixture"]
+fn ramps_a_slot_does_not_take_as_segments_still_go_as_points() {
+    let ramps = [
+        AutomationRamp::new(0, 0, 0, 8191, 0.0, 1.0),
+        AutomationRamp::new(1, 0, 100, 3000, 1.0, 0.0),
+    ];
+    let input = vec![1.0f32; 8192];
+    let render = |schedule: &RenderSchedule<'_>| {
+        let mut chain = spawn(&[reference(PluginFormat::Clap), reference(PluginFormat::Clap)]);
+        let config = chain
+            .main_bus_config(48_000.0, 512, Layout::Stereo, &[Layout::Stereo; 2])
+            .unwrap();
+        chain.prepare_audio(&config).unwrap();
+        render_with_schedule(
+            &mut chain,
+            &[&input, &input],
+            input.len(),
+            &Events::new(),
+            &RenderOptions::new(TailPolicy::Reported, 0.0),
+            schedule,
+        )
+    };
+    let schedule = RenderSchedule::default().with_ramps(&ramps);
+    assert_eq!(
+        render(&schedule.with_native_ramps(true)).unwrap().channels,
+        render(&schedule).unwrap().channels
+    );
+    // A segment reaches only a slot that took its ramp, a CLAP plugin's none; the chain refuses
+    // one that does not fit the block, or that comes before an earlier one.
+    let mut chain = spawn(&[reference(PluginFormat::Clap)]);
+    let config = chain
+        .main_bus_config(48_000.0, 64, Layout::Stereo, &[Layout::Stereo])
+        .unwrap();
+    chain.prepare_audio(&config).unwrap();
+    let mut process = |segments: &[AutomationRamp]| {
+        let (mut left, mut right) = ([0.0f32; 64], [0.0f32; 64]);
+        Process::<f32>::process_ramped(
+            &mut chain,
+            &BlockContext::new(64),
+            &[&[0.0; 64], &[0.0; 64]],
+            &mut [&mut left, &mut right],
+            BlockAutomation::new(&[], segments),
+            &Events::new(),
+            &mut Events::for_block(),
+        )
+    };
+    let segment = |start, end| AutomationRamp::new(0, 0, start, end, 0.0, 1.0);
+    assert!(matches!(
+        process(&[segment(0, 63)]),
+        Err(Error::Input {
+            slot: Some(0),
+            error: InputError::Automation
+        })
+    ));
+    for segments in [&[segment(0, 64)][..], &[segment(10, 20), segment(0, 5)]] {
+        assert!(matches!(
+            process(segments),
+            Err(Error::Input {
+                slot: None,
+                error: InputError::Automation
+            })
+        ));
+    }
+    // A ramp of a slot the chain does not have is refused, not taken.
+    let missing = [AutomationRamp::new(2, 0, 0, 10, 0.0, 1.0)];
+    assert!(matches!(
+        render(
+            &RenderSchedule::default()
+                .with_ramps(&missing)
+                .with_native_ramps(true)
+        ),
+        Err(Error::Input {
+            slot: Some(2),
+            error: InputError::Slot
+        })
+    ));
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "needs the helper and Apple AUDelay"]
@@ -243,6 +322,66 @@ fn a_parameter_that_takes_no_modulation_refuses_it() {
                 }
             ),
             "{format:?}: {error:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs helper and the routing-ramps fixture (.ps1 or .sh build scripts)"]
+fn a_vst3_plugin_takes_a_ramp_as_one_segment_per_block_and_follows_it_exactly() {
+    let plugin = support::fixture(
+        PluginFormat::Vst3,
+        "plughost-test-routing-ramps",
+        "706C7567686F7374526F7574696E6701",
+    );
+    let ramp = [AutomationRamp::new(0, 0, 100, 4095, 0.2, 0.9)];
+    let input = vec![1.0f32; 4096];
+    // The gain holds its value until the ramp jumps from another.
+    let gain = |frame: usize| match frame {
+        0..100 => 0.5,
+        _ => 0.2 + 0.7 * (frame as f64 - 100.0) / 3995.0,
+    };
+    for native in [true, false] {
+        let mut chain = spawn(std::slice::from_ref(&plugin));
+        let config = chain
+            .main_bus_config(48_000.0, 512, Layout::Stereo, &[Layout::Stereo])
+            .unwrap();
+        chain.prepare_audio(&config).unwrap();
+        chain.set_parameter(0, 0, 0.5).unwrap();
+        let result = render_with_schedule(
+            &mut chain,
+            &[&input, &input],
+            input.len(),
+            &Events::new(),
+            &RenderOptions::new(TailPolicy::Reported, 0.0),
+            &RenderSchedule::default()
+                .with_ramps(&ramp)
+                .with_native_ramps(native),
+        )
+        .unwrap();
+        for channel in &result.channels {
+            for (frame, &sample) in channel.iter().enumerate() {
+                assert!(
+                    (f64::from(sample) - gain(frame)).abs() < 1e-6,
+                    "native {native}, frame {frame}: {sample} != {}",
+                    gain(frame)
+                );
+            }
+        }
+        // The last block brought the segment's two ends, or a point at each of its 512 samples;
+        // the fixture reports the count in hundredths, which a normalized value holds up to 1.
+        let points = chain
+            .parameters(0)
+            .unwrap()
+            .into_iter()
+            .find(|(parameter, _)| parameter.id == 2)
+            .unwrap()
+            .1
+            .unwrap();
+        let expected = if native { 0.02 } else { 1.0 };
+        assert!(
+            (points - expected).abs() < 1e-9,
+            "native {native}: {points}"
         );
     }
 }

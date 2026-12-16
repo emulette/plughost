@@ -569,6 +569,31 @@ pub trait BlockProcessor: sealed::Sealed + Send {
     fn set_mpe_zones(&self, zones: &MpeZones) {
         let _ = zones;
     }
+    /// Whether [`BlockProcessor::stage_ramps`] takes ramp segments of the plugin's continuous
+    /// parameters, which its format interpolates between the two ends of each. For the plughost
+    /// helper only, outside semver.
+    #[doc(hidden)]
+    fn takes_ramps(&self) -> bool {
+        false
+    }
+    /// Gives the next block, the next call of [`Self::process_audio_f32`] or
+    /// [`Self::process_audio_f64`], ramp segments beside its points, as a render gives them to
+    /// [`plughost_core::render::Process::process_ramped`]; each segment's slot is ignored. That
+    /// block takes them whether it succeeds or fails. For the plughost helper only, outside
+    /// semver.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `FailureKind::InvalidInput` for segments a processor that does not
+    /// [take them](Self::takes_ramps) is given.
+    #[doc(hidden)]
+    fn stage_ramps(&self, ramps: &[plughost_core::render::AutomationRamp]) -> Result<(), Error> {
+        if ramps.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::from(plughost_core::InputError::Automation))
+        }
+    }
 }
 
 /// The MPE zones a processor's event inputs follow, from [`BlockProcessor::mpe_zones`]. For the
@@ -850,6 +875,13 @@ impl BlockProcessor for vst3::Processor {
     }
     fn defer_restart(&self, deferred: bool) {
         vst3::Processor::defer_restart(self, deferred);
+    }
+    /// VST3 plugins interpolate between the points of a parameter's queue.
+    fn takes_ramps(&self) -> bool {
+        true
+    }
+    fn stage_ramps(&self, ramps: &[plughost_core::render::AutomationRamp]) -> Result<(), Error> {
+        Ok(vst3::Processor::stage_ramps(self, ramps)?)
     }
     fn set_midi_learn(&self, enabled: bool) {
         vst3::Processor::set_midi_learn(self, enabled);

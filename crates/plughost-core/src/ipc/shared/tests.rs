@@ -503,3 +503,105 @@ fn a_peer_cannot_shrink_the_shared_memory() {
     .unwrap();
     assert_eq!(audio, [vec![0.25; 8], vec![0.5; 8]]);
 }
+
+#[test]
+fn ramp_segments_cross_as_pairs_of_records_in_the_points_budget() {
+    let (mut owner, mut peer) = pair(SampleFormat::F32);
+    let input = [&[0.0f32; 8][..]; 2];
+    let mut audio = vec![vec![0.0; 8]; 2];
+    let mut points = Vec::with_capacity(MAX_BLOCK_EVENTS);
+    let mut ramps = Vec::with_capacity(MAX_BLOCK_EVENTS / 2);
+    let mut events = Events::for_block();
+    let expected_points = automation();
+    let expected_ramps = [
+        AutomationRamp::new(1, u64::MAX, 0, 7, 0.25, 1.0 / 3.0),
+        AutomationRamp::new(0, 7, 5, 5, 0.5, 0.5),
+    ];
+    let submission = owner
+        .write_ramped_input::<f32>(
+            1,
+            8,
+            &input,
+            crate::render::BlockAutomation::new(&expected_points, &expected_ramps),
+            &Events::new(),
+        )
+        .unwrap();
+    assert_eq!(submission.automation, expected_points.len() + 4);
+    peer.read_ramped_input::<f32>(submission, &mut audio, &mut points, &mut ramps, &mut events)
+        .unwrap();
+    assert_eq!(points, expected_points);
+    assert_eq!(ramps, expected_ramps);
+    // A reader without room for segments refuses them.
+    assert!(
+        peer.read_input::<f32>(submission, &mut audio, &mut points, &mut events)
+            .is_err()
+    );
+    let mut small = Vec::with_capacity(1);
+    assert!(
+        peer.read_ramped_input::<f32>(submission, &mut audio, &mut points, &mut small, &mut events)
+            .is_err()
+    );
+    // An end that does not match its start, comes before it or is a modulation, or a start
+    // without an end, is refused.
+    let start = owner.layout.automation + expected_points.len() * AUTOMATION_BYTES;
+    let end = start + AUTOMATION_BYTES;
+    for (offset, corrupt) in [
+        (end + 8, 6),
+        (end, 1 << RAMP_BIT),
+        (start + 16, 8),
+        (start, 1 | 1 << RAMP_BIT | 1 << MODULATION_BIT),
+        (end, 1 | 1 << RAMP_BIT | 1 << MODULATION_BIT),
+    ] {
+        let kept = owner.load(offset);
+        owner.store(offset, corrupt);
+        assert!(
+            peer.read_ramped_input::<f32>(
+                submission,
+                &mut audio,
+                &mut points,
+                &mut ramps,
+                &mut events
+            )
+            .is_err(),
+            "{offset} {corrupt:#x}"
+        );
+        owner.store(offset, kept);
+    }
+    let cut = Submission {
+        automation: expected_points.len() + 1,
+        ..submission
+    };
+    assert!(
+        peer.read_ramped_input::<f32>(cut, &mut audio, &mut points, &mut ramps, &mut events)
+            .is_err()
+    );
+    // Each segment takes the room of two points.
+    let full = vec![AutomationRamp::new(0, 1, 0, 7, 0.0, 1.0); MAX_BLOCK_EVENTS / 2];
+    let point = [AutomationEvent::new(
+        0,
+        crate::ParameterChange::new(2, 0, 0.0),
+    )];
+    let submission = owner
+        .write_ramped_input::<f32>(
+            2,
+            8,
+            &input,
+            crate::render::BlockAutomation::new(&[], &full),
+            &Events::new(),
+        )
+        .unwrap();
+    peer.read_ramped_input::<f32>(submission, &mut audio, &mut points, &mut ramps, &mut events)
+        .unwrap();
+    assert_eq!(ramps, full);
+    assert!(
+        owner
+            .write_ramped_input::<f32>(
+                3,
+                8,
+                &input,
+                crate::render::BlockAutomation::new(&point, &full),
+                &Events::new(),
+            )
+            .is_err()
+    );
+}

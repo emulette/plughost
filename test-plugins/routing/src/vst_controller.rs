@@ -55,6 +55,12 @@ pub(super) fn no_controller() -> bool {
     module_stem() == "plughost-test-routing-no-controller"
 }
 
+/// Whether this copy of the fixture is the `routing-ramps` bundle, whose gain moves linearly
+/// between the points of its queue, as VST3 lets a plugin, rather than stepping at each point.
+pub(super) fn ramps() -> bool {
+    module_stem() == "plughost-test-routing-ramps"
+}
+
 #[cfg(target_os = "macos")]
 fn module_path() -> String {
     // SAFETY: `dladdr` fills `info` for an address inside this loaded image, and `dli_fname` is a

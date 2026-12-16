@@ -94,6 +94,9 @@ pub(crate) struct Prepared {
     values_generation: u32,
     /// The block's validated automation: parameter index, offset, value.
     automation: Vec<(usize, i32, f64)>,
+    /// The next block's validated ramp segments, in start order: parameter index, first and
+    /// last offset, and the values there. Cleared by that block.
+    segments: Vec<(usize, i32, i32, f64, f64)>,
     /// Translated block inputs, reused after their native event count has been checked.
     inputs: Vec<(usize, NativeInput)>,
     /// The staged block's MIDI system messages, which VST3 has no event for.
@@ -139,6 +142,26 @@ impl Held {
     fn hold_before(self, position: i64, offset: i32) -> Option<(i32, f64)> {
         let queued_before = self.block == position && self.offset >= offset - 1;
         (offset > 0 && !self.value.is_nan() && !queued_before).then_some((offset - 1, self.value))
+    }
+
+    /// The points of a segment from `from` at offset `first` to `to` at `last` of the block at
+    /// `position`, a point when they are one offset: the hold [`Held::hold_before`] gives, the
+    /// start and the end. No hold comes before the end, which the plugin reaches by
+    /// interpolating from the start, and no two points share an offset, where a queue would keep
+    /// only one.
+    fn segment(
+        self,
+        position: i64,
+        first: i32,
+        last: i32,
+        from: f64,
+        to: f64,
+    ) -> [Option<(i32, f64)>; 3] {
+        [
+            self.hold_before(position, first),
+            Some((first, from)),
+            (last > first).then_some((last, to)),
+        ]
     }
 }
 
@@ -229,7 +252,8 @@ impl Engine {
         let buffers = AudioBuffers::new(&audio_buses, config.sample_format, config.max_block_size)?;
         let limit = plughost_core::MAX_BLOCK_EVENTS;
         // Pending edits and the block's inputs each take up to `limit` parameters. Inputs after
-        // the start of the block take a second point that holds the previous value until them.
+        // the start of the block take a second point that holds the previous value until them;
+        // a segment, which takes the room of two inputs, takes at most three points.
         let changes = ComWrapper::new(ParameterChanges::new(2 * limit, 3 * limit)?);
         let output_changes = ComWrapper::new(ParameterChanges::latest(limit)?);
         // A note off or an expression without an ID becomes one event per note on its key.
@@ -238,6 +262,8 @@ impl Engine {
         let counted = InputNotes::new()?;
         let output_events = ComWrapper::new(OutputEventList::new()?);
         let automation = scratch(limit)?;
+        // A segment takes the room of two points.
+        let segments = scratch(limit / 2)?;
         let queued = scratch(2 * limit)?;
         let inputs = scratch(2 * limit)?;
         let mut setup = ProcessSetup {
@@ -303,6 +329,7 @@ impl Engine {
             taken: 0,
             values_generation: instance.handler.values_generation(),
             automation,
+            segments,
             inputs,
             undelivered_system: 0,
             changes,
@@ -388,9 +415,80 @@ impl Engine {
         Ok(())
     }
 
-    /// Processes one block; `produced` receives the plugin's output events in offset order, on
-    /// their event bus indices.
+    /// Processes one block, with the segments staged for it; `produced` receives the plugin's
+    /// output events in offset order, on their event bus indices.
     pub fn process<S: Sample>(
+        &mut self,
+        context: &plughost_core::BlockContext,
+        input: &[&[S]],
+        output: &mut [&mut [S]],
+        changes: &[ParameterChange],
+        events: &plughost_core::Events,
+        produced: &mut plughost_core::Events,
+    ) -> Result<(), Vst3Error> {
+        let result = self.process_block(context, input, output, changes, events, produced);
+        if let Some(prepared) = &mut self.prepared {
+            prepared.segments.clear();
+        }
+        result
+    }
+
+    /// Stages ramp segments for the next block (see `BlockProcessor::stage_ramps`), validated
+    /// as its points are.
+    pub fn stage_ramps(
+        &mut self,
+        ramps: &[plughost_core::render::AutomationRamp],
+    ) -> Result<(), Vst3Error> {
+        if let Some(prepared) = &mut self.prepared {
+            prepared.segments.clear();
+        }
+        if ramps.is_empty() {
+            return Ok(());
+        }
+        let prepared = self.prepared.as_mut().ok_or(Vst3Error::NotPrepared)?;
+        let staged = Self::stage_segments(prepared, ramps);
+        if staged.is_err() {
+            prepared.segments.clear();
+        }
+        staged
+    }
+
+    /// Stages `ramps`, in start order, as [`Engine::stage_ramps`] does.
+    fn stage_segments(
+        prepared: &mut Prepared,
+        ramps: &[plughost_core::render::AutomationRamp],
+    ) -> Result<(), Vst3Error> {
+        if ramps.len() > prepared.segments.capacity() {
+            return Err(Vst3Error::Input(plughost_core::InputError::EventCapacity));
+        }
+        for ramp in ramps {
+            let index = prepared.parameters.index(ramp.id).ok_or(Vst3Error::Input(
+                plughost_core::InputError::UnknownParameter { id: ramp.id },
+            ))?;
+            let info = prepared.parameters.info(index);
+            let value = |offset: usize, value: f64| {
+                info.change_value(&ParameterChange::new(ramp.id, offset, value))
+                    .map_err(Vst3Error::Input)
+            };
+            let (from, to) = (value(ramp.start, ramp.from)?, value(ramp.end, ramp.to)?);
+            let offset = |offset: usize| {
+                i32::try_from(offset)
+                    .map_err(|_| Vst3Error::Input(plughost_core::InputError::Automation))
+            };
+            let (first, last) = (offset(ramp.start)?, offset(ramp.end)?);
+            let ordered = prepared
+                .segments
+                .last()
+                .is_none_or(|&(_, previous, ..)| previous <= first);
+            if first > last || !ordered {
+                return Err(Vst3Error::Input(plughost_core::InputError::Automation));
+            }
+            prepared.segments.push((index, first, last, from, to));
+        }
+        Ok(())
+    }
+
+    fn process_block<S: Sample>(
         &mut self,
         context: &plughost_core::BlockContext,
         input: &[&[S]],
@@ -414,10 +512,11 @@ impl Engine {
                 plughost_core::InputError::AudioSampleFormat,
             ));
         }
+        // A segment takes the room of its two ends.
         plughost_core::internal::validate_block(
             context,
             prepared.config.sample_rate,
-            changes.len(),
+            changes.len() + 2 * prepared.segments.len(),
             events,
             |port| prepared.event_inputs.get(port).copied().unwrap_or(false),
         )
@@ -432,7 +531,12 @@ impl Engine {
         ) {
             return Err(Vst3Error::Input(plughost_core::InputError::AudioBuffers));
         }
-        if !plughost_core::internal::changes_fit(changes, frames) {
+        if !plughost_core::internal::changes_fit(changes, frames)
+            || prepared
+                .segments
+                .iter()
+                .any(|&(_, _, last, ..)| last as usize >= frames)
+        {
             return Err(Vst3Error::Input(plughost_core::InputError::Automation));
         }
         if frames == 0 {
@@ -662,6 +766,13 @@ impl Processor {
         lock(&self.engine).process(context, input, output, changes, events, produced)
     }
 
+    pub(crate) fn stage_ramps(
+        &self,
+        ramps: &[plughost_core::render::AutomationRamp],
+    ) -> Result<(), Vst3Error> {
+        lock(&self.engine).stage_ramps(ramps)
+    }
+
     pub(crate) fn timing(&self) -> Result<PluginTiming, Vst3Error> {
         lock(&self.engine).timing()
     }
@@ -835,15 +946,10 @@ impl Prepared {
     /// offsets. Controllers the MIDI mapping does not assign go to `learn`, which queues them
     /// while enabled.
     fn push_inputs(&mut self, changes: &mut ParameterInput<'_>, learn: Option<&LiveControllers>) {
-        let mut staged = 0;
+        let mut staged = (0, 0);
         for input in 0..self.inputs.len() {
             let (event_offset, event) = self.inputs[input];
-            while let Some(&(index, offset, value)) = self.automation.get(staged)
-                && offset as usize <= event_offset
-            {
-                self.push_point(changes, index, offset, value);
-                staged += 1;
-            }
+            self.push_automation(changes, &mut staged, Some(event_offset));
             match event {
                 NativeInput::Note(note) => self.push_note(note),
                 NativeInput::KeyExpression(expression, channel, pitch) => {
@@ -878,9 +984,34 @@ impl Prepared {
         if let Some(mpe) = &mut self.mpe {
             mpe.commit();
         }
-        while let Some(&(index, offset, value)) = self.automation.get(staged) {
-            self.push_point(changes, index, offset, value);
-            staged += 1;
+        self.push_automation(changes, &mut staged, None);
+    }
+
+    /// Queues the staged points and segments from `staged`, the next of each, up to offset
+    /// `until`, in offset order; a point goes before a segment that starts at its offset.
+    fn push_automation(
+        &mut self,
+        changes: &mut ParameterInput<'_>,
+        staged: &mut (usize, usize),
+        until: Option<usize>,
+    ) {
+        let within = |offset: i32| until.is_none_or(|until| offset as usize <= until);
+        loop {
+            let point = self.automation.get(staged.0).copied();
+            let segment = self.segments.get(staged.1).copied();
+            match (point, segment) {
+                (Some((index, offset, value)), segment)
+                    if within(offset) && segment.is_none_or(|(_, first, ..)| offset <= first) =>
+                {
+                    self.push_point(changes, index, offset, value);
+                    staged.0 += 1;
+                }
+                (_, Some((index, first, last, from, to))) if within(first) => {
+                    self.push_segment(changes, index, first, last, from, to);
+                    staged.1 += 1;
+                }
+                _ => break,
+            }
         }
     }
 
@@ -1003,6 +1134,20 @@ impl Prepared {
         offset: i32,
         value: f64,
     ) {
+        self.push_segment(changes, index, offset, offset, value, value);
+    }
+
+    /// Queues a segment from `from` at offset `first` to `to` at `last`, which the plugin
+    /// interpolates between, as [`Held::segment`] places its points.
+    fn push_segment(
+        &mut self,
+        changes: &mut ParameterInput<'_>,
+        index: usize,
+        first: i32,
+        last: i32,
+        from: f64,
+        to: f64,
+    ) {
         let id = self.parameters.native_id(index);
         let held = self.held[index];
         let queue = held.queue.or_else(|| {
@@ -1012,19 +1157,29 @@ impl Prepared {
             }
             queue
         });
+        // A segment queues its end as it starts; an input inside it, such as a mapped
+        // controller, leaves the value the queue ends with.
+        let ended_later = held.block == self.position && held.offset > last;
         if let Some(queue) = queue {
-            if let Some((hold, previous)) = held.hold_before(self.position, offset) {
-                changes.push_at(queue, hold, previous);
+            for (offset, value) in held
+                .segment(self.position, first, last, from, to)
+                .into_iter()
+                .flatten()
+            {
+                changes.push_at(queue, offset, value);
             }
-            changes.push_at(queue, offset, value);
+        }
+        if ended_later {
+            self.held[index].queue = queue;
+            return;
         }
         self.held[index] = Held {
-            value,
+            value: to,
             block: self.position,
-            offset,
+            offset: last,
             queue,
         };
-        self.parameters.hand_to_controller(index, value, false);
+        self.parameters.hand_to_controller(index, to, false);
     }
 
     /// Hands the processor's output parameter values to the controller and counts output events

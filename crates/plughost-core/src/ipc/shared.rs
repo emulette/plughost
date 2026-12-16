@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
 
+use crate::render::AutomationRamp;
 use crate::{
     AutomationEvent, Event, EventData, Events, ExpressionKind, MAX_AUDIO_CHANNELS,
     MAX_BLOCK_EVENTS, MAX_BLOCK_SYSEX_BYTES, Note, NoteExpression, SampleFormat,
@@ -39,6 +40,9 @@ const AUTOMATION_BYTES: usize = 32;
 /// The bit of an automation point's slot word that marks a modulation; no chain has that many
 /// slots.
 const MODULATION_BIT: u32 = 63;
+/// The bit of an automation record's slot word that marks the two records of a ramp segment, its
+/// start and then its end, on the same parameter.
+const RAMP_BIT: u32 = 62;
 /// One event record, four words: the offset; the port, with the kind, channel, key and
 /// expression above it; the note ID plus one, or 0 without one; and the payload: the MIDI bytes,
 /// the system exclusive start and length in the region's arena, the velocity, or the value.
@@ -76,6 +80,7 @@ pub struct Descriptor {
 
 /// A bounded input submission. Transport position remains in the small control notification.
 /// `sequence` pairs a response with its request; the slots themselves are not versioned.
+/// `automation` counts automation records: a point takes one, a ramp segment two.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Submission {
     pub generation: u64,
@@ -287,16 +292,29 @@ impl SharedAudio {
         Ok(())
     }
 
-    fn write_automation(&self, automation: &[AutomationEvent]) {
-        for (index, event) in automation.iter().enumerate() {
+    /// Writes the points, then each ramp segment as two records: its start and its end.
+    fn write_automation(&self, automation: &[AutomationEvent], ramps: &[AutomationRamp]) {
+        let record = |index: usize, slot: u64, id: u64, at: usize, value: f64| {
             let offset = self.layout.automation + index * AUTOMATION_BYTES;
-            self.store(
-                offset,
+            self.store(offset, slot);
+            self.store(offset + 8, id);
+            self.store(offset + 16, at as u64);
+            self.store(offset + 24, value.to_bits());
+        };
+        for (index, event) in automation.iter().enumerate() {
+            record(
+                index,
                 event.slot as u64 | u64::from(event.change.modulation) << MODULATION_BIT,
+                event.change.id,
+                event.change.offset,
+                event.change.value,
             );
-            self.store(offset + 8, event.change.id);
-            self.store(offset + 16, event.change.offset as u64);
-            self.store(offset + 24, event.change.value.to_bits());
+        }
+        for (index, ramp) in ramps.iter().enumerate() {
+            let slot = ramp.slot as u64 | 1 << RAMP_BIT;
+            let index = automation.len() + 2 * index;
+            record(index, slot, ramp.id, ramp.start, ramp.from);
+            record(index + 1, slot, ramp.id, ramp.end, ramp.to);
         }
     }
 
@@ -362,28 +380,61 @@ impl SharedAudio {
         }
     }
 
+    /// Reads the points into `automation`, and the ramp segments into `ramps`; without
+    /// `ramps`, a segment fails the read.
     fn read_automation(
         &self,
         count: usize,
         automation: &mut Vec<AutomationEvent>,
+        mut ramps: Option<&mut Vec<AutomationRamp>>,
     ) -> io::Result<()> {
         if automation.capacity() < count {
             return Err(invalid(BLOCK));
         }
         automation.clear();
-        for index in 0..count {
+        if let Some(ramps) = ramps.as_deref_mut() {
+            ramps.clear();
+        }
+        let record = |index: usize| -> io::Result<(u64, u64, usize, f64)> {
             let offset = self.layout.automation + index * AUTOMATION_BYTES;
-            let slot = self.load(offset);
-            automation.push(AutomationEvent {
-                slot: usize::try_from(slot & !(1 << MODULATION_BIT))
-                    .map_err(|_| invalid(EVENTS))?,
-                change: crate::ParameterChange {
-                    id: self.load(offset + 8),
-                    offset: usize::try_from(self.load(offset + 16)).map_err(|_| invalid(EVENTS))?,
-                    value: f64::from_bits(self.load(offset + 24)),
-                    modulation: slot >> MODULATION_BIT != 0,
-                },
-            });
+            Ok((
+                self.load(offset),
+                self.load(offset + 8),
+                usize::try_from(self.load(offset + 16)).map_err(|_| invalid(EVENTS))?,
+                f64::from_bits(self.load(offset + 24)),
+            ))
+        };
+        let slot_of = |word: u64| {
+            usize::try_from(word & !(1 << MODULATION_BIT | 1 << RAMP_BIT))
+                .map_err(|_| invalid(EVENTS))
+        };
+        let mut index = 0;
+        while index < count {
+            let (word, id, at, value) = record(index)?;
+            if word >> RAMP_BIT & 1 == 0 {
+                automation.push(AutomationEvent {
+                    slot: slot_of(word)?,
+                    change: crate::ParameterChange {
+                        id,
+                        offset: at,
+                        value,
+                        modulation: word >> MODULATION_BIT != 0,
+                    },
+                });
+                index += 1;
+                continue;
+            }
+            let ramps = ramps.as_deref_mut().ok_or_else(|| invalid(EVENTS))?;
+            if index + 1 >= count || ramps.len() == ramps.capacity() || word >> MODULATION_BIT != 0
+            {
+                return Err(invalid(EVENTS));
+            }
+            let (end_word, end_id, end, to) = record(index + 1)?;
+            if end_word != word || end_id != id || end < at {
+                return Err(invalid(EVENTS));
+            }
+            ramps.push(AutomationRamp::new(slot_of(word)?, id, at, end, value, to));
+            index += 2;
         }
         Ok(())
     }

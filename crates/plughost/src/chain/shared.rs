@@ -1,6 +1,6 @@
 //! Prepared shared transport. Caller output is written only after the helper completes a block.
 use plughost_core::ipc::shared::{Descriptor, SharedAudio, SlotConfig};
-use plughost_core::{AutomationEvent, BlockContext, Events, Failure, FailureKind};
+use plughost_core::{BlockContext, Events, Failure, FailureKind};
 
 use super::*;
 
@@ -77,7 +77,7 @@ impl Chain {
         context: &BlockContext,
         input: &[&[S]],
         output: &mut [&mut [S]],
-        automation: &[AutomationEvent],
+        automation: plughost_core::render::BlockAutomation<'_>,
         events: &Events,
         produced: &mut Events,
     ) -> Result<(), Error> {
@@ -86,7 +86,7 @@ impl Chain {
             transport.sequence += 1;
             let submission = transport
                 .memory
-                .write_input(
+                .write_ramped_input(
                     transport.sequence,
                     context.frames,
                     input,

@@ -1,7 +1,7 @@
 //! Bus configuration, typed audio transport and offline render adapters.
 
 use super::*;
-use plughost_core::render::Process;
+use plughost_core::render::{AutomationRamp, BlockAutomation, Process};
 use plughost_core::{
     AudioBusConfig, AudioBusInfo, AudioBusRole, AudioConfiguration, AudioDirection,
     AudioInputRoute, AudioSource, AutomationEvent, BlockContext, BypassState, EventInputRoute,
@@ -314,7 +314,7 @@ impl Chain {
         context: &BlockContext,
         input: &[&[S]],
         output: &[&mut [S]],
-        automation: &[AutomationEvent],
+        automation: BlockAutomation<'_>,
         events: &Events,
     ) -> Result<(), Error> {
         self.refuse_while_realtime()?;
@@ -322,15 +322,33 @@ impl Chain {
         let config = self.config.as_ref().ok_or(Error::NotPrepared)?;
         let input_error = |error| Error::Input { slot: None, error };
         let frames = context.frames;
+        // A segment takes the room of its two ends.
         plughost_core::internal::validate_block(
             context,
             config.sample_rate,
-            automation.len(),
+            automation.points.len() + 2 * automation.ramps.len(),
             events,
             |port| port < config.event_inputs,
         )
         .map_err(input_error)?;
-        if !plughost_core::internal::automation_fits(automation, self.plugins.len(), frames) {
+        let ramps_fit = automation.ramps.iter().all(|ramp| {
+            ramp.slot < self.plugins.len()
+                && ramp.start <= ramp.end
+                && ramp.end < frames
+                && [ramp.from, ramp.to]
+                    .iter()
+                    .all(|value| (0.0..=1.0).contains(value))
+        }) && automation
+            .ramps
+            .windows(2)
+            .all(|pair| pair[0].start <= pair[1].start);
+        if !ramps_fit
+            || !plughost_core::internal::automation_fits(
+                automation.points,
+                self.plugins.len(),
+                frames,
+            )
+        {
             return Err(input_error(InputError::Automation));
         }
         let channels = (config.input_channels(), config.output_channels());
@@ -409,6 +427,42 @@ impl Chain {
             _ => Err(self.protocol_error()),
         }
     }
+
+    /// Asks the helper which ramps the slots take as segments: those of a VST3 plugin's
+    /// automatable continuous parameters. A ramp of a slot the chain does not have is not taken,
+    /// and the automation check refuses it.
+    fn take_render_ramps(
+        &mut self,
+        ramps: &[AutomationRamp],
+        taken: &mut [bool],
+    ) -> Result<(), Error> {
+        self.refuse_while_realtime()?;
+        let mut targets: Vec<(usize, u64)> = ramps
+            .iter()
+            .filter(|ramp| ramp.slot < self.plugins.len())
+            .map(|ramp| (ramp.slot, ramp.id))
+            .collect();
+        targets.sort_unstable();
+        targets.dedup();
+        if targets.is_empty() {
+            return Ok(());
+        }
+        let answer = match self.request(
+            Request::TakeRamps {
+                targets: targets.clone(),
+            },
+            self.timeouts.control,
+        )? {
+            Response::RampsTaken(answer) if answer.len() == targets.len() => answer,
+            _ => return Err(self.protocol_error()),
+        };
+        for (ramp, taken) in ramps.iter().zip(taken) {
+            *taken = targets
+                .binary_search(&(ramp.slot, ramp.id))
+                .is_ok_and(|index| answer[index]);
+        }
+        Ok(())
+    }
 }
 
 // Shared transport retains the prepared native precision.
@@ -467,6 +521,7 @@ macro_rules! audio_process {
                 events: &Events,
                 produced: &mut Events,
             ) -> Result<(), Error> {
+                let automation = BlockAutomation::new(automation, &[]);
                 self.validate_audio_block(context, input, output, automation, events)?;
                 self.process_shared(context, input, output, automation, events, produced)
             }
@@ -524,6 +579,28 @@ macro_rules! render_process {
             }
             fn validate_events(&mut self, events: &Events) -> Result<(), Error> {
                 self.validate_render_events(events)
+            }
+            /// Takes the ramps of a VST3 plugin's automatable continuous parameters, which the
+            /// plugin interpolates between the points of its parameter queue, as VST3 has it.
+            fn take_ramps(
+                &mut self,
+                ramps: &[AutomationRamp],
+                taken: &mut [bool],
+            ) -> Result<(), Error> {
+                self.validate_render_precision(<$sample as Sample>::FORMAT)?;
+                self.take_render_ramps(ramps, taken)
+            }
+            fn process_ramped(
+                &mut self,
+                context: &BlockContext,
+                input: &[&[$sample]],
+                output: &mut [&mut [$sample]],
+                automation: BlockAutomation<'_>,
+                events: &Events,
+                produced: &mut Events,
+            ) -> Result<(), Error> {
+                self.validate_audio_block(context, input, output, automation, events)?;
+                self.process_shared(context, input, output, automation, events, produced)
             }
             fn process(
                 &mut self,

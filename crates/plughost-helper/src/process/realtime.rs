@@ -202,7 +202,7 @@ fn quantum(pipeline: &mut Pipeline, schedule: &Schedule, generation: u64, sequen
                 pipeline,
                 input,
                 &quantum.context,
-                automation,
+                plughost_core::render::BlockAutomation::new(automation, &[]),
                 events,
                 &mut sink,
             );

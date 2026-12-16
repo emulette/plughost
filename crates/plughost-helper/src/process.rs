@@ -117,6 +117,9 @@ pub(crate) enum Command {
     Parameters(usize, Parameters),
     /// Checks the complete render's distinct targets using the same metadata as block checks.
     ValidateAutomation(Vec<(usize, u64, bool)>, Option<(usize, InputError)>),
+    /// Answers, for each target, whether its slot takes the ramps of that parameter as
+    /// segments ([`audio::takes_ramps`]), in room the main thread allocated.
+    TakeRamps(Vec<(usize, u64)>, Vec<bool>),
     /// Takes the timing changes collected so far into the batch, whose room the main thread
     /// allocated.
     Changes(ChangeBatch),
@@ -255,6 +258,12 @@ impl Pipeline {
                         .err()
                         .map(|error| (slot, error))
                 });
+            }
+            Command::TakeRamps(targets, taken) => {
+                taken.clear();
+                taken.extend(targets.iter().map(|&(slot, id)| {
+                    audio::takes_ramps(&self.processors, &self.parameters, slot, id)
+                }));
             }
             Command::Run(slot, call) => {
                 let _call = self.calls.enter(Caller::Processing, *slot);

@@ -18,7 +18,7 @@ use crate::render::Tail;
 use crate::state::{PluginState, PresetInfo, StatePurpose};
 use crate::{CapabilityReport, DiagnosticBatch, Failure, HostIdentity};
 
-pub const PROTOCOL_VERSION: u32 = 60;
+pub const PROTOCOL_VERSION: u32 = 61;
 /// The environment variable the application sets in each helper it starts, and in no other
 /// process, so an executable that is also the helper can tell how it was started.
 pub const HELPER_VARIABLE: &str = "PLUGHOST_HELPER";
@@ -133,6 +133,11 @@ pub enum Request<'a> {
     /// is modulated, before the first block advances DSP.
     ValidateAutomation {
         targets: Vec<(usize, u64, bool)>,
+    },
+    /// Which of the render's ramp targets, each a slot and a parameter, the chain takes as
+    /// segments; answered with `RampsTaken`, one entry per target.
+    TakeRamps {
+        targets: Vec<(usize, u64)>,
     },
     /// Host mode: load the chain. `activity` is the transfer token of the application's
     /// [`shared::Activity`], through which the helper announces the slot each of its threads calls.
@@ -534,6 +539,7 @@ pub enum Response {
     /// `Compatibility` holds it, which the application reads.
     Compatibility(String),
     CompatibleParameter(Option<u64>),
+    RampsTaken(Vec<bool>),
     StateRestored {
         #[serde_as(as = "Option<(_, wire::TailDef)>")]
         timing: Option<(u32, Tail)>,

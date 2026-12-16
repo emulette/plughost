@@ -2,10 +2,11 @@
 use std::ops::{Add, Mul, Range};
 
 use plughost_core::internal::ChannelViews;
+use plughost_core::render::{AutomationRamp, BlockAutomation};
 use plughost_core::{
-    AudioBusInfo, AudioBusRole, AudioDirection, AudioSource, AutomationEvent, ChannelAdaptation,
-    Layout, MAX_BLOCK_EVENTS, ParameterChange, PluginTiming, RoutedChainConfig, Sample,
-    SampleFormat, SlotAudioConfig,
+    AudioBusInfo, AudioBusRole, AudioDirection, AudioSource, ChannelAdaptation, Layout,
+    MAX_BLOCK_EVENTS, ParameterChange, PluginTiming, RoutedChainConfig, Sample, SampleFormat,
+    SlotAudioConfig,
 };
 
 use super::audio_timing::DelayBank;
@@ -25,6 +26,8 @@ pub(crate) struct Slot<S: Sample> {
     pub input: Vec<Vec<S>>,
     pub output: Vec<Vec<S>>,
     pub changes: Vec<ParameterChange>,
+    /// The slot's ramp segments in this block.
+    ramps: Vec<AutomationRamp>,
     routes: Vec<Route>,
     input_views: ChannelViews<S>,
     output_views: ChannelViews<S>,
@@ -216,6 +219,7 @@ impl<S: Sample> Routed<S> {
                     input: channels(input_count, config.max_block_size),
                     output: channels(output_count, config.max_block_size),
                     changes: Vec::with_capacity(MAX_BLOCK_EVENTS),
+                    ramps: Vec::with_capacity(MAX_BLOCK_EVENTS / 2),
                     input_views: ChannelViews::new(input_count),
                     output_views: ChannelViews::new(output_count),
                     routes,
@@ -230,7 +234,7 @@ impl<S: Sample> Routed<S> {
     }
 }
 impl<S: Sample> Slot<S> {
-    pub fn begin(&mut self, slot: usize, frames: usize, automation: &[AutomationEvent]) {
+    pub fn begin(&mut self, slot: usize, frames: usize, automation: BlockAutomation<'_>) {
         for channel in &mut self.output {
             channel.resize(frames, S::default());
             channel.fill(S::default());
@@ -239,9 +243,18 @@ impl<S: Sample> Slot<S> {
         // The request boundary checks the aggregate event budget before advancing any slot.
         self.changes.extend(
             automation
+                .points
                 .iter()
                 .filter(|e| e.slot == slot)
                 .map(|e| e.change),
+        );
+        self.ramps.clear();
+        self.ramps.extend(
+            automation
+                .ramps
+                .iter()
+                .filter(|ramp| ramp.slot == slot)
+                .copied(),
         );
     }
 }
@@ -257,8 +270,9 @@ impl Route {
 
 impl<S: Sample + Add<Output = S> + Mul<Output = S> + From<f32>> Slot<S> {
     /// Routes `external` input and the `previous` slot's output to this slot's inputs and calls
-    /// `call` with them, the outputs `begin` cleared, and the slot's automation. Direct routes are
-    /// passed by reference; the rest are adapted or delayed into scratch first.
+    /// `call` with them, the outputs `begin` cleared, and the slot's automation: its points and
+    /// its ramp segments. Direct routes are passed by reference; the rest are adapted or delayed
+    /// into scratch first.
     pub fn process<T>(
         &mut self,
         external: &[Vec<S>],
@@ -266,7 +280,7 @@ impl<S: Sample + Add<Output = S> + Mul<Output = S> + From<f32>> Slot<S> {
         frames: usize,
         delays: &mut DelayBank<S>,
         slot: usize,
-        call: impl FnOnce(&[&[S]], &mut [&mut [S]], &[ParameterChange]) -> T,
+        call: impl FnOnce(&[&[S]], &mut [&mut [S]], &[ParameterChange], &[AutomationRamp]) -> T,
     ) -> T {
         for route in &self.routes {
             if route.direct(delays, slot) {
@@ -300,11 +314,11 @@ impl<S: Sample + Add<Output = S> + Mul<Output = S> + From<f32>> Slot<S> {
             };
             channels.iter().map(Vec::as_slice)
         });
-        let changes = &self.changes;
+        let (changes, ramps) = (&self.changes, &self.ramps);
         self.input_views.with_inputs(inputs, |inputs| {
             self.output_views
                 .with_outputs(self.output.iter_mut().map(Vec::as_mut_slice), |outputs| {
-                    call(inputs, outputs, changes)
+                    call(inputs, outputs, changes, ramps)
                 })
         })
     }
