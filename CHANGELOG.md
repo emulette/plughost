@@ -28,7 +28,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 ### Changed
 
 - The scan cache's schema is 6: classes now keep the classes they replace, so the next scan loads each bundle once again.
-- Helper protocol 61.
+- Helper protocol 60.
 - `plughost check`'s `parameters` and `state` items pass a continuous parameter that reads back within half a step of 7 bits (1/254) of the value written, where they required 1e-3: a plugin may keep values on a grid as coarse as a MIDI controller's 128 values. `state file` allows two instances' parameters to differ by 1e-6, the rounding of values kept in `f32` through a save and a restore, where it allowed 1e-3, and still passes when only the output is the same.
 
 ### Fixed
