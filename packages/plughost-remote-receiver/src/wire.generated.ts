@@ -493,7 +493,9 @@ export type LayoutName =
   | "ambisonics1"
   | "ambisonics2"
   | "ambisonics3"
-  | "ambisonics4";
+  | "ambisonics4"
+  | "surround716"
+  | "surround702";
 export type ProblemCode = "START_FAILED";
 
 /**
@@ -616,7 +618,9 @@ export interface Refusal {
     | "ambisonics1"
     | "ambisonics2"
     | "ambisonics3"
-    | "ambisonics4";
+    | "ambisonics4"
+    | "surround716"
+    | "surround702";
   /**
    * The name of a layout with channels, such as `stereo` or `surround51`.
    */
@@ -637,7 +641,9 @@ export interface Refusal {
     | "ambisonics1"
     | "ambisonics2"
     | "ambisonics3"
-    | "ambisonics4";
+    | "ambisonics4"
+    | "surround716"
+    | "surround702";
   /**
    * The slot, counted from 0.
    */
