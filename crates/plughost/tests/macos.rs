@@ -131,6 +131,8 @@ fn a_render_quality_reaches_the_units_up_to_the_highest_and_those_loaded_later()
     }
     // A restored state loads a fresh instance, which is given the quality too.
     let state = chain.save_state(0, StatePurpose::Project).unwrap();
-    chain.restore_state(0, &state, StatePurpose::Project).unwrap();
+    chain
+        .restore_state(0, &state, StatePurpose::Project)
+        .unwrap();
     assert_eq!(quality(&mut chain), 32);
 }
