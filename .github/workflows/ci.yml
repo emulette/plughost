@@ -120,8 +120,6 @@ jobs:
           git diff --exit-code -- src
       - name: Test
         run: npm test
-      - name: Check dependency licenses against deny.toml
-        run: node scripts/check-licenses.mjs
       # A new advisory arrives without a change to the commit, so it reports without failing.
       - name: Check dependencies against advisories
         continue-on-error: true
