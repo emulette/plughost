@@ -95,16 +95,20 @@ extern "C-unwind" fn close(panel: &NSSavePanel, cmd: Sel) {
     }
 }
 
-extern "C-unwind" fn cancel_action(panel: &NSSavePanel, cmd: Sel, sender: *mut AnyObject) {
+/// # Safety
+///
+/// `sender` is null or an object, as AppKit passes to `cancel:`.
+unsafe extern "C-unwind" fn cancel_action(panel: &NSSavePanel, cmd: Sel, sender: *mut AnyObject) {
     if let Some(id) = waiting_id(panel) {
         answer(&PanelAnswer::new(id, None));
         return;
     }
     if let Some(&original) = CANCEL_ACTION.get() {
         // SAFETY: the original has this signature.
-        let original: extern "C-unwind" fn(&NSSavePanel, Sel, *mut AnyObject) =
+        let original: unsafe extern "C-unwind" fn(&NSSavePanel, Sel, *mut AnyObject) =
             unsafe { std::mem::transmute(original) };
-        original(panel, cmd, sender);
+        // SAFETY: the caller vouches for `sender`.
+        unsafe { original(panel, cmd, sender) };
     }
 }
 
@@ -312,7 +316,7 @@ pub fn install(_mtm: MainThreadMarker) {
                 (
                     sel!(cancel:),
                     std::mem::transmute::<
-                        extern "C-unwind" fn(&NSSavePanel, Sel, *mut AnyObject),
+                        unsafe extern "C-unwind" fn(&NSSavePanel, Sel, *mut AnyObject),
                         Imp,
                     >(cancel_action),
                     c"v@:@",

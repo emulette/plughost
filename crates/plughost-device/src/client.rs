@@ -54,6 +54,7 @@ fn on_client_thread<T: Send + 'static>(
 
 #[cfg(target_os = "macos")]
 mod run_loop {
+    use std::cell::OnceCell;
     use std::ffi::c_void;
     use std::sync::mpsc;
 
@@ -94,7 +95,7 @@ mod run_loop {
             let (ready, readied) = mpsc::channel();
             std::thread::Builder::new()
                 .name("plughost-device CoreMIDI".to_owned())
-                .spawn(move || run(&taken, &ready))
+                .spawn(move || run(taken, &ready))
                 .map_err(Error::Thread)?;
             let Source(run_loop, source) = readied.recv().map_err(|_| Error::Unavailable)?;
             Ok(ClientThread {
@@ -126,22 +127,32 @@ mod run_loop {
     // sent them.
     unsafe impl Send for Source {}
 
-    /// Runs the jobs `info`, a `mpsc::Receiver<Job>`, has.
-    extern "C" fn perform(info: *const c_void) {
-        // SAFETY: `info` is the receiver `run` keeps on its stack, which it never leaves once
-        // the source is added.
-        let jobs = unsafe { &*info.cast::<mpsc::Receiver<Job>>() };
-        while let Ok(job) = jobs.try_recv() {
-            job();
-        }
+    thread_local! {
+        /// The jobs of the thread whose run loop has the source, which `perform` runs there.
+        static JOBS: OnceCell<mpsc::Receiver<Job>> = const { OnceCell::new() };
+    }
+
+    /// Runs the jobs the thread has. The receiver is the thread's own rather than the source's
+    /// `info`, so that a call from anywhere reads no pointer: on another thread it runs nothing.
+    extern "C" fn perform(_info: *const c_void) {
+        JOBS.with(|jobs| {
+            if let Some(jobs) = jobs.get() {
+                while let Ok(job) = jobs.try_recv() {
+                    job();
+                }
+            }
+        });
     }
 
     /// Adds a source that runs the jobs `jobs` has to the thread's run loop, sends it to `ready`,
     /// and runs the run loop for good.
-    fn run(jobs: &mpsc::Receiver<Job>, ready: &mpsc::Sender<Source>) {
+    fn run(jobs: mpsc::Receiver<Job>, ready: &mpsc::Sender<Source>) {
+        JOBS.with(|cell| {
+            let _ = cell.set(jobs);
+        });
         let mut context = CFRunLoopSourceContext {
             version: 0,
-            info: std::ptr::from_ref(jobs).cast_mut().cast(),
+            info: std::ptr::null_mut(),
             retain: None,
             release: None,
             copyDescription: None,
@@ -151,8 +162,8 @@ mod run_loop {
             cancel: None,
             perform,
         };
-        // SAFETY: the context is a version 0 context with no callbacks but `perform`, whose
-        // `info` outlives the source, as `perform` needs; Core Foundation copies the context.
+        // SAFETY: the context is a version 0 context with no callbacks but `perform`, which reads
+        // no `info`; Core Foundation copies the context.
         let source = unsafe { CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &mut context) };
         if source.is_null() {
             // Dropping `ready` unsent tells the starting thread.

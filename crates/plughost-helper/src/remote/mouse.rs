@@ -38,7 +38,7 @@ extern "C-unwind" fn modifier_flags(_class: *mut AnyObject, _cmd: Sel) -> usize 
 }
 
 /// `-[NSApplication nextEventMatchingMask:untilDate:inMode:dequeue:]` as AppKit has it.
-type NextEvent = extern "C-unwind" fn(
+type NextEvent = unsafe extern "C-unwind" fn(
     *mut AnyObject,
     Sel,
     u64,
@@ -52,7 +52,12 @@ static DEQUEUED: OnceLock<fn(&NSEvent)> = OnceLock::new();
 
 /// Every loop takes events through this, a control's or a dialog's that sends no event through
 /// the application's monitors included.
-extern "C-unwind" fn next_event(
+///
+/// # Safety
+///
+/// The arguments are those AppKit passes to the method: an application, and null or a date and a
+/// run loop mode.
+unsafe extern "C-unwind" fn next_event(
     this: *mut AnyObject,
     cmd: Sel,
     mask: u64,
@@ -65,7 +70,8 @@ extern "C-unwind" fn next_event(
     };
     // SAFETY: the original has this signature.
     let original = unsafe { std::mem::transmute::<usize, NextEvent>(original) };
-    let event = original(this, cmd, mask, until, mode, dequeue);
+    // SAFETY: the arguments are the ones AppKit passed, which the caller vouches for.
+    let event = unsafe { original(this, cmd, mask, until, mode, dequeue) };
     // SAFETY: the event, if any, is valid at least until the autorelease pool drains.
     if let Some(event) = unsafe { event.as_ref() }
         && dequeue.as_bool()

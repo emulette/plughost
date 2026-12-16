@@ -46,7 +46,10 @@ extern "C-unwind" fn general_pasteboard(_class: *mut AnyObject, _cmd: Sel) -> *m
     pasteboard()
 }
 
-extern "C-unwind" fn pasteboard_with_name(
+/// # Safety
+///
+/// `name` is null or a string, as AppKit passes it to `pasteboardWithName:`.
+unsafe extern "C-unwind" fn pasteboard_with_name(
     class: *mut AnyObject,
     cmd: Sel,
     name: *mut NSString,
@@ -59,9 +62,13 @@ extern "C-unwind" fn pasteboard_with_name(
         return std::ptr::null_mut();
     };
     // SAFETY: the original has this signature.
-    let original: extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSString) -> *mut NSPasteboard =
-        unsafe { std::mem::transmute(original) };
-    original(class, cmd, name)
+    let original: unsafe extern "C-unwind" fn(
+        *mut AnyObject,
+        Sel,
+        *mut NSString,
+    ) -> *mut NSPasteboard = unsafe { std::mem::transmute(original) };
+    // SAFETY: the arguments are the ones AppKit passed, which the caller vouches for.
+    unsafe { original(class, cmd, name) }
 }
 
 fn file_url(url: &NSURL) -> Option<PathBuf> {
@@ -69,7 +76,11 @@ fn file_url(url: &NSURL) -> Option<PathBuf> {
 }
 
 /// Plugins pass nil where a URL or a path failed to parse; AppKit opens nothing then.
-extern "C-unwind" fn open_url(_this: &NSWorkspace, _cmd: Sel, url: *mut NSURL) -> Bool {
+///
+/// # Safety
+///
+/// `url` is null or a URL, as `openURL:` takes.
+unsafe extern "C-unwind" fn open_url(_this: &NSWorkspace, _cmd: Sel, url: *mut NSURL) -> Bool {
     // SAFETY: the URL, if given, is a URL.
     let Some(url) = unsafe { url.as_ref() }.and_then(NSURL::absoluteString) else {
         return Bool::NO;
@@ -78,14 +89,19 @@ extern "C-unwind" fn open_url(_this: &NSWorkspace, _cmd: Sel, url: *mut NSURL) -
     Bool::YES
 }
 
-extern "C-unwind" fn open_url_configured(
+/// # Safety
+///
+/// `url` is null or a URL and `handler` null or a block of this signature, as
+/// `openURL:configuration:completionHandler:` takes.
+unsafe extern "C-unwind" fn open_url_configured(
     this: &NSWorkspace,
     cmd: Sel,
     url: *mut NSURL,
     _configuration: *mut AnyObject,
     handler: *mut Block<dyn Fn(*mut AnyObject, *mut AnyObject)>,
 ) {
-    open_url(this, cmd, url);
+    // SAFETY: the caller vouches for `url`.
+    unsafe { open_url(this, cmd, url) };
     // SAFETY: a handler, if given, takes the application and the error, both of which may be
     // none: it opened without either.
     if let Some(handler) = unsafe { handler.as_ref() } {
@@ -93,7 +109,10 @@ extern "C-unwind" fn open_url_configured(
     }
 }
 
-extern "C-unwind" fn open_file(_this: &NSWorkspace, _cmd: Sel, path: *mut NSString) -> Bool {
+/// # Safety
+///
+/// `path` is null or a string, as `openFile:` takes.
+unsafe extern "C-unwind" fn open_file(_this: &NSWorkspace, _cmd: Sel, path: *mut NSString) -> Bool {
     // SAFETY: the path, if given, is a string.
     let Some(url) = unsafe { path.as_ref() }
         .map(NSURL::fileURLWithPath)
@@ -105,7 +124,10 @@ extern "C-unwind" fn open_file(_this: &NSWorkspace, _cmd: Sel, path: *mut NSStri
     Bool::YES
 }
 
-extern "C-unwind" fn reveal_urls(_this: &NSWorkspace, _cmd: Sel, urls: *mut NSArray<NSURL>) {
+/// # Safety
+///
+/// `urls` is null or an array of URLs, as `activateFileViewerSelectingURLs:` takes.
+unsafe extern "C-unwind" fn reveal_urls(_this: &NSWorkspace, _cmd: Sel, urls: *mut NSArray<NSURL>) {
     // SAFETY: the array, if given, holds URLs.
     if let Some(urls) = unsafe { urls.as_ref() } {
         reveal(urls.iter().filter_map(|url| file_url(&url)).collect());
@@ -113,7 +135,11 @@ extern "C-unwind" fn reveal_urls(_this: &NSWorkspace, _cmd: Sel, urls: *mut NSAr
 }
 
 /// The root may be nil or empty, as AppKit allows; the file is shown in it.
-extern "C-unwind" fn select_file(
+///
+/// # Safety
+///
+/// `file` and `root` are each null or a string, as `selectFile:inFileViewerRootedAtPath:` takes.
+unsafe extern "C-unwind" fn select_file(
     _this: &NSWorkspace,
     _cmd: Sel,
     file: *mut NSString,
@@ -231,7 +257,11 @@ pub fn install() {
                 pasteboard,
                 sel!(pasteboardWithName:),
                 std::mem::transmute::<
-                    extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSString) -> *mut NSPasteboard,
+                    unsafe extern "C-unwind" fn(
+                        *mut AnyObject,
+                        Sel,
+                        *mut NSString,
+                    ) -> *mut NSPasteboard,
                     Imp,
                 >(pasteboard_with_name),
                 c"@@:@",
@@ -242,7 +272,7 @@ pub fn install() {
                 workspace,
                 sel!(openURL:),
                 std::mem::transmute::<
-                    extern "C-unwind" fn(&NSWorkspace, Sel, *mut NSURL) -> Bool,
+                    unsafe extern "C-unwind" fn(&NSWorkspace, Sel, *mut NSURL) -> Bool,
                     Imp,
                 >(open_url),
                 c"B@:@",
@@ -251,7 +281,7 @@ pub fn install() {
                 workspace,
                 sel!(openURL:configuration:completionHandler:),
                 std::mem::transmute::<
-                    extern "C-unwind" fn(
+                    unsafe extern "C-unwind" fn(
                         &NSWorkspace,
                         Sel,
                         *mut NSURL,
@@ -266,7 +296,7 @@ pub fn install() {
                 workspace,
                 sel!(openFile:),
                 std::mem::transmute::<
-                    extern "C-unwind" fn(&NSWorkspace, Sel, *mut NSString) -> Bool,
+                    unsafe extern "C-unwind" fn(&NSWorkspace, Sel, *mut NSString) -> Bool,
                     Imp,
                 >(open_file),
                 c"B@:@",
@@ -275,7 +305,7 @@ pub fn install() {
                 workspace,
                 sel!(activateFileViewerSelectingURLs:),
                 std::mem::transmute::<
-                    extern "C-unwind" fn(&NSWorkspace, Sel, *mut NSArray<NSURL>),
+                    unsafe extern "C-unwind" fn(&NSWorkspace, Sel, *mut NSArray<NSURL>),
                     Imp,
                 >(reveal_urls),
                 c"v@:@",
@@ -284,7 +314,12 @@ pub fn install() {
                 workspace,
                 sel!(selectFile:inFileViewerRootedAtPath:),
                 std::mem::transmute::<
-                    extern "C-unwind" fn(&NSWorkspace, Sel, *mut NSString, *mut NSString) -> Bool,
+                    unsafe extern "C-unwind" fn(
+                        &NSWorkspace,
+                        Sel,
+                        *mut NSString,
+                        *mut NSString,
+                    ) -> Bool,
                     Imp,
                 >(select_file),
                 c"B@:@@",

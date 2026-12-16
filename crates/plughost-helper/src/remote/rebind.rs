@@ -121,7 +121,7 @@ struct Nlist64 {
 }
 
 unsafe extern "C" {
-    fn _dyld_register_func_for_add_image(added: extern "C" fn(*const MachHeader64, isize));
+    fn _dyld_register_func_for_add_image(added: unsafe extern "C" fn(*const MachHeader64, isize));
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -166,7 +166,11 @@ extern "C" fn show_cursor(_display: u32) -> i32 {
 
 /// `LSOpenCFURLRef`: tells the session the plugin asked to open the URL, which opens nothing on
 /// the machine.
-extern "C" fn open_url(
+///
+/// # Safety
+///
+/// `url` is null or a URL, and `launched` null or a place for a URL, as `LSOpenCFURLRef` takes.
+unsafe extern "C" fn open_url(
     url: *const objc2_core_foundation::CFURL,
     launched: *mut *const c_void,
 ) -> i32 {
@@ -202,8 +206,12 @@ pub fn install() {
     INSTALLED.call_once(|| unsafe { _dyld_register_func_for_add_image(added) });
 }
 
-extern "C" fn added(header: *const MachHeader64, slide: isize) {
-    // SAFETY: dyld hands a loaded image's header, and the slide it was loaded at.
+/// # Safety
+///
+/// `header` is the Mach-O header of a loaded image and `slide` the slide it was loaded at, as dyld
+/// hands them.
+unsafe extern "C" fn added(header: *const MachHeader64, slide: isize) {
+    // SAFETY: the caller vouches for both.
     unsafe { rebind_image(header, slide) };
 }
 
