@@ -237,6 +237,10 @@ fn an_agent_scans_checks_sets_renders_measures_and_pictures_plugins_through_mcp_
             json!({"arguments": [delay_bundle], "export": written}),
         ),
         (
+            "preset",
+            json!({"arguments": [delay_bundle], "program": "Unity", "save_program": written}),
+        ),
+        (
             "screenshot",
             json!({"arguments": [delay_bundle, "--out", other], "out": written}),
         ),

@@ -248,7 +248,11 @@ impl HandleFields for PresetRequest {
     fn handle_fields(&self) -> bool {
         self.slot.is_some()
             || self.factory.is_some()
+            || self.user.is_some()
             || self.import.is_some()
+            || self.program.is_some()
+            || self.load_program.is_some()
+            || self.save_program.is_some()
             || self.export.is_some()
     }
 }
