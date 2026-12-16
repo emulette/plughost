@@ -1,5 +1,6 @@
 //! `plughost params`: lists a plugin's parameters with their values, reads the ones asked for,
-//! and writes values, keeping them in the chain definition or the state file.
+//! writes values, keeping them in the chain definition or the state file, and finds the
+//! parameters that take the place of those of the classes the plugin replaces.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -7,12 +8,13 @@ use std::str::FromStr;
 
 use plughost::{
     Chain, ParameterAddress, ParameterFunction, ParameterInfo, ParameterSetting, ParameterValue,
-    PluginState, REMOTE_CONTROLS_PER_PAGE,
+    PluginFormat, PluginId, PluginState, REMOTE_CONTROLS_PER_PAGE,
 };
 use serde::Serialize;
 
 use crate::errors::{
-    CHAIN, CHAIN_WRITE, ID_AMONG_INFOS, PARAMETER, PARAMETER_NAME, PARAMETER_SETTING, WRITE,
+    CHAIN, CHAIN_WRITE, COMPATIBLE, ID_AMONG_INFOS, PARAMETER, PARAMETER_NAME, PARAMETER_SETTING,
+    WRITE,
 };
 use crate::json::{self, Class, Output};
 use crate::open::{Definition, Plugin};
@@ -39,6 +41,11 @@ pub struct Arguments {
     /// again as JSON, or in `--state`
     #[arg(long, value_name = "PARAMETER=VALUE")]
     set: Vec<Setting>,
+    /// Find the parameter that takes the place of a parameter of a class the plugin replaces, as
+    /// its `replaces` lists, `CLASS:ID`: that class's VST3 class ID and the parameter's ID; give
+    /// it once for each parameter
+    #[arg(long, value_name = "CLASS:ID")]
+    compatible: Vec<Replaced>,
     /// State file restored when it exists, and saved after `--set` writes values
     #[arg(long, value_name = "FILE", conflicts_with = "chain")]
     state: Option<PathBuf>,
@@ -70,6 +77,63 @@ impl FromStr for Address {
             _ => ParameterAddress::Title(text.to_owned()),
         }))
     }
+}
+
+/// A parameter of a replaced class, as `--compatible` takes it.
+#[derive(Clone, Debug)]
+pub struct Replaced {
+    class: String,
+    parameter: u64,
+}
+
+impl FromStr for Replaced {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Replaced, String> {
+        let (class, parameter) = text.trim().rsplit_once(':').ok_or(COMPATIBLE)?;
+        let parameter = parameter.parse::<u64>().map_err(|_| COMPATIBLE)?;
+        if class.len() != 32 || !class.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(COMPATIBLE.to_owned());
+        }
+        Ok(Replaced {
+            class: class.to_ascii_uppercase(),
+            parameter,
+        })
+    }
+}
+
+/// The parameter that takes the place of a replaced class's, as the JSON output gives it.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Compatible {
+    /// The replaced class's VST3 class ID.
+    pub class: String,
+    /// The replaced class's parameter.
+    pub parameter: u64,
+    /// The plugin's parameter in its place; `null` when the plugin names none.
+    pub id: Option<u64>,
+}
+
+/// The parameters of `slot` that take the place of the `replaced` ones.
+pub fn compatible(
+    chain: &mut Chain,
+    slot: usize,
+    replaced: &[Replaced],
+) -> Result<Vec<Compatible>, ToolError> {
+    replaced
+        .iter()
+        .map(|replaced| {
+            let class = PluginId::new(PluginFormat::Vst3, replaced.class.clone());
+            let id = chain
+                .compatible_parameter(slot, &class, replaced.parameter)
+                .map_err(|error| ToolError::new(CHAIN, &error))?;
+            Ok(Compatible {
+                class: replaced.class.clone(),
+                parameter: replaced.parameter,
+                id,
+            })
+        })
+        .collect()
 }
 
 /// A value to write, as `--set` takes it.
@@ -165,6 +229,8 @@ pub struct Listing {
     pub parameters: Vec<Parameter>,
     /// The plugin's remote controls pages, in its order.
     pub remote_controls: Vec<RemoteControls>,
+    /// The parameters that take the place of those `--compatible` names, in its order.
+    pub compatible: Vec<Compatible>,
     pub kept: Option<Kept>,
 }
 
@@ -370,11 +436,13 @@ pub fn params(
         .collect();
     let parameters = read(&mut opened.chain, opened.slot, &addresses)?;
     let remote_controls = remote_controls(&mut opened.chain, opened.slot)?;
+    let compatible = compatible(&mut opened.chain, opened.slot, &arguments.compatible)?;
     let listing = Listing {
         class: opened.class.clone(),
         slot: opened.slot,
         parameters,
         remote_controls,
+        compatible,
         kept,
     };
     let written = if arguments.json {
@@ -422,6 +490,16 @@ fn write_listing(listing: &Listing, out: &mut dyn Write) -> io::Result<()> {
             page.name,
             if page.for_preset { " (preset)" } else { "" },
             controls.join(" ")
+        )?;
+    }
+    for compatible in &listing.compatible {
+        let id = compatible
+            .id
+            .map_or_else(|| "none".to_owned(), |id| id.to_string());
+        writeln!(
+            out,
+            "  in place of {} of {}: {id}",
+            compatible.parameter, compatible.class
         )?;
     }
     match &listing.kept {

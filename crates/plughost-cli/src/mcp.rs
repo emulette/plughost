@@ -160,6 +160,10 @@ struct ParamsRequest {
     /// `text:<text>`
     #[serde(default)]
     set: Vec<String>,
+    /// With `handle`: parameters of classes the plugin replaces, as `<class ID>:<parameter ID>`,
+    /// to find the parameters that take their place
+    #[serde(default)]
+    compatible: Vec<String>,
     /// Without `handle`: the command's arguments; the other fields then stay out
     #[serde(default)]
     arguments: Vec<String>,
@@ -234,7 +238,10 @@ trait HandleFields {
 
 impl HandleFields for ParamsRequest {
     fn handle_fields(&self) -> bool {
-        self.slot.is_some() || !self.get.is_empty() || !self.set.is_empty()
+        self.slot.is_some()
+            || !self.get.is_empty()
+            || !self.set.is_empty()
+            || !self.compatible.is_empty()
     }
 }
 
@@ -542,6 +549,11 @@ impl Server {
                 slot,
                 parameters: params::read(&mut session.chain, slot, &addresses)?,
                 remote_controls: params::remote_controls(&mut session.chain, slot)?,
+                compatible: params::compatible(
+                    &mut session.chain,
+                    slot,
+                    &parse::<params::Replaced>(&request.compatible)?,
+                )?,
                 kept: None,
             })
         })

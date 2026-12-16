@@ -549,7 +549,8 @@ the other bundles as not inspected. `render --job` and `run --chain` take `--fol
 ## params, state and preset
 
 ```sh
-plughost params (<target> [--class <ID>] [--state <file>] | --chain <file> [--slot <index>]) [--get <parameter>]... [--set <parameter>=<value>]... [--json]
+plughost params (<target> [--class <ID>] [--state <file>] | --chain <file> [--slot <index>]) [--get <parameter>]... [--set <parameter>=<value>]...
+                [--compatible <class ID>:<parameter ID>]... [--json]
 plughost state  (<target> [--class <ID>] | --chain <file> [--slot <index>]) [--load <file>] [--save <file>] [--purpose project|preset] [--json]
 plughost preset (<target> [--class <ID>] | --chain <file> [--slot <index>]) [--factory <name>] [--user <name>] [--import <file>]
                 [--program <name> [--load-program <file>] [--save-program <file>]] [--export <file>] [--state <file>] [--json]
@@ -569,7 +570,10 @@ definition's own values; a normalized value outside 0 to 1 is an error. The valu
 kept: in the chain definition, by ID and normalized in place of the slot's earlier values of
 those parameters, the file written again as JSON, so a JSON5 file loses its comments; or, for a
 target, in the `--state` file, which is also restored first when it exists, and saved only when
-there is a `--set`. Without either they are read back and not kept.
+there is a `--set`. Without either they are read back and not kept. `--compatible` names a
+parameter of a class the plugin replaces, as its `replaces` lists, by that class's VST3 class ID
+and the parameter's ID, and finds the plugin's parameter that takes its place, as a VST3 plugin
+names it through `IRemapParamID`; other plugins name none.
 
 `state` restores the plugin from the `--load` state file and saves its state, the project state
 or with `--purpose preset` the preset state, to the `--save` state file, and reports its size.
@@ -589,7 +593,8 @@ and `preset`, with
 the `class` and the `slot` worked on: `params` adds `parameters`, each with the `functions` a VST3
 plugin names it for (`LowLatencyMode`, `DryWetMix` and the others of `IParameterFunctionName`),
 `remote_controls`, a CLAP plugin's pages (`section`, `id`, `name`, the `parameters` of its eight
-controls, `null` for an empty one, and `for_preset`), and `kept` (`{"chain": file}`,
+controls, `null` for an empty one, and `for_preset`), `compatible`, for each `--compatible` the
+replaced `class` and `parameter` and the `id` in its place (`null` for none), and `kept` (`{"chain": file}`,
 `{"state": file}` or `null`, also on an MCP handle, which keeps the values itself); `state` adds `loaded`, `saved` (`null` when the plugin saves no
 state) and `bytes`; `preset` adds `factory`, each with its `name` and `group`, `user`, each with
 its `name` and the `number` the plugin selects it by, and `selected`, `selected_user`, `imported`,
@@ -692,7 +697,7 @@ The session tools keep plugins open between calls:
 | --- | --- |
 | `open` | Opens a plugin, prepared at 48 kHz, from the arguments that pick it: the target, `--class`, `--chain` for a chain definition, `--folder` and `--cache`; it also takes `--slot`, which has no effect but that a slot the definition lacks is an error. Returns its `handle` and the class of each slot. At most 8 are open or being opened at once |
 | `close` | Closes a handle's chain once the calls on it that started before have ended |
-| `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`) and write values (`set`); restore (`load`) and save (`save`) state files, both of the `purpose` state, `project` by default, or `preset`; select a factory preset (`factory`) or a user preset (`user`), import and export native preset files, and load and save the data of the factory program `program` (`load_program`, `save_program`); save a picture of the editor (`out`, and `wait`, which applies only when the editor is closed and opens for the picture). Without `handle`, they run the command with its `arguments` and take no other field; a call that mixes the two is refused |
+| `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`), write values (`set`) and find the parameters that take the place of a replaced class's (`compatible`); restore (`load`) and save (`save`) state files, both of the `purpose` state, `project` by default, or `preset`; select a factory preset (`factory`) or a user preset (`user`), import and export native preset files, and load and save the data of the factory program `program` (`load_program`, `save_program`); save a picture of the editor (`out`, and `wait`, which applies only when the editor is closed and opens for the picture). Without `handle`, they run the command with its `arguments` and take no other field; a call that mixes the two is refused |
 | `edit` | Opens (`open: true`) or closes a slot's editor, for someone to look at and operate |
 | `recover` | Opens a handle's chain again in a new helper, from the state it last kept, at any time: after its helper ended, or to start over |
 

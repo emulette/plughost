@@ -40,6 +40,36 @@
       ],
       "type": "object"
     },
+    "Compatible": {
+      "description": "The parameter that takes the place of a replaced class's, as the JSON output gives it.",
+      "properties": {
+        "class": {
+          "description": "The replaced class's VST3 class ID.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The plugin's parameter in its place; `null` when the plugin names none.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "parameter": {
+          "description": "The replaced class's parameter.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "class",
+        "parameter",
+        "id"
+      ],
+      "type": "object"
+    },
     "Error": {
       "properties": {
         "message": {
@@ -215,6 +245,13 @@
         "class": {
           "$ref": "#/$defs/Class"
         },
+        "compatible": {
+          "description": "The parameters that take the place of those `--compatible` names, in its order.",
+          "items": {
+            "$ref": "#/$defs/Compatible"
+          },
+          "type": "array"
+        },
         "kept": {
           "anyOf": [
             {
@@ -257,6 +294,7 @@
         "slot",
         "parameters",
         "remote_controls",
+        "compatible",
         "kept"
       ],
       "title": "Listing",

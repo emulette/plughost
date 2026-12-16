@@ -378,3 +378,39 @@ fn a_plugin_without_program_data_writes_no_file() {
         assert!(!saved.exists());
     }
 }
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn params_finds_the_parameters_that_take_the_place_of_a_replaced_class_s() {
+    // The gain, parameter 0, takes the place of parameter 7 of the first class it replaces only.
+    let (first, second) = (
+        "56535432706C676864656C6179000000",
+        "706C7567686F737444656C61790000FF",
+    );
+    let compatibility = plugins().join("plughost-test-compatibility.vst3");
+    let mut arguments: Vec<&OsStr> = vec!["params".as_ref(), compatibility.as_os_str()];
+    // A class ID is read in either case.
+    let named = [
+        format!("{}:7", first.to_ascii_lowercase()),
+        format!("{first}:8"),
+        format!("{second}:7"),
+    ];
+    for replaced in &named {
+        arguments.extend([OsStr::new("--compatible"), OsStr::new(replaced)]);
+    }
+    let listed = plughost(&arguments);
+    assert_eq!(
+        listed["compatible"],
+        serde_json::json!([
+            {"class": first, "parameter": 7, "id": 0},
+            {"class": first, "parameter": 8, "id": null},
+            {"class": second, "parameter": 7, "id": null},
+        ])
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_plughost"))
+        .args(["params".as_ref(), compatibility.as_os_str()])
+        .args(["--compatible", "7"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+}

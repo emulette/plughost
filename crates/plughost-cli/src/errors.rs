@@ -118,6 +118,7 @@ pub const FOLDERS_WITHOUT_PLUGIN: &str =
 pub const NO_SLOT: &str = "the chain definition has no slot";
 pub const SLOTS_IT_HAS: &str = "of its";
 pub const PARAMETER_NAME: &str = "name a parameter by its ID or its title";
+pub const COMPATIBLE: &str = "name a replaced class's parameter as <class ID>:<parameter ID>, the class ID 32 hexadecimal digits";
 pub const CHAIN_WRITE: &str = "could not write the chain definition";
 pub const PARAMETER: &str = "the plugin has no such parameter";
 pub const ID_AMONG_INFOS: &str = "`id` finds IDs among `infos`";
