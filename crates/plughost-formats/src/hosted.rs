@@ -312,11 +312,14 @@ pub trait HostedPlugin: sealed::Sealed {
     /// Tells the plugin the track it plays on, or that it plays on none it is told of: a CLAP
     /// plugin through `track-info`, a VST3 plugin through `IInfoListener`, and an Audio Unit
     /// the track's name alone, as its context name. A plugin without the interface is told
-    /// nothing, and one that refuses it goes on as it was.
+    /// nothing, and one that refuses it goes on as it was. The name is not checked here: a CLAP
+    /// plugin gets it cut at a NUL or at [`plughost_core::TRACK_NAME_BYTES`], the others whole,
+    /// where [`plughost_core::InputError::TrackName`] is what a chain refuses.
     fn set_track_info(&mut self, _track: Option<&plughost_core::TrackInfo>) {}
-    /// Gives an Audio Unit `quality`, from 0 to [`plughost_core::MAX_RENDER_QUALITY`], as its
-    /// render quality (`kAudioUnitProperty_RenderQuality`), which it may trade against CPU.
-    /// Other formats have no render quality and are given nothing.
+    /// Gives an Audio Unit `quality` as its render quality (`kAudioUnitProperty_RenderQuality`),
+    /// which it may trade against CPU. The unit's range is 0 to
+    /// [`plughost_core::MAX_RENDER_QUALITY`]; a higher `quality` is given as it is, where a chain
+    /// refuses it. Other formats have no render quality and are given nothing.
     fn set_render_quality(&mut self, _quality: u8) {}
     /// Reads native units, grouping, flags, and value-range metadata for a parameter.
     ///

@@ -118,7 +118,8 @@ impl Module {
 
     /// The JSON the module's compatibility class gives with `IPluginCompatibility`, which lists
     /// the classes its audio module classes replace in the form of module info's `Compatibility`.
-    /// `None` when the module has no such class, or it gives no JSON or more than a megabyte.
+    /// `None` when the module has no such class, the class cannot be created, or it gives no JSON,
+    /// JSON that is not UTF-8, or more than a megabyte. Trailing NULs are left out.
     pub fn compatibility(&self) -> Option<String> {
         use vst3::Steinberg::{IPluginCompatibility, IPluginCompatibilityTrait};
         // SAFETY: a ComPtr keeps the factory alive, and the call takes no arguments.

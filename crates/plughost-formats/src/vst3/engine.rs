@@ -4,9 +4,10 @@
 //! Lock ownership, following the VST3 threading model: the engine mutex guards the processor and
 //! the component's processing lifecycle. `process` holds it for one block; the owning thread takes
 //! it for `setupProcessing`, `setActive`, `setProcessing`, bus negotiation, component state, and
-//! the flush that delivers pending edits. The edit controller is never called under this mutex
-//! nor from the processing thread: the owning thread calls it directly, and values the processor
-//! reports back reach it through [`ParameterCache`]. The latency and tail getters are owning
+//! the flush that delivers pending edits. The edit controller is never called from the processing
+//! thread: the owning thread calls it directly, under this mutex only for the MIDI assignments,
+//! note expression ranges and MPE mappings it reads while the plugin prepares, when no block
+//! processes, and values the processor reports back reach it through [`ParameterCache`]. The latency and tail getters are owning
 //! thread calls too: the latency is read as the plugin activates, the tail when the owning thread
 //! asks for the timing, under this mutex so not while a block processes, and the processing
 //! thread reads both from [`Prepared`]. The bus, event bus and sample size queries VST3 allows

@@ -40,7 +40,7 @@ pub const OUTPUT: Output = Output {
 };
 
 /// The most chains open at once. Each runs its own helper process, so a client that opens chains
-/// and leaves them open would pile up processes; this bounds the pile, and judges no plugin.
+/// and leaves them open would pile up processes; this bounds the pile.
 const SESSIONS: usize = 8;
 
 /// The rate an open chain is prepared at.

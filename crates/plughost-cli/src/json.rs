@@ -80,7 +80,7 @@ pub struct Class {
     pub vendor: String,
     pub version: String,
     pub kind: &'static str,
-    // The VST3 class IDs of the classes this one replaces.
+    /// The VST3 class IDs of the classes this one replaces.
     pub replaces: Vec<String>,
 }
 

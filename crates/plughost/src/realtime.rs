@@ -190,7 +190,7 @@ pub struct RealtimeStatus {
     /// A plugin had asked to be prepared again by the output last played, as a CLAP plugin does
     /// to change its latency. The endpoint keeps the plugin's activation until
     /// [`crate::Chain::reprepare_slot`] prepares the slot that
-    /// [`crate::Chain::take_changes`] names.
+    /// [`crate::Chain::take_changes`] names. The flag clears when a generation starts.
     pub restart_required: bool,
     /// While quanta the callback submitted are not all completed, the time since the helper's
     /// worker last completed one, or since the endpoint started, or was recovered, when the

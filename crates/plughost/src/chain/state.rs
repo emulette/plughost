@@ -59,6 +59,7 @@ impl Chain {
     /// it back. VST3 gives it only of an instance that is not prepared, so the helper loads a
     /// fresh instance restored from the slot's project state and reads it there: the data is
     /// that of the active instance as far as the plugin keeps its programs' data in its state.
+    /// For a plugin that saves no state, the fresh instance's programs hold the plugin's own data.
     ///
     /// # Errors
     ///
@@ -66,8 +67,8 @@ impl Chain {
     /// with `FailureKind::Unsupported` for a plugin that gives no data of the program's list, as
     /// no CLAP plugin or Audio Unit does, `FailureKind::InvalidInput` for a program it does not
     /// list, and `FailureKind::State` when the plugin cannot save the data or it is over
-    /// [`crate::MAX_STATE_BYTES`], with [`Error::Operation`] when the active instance cannot save
-    /// its state or the fresh one cannot be loaded or restored, and with [`Error::Crashed`],
+    /// [`crate::MAX_STATE_BYTES`], with [`Error::Operation`] when the active instance fails to
+    /// save its state or the fresh one cannot be loaded or restored, and with [`Error::Crashed`],
     /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
     pub fn program_data(
         &mut self,
@@ -98,9 +99,10 @@ impl Chain {
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or data over
     /// [`crate::MAX_STATE_BYTES`], as [`Chain::program_data`] for a program it cannot take data
-    /// of, with `FailureKind::State` when the plugin refuses the data, and as
-    /// [`Chain::restore_state`] when the fresh instance cannot be loaded or prepared; the active
-    /// instance then stays as it was.
+    /// of, with `FailureKind::State` when the plugin refuses the data, with the error of the
+    /// active instance's save when it cannot save its state, `FailureKind::Unsupported` for one
+    /// that saves none, and as [`Chain::restore_state`] when the fresh instance cannot be loaded
+    /// or prepared; the active instance then stays as it was.
     pub fn set_program_data(
         &mut self,
         slot: usize,
@@ -144,8 +146,8 @@ impl Chain {
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`]
     /// with `FailureKind::Unsupported` for a plugin without user presets,
-    /// `FailureKind::InvalidInput` for a number it does not list, or when the fresh instance
-    /// fails, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
+    /// `FailureKind::InvalidInput` for a number it does not list, `FailureKind::State` when the
+    /// unit does not take the preset, or when the fresh instance fails, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
     /// [`Error::Protocol`] when the helper fails.
     pub fn select_user_preset(&mut self, slot: usize, number: i64) -> Result<(), Error> {
         self.accept_restored(Request::SelectUserPreset { slot, number })
@@ -207,7 +209,7 @@ impl Chain {
     /// result, so one it drops restores as the state it keeps. A version 2 unit's refusal fails.
     ///
     /// While the realtime endpoint runs, the slot is replaced between quanta and the stream goes
-    /// on, as it does for presets, factory presets, [`Chain::set_program_data`] and
+    /// on, as it does for presets, factory presets, user presets, [`Chain::set_program_data`] and
     /// [`Chain::reprepare_slot`]. A replacement
     /// that changes the chain's latency resynchronizes the endpoint right after, as
     /// [`Chain::resync_realtime`] does, so that the new latency starts with a new generation;

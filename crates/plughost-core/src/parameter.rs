@@ -181,8 +181,10 @@ impl ParameterChange {
 
     /// Parameter `id` modulated by `amount` from sample `offset`, in normalized units: a CLAP
     /// plugin adds `amount` times the parameter's range to its value, which stays as it is,
-    /// until the next modulation of the parameter, across blocks and renders: an amount of 0
-    /// ends it, which a reset or the end of a render does not do. Only
+    /// until the next modulation of the parameter, across blocks and renders of the instance
+    /// that took it: an amount of 0 ends it, which the end of a render does not do. A fresh
+    /// instance, as a chain loads for a state, a preset or a recovery, starts unmodulated, and
+    /// whether a CLAP plugin keeps it through a reset or a reactivation is the plugin's. Only
     /// a parameter whose [`ParameterFlags::modulatable`] is set takes it: others, and every
     /// parameter of a VST3 plugin or an Audio Unit, refuse it as
     /// [`InputError::NotModulatable`](crate::InputError::NotModulatable).

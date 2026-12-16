@@ -16,6 +16,7 @@
           "type": "string"
         },
         "replaces": {
+          "description": "The VST3 class IDs of the classes this one replaces.",
           "items": {
             "type": "string"
           },

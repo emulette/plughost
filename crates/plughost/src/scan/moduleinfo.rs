@@ -29,7 +29,8 @@ fn text(bundle: &Path) -> Option<String> {
 
 /// Gives each of `classes` the classes it replaces: from the bundle's module info when it has
 /// one that parses, which the SDK has a host read in place of the factory's compatibility class,
-/// and otherwise from `factory`, the JSON that class gave.
+/// and otherwise from `factory`, the JSON that class gave. The helper asks no factory of a bundle
+/// with module info, so module info that does not parse gives none.
 pub(super) fn apply_bundle_compatibility(
     bundle: &Path,
     factory: Option<&str>,

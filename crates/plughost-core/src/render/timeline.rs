@@ -34,7 +34,7 @@ pub struct RenderSchedule<'a> {
     /// Whether the ramps the processor takes as segments ([`crate::render::Process::take_ramps`])
     /// reach it as one segment per block instead of a point at each of their samples. A segment
     /// takes the room of two events in a block's budget, where a ramp sent as points takes one
-    /// at each sample, so many ramps at once no longer cut blocks short. Off by default,
+    /// at each sample, so many ramps at once do not cut blocks short. Off by default,
     /// because with it on the processor, or the plugin, interpolates between a segment's ends in
     /// its own way, and the output need not equal the points' sample for sample.
     pub native_ramps: bool,
