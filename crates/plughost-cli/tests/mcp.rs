@@ -249,6 +249,25 @@ fn an_agent_scans_checks_sets_renders_measures_and_pictures_plugins_through_mcp_
     client.fail("params", unread, "params");
     assert_eq!(gain(&mut client), 0.5);
 
+    // A handle's program data is saved by the program's name, which loading or saving it needs.
+    let vst3 = client.call(
+        "open",
+        json!({"arguments": [plugins().join("plughost-test-delay.vst3")]}),
+    );
+    let program = path("half.bin");
+    let saved = client.session(
+        "preset",
+        json!({"handle": vst3["handle"], "program": "Half", "save_program": program}),
+        "preset",
+    );
+    assert_eq!(saved["program_saved"], program.to_str().unwrap());
+    assert_eq!(std::fs::read(&program).unwrap(), 0.5f64.to_le_bytes());
+    std::fs::remove_file(&program).unwrap();
+    let unnamed = json!({"handle": vst3["handle"], "save_program": program});
+    client.fail("preset", unnamed, "preset");
+    assert!(!program.exists());
+    client.session("close", json!({"handle": vst3["handle"]}), "mcp-close");
+
     // No more than 8 chains are open at once, and a closed handle is gone.
     let mut handles = vec![handle.clone()];
     for _ in 1..8 {

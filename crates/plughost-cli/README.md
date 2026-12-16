@@ -547,7 +547,8 @@ the other bundles as not inspected. `render --job` and `run --chain` take `--fol
 ```sh
 plughost params (<target> [--class <ID>] [--state <file>] | --chain <file> [--slot <index>]) [--get <parameter>]... [--set <parameter>=<value>]... [--json]
 plughost state  (<target> [--class <ID>] | --chain <file> [--slot <index>]) [--load <file>] [--save <file>] [--purpose project|preset] [--json]
-plughost preset (<target> [--class <ID>] | --chain <file> [--slot <index>]) [--factory <name>] [--user <name>] [--import <file>] [--export <file>] [--state <file>] [--json]
+plughost preset (<target> [--class <ID>] | --chain <file> [--slot <index>]) [--factory <name>] [--user <name>] [--import <file>]
+                [--program <name> [--load-program <file>] [--save-program <file>]] [--export <file>] [--state <file>] [--json]
 ```
 
 Each works on a target, with `--class` to choose one of its classes, or with `--chain` on the slot
@@ -572,8 +573,10 @@ or with `--purpose preset` the preset state, to the `--save` state file, and rep
 `preset` lists the plugin's factory presets or programs (VST3 and Audio Units; CLAP plugins have
 none) and the user presets an Audio Unit that supports them keeps itself, selects the factory
 preset named `--factory` and then the user preset named `--user`, loads the native preset file
-`--import` (`.vstpreset` or `.aupreset`), and saves the result's project state to the `--state`
-file and the result as the native preset file `--export`; both are read from the plugin before either file is written, so a
+`--import` (`.vstpreset` or `.aupreset`), replaces the data of the factory program named
+`--program` with the `--load-program` file's and saves it to the `--save-program` file, as a VST3
+plugin gives a program's data through `IProgramListData` (others give none), and saves the
+result's project state to the `--state` file and the result as the native preset file `--export`; both are read from the plugin before either file is written, so a
 plugin that cannot export, as a CLAP plugin, writes no state file either; nothing is kept in a chain definition. The plugin is prepared
 at 48 kHz, as some formats select factory presets only once prepared.
 
@@ -586,7 +589,7 @@ controls, `null` for an empty one, and `for_preset`), and `kept` (`{"chain": fil
 `{"state": file}` or `null`, also on an MCP handle, which keeps the values itself); `state` adds `loaded`, `saved` (`null` when the plugin saves no
 state) and `bytes`; `preset` adds `factory`, each with its `name` and `group`, `user`, each with
 its `name` and the `number` the plugin selects it by, and `selected`, `selected_user`, `imported`,
-`exported` and `state`. They exit with 0 when they did what they were asked and 2
+`program_loaded`, `program_saved`, `exported` and `state`. They exit with 0 when they did what they were asked and 2
 when they could not.
 
 ## analyze
@@ -685,7 +688,7 @@ The session tools keep plugins open between calls:
 | --- | --- |
 | `open` | Opens a plugin, prepared at 48 kHz, from the arguments that pick it: the target, `--class`, `--chain` for a chain definition, `--folder` and `--cache`; it also takes `--slot`, which has no effect but that a slot the definition lacks is an error. Returns its `handle` and the class of each slot. At most 8 are open or being opened at once |
 | `close` | Closes a handle's chain once the calls on it that started before have ended |
-| `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`) and write values (`set`); restore (`load`) and save (`save`) state files, both of the `purpose` state, `project` by default, or `preset`; select a factory preset (`factory`) or a user preset (`user`) and import and export native preset files; save a picture of the editor (`out`, and `wait`, which applies only when the editor is closed and opens for the picture). Without `handle`, they run the command with its `arguments` and take no other field; a call that mixes the two is refused |
+| `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`) and write values (`set`); restore (`load`) and save (`save`) state files, both of the `purpose` state, `project` by default, or `preset`; select a factory preset (`factory`) or a user preset (`user`), import and export native preset files, and load and save the data of the factory program `program` (`load_program`, `save_program`); save a picture of the editor (`out`, and `wait`, which applies only when the editor is closed and opens for the picture). Without `handle`, they run the command with its `arguments` and take no other field; a call that mixes the two is refused |
 | `edit` | Opens (`open: true`) or closes a slot's editor, for someone to look at and operate |
 | `recover` | Opens a handle's chain again in a new helper, from the state it last kept, at any time: after its helper ended, or to start over |
 

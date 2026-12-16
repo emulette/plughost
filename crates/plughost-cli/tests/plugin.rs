@@ -320,3 +320,61 @@ fn a_plugin_without_user_presets_lists_none_and_has_none_to_select() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains(message("USER_PRESET")), "{stderr}");
 }
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_program_s_data_is_saved_and_replaced_by_name() {
+    // The delay keeps each program's gain as eight bytes of a little-endian `f64`.
+    let directory = tempfile::tempdir().unwrap();
+    let delay = plugins().join("plughost-test-delay.vst3");
+    let (given, saved) = (
+        directory.path().join("given.bin"),
+        directory.path().join("saved.bin"),
+    );
+    std::fs::write(&given, 0.75f64.to_le_bytes()).unwrap();
+    let preset = plughost(&[
+        "preset".as_ref(),
+        delay.as_os_str(),
+        "--program".as_ref(),
+        "Half".as_ref(),
+        "--save-program".as_ref(),
+        saved.as_os_str(),
+    ]);
+    assert_eq!(preset["program_saved"], saved.to_str().unwrap());
+    assert_eq!(std::fs::read(&saved).unwrap(), 0.5f64.to_le_bytes());
+    let preset = plughost(&[
+        "preset".as_ref(),
+        delay.as_os_str(),
+        "--program".as_ref(),
+        "Half".as_ref(),
+        "--load-program".as_ref(),
+        given.as_os_str(),
+        "--save-program".as_ref(),
+        saved.as_os_str(),
+    ]);
+    assert_eq!(preset["program_loaded"], given.to_str().unwrap());
+    assert_eq!(std::fs::read(&saved).unwrap(), 0.75f64.to_le_bytes());
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_plugin_without_program_data_writes_no_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let saved = directory.path().join("saved.bin");
+    // The VST3 delay names its programs; the CLAP build has none and gives no program data.
+    for (bundle, program) in [
+        ("plughost-test-delay.vst3", "Missing"),
+        ("plughost-test-delay.clap", "Unity"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_plughost"))
+            .args(["preset".as_ref(), plugins().join(bundle).as_os_str()])
+            .args(["--program", program, "--save-program"])
+            .arg(&saved)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{bundle}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message("FACTORY_PRESET")), "{stderr}");
+        assert!(!saved.exists());
+    }
+}

@@ -115,6 +115,20 @@
             "null"
           ]
         },
+        "program_loaded": {
+          "description": "The program data file loaded; `null` without `--load-program`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "program_saved": {
+          "description": "The program data file written; `null` without `--save-program`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "schema": {
           "const": 1
         },
@@ -164,6 +178,8 @@
         "selected",
         "selected_user",
         "imported",
+        "program_loaded",
+        "program_saved",
         "exported",
         "state"
       ],

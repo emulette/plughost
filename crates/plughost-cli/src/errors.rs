@@ -67,6 +67,10 @@ pub const PRESET_READ: &str = "could not read the preset file";
 pub const PRESET_WRITE: &str = "could not write the preset file";
 pub const PRESET_IMPORT: &str = "the plugin could not load the preset file";
 pub const PRESET_EXPORT: &str = "the plugin could not save a preset file";
+pub const PROGRAM_READ: &str = "could not read the program data file";
+pub const PROGRAM_WRITE: &str = "could not write the program data file";
+pub const PROGRAM_LOAD: &str = "the plugin could not take the program's data";
+pub const PROGRAM_SAVE: &str = "the plugin could not save the program's data";
 pub const STATE_OTHER_PLUGIN: &str = "the state file belongs to another plugin";
 pub const COMPARE_ONE_CLASS: &str =
     "--compare compares one class with others, and the target has several: choose one with --class";
@@ -147,3 +151,5 @@ pub const MCP_ARGUMENTS_WITH_HANDLE: &str =
 pub const MCP_FIELDS_WITHOUT_HANDLE: &str = "a call without a handle takes the command's options in `arguments`; the tool's other fields need a `handle`";
 pub const MCP_NO_SLOT: &str = "the handle's chain has no slot";
 pub const MCP_NO_OUT: &str = "a picture of a handle's editor needs `out`, the PNG file to write";
+pub const MCP_NO_PROGRAM: &str =
+    "loading or saving a handle's program data needs `program`, the program's name";

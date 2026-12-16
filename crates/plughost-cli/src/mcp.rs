@@ -24,7 +24,8 @@ use serde_json::{Value, json};
 
 use crate::errors::{
     CHAIN, EDITOR, MCP_ARGUMENTS, MCP_ARGUMENTS_WITH_HANDLE, MCP_FIELDS_WITHOUT_HANDLE, MCP_NO_OUT,
-    MCP_NO_SLOT, MCP_SERVE, MCP_SESSIONS, MCP_TASK, NO_HANDLE, SLOTS_IT_HAS, STATE_RESTORE,
+    MCP_NO_PROGRAM, MCP_NO_SLOT, MCP_SERVE, MCP_SESSIONS, MCP_TASK, NO_HANDLE, SLOTS_IT_HAS,
+    STATE_RESTORE,
 };
 use crate::json::{self, Class, Output};
 use crate::open::Plugin;
@@ -193,6 +194,13 @@ struct PresetRequest {
     user: Option<String>,
     /// With `handle`: load this native preset file
     import: Option<PathBuf>,
+    /// With `handle`: the factory program, by name, whose data `load_program` replaces and
+    /// `save_program` saves
+    program: Option<String>,
+    /// With `handle` and `program`: replace the program's data with this file's
+    load_program: Option<PathBuf>,
+    /// With `handle` and `program`: save the program's data to this file
+    save_program: Option<PathBuf>,
     /// With `handle`: save the plugin's preset as a native preset file
     export: Option<PathBuf>,
     /// Without `handle`: the command's arguments; the other fields then stay out
@@ -582,8 +590,15 @@ impl Server {
         let slot = request.slot.unwrap_or_default();
         self.on(preset::OUTPUT, handle, move |session| {
             let class = session.slot(slot)?;
-            let changes =
-                request.factory.is_some() || request.user.is_some() || request.import.is_some();
+            if request.program.is_none()
+                && (request.load_program.is_some() || request.save_program.is_some())
+            {
+                return Err(ToolError::message(MCP_NO_PROGRAM.to_owned()));
+            }
+            let changes = request.factory.is_some()
+                || request.user.is_some()
+                || request.import.is_some()
+                || request.load_program.is_some();
             let presets = preset::on_chain(
                 &mut session.chain,
                 slot,
@@ -592,6 +607,9 @@ impl Server {
                     factory: request.factory.as_deref(),
                     user: request.user.as_deref(),
                     import: request.import.as_deref(),
+                    program: request.program.as_deref(),
+                    load_program: request.load_program.as_deref(),
+                    save_program: request.save_program.as_deref(),
                     export: request.export.as_deref(),
                     state: None,
                 },

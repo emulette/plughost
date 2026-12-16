@@ -1,5 +1,5 @@
 //! `plughost preset`: lists a plugin's factory and user presets, selects one, imports and exports
-//! its native preset files, and saves the state that results.
+//! its native preset files and a factory program's data, and saves the state that results.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -8,8 +8,8 @@ use plughost::{Chain, FactoryPreset, StatePurpose, UserPreset};
 use serde::Serialize;
 
 use crate::errors::{
-    CHAIN, FACTORY_PRESET, PRESET_EXPORT, PRESET_IMPORT, PRESET_READ, PRESET_WRITE, USER_PRESET,
-    WRITE,
+    CHAIN, FACTORY_PRESET, PRESET_EXPORT, PRESET_IMPORT, PRESET_READ, PRESET_WRITE, PROGRAM_LOAD,
+    PROGRAM_READ, PROGRAM_SAVE, PROGRAM_WRITE, USER_PRESET, WRITE,
 };
 use crate::json::{self, Class, Output};
 use crate::open::Plugin;
@@ -41,6 +41,16 @@ pub struct Arguments {
     /// Audio Unit
     #[arg(long, value_name = "FILE")]
     import: Option<PathBuf>,
+    /// The factory program, by name, whose data `--load-program` replaces and `--save-program`
+    /// saves: a VST3 plugin's, through `IProgramListData`
+    #[arg(long, value_name = "NAME")]
+    program: Option<String>,
+    /// Replace the data of the `--program` program with this file's, after `--import`
+    #[arg(long, value_name = "FILE", requires = "program")]
+    load_program: Option<PathBuf>,
+    /// Save the data of the `--program` program to this file, after `--load-program`
+    #[arg(long, value_name = "FILE", requires = "program")]
+    save_program: Option<PathBuf>,
     /// Save the plugin's preset as a native preset file, after the presets selected and
     /// `--import`
     #[arg(long, value_name = "FILE")]
@@ -91,6 +101,10 @@ pub struct Presets {
     /// The user preset selected; `null` without `--user`.
     selected_user: Option<String>,
     imported: Option<String>,
+    /// The program data file loaded; `null` without `--load-program`.
+    program_loaded: Option<String>,
+    /// The program data file written; `null` without `--save-program`.
+    program_saved: Option<String>,
     exported: Option<String>,
     /// The state file written; `null` without `--state` or when the plugin saves no state.
     state: Option<String>,
@@ -121,6 +135,15 @@ pub fn select(
         .map_err(|error| ToolError::new(CHAIN, &error))
 }
 
+/// The factory program named `name` among `presets`.
+fn program<'a>(presets: &'a [FactoryPreset], name: &str) -> Result<&'a FactoryPreset, ToolError> {
+    let mut named = presets.iter().filter(|preset| preset.name == name);
+    match (named.next(), named.next()) {
+        (Some(preset), None) => Ok(preset),
+        _ => Err(ToolError::message(format!("{FACTORY_PRESET} \"{name}\""))),
+    }
+}
+
 /// Selects the user preset named `name` among `presets` for the plugin in `slot`.
 fn select_user(
     chain: &mut Chain,
@@ -145,6 +168,12 @@ pub struct Request<'a> {
     pub user: Option<&'a str>,
     /// The native preset file to load.
     pub import: Option<&'a Path>,
+    /// The factory program whose data the next two load and save.
+    pub program: Option<&'a str>,
+    /// The program data file to load.
+    pub load_program: Option<&'a Path>,
+    /// The program data file to save.
+    pub save_program: Option<&'a Path>,
     /// The state file to save.
     pub state: Option<&'a Path>,
     /// The native preset file to save.
@@ -174,6 +203,18 @@ pub fn on_chain(
         chain
             .import_preset(slot, &bytes)
             .map_err(|error| ToolError::new(PRESET_IMPORT, &error))?;
+    }
+    if let (Some(name), Some(path)) = (request.program, request.load_program) {
+        let bytes = std::fs::read(path).map_err(|error| ToolError::new(PROGRAM_READ, &error))?;
+        chain
+            .set_program_data(slot, &program(&presets, name)?.id, &bytes)
+            .map_err(|error| ToolError::new(PROGRAM_LOAD, &error))?;
+    }
+    if let (Some(name), Some(path)) = (request.program, request.save_program) {
+        let bytes = chain
+            .program_data(slot, &program(&presets, name)?.id)
+            .map_err(|error| ToolError::new(PROGRAM_SAVE, &error))?;
+        std::fs::write(path, bytes).map_err(|error| ToolError::new(PROGRAM_WRITE, &error))?;
     }
     // Both are taken from the plugin before either file is written, so a plugin that refuses
     // one, as a CLAP plugin refuses an export, leaves no file.
@@ -217,6 +258,8 @@ pub fn on_chain(
         selected: request.factory.map(str::to_owned),
         selected_user: request.user.map(str::to_owned),
         imported: shown(request.import),
+        program_loaded: shown(request.load_program),
+        program_saved: shown(request.save_program),
         exported: shown(request.export),
         state,
     })
@@ -237,6 +280,9 @@ pub fn preset(
             factory: arguments.factory.as_deref(),
             user: arguments.user.as_deref(),
             import: arguments.import.as_deref(),
+            program: arguments.program.as_deref(),
+            load_program: arguments.load_program.as_deref(),
+            save_program: arguments.save_program.as_deref(),
             export: arguments.export.as_deref(),
             state: arguments.state.as_deref(),
         },
@@ -275,6 +321,8 @@ fn write_presets(presets: &Presets, out: &mut dyn Write) -> io::Result<()> {
         ("selected", &presets.selected),
         ("selected", &presets.selected_user),
         ("imported", &presets.imported),
+        ("program data loaded from", &presets.program_loaded),
+        ("program data saved to", &presets.program_saved),
         ("exported to", &presets.exported),
         ("state saved to", &presets.state),
     ] {
