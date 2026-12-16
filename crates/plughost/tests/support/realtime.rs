@@ -10,8 +10,9 @@ pub const QUANTUM: usize = 128;
 /// The delay fixture's latency, by which it passes its input through.
 pub const LATENCY: usize = 480;
 /// The time the manual driver leaves between callbacks while another thread holds the chain in a
-/// call, so that no status tells it how far the helper got: far more than the helper needs for a
-/// quantum.
+/// call, so that no status tells it how far the helper got, as an audio device's period does.
+/// The tests that use it hold for any speed of the helper: a quantum it has not completed by then
+/// plays a missed fallback.
 pub const PACE: Duration = Duration::from_millis(10);
 /// A quantum at the tests' 48 kHz, rounded up: the deadline of a quantum at one quantum's
 /// latency, after which its completion counts as late.

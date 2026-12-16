@@ -17,7 +17,8 @@ use plughost::{
 mod support;
 
 use support::realtime::{
-    DEADLINE, LATENCY, PACE, QUANTUM, STALL_AT, Stereo, settle, silence, sine, started, wait_for,
+    DEADLINE, LATENCY, PACE, QUANTUM, STALL_AT, Stereo, WAIT, settle, silence, sine, started,
+    wait_for,
 };
 use support::{delay, delay_variant, prepare, routing, spawn, spawn_with, stereo_config};
 
@@ -638,18 +639,29 @@ fn a_slow_state_save_does_not_hold_up_the_endpoint() {
         let state = chain.save_state(0, StatePurpose::Project);
         (chain, state)
     });
-    // The plugin goes on processing while its component saves its state. The saving thread holds
-    // the chain, so the callbacks keep the pace instead of reading its status.
+    // The plugin goes on processing while its component saves its state: the endpoint plays an
+    // output of a quantum submitted after the save began. The saving thread holds the chain, so
+    // the callbacks keep the pace instead of reading its status; those whose output the helper
+    // had not completed play a missed fallback.
     stall.wait_until_entered();
-    for index in 2..10 {
+    let deadline = Instant::now() + WAIT;
+    let mut missed = 0;
+    for index in 2.. {
+        assert!(Instant::now() < deadline, "callback {index}");
         thread::sleep(PACE);
-        let played = serve(&mut endpoint, &sine(index)).0;
-        assert_eq!(played, RealtimeOutput::Processed, "callback {index}");
+        match serve(&mut endpoint, &sine(index)).0 {
+            RealtimeOutput::Processed if index > 2 => break,
+            RealtimeOutput::Processed => {}
+            played => {
+                assert_eq!(played, RealtimeOutput::Fallback(FallbackReason::Missed));
+                missed += 1;
+            }
+        }
     }
     drop(stall);
     let (chain, state) = saving.join().unwrap();
     state.unwrap();
-    assert_eq!(chain.realtime_status().unwrap().missed, 0);
+    assert_eq!(chain.realtime_status().unwrap().missed, missed);
 }
 
 #[test]

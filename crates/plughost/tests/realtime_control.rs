@@ -24,6 +24,7 @@ use support::realtime::{
 use support::{delay, delay_variant, fixture, prepare, routing, spawn, spawn_with};
 
 const PROCESSED: RealtimeOutput = RealtimeOutput::Processed;
+const MISSED: RealtimeOutput = RealtimeOutput::Fallback(FallbackReason::Missed);
 
 /// Serves one callback with `events`, returning what it played and produced.
 fn serve(
@@ -273,16 +274,19 @@ fn a_latency_change_starts_a_new_generation() {
     // The resync's reset applies the announced latency, which the new generation reports.
     assert_eq!(chain.resync_realtime().unwrap(), (CHANGED + QUANTUM) as u32);
     assert_eq!(chain.latency(), CHANGED as u32);
-    let mut old_inputs: Vec<Stereo> = (20..32).map(sine).collect();
-    let mut old_outputs = Vec::new();
-    for (index, input) in old_inputs.iter().enumerate() {
-        let (played, output) = callback(&chain, &mut endpoint, input);
-        assert_eq!(played, if index == 0 { PRIMING } else { PROCESSED });
-        if index > 0 {
-            old_outputs.push(output);
-        }
+    // The old generation's input from its first callback, which its outputs, from the next
+    // callback on, play end to end delayed by its latency.
+    let mut inputs: Vec<Stereo> = Vec::new();
+    let mut played = Vec::new();
+    let mut outputs = Vec::new();
+    for index in 20..32 {
+        let input = sine(index);
+        let (output, samples) = callback(&chain, &mut endpoint, &input);
+        assert_eq!(output, if index == 20 { PRIMING } else { PROCESSED });
+        inputs.push(input);
+        played.push(output);
+        outputs.push(samples);
     }
-    assert!(delayed(&old_outputs, &old_inputs, CHANGED));
     let status = chain.realtime_status().unwrap();
     assert!(
         status.running && !status.resync && !status.latency_changed,
@@ -296,9 +300,6 @@ fn a_latency_change_starts_a_new_generation() {
         let restored = chain.restore_state(0, &fresh, StatePurpose::Project);
         (chain, restored)
     });
-    let mut played = Vec::new();
-    let mut inputs = Vec::new();
-    let mut outputs = Vec::new();
     let started_waiting = Instant::now();
     let mut index = 32;
     while !restoring.is_finished() {
@@ -312,14 +313,14 @@ fn a_latency_change_starts_a_new_generation() {
     }
     let (chain, restored) = restoring.join().unwrap();
     restored.unwrap();
-    let mut ready = played.len() >= 8 && played.last() == Some(&PROCESSED);
+    let mut ready = played.len() >= 20 && played.last() == Some(&PROCESSED);
     let mut call = |index: usize| {
         let input = sine(index);
         let (output, samples) = callback(&chain, &mut endpoint, &input);
         played.push(output);
         inputs.push(input);
         outputs.push(samples);
-        played.len() >= 8 && output == PROCESSED
+        played.len() >= 20 && output == PROCESSED
     };
     while !ready {
         ready = call(index);
@@ -329,17 +330,43 @@ fn a_latency_change_starts_a_new_generation() {
         call(index);
     }
     assert_eq!(chain.latency(), LATENCY as u32);
-    // The old generation plays until the replacement, then the fallback, then the new one.
-    let priming = played.iter().position(|&output| output == PRIMING).unwrap();
-    let first_fallback = played
+    // The old generation plays until the replacement, then the fallback, then the new one. A
+    // paced callback whose output the helper had not completed plays a missed fallback; the
+    // outputs after it keep their place in the stream, the first fading in from the fallback.
+    let priming = played
         .iter()
-        .position(|&output| output != PROCESSED)
+        .rposition(|&output| output == PRIMING)
         .unwrap();
-    assert!(played[first_fallback..priming].iter().all(|&o| o == RESYNC));
-    // What the old generation played is the old instance's output.
-    old_outputs.extend_from_slice(&outputs[..first_fallback]);
-    old_inputs.extend_from_slice(&inputs[..first_fallback.saturating_sub(1)]);
-    assert!(delayed(&old_outputs, &old_inputs, CHANGED));
+    // The replacement may also fall between two callbacks, which play no resync fallback.
+    let resync = played[..priming]
+        .iter()
+        .position(|&output| output == RESYNC)
+        .unwrap_or(priming);
+    assert!(played[resync..priming].iter().all(|&o| o == RESYNC));
+    let stream: [Vec<f32>; 2] = std::array::from_fn(|channel| {
+        inputs[..resync]
+            .iter()
+            .flat_map(|input| input[channel].clone())
+            .collect()
+    });
+    for (callback, output) in outputs.iter().enumerate().take(resync).skip(1) {
+        if played[callback] != PROCESSED {
+            assert_eq!(played[callback], MISSED, "callback {callback}");
+            continue;
+        }
+        if played[callback - 1] == MISSED {
+            continue;
+        }
+        for (channel, samples) in output.iter().enumerate() {
+            for (frame, &sample) in samples.iter().enumerate() {
+                let at = (callback - 1) * QUANTUM + frame;
+                let expected = at
+                    .checked_sub(CHANGED)
+                    .map_or(0.0, |at| stream[channel][at]);
+                assert_eq!(sample, expected, "callback {callback}, frame {frame}");
+            }
+        }
+    }
     assert!(played[priming + 1..].iter().all(|&o| o == PROCESSED));
     assert!(delayed(
         &outputs[priming + 1..],
@@ -347,8 +374,9 @@ fn a_latency_change_starts_a_new_generation() {
         LATENCY
     ));
     let status = chain.realtime_status().unwrap();
+    let missed = played.iter().filter(|&&output| output == MISSED).count();
     assert!(
-        !status.resync && status.missed == 0 && status.failures == 0,
+        !status.resync && status.missed == missed as u64 && status.failures == 0,
         "{status:?}"
     );
     assert_eq!(status.latency, (LATENCY + QUANTUM) as u32);
