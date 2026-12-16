@@ -42,8 +42,6 @@ const BYPASS_TOLERANCE: f64 = 1e-6;
 /// frames, render the same again; 17 shares no factor with 48,000, so after this many frames only
 /// a rate that is a multiple of 48 kHz does.
 const DETERMINISM_FRAMES: usize = 48_017;
-/// Parameters edited, one after another, until one is restored from the saved state.
-const EDITS: usize = 5;
 
 pub struct Outcome {
     pub status: Status,
@@ -336,7 +334,10 @@ pub fn editable(
 }
 
 /// Edits a parameter, saves the state for `purpose`, and restores it into a new instance, which
-/// must have the edit: its value, or its output where the controller's value lags.
+/// must have the edit: its value, or its output where the controller's value lags. A plugin may
+/// keep any of its parameters in its state and not others, so it edits each parameter a user could
+/// edit in turn until one is restored, and fails only a plugin that restores none. It edits one at
+/// a time because an edit can move other parameters, as a macro or a linked control does.
 pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, ItemError> {
     let (buses, shape) = (session.buses, session.shape());
     let chain = session.prepare(RATE)?;
@@ -357,7 +358,7 @@ pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, It
     prepare(&mut baseline, buses, RATE)?;
     let unedited_output = render_output(&mut baseline, shape, RATE)?;
     drop(baseline);
-    for (parameter, before) in candidates.into_iter().take(EDITS) {
+    for (parameter, before) in candidates {
         let expected = edited_value(&parameter, before);
         let chain = session.prepare(RATE)?;
         chain.set_parameter(0, parameter.id, expected)?;

@@ -67,7 +67,9 @@
 //! a tail of its latency and the [`RING_SAMPLES`] in which the ringing falls 60 dB. The CLAP side
 //! of `lfo` has no latency and moves its gain with an LFO at [`LFO_RATE`], whose phase reset leaves
 //! running. `compatibility` lists the classes it replaces and remaps a parameter of one, as the
-//! `compatibility` module says.
+//! `compatibility` module says. The CLAP side of `late-state` restores no gain from its state, and
+//! adds six levels its state leaves out and then a choice its state keeps, so that the one parameter
+//! its state keeps comes late among those a host edits.
 
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_void};

@@ -123,6 +123,15 @@ fn crashes_and_hangs_fail_their_items_and_later_items_run_in_new_helpers() {
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_state_that_keeps_only_an_edit_after_seven_it_leaves_out_is_restored() {
+    let (_, report) = report("plughost-test-late-state.clap");
+    for item in ["state (project)", "state (preset)"] {
+        assert_eq!(statuses(&report, item), ["passed"], "{report:#}");
+    }
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn an_overflowing_latency_fails_processing() {
     let (code, report) = report("plughost-test-latency-overflow.vst3");
     assert_eq!(code, 1);

@@ -74,6 +74,11 @@ const IGNORED: ClapId = ClapId::new(16 + crate::SLOTTED_LEVELS);
 /// The highest slot of the `slotted-choice` variant's choices.
 const LAST_SLOT: f64 = 7.0;
 const CHOICES: [&str; 4] = ["A", "B", "C", "D"];
+/// The `late-state` variant's first level its state leaves out; the others follow.
+const UNKEPT: ClapId = ClapId::new(15);
+/// The `late-state` variant's choice, of [`CHOICES`], that its state keeps, after its levels.
+const KEPT: ClapId = ClapId::new(15 + UNKEPT_LEVELS);
+const UNKEPT_LEVELS: u32 = 6;
 
 /// The choice a slot reads as: one past the last reads as the last.
 fn choice(slot: f64) -> f64 {
@@ -196,6 +201,7 @@ impl DefaultPluginFactory for TestPlugin {
                 .chain(std::iter::repeat_n(0.5, crate::SLOTTED_LEVELS as usize))
                 .map(|value| AtomicU64::new(value.to_bits()))
                 .collect(),
+            late: std::array::from_fn(|_| AtomicU64::new(0)),
             gain_max: AtomicU64::new(1.0f64.to_bits()),
             latency: AtomicU32::new(0),
             editor_focus: Arc::new(AtomicU32::new(0)),
@@ -300,6 +306,8 @@ pub struct Shared {
     first_rate: std::sync::OnceLock<u64>,
     /// The `slotted-choice` variant's mode, as the choice it reads as, and its levels.
     slotted: Vec<AtomicU64>,
+    /// The `late-state` variant's levels, then its kept choice.
+    late: [AtomicU64; UNKEPT_LEVELS as usize + 1],
 }
 
 /// Set in `transport_flags` once a transport came; CLAP's own flags use the low bits.
@@ -360,6 +368,14 @@ impl Shared {
                 && change.param_id() == Some(GAIN)
             {
                 self.gain.store(change.value().to_bits(), Ordering::Relaxed);
+            }
+            if let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event()
+                && variant() == Variant::LateState
+                && let Some(id) = change.param_id()
+                && (UNKEPT.get()..=KEPT.get()).contains(&id.get())
+            {
+                self.late[(id.get() - UNKEPT.get()) as usize]
+                    .store(change.value().to_bits(), Ordering::Relaxed);
             }
             if let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event()
                 && variant() == Variant::SlottedChoice
@@ -498,11 +514,32 @@ impl PluginMainThreadParams for MainThread<'_> {
             + 5 * u32::from(variant() == Variant::ThreadCheck)
             + (1 + METERS) * u32::from(variant() == Variant::Meters)
             + (2 + crate::SLOTTED_LEVELS) * u32::from(variant() == Variant::SlottedChoice)
+            + (UNKEPT_LEVELS + 1) * u32::from(variant() == Variant::LateState)
     }
 
     fn get_info(&self, index: u32, info: &mut ParamInfoWriter) {
         self.check("params.get_info");
         match index {
+            15.. if variant() == Variant::LateState && index < KEPT.get() => info.set(&ParamInfo {
+                id: ClapId::new(index),
+                flags: ParamInfoFlags::IS_AUTOMATABLE,
+                cookie: Cookie::empty(),
+                name: b"Unkept level",
+                module: b"",
+                min_value: 0.0,
+                max_value: 1.0,
+                default_value: 0.0,
+            }),
+            _ if variant() == Variant::LateState && index == KEPT.get() => info.set(&ParamInfo {
+                id: KEPT,
+                flags: ParamInfoFlags::IS_STEPPED | ParamInfoFlags::IS_AUTOMATABLE,
+                cookie: Cookie::empty(),
+                name: b"Kept",
+                module: b"",
+                min_value: 0.0,
+                max_value: (CHOICES.len() - 1) as f64,
+                default_value: 0.0,
+            }),
             15 if variant() == Variant::SlottedChoice => info.set(&ParamInfo {
                 id: MODE,
                 flags: ParamInfoFlags::IS_STEPPED | ParamInfoFlags::IS_AUTOMATABLE,
@@ -813,6 +850,11 @@ impl PluginMainThreadParams for MainThread<'_> {
 
     fn get_value(&self, id: ClapId) -> Option<f64> {
         self.check("params.get_value");
+        if variant() == Variant::LateState && (UNKEPT.get()..=KEPT.get()).contains(&id.get()) {
+            return Some(f64::from_bits(
+                self.shared.late[(id.get() - UNKEPT.get()) as usize].load(Ordering::Relaxed),
+            ));
+        }
         if variant() == Variant::SlottedChoice && (MODE.get()..=IGNORED.get()).contains(&id.get()) {
             return Some(if id == IGNORED {
                 3.0
@@ -1034,6 +1076,10 @@ impl PluginStateImpl for MainThread<'_> {
             crate::fail();
         }
         output.write_all(&self.shared.gain().to_le_bytes())?;
+        if variant() == Variant::LateState {
+            let kept = &self.shared.late[UNKEPT_LEVELS as usize];
+            output.write_all(&kept.load(Ordering::Relaxed).to_le_bytes())?;
+        }
         if variant() == Variant::LargeState {
             state_payload::write(self.shared.gain(), |bytes| {
                 let _ = output.write_all(bytes);
@@ -1085,6 +1131,13 @@ impl PluginStateImpl for MainThread<'_> {
             crate::fail();
         }
         read?;
+        if variant() == Variant::LateState {
+            let mut kept = [0; 8];
+            input.read_exact(&mut kept)?;
+            self.shared.late[UNKEPT_LEVELS as usize]
+                .store(u64::from_le_bytes(kept), Ordering::Relaxed);
+            return Ok(());
+        }
         self.shared
             .gain
             .store(f64::from_le_bytes(bytes).to_bits(), Ordering::Relaxed);

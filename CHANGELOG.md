@@ -40,6 +40,7 @@ Upgrading from 0.4:
 
 ### Fixed
 
+- `plughost check`'s `state (project)` and `state (preset)` items edit each parameter a user could edit in turn until the state restores one, where they gave up after five: a plugin whose state keeps only later parameters failed.
 - The documentation link of `plughost-remote-sender` leads to its README: docs.rs cannot build the crate for macOS, because `ring` compiles C for the target there.
 
 ## [0.4.2] - 2026-12-15
