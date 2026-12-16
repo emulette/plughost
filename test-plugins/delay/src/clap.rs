@@ -202,6 +202,7 @@ impl DefaultPluginFactory for TestPlugin {
                 .map(|value| AtomicU64::new(value.to_bits()))
                 .collect(),
             late: std::array::from_fn(|_| AtomicU64::new(0)),
+            held: Mutex::default(),
             gain_max: AtomicU64::new(1.0f64.to_bits()),
             latency: AtomicU32::new(0),
             editor_focus: Arc::new(AtomicU32::new(0)),
@@ -308,6 +309,8 @@ pub struct Shared {
     slotted: Vec<AtomicU64>,
     /// The `late-state` variant's levels, then its kept choice.
     late: [AtomicU64; UNKEPT_LEVELS as usize + 1],
+    /// The audio the `noop-reset` variant held as it deactivated.
+    held: Mutex<[VecDeque<f32>; 2]>,
 }
 
 /// Set in `transport_flags` once a transport came; CLAP's own flags use the low bits.
@@ -1229,6 +1232,11 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 .request_flush(&host.shared());
         }
         shared.active.store(true, Ordering::Relaxed);
+        // Empty but for the `noop-reset` variant.
+        let mut lines = std::mem::take(&mut *shared.held.lock().unwrap());
+        for line in &mut lines {
+            line.resize(latency, 0.0);
+        }
         Ok(Processor {
             level: 0.0,
             rings: [0.0; 2],
@@ -1239,10 +1247,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
             log: host.get_extension(),
             host,
             shared,
-            lines: [
-                VecDeque::from(vec![0.0; latency]),
-                VecDeque::from(vec![0.0; latency]),
-            ],
+            lines,
         })
     }
 
@@ -1499,6 +1504,9 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
     fn deactivate(self, main_thread: &MainThread<'a>) {
         main_thread.check("deactivate");
         main_thread.shared.active.store(false, Ordering::Relaxed);
+        if variant() == Variant::NoopReset {
+            *main_thread.shared.held.lock().unwrap() = self.lines;
+        }
     }
 
     fn start_processing(&mut self) -> Result<(), PluginError> {

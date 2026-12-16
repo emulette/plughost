@@ -41,6 +41,7 @@ Upgrading from 0.4:
 ### Fixed
 
 - `plughost check`'s `state (project)` and `state (preset)` items edit each parameter a user could edit in turn until the state restores one, where they gave up after five: a plugin whose state keeps only later parameters failed.
+- `plughost check`'s `reset` item measures a plugin's idle output on a fresh instance, where a CLAP plugin kept the instance earlier items had played: sound left from them counted as idle output, so a reset that keeps audio could pass.
 - The documentation link of `plughost-remote-sender` leads to its README: docs.rs cannot build the crate for macOS, because `ring` compiles C for the target there.
 
 ## [0.4.2] - 2026-12-15

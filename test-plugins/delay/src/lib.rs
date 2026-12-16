@@ -14,7 +14,8 @@
 //! and `crash-on-destroy` (as the VST3 component terminates or the CLAP plugin is destroyed).
 //! `no-factory` returns no VST3 factory after its module entry succeeded, and `slow-unload` takes
 //! [`UNLOAD`] to exit its VST3 module or deinitialize its CLAP entry. `noop-reset` reproduces a
-//! CLAP plugin whose reset leaves audio behind. `stall-main-thread` makes the CLAP side hold up the
+//! CLAP plugin whose reset leaves audio behind, as does deactivating it.
+//! `stall-main-thread` makes the CLAP side hold up the
 //! host's main thread once, connecting to the test barrier address in the host name and waiting for
 //! release; `stall-in-process` holds up its process call [`STALL_AT`] the same way, and
 //! `stall-in-state` the VST3 side's first component state save after it processed audio. On macOS

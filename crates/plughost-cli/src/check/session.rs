@@ -145,7 +145,8 @@ impl<'a> Session<'a> {
         self.plugin.id().format()
     }
 
-    /// Drops the chain after a failed item, whose helper may have crashed or hung.
+    /// Drops the chain, so that the next item prepares a new one: after a failed item, whose helper
+    /// may have crashed or hung, or for an item that needs a fresh instance.
     pub fn discard(&mut self) {
         self.chain = None;
     }

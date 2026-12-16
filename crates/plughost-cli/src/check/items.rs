@@ -446,10 +446,12 @@ pub fn reset(session: &mut Session) -> Result<Outcome, ItemError> {
         return Ok(Outcome::skipped(NO_AUDIO.to_owned()));
     }
     let (buses, instrument) = (session.buses, session.instrument);
-    let chain = session.prepare(RATE)?;
     // Some plugins make sound of their own with no input (analog noise emulation); a fresh
-    // instance's output for silence is the floor reset is judged against. The blocks are not
-    // aligned for latency, so audio a delay line holds shows.
+    // instance's output for silence is the floor reset is judged against, where one an earlier
+    // item played may still sound. The blocks are not aligned for latency, so audio a delay line
+    // holds shows.
+    session.discard();
+    let chain = session.prepare(RATE)?;
     let idle = stream(chain, buses, instrument, RATE, 0.5, true)?;
     stream(chain, buses, instrument, RATE, 1.0, false)?;
     let start = Instant::now();
