@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+mod messages;
 mod schema;
+
+use messages::message;
 
 fn plugins() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins")
@@ -91,8 +94,5 @@ fn a_plugin_without_an_editor_cannot_be_edited() {
     assert_eq!(output.status.code(), Some(2));
     assert!(schema::parsed("edit", &output.stdout)["error"].is_object());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("could not open the plugin's editor"),
-        "{stderr}"
-    );
+    assert!(stderr.contains(message("EDITOR")), "{stderr}");
 }

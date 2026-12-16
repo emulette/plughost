@@ -5,8 +5,11 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod messages;
 mod schema;
 mod support;
+
+use messages::message;
 
 fn plugins() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins")
@@ -358,10 +361,7 @@ fn a_midi_file_does_not_play_through_an_effect() {
         &[],
     );
     assert_eq!(result.status.code(), Some(2));
-    assert!(
-        String::from_utf8_lossy(&result.stderr)
-            .contains("a MIDI file plays through an instrument, not an effect")
-    );
+    assert!(String::from_utf8_lossy(&result.stderr).contains(message("EFFECT_MIDI")));
 }
 
 #[test]
@@ -376,7 +376,7 @@ fn a_missing_midi_file_is_an_input_error() {
     );
     assert_eq!(result.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(stderr.contains("could not read the input file"), "{stderr}");
+    assert!(stderr.contains(message("INPUT_FILE")), "{stderr}");
 }
 
 /// A 16-bit WAV file of `channels` channels at 48 kHz, a tenth of a second of a half-scale square
@@ -499,7 +499,7 @@ fn a_layout_without_channels_is_not_a_layout_to_render_in() {
     assert_eq!(result.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(
-        stderr.contains("not a layout; one of mono, stereo"),
+        stderr.contains(&format!("{} mono, stereo", message("UNKNOWN_LAYOUT"))),
         "{stderr}"
     );
 }

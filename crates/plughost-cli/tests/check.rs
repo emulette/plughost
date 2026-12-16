@@ -6,7 +6,10 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
+mod messages;
 mod schema;
+
+use messages::message;
 
 fn plugins() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins")
@@ -278,8 +281,8 @@ fn a_state_file_of_another_plugin_is_a_usage_error() {
     let state = state_file("delay.plughost-state");
     let output = check(&[path.to_str().unwrap(), "--state", state.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(2));
-    let message = String::from_utf8_lossy(&output.stderr);
-    assert!(message.contains("belongs to another plugin"), "{message}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(message("STATE_OTHER_PLUGIN")), "{stderr}");
 }
 
 #[test]
@@ -586,7 +589,7 @@ fn a_class_compared_with_its_other_format_passes_and_one_that_sounds_otherwise_w
     // `hot` is louder at the same latency; `lfo` has no latency and moves its gain.
     let (hot, lfo) = (&comparisons[1].1, &comparisons[2].1);
     assert!(
-        hot.contains("outputs differ") && !hot.contains("different latencies"),
+        hot.contains(message("OUTPUTS_DIFFER")) && !hot.contains(message("LATENCIES_DIFFER")),
         "{hot}"
     );
     assert!(lfo.contains("latencies 480 and 0 samples"), "{lfo}");
@@ -611,7 +614,7 @@ fn a_comparison_starts_each_class_from_the_state_file_that_belongs_to_it() {
     let (status, detail) = &comparisons[0];
     assert_eq!(status, "warning", "{detail}");
     assert!(
-        detail.contains("outputs differ") && detail.contains("from the state files given"),
+        detail.contains(message("OUTPUTS_DIFFER")) && detail.contains("from the state files given"),
         "{detail}"
     );
 }
@@ -630,6 +633,9 @@ fn a_comparison_state_file_of_neither_class_is_a_usage_error() {
         state.to_str().unwrap(),
     ]);
     assert_eq!(output.status.code(), Some(2));
-    let message = String::from_utf8_lossy(&output.stderr);
-    assert!(message.contains("none of the classes"), "{message}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(message("COMPARE_STATE_OTHER_PLUGIN")),
+        "{stderr}"
+    );
 }
