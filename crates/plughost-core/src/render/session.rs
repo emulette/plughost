@@ -1,6 +1,7 @@
 use super::{
-    Delivery, Part, Process, RenderInput, RenderOptions, RenderProgress, RenderSchedule,
-    RenderStatus, Scratch, Tail, TailPolicy, TransportChange, render_reusing,
+    AutomationRamp, BlockAutomation, Delivery, Part, Process, RenderInput, RenderOptions,
+    RenderProgress, RenderSchedule, RenderStatus, Scratch, Tail, TailPolicy, TransportChange,
+    render_reusing,
 };
 use crate::{AutomationEvent, BlockContext, Events, RenderError, Sample, Transport};
 
@@ -241,6 +242,25 @@ impl<S: Sample, P: Process<S>> Process<S> for Segment<'_, P> {
     ) -> Result<(), Self::Error> {
         self.processor
             .process(context, input, output, automation, events, produced)
+    }
+    fn take_ramps(
+        &mut self,
+        ramps: &[AutomationRamp],
+        taken: &mut [bool],
+    ) -> Result<(), Self::Error> {
+        self.processor.take_ramps(ramps, taken)
+    }
+    fn process_ramped(
+        &mut self,
+        context: &BlockContext,
+        input: &[&[S]],
+        output: &mut [&mut [S]],
+        automation: BlockAutomation<'_>,
+        events: &Events,
+        produced: &mut Events,
+    ) -> Result<(), Self::Error> {
+        self.processor
+            .process_ramped(context, input, output, automation, events, produced)
     }
     fn slot_events(&self) -> &[Events] {
         self.processor.slot_events()

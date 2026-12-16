@@ -110,6 +110,30 @@ impl RenderOptions {
     }
 }
 
+/// One block's automation for [`Process::process_ramped`].
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct BlockAutomation<'a> {
+    /// Points, as [`Process::process`] takes them.
+    pub points: &'a [crate::AutomationEvent],
+    /// The part inside the block of each ramp the processor took ([`Process::take_ramps`]), in
+    /// block offsets, starting no later than it ends, with the ramp's exact values at both ends,
+    /// in start order. Such a ramp that runs on past the block has its next part start at the
+    /// next block's first sample, with the value there.
+    pub ramps: &'a [AutomationRamp],
+}
+
+impl<'a> BlockAutomation<'a> {
+    /// `points` and `ramps` of one block.
+    #[must_use]
+    pub const fn new(
+        points: &'a [crate::AutomationEvent],
+        ramps: &'a [AutomationRamp],
+    ) -> BlockAutomation<'a> {
+        BlockAutomation { points, ramps }
+    }
+}
+
 /// A prepared processor the render rules can drive.
 pub trait Process<S: Sample> {
     /// Processor error that can also represent the render scheduler’s input and timing errors.
@@ -219,8 +243,49 @@ pub trait Process<S: Sample> {
         events: &Events,
         produced: &mut Events,
     ) -> Result<(), Self::Error>;
-    /// The output events of the processor's chosen slots in the block [`Process::process`] last
-    /// processed, one [`Events`] per slot in a number fixed while the processor stays prepared,
+    /// Sets in `taken`, which arrives all false with one entry per ramp, those of `ramps` the
+    /// processor takes as segments in [`Process::process_ramped`] rather than as a point at each
+    /// of their samples. Asked as a render starts, or for a session as each
+    /// [`push`](RenderSession::push) does, when its schedule asks for segments
+    /// ([`RenderSchedule::native_ramps`]), before [`Process::validate_automation`]: a ramp of a
+    /// target the processor does not know is not taken. The default takes none; a processor that
+    /// takes any processes them in its own [`Process::process_ramped`].
+    ///
+    /// # Errors
+    ///
+    /// The processor's error when it cannot tell.
+    fn take_ramps(
+        &mut self,
+        ramps: &[AutomationRamp],
+        taken: &mut [bool],
+    ) -> Result<(), Self::Error> {
+        let _ = (ramps, taken);
+        Ok(())
+    }
+    /// Processes one block as [`Process::process`] does, with its points and the segments of the
+    /// ramps it took ([`Process::take_ramps`]) as [`BlockAutomation`] has them. A render passes
+    /// every block through it. The default passes a block without segments to
+    /// [`Process::process`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Process::process`]. The default fails with [`crate::InputError::Automation`] for a block
+    /// with segments, which a processor that takes none never gets.
+    fn process_ramped(
+        &mut self,
+        context: &crate::BlockContext,
+        input: &[&[S]],
+        output: &mut [&mut [S]],
+        automation: BlockAutomation<'_>,
+        events: &Events,
+        produced: &mut Events,
+    ) -> Result<(), Self::Error> {
+        if !automation.ramps.is_empty() {
+            return Err(RenderError::Input(crate::InputError::Automation).into());
+        }
+        self.process(context, input, output, automation.points, events, produced)
+    }
+    /// The output events of the processor's chosen slots in the block it last processed, one [`Events`] per slot in a number fixed while the processor stays prepared,
     /// with block offsets like `produced`: for a chain, the slots in
     /// [`RoutedChainConfig::event_output_slots`](crate::RoutedChainConfig::event_output_slots).
     /// The default has none.
@@ -483,6 +548,8 @@ struct Scratch<S> {
     stage: stream::Output<S>,
     events: Events,
     automation: Vec<crate::AutomationEvent>,
+    /// The block's ramp segments ([`RenderSchedule::native_ramps`]).
+    segments: Vec<AutomationRamp>,
     produced: Events,
     produced_since: Events,
     /// Each chosen slot's output events since the previous delivery.
@@ -506,6 +573,7 @@ impl<S: Sample> Default for Scratch<S> {
             stage: stream::Output::default(),
             events: Events::for_block(),
             automation: Vec::new(),
+            segments: Vec::new(),
             produced: Events::for_block(),
             produced_since: Events::new(),
             slot_since: Vec::new(),
@@ -562,6 +630,7 @@ fn render_reusing<S: Sample, P: Process<S>>(
         stage: output,
         events: block_events,
         automation,
+        segments,
         produced,
         produced_since,
         slot_since,
@@ -612,6 +681,11 @@ fn render_reusing<S: Sample, P: Process<S>>(
     schedule
         .validate(frames, end, sample_rate)
         .map_err(RenderError::Input)?;
+    storage.native.clear();
+    storage.native.resize(schedule.ramps.len(), false);
+    if schedule.native_ramps && !schedule.ramps.is_empty() {
+        processor.take_ramps(schedule.ramps, &mut storage.native)?;
+    }
     let mut timeline = timeline::Timeline::new(schedule, storage);
     timeline
         .validate_capacity(events)
@@ -675,7 +749,7 @@ fn render_reusing<S: Sample, P: Process<S>>(
         }
         let boundary = schedule.next_transport(position).unwrap_or(end).min(end);
         let limit = position + block.min(boundary - position);
-        let block_end = timeline.fill_block(position, limit, events, pending, automation);
+        let block_end = timeline.fill_block(position, limit, events, pending, automation, segments);
         let count = block_end - position;
         let start = position.min(frames);
         let available = count.min(frames - start);
@@ -705,11 +779,11 @@ fn render_reusing<S: Sample, P: Process<S>>(
             output_views.with_outputs(
                 output_block.iter_mut().map(|b| &mut b[..count]),
                 |outputs| {
-                    processor.process(
+                    processor.process_ramped(
                         &context,
                         inputs,
                         outputs,
-                        automation,
+                        BlockAutomation::new(automation, segments),
                         block_events,
                         produced,
                     )

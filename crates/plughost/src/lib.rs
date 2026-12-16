@@ -84,9 +84,9 @@ pub use chain::{Chain, ChainSlot, ChainSnapshot, SpawnOptions, Timeouts};
 pub use errors::Error;
 pub use helper::{ChainCanceller, HelperMonitor};
 pub use plughost_core::render::{
-    AutomationRamp, Delivery, Process, RenderInput, RenderOptions, RenderProgress, RenderSchedule,
-    RenderSession, RenderStatus, Rendered, SessionState, Tail, TailPolicy, TransportChange, render,
-    render_stream, render_with_schedule,
+    AutomationRamp, BlockAutomation, Delivery, Process, RenderInput, RenderOptions, RenderProgress,
+    RenderSchedule, RenderSession, RenderStatus, Rendered, SessionState, Tail, TailPolicy,
+    TransportChange, render, render_stream, render_with_schedule,
 };
 pub use plughost_core::{
     AudioBusConfig, AudioBusInfo, AudioBusRole, AudioConfiguration, AudioDirection,

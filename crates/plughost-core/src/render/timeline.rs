@@ -31,6 +31,13 @@ pub struct RenderSchedule<'a> {
     /// Ramps may be unordered, but cannot overlap each other or point edits on the same
     /// parameter; modulations of it may fall inside them.
     pub ramps: &'a [AutomationRamp],
+    /// Whether the ramps the processor takes as segments ([`crate::render::Process::take_ramps`])
+    /// reach it as one segment per block instead of a point at each of their samples. A segment
+    /// takes the room of two events in a block's budget, where a ramp sent as points takes one
+    /// at each sample, so many ramps at once no longer cut blocks short. Off by default,
+    /// because with it on the processor, or the plugin, interpolates between a segment's ends in
+    /// its own way, and the output need not equal the points' sample for sample.
+    pub native_ramps: bool,
 }
 
 impl<'a> RenderSchedule<'a> {
@@ -57,10 +64,19 @@ impl<'a> RenderSchedule<'a> {
         self.ramps = ramps;
         self
     }
+
+    /// Ramps as segments where the processor takes them ([`RenderSchedule::native_ramps`]).
+    #[must_use]
+    pub const fn with_native_ramps(mut self, native_ramps: bool) -> RenderSchedule<'a> {
+        self.native_ramps = native_ramps;
+        self
+    }
 }
 
 /// Linear in normalized value, inclusive endpoints. Expanded into exact sample points for one
-/// bounded block at a time. Native parameter metadata quantizes discrete parameters.
+/// bounded block at a time, or cut into one segment per block for a processor that takes it as
+/// one ([`RenderSchedule::native_ramps`]). Native parameter metadata quantizes discrete
+/// parameters.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct AutomationRamp {
@@ -68,7 +84,8 @@ pub struct AutomationRamp {
     pub slot: usize,
     /// Native parameter ID or Audio Unit address.
     pub id: u64,
-    /// Inclusive first sample offset; must be less than `end`.
+    /// Inclusive first sample offset; must be less than `end` in a schedule. A segment of one
+    /// block may start and end on the same sample.
     pub start: usize,
     /// Inclusive last sample offset, strictly before the input end.
     pub end: usize,
@@ -97,6 +114,19 @@ impl AutomationRamp {
             end,
             from,
             to,
+        }
+    }
+
+    /// The exact value at `time`, from `start` to `end`: `from` and `to` at the ends, and the
+    /// line between them, within their range, in between.
+    pub(super) fn value_at(&self, time: usize) -> f64 {
+        if time >= self.end {
+            self.to
+        } else {
+            (self.from
+                + (self.to - self.from) * (time - self.start) as f64
+                    / (self.end - self.start) as f64)
+                .clamp(self.from.min(self.to), self.from.max(self.to))
         }
     }
 }
@@ -206,6 +236,12 @@ pub(super) struct Storage {
     starts: Vec<usize>,
     ends: Vec<usize>,
     times: Vec<usize>,
+    /// Whether the processor takes each ramp, by index, as segments.
+    pub(super) native: Vec<bool>,
+    native_starts: Vec<usize>,
+    native_ends: Vec<usize>,
+    /// The ramps taken as segments that run in the block being filled.
+    block_natives: Vec<usize>,
 }
 
 /// Forward-only scheduling state for one render. The active set follows the caller's ramp
@@ -216,11 +252,29 @@ pub(super) struct Timeline<'a> {
     storage: &'a mut Storage,
     next_start: usize,
     next_end: usize,
+    /// Ramps running at the cursor that are sent as points.
     active: BTreeSet<usize>,
+    /// Ramps running at the cursor that are sent as segments.
+    native_active: BTreeSet<usize>,
 }
 
 impl<'a> Timeline<'a> {
+    /// A timeline of `schedule`, whose ramps `storage.native` marks as segments.
     pub(super) fn new(schedule: RenderSchedule<'a>, storage: &'a mut Storage) -> Self {
+        storage.native_starts.clear();
+        storage
+            .native_starts
+            .extend((0..schedule.ramps.len()).filter(|&index| storage.native[index]));
+        storage
+            .native_starts
+            .sort_unstable_by_key(|&index| schedule.ramps[index].start);
+        storage.native_ends.clear();
+        storage
+            .native_ends
+            .extend_from_slice(&storage.native_starts);
+        storage
+            .native_ends
+            .sort_unstable_by_key(|&index| schedule.ramps[index].end);
         storage.starts.clear();
         storage.starts.extend(0..schedule.ramps.len());
         storage
@@ -238,15 +292,22 @@ impl<'a> Timeline<'a> {
             next_start: 0,
             next_end: 0,
             active: BTreeSet::new(),
+            native_active: BTreeSet::new(),
         }
     }
 
+    /// Moves the cursor to `time`; a ramp sent as segments that starts by then joins the block.
     fn advance(&mut self, time: usize) {
         while let Some(&index) = self.storage.starts.get(self.next_start) {
             if self.ramps[index].start > time {
                 break;
             }
-            self.active.insert(index);
+            if self.storage.native[index] {
+                self.native_active.insert(index);
+                self.storage.block_natives.push(index);
+            } else {
+                self.active.insert(index);
+            }
             self.next_start += 1;
         }
         while let Some(&index) = self.storage.ends.get(self.next_end) {
@@ -254,6 +315,7 @@ impl<'a> Timeline<'a> {
                 break;
             }
             self.active.remove(&index);
+            self.native_active.remove(&index);
             self.next_end += 1;
         }
     }
@@ -264,6 +326,9 @@ impl<'a> Timeline<'a> {
             starts,
             ends,
             times,
+            native_starts,
+            native_ends,
+            ..
         } = &mut *self.storage;
         times.clear();
         times.extend(
@@ -280,8 +345,11 @@ impl<'a> Timeline<'a> {
                 - self.automation.partition_point(|p| p.change.offset < time);
             let notes = midi.partition_point(|offset| offset < time)
                 ..midi.partition_point(|offset| offset <= time);
+            // A ramp sent as a segment takes the room of its two ends.
             let ramps = starts.partition_point(|&index| self.ramps[index].start <= time)
-                - ends.partition_point(|&index| self.ramps[index].end < time);
+                - ends.partition_point(|&index| self.ramps[index].end < time)
+                + native_starts.partition_point(|&index| self.ramps[index].start <= time)
+                - native_ends.partition_point(|&index| self.ramps[index].end < time);
             crate::event::validate_event_count(points, notes.len())?;
             if midi.sysex_bytes_in(notes.clone()) > crate::MAX_BLOCK_SYSEX_BYTES {
                 return Err(InputError::EventCapacity);
@@ -292,8 +360,9 @@ impl<'a> Timeline<'a> {
     }
 
     /// Fills a bounded block, shortening it before an entire timestamp would exceed the count or
-    /// system exclusive budget. MIDI from index `pending` on is counted here and copied by the
-    /// render loop after the final end is known.
+    /// system exclusive budget, in which a ramp sent as segments takes the room of its two ends.
+    /// MIDI from index `pending` on is counted here and copied by the render loop after the final
+    /// end is known. `segments` takes the part of each ramp sent as segments inside the block.
     pub(super) fn fill_block(
         &mut self,
         start: usize,
@@ -301,15 +370,59 @@ impl<'a> Timeline<'a> {
         midi: &crate::Events,
         pending: usize,
         output: &mut Vec<AutomationEvent>,
+        segments: &mut Vec<AutomationRamp>,
     ) -> usize {
         output.clear();
+        self.advance(start);
+        self.storage.block_natives.clear();
+        self.storage
+            .block_natives
+            .extend(self.native_active.iter().copied());
+        let block_end = self.fill_points(start, end, midi, pending, output);
+        segments.clear();
+        segments.extend(
+            self.storage
+                .block_natives
+                .iter()
+                .map(|&index| &self.ramps[index])
+                .filter(|ramp| ramp.start < block_end)
+                .map(|ramp| {
+                    let first = ramp.start.max(start);
+                    let last = ramp.end.min(block_end - 1);
+                    AutomationRamp::new(
+                        ramp.slot,
+                        ramp.id,
+                        first - start,
+                        last - start,
+                        ramp.value_at(first),
+                        ramp.value_at(last),
+                    )
+                }),
+        );
+        segments.sort_by_key(|segment| segment.start);
+        block_end
+    }
+
+    /// The points of [`Timeline::fill_block`], and the end of the block.
+    fn fill_points(
+        &mut self,
+        start: usize,
+        end: usize,
+        midi: &crate::Events,
+        pending: usize,
+        output: &mut Vec<AutomationEvent>,
+    ) -> usize {
         let mut point = self.automation.partition_point(|p| p.change.offset < start);
         let mut note = pending;
         let mut sysex = 0;
         let mut cursor = start;
         while cursor < end {
+            let natives = self.storage.block_natives.len();
             self.advance(cursor);
-            let next_ramp = if self.active.is_empty() {
+            // Only ramps sent as points need a timestamp at every sample. A ramp sent as
+            // segments that started at the cursor needs one there, to count its room.
+            let next_ramp = if self.active.is_empty() && self.storage.block_natives.len() == natives
+            {
                 self.storage
                     .starts
                     .get(self.next_start)
@@ -333,7 +446,8 @@ impl<'a> Timeline<'a> {
             self.advance(time);
             let added = point_end - point + self.active.len();
             let added_sysex = midi.sysex_bytes_in(note..note_end);
-            if output.len() + added + note_end - pending > crate::MAX_BLOCK_EVENTS
+            if output.len() + added + note_end - pending + 2 * self.storage.block_natives.len()
+                > crate::MAX_BLOCK_EVENTS
                 || sysex + added_sysex > crate::MAX_BLOCK_SYSEX_BYTES
             {
                 return time;
@@ -359,14 +473,7 @@ impl<'a> Timeline<'a> {
                         change: crate::ParameterChange {
                             id: ramp.id,
                             offset: time - start,
-                            value: if time == ramp.end {
-                                ramp.to
-                            } else {
-                                (ramp.from
-                                    + (ramp.to - ramp.from) * (time - ramp.start) as f64
-                                        / (ramp.end - ramp.start) as f64)
-                                    .clamp(ramp.from.min(ramp.to), ramp.from.max(ramp.to))
-                            },
+                            value: ramp.value_at(time),
                             modulation: false,
                         },
                     }),
