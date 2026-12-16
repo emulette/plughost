@@ -1417,6 +1417,9 @@ mod tests {
         struct Previewed {
             left: Vec<f32>,
             status: RealtimeStatus,
+            /// The frame of the file being heard when [`Bypass::After`] bypassed the chain. The quantum from it on
+            /// crossfades to the file.
+            bypassed_at: Option<usize>,
         }
 
         /// Plays `loaded` once through the limiter as [`played`] does.
@@ -1450,14 +1453,25 @@ mod tests {
                 playback.play();
             }
             let mut left = Vec::new();
+            let mut bypassed_at = None;
             let mut stopped: Option<Instant> = None;
             let deadline = Instant::now() + Duration::from_secs(20);
             while stopped.is_none_or(|at| at.elapsed() < Duration::from_millis(200)) {
                 assert!(Instant::now() < deadline, "the preview did not stop");
                 if let Bypass::After(frames) = bypass
+                    && bypassed_at.is_none()
                     && left.len() >= frames
                 {
-                    locks::lock(playback).set_bypass(true);
+                    let mut playback = locks::lock(playback);
+                    playback.set_bypass(true);
+                    // The preview's next quantum is the first to read the bypass, and it is heard from the frame
+                    // the position tells, however long after the viewer's frames the bypass came in.
+                    let ToViewer::Transport { transport } = playback.message() else {
+                        panic!("a playback tells its transport");
+                    };
+                    bypassed_at = Some(
+                        (transport.position * f64::from(playback.audio.rate)).round() as usize,
+                    );
                 }
                 resync_chain(chain, &timing, &mut reset_failed).expect("reset");
                 match received.try_recv() {
@@ -1481,7 +1495,11 @@ mod tests {
             }
             let status = chain.realtime_status().expect("a running endpoint");
             drop(preview);
-            Previewed { left, status }
+            Previewed {
+                left,
+                status,
+                bypassed_at,
+            }
         }
 
         /// The first frame louder than -26 dBFS.
@@ -1689,25 +1707,32 @@ mod tests {
             let samples = tone(48_000);
             let expected = rendered(&samples, 48_000);
 
-            // The bypass comes in somewhere in the first half of the tone.
+            // The bypass comes in about the middle of the tone, as soon as the test sees that many frames; the frame
+            // of the file heard then is where the limiter's sound ends and the file's begins.
             let previewed = previewed(loaded(samples.clone(), 48_000), Bypass::After(36_000));
+            let bypassed_at = previewed.bypassed_at.expect("the chain was bypassed");
+            let crossfaded = bypassed_at + preview::quantum(48_000);
+            // A tenth of a second, 44 periods of the tone, on either side of the bypass, wherever it came in.
+            const SIDE: usize = 4_800;
 
-            // The limiter's sound starts where the render's does, as its first quarter second, which plays before the
-            // bypass, shows: from there on the frames of the preview are the file's, the bypassed ones included. The
-            // bypassed ones are the file's whatever the endpoint missed.
+            // The limiter's sound starts where the render's does, as all of it before the bypass shows: from there on
+            // the frames of the preview are the file's, the bypassed ones included. The bypassed ones are the file's
+            // whatever the endpoint missed.
             assert_eq!(
                 previewed.status.overflows, 0,
                 "the helper fell behind and its plugins were reset"
             );
-            let (place, differing, _) = aligned(&previewed.left, &expected, CLOSE, 12_000);
+            let limited = bypassed_at.saturating_sub(onset(&expected));
+            assert!(limited >= SIDE, "bypassed {limited} frames into the tone");
+            let (place, differing, _) = aligned(&previewed.left, &expected, CLOSE, limited);
             assert!(
                 differing <= excused(previewed.status.missed, 0),
                 "{differing}"
             );
             let start = place - onset(&expected);
-            let late = 48_000..59_000;
+            let late = crossfaded..59_000;
+            assert!(late.len() >= SIDE, "bypassed at frame {bypassed_at}");
             let worst = late
-                .clone()
                 .map(|frame| (previewed.left[start + frame] - samples[frame]).abs())
                 .fold(0.0f32, f32::max);
             assert!(worst < CLOSE, "{worst}");
