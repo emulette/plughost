@@ -2,7 +2,8 @@
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use objc2_audio_toolbox::{
@@ -27,6 +28,10 @@ pub(crate) type OsStatus = i32;
 /// Parameter IDs.
 pub(crate) const GAIN: u32 = 0;
 pub(crate) const LATENCY: u32 = 1;
+/// The workgroup variant's read-only parameters: how many render contexts with a workgroup it was
+/// told of, and whether the last one had a workgroup.
+pub(crate) const WORKGROUPS: u32 = 2;
+pub(crate) const IN_WORKGROUP: u32 = 3;
 /// The largest latency the unit takes, in samples.
 pub(crate) const MAX_LATENCY: u32 = 1024;
 const DEFAULT_SAMPLE_RATE: f64 = 44_100.0;
@@ -123,6 +128,25 @@ pub(crate) struct State {
     /// One ring per channel, long enough for the largest latency.
     delay: [Vec<f32>; 2],
     position: usize,
+    /// What the workgroup variant's render context observer was told.
+    pub(crate) contexts: Arc<Contexts>,
+}
+
+/// What the render context observer was told: how many contexts with a workgroup, and whether the
+/// last had one. The observer runs on the render thread, so it only stores atomics.
+#[derive(Default)]
+pub(crate) struct Contexts {
+    pub(crate) workgroups: AtomicU32,
+    pub(crate) in_workgroup: AtomicBool,
+}
+
+/// The parameters of the unit of `variant`.
+pub(crate) fn parameters(variant: Variant) -> &'static [u32] {
+    if variant == Variant::Workgroup {
+        &[GAIN, LATENCY, WORKGROUPS, IN_WORKGROUP]
+    } else {
+        &[GAIN, LATENCY]
+    }
 }
 
 #[repr(C)]
@@ -200,6 +224,7 @@ pub(crate) fn new(
             outputs: [Vec::new(), Vec::new()],
             delay: [vec![0.0; ring], vec![0.0; ring]],
             position: 0,
+            contexts: Arc::default(),
         }),
     });
     Box::into_raw(instance).cast()
@@ -394,6 +419,12 @@ unsafe extern "C-unwind" fn get_parameter(
     let current = match id {
         GAIN => state.gain,
         LATENCY => state.latency,
+        WORKGROUPS if parameters(state.variant).contains(&id) => {
+            state.contexts.workgroups.load(Ordering::Relaxed) as f32
+        }
+        IN_WORKGROUP if parameters(state.variant).contains(&id) => f32::from(u8::from(
+            state.contexts.in_workgroup.load(Ordering::Relaxed),
+        )),
         _ => return kAudioUnitErr_InvalidParameter,
     };
     if scope != kAudioUnitScope_Global {
@@ -716,7 +747,8 @@ unsafe fn process(
         | Variant::Instrument
         | Variant::InstrumentWithoutBypass
         | Variant::WithoutView
-        | Variant::GrowingView => {}
+        | Variant::GrowingView
+        | Variant::Workgroup => {}
         Variant::CrashInRender => std::process::abort(),
         Variant::HangInRender => {
             drop(guard);

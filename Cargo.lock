@@ -2980,6 +2980,7 @@ dependencies = [
 name = "plughost-test-au"
 version = "0.0.0"
 dependencies = [
+ "block2",
  "objc2",
  "objc2-app-kit",
  "objc2-audio-toolbox",

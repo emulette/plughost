@@ -2,6 +2,8 @@
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use objc2_audio_toolbox::{
     AUChannelInfo, AUPreset, AudioUnitCocoaViewInfo, AudioUnitConnection, AudioUnitParameterInfo,
@@ -14,17 +16,18 @@ use objc2_audio_toolbox::{
     kAudioUnitProperty_MIDIOutputCallback, kAudioUnitProperty_MIDIOutputCallbackInfo,
     kAudioUnitProperty_MakeConnection, kAudioUnitProperty_MaximumFramesPerSlice,
     kAudioUnitProperty_ParameterInfo, kAudioUnitProperty_ParameterList,
-    kAudioUnitProperty_PresentPreset, kAudioUnitProperty_SampleRate,
-    kAudioUnitProperty_SetRenderCallback, kAudioUnitProperty_StreamFormat,
-    kAudioUnitProperty_SupportedNumChannels, kAudioUnitProperty_TailTime, kAudioUnitScope_Global,
-    kAudioUnitScope_Input, kAudioUnitScope_Output,
+    kAudioUnitProperty_PresentPreset, kAudioUnitProperty_RenderContextObserver,
+    kAudioUnitProperty_SampleRate, kAudioUnitProperty_SetRenderCallback,
+    kAudioUnitProperty_StreamFormat, kAudioUnitProperty_SupportedNumChannels,
+    kAudioUnitProperty_TailTime, kAudioUnitScope_Global, kAudioUnitScope_Input,
+    kAudioUnitScope_Output,
 };
 use objc2_core_audio_types::AudioStreamBasicDescription;
 use objc2_core_foundation::{CFArray, CFRetained, CFString};
 
 use crate::unit::{
-    GAIN, LATENCY, MAX_LATENCY, MidiOutput, OsStatus, RenderCallback, Source, State, notify, state,
-    stereo,
+    Contexts, GAIN, IN_WORKGROUP, LATENCY, MAX_LATENCY, MidiOutput, OsStatus, RenderCallback,
+    Source, State, WORKGROUPS, notify, parameters, state, stereo,
 };
 use crate::{Variant, state as class_info, view};
 
@@ -50,14 +53,26 @@ const PRESENT_PRESET: AudioUnitPropertyID = kAudioUnitProperty_PresentPreset;
 const BYPASS_EFFECT: AudioUnitPropertyID = kAudioUnitProperty_BypassEffect;
 const MIDI_OUTPUT_CALLBACK_INFO: AudioUnitPropertyID = kAudioUnitProperty_MIDIOutputCallbackInfo;
 const MIDI_OUTPUT_CALLBACK: AudioUnitPropertyID = kAudioUnitProperty_MIDIOutputCallback;
+const RENDER_CONTEXT_OBSERVER: AudioUnitPropertyID = kAudioUnitProperty_RenderContextObserver;
+
 /// The name of the MIDI processor's one MIDI output.
 const MIDI_OUTPUT: &str = "MIDI Out";
 /// The preset number of a user preset, which is named rather than numbered.
 const USER_PRESET: i32 = -1;
+/// The top of the range of the workgroup variant's count of workgroups.
+const MAX_COUNT: f32 = 1000.0;
+
+/// `AudioUnitRenderContext`, which objc2-audio-toolbox does not define.
+#[repr(C)]
+struct RenderContext {
+    workgroup: *mut c_void,
+    reserved: [u32; 6],
+}
 
 /// The size of a property, or `None` when the unit of `variant` does not have it there. The MIDI
 /// processor and the instruments have no input, the MIDI processor has a MIDI output, one
-/// instrument has a bypass, and one variant has no Cocoa view.
+/// instrument has a bypass, one variant has no Cocoa view, and the workgroup variant has a render
+/// context observer and two read-only parameters more.
 fn property_size(
     variant: Variant,
     id: AudioUnitPropertyID,
@@ -77,8 +92,10 @@ fn property_size(
         SET_RENDER_CALLBACK if input => size_of::<RenderCallback>(),
         SAMPLE_RATE if global || bus => size_of::<f64>(),
         STREAM_FORMAT if bus => size_of::<AudioStreamBasicDescription>(),
-        PARAMETER_LIST => usize::from(global) * 2 * size_of::<u32>(),
-        PARAMETER_INFO if global && element <= LATENCY => size_of::<AudioUnitParameterInfo>(),
+        PARAMETER_LIST => usize::from(global) * parameters(variant).len() * size_of::<u32>(),
+        PARAMETER_INFO if global && parameters(variant).contains(&element) => {
+            size_of::<AudioUnitParameterInfo>()
+        }
         ELEMENT_COUNT => size_of::<u32>(),
         LATENCY_TIME | TAIL_TIME if global => size_of::<f64>(),
         SUPPORTED_NUM_CHANNELS if global => size_of::<AUChannelInfo>(),
@@ -88,6 +105,9 @@ fn property_size(
         }
         BYPASS_EFFECT if global && variant == Variant::Instrument => size_of::<u32>(),
         PRESENT_PRESET if global => size_of::<AUPreset>(),
+        RENDER_CONTEXT_OBSERVER if global && variant == Variant::Workgroup => {
+            size_of::<*const c_void>()
+        }
         _ => return None,
     })
 }
@@ -131,16 +151,46 @@ pub(crate) unsafe extern "C-unwind" fn get_property_info(
     0
 }
 
+/// A render context observer that records the contexts it is told of in `contexts`. The reference
+/// it returns goes to the system, which keeps the block while the unit is open; the unit never
+/// releases it.
+fn observer(contexts: &Arc<Contexts>) -> *const c_void {
+    let contexts = Arc::clone(contexts);
+    let block = block2::RcBlock::new(move |context: *const c_void| {
+        // SAFETY: the system passes a valid `AudioUnitRenderContext`.
+        let workgroup = unsafe { (*context.cast::<RenderContext>()).workgroup };
+        if !workgroup.is_null() {
+            contexts.workgroups.fetch_add(1, Ordering::Relaxed);
+        }
+        contexts
+            .in_workgroup
+            .store(!workgroup.is_null(), Ordering::Relaxed);
+    });
+    block2::RcBlock::into_raw(block).cast_const().cast()
+}
+
 fn parameter_info(id: u32) -> AudioUnitParameterInfo {
-    let (name, unit, max, default) = if id == GAIN {
-        ("Gain", AudioUnitParameterUnit::LinearGain, 2.0, 1.0)
-    } else {
-        (
+    let (name, unit, max, default) = match id {
+        GAIN => ("Gain", AudioUnitParameterUnit::LinearGain, 2.0, 1.0),
+        LATENCY => (
             "Latency",
             AudioUnitParameterUnit::SampleFrames,
             MAX_LATENCY as f32,
             0.0,
-        )
+        ),
+        WORKGROUPS => (
+            "Workgroups",
+            AudioUnitParameterUnit::Generic,
+            MAX_COUNT,
+            0.0,
+        ),
+        IN_WORKGROUP => ("In workgroup", AudioUnitParameterUnit::Boolean, 1.0, 0.0),
+        _ => unreachable!("the unit has no parameter {id}"),
+    };
+    let flags = if id == GAIN || id == LATENCY {
+        AudioUnitParameterOptions::Flag_IsWritable
+    } else {
+        AudioUnitParameterOptions::empty()
     };
     AudioUnitParameterInfo {
         name: [0; 52],
@@ -153,7 +203,7 @@ fn parameter_info(id: u32) -> AudioUnitParameterInfo {
         maxValue: max,
         defaultValue: default,
         flags: AudioUnitParameterOptions::Flag_IsReadable
-            | AudioUnitParameterOptions::Flag_IsWritable
+            | flags
             | AudioUnitParameterOptions::Flag_HasCFNameString
             | AudioUnitParameterOptions::Flag_CFNameRelease,
     }
@@ -209,7 +259,17 @@ pub(crate) unsafe extern "C-unwind" fn get_property(
             LAST_RENDER_ERROR => put(data, size, std::mem::take(&mut state.last_render_error)),
             SAMPLE_RATE => put(data, size, format(&state, scope).mSampleRate),
             STREAM_FORMAT => put(data, size, format(&state, scope)),
-            PARAMETER_LIST if scope == kAudioUnitScope_Global => put(data, size, [GAIN, LATENCY]),
+            PARAMETER_LIST if scope == kAudioUnitScope_Global => {
+                let ids = parameters(state.variant);
+                if (*size as usize) < size_of_val(ids) {
+                    return kAudioUnitErr_InvalidProperty;
+                }
+                // Bytes, as the caller's output need not be aligned.
+                data.cast::<u8>()
+                    .copy_from_nonoverlapping(ids.as_ptr().cast(), size_of_val(ids));
+                *size = size_of_val(ids) as u32;
+                0
+            }
             PARAMETER_LIST => {
                 *size = 0;
                 0
@@ -256,6 +316,7 @@ pub(crate) unsafe extern "C-unwind" fn get_property(
                 let names = CFRetained::into_raw(CFArray::from_retained_objects(&names));
                 put(data, size, names.as_ptr().cast_const())
             }
+            RENDER_CONTEXT_OBSERVER => put(data, size, observer(&state.contexts)),
             // Connections, render callbacks and the MIDI output callback are set, not read.
             _ => kAudioUnitErr_InvalidProperty,
         }

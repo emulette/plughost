@@ -19,7 +19,7 @@ mod support;
 use support::realtime::{
     DEADLINE, LATENCY, PACE, QUANTUM, STALL_AT, Stereo, settle, silence, sine, started, wait_for,
 };
-use support::{delay, delay_variant, prepare, routing, spawn, spawn_with, stereo_config};
+use support::{block, delay, delay_variant, prepare, routing, spawn, spawn_with, stereo_config};
 
 /// Serves one callback in the endpoint's quantum, or in the input's length.
 fn serve(endpoint: &mut RealtimeEndpoint, input: &Stereo) -> (RealtimeOutput, Stereo) {
@@ -760,4 +760,49 @@ fn only_an_endpoint_with_midi_learn_passes_unassigned_controllers_to_it() {
     // Blocks processed after the endpoint stopped are not live input.
     offline(&mut chain);
     assert_eq!(learned(&mut chain), [(0, 3, 20, true)]);
+}
+
+/// An Audio Unit's render context observer, which the system calls on the render thread before a
+/// render in another workgroup than the last, is told of a workgroup each time the endpoint
+/// starts, as the worker joins one of its own, and of none once blocks are processed again after
+/// it stops.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs helper and the AU test bundle fixtures (.sh build script)"]
+fn an_audio_unit_is_told_of_the_realtime_worker_s_workgroup_and_of_its_end() {
+    // The fixture's read-only parameters: how many workgroups it was told of, in a range of 0 to
+    // `MAX_COUNT`, and whether the last context had one.
+    const WORKGROUPS: u64 = 2;
+    const IN_WORKGROUP: u64 = 3;
+    const MAX_COUNT: f64 = 1000.0;
+    let cache = tempfile::tempdir().unwrap();
+    let scanned = plughost::Scanner::new(&support::helper(), &cache.path().join("cache.json"))
+        .inspect(&support::plugins().join("plughost-test-au-workgroup.component"))
+        .unwrap();
+    let plugins = scanned.plugins();
+    let [(plugin, _)] = plugins.as_slice() else {
+        panic!("expected one class, scanned {:?}", scanned.outcome);
+    };
+    let mut chain = spawn(std::slice::from_ref(plugin));
+    prepare(&mut chain);
+    let workgroups = |chain: &mut Chain| {
+        (chain.parameter_value(0, WORKGROUPS).unwrap().unwrap() * MAX_COUNT).round()
+    };
+    let in_workgroup = |chain: &mut Chain| chain.parameter_value(0, IN_WORKGROUP).unwrap();
+    block(&mut chain, QUANTUM, 0.5);
+    let mut endpoint = chain
+        .realtime_endpoint(&RealtimeConfig::new(QUANTUM).with_latency(2))
+        .unwrap();
+    for run in 1..=2 {
+        let before = workgroups(&mut chain);
+        chain.start_realtime().unwrap();
+        for index in 0..4 {
+            callback(&chain, &mut endpoint, &sine(index));
+        }
+        chain.stop_realtime().unwrap();
+        assert!(workgroups(&mut chain) > before, "run {run}");
+        assert_eq!(in_workgroup(&mut chain), Some(1.0), "run {run}");
+        block(&mut chain, QUANTUM, 0.5);
+        assert_eq!(in_workgroup(&mut chain), Some(0.0), "run {run}");
+    }
 }

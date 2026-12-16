@@ -4,6 +4,11 @@
 //! from the helper. On Windows it joins the MMCSS "Pro Audio" task. Each is undone when the worker
 //! stops. A part the system refuses leaves the worker as it was and is reported in the helper's
 //! diagnostics.
+//!
+//! An Audio Unit whose own realtime threads should join the worker's workgroup learns of it from
+//! the system, which calls the unit's render context observer on the worker before a render in
+//! another workgroup than the last. The helper does not call the observer: Apple reserves it to
+//! the system.
 
 use std::time::Duration;
 
