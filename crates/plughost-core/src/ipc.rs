@@ -2,8 +2,8 @@
 //! little-endian `u32` length followed by the postcard encoding. postcard carries no type
 //! information, so the application checks the helper's [`PROTOCOL_VERSION`] before sending requests.
 //!
-//! This module and its shared-memory transport are internal to `plughost` and `plughost-helper`
-//! and exempt from semver.
+//! This module and its shared-memory transport are internal to plughost's crates, `plughost` and
+//! `plughost-helper` and the clock `plughost-formats` stamps events with, and exempt from semver.
 
 use std::borrow::Cow;
 use std::path::PathBuf;

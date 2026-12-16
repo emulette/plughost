@@ -1,5 +1,5 @@
-//! The `plughost` command: checks, edits, plays, and renders with VST3, CLAP, and Audio Unit
-//! plugins, each in a helper process. This executable is also that helper: the plughost library
+//! The `plughost` command: scans, checks, edits, plays, renders and analyzes with VST3, CLAP, and
+//! Audio Unit plugins, each in a helper process, from a terminal or an MCP client. This executable is also that helper: the plughost library
 //! marks the helpers it starts, and a helper start runs only the helper.
 
 mod analyze;

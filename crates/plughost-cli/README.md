@@ -58,7 +58,7 @@ Runs each class of the target through its format's own API:
 | `load` | The plugin loads |
 | `process` | Processing at 44.1, 48, 88.2, 96, 176.4 and 192 kHz |
 | `latency` | The reported latency and tail, and a latency change reported while processing |
-| `rate changes` | One instance prepared at 48, then 96, then 44.1 kHz with no reset between, processing a quarter second at each |
+| `rate changes` | Prepared at 48, then 96, then 44.1 kHz with no reset between, processing a quarter second at each, as a chain prepares it again |
 | `state (project)`, `state (preset)` | State saved and restored into a new instance |
 | `state file` | With `--state`: a state file an earlier build saved |
 | `corrupt state` | The saved state, emptied, cut in half and with bytes flipped, restored into new instances |
@@ -70,7 +70,7 @@ Runs each class of the target through its format's own API:
 | `block automation` | The block sizes of `block sizes`, with a parameter changed within blocks |
 | `process status` | A CLAP plugin keeps to the process status it returns |
 | `output` | Output level, DC offset and noise after the tail |
-| `parameters` | Every automatable parameter reads back what was written, a continuous one within half a step of 7 bits (1/254); a stepped one is written on a step whose text differs from its current value's and read back by its text |
+| `parameters` | Every automatable parameter that is not read-only, hidden, a bypass or a program change reads back what was written, a continuous one within half a step of 7 bits (1/254); a stepped one is written on a step whose text differs from its current value's and read back by its text |
 | `editor` | Opened and closed 5 times without taking the focus; when it takes host sizes, asked for a tiny and a huge size to see that it reports the size it took, then asked for the size it opened at before it closes |
 | `compare` | With `--compare`: the latency and output of another build of the plugin, as a rule in another format, from the same state and with the same input |
 
@@ -86,8 +86,10 @@ Runs each class of the target through its format's own API:
   It is skipped for a plugin that saves no project state, or whose state holds nothing to break.
 - **rate changes** fails on NaN or infinite output, and warns when the latency or tail the plugin
   reports at a rate it changed to is not what a fresh instance reports at that rate, as from a
-  plugin that keeps what it worked out for the rate before. A plugin checked by the events it
-  outputs has only its latency and tail compared.
+  plugin that keeps what it worked out for the rate before. A chain prepares a CLAP plugin, and a
+  plugin that saves no state, again on the same instance, and other plugins on a fresh instance
+  restored from the state before, so for those the item checks a restore at each rate. A plugin
+  checked by the events it outputs has only its latency and tail compared.
 - **host bypass** is skipped for instruments, which have no main input, and passes without
   comparing for a plugin whose input and output have different channel counts.
 - **determinism** warns when the two renders differ in any bit, as from unseeded random numbers,
@@ -134,8 +136,8 @@ Runs each class of the target through its format's own API:
   application that loads one format in place of the other would play it out of line, and when the
   outputs differ by more than 2^-12 of the checked class's peak, as `block sizes` allows; output
   that differs is a property of the builds, not a fault, so it does not fail. It warns, without
-  rendering, when the classes take and give different audio, and is skipped for a class checked
-  by the events it outputs. It fails, naming the class compared with, when that class fails to
+  rendering, when the classes take and give different audio, and is skipped when either class is
+  checked by the events it outputs. It fails, naming the class compared with, when that class fails to
   load, process or render, as it would for the checked one. A target that does not scan to one
   class, a `--compare-state` file of neither class, and two files of one class are usage errors.
 - **state file** restores the `--state` file into a new instance, saves that instance's state and
@@ -219,7 +221,7 @@ What is edited lives in the helper alone until the end saves it. When the helper
 edit, as when the plugin crashes, the edits are lost and no state is saved.
 
 `--json` prints one object, schema 1 with `stable` `false`: `class`, `classes` (how many classes the
-target has, of which the edit opened the first; 1 with `--class`), `restored` (the state file restored, `null` without one), `ended` (`window`, `enter` or
+target has, of which the edit opened the first; 1 with `--class`), `restored` (the state file restored, `null` without `--state` or when its file did not exist), `ended` (`window`, `enter` or
 `seconds`) and `saved` (the state file written, `null` without `--state` or when the plugin saves
 no state). A failure prints an `error` object, as the other commands do.
 
@@ -431,7 +433,7 @@ plays its MIDI files as they are, refuses it.
 | `--track-color <RRGGBB[AA]>` | The track's color, in hexadecimal; Audio Units are not told it; needs `--track` | none |
 | `--track-kind <track \| return \| bus \| master>` | What the track is, which only CLAP plugins are told; needs `--track` | track |
 | `--json` | Print what the render wrote as JSON | |
-| `--layout <name>` | Main bus layout of the plugin: `mono`, `stereo`, `lcr`, `quad`, `surround50`, `surround51`, `surround70`, `surround71`, `surround512`, `surround514`, `surround712`, `surround714`, `surround916`, `ambisonics1` to `ambisonics4`, `surround716`, `surround702` (not for Audio Units) | by the input's channels; stereo for MIDI |
+| `--layout <name>` | Main bus layout of the plugin: `mono`, `stereo`, `lcr`, `quad`, `surround50`, `surround51`, `surround70`, `surround71`, `surround512`, `surround514`, `surround712`, `surround714`, `surround916`, `ambisonics1` to `ambisonics4`, `surround716`, `surround702` (7.0.2 not for Audio Units) | by the input's channels; stereo for MIDI |
 
 A missing state file, or one of another plugin, is an error. An instrument has no input to render
 a WAV file through, and a MIDI input plays through an instrument alone: any other kind, a MIDI
@@ -517,8 +519,8 @@ The commands that take a bundle as their target scan it in a helper of their own
 scan cache. `check`'s helper stays in the background, and its scan fails when it goes 30 seconds,
 or `--timeout`, without progress; the other commands' helper comes to the front, for someone to
 answer a dialog the plugin shows, and they wait up to 24 hours for it. An `au:` target is looked
-up in the system's Audio Unit registry, which fails as a scan does after 30 seconds without
-progress.
+up in the system's Audio Unit registry, which fails as a scan does after 30 seconds, or `check`'s
+`--timeout`, without progress.
 
 `--json` prints one object: `schema` 1, counted apart from the other commands' schemas, and
 `stable` `true`. `scan`'s has `cache`, the cache file, `bundles`, each with its

@@ -208,9 +208,12 @@ pub fn latency(session: &mut Session) -> Result<Outcome, ItemError> {
     )))
 }
 
-/// Whether a plugin goes on through rate changes as an application makes them mid-stream: one
-/// instance is prepared at each of [`RATE_CHANGES`] in turn, with no reset or render between, and
-/// processes [`RATE_CHANGE_SECONDS`] of tones, or of a note started at each rate, at each. Its
+/// Whether a plugin goes on through rate changes as an application makes them mid-stream: the
+/// chain is prepared at each of [`RATE_CHANGES`] in turn, with no reset or render between, and
+/// processes [`RATE_CHANGE_SECONDS`] of tones, or of a note started at each rate, at each. A chain
+/// prepares a CLAP plugin, and one that saves no state, again on the same instance, and other
+/// plugins on a fresh instance restored from the state before, so for those this checks a restore
+/// at each rate. Its
 /// output must stay finite. The latency and tail it reports at a rate it changed to should be
 /// those a fresh instance reports at that rate; a plugin that keeps those of the rate before
 /// warns. A plugin checked by its output events has no audio to check, only its timing.

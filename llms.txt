@@ -172,7 +172,8 @@ its arguments, starting with the helper executable.
   pages, eight parameters a page; read them again after `ParameterEvent::RemoteControlsChanged`.
   `ParameterChange::modulation` sends a CLAP parameter whose `ParameterFlags::modulatable` is set
   a modulation from a sample offset, an amount from -1 to 1 of its range that leaves its value
-  as it is; other parameters and formats refuse it as `InputError::NotModulatable`.
+  as it is; a parameter that does not take it, as none of a VST3 plugin or an Audio Unit does,
+  refuses it as `InputError::NotModulatable`.
 - **Track.** `Chain::set_track_info` tells the chain's plugins the track they play on
   (`TrackInfo`: a name, a `TrackColor` and a `TrackKind`): CLAP plugins through `track-info`,
   VST3 plugins the name and color through `IInfoListener`, Audio Units the name as their context

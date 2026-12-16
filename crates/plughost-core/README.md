@@ -5,7 +5,8 @@ and parameter metadata, audio and processing configuration, events, state, error
 renderer that drives any block processor.
 
 It also contains the message protocol and shared-memory transport between `plughost` and
-`plughost-helper`. Those modules are internal to the two crates and exempt from semver.
+`plughost-helper`, and other hidden modules plughost's crates share. Those modules are internal
+to plughost's crates and exempt from semver.
 
 Applications normally depend on [`plughost`](https://crates.io/crates/plughost), which re-exports
 the types they need.

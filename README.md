@@ -34,7 +34,7 @@ open, render files through a chain of plugins, or serve all of that to an agent 
   MIDI events, and come back from them; VST3 has no event for them.
 - Events routed from plugin to plugin, such as a MIDI effect playing an instrument, with the
   output events of any slot you choose delivered to your app.
-- Sidechains, multiple output buses, channel layouts up to 7.1.4 and 9.1.6, and ambisonics up to
+- Sidechains, multiple output buses, channel layouts up to 7.1.6 and 9.1.6, and ambisonics up to
   fourth order.
 - Parameters, automation, transport, plugin state, presets and native plugin editors.
 - A plugin scanner that reads metadata without loading plugin code, and caches what it finds.
@@ -69,8 +69,9 @@ plughost run    au:6175667864656C796170706C --input in.wav
 
 Any `.vst3`, `.clap` or `.component` bundle works in place of `au:<class ID>`, for example
 `plughost check "C:\Program Files\Common Files\VST3\MyPlugin.vst3"`. `check` tests processing
-at six sample rates, latency, state, reset, bypass, parameters and the editor, and exits 0 when
-everything passed, 1 when something failed and 2 when it could not run, so it fits in CI; `--json`
+at six sample rates and through rate changes, latency, state, reset, bypass, parameters and the
+editor, and with `--compare` compares another build of the plugin. It exits 0 when everything
+passed, 1 when something failed and 2 when it could not run, so it fits in CI; `--json`
 prints the report. The other commands but `mcp` print what they did as JSON with `--json` too
 (`run` with `--seconds <n>`), whose JSON Schemas are in the plughost-cli crate's `schemas` folder;
 the output of `check`, `render`, `run`, `scan`, `list` and `params` is stable. `edit` opens the plugin's editor to look at and operate with
