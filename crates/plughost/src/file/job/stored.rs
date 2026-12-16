@@ -6,7 +6,8 @@ use crate::{RenderOptions, TailPolicy};
 use serde::{Deserialize, Deserializer};
 
 use super::errors::{
-    ADDRESS, BEAT, FORMAT, RATE, SCHEMA_FIELD, SLOT, TAIL, TAIL_SECONDS, TEMPO, TIME, VALUE,
+    ADDRESS, BEAT, FORMAT, MODULATION, RATE, SCHEMA_FIELD, SLOT, TAIL, TAIL_SECONDS, TEMPO, TIME,
+    VALUE, VALUE_OR_MODULATION,
 };
 use super::{
     AutomationPoint, AutomationTime, JobError, JobEvents, RENDER_JOB_SCHEMA, RenderJob, WavFormat,
@@ -59,7 +60,10 @@ struct StoredPoint {
     id: Option<u64>,
     #[serde(default, deserialize_with = "present")]
     title: Option<String>,
-    value: f64,
+    #[serde(default, deserialize_with = "present")]
+    value: Option<f64>,
+    #[serde(default, deserialize_with = "present")]
+    modulation: Option<f64>,
     #[serde(default, deserialize_with = "present")]
     sample: Option<u64>,
     #[serde(default, deserialize_with = "present")]
@@ -118,15 +122,18 @@ pub fn parse(text: &str, directory: &Path) -> Result<RenderJob, JobError> {
                 (None, Some(_)) => return Err(syntax(&BEAT)),
                 _ => return Err(syntax(&TIME)),
             };
-            if !(0.0..=1.0).contains(&point.value) {
-                return Err(syntax(&VALUE));
+            let slot = in_chain(point.slot)?;
+            match (point.value, point.modulation) {
+                (Some(value), None) if (0.0..=1.0).contains(&value) => {
+                    Ok(AutomationPoint::new(slot, parameter, value, time))
+                }
+                (Some(_), None) => Err(syntax(&VALUE)),
+                (None, Some(amount)) if (-1.0..=1.0).contains(&amount) => {
+                    Ok(AutomationPoint::modulation(slot, parameter, amount, time))
+                }
+                (None, Some(_)) => Err(syntax(&MODULATION)),
+                _ => Err(syntax(&VALUE_OR_MODULATION)),
             }
-            Ok(AutomationPoint::new(
-                in_chain(point.slot)?,
-                parameter,
-                point.value,
-                time,
-            ))
         })
         .collect::<Result<_, _>>()?;
     let events = stored

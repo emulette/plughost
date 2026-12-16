@@ -53,7 +53,8 @@ pub struct RenderJob {
     pub audio: Option<PathBuf>,
     /// The Standard MIDI File the chain plays, as [`FileInputs::midi`]; `None` by default.
     pub midi: Option<PathBuf>,
-    /// Automation points, in any order; at one time, in the order given. None by default.
+    /// Automation points and modulations, in any order; at one time, in the order given. None by
+    /// default.
     pub automation: Vec<AutomationPoint>,
     /// The WAV file written.
     pub output: PathBuf,
@@ -103,7 +104,8 @@ impl JobEvents {
     }
 }
 
-/// A parameter's value from a time on, until the parameter's next point.
+/// A parameter's value from a time on, until the parameter's next point, or its modulation from
+/// a time on, until its next modulation.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct AutomationPoint {
@@ -111,10 +113,13 @@ pub struct AutomationPoint {
     pub slot: usize,
     /// The parameter, by ID or title as in a chain definition.
     pub parameter: ParameterAddress,
-    /// The normalized value, in `0..=1`.
+    /// The normalized value, in `0..=1`, or with `modulation` the amount, in `-1..=1`.
     pub value: f64,
     /// When the value is set.
     pub time: AutomationTime,
+    /// Whether `value` is an amount the parameter is modulated by, as
+    /// [`ParameterChange::modulation`] gives it, rather than its value.
+    pub modulation: bool,
 }
 
 impl AutomationPoint {
@@ -131,6 +136,23 @@ impl AutomationPoint {
             parameter,
             value,
             time,
+            modulation: false,
+        }
+    }
+
+    /// `parameter` of `slot` modulated by `amount` from `time` on, as
+    /// [`ParameterChange::modulation`] modulates it: only a parameter that takes modulation
+    /// does, as a CLAP plugin's may.
+    #[must_use]
+    pub fn modulation(
+        slot: usize,
+        parameter: ParameterAddress,
+        amount: f64,
+        time: AutomationTime,
+    ) -> AutomationPoint {
+        AutomationPoint {
+            modulation: true,
+            ..AutomationPoint::new(slot, parameter, amount, time)
         }
     }
 }
@@ -175,7 +197,8 @@ impl RenderJob {
     /// [`JobError::Syntax`] for text that is not a job: not JSON5, without `schema`, `chain` or
     /// `output`, with a field this version does not know, a `null` one or a value of the wrong
     /// kind, an automation point or events of a slot the chain does not have, a point without
-    /// exactly one address and one time, with a value outside `0..=1` or a negative beat, an
+    /// exactly one address, one of a value and a modulation, and one time, with a value outside
+    /// `0..=1`, a modulation outside `-1..=1` or a negative beat, an
     /// unknown tail policy or sample format, a tempo not above 0, a negative maximum tail or a
     /// sample rate of 0. [`JobError::Schema`] for a schema later than
     /// [`RENDER_JOB_SCHEMA`], and [`JobError::Chain`] for a chain definition that cannot be read.
@@ -335,23 +358,25 @@ impl RenderJob {
                 AutomationTime::Sample(sample) => sample,
                 AutomationTime::Beat(beat) => song.beat_sample(beat).map_err(JobError::File)?,
             };
-            timed.push((sample, point.slot, id, point.value));
+            timed.push((sample, point.slot, id, point.value, point.modulation));
         }
         // Stable, so points at one time keep the order they were given in.
         timed.sort_by_key(|(sample, ..)| *sample);
         timed
             .into_iter()
-            .map(|(sample, slot, id, value)| {
+            .map(|(sample, slot, id, value, modulation)| {
                 let offset = usize::try_from(sample).map_err(|_| {
                     JobError::File(super::FileError::Render(crate::Error::Input {
                         slot: Some(slot),
                         error: crate::InputError::Automation,
                     }))
                 })?;
-                Ok(AutomationEvent::new(
-                    slot,
-                    ParameterChange::new(id, offset, value),
-                ))
+                let change = if modulation {
+                    ParameterChange::modulation(id, offset, value)
+                } else {
+                    ParameterChange::new(id, offset, value)
+                };
+                Ok(AutomationEvent::new(slot, change))
             })
             .collect()
     }

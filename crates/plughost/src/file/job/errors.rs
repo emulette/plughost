@@ -12,6 +12,9 @@ pub(super) const SCHEMA_FIELD: &str = "`schema` must be a whole number from 1";
 pub(super) const TAIL: &str = "unknown tail policy";
 pub(super) const FORMAT: &str = "unknown sample format";
 pub(super) const VALUE: &str = "an automation value must be from 0 to 1";
+pub(super) const MODULATION: &str = "a modulation amount must be from -1 to 1";
+pub(super) const VALUE_OR_MODULATION: &str =
+    "an automation point needs exactly one of `value` and `modulation`";
 pub(super) const BEAT: &str = "an automation beat must be from 0";
 pub(super) const TEMPO: &str = "the tempo must be a number above 0";
 pub(super) const TAIL_SECONDS: &str = "the maximum tail must be from 0 seconds";

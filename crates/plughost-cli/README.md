@@ -479,7 +479,7 @@ It refuses a target, `--class`, `--state`, `--sample-rate`, `--output-rate`, `--
     {plugin: {format: "vst3", class_id: "565354..."}, parameters: [{title: "Cutoff", normalized: 0.4}]},
   ]},
   midi: "song.mid",          // and/or audio: "in.wav"
-  automation: [{slot: 1, title: "Cutoff", value: 0.8, beat: 8}],  // or id, and sample
+  automation: [{slot: 1, title: "Cutoff", value: 0.8, beat: 8}],  // or id, sample, modulation
   output: "out.wav",
   events: {file: "arp.mid", slot: 0},  // the arpeggiator's output events
   sample_rate: 48000,        // also output_rate, format, tail ("until_silence" or "reported"),
@@ -492,7 +492,10 @@ The chain's plugins are found by their IDs in the scan cache, as `plughost list`
 takes its parameter values, by ID or title, and its host bypass. Each slot's first event output
 plays the next slot, so a MIDI effect before an instrument plays it; slots take stereo main
 buses where they have them, unless the definition gives its `layout`. Automation values are
-normalized, at a sample of the chain's rate or a beat by the MIDI file's tempo map. With
+normalized, at a sample of the chain's rate or a beat by the MIDI file's tempo map. A point with
+`modulation`, an amount from -1 to 1, in place of `value` modulates a parameter that takes
+modulation, as a CLAP plugin's may, by that much of its range until the parameter's next
+modulation, and leaves its value as it is. With
 `--json` the object has `job`, `slots`, the classes of the chain's slots in order, `output`,
 `sample_rate`, `latency`, `output_rate`, `format`, `frames`, `tail`, `tail_cut`, `events` and
 `early_events`, as above; `output` and `events` are the paths the job names, from the job file's folder.

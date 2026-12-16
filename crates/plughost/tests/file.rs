@@ -726,6 +726,7 @@ fn a_render_job_reads_its_chain_paths_and_automation_and_refuses_what_it_does_no
             automation: [
                 {slot: 0, title: "Gain", value: 0, beat: 2.5},
                 {slot: 0, id: 0, value: 1, sample: 0},
+                {slot: 0, id: 0, modulation: -0.5, sample: 10},
             ],
             output: "song.wav",
             events: {file: "events.mid", slot: 0},
@@ -749,6 +750,12 @@ fn a_render_job_reads_its_chain_paths_and_automation_and_refuses_what_it_does_no
                 AutomationTime::Beat(2.5)
             ),
             AutomationPoint::new(0, ParameterAddress::Id(0), 1.0, AutomationTime::Sample(0)),
+            AutomationPoint::modulation(
+                0,
+                ParameterAddress::Id(0),
+                -0.5,
+                AutomationTime::Sample(10)
+            ),
         ]
     );
     assert_eq!(job.events, Some(JobEvents::new("events.mid").with_slot(0)));
@@ -804,6 +811,13 @@ fn a_render_job_reads_its_chain_paths_and_automation_and_refuses_what_it_does_no
         format!("{{schema: 1, {chain}, max_tail_seconds: -1}}"),
         format!("{{schema: 1, {chain}, automation: [{{slot: 0, id: 0, value: 2, sample: 0}}]}}"),
         format!("{{schema: 1, {chain}, automation: [{{slot: 0, id: 0, value: 0, beat: -1}}]}}"),
+        format!("{{schema: 1, {chain}, automation: [{{slot: 0, id: 0, sample: 0}}]}}"),
+        format!(
+            "{{schema: 1, {chain}, automation: [{{slot: 0, id: 0, value: 0, modulation: 0, sample: 0}}]}}"
+        ),
+        format!(
+            "{{schema: 1, {chain}, automation: [{{slot: 0, id: 0, modulation: -2, sample: 0}}]}}"
+        ),
     ] {
         assert!(matches!(refused(&text), Err(JobError::Syntax(_))), "{text}");
     }
@@ -870,6 +884,70 @@ fn a_render_job_plays_a_midi_effect_into_an_instrument_with_automation_at_beats(
             .iter()
             .all(|sample| *sample == 0.0)
     );
+}
+
+#[test]
+#[ignore = "needs helper and the modulation fixture (.ps1 or .sh build scripts)"]
+fn a_render_job_s_modulations_move_a_clap_plugin_s_output_from_their_samples() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = |name: &str| directory.path().join(name);
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: 48_000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(path("in.wav"), spec).unwrap();
+    for _ in 0..2 * 8_000 {
+        writer.write_sample(1.0f32).unwrap();
+    }
+    writer.finalize().unwrap();
+    let plugin = delay_variant(PluginFormat::Clap, "modulation");
+    // The gain's range doubles, from 0 to 2, and the gain is at 1 in it, half its range.
+    std::fs::write(
+        path("job.json"),
+        format!(
+            r#"{{
+                schema: 1,
+                chain: {{schema: 1, slots: [{{
+                    plugin: {{format: "clap", class_id: "{}"}},
+                    parameters: [{{id: 1, normalized: 1}}, {{id: 0, normalized: 0.5}}],
+                }}]}},
+                audio: "in.wav",
+                automation: [
+                    {{slot: 0, id: 0, modulation: -0.25, sample: 3000}},
+                    {{slot: 0, id: 0, modulation: 0, sample: 5000}},
+                ],
+                output: "out.wav",
+                tail: "reported",
+                max_tail_seconds: 0,
+            }}"#,
+            plugin.id().class_id().as_str()
+        ),
+    )
+    .unwrap();
+    let job = RenderJob::read(&path("job.json")).unwrap();
+    let mut chain = job
+        .chain
+        .open(
+            &support::helper(),
+            |id| (id == plugin.id()).then(|| plugin.clone()),
+            &SpawnOptions::default(),
+        )
+        .unwrap();
+    let rendered = job.render(&mut chain).unwrap();
+    // The fixture applies its gain after its delay, which the render takes off its output.
+    let latency = rendered.latency as usize;
+    let left = &plughost::file::read_wav(&path("out.wav"), 48_000).unwrap()[0];
+    assert_eq!(left.len(), 8_000);
+    for (frame, &sample) in left.iter().enumerate() {
+        let expected = if (3000 - latency..5000 - latency).contains(&frame) {
+            0.5
+        } else {
+            1.0
+        };
+        assert_eq!(sample, expected, "sample {frame}");
+    }
 }
 
 #[test]
