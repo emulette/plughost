@@ -1,14 +1,14 @@
 //! AppKit startup is lazy in scan mode, including when the idle event loop runs first.
 #[cfg(target_os = "macos")]
 #[path = "../src/errors.rs"]
-#[allow(
+#[expect(
     dead_code,
     reason = "`events` uses a few of the messages; the rest serve the helper"
 )]
 mod errors;
 #[cfg(target_os = "macos")]
 #[path = "../src/events.rs"]
-#[allow(
+#[expect(
     unused_imports,
     reason = "the exports this test does not call serve the helper's editors"
 )]

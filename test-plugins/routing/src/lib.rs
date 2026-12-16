@@ -38,6 +38,8 @@
 mod clap;
 mod errors;
 mod vst;
+#[path = "../../vst3_enums.rs"]
+mod vst3_enums;
 
 const KEY_CONTROLLER: u8 = 20;
 const SUSTAIN: u8 = 64;

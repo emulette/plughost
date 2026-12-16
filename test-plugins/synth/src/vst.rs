@@ -9,19 +9,11 @@
 //! Its MIDI mapping sends every channel's pitch bend to a parameter it does not list, which
 //! tunes every voice by up to two semitones either way, from the sample the point is at.
 
-#![allow(
-    non_snake_case,
-    reason = "VST3 interface methods and their parameters keep the SDK's names"
-)]
-#![allow(
-    clippy::unnecessary_cast,
-    reason = "VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one \
-              platform is a no-op on the other"
-)]
-
 use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
+
+use crate::vst3_enums::{int32, uint32};
 
 use vst3::Steinberg::Vst::NoteExpressionTypeIDs_::{kCustomStart, kTuningTypeID};
 use vst3::Steinberg::Vst::NoteExpressionTypeInfo_::NoteExpressionTypeFlags_::kIsBipolar;
@@ -33,12 +25,12 @@ use crate::voices::{Expression, PORTS, Target, Voices};
 
 const CID: TUID = uid(0x706C7567, 0x686F7374, 0x53796E74, 0x68000001);
 const NAME: &str = "plughost test synth";
-const NOTE_ON: u32 = Event_::EventTypes_::kNoteOnEvent as u32;
-const NOTE_OFF: u32 = Event_::EventTypes_::kNoteOffEvent as u32;
-const POLY_PRESSURE: u32 = Event_::EventTypes_::kPolyPressureEvent as u32;
-const NOTE_EXPRESSION_VALUE: u32 = Event_::EventTypes_::kNoteExpressionValueEvent as u32;
+const NOTE_ON: u32 = uint32(Event_::EventTypes_::kNoteOnEvent);
+const NOTE_OFF: u32 = uint32(Event_::EventTypes_::kNoteOffEvent);
+const POLY_PRESSURE: u32 = uint32(Event_::EventTypes_::kPolyPressureEvent);
+const NOTE_EXPRESSION_VALUE: u32 = uint32(Event_::EventTypes_::kNoteExpressionValueEvent);
 /// The note expression of the synth's own, weight.
-const WEIGHT: NoteExpressionTypeID = kCustomStart as NoteExpressionTypeID;
+const WEIGHT: NoteExpressionTypeID = kCustomStart;
 /// The parameter the MIDI mapping sends pitch bend to.
 const BEND: ParamID = 1;
 /// Semitones either way the bend parameter tunes the voices.
@@ -213,8 +205,8 @@ impl IComponentTrait for Synth {
         kResultOk
     }
     unsafe fn getBusCount(&self, media: i32, direction: i32) -> int32 {
-        let input = direction == BusDirections_::kInput as i32;
-        match (media == MediaTypes_::kAudio as i32, input) {
+        let input = direction == int32(BusDirections_::kInput);
+        match (media == int32(MediaTypes_::kAudio), input) {
             (true, true) => 0,
             (true, false) => 1,
             (false, true) => PORTS as i32,
@@ -236,13 +228,13 @@ impl IComponentTrait for Synth {
         let out = unsafe { &mut *out };
         out.mediaType = media;
         out.direction = direction;
-        out.flags = BusInfo_::BusFlags_::kDefaultActive as u32;
+        out.flags = uint32(BusInfo_::BusFlags_::kDefaultActive);
         out.busType = if index == 0 {
-            BusTypes_::kMain as i32
+            int32(BusTypes_::kMain)
         } else {
-            BusTypes_::kAux as i32
+            int32(BusTypes_::kAux)
         };
-        let name = if media == MediaTypes_::kAudio as i32 {
+        let name = if media == int32(MediaTypes_::kAudio) {
             out.channelCount = 2;
             "Output"
         } else {
@@ -280,7 +272,7 @@ impl IComponentTrait for Synth {
         {
             use vst3::Steinberg::Vst::RestartFlags_::kNoteExpressionChanged;
             // SAFETY: `handler` is the live handler the host set.
-            unsafe { handler.restartComponent(kNoteExpressionChanged as int32) };
+            unsafe { handler.restartComponent(kNoteExpressionChanged) };
         }
         kResultOk
     }
@@ -313,7 +305,7 @@ impl IAudioProcessorTrait for Synth {
         index: int32,
         arrangement: *mut SpeakerArrangement,
     ) -> tresult {
-        if direction != BusDirections_::kOutput as i32 || index != 0 {
+        if direction != int32(BusDirections_::kOutput) || index != 0 {
             return kInvalidArgument;
         }
         // SAFETY: the host passes a valid arrangement to fill for output bus 0.
@@ -321,7 +313,7 @@ impl IAudioProcessorTrait for Synth {
         kResultOk
     }
     unsafe fn canProcessSampleSize(&self, size: int32) -> tresult {
-        if size == SymbolicSampleSizes_::kSample32 as i32 {
+        if size == int32(SymbolicSampleSizes_::kSample32) {
             kResultOk
         } else {
             kResultFalse
@@ -496,7 +488,7 @@ impl INoteExpressionControllerTrait for Synth {
             maximum: 1.0,
             stepCount: 0,
         };
-        info.flags = kIsBipolar as int32;
+        info.flags = int32(kIsBipolar);
         kResultOk
     }
     unsafe fn getNoteExpressionStringByValue(
@@ -554,11 +546,11 @@ impl INoteExpressionPhysicalUIMappingTrait for Synth {
         for index in 0..list.count as usize {
             // SAFETY: `index` is below the list's count.
             let map = unsafe { &mut *list.map.add(index) };
-            if map.physicalUITypeID == PhysicalUITypeIDs_::kPUIXMovement as PhysicalUITypeID {
+            if map.physicalUITypeID == uint32(PhysicalUITypeIDs_::kPUIXMovement) {
                 map.noteExpressionTypeID = kTuningTypeID;
             }
-            if map.physicalUITypeID == PhysicalUITypeIDs_::kPUIYMovement as PhysicalUITypeID
-                || map.physicalUITypeID == PhysicalUITypeIDs_::kPUIPressure as PhysicalUITypeID
+            if map.physicalUITypeID == uint32(PhysicalUITypeIDs_::kPUIYMovement)
+                || map.physicalUITypeID == uint32(PhysicalUITypeIDs_::kPUIPressure)
                     && self.activations.load(Ordering::Relaxed) > 1
             {
                 map.noteExpressionTypeID = WEIGHT;
@@ -581,7 +573,7 @@ impl IPluginFactoryTrait for Factory {
         copy_c("plughost", &mut info.vendor);
         copy_c("", &mut info.url);
         copy_c("", &mut info.email);
-        info.flags = PFactoryInfo_::FactoryFlags_::kUnicode as int32;
+        info.flags = int32(PFactoryInfo_::FactoryFlags_::kUnicode);
         kResultOk
     }
     unsafe fn countClasses(&self) -> int32 {
@@ -594,7 +586,7 @@ impl IPluginFactoryTrait for Factory {
         // SAFETY: the host passes a valid PClassInfo to fill.
         let info = unsafe { &mut *info };
         info.cid = CID;
-        info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
+        info.cardinality = int32(PClassInfo_::ClassCardinality_::kManyInstances);
         copy_c("Audio Module Class", &mut info.category);
         copy_c(NAME, &mut info.name);
         kResultOk
@@ -633,7 +625,7 @@ impl IPluginFactory2Trait for Factory {
         // SAFETY: the host passes a valid PClassInfo2 to fill.
         let info = unsafe { &mut *info };
         info.cid = CID;
-        info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
+        info.cardinality = int32(PClassInfo_::ClassCardinality_::kManyInstances);
         copy_c("Audio Module Class", &mut info.category);
         copy_c(NAME, &mut info.name);
         info.classFlags = 0;

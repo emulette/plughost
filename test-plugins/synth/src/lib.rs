@@ -12,6 +12,8 @@ mod errors;
 mod gui;
 mod voices;
 mod vst;
+#[path = "../../vst3_enums.rs"]
+mod vst3_enums;
 
 use voices::{Expression, PORTS, Target, Voices};
 

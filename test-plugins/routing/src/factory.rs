@@ -22,7 +22,7 @@ impl IPluginFactoryTrait for Factory {
         copy_c(&String::from_utf16_lossy(&name[..end]), &mut info.vendor);
         copy_c("", &mut info.url);
         copy_c("", &mut info.email);
-        info.flags = PFactoryInfo_::FactoryFlags_::kUnicode as int32;
+        info.flags = int32(PFactoryInfo_::FactoryFlags_::kUnicode);
         kResultOk
     }
 
@@ -37,7 +37,7 @@ impl IPluginFactoryTrait for Factory {
         // SAFETY: the host passes a valid PClassInfo to fill.
         let info = unsafe { &mut *info };
         info.cid = if index == 0 { CID } else { CONTROLLER_CID };
-        info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
+        info.cardinality = int32(PClassInfo_::ClassCardinality_::kManyInstances);
         copy_c(
             if index == 0 {
                 "Audio Module Class"
@@ -82,7 +82,7 @@ impl IPluginFactory2Trait for Factory {
         // SAFETY: the host passes a valid PClassInfo2 to fill.
         let info = unsafe { &mut *info };
         info.cid = if index == 0 { CID } else { CONTROLLER_CID };
-        info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
+        info.cardinality = int32(PClassInfo_::ClassCardinality_::kManyInstances);
         copy_c(
             if index == 0 {
                 "Audio Module Class"

@@ -2,11 +2,11 @@ use super::*;
 use vst3::Steinberg::Vst::Event_::EventTypes_;
 
 // Event type constants have the platform's C enum type; events store them as integers.
-const NOTE_ON: u32 = EventTypes_::kNoteOnEvent as u32;
-const NOTE_OFF: u32 = EventTypes_::kNoteOffEvent as u32;
-const DATA: u32 = EventTypes_::kDataEvent as u32;
-const POLY_PRESSURE: u32 = EventTypes_::kPolyPressureEvent as u32;
-const NOTE_EXPRESSION_VALUE: u32 = EventTypes_::kNoteExpressionValueEvent as u32;
+const NOTE_ON: u32 = uint32(EventTypes_::kNoteOnEvent);
+const NOTE_OFF: u32 = uint32(EventTypes_::kNoteOffEvent);
+const DATA: u32 = uint32(EventTypes_::kDataEvent);
+const POLY_PRESSURE: u32 = uint32(EventTypes_::kPolyPressureEvent);
+const NOTE_EXPRESSION_VALUE: u32 = uint32(EventTypes_::kNoteExpressionValueEvent);
 
 impl Routing {
     /// Moves input events to output bus 0. Notes, poly pressure and note expression values from

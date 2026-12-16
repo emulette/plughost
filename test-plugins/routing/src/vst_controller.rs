@@ -154,7 +154,7 @@ impl IEditControllerTrait for Controller {
             info.stepCount = 0;
             info.defaultNormalizedValue = 0.0;
             info.unitId = 0;
-            info.flags = ParameterInfo_::ParameterFlags_::kIsReadOnly as i32;
+            info.flags = ParameterInfo_::ParameterFlags_::kIsReadOnly;
             return kResultOk;
         }
         info.id = index as u32;
@@ -164,9 +164,9 @@ impl IEditControllerTrait for Controller {
         info.stepCount = index;
         info.defaultNormalizedValue = if index == 0 { 1.0 } else { 0.0 };
         info.unitId = 0;
-        info.flags = ParameterInfo_::ParameterFlags_::kCanAutomate as i32
+        info.flags = ParameterInfo_::ParameterFlags_::kCanAutomate
             | if index == 1 {
-                ParameterInfo_::ParameterFlags_::kIsBypass as i32
+                ParameterInfo_::ParameterFlags_::kIsBypass
             } else {
                 0
             };

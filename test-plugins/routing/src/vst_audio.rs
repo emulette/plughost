@@ -58,7 +58,7 @@ impl IAudioProcessorTrait for Routing {
         unsafe {
             *arrangement = if index == 1 {
                 *lock(&self.arrangement)
-            } else if direction == BusDirections_::kInput as i32 {
+            } else if direction == int32(BusDirections_::kInput) {
                 SpeakerArr::kMono
             } else {
                 SpeakerArr::kStereo
@@ -67,8 +67,8 @@ impl IAudioProcessorTrait for Routing {
         kResultOk
     }
     unsafe fn canProcessSampleSize(&self, size: int32) -> tresult {
-        if size == SymbolicSampleSizes_::kSample32 as i32
-            || size == SymbolicSampleSizes_::kSample64 as i32
+        if size == int32(SymbolicSampleSizes_::kSample32)
+            || size == int32(SymbolicSampleSizes_::kSample64)
         {
             kResultOk
         } else {
@@ -150,7 +150,7 @@ impl IAudioProcessorTrait for Routing {
         let inputs = unsafe { std::slice::from_raw_parts(data.inputs, 2) };
         // SAFETY: the host passes `numOutputs` buffers, two as checked above.
         let outputs = unsafe { std::slice::from_raw_parts_mut(data.outputs, 2) };
-        if data.symbolicSampleSize == SymbolicSampleSizes_::kSample64 as i32 {
+        if data.symbolicSampleSize == int32(SymbolicSampleSizes_::kSample64) {
             // SAFETY: the buses' channels hold `frames` 64-bit samples, as the sample size says.
             unsafe { self.run::<f64>(inputs, outputs, frames, &values, |x| x) }
         } else {

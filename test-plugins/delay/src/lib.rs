@@ -69,16 +69,6 @@
 //! running. `compatibility` lists the classes it replaces and remaps a parameter of one, as the
 //! `compatibility` module says.
 
-#![allow(
-    non_snake_case,
-    reason = "VST3 interface methods and their parameters keep the SDK's names"
-)]
-#![allow(
-    clippy::unnecessary_cast,
-    reason = "VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one \
-              platform is a no-op on the other"
-)]
-
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -103,6 +93,7 @@ use vst3::Steinberg::{
     kNotImplemented, kResultFalse, kResultOk, kResultTrue, tresult,
 };
 use vst3::{Class, ComPtr, ComRef, ComWrapper, uid};
+use vst3_enums::{int32, uint32};
 
 mod clap;
 mod compatibility;
@@ -128,6 +119,8 @@ mod timers;
 mod track_info;
 mod units;
 mod variant;
+#[path = "../../vst3_enums.rs"]
+mod vst3_enums;
 
 use midi_learn::{Learn, NoLearn};
 use variant::{Variant, variant};
@@ -474,18 +467,18 @@ impl<L: Learn> Delay<L> {
                 let value = if probe {
                     context.map_or(-1.0, |time| {
                         use vst3::Steinberg::Vst::ProcessContext_::StatesAndFlags_ as Flags;
-                        let valid = (Flags::kProjectTimeMusicValid | Flags::kTempoValid) as u32;
+                        let valid = uint32(Flags::kProjectTimeMusicValid | Flags::kTempoValid);
                         if time.state & valid != valid {
                             return -2.0;
                         }
-                        let advance = if time.state & Flags::kPlaying as u32 != 0 {
+                        let advance = if time.state & uint32(Flags::kPlaying) != 0 {
                             index as f64 / time.sampleRate * time.tempo / 60.0
                         } else {
                             0.0
                         };
                         if channel == 1 {
                             return (time.projectTimeSamples as f64
-                                + if time.state & Flags::kPlaying as u32 != 0 {
+                                + if time.state & uint32(Flags::kPlaying) != 0 {
                                     index as f64
                                 } else {
                                     0.0
@@ -496,7 +489,7 @@ impl<L: Learn> Delay<L> {
                         }
                         if (time.projectTimeMusic + advance).rem_euclid(1.0) < 0.25 {
                             f64::from(time.timeSigNumerator) / 4.0
-                                * if time.state & Flags::kCycleActive as u32 != 0 {
+                                * if time.state & uint32(Flags::kCycleActive) != 0 {
                                     0.5
                                 } else {
                                     1.0
@@ -561,7 +554,7 @@ impl<L: Learn> IPluginBaseTrait for Delay<L> {
 }
 
 impl<L: Learn> IComponentTrait for Delay<L> {
-    unsafe fn getControllerClassId(&self, _classId: *mut TUID) -> tresult {
+    unsafe fn getControllerClassId(&self, _class_id: *mut TUID) -> tresult {
         kNotImplemented
     }
 
@@ -571,12 +564,12 @@ impl<L: Learn> IComponentTrait for Delay<L> {
 
     unsafe fn getBusCount(&self, media: i32, _dir: i32) -> int32 {
         self.queried();
-        i32::from(media == MediaTypes_::kAudio as i32)
+        i32::from(media == int32(MediaTypes_::kAudio))
     }
 
     unsafe fn getBusInfo(&self, media: i32, dir: i32, index: int32, bus: *mut BusInfo) -> tresult {
         self.queried();
-        if media != MediaTypes_::kAudio as i32 || index != 0 {
+        if media != int32(MediaTypes_::kAudio) || index != 0 {
             return kInvalidArgument;
         }
         // SAFETY: the host passes a valid BusInfo to fill.
@@ -585,22 +578,22 @@ impl<L: Learn> IComponentTrait for Delay<L> {
         bus.direction = dir;
         bus.channelCount = 2;
         copy_wide(
-            if dir == BusDirections_::kInput as i32 {
+            if dir == int32(BusDirections_::kInput) {
                 "Input"
             } else {
                 "Output"
             },
             &mut bus.name,
         );
-        bus.busType = BusTypes_::kMain as i32;
-        bus.flags = BusInfo_::BusFlags_::kDefaultActive as u32;
+        bus.busType = int32(BusTypes_::kMain);
+        bus.flags = uint32(BusInfo_::BusFlags_::kDefaultActive);
         kResultOk
     }
 
     unsafe fn getRoutingInfo(
         &self,
-        _inInfo: *mut RoutingInfo,
-        _outInfo: *mut RoutingInfo,
+        _in_info: *mut RoutingInfo,
+        _out_info: *mut RoutingInfo,
     ) -> tresult {
         kNotImplemented
     }
@@ -637,7 +630,7 @@ impl<L: Learn> IComponentTrait for Delay<L> {
             {
                 use vst3::Steinberg::Vst::RestartFlags_::kIoChanged;
                 // SAFETY: `handler` is the live handler the host set.
-                unsafe { handler.restartComponent(kIoChanged as int32) };
+                unsafe { handler.restartComponent(kIoChanged) };
             }
         }
         kResultOk
@@ -984,7 +977,7 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
             if let Some(handler) = lock(&self.handler).clone() {
                 use vst3::Steinberg::Vst::RestartFlags_::kReloadComponent;
                 // SAFETY: `handler` is the live handler the host set.
-                unsafe { handler.restartComponent(kReloadComponent as int32) };
+                unsafe { handler.restartComponent(kReloadComponent) };
             }
             return kResultFalse;
         }
@@ -1018,7 +1011,7 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
                     handler.performEdit(GAIN, 0.25);
                     handler.endEdit(GAIN);
                 }
-                handler.restartComponent((kParamTitlesChanged | kParamValuesChanged) as int32);
+                handler.restartComponent(kParamTitlesChanged | kParamValuesChanged);
                 if let Some(extended) = handler.cast::<IComponentHandler2>() {
                     extended.setDirty(1);
                 }
@@ -1029,7 +1022,7 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
             && let Some(handler) = &handler
         {
             // SAFETY: `handler` is the live handler the host set.
-            unsafe { handler.restartComponent(kMidiCCAssignmentChanged as int32) };
+            unsafe { handler.restartComponent(kMidiCCAssignmentChanged) };
         }
         if id == LOW_LATENCY_MODE
             && changed
@@ -1037,7 +1030,7 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
         {
             use vst3::Steinberg::Vst::RestartFlags_::kLatencyChanged;
             // SAFETY: `handler` is the live handler the host set.
-            unsafe { handler.restartComponent(kLatencyChanged as int32) };
+            unsafe { handler.restartComponent(kLatencyChanged) };
         }
         if id == RESTART_PROBE
             && changed
@@ -1046,7 +1039,7 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
         {
             use vst3::Steinberg::Vst::RestartFlags_::kIoChanged;
             // SAFETY: `handler` is the live handler the host set.
-            unsafe { handler.restartComponent(kIoChanged as int32) };
+            unsafe { handler.restartComponent(kIoChanged) };
         }
         kResultOk
     }
@@ -1067,21 +1060,21 @@ impl<L: Learn> vst3::Steinberg::Vst::IParameterFunctionNameTrait for Delay<L> {
     /// The `semantics` variant names its low latency parameter; every variant names nothing else.
     unsafe fn getParameterIDFromFunctionName(
         &self,
-        unitID: vst3::Steinberg::Vst::UnitID,
-        functionName: FIDString,
-        paramID: *mut ParamID,
+        unit_id: vst3::Steinberg::Vst::UnitID,
+        function_name: FIDString,
+        param_id: *mut ParamID,
     ) -> tresult {
-        if functionName.is_null() || paramID.is_null() {
+        if function_name.is_null() || param_id.is_null() {
             return kInvalidArgument;
         }
         // SAFETY: the host passes a NUL-terminated name, checked not null above.
-        let name = unsafe { std::ffi::CStr::from_ptr(functionName) };
+        let name = unsafe { std::ffi::CStr::from_ptr(function_name) };
         let found = variant() == Variant::Semantics
-            && unitID == vst3::Steinberg::Vst::kRootUnitId
+            && unit_id == vst3::Steinberg::Vst::kRootUnitId
             && name == c"LowLatencyMode";
-        // SAFETY: `paramID` is not null, checked above, and points to the ID to fill.
+        // SAFETY: `param_id` is not null, checked above, and points to the ID to fill.
         unsafe {
-            *paramID = if found {
+            *param_id = if found {
                 LOW_LATENCY_MODE
             } else {
                 vst3::Steinberg::Vst::kNoParamId
@@ -1129,7 +1122,7 @@ impl IPluginFactoryTrait for Factory {
         copy_c("plughost", &mut info.vendor);
         copy_c("", &mut info.url);
         copy_c("", &mut info.email);
-        info.flags = PFactoryInfo_::FactoryFlags_::kUnicode as int32;
+        info.flags = int32(PFactoryInfo_::FactoryFlags_::kUnicode);
         kResultOk
     }
 
@@ -1146,7 +1139,7 @@ impl IPluginFactoryTrait for Factory {
             // SAFETY: the host passes a valid PClassInfo to fill.
             let info = unsafe { &mut *info };
             info.cid = compatibility::class_id();
-            info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
+            info.cardinality = int32(PClassInfo_::ClassCardinality_::kManyInstances);
             copy_c("Plugin Compatibility Class", &mut info.category);
             copy_c("Compatibility", &mut info.name);
             return kResultOk;
@@ -1157,7 +1150,7 @@ impl IPluginFactoryTrait for Factory {
         // SAFETY: the host passes a valid PClassInfo to fill.
         let info = unsafe { &mut *info };
         info.cid = class_id();
-        info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
+        info.cardinality = int32(PClassInfo_::ClassCardinality_::kManyInstances);
         copy_c("Audio Module Class", &mut info.category);
         copy_c(variant().name(), &mut info.name);
         kResultOk
@@ -1208,7 +1201,7 @@ impl IPluginFactory2Trait for Factory {
             // SAFETY: the host passes a valid PClassInfo2 to fill.
             let info = unsafe { &mut *info };
             info.cid = compatibility::class_id();
-            info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
+            info.cardinality = int32(PClassInfo_::ClassCardinality_::kManyInstances);
             copy_c("Plugin Compatibility Class", &mut info.category);
             copy_c("Compatibility", &mut info.name);
             copy_c("plughost", &mut info.vendor);
@@ -1220,7 +1213,7 @@ impl IPluginFactory2Trait for Factory {
         // SAFETY: the host passes a valid PClassInfo2 to fill.
         let info = unsafe { &mut *info };
         info.cid = class_id();
-        info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
+        info.cardinality = int32(PClassInfo_::ClassCardinality_::kManyInstances);
         copy_c("Audio Module Class", &mut info.category);
         copy_c(variant().name(), &mut info.name);
         info.classFlags = 0;
@@ -1353,7 +1346,9 @@ impl<L: Learn> Delay<L> {
                 || context.continousTimeSamples != 0
                 || context.projectTimeSamples != 0
                 || context.state
-                    != vst3::Steinberg::Vst::ProcessContext_::StatesAndFlags_::kContTimeValid as u32
+                    != uint32(
+                        vst3::Steinberg::Vst::ProcessContext_::StatesAndFlags_::kContTimeValid,
+                    )
             {
                 return kInvalidArgument;
             }
@@ -1423,7 +1418,7 @@ impl<L: Learn> Delay<L> {
             {
                 use vst3::Steinberg::Vst::RestartFlags_::kLatencyChanged;
                 // SAFETY: `handler` is the live handler the host set.
-                unsafe { handler.restartComponent(kLatencyChanged as int32) };
+                unsafe { handler.restartComponent(kLatencyChanged) };
             }
         }
         if data.numSamples == 0 || data.numInputs < 1 || data.numOutputs < 1 {
@@ -1444,7 +1439,7 @@ impl<L: Learn> Delay<L> {
         // SAFETY: the buses hold two channels of `frames` samples in the sample size the host set,
         // checked above.
         unsafe {
-            if data.symbolicSampleSize == SymbolicSampleSizes_::kSample64 as i32 {
+            if data.symbolicSampleSize == int32(SymbolicSampleSizes_::kSample64) {
                 self.run(
                     input.__field0.channelBuffers64,
                     output.__field0.channelBuffers64,

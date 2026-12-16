@@ -1,15 +1,8 @@
-#![allow(
-    non_snake_case,
-    reason = "VST3 interface methods and their parameters keep the SDK's names"
-)]
-#![allow(
-    clippy::unnecessary_cast,
-    reason = "VST3 enum constants are i32 on Windows and u32 elsewhere, so a cast needed on one \
-              platform is a no-op on the other"
-)]
 use std::ffi::{c_char, c_void};
 use std::sync::{Mutex, MutexGuard};
 use vst3::Steinberg::Vst::*;
+
+use crate::vst3_enums::{int32, uint32};
 use vst3::Steinberg::*;
 use vst3::{Class, ComPtr, ComRef, ComWrapper, Interface, uid};
 #[path = "vst_audio.rs"]
@@ -142,9 +135,9 @@ impl IComponentTrait for Routing {
         kResultOk
     }
     unsafe fn getBusCount(&self, media: i32, direction: i32) -> int32 {
-        if media == MediaTypes_::kAudio as i32 {
+        if media == int32(MediaTypes_::kAudio) {
             2
-        } else if direction == BusDirections_::kInput as i32 {
+        } else if direction == int32(BusDirections_::kInput) {
             crate::EVENT_INPUTS as i32
         } else {
             1
@@ -157,11 +150,11 @@ impl IComponentTrait for Routing {
         index: int32,
         out: *mut BusInfo,
     ) -> tresult {
-        if media == MediaTypes_::kEvent as i32 {
+        if media == int32(MediaTypes_::kEvent) {
             // SAFETY: the host passes a valid BusInfo to fill.
             return event_bus_info(direction, index, unsafe { &mut *out });
         }
-        if media != MediaTypes_::kAudio as i32 || !(0..2).contains(&index) {
+        if media != int32(MediaTypes_::kAudio) || !(0..2).contains(&index) {
             return kInvalidArgument;
         }
         // SAFETY: the host passes a valid BusInfo to fill.
@@ -170,21 +163,21 @@ impl IComponentTrait for Routing {
         out.direction = direction;
         out.channelCount = if index == 1 {
             lock(&self.arrangement).count_ones() as i32
-        } else if direction == BusDirections_::kInput as i32 {
+        } else if direction == int32(BusDirections_::kInput) {
             1
         } else {
             2
         };
         out.busType = if index == 1 {
-            BusTypes_::kMain as i32
+            int32(BusTypes_::kMain)
         } else {
-            BusTypes_::kAux as i32
+            int32(BusTypes_::kAux)
         };
-        out.flags = BusInfo_::BusFlags_::kDefaultActive as u32;
+        out.flags = uint32(BusInfo_::BusFlags_::kDefaultActive);
         copy_wide(
             if index == 1 {
                 "Main"
-            } else if direction == BusDirections_::kInput as i32 {
+            } else if direction == int32(BusDirections_::kInput) {
                 "External key"
             } else {
                 "Monitor"
@@ -207,10 +200,10 @@ impl IComponentTrait for Routing {
         index: int32,
         state: TBool,
     ) -> tresult {
-        if media == MediaTypes_::kEvent as i32 {
+        if media == int32(MediaTypes_::kEvent) {
             return kResultOk;
         }
-        if media != MediaTypes_::kAudio as i32
+        if media != int32(MediaTypes_::kAudio)
             || !(0..2).contains(&index)
             || !(0..2).contains(&direction)
         {
@@ -236,20 +229,20 @@ impl IComponentTrait for Routing {
     }
 }
 fn event_bus_info(direction: i32, index: int32, out: &mut BusInfo) -> tresult {
-    let input = direction == BusDirections_::kInput as i32;
+    let input = direction == int32(BusDirections_::kInput);
     let count = if input { crate::EVENT_INPUTS as i32 } else { 1 };
     if !(0..count).contains(&index) {
         return kInvalidArgument;
     }
-    out.mediaType = MediaTypes_::kEvent as i32;
+    out.mediaType = int32(MediaTypes_::kEvent);
     out.direction = direction;
     out.channelCount = 16;
     out.busType = if index == 0 {
-        BusTypes_::kMain as i32
+        int32(BusTypes_::kMain)
     } else {
-        BusTypes_::kAux as i32
+        int32(BusTypes_::kAux)
     };
-    out.flags = BusInfo_::BusFlags_::kDefaultActive as u32;
+    out.flags = uint32(BusInfo_::BusFlags_::kDefaultActive);
     let name = match (input, index) {
         (false, _) => "Notes out",
         (true, 0) => "Notes",

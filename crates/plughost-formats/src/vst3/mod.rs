@@ -32,25 +32,25 @@ type EnumConstant = std::ffi::c_int;
 type EnumConstant = std::ffi::c_uint;
 
 /// An SDK enum constant as the `int32` that fields and calls take.
-#[cfg_attr(
-    target_os = "windows",
-    expect(
-        clippy::unnecessary_cast,
-        reason = "enum constants are already `i32` on Windows and `u32` elsewhere"
-    )
-)]
+#[cfg(target_os = "windows")]
 const fn int32(value: EnumConstant) -> i32 {
-    value as i32
+    value
+}
+
+/// An SDK enum constant as the `int32` that fields and calls take.
+#[cfg(not(target_os = "windows"))]
+const fn int32(value: EnumConstant) -> i32 {
+    value.cast_signed()
 }
 
 /// An SDK enum constant as the `uint32` that fields and calls take.
-#[cfg_attr(
-    not(target_os = "windows"),
-    expect(
-        clippy::unnecessary_cast,
-        reason = "enum constants are already `u32` outside Windows and `i32` on Windows"
-    )
-)]
+#[cfg(target_os = "windows")]
 const fn uint32(value: EnumConstant) -> u32 {
-    value as u32
+    value.cast_unsigned()
+}
+
+/// An SDK enum constant as the `uint32` that fields and calls take.
+#[cfg(not(target_os = "windows"))]
+const fn uint32(value: EnumConstant) -> u32 {
+    value
 }
