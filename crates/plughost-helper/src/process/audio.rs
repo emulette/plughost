@@ -142,6 +142,46 @@ pub(super) fn takes_ramps(
             })
 }
 
+/// Checks a block's automation before any slot advances: each point's slot, parameter and value,
+/// and that each segment's slot took its ramp, as `TakeRamps` answered, and that it fits the
+/// block. The application checked the block already, but it comes through shared memory, which
+/// is not trusted to hold what was written: a slot the chain does not have is refused as
+/// [`InputError::Slot`].
+fn check_automation(
+    processors: &[Box<dyn BlockProcessor>],
+    parameters: &[super::Parameters],
+    automation: plughost_core::render::BlockAutomation<'_>,
+    frames: usize,
+) -> Result<(), (usize, InputError)> {
+    for event in automation.points {
+        parameters
+            .get(event.slot)
+            .ok_or(InputError::Slot)
+            .and_then(|parameters| parameters.get(event.change.id))
+            .and_then(|info| info.change_value(&event.change))
+            .map_err(|error| (event.slot, error))?;
+    }
+    for ramp in automation.ramps {
+        let fits = takes_ramps(processors, parameters, ramp.slot, ramp.id)
+            && ramp.start <= ramp.end
+            && ramp.end < frames
+            && [ramp.from, ramp.to].iter().all(|&value| {
+                parameters
+                    .get(ramp.slot)
+                    .ok_or(InputError::Slot)
+                    .and_then(|parameters| parameters.get(ramp.id))
+                    .and_then(|info| {
+                        info.change_value(&plughost_core::ParameterChange::new(ramp.id, 0, value))
+                    })
+                    .is_ok()
+            });
+        if !fits {
+            return Err((ramp.slot, InputError::Automation));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn process(
     pipeline: &mut Pipeline,
     input: &AudioSamples,
@@ -162,34 +202,13 @@ pub(super) fn process(
             Failed::Host(FailureKind::Processing, crate::errors::EVENT_RESYNC),
         );
     }
-    for event in automation.points {
-        let result = pipeline.parameters[event.slot]
-            .get(event.change.id)
-            .and_then(|info| info.change_value(&event.change));
-        if let Err(error) = result {
-            return sink.reject(Some(event.slot), error);
-        }
-    }
-    // Only a slot that took a ramp's parameter gets its segments, as `TakeRamps` answered.
-    for ramp in automation.ramps {
-        let fits = takes_ramps(
-            &pipeline.processors,
-            &pipeline.parameters,
-            ramp.slot,
-            ramp.id,
-        ) && ramp.start <= ramp.end
-            && ramp.end < context.frames
-            && [ramp.from, ramp.to].iter().all(|&value| {
-                pipeline.parameters[ramp.slot]
-                    .get(ramp.id)
-                    .and_then(|info| {
-                        info.change_value(&plughost_core::ParameterChange::new(ramp.id, 0, value))
-                    })
-                    .is_ok()
-            });
-        if !fits {
-            return sink.reject(Some(ramp.slot), InputError::Automation);
-        }
+    if let Err((slot, error)) = check_automation(
+        &pipeline.processors,
+        &pipeline.parameters,
+        automation,
+        context.frames,
+    ) {
+        return sink.reject(Some(slot), error);
     }
     let step = super::bypass::step(config.sample_rate);
     let (Some(alignment), Some((events_plan, event_buffers))) =
@@ -435,3 +454,7 @@ fn run<S: WireSample>(
             )
         })
 }
+
+#[cfg(test)]
+#[path = "audio_tests.rs"]
+mod tests;
