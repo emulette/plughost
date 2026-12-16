@@ -107,6 +107,7 @@ component plughost-test-au-instrument-no-bypass aumu ptnb "plughost: test AU ins
 component plughost-test-au-no-view aufx ptnv "plughost: test AU no view"
 component plughost-test-au-growing-view aufx ptgr "plughost: test AU growing view"
 component plughost-test-au-workgroup aufx ptwg "plughost: test AU workgroup"
+component plughost-test-au-render-quality aufx ptrq "plughost: test AU render quality"
 
 cargo build --release --locked -p plughost-test-synth --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
 for extension in vst3 clap; do

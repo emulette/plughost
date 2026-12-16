@@ -21,7 +21,8 @@
 //! changes its size itself does. `ptwg` is the working unit with a render context observer
 //! (`kAudioUnitProperty_RenderContextObserver`), which the system calls before a render in another
 //! workgroup than the last; two read-only parameters say how many workgroups it was told of and
-//! whether the last context had one.
+//! whether the last context had one. `ptrq` is the working unit with a render quality
+//! (`kAudioUnitProperty_RenderQuality`), which a read-only parameter reads back.
 
 #![cfg(target_os = "macos")]
 
@@ -46,6 +47,7 @@ pub(crate) enum Variant {
     WithoutView,
     GrowingView,
     Workgroup,
+    RenderQuality,
 }
 
 impl Variant {
@@ -60,6 +62,7 @@ impl Variant {
             b"ptnv" => Variant::WithoutView,
             b"ptgr" => Variant::GrowingView,
             b"ptwg" => Variant::Workgroup,
+            b"ptrq" => Variant::RenderQuality,
             _ => Variant::Working,
         }
     }

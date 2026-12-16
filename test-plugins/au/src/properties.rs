@@ -17,17 +17,17 @@ use objc2_audio_toolbox::{
     kAudioUnitProperty_MakeConnection, kAudioUnitProperty_MaximumFramesPerSlice,
     kAudioUnitProperty_ParameterInfo, kAudioUnitProperty_ParameterList,
     kAudioUnitProperty_PresentPreset, kAudioUnitProperty_RenderContextObserver,
-    kAudioUnitProperty_SampleRate, kAudioUnitProperty_SetRenderCallback,
-    kAudioUnitProperty_StreamFormat, kAudioUnitProperty_SupportedNumChannels,
-    kAudioUnitProperty_TailTime, kAudioUnitScope_Global, kAudioUnitScope_Input,
-    kAudioUnitScope_Output,
+    kAudioUnitProperty_RenderQuality, kAudioUnitProperty_SampleRate,
+    kAudioUnitProperty_SetRenderCallback, kAudioUnitProperty_StreamFormat,
+    kAudioUnitProperty_SupportedNumChannels, kAudioUnitProperty_TailTime, kAudioUnitScope_Global,
+    kAudioUnitScope_Input, kAudioUnitScope_Output,
 };
 use objc2_core_audio_types::AudioStreamBasicDescription;
 use objc2_core_foundation::{CFArray, CFRetained, CFString};
 
 use crate::unit::{
-    Contexts, GAIN, IN_WORKGROUP, LATENCY, MAX_LATENCY, MidiOutput, OsStatus, RenderCallback,
-    Source, State, WORKGROUPS, notify, parameters, state, stereo,
+    Contexts, GAIN, IN_WORKGROUP, LATENCY, MAX_LATENCY, MAX_RENDER_QUALITY, MidiOutput, OsStatus,
+    RENDER_QUALITY, RenderCallback, Source, State, WORKGROUPS, notify, parameters, state, stereo,
 };
 use crate::{Variant, state as class_info, view};
 
@@ -54,6 +54,7 @@ const BYPASS_EFFECT: AudioUnitPropertyID = kAudioUnitProperty_BypassEffect;
 const MIDI_OUTPUT_CALLBACK_INFO: AudioUnitPropertyID = kAudioUnitProperty_MIDIOutputCallbackInfo;
 const MIDI_OUTPUT_CALLBACK: AudioUnitPropertyID = kAudioUnitProperty_MIDIOutputCallback;
 const RENDER_CONTEXT_OBSERVER: AudioUnitPropertyID = kAudioUnitProperty_RenderContextObserver;
+const QUALITY: AudioUnitPropertyID = kAudioUnitProperty_RenderQuality;
 
 /// The name of the MIDI processor's one MIDI output.
 const MIDI_OUTPUT: &str = "MIDI Out";
@@ -71,8 +72,9 @@ struct RenderContext {
 
 /// The size of a property, or `None` when the unit of `variant` does not have it there. The MIDI
 /// processor and the instruments have no input, the MIDI processor has a MIDI output, one
-/// instrument has a bypass, one variant has no Cocoa view, and the workgroup variant has a render
-/// context observer and two read-only parameters more.
+/// instrument has a bypass, one variant has no Cocoa view, the workgroup variant has a render
+/// context observer and two read-only parameters more, and the render quality variant a render
+/// quality and a read-only parameter more.
 fn property_size(
     variant: Variant,
     id: AudioUnitPropertyID,
@@ -108,6 +110,7 @@ fn property_size(
         RENDER_CONTEXT_OBSERVER if global && variant == Variant::Workgroup => {
             size_of::<*const c_void>()
         }
+        QUALITY if global && variant == Variant::RenderQuality => size_of::<u32>(),
         _ => return None,
     })
 }
@@ -116,7 +119,7 @@ fn property_size(
 fn writable(id: AudioUnitPropertyID, initialized: bool) -> bool {
     match id {
         CLASS_INFO | DOCUMENT_CLASS_INFO | MAKE_CONNECTION | SET_RENDER_CALLBACK
-        | PRESENT_PRESET | MIDI_OUTPUT_CALLBACK | BYPASS_EFFECT => true,
+        | PRESENT_PRESET | MIDI_OUTPUT_CALLBACK | BYPASS_EFFECT | QUALITY => true,
         SAMPLE_RATE | STREAM_FORMAT | MAXIMUM_FRAMES_PER_SLICE => !initialized,
         _ => false,
     }
@@ -185,6 +188,12 @@ fn parameter_info(id: u32) -> AudioUnitParameterInfo {
             0.0,
         ),
         IN_WORKGROUP => ("In workgroup", AudioUnitParameterUnit::Boolean, 1.0, 0.0),
+        RENDER_QUALITY => (
+            "Render quality",
+            AudioUnitParameterUnit::Generic,
+            MAX_RENDER_QUALITY as f32,
+            0.0,
+        ),
         _ => unreachable!("the unit has no parameter {id}"),
     };
     let flags = if id == GAIN || id == LATENCY {
@@ -296,6 +305,7 @@ pub(crate) unsafe extern "C-unwind" fn get_property(
             ),
             MAXIMUM_FRAMES_PER_SLICE => put(data, size, state.max_frames),
             BYPASS_EFFECT => put(data, size, u32::from(state.bypassed)),
+            QUALITY => put(data, size, state.render_quality),
             COCOA_UI => match view::info(state.variant) {
                 Some(info) => put(data, size, info),
                 None => kAudioUnitErr_InvalidProperty,
@@ -425,6 +435,13 @@ pub(crate) unsafe extern "C-unwind" fn set_property(
                 state.bypassed = data.cast::<u32>().read_unaligned() != 0;
                 0
             }
+            (QUALITY, Some(_)) => match data.cast::<u32>().read_unaligned() {
+                quality if quality <= MAX_RENDER_QUALITY => {
+                    state.render_quality = quality;
+                    0
+                }
+                _ => kAudioUnitErr_InvalidPropertyValue,
+            },
             (MIDI_OUTPUT_CALLBACK, Some(_)) => {
                 state.midi_output = Some(data.cast::<MidiOutput>().read_unaligned());
                 0

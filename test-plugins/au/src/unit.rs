@@ -32,6 +32,13 @@ pub(crate) const LATENCY: u32 = 1;
 /// told of, and whether the last one had a workgroup.
 pub(crate) const WORKGROUPS: u32 = 2;
 pub(crate) const IN_WORKGROUP: u32 = 3;
+/// The render quality variant's read-only parameter: its render quality, of up to
+/// [`MAX_RENDER_QUALITY`].
+pub(crate) const RENDER_QUALITY: u32 = 4;
+/// The highest render quality, `kRenderQuality_Max`.
+pub(crate) const MAX_RENDER_QUALITY: u32 = 127;
+/// The render quality a unit starts with, `kRenderQuality_Medium`.
+const DEFAULT_RENDER_QUALITY: u32 = 64;
 /// The largest latency the unit takes, in samples.
 pub(crate) const MAX_LATENCY: u32 = 1024;
 const DEFAULT_SAMPLE_RATE: f64 = 44_100.0;
@@ -107,6 +114,8 @@ pub(crate) struct State {
     pub(crate) initialized: bool,
     /// Set through `kAudioUnitProperty_BypassEffect`, which only the instrument with it has.
     pub(crate) bypassed: bool,
+    /// The render quality variant's render quality.
+    pub(crate) render_quality: u32,
     pub(crate) gain: f32,
     /// In samples, as set; the delay is its nearest whole number.
     pub(crate) latency: f32,
@@ -142,10 +151,10 @@ pub(crate) struct Contexts {
 
 /// The parameters of the unit of `variant`.
 pub(crate) fn parameters(variant: Variant) -> &'static [u32] {
-    if variant == Variant::Workgroup {
-        &[GAIN, LATENCY, WORKGROUPS, IN_WORKGROUP]
-    } else {
-        &[GAIN, LATENCY]
+    match variant {
+        Variant::Workgroup => &[GAIN, LATENCY, WORKGROUPS, IN_WORKGROUP],
+        Variant::RenderQuality => &[GAIN, LATENCY, RENDER_QUALITY],
+        _ => &[GAIN, LATENCY],
     }
 }
 
@@ -210,6 +219,7 @@ pub(crate) fn new(
             max_frames: DEFAULT_MAX_FRAMES,
             initialized: false,
             bypassed: false,
+            render_quality: DEFAULT_RENDER_QUALITY,
             gain: 1.0,
             latency: 0.0,
             last_render_error: 0,
@@ -425,6 +435,7 @@ unsafe extern "C-unwind" fn get_parameter(
         IN_WORKGROUP if parameters(state.variant).contains(&id) => f32::from(u8::from(
             state.contexts.in_workgroup.load(Ordering::Relaxed),
         )),
+        RENDER_QUALITY if parameters(state.variant).contains(&id) => state.render_quality as f32,
         _ => return kAudioUnitErr_InvalidParameter,
     };
     if scope != kAudioUnitScope_Global {
@@ -748,7 +759,8 @@ unsafe fn process(
         | Variant::InstrumentWithoutBypass
         | Variant::WithoutView
         | Variant::GrowingView
-        | Variant::Workgroup => {}
+        | Variant::Workgroup
+        | Variant::RenderQuality => {}
         Variant::CrashInRender => std::process::abort(),
         Variant::HangInRender => {
             drop(guard);

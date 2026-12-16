@@ -99,9 +99,24 @@ fn discrete_surround_routing_survives_reconfiguration_and_preset_restore() {
 }
 
 #[test]
-#[ignore = "needs scripts/build-helper.sh"]
-fn a_render_quality_reaches_the_units_up_to_the_highest() {
-    let mut chain = chain();
+#[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
+fn a_render_quality_reaches_the_units_up_to_the_highest_and_those_loaded_later() {
+    // The fixture's read-only parameter: its render quality, of up to 127, which starts at 64.
+    const RENDER_QUALITY: u64 = 4;
+    let cache = tempfile::tempdir().unwrap();
+    let scanned = Scanner::new(&support::helper(), &cache.path().join("cache.json"))
+        .inspect(&support::plugins().join("plughost-test-au-render-quality.component"))
+        .unwrap();
+    let plugins = scanned.plugins();
+    let [(plugin, _)] = plugins.as_slice() else {
+        panic!("expected one class, scanned {:?}", scanned.outcome);
+    };
+    let quality = |chain: &mut Chain| {
+        (chain.parameter_value(0, RENDER_QUALITY).unwrap().unwrap() * 127.0).round() as u8
+    };
+    let mut chain = support::spawn(std::slice::from_ref(plugin));
+    // A chain never given a quality leaves the unit its own.
+    assert_eq!(quality(&mut chain), 64);
     assert!(matches!(
         chain.set_render_quality(MAX_RENDER_QUALITY + 1),
         Err(Error::Input {
@@ -109,12 +124,13 @@ fn a_render_quality_reaches_the_units_up_to_the_highest() {
             ..
         })
     ));
-    chain.set_render_quality(MAX_RENDER_QUALITY).unwrap();
-    let config = chain
-        .main_bus_config(48_000.0, 512, Layout::Stereo, &[Layout::Stereo])
-        .unwrap();
-    chain.prepare_audio(&config).unwrap();
-    // With no delay the unit passes its input through, which the markers check.
-    chain.set_parameter(0, 0, 0.0).unwrap();
-    render_markers(&mut chain, Layout::Stereo);
+    assert_eq!(quality(&mut chain), 64);
+    for given in [MAX_RENDER_QUALITY, 0, 32] {
+        chain.set_render_quality(given).unwrap();
+        assert_eq!(quality(&mut chain), given);
+    }
+    // A restored state loads a fresh instance, which is given the quality too.
+    let state = chain.save_state(0, StatePurpose::Project).unwrap();
+    chain.restore_state(0, &state, StatePurpose::Project).unwrap();
+    assert_eq!(quality(&mut chain), 32);
 }
