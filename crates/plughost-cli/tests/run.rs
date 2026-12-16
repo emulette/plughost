@@ -247,7 +247,6 @@ fn the_run_reports_the_processing_time_of_a_plugin_that_takes_long() {
         measured(&delay, "mean ") < measured(&slow, "mean "),
         "{delay} against {slow}"
     );
-    assert!(measured(&delay, "helper CPU ") > 0.0, "{delay}");
 }
 
 /// A timed run reports the plugin's processing time apart from the completion time, which adds
@@ -292,6 +291,10 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_the_proces
         number("completion", "longest_ms") >= longest,
         "{measurements}"
     );
+    // Windows counts CPU time in ticks of 15.6 ms, which a plugin that takes little may not fill
+    // in the whole run; the fixture spins for many of them.
+    let cpu = measurements["helper_cpu_percent"].as_f64().unwrap();
+    assert!(cpu > 0.0, "{measurements}");
 }
 
 /// A timed run with `--json` reads no input and prints one JSON object on standard output, with
