@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::errors::LATENCY_TOO_LONG;
+use crate::errors::{COMPARED, LATENCY_TOO_LONG};
 
 use plughost::{
     AudioBusRole, AudioDirection, AutomationEvent, BlockContext, Chain, Error, Event, Events,
@@ -15,10 +15,12 @@ pub const BLOCK: usize = 1024;
 /// rendering for hours.
 pub const MAX_LATENCY_SECONDS: f64 = 10.0;
 
-/// Why an item ended early: a chain error, or a latency too long to render.
+/// Why an item ended early: a chain error, or a latency too long to render, of the checked class
+/// or of the class it is compared with.
 pub enum ItemError {
     Chain(Error),
     Latency(u32),
+    Compared(Box<ItemError>),
 }
 
 impl From<Error> for ItemError {
@@ -32,6 +34,7 @@ impl ItemError {
         match self {
             ItemError::Chain(error) => crate::describe(error),
             ItemError::Latency(samples) => format!("{LATENCY_TOO_LONG} ({samples} samples)"),
+            ItemError::Compared(error) => format!("{COMPARED}: {}", error.describe()),
         }
     }
 }
@@ -71,6 +74,19 @@ impl<'a> Session<'a> {
             events_only: false,
             midi_effect: kind == PluginKind::MidiEffect,
         }
+    }
+
+    /// A session of `plugin`, in helpers started as this session's are.
+    pub fn of<'b>(&self, plugin: &'b PluginRef, kind: PluginKind) -> Session<'b>
+    where
+        'a: 'b,
+    {
+        Session::new(self.helper, plugin, self.options.clone(), kind)
+    }
+
+    /// The plugin the session checks.
+    pub fn plugin(&self) -> &'a PluginRef {
+        self.plugin
     }
 
     /// What the plugin takes and gives, once loaded.

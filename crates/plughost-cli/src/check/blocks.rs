@@ -27,7 +27,7 @@ const SEQUENCES: [(&str, &[usize]); 4] = [
 /// makes. A 32-bit float rounds to 2^-24 of a level, and a recursive path amplifies a rounding that
 /// differs at a block boundary by up to the sum of its impulse response's magnitudes: 2^12 covers
 /// a two-pole resonance at 1 kHz with a pole radius of 0.998 (about 2,400).
-const BLOCK_ROUNDING: f64 = 1.0 / 4096.0;
+pub const BLOCK_ROUNDING: f64 = 1.0 / 4096.0;
 
 /// The frames at which `block automation` changes its parameter, away from the edges of blocks of
 /// 1024 and of 64.

@@ -48,6 +48,7 @@ its text.
 
 ```sh
 plughost check <target> [--class <ID>] [--json] [--timeout <seconds>] [--state <file>] [--strict]
+               [--compare <target>]... [--compare-state <file>]...
 ```
 
 Runs each class of the target through its format's own API:
@@ -71,6 +72,7 @@ Runs each class of the target through its format's own API:
 | `output` | Output level, DC offset and noise after the tail |
 | `parameters` | Every automatable parameter reads back what was written, a continuous one within half a step of 7 bits (1/254); a stepped one is written on a step whose text differs from its current value's and read back by its text |
 | `editor` | Opened and closed 5 times without taking the focus; when it takes host sizes, asked for a tiny and a huge size to see that it reports the size it took, then asked for the size it opened at before it closes |
+| `compare` | With `--compare`: the latency and output of another build of the plugin, as a rule in another format, from the same state and with the same input |
 
 - **editor** warns when the editor reports another size than it took for the tiny or the huge
   size, which hosts do not ask for. It is skipped for a class without an editor, or without
@@ -118,6 +120,24 @@ Runs each class of the target through its format's own API:
   or more away from zero, and of output in the second of silence after the reported tail louder
   than both 60 dB below its peak, where a tail measured as a reverb's RT60 ends, and -96 dBFS (not
   checked for an infinite tail or one over ten seconds).
+- **compare** runs once for each `--compare` target, in their order, after the other items, each
+  class in a new instance. Pairing classes by name or vendor would pair wrong ones, so each target to compare
+  with names its class: a bundle with one class, or `au:<class ID>`; with `--compare`, the checked
+  target must have one class too, chosen with `--class` where it has more. Both classes start from
+  their default state, and the compared one takes the value of each parameter with the title of
+  one of the checked class's; parameters without one, or with a title two share, are named in the
+  detail. A class with a `--compare-state` file, which may be repeated, restores it instead, and
+  a comparison where either class has one matches no values. Values that make the compared class
+  report a latency change or ask for a restart take effect before the render, as the class is
+  prepared again. Both render a second of tones, or for an
+  instrument middle C, with their latency removed. It warns when the latencies differ, as an
+  application that loads one format in place of the other would play it out of line, and when the
+  outputs differ by more than 2^-12 of the checked class's peak, as `block sizes` allows; output
+  that differs is a property of the builds, not a fault, so it does not fail. It warns, without
+  rendering, when the classes take and give different audio, and is skipped for a class checked
+  by the events it outputs. It fails, naming the class compared with, when that class fails to
+  load, process or render, as it would for the checked one. A target that does not scan to one
+  class, a `--compare-state` file of neither class, and two files of one class are usage errors.
 - **state file** restores the `--state` file into a new instance, saves that instance's state and
   restores it into another. It passes when the two have the same parameter values, within the
   rounding of a value kept in `f32` (1e-6), or where those differ, the same output. Use it to check that a new build restores old sessions. A file of

@@ -67,6 +67,19 @@ pub const PRESET_WRITE: &str = "could not write the preset file";
 pub const PRESET_IMPORT: &str = "the plugin could not load the preset file";
 pub const PRESET_EXPORT: &str = "the plugin could not save a preset file";
 pub const STATE_OTHER_PLUGIN: &str = "the state file belongs to another plugin";
+pub const COMPARE_ONE_CLASS: &str =
+    "--compare compares one class with others, and the target has several: choose one with --class";
+pub const COMPARE_CLASSES: &str = "a target to compare with must hold one class";
+pub const COMPARE_SCAN: &str = "the target to compare with could not be scanned";
+pub const COMPARE_STATE_OTHER_PLUGIN: &str =
+    "the state file belongs to none of the classes checked and compared";
+pub const COMPARE_STATE_TWICE: &str =
+    "another --compare-state file already belongs to the same class";
+pub const COMPARED: &str = "the class compared with";
+pub const SHAPES_DIFFER: &str = "the classes take and give different audio";
+pub const LATENCIES_DIFFER: &str = "the classes report different latencies";
+pub const OUTPUTS_DIFFER: &str =
+    "the outputs differ by more than float rounding amplified by a recursive path can make";
 pub const STATE_SAVE: &str = "the plugin could not save its state";
 pub const STATE_WRITE: &str = "could not write the state file";
 pub const STATE_NOT_RESTORED: &str = "the plugin could not restore the state file";

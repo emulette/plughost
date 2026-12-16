@@ -544,3 +544,83 @@ fn a_plugin_that_keeps_its_first_rate_s_latency_through_rate_changes_warns() {
         "{detail}"
     );
 }
+
+/// The details of the report's first class's `compare` items, with their statuses.
+fn comparisons(report: &Value) -> Vec<(String, String)> {
+    report["classes"][0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["name"] == "compare")
+        .map(|item| {
+            let field = |name: &str| item[name].as_str().unwrap().to_owned();
+            (field("status"), field("detail"))
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_class_compared_with_its_other_format_passes_and_one_that_sounds_otherwise_warns() {
+    let compared = |bundle: &str| plugins().join(bundle).to_str().unwrap().to_owned();
+    let (delay, hot, lfo) = (
+        compared("plughost-test-delay.clap"),
+        compared("plughost-test-hot.clap"),
+        compared("plughost-test-lfo.clap"),
+    );
+    let options = ["--compare", &delay, "--compare", &hot, "--compare", &lfo];
+    let (code, report) = report_with("plughost-test-delay.vst3", &options);
+    assert_eq!(code, 0, "{report:#}");
+    let comparisons = comparisons(&report);
+    let statuses: Vec<_> = comparisons.iter().map(|(status, _)| status).collect();
+    assert_eq!(statuses, ["passed", "warning", "warning"], "{report:#}");
+    // `hot` is louder at the same latency; `lfo` has no latency and moves its gain.
+    let (hot, lfo) = (&comparisons[1].1, &comparisons[2].1);
+    assert!(
+        hot.contains("outputs differ") && !hot.contains("different latencies"),
+        "{hot}"
+    );
+    assert!(lfo.contains("latencies 480 and 0 samples"), "{lfo}");
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_comparison_starts_each_class_from_the_state_file_that_belongs_to_it() {
+    // The state, of the CLAP delay, lowers its gain, which the VST3 delay keeps at its default.
+    let vst3 = plugins().join("plughost-test-delay.vst3");
+    let state = state_file("delay.plughost-state");
+    let options = [
+        "--compare",
+        vst3.to_str().unwrap(),
+        "--compare-state",
+        state.to_str().unwrap(),
+    ];
+    let (code, report) = report_with("plughost-test-delay.clap", &options);
+    assert_eq!(code, 0, "{report:#}");
+    let comparisons = comparisons(&report);
+    assert_eq!(comparisons.len(), 1, "{report:#}");
+    let (status, detail) = &comparisons[0];
+    assert_eq!(status, "warning", "{detail}");
+    assert!(
+        detail.contains("outputs differ") && detail.contains("from the state files given"),
+        "{detail}"
+    );
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_comparison_state_file_of_neither_class_is_a_usage_error() {
+    let path = plugins().join("plughost-test-delay.vst3");
+    let hot = plugins().join("plughost-test-hot.clap");
+    let state = state_file("delay.plughost-state");
+    let output = check(&[
+        path.to_str().unwrap(),
+        "--compare",
+        hot.to_str().unwrap(),
+        "--compare-state",
+        state.to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("none of the classes"), "{message}");
+}

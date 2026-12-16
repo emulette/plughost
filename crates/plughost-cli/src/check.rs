@@ -3,6 +3,7 @@
 //! helper.
 
 mod blocks;
+mod compare;
 mod corrupt;
 mod editor;
 mod items;
@@ -49,6 +50,15 @@ pub struct Arguments {
     /// statuses
     #[arg(long)]
     strict: bool,
+    /// Another build of the plugin, as a rule in another format, to compare the checked class's
+    /// latency and output with: a bundle or `au:<class ID>` holding one class; may be repeated
+    #[arg(long, value_name = "TARGET")]
+    compare: Vec<Target>,
+    /// A state file to start the comparison from, restored into the class it belongs to, checked
+    /// or compared; may be repeated. Without one for either class, both start from their default
+    /// state and the compared one takes the values of the parameters with the same titles
+    #[arg(long, value_name = "FILE", requires = "compare")]
+    compare_state: Vec<PathBuf>,
 }
 
 pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
@@ -86,6 +96,12 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
             path.display()
         )));
     }
+    // A target that failed to scan is reported as it is, with no class to compare.
+    let (compared, compare_states) = if classes.is_empty() {
+        (Vec::new(), Vec::new())
+    } else {
+        comparison(helper, arguments, &classes, timeout)?
+    };
     let mut timeouts = Timeouts::default();
     if let Some(timeout) = timeout {
         timeouts.process = timeout;
@@ -96,7 +112,11 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         .iter()
         .map(|(plugin, info)| {
             let state = state.as_ref().filter(|state| state.id() == plugin.id());
-            check_class(helper, plugin, info, &options, state)
+            let comparison = Comparison {
+                classes: &compared,
+                states: &compare_states,
+            };
+            check_class(helper, plugin, info, &options, state, comparison)
         })
         .collect();
     let report = Report::new(
@@ -116,6 +136,74 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     } else {
         Exit::Failed
     })
+}
+
+/// Classes found by a scan, each with the reference that loads it.
+type Classes = Vec<(PluginRef, PluginInfo)>;
+
+/// The classes of the `--compare` targets and the `--compare-state` files, each of which must
+/// belong to one of those or to the checked class, and no two to the same class.
+fn comparison(
+    helper: &Path,
+    arguments: &Arguments,
+    classes: &[(PluginRef, PluginInfo)],
+    timeout: Option<Duration>,
+) -> Result<(Classes, Vec<PluginState>), ToolError> {
+    if arguments.compare.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    if classes.len() > 1 {
+        return Err(ToolError::message(errors::COMPARE_ONE_CLASS.to_owned()));
+    }
+    let compared = arguments
+        .compare
+        .iter()
+        .map(|target| compared_class(helper, target, timeout))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut states: Vec<PluginState> = Vec::new();
+    for path in &arguments.compare_state {
+        let state = read_state(path)?;
+        let refused =
+            |message: &str| Err(ToolError::message(format!("{message}: {}", path.display())));
+        if !classes
+            .iter()
+            .chain(&compared)
+            .any(|(plugin, _)| plugin.id() == state.id())
+        {
+            return refused(errors::COMPARE_STATE_OTHER_PLUGIN);
+        }
+        if states.iter().any(|earlier| earlier.id() == state.id()) {
+            return refused(errors::COMPARE_STATE_TWICE);
+        }
+        states.push(state);
+    }
+    Ok((compared, states))
+}
+
+/// The one class of a target to compare with.
+fn compared_class(
+    helper: &Path,
+    target: &Target,
+    timeout: Option<Duration>,
+) -> Result<(PluginRef, PluginInfo), ToolError> {
+    match discover(helper, target, None, timeout, Dialogs::Unattended)? {
+        Discovery::Found(mut classes) if classes.len() == 1 => Ok(classes.remove(0)),
+        Discovery::Found(_) => Err(ToolError::message(format!(
+            "{}: {target}",
+            errors::COMPARE_CLASSES
+        ))),
+        Discovery::Failed(detail) => Err(ToolError::message(format!(
+            "{}: {target}: {detail}",
+            errors::COMPARE_SCAN
+        ))),
+    }
+}
+
+/// The classes the checked one is compared with, and the state files to start from.
+#[derive(Clone, Copy)]
+struct Comparison<'a> {
+    classes: &'a [(PluginRef, PluginInfo)],
+    states: &'a [PluginState],
 }
 
 fn read_state(path: &Path) -> Result<PluginState, ToolError> {
@@ -138,6 +226,7 @@ fn check_class(
     info: &PluginInfo,
     options: &SpawnOptions,
     state: Option<&PluginState>,
+    comparison: Comparison,
 ) -> ClassReport {
     let mut session = Session::new(helper, plugin, options.clone(), info.kind);
     let mut items = Vec::new();
@@ -198,6 +287,10 @@ fn check_class(
         record(&mut session, "parameters", None, result);
         let result = editor::editor(&mut session);
         record(&mut session, "editor", None, result);
+        for (plugin, info) in comparison.classes {
+            let result = compare::compare(&mut session, plugin, info, comparison.states);
+            record(&mut session, "compare", None, result);
+        }
     }
     ClassReport {
         class: Class::new(plugin, info),
