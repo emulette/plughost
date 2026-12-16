@@ -432,6 +432,7 @@ plays its MIDI files as they are, refuses it.
 | `--track <name>` | Tell the plugin it plays on a track of this name: a CLAP plugin through `track-info`, a VST3 plugin through `IInfoListener`, an Audio Unit as its context name | told none |
 | `--track-color <RRGGBB[AA]>` | The track's color, in hexadecimal; Audio Units are not told it; needs `--track` | none |
 | `--track-kind <track \| return \| bus \| master>` | What the track is, which only CLAP plugins are told; needs `--track` | track |
+| `--render-quality <0-127>` | The render quality of the chain's Audio Units, which a unit may trade against CPU; also with `--job`. VST3 and CLAP plugins have none | each unit's own |
 | `--json` | Print what the render wrote as JSON | |
 | `--layout <name>` | Main bus layout of the plugin: `mono`, `stereo`, `lcr`, `quad`, `surround50`, `surround51`, `surround70`, `surround71`, `surround512`, `surround514`, `surround712`, `surround714`, `surround916`, `ambisonics1` to `ambisonics4`, `surround716`, `surround702` (7.0.2 not for Audio Units) | by the input's channels; stereo for MIDI |
 
@@ -464,7 +465,7 @@ A failure, exit code 2, prints an object of `schema`, `stable` and `error`, whos
 text stderr shows too; a usage error prints only its text on stderr. Whitespace and the order of
 fields are not part of the format.
 
-**A render job.** `plughost render --job <job.json> [--folder <dir>]... [--cache <file>]`
+**A render job.** `plughost render --job <job.json> [--folder <dir>]... [--cache <file>] [--render-quality <0-127>]`
 renders a chain of plugins as a JSON5 job file says, in place of the target, input and output.
 It refuses a target, `--class`, `--state`, `--sample-rate`, `--output-rate`, `--format`,
 `--layout`, `--events`, `--mpe` and the `--track` options. A job written by hand may have comments:

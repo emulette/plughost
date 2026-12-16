@@ -573,3 +573,35 @@ fn a_render_job_plays_a_midi_effect_into_an_instrument_found_in_the_scan_cache()
     let events = std::fs::read(directory.path().join("events.mid")).unwrap();
     assert!(events.windows(3).any(|bytes| bytes == [0x91, 81, 127]));
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn an_audio_unit_renders_at_the_render_quality_given() {
+    // The unit plays at its render quality over the highest, 127.
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("in.wav");
+    multichannel_file(&input, 2);
+    let spec = hound::WavReader::open(&input).unwrap().spec();
+    let source = left(&input, spec);
+    for (quality, expected) in [("127", source.clone()), ("0", vec![0; source.len()])] {
+        let output = directory.path().join(format!("{quality}.wav"));
+        let result = render(
+            "plughost-test-au-render-quality.component",
+            &input,
+            &output,
+            &["--render-quality", quality],
+        );
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(left(&output, spec), expected, "quality {quality}");
+    }
+    let output = directory.path().join("over.wav");
+    let result = render(
+        "plughost-test-au-render-quality.component",
+        &input,
+        &output,
+        &["--render-quality", "128"],
+    );
+    assert_eq!(result.status.code(), Some(2));
+    assert!(!output.exists());
+}

@@ -844,7 +844,13 @@ unsafe fn process(
             .last()
             .map_or(gain, |&(_, value)| value)
     };
-    let gain = state.gain;
+    // The `ptrq` unit plays at its gain times its render quality over the highest, so that its
+    // output shows the quality it rendered at.
+    let gain = if state.variant == Variant::RenderQuality {
+        state.gain * state.render_quality as f32 / MAX_RENDER_QUALITY as f32
+    } else {
+        state.gain
+    };
     for (channel, output) in outputs.iter_mut().enumerate() {
         if output.mData.is_null() {
             // A null buffer asks the unit for its own.

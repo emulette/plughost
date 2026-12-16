@@ -108,9 +108,25 @@ pub struct Arguments {
     mpe: bool,
     #[command(flatten)]
     track: Track,
+    /// Give the chain's Audio Units this render quality, from 0 to 127, which a unit may trade
+    /// against CPU; each keeps its own default otherwise, and other plugins have none
+    #[arg(long, value_name = "QUALITY", value_parser = clap::value_parser!(u8).range(..=127))]
+    render_quality: Option<u8>,
     /// Print the result, or the failure, as JSON
     #[arg(long)]
     pub json: bool,
+}
+
+impl Arguments {
+    /// Gives the chain's Audio Units the `--render-quality`, when one was given.
+    fn give_render_quality(&self, chain: &mut Chain) -> Result<(), ToolError> {
+        match self.render_quality {
+            Some(quality) => chain
+                .set_render_quality(quality)
+                .map_err(|error| ToolError::new(CHAIN, &error)),
+            None => Ok(()),
+        }
+    }
 }
 
 /// What a render wrote, as the line for people and the JSON object say it. Frames are at the
@@ -330,17 +346,17 @@ impl JobRendered {
 fn render_job(
     helper: &Path,
     path: &Path,
-    folders: &Folders,
-    json_output: bool,
+    arguments: &Arguments,
     out: &mut dyn Write,
 ) -> Result<Exit, ToolError> {
     let job = RenderJob::read(path).map_err(|error| ToolError::new(JOB, &error))?;
-    let catalog = folders.catalog(helper)?;
+    let catalog = arguments.folders.catalog(helper)?;
     let slots = slot_classes(&catalog, &job.chain)?;
     let mut chain = job
         .chain
         .open(helper, |id| catalog.resolve(id), &SpawnOptions::default())
         .map_err(|error| ToolError::new(CHAIN, &error))?;
+    arguments.give_render_quality(&mut chain)?;
     let rendered = job
         .render(&mut chain)
         .map_err(|error| ToolError::new(RENDER, &error))?;
@@ -362,7 +378,7 @@ fn render_job(
             .map(|events| directory.join(&events.file).display().to_string()),
         early_events: rendered.early_events,
     };
-    if json_output {
+    if arguments.json {
         json::write(OUTPUT, &rendered, out).map_err(|error| ToolError::new(WRITE, &error))?;
     } else {
         let _ = rendered.write_line(out);
@@ -376,7 +392,7 @@ pub fn render(
     out: &mut dyn Write,
 ) -> Result<Exit, ToolError> {
     if let Some(job) = &arguments.job {
-        return render_job(helper, job, &arguments.folders, arguments.json, out);
+        return render_job(helper, job, arguments, out);
     }
     arguments.folders.unused(FOLDERS_WITHOUT_JOB)?;
     // Clap requires the three without `--job`.
@@ -467,6 +483,7 @@ pub fn render(
     let chain_error = |error: plughost::Error| ToolError::new(CHAIN, &error);
     let mut chain = Chain::spawn(helper, &[slot], &SpawnOptions::default()).map_err(chain_error)?;
     arguments.track.tell(&mut chain).map_err(chain_error)?;
+    arguments.give_render_quality(&mut chain)?;
     let sample_rate = arguments
         .sample_rate
         .unwrap_or(wav.map_or(MIDI_SAMPLE_RATE, |(rate, _, _)| rate));

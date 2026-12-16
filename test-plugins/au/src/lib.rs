@@ -22,7 +22,8 @@
 //! (`kAudioUnitProperty_RenderContextObserver`), which the system calls before a render in another
 //! workgroup than the last; two read-only parameters say how many workgroups it was told of and
 //! whether the last context had one. `ptrq` is the working unit with a render quality
-//! (`kAudioUnitProperty_RenderQuality`), which a read-only parameter reads back.
+//! (`kAudioUnitProperty_RenderQuality`), which a read-only parameter reads back and which scales its
+//! output, from silence at 0 to its gain at the highest.
 
 #![cfg(target_os = "macos")]
 
