@@ -102,13 +102,10 @@ def main() -> None:
         helper = app / "Contents/MacOS/package-helper"
     run([str(build / "release" / f"package-app{suffix}"), str(helper),
          str(root / "target/test-plugins"), str(consumer / "scan.json")], consumer)
-    # The packaged command is its own helper; it checks the working test plugins.
+    # The packaged command is its own helper, which a scan starts.
     command = str(build / "release" / f"plughost{suffix}")
-    bundles = ["plughost-test-delay.vst3", "plughost-test-delay.clap"]
-    if sys.platform == "darwin":
-        bundles.append("plughost-test-au.component")
-    for bundle in bundles:
-        run([command, "check", str(root / "target/test-plugins" / bundle)], consumer)
+    run([command, "scan", "--folder", str(root / "target/test-plugins"),
+         "--cache", str(consumer / "command-scan.json")], consumer)
 
 
 if __name__ == "__main__":
