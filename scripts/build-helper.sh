@@ -21,7 +21,7 @@ mkdir -p "$root/target/helper"
 cp "$root/target/release/examples/helper" "$root/target/helper/plughost-helper"
 app="$root/target/helper/PlughostHelper.app"
 if [ -n "$features" ]; then
-    runtime=$(ls -t "$root"/target/release/build/rtsan-standalone-sys-*/out/libclang_rt.rtsan_osx_dynamic.dylib | head -1)
+    runtime=$(ls -t "$root"/target/release/build/rtsan-standalone-sys/*/out/libclang_rt.rtsan_osx_dynamic.dylib | head -1)
     "$root/scripts/macos/package-app.sh" "$root/target/helper/plughost-helper" "$app" com.studio.plughost.helper "$runtime" >&2
 else
     "$root/scripts/macos/package-app.sh" "$root/target/helper/plughost-helper" "$app" com.studio.plughost.helper >&2
