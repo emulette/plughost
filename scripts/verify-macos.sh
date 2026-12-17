@@ -10,7 +10,9 @@ run() {
 }
 run scripts/build-test-plugins.sh
 run scripts/build-helper.sh
-run cargo test --workspace --all-features --locked -- --include-ignored
+# The remote sender's preview tests that play at the audio rate fail when the machine stalls the
+# helper, as CI's shared runners do; CONTRIBUTING runs them locally.
+run cargo test --workspace --all-features --locked -- --include-ignored --skip real_chain::playing::
 run cargo fmt --all -- --check
 run cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 export RUSTDOCFLAGS='-D warnings'

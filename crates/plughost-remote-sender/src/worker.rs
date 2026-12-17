@@ -1571,7 +1571,10 @@ mod tests {
 
         /// The ones that play a file play it through a realtime endpoint that is one quantum ahead, at the audio
         /// rate, as a session does: a machine too loaded to keep up misses quanta, which play the fallback, so they
-        /// let the frames the endpoint's misses account for differ and judge the rest.
+        /// let the frames the endpoint's misses account for differ and judge the rest. A helper that falls the whole
+        /// pipeline behind resets its plugins, which they cannot account for, so they fail on a machine that stalls
+        /// the helper for longer than that. CI's shared runners do, so `scripts/verify-macos.sh` skips them and they
+        /// run locally, as CONTRIBUTING says.
         mod playing {
             use super::*;
 
