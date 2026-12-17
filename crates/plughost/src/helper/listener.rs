@@ -1,6 +1,6 @@
 //! One helper connection, waited on by the OS while the supervisor keeps its deadline.
 //!
-//! On macOS the socket is a file in a directory of its own that only the user opens, so another
+//! On macOS and Linux the socket is a file in a directory of its own that only the user opens, so another
 //! user of the machine cannot connect first, whatever the application's umask. On Windows it is a
 //! named pipe that only its owner opens, the default owner of the application's token: the user who
 //! started the application or, when it runs elevated, usually the Administrators group. The default
@@ -16,24 +16,24 @@ use interprocess::local_socket::{ListenerNonblockingMode, ListenerOptions, Strea
 /// Connects to the socket `name` a listener gave, as the helper does.
 #[cfg(test)]
 pub(super) fn connect(name: &OsStr) -> io::Result<Stream> {
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     let name = name.to_fs_name::<interprocess::local_socket::GenericFilePath>()?;
     #[cfg(target_os = "windows")]
     let name = name.to_ns_name::<interprocess::local_socket::GenericNamespaced>()?;
     Stream::connect(name)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub(super) struct Listener {
     listener: interprocess::local_socket::Listener,
     path: std::path::PathBuf,
 }
 
 /// How many directory names are tried before the listener gives up, in case one was taken.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 const DIRECTORY_ATTEMPTS: usize = 8;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 impl Listener {
     /// A listener on a socket in a new directory of the temporary directory. The names are short
     /// because a socket's path takes at most 104 bytes on macOS, and the temporary directory
@@ -109,7 +109,7 @@ impl Listener {
 /// Removes the socket and its directory, so neither outlives the helper's start. One left by an
 /// application that ended while its helper started stays until the system clears the temporary
 /// directory.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 impl Drop for Listener {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
@@ -390,18 +390,18 @@ mod tests {
     fn an_unconnected_listener_can_be_cancelled_and_replaced() {
         let mut listener = Listener::new().unwrap();
         assert!(!listener.wait(Duration::ZERO).unwrap());
-        #[cfg(target_os = "macos")]
+        #[cfg(unix)]
         let name = listener.name().to_owned();
         drop(listener);
         let mut replacement = Listener::new().unwrap();
-        #[cfg(target_os = "macos")]
+        #[cfg(unix)]
         assert!(!std::path::Path::new(&name).parent().unwrap().exists());
         let _client = connect(replacement.name()).unwrap();
         assert!(replacement.wait(Duration::from_secs(2)).unwrap());
         replacement.accept().unwrap();
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     #[test]
     fn the_socket_is_alone_in_a_directory_only_the_user_opens_until_the_helper_connects() {
         use std::os::unix::fs::PermissionsExt;
