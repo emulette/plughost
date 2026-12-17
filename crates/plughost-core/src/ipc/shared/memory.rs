@@ -69,15 +69,28 @@ mod platform {
     use std::io;
     use std::os::fd::OwnedFd;
     use std::ptr::NonNull;
-    use std::sync::atomic::{AtomicU32, Ordering};
 
-    use rustix::fs::Mode;
     use rustix::mm::{self, MapFlags, ProtFlags};
-    use rustix::shm;
 
     use super::super::errors::{MEMORY, invalid};
 
+    /// Anonymous memory a peer can neither grow nor shrink, so a truncation cannot fault a reader.
+    #[cfg(target_os = "linux")]
     pub fn create(len: usize) -> io::Result<OwnedFd> {
+        use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, ftruncate, memfd_create};
+        let fd = memfd_create("plughost", MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)?;
+        ftruncate(&fd, len as u64)?;
+        fcntl_add_seals(&fd, SealFlags::SHRINK | SealFlags::GROW | SealFlags::SEAL)?;
+        Ok(fd)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn create(len: usize) -> io::Result<OwnedFd> {
+        use std::sync::atomic::{AtomicU32, Ordering};
+
+        use rustix::fs::Mode;
+        use rustix::shm;
+
         static NEXT: AtomicU32 = AtomicU32::new(0);
         loop {
             // macOS limits the name to 31 bytes.
