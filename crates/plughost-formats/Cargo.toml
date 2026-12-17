@@ -25,7 +25,7 @@ workspace = true
 default = ["vst3", "au", "clap"]
 # Marks plugin calls and host callbacks for the helper's real-time audit build; not for shipping.
 realtime-audit = ["plughost-core/realtime-audit"]
-vst3 = ["dep:vst3"]
+vst3 = ["dep:vst3", "dep:libloading", "dep:objc2-core-foundation"]
 clap = ["dep:clack-host", "dep:clack-extensions", "dep:clap-sys", "dep:walkdir"]
 # Audio Units, macOS only.
 au = [
@@ -36,6 +36,7 @@ au = [
     "dep:objc2-avf-audio",
     "dep:objc2-core-audio-kit",
     "dep:objc2-core-audio-types",
+    "dep:objc2-core-foundation",
     "dep:objc2-foundation",
 ]
 
@@ -162,8 +163,8 @@ objc2-audio-toolbox = { workspace = true, optional = true }
 objc2-avf-audio = { workspace = true, optional = true }
 objc2-core-audio-kit = { workspace = true, optional = true }
 objc2-core-audio-types = { workspace = true, optional = true }
-objc2-core-foundation.workspace = true
+objc2-core-foundation = { workspace = true, optional = true }
 objc2-foundation = { workspace = true, optional = true, features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSPropertyList", "NSString", "NSValue", "NSNotification", "NSOperation", "block2"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-libloading.workspace = true
+libloading = { workspace = true, optional = true }
