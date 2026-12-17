@@ -2,7 +2,8 @@
 # Builds the test plugins, VST3 SDK examples and Audio Unit test bundles the integration tests
 # load into target/test-plugins. The delay and Audio Unit variants are copies of one binary that
 # picks its behavior from its bundle name. With --no-sdk-samples it leaves out the VST3 SDK examples,
-# which take the SDK to build. For macOS; use build-test-plugins.ps1 on Windows.
+# which take the SDK to build. For macOS and Linux, which has no Audio Unit bundles; use
+# build-test-plugins.ps1 on Windows.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 # rustup takes the toolchain from the working directory, so cargo runs from the repository.
@@ -13,11 +14,28 @@ cd "$root"
 export CARGO_PROFILE_RELEASE_STRIP=none
 out="$root/target/test-plugins"
 mkdir -p "$out"
+system=$(uname)
+if [ "$system" = Linux ]; then
+    library=so
+else
+    library=dylib
+fi
 
-# package <binary> <name> <extension>: wraps a built dylib as a signed <name>.<extension> bundle
+# package <binary> <name> <extension>: wraps a built library as a signed <name>.<extension> bundle
+# on macOS. On Linux a .vst3 is a folder holding Contents/<machine>-linux/<name>.so and a .clap is
+# the library itself.
 package() {
     path="$out/$2.$3"
     rm -rf "$path"
+    if [ "$system" = Linux ]; then
+        if [ "$3" = vst3 ]; then
+            mkdir -p "$path/Contents/$(uname -m)-linux"
+            cp "$1" "$path/Contents/$(uname -m)-linux/$2.so"
+        else
+            cp "$1" "$path"
+        fi
+        return
+    fi
     mkdir -p "$path/Contents/MacOS"
     cp "$1" "$path/Contents/MacOS/$2"
     cat > "$path/Contents/Info.plist" <<PLIST
@@ -45,7 +63,7 @@ awk '/^ *"plughost-test-[a-z0-9-]*",$/ { module = $1; gsub(/[",]/, "", module) }
     /^ *Bundles::Clap,$/ { print module, "clap" }' "$root/test-plugins/delay/variants.rs" |
     while read -r module extensions; do
         for extension in $extensions; do
-            package "$root/target/release/libplughost_test_delay.dylib" "$module" "$extension"
+            package "$root/target/release/libplughost_test_delay.$library" "$module" "$extension"
         done
     done
 # component <name> <type> <subtype> <unit name>: wraps the AU test unit as a signed
@@ -54,7 +72,7 @@ component() {
     path="$out/$1.component"
     rm -rf "$path"
     mkdir -p "$path/Contents/MacOS"
-    cp "$root/target/release/libplughost_test_au.dylib" "$path/Contents/MacOS/$1"
+    cp "$root/target/release/libplughost_test_au.$library" "$path/Contents/MacOS/$1"
     cat > "$path/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -93,43 +111,45 @@ PLIST
     codesign --force --sign - "$path"
 }
 
-cargo build --release --locked -p plughost-test-au --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
-component plughost-test-au aufx ptau "plughost: test AU"
-component plughost-test-au-crash aufx ptcr "plughost: test AU crash"
-component plughost-test-au-hang aufx pthg "plughost: test AU hang"
-component plughost-test-au-midi aumi ptmi "plughost: test AU MIDI"
-component plughost-test-au-music aumf ptmf "plughost: test AU music"
-component plughost-test-au-instrument aumu ptin "plughost: test AU instrument"
-component plughost-test-au-instrument-no-bypass aumu ptnb "plughost: test AU instrument no bypass"
-component plughost-test-au-no-view aufx ptnv "plughost: test AU no view"
-component plughost-test-au-growing-view aufx ptgr "plughost: test AU growing view"
-component plughost-test-au-workgroup aufx ptwg "plughost: test AU workgroup"
-component plughost-test-au-render-quality aufx ptrq "plughost: test AU render quality"
+if [ "$system" != Linux ]; then
+    cargo build --release --locked -p plughost-test-au --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
+    component plughost-test-au aufx ptau "plughost: test AU"
+    component plughost-test-au-crash aufx ptcr "plughost: test AU crash"
+    component plughost-test-au-hang aufx pthg "plughost: test AU hang"
+    component plughost-test-au-midi aumi ptmi "plughost: test AU MIDI"
+    component plughost-test-au-music aumf ptmf "plughost: test AU music"
+    component plughost-test-au-instrument aumu ptin "plughost: test AU instrument"
+    component plughost-test-au-instrument-no-bypass aumu ptnb "plughost: test AU instrument no bypass"
+    component plughost-test-au-no-view aufx ptnv "plughost: test AU no view"
+    component plughost-test-au-growing-view aufx ptgr "plughost: test AU growing view"
+    component plughost-test-au-workgroup aufx ptwg "plughost: test AU workgroup"
+    component plughost-test-au-render-quality aufx ptrq "plughost: test AU render quality"
+fi
 
 cargo build --release --locked -p plughost-test-synth --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
 for extension in vst3 clap; do
-    package "$root/target/release/libplughost_test_synth.dylib" plughost-test-synth "$extension"
+    package "$root/target/release/libplughost_test_synth.$library" plughost-test-synth "$extension"
 done
 
 cargo build --release --locked -p plughost-test-presets --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
-package "$root/target/release/libplughost_test_presets.dylib" plughost-test-presets clap
+package "$root/target/release/libplughost_test_presets.$library" plughost-test-presets clap
 
 cargo build --release --locked -p plughost-test-routing --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
 for extension in vst3 clap; do
-    package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing "$extension"
+    package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing "$extension"
 done
 
-package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-faults clap
-package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-fixed-ports clap
-package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-untyped clap
-package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-counts clap
-package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-restart-on-activate clap
-package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-note-effect clap
-package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-latency clap
-package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-mpe clap
-package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-strict vst3
-package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-no-controller vst3
-package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-ramps vst3
+package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-faults clap
+package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-fixed-ports clap
+package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-untyped clap
+package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-counts clap
+package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-restart-on-activate clap
+package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-note-effect clap
+package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-latency clap
+package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-mpe clap
+package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-strict vst3
+package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-no-controller vst3
+package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-ramps vst3
 
 if [ "${1:-}" = --no-sdk-samples ]; then
     echo "$out"
@@ -161,13 +181,27 @@ if [ -n "${VST3_SDK_DIR:-}" ] || [ -n "$missing" ]; then
             fi
             mv "$archive.part" "$archive"
         fi
-        ditto -x -k "$archive" "$vst3sdk"
+        if [ "$system" = Linux ]; then
+            unzip -q "$archive" -d "$vst3sdk"
+        else
+            ditto -x -k "$archive" "$vst3sdk"
+        fi
     fi
-    build="$vst3sdk/build-macos"
-    cmake -S "$sdk" -B "$build" -G Xcode -DSMTG_CREATE_PLUGIN_LINK=OFF -DSMTG_RUN_VST_VALIDATOR=OFF > /dev/null
-    xcodebuild -project "$build/vstsdk.xcodeproj" -configuration Release -target again \
-        -target again-simple -target adelay -target note-expression-synth -target host-checker \
-        -target utf16-name -quiet
+    if [ "$system" = Linux ]; then
+        # The archive keeps no Unix permissions, and VSTGUI runs one of its scripts to configure.
+        chmod +x "$sdk/vstgui4/vstgui/uidescription/editing/createuidescdata.sh"
+        build="$vst3sdk/build-linux"
+        cmake -S "$sdk" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSMTG_CREATE_PLUGIN_LINK=OFF \
+            -DSMTG_RUN_VST_VALIDATOR=OFF > /dev/null
+        # shellcheck disable=SC2086 # $samples is a list of target names.
+        cmake --build "$build" --target $samples > /dev/null
+    else
+        build="$vst3sdk/build-macos"
+        cmake -S "$sdk" -B "$build" -G Xcode -DSMTG_CREATE_PLUGIN_LINK=OFF -DSMTG_RUN_VST_VALIDATOR=OFF > /dev/null
+        xcodebuild -project "$build/vstsdk.xcodeproj" -configuration Release -target again \
+            -target again-simple -target adelay -target note-expression-synth -target host-checker \
+            -target utf16-name -quiet
+    fi
     if [ -n "${VST3_SDK_DIR:-}" ]; then
         built="$build/VST3/Release"
     else
@@ -183,6 +217,8 @@ fi
 for plugin in $samples; do
     rm -rf "$out/$plugin.vst3"
     cp -R "$built/$plugin.vst3" "$out/$plugin.vst3"
-    codesign --force --sign - "$out/$plugin.vst3"
+    if [ "$system" != Linux ]; then
+        codesign --force --sign - "$out/$plugin.vst3"
+    fi
 done
 echo "$out"
