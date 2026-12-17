@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds the helper example as target/helper/PlughostHelper.app and prints the executable path.
+# Builds the helper example as target/helper/PlughostHelper.app, or as target/helper/plughost-helper
+# on Linux, and prints the executable path.
 # With --audit it builds the real-time audit helper there instead (see plughost_core::audit),
 # with RealtimeSanitizer, which the build downloads, watching its processing thread.
 set -eu
@@ -19,6 +20,10 @@ fi
 cargo build --release --locked -p plughost-helper --example helper $features --manifest-path "$root/Cargo.toml" --target-dir "$root/target" >&2
 mkdir -p "$root/target/helper"
 cp "$root/target/release/examples/helper" "$root/target/helper/plughost-helper"
+if [ "$(uname)" = Linux ]; then
+    echo "$root/target/helper/plughost-helper"
+    exit 0
+fi
 app="$root/target/helper/PlughostHelper.app"
 if [ -n "$features" ]; then
     runtime=$(ls -t "$root"/target/release/build/rtsan-standalone-sys/*/out/libclang_rt.rtsan_osx_dynamic.dylib | head -1)
