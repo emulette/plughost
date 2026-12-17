@@ -1217,10 +1217,7 @@ mod tests {
 
     /// The preview through real plugins in the helper, with Apple's AUPeakLimiter, which every Mac has and which has
     /// latency, and with the delay test plugin. They need the helper and the test plugins built, so they are ignored
-    /// unless asked for (`cargo test -p plughost-remote-sender -- --include-ignored`). The ones that play a file play
-    /// it through a realtime endpoint that is one quantum ahead, at the audio rate, as a session does: a machine too
-    /// loaded to keep up misses quanta, which play the fallback, so they let the frames the endpoint's misses account
-    /// for differ and judge the rest.
+    /// unless asked for (`cargo test -p plughost-remote-sender -- --include-ignored`).
     mod real_chain {
         use std::io::{Read, Write};
         use std::net::TcpListener;
@@ -1572,170 +1569,178 @@ mod tests {
             );
         }
 
-        #[test]
-        #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
-        fn a_file_previewed_sounds_as_its_render() {
-            let samples = tone(48_000);
-            let expected = rendered(&samples, 48_000);
-            // The limiter changes the sound, so hearing the file itself would not pass.
-            assert!(aligned(&expected, &samples, 0.1, usize::MAX).1 > 0);
+        /// The ones that play a file play it through a realtime endpoint that is one quantum ahead, at the audio
+        /// rate, as a session does: a machine too loaded to keep up misses quanta, which play the fallback, so they
+        /// let the frames the endpoint's misses account for differ and judge the rest.
+        mod playing {
+            use super::*;
 
-            let previewed = previewed(loaded(samples, 48_000), Bypass::Never);
+            #[test]
+            #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
+            fn a_file_previewed_sounds_as_its_render() {
+                let samples = tone(48_000);
+                let expected = rendered(&samples, 48_000);
+                // The limiter changes the sound, so hearing the file itself would not pass.
+                assert!(aligned(&expected, &samples, 0.1, usize::MAX).1 > 0);
 
-            assert_heard(&previewed, &expected, CLOSE, 0, RealtimeStatus::default());
-        }
+                let previewed = previewed(loaded(samples, 48_000), Bypass::Never);
 
-        #[test]
-        #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
-        fn a_file_previewed_sounds_as_its_render_once_the_helper_that_fell_behind_is_resynchronized()
-         {
-            let samples = tone(48_000);
-            let expected = rendered_by(
-                delay_variant("delay").into(),
-                Layout::Stereo,
-                &[&samples, &samples],
-                48_000,
-            );
-            // The stall variant holds up its ninth process call until the test releases it, at the address the
-            // host's name gives.
-            let barrier = TcpListener::bind(("127.0.0.1", 0)).expect("a barrier");
-            barrier.set_nonblocking(true).expect("a barrier");
-            let mut options = SpawnOptions::default();
-            options.host.name = barrier.local_addr().expect("its address").to_string();
-            let stalling = delay_variant("stall-in-process");
-            let mut chain =
-                Chain::spawn(&helper(), &[stalling.clone().into()], &options).expect("a chain");
-            let view = view(&stalling, "stall in process", None);
-            let frames = samples.len();
-            let audio = PreviewAudio::new(
-                "tone".to_owned(),
-                48_000,
-                vec![samples.clone(), samples],
-                frames,
-            )
-            .expect("preview audio");
-            let playback: SharedPlayback =
-                Arc::new(Mutex::new(Playback::new(Arc::new(audio), 0, 1)));
-            // Playing on from a position after the start, the preview asks for no reset: only the endpoint waits
-            // for one.
-            locks::lock(&playback).seek(0.01);
+                assert_heard(&previewed, &expected, CLOSE, 0, RealtimeStatus::default());
+            }
 
-            // What the endpoint counted by the time the helper is released, all before the tone.
-            let mut released = RealtimeStatus::default();
-            let previewed = played(&mut chain, &view, &playback, Bypass::Never, |chain| {
-                let deadline = Instant::now() + Duration::from_secs(10);
-                let mut held = loop {
-                    match barrier.accept() {
-                        Ok((held, _)) => break held,
-                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                            assert!(Instant::now() < deadline, "the plugin did not stall");
-                            std::thread::sleep(Duration::from_millis(1));
+            #[test]
+            #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
+            fn a_file_previewed_sounds_as_its_render_once_the_helper_that_fell_behind_is_resynchronized()
+             {
+                let samples = tone(48_000);
+                let expected = rendered_by(
+                    delay_variant("delay").into(),
+                    Layout::Stereo,
+                    &[&samples, &samples],
+                    48_000,
+                );
+                // The stall variant holds up its ninth process call until the test releases it, at the address the
+                // host's name gives.
+                let barrier = TcpListener::bind(("127.0.0.1", 0)).expect("a barrier");
+                barrier.set_nonblocking(true).expect("a barrier");
+                let mut options = SpawnOptions::default();
+                options.host.name = barrier.local_addr().expect("its address").to_string();
+                let stalling = delay_variant("stall-in-process");
+                let mut chain =
+                    Chain::spawn(&helper(), &[stalling.clone().into()], &options).expect("a chain");
+                let view = view(&stalling, "stall in process", None);
+                let frames = samples.len();
+                let audio = PreviewAudio::new(
+                    "tone".to_owned(),
+                    48_000,
+                    vec![samples.clone(), samples],
+                    frames,
+                )
+                .expect("preview audio");
+                let playback: SharedPlayback =
+                    Arc::new(Mutex::new(Playback::new(Arc::new(audio), 0, 1)));
+                // Playing on from a position after the start, the preview asks for no reset: only the endpoint waits
+                // for one.
+                locks::lock(&playback).seek(0.01);
+
+                // What the endpoint counted by the time the helper is released, all before the tone.
+                let mut released = RealtimeStatus::default();
+                let previewed = played(&mut chain, &view, &playback, Bypass::Never, |chain| {
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    let mut held = loop {
+                        match barrier.accept() {
+                            Ok((held, _)) => break held,
+                            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                                assert!(Instant::now() < deadline, "the plugin did not stall");
+                                std::thread::sleep(Duration::from_millis(1));
+                            }
+                            Err(error) => panic!("{error}"),
                         }
-                        Err(error) => panic!("{error}"),
+                    };
+                    held.set_nonblocking(false).expect("blocking");
+                    held.set_read_timeout(Some(Duration::from_secs(10)))
+                        .expect("a timeout");
+                    let mut entered = [0];
+                    held.read_exact(&mut entered).expect("the plugin stalls");
+                    // The callbacks go on while the helper is held up and find every lane taken.
+                    while chain
+                        .realtime_status()
+                        .is_none_or(|status| status.overflows == 0 || !status.resync)
+                    {
+                        assert!(Instant::now() < deadline, "the helper did not fall behind");
+                        std::thread::sleep(Duration::from_millis(1));
                     }
-                };
-                held.set_nonblocking(false).expect("blocking");
-                held.set_read_timeout(Some(Duration::from_secs(10)))
-                    .expect("a timeout");
-                let mut entered = [0];
-                held.read_exact(&mut entered).expect("the plugin stalls");
-                // The callbacks go on while the helper is held up and find every lane taken.
-                while chain
-                    .realtime_status()
-                    .is_none_or(|status| status.overflows == 0 || !status.resync)
-                {
-                    assert!(Instant::now() < deadline, "the helper did not fall behind");
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                // Waiting for the resync, the endpoint counts no more misses or overflows.
-                released = chain.realtime_status().expect("a running endpoint");
-                held.write_all(&[0]).expect("released");
-            });
+                    // Waiting for the resync, the endpoint counts no more misses or overflows.
+                    released = chain.realtime_status().expect("a running endpoint");
+                    held.write_all(&[0]).expect("released");
+                });
 
-            assert!(
-                previewed.left.iter().any(|sample| sample.abs() > 0.05),
-                "the preview stayed silent"
-            );
-            assert_heard(&previewed, &expected, CLOSE, 0, released);
-        }
+                assert!(
+                    previewed.left.iter().any(|sample| sample.abs() > 0.05),
+                    "the preview stayed silent"
+                );
+                assert_heard(&previewed, &expected, CLOSE, 0, released);
+            }
 
-        #[test]
-        #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
-        fn a_file_at_another_rate_is_previewed_at_its_rate_and_heard_at_48_khz() {
-            let samples = tone(44_100);
-            let expected = resampled(rendered(&samples, 44_100), 44_100, 48_000);
+            #[test]
+            #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
+            fn a_file_at_another_rate_is_previewed_at_its_rate_and_heard_at_48_khz() {
+                let samples = tone(44_100);
+                let expected = resampled(rendered(&samples, 44_100), 44_100, 48_000);
 
-            // The preview resamples what it plays to the viewer's rate with a resampler made as this one, which
-            // carries a change as far as its delay.
-            let spread = Fft::<f32>::new(
-                44_100,
-                preview::BROWSER_RATE as usize,
-                preview::quantum(44_100),
-                2,
-                FixedSync::Input,
-            )
-            .expect("a resampler")
-            .output_delay();
+                // The preview resamples what it plays to the viewer's rate with a resampler made as this one, which
+                // carries a change as far as its delay.
+                let spread = Fft::<f32>::new(
+                    44_100,
+                    preview::BROWSER_RATE as usize,
+                    preview::quantum(44_100),
+                    2,
+                    FixedSync::Input,
+                )
+                .expect("a resampler")
+                .output_delay();
 
-            let previewed = previewed(loaded(samples, 44_100), Bypass::Never);
+                let previewed = previewed(loaded(samples, 44_100), Bypass::Never);
 
-            assert_heard(
-                &previewed,
-                &expected,
-                CLOSE_RESAMPLED,
-                spread,
-                RealtimeStatus::default(),
-            );
-        }
+                assert_heard(
+                    &previewed,
+                    &expected,
+                    CLOSE_RESAMPLED,
+                    spread,
+                    RealtimeStatus::default(),
+                );
+            }
 
-        #[test]
-        #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
-        fn the_whole_chain_bypassed_is_the_file_itself() {
-            let samples = tone(48_000);
+            #[test]
+            #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
+            fn the_whole_chain_bypassed_is_the_file_itself() {
+                let samples = tone(48_000);
 
-            let previewed = previewed(loaded(samples.clone(), 48_000), Bypass::Always);
+                let previewed = previewed(loaded(samples.clone(), 48_000), Bypass::Always);
 
-            // The preview plays the file in place of the endpoint's output, so a missed quantum changes nothing.
-            let (_, differing, compared) = aligned(&previewed.left, &samples, CLOSE, usize::MAX);
-            assert!(compared >= 47_000, "{compared} frames compared");
-            assert_eq!(differing, 0);
-        }
+                // The preview plays the file in place of the endpoint's output, so a missed quantum changes nothing.
+                let (_, differing, compared) =
+                    aligned(&previewed.left, &samples, CLOSE, usize::MAX);
+                assert!(compared >= 47_000, "{compared} frames compared");
+                assert_eq!(differing, 0);
+            }
 
-        #[test]
-        #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
-        fn bypassing_the_chain_while_it_plays_keeps_the_place_in_the_file() {
-            let samples = tone(48_000);
-            let expected = rendered(&samples, 48_000);
+            #[test]
+            #[ignore = "spawns the plugin helper and plays through a realtime endpoint at the audio rate"]
+            fn bypassing_the_chain_while_it_plays_keeps_the_place_in_the_file() {
+                let samples = tone(48_000);
+                let expected = rendered(&samples, 48_000);
 
-            // The bypass comes in about the middle of the tone, as soon as the test sees that many frames; the frame
-            // of the file heard then is where the limiter's sound ends and the file's begins.
-            let previewed = previewed(loaded(samples.clone(), 48_000), Bypass::After(36_000));
-            let bypassed_at = previewed.bypassed_at.expect("the chain was bypassed");
-            let crossfaded = bypassed_at + preview::quantum(48_000);
-            // A tenth of a second, 44 periods of the tone, on either side of the bypass, wherever it came in.
-            const SIDE: usize = 4_800;
+                // The bypass comes in about the middle of the tone, as soon as the test sees that many frames; the
+                // frame of the file heard then is where the limiter's sound ends and the file's begins.
+                let previewed = previewed(loaded(samples.clone(), 48_000), Bypass::After(36_000));
+                let bypassed_at = previewed.bypassed_at.expect("the chain was bypassed");
+                let crossfaded = bypassed_at + preview::quantum(48_000);
+                // A tenth of a second, 44 periods of the tone, on either side of the bypass, wherever it came in.
+                const SIDE: usize = 4_800;
 
-            // The limiter's sound starts where the render's does, as all of it before the bypass shows: from there on
-            // the frames of the preview are the file's, the bypassed ones included. The bypassed ones are the file's
-            // whatever the endpoint missed.
-            assert_eq!(
-                previewed.status.overflows, 0,
-                "the helper fell behind and its plugins were reset"
-            );
-            let limited = bypassed_at.saturating_sub(onset(&expected));
-            assert!(limited >= SIDE, "bypassed {limited} frames into the tone");
-            let (place, differing, _) = aligned(&previewed.left, &expected, CLOSE, limited);
-            assert!(
-                differing <= excused(previewed.status.missed, 0),
-                "{differing}"
-            );
-            let start = place - onset(&expected);
-            let late = crossfaded..59_000;
-            assert!(late.len() >= SIDE, "bypassed at frame {bypassed_at}");
-            let worst = late
-                .map(|frame| (previewed.left[start + frame] - samples[frame]).abs())
-                .fold(0.0f32, f32::max);
-            assert!(worst < CLOSE, "{worst}");
+                // The limiter's sound starts where the render's does, as all of it before the bypass shows: from there
+                // on the frames of the preview are the file's, the bypassed ones included. The bypassed ones are the
+                // file's whatever the endpoint missed.
+                assert_eq!(
+                    previewed.status.overflows, 0,
+                    "the helper fell behind and its plugins were reset"
+                );
+                let limited = bypassed_at.saturating_sub(onset(&expected));
+                assert!(limited >= SIDE, "bypassed {limited} frames into the tone");
+                let (place, differing, _) = aligned(&previewed.left, &expected, CLOSE, limited);
+                assert!(
+                    differing <= excused(previewed.status.missed, 0),
+                    "{differing}"
+                );
+                let start = place - onset(&expected);
+                let late = crossfaded..59_000;
+                assert!(late.len() >= SIDE, "bypassed at frame {bypassed_at}");
+                let worst = late
+                    .map(|frame| (previewed.left[start + frame] - samples[frame]).abs())
+                    .fold(0.0f32, f32::max);
+                assert!(worst < CLOSE, "{worst}");
+            }
         }
 
         #[test]
