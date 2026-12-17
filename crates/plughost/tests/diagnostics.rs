@@ -80,14 +80,17 @@ fn plugin_severity_identity_overflow_and_reset_survive_ipc() {
     );
     assert!(chain.take_diagnostics().unwrap().records.is_empty());
 
+    // Linux has no editor window, so its helper reports that before asking the plugin.
+    let no_editor = if cfg!(target_os = "linux") {
+        FailureKind::NoDisplay
+    } else {
+        FailureKind::Unsupported
+    };
     let error = chain.open_editor(0).unwrap_err();
-    assert_eq!(error.kind(), FailureKind::Unsupported);
+    assert_eq!(error.kind(), no_editor);
     let batch = chain.take_diagnostics().unwrap();
     assert_eq!(batch.records.len(), 1);
-    assert_eq!(
-        batch.records[0].failure_kind,
-        Some(FailureKind::Unsupported)
-    );
+    assert_eq!(batch.records[0].failure_kind, Some(no_editor));
     assert_eq!(batch.records[0].slot, Some(0));
     assert_eq!(batch.records[0].severity, DiagnosticSeverity::Error);
 }

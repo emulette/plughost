@@ -52,8 +52,10 @@ fn options() -> Result<Option<Options>> {
         blocks: vec![64, 512, 4096],
         helper: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(if cfg!(target_os = "macos") {
             "../../target/helper/PlughostHelper.app/Contents/MacOS/plughost-helper"
-        } else {
+        } else if cfg!(target_os = "windows") {
             "../../target/helper/plughost-helper.exe"
+        } else {
+            "../../target/helper/plughost-helper"
         }),
     };
     let mut arguments = std::env::args().skip(1);

@@ -79,7 +79,7 @@ fn offline(slots: &[plughost::ChainSlot], first: usize, callbacks: usize) -> Vec
 }
 
 fn terminate(pid: u32) {
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     rustix::process::kill_process(
         rustix::process::Pid::from_raw(pid as i32).unwrap(),
         rustix::process::Signal::KILL,

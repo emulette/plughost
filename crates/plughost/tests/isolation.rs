@@ -16,6 +16,7 @@ mod support;
 use support::{bundle, delay, delay_variant, fixture, helper, plugins, prepare, spawn, spawn_with};
 
 const AGAIN: &str = "84E8DE5F92554F5396FAE4133C935A18";
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 const AGAIN_GAIN: u64 = 0;
 const DELAY_LATENCY: u32 = 480;
 const CLAP_GAIN: u64 = 0;
@@ -632,6 +633,8 @@ fn a_missing_helper_is_a_start_error() {
     assert!(matches!(result, Err(Error::HelperStart(_))));
 }
 
+/// The Linux helper opens no editor window.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 #[test]
 #[ignore = "needs helper and fixtures (.ps1 or .sh build scripts); opens a window"]
 fn editors_open_while_the_chain_processes() {

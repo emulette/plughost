@@ -81,8 +81,10 @@ fn editing_controls_return_timing_in_their_own_response() {
     let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
     let path = target.join(if cfg!(target_os = "macos") {
         "helper/PlughostHelper.app/Contents/MacOS/plughost-helper"
-    } else {
+    } else if cfg!(target_os = "windows") {
         "helper/plughost-helper.exe"
+    } else {
+        "helper/plughost-helper"
     });
     let timeout = Duration::from_secs(10);
     let mut helper = Helper::spawn(&path, Mode::Host, &[]).unwrap();
@@ -146,6 +148,9 @@ fn editing_controls_return_timing_in_their_own_response() {
     }
 }
 
+/// The fixture's OS timer runs only while the helper pumps a native event loop, which the Linux
+/// helper does not have.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 #[test]
 #[ignore = "needs the helper and timers CLAP fixture"]
 fn main_thread_ticks_during_queued_requests() {
@@ -154,8 +159,6 @@ fn main_thread_ticks_during_queued_requests() {
     let path = target.join("helper/plughost-helper.exe");
     #[cfg(target_os = "macos")]
     let path = target.join("helper/PlughostHelper.app/Contents/MacOS/plughost-helper");
-    #[cfg(target_os = "linux")]
-    let path = target.join("helper/plughost-helper");
     let mut helper = Helper::spawn(&path, Mode::Host, &[]).unwrap();
     helper
         .load(
