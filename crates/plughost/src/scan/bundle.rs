@@ -111,6 +111,26 @@ pub fn executable(bundle: &Path) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+#[cfg(target_os = "linux")]
+pub fn executable(bundle: &Path) -> Option<PathBuf> {
+    let path = match bundle.file_name() {
+        Some(name) if bundle.is_dir() => {
+            let stem = Path::new(name).file_stem()?.to_string_lossy();
+            bundle
+                .join("Contents")
+                .join(ARCHITECTURE_FOLDER)
+                .join(format!("{stem}.so"))
+        }
+        _ => bundle.to_path_buf(),
+    };
+    path.is_file().then_some(path)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const ARCHITECTURE_FOLDER: &str = "x86_64-linux";
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+const ARCHITECTURE_FOLDER: &str = "aarch64-linux";
+
 /// Architectures are identified by their Mach-O CPU type or PE machine type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Architecture {
@@ -131,6 +151,8 @@ const CPU_ARM64: u32 = 0x0100_000C;
 const CPU_X86_64: u32 = 0x0100_0007;
 const PE_AMD64: u16 = 0x8664;
 const PE_ARM64: u16 = 0xAA64;
+const EM_X86_64: u16 = 62;
+const EM_AARCH64: u16 = 183;
 
 /// The architectures in a Mach-O (thin or fat) or PE binary header, or `None` for anything else.
 pub fn architectures(header: &[u8]) -> Option<Vec<Architecture>> {
@@ -141,6 +163,18 @@ pub fn architectures(header: &[u8]) -> Option<Vec<Architecture>> {
         CPU_X86_64 => Architecture::X86_64,
         _ => Architecture::Other,
     };
+    if header.starts_with(b"\x7fELF") {
+        // Class 2 is 64-bit and data 1 is little-endian; `e_machine` sits at offset 18.
+        if header.get(4) != Some(&2) || header.get(5) != Some(&1) {
+            return Some(vec![Architecture::Other]);
+        }
+        let machine = u16::from_le_bytes(header.get(18..20)?.try_into().ok()?);
+        return Some(vec![match machine {
+            EM_X86_64 => Architecture::X86_64,
+            EM_AARCH64 => Architecture::Arm64,
+            _ => Architecture::Other,
+        }]);
+    }
     match be32(0)? {
         magic @ (FAT | FAT_64) => {
             let entry = if magic == FAT { 20 } else { 32 };
