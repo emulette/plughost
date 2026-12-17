@@ -116,6 +116,7 @@ mod program_data;
 mod remote_controls;
 mod stall;
 mod state_payload;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod system_timer;
 mod thread_pool;
 mod timers;
@@ -1237,6 +1238,19 @@ extern "C" fn bundleEntry(_bundle: *mut c_void) -> bool {
 #[cfg(target_os = "macos")]
 #[unsafe(no_mangle)]
 extern "C" fn bundleExit() -> bool {
+    mark_exit();
+    true
+}
+
+#[cfg(target_os = "linux")]
+#[unsafe(no_mangle)]
+extern "C" fn ModuleEntry(_library: *mut c_void) -> bool {
+    true
+}
+
+#[cfg(target_os = "linux")]
+#[unsafe(no_mangle)]
+extern "C" fn ModuleExit() -> bool {
     mark_exit();
     true
 }

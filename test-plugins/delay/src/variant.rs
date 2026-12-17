@@ -461,7 +461,7 @@ pub fn variant() -> Variant {
     })
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 fn module_file_stem() -> String {
     // SAFETY: `dladdr` fills `info` for an address inside this loaded image, and `dli_fname` is a
     // NUL-terminated path that stays valid while the image is loaded.

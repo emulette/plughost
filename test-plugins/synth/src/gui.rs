@@ -1,5 +1,6 @@
-//! A floating editor: a plain top-level window on Windows and macOS. Notes on keys 0, 1 and 2
-//! make the plugin ask the host to hide, show and close it, as editors do on their own.
+//! A floating editor: a plain top-level window on Windows and macOS. Linux has no window, so
+//! creating the editor fails there. Notes on keys 0, 1 and 2 make the plugin ask the host to hide,
+//! show and close it, as editors do on their own.
 
 use clack_extensions::gui::{
     GuiApiType, GuiConfiguration, GuiSize, PluginGuiImpl, Window as ParentWindow,
@@ -41,6 +42,8 @@ pub fn serve(shared: &Shared) {
 /// The platform's window API, which the floating editor uses.
 const API: GuiApiType = if cfg!(target_os = "macos") {
     GuiApiType::COCOA
+} else if cfg!(target_os = "linux") {
+    GuiApiType::X11
 } else {
     GuiApiType::WIN32
 };
@@ -239,5 +242,20 @@ pub mod window {
         fn drop(&mut self) {
             self.0.close();
         }
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub mod window {
+    pub struct Window;
+
+    impl Window {
+        pub fn new() -> Option<Window> {
+            None
+        }
+
+        pub fn set_visible(&self, _visible: bool) {}
+
+        pub fn set_title(&self, _title: &str) {}
     }
 }

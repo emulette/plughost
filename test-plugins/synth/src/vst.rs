@@ -649,6 +649,18 @@ extern "C" fn bundleExit() -> bool {
     true
 }
 
+#[cfg(target_os = "linux")]
+#[unsafe(no_mangle)]
+extern "C" fn ModuleEntry(_library: *mut c_void) -> bool {
+    true
+}
+
+#[cfg(target_os = "linux")]
+#[unsafe(no_mangle)]
+extern "C" fn ModuleExit() -> bool {
+    true
+}
+
 #[cfg(target_os = "windows")]
 #[unsafe(no_mangle)]
 extern "system" fn InitDll() -> bool {

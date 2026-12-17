@@ -61,7 +61,7 @@ pub(super) fn ramps() -> bool {
     module_stem() == "plughost-test-routing-ramps"
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 fn module_path() -> String {
     // SAFETY: `dladdr` fills `info` for an address inside this loaded image, and `dli_fname` is a
     // NUL-terminated path that stays valid while the image is loaded.
