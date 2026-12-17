@@ -675,6 +675,10 @@ mod platform {
 #[path = "editor/windows.rs"]
 mod platform;
 
+#[cfg(target_os = "linux")]
+#[path = "editor/linux.rs"]
+mod platform;
+
 pub(crate) use platform::EditorWindow;
 
 /// Whether `region` lies within its display, which exists. No display takes remote editors on
@@ -684,7 +688,7 @@ pub(crate) use platform::{
     display_in_region, front_to_back, keep_in_front, main_height, menu_windows, move_in_region,
     order_front, plugin_window, raise, region_fits, remote_window_list, screen_point,
 };
-#[cfg(target_os = "windows")]
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn region_fits(_region: &plughost_core::remote::Region) -> bool {
     false
 }

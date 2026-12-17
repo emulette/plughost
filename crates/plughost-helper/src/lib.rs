@@ -173,7 +173,7 @@ fn serve(mode: Mode, name: &std::ffi::OsStr, token: u64) -> io::Result<()> {
         let (processing, work) = process::Processing::spawn(responder.clone())?;
         #[cfg(target_os = "macos")]
         let remote = mode == Mode::Remote;
-        #[cfg(target_os = "windows")]
+        #[cfg(not(target_os = "macos"))]
         let remote = false;
         let transfer = Arc::new(transfer::Receiver::take_from_stdin()?);
         transfers = Some(Arc::clone(&transfer));
@@ -189,7 +189,7 @@ fn serve(mode: Mode, name: &std::ffi::OsStr, token: u64) -> io::Result<()> {
     // Only a remote-mode helper keeps the requests its main thread holds alive.
     #[cfg(target_os = "macos")]
     let counted = mode == Mode::Remote;
-    #[cfg(target_os = "windows")]
+    #[cfg(not(target_os = "macos"))]
     let counted = false;
     // A remote-mode helper starts its sessions on this reader.
     let sessions = transfers.filter(|_| counted);
@@ -271,7 +271,7 @@ fn serve(mode: Mode, name: &std::ffi::OsStr, token: u64) -> io::Result<()> {
                 continue;
             }
         };
-        #[cfg(target_os = "windows")]
+        #[cfg(not(target_os = "macos"))]
         let request =
             match incoming.recv_timeout(next_tick.saturating_duration_since(Instant::now())) {
                 Ok(Request::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
@@ -280,7 +280,7 @@ fn serve(mode: Mode, name: &std::ffi::OsStr, token: u64) -> io::Result<()> {
             };
         #[cfg(target_os = "macos")]
         events::with_pool(|| events::handling(|| handle(&mut host, request, &responder)))?;
-        #[cfg(target_os = "windows")]
+        #[cfg(not(target_os = "macos"))]
         events::with_pool(|| handle(&mut host, request, &responder))?;
     }
 }

@@ -281,3 +281,23 @@ mod platform {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+mod platform {
+    use crate::Responder;
+
+    pub(super) struct Schedule;
+
+    impl Schedule {
+        pub(super) fn enter(_quantum: u64, responder: &Responder) -> Schedule {
+            responder.warn("the realtime worker has no realtime scheduling on this platform and runs at its default priority");
+            Schedule
+        }
+
+        pub(super) fn start(&self, _start: u64, _deadline: u64) -> bool {
+            false
+        }
+
+        pub(super) fn finish(&self) {}
+    }
+}

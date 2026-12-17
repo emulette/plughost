@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::errors::{CHAIN, EDITOR, NO_EDITOR_WINDOW, PNG_WRITE, SCREENSHOT, WRITE};
+#[cfg(any(target_os = "macos", windows))]
+use crate::errors::SCREENSHOT;
+use crate::errors::{CHAIN, EDITOR, NO_EDITOR_WINDOW, PNG_WRITE, WRITE};
 use crate::json::{self, Class, Output};
 use crate::open::Plugin;
 use crate::{Exit, ToolError, state};
@@ -106,6 +108,12 @@ fn capture(window: u64) -> Result<Picture, ToolError> {
         height: shot.height,
         rgba: shot.rgba,
     })
+}
+
+/// No editor window exists on Linux yet, so there is nothing to capture.
+#[cfg(target_os = "linux")]
+fn capture(_window: u64) -> Result<Picture, ToolError> {
+    Err(ToolError::message(NO_EDITOR_WINDOW.to_owned()))
 }
 
 /// The inside of the window, without its title bar, as the window draws it into a bitmap.

@@ -1,7 +1,7 @@
 //! Parent death and connection loss must not depend on a responsive plugin/main thread.
 use std::io;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub(crate) fn watch_parent(parent: u32) -> io::Result<()> {
     use rustix::process::{getpgrp, getpid, getppid};
     if getpgrp() != getpid() || getppid().map(|pid| pid.as_raw_pid() as u32) != Some(parent) {
@@ -24,7 +24,7 @@ pub(crate) fn watch_parent(parent: u32) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub(crate) fn disconnected() -> ! {
     use rustix::process::{Signal, getpid, kill_process_group};
     // Startup checked ownership. Never inspect/terminate unrelated licensing services.
