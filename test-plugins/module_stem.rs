@@ -6,7 +6,7 @@
 /// # Panics
 ///
 /// If the system does not know the module, which a loaded module always is to it.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub(crate) fn module_stem() -> String {
     // SAFETY: `dladdr` fills `info` for an address inside this loaded image, and `dli_fname` is a
     // NUL-terminated path that stays valid while the image is loaded.

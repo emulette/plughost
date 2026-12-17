@@ -190,6 +190,7 @@ impl DefaultPluginFactory for TestPlugin {
             editor_focus: Arc::new(AtomicU32::new(0)),
             refused_sizes: AtomicU32::new(0),
             accepted_sizes: AtomicU32::new(0),
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             set_size: std::sync::Mutex::new(None),
             removed_timer_calls: AtomicU32::new(0),
             timer_calls: AtomicU32::new(0),
@@ -216,6 +217,7 @@ impl DefaultPluginFactory for TestPlugin {
             .flatten();
         Ok(MainThread {
             timers,
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             _system_timer: (variant() == Variant::Timers).then(|| {
                 crate::system_timer::SystemTimer::new(Arc::clone(&shared.system_timer_calls))
             }),
@@ -262,6 +264,7 @@ pub(crate) struct Shared {
     /// How often the `editor` variant's editor accepted a size, reported as `ACCEPTED_SIZES`.
     pub(crate) accepted_sizes: AtomicU32,
     /// The size the host last set on the `resizable` variant's editor, which it reports.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) set_size: std::sync::Mutex<Option<(u32, u32)>>,
     /// Calls the `timers` variant received for a timer it had removed, reported as
     /// `REMOVED_TIMER_CALLS`.
@@ -367,6 +370,7 @@ pub(crate) struct MainThread<'a> {
     pub(crate) shared: &'a Shared,
     pub(crate) host: HostMainThreadHandle<'a>,
     pub(crate) timers: Option<crate::timers::Timers>,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     _system_timer: Option<crate::system_timer::SystemTimer>,
     params: Option<HostParams>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]

@@ -17,8 +17,10 @@ clack-extensions = { workspace = true, features = ["audio-ports", "clack-plugin"
 clack-plugin.workspace = true
 vst3.workspace = true
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
 block2.workspace = true
 objc2-core-foundation.workspace = true
