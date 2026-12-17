@@ -396,6 +396,25 @@ mod platform {
     }
 }
 
+#[cfg(target_os = "linux")]
+mod platform {
+    pub struct Runtime;
+
+    pub fn init(_host: bool) -> std::io::Result<Runtime> {
+        Ok(Runtime)
+    }
+
+    pub fn activate() {}
+
+    pub fn wake() {}
+
+    pub fn with_pool<R>(work: impl FnOnce() -> R) -> R {
+        work()
+    }
+
+    pub fn pump() {}
+}
+
 pub use platform::{activate, init, pump, wake, with_pool};
 #[cfg(target_os = "macos")]
 pub use platform::{handling, in_wait, interactive, nested_depth, remember_front, wait};

@@ -138,6 +138,7 @@ pub const FRAMES_RECOVERY: &str =
 pub const NO_EDITOR_WINDOW: &str = "the editor is not open in a window of the helper";
 pub const TEMPO: &str = "the tempo must be a positive number of quarter notes per minute";
 pub const TIME_SIGNATURE: &str = "the time signature must be <beats>/<note value>, with beats above zero and a note value that is a power of two";
+#[cfg(any(target_os = "macos", windows))]
 pub const SCREENSHOT: &str = "could not take a picture of the editor's window";
 pub const PNG_WRITE: &str = "could not write the PNG file";
 pub const PNG_PATH: &str = "the PNG file's path names no file:";

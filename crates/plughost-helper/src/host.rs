@@ -465,7 +465,7 @@ impl Host {
             Request::RemoteSession {
                 commands, notices, ..
             } => self.remote_session(commands, notices),
-            #[cfg(target_os = "windows")]
+            #[cfg(not(target_os = "macos"))]
             Request::RemoteSession { .. } => {
                 Response::failed(None, FailureKind::Unsupported, crate::errors::NOT_REMOTE)
             }

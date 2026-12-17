@@ -1,7 +1,7 @@
 use std::io::Write;
 
 pub const USAGE: &str = "usage: <scan|host> <socket name> <hexadecimal token> <parent pid>";
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub const PROCESS_SCOPE: &str =
     "the helper must run in its own process group with its application parent";
 pub const CONNECT: &str = "the helper lost its connection to the application";
@@ -94,6 +94,8 @@ pub const REALTIME_TIME_CONSTRAINT: &str =
     "the realtime worker did not get the time-constraint policy and runs at its default priority";
 #[cfg(target_os = "macos")]
 pub const REALTIME_WORKGROUP: &str = "the realtime worker could not join a workgroup interval";
+#[cfg(target_os = "linux")]
+pub const REALTIME_SCHEDULE: &str = "the realtime worker has no realtime scheduling on this platform and runs at its default priority";
 #[cfg(windows)]
 pub const REALTIME_MMCSS: &str =
     "the realtime worker could not join the MMCSS Pro Audio task and runs at its default priority";

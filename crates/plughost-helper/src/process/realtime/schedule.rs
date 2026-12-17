@@ -283,3 +283,24 @@ mod platform {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+mod platform {
+    use crate::Responder;
+    use crate::errors::REALTIME_SCHEDULE;
+
+    pub struct Schedule;
+
+    impl Schedule {
+        pub fn enter(_quantum: u64, responder: &Responder) -> Schedule {
+            responder.warn(REALTIME_SCHEDULE);
+            Schedule
+        }
+
+        pub fn start(&self, _start: u64, _deadline: u64) -> bool {
+            false
+        }
+
+        pub fn finish(&self) {}
+    }
+}
