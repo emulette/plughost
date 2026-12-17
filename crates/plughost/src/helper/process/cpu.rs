@@ -33,6 +33,33 @@ pub fn usage(pid: u32) -> io::Result<libc::rusage_info_v2> {
 }
 
 /// The user and system CPU time process `pid` has used so far.
+#[cfg(target_os = "linux")]
+pub fn time(pid: u32) -> io::Result<Duration> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"))?;
+    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+    // Field 2 is parenthesised and may hold spaces, so count from the last `)`: field 3 comes next.
+    let rest = stat.rsplit_once(')').ok_or_else(invalid)?.1;
+    let mut fields = rest.split_whitespace().skip(11);
+    let user: u64 = fields
+        .next()
+        .and_then(|field| field.parse().ok())
+        .ok_or_else(invalid)?;
+    let system: u64 = fields
+        .next()
+        .and_then(|field| field.parse().ok())
+        .ok_or_else(invalid)?;
+    // SAFETY: sysconf takes a plain constant.
+    let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    let ticks = u64::try_from(ticks)
+        .ok()
+        .filter(|&ticks| ticks > 0)
+        .ok_or_else(invalid)?;
+    Ok(Duration::from_nanos(
+        (user + system).saturating_mul(1_000_000_000 / ticks),
+    ))
+}
+
+/// The user and system CPU time process `pid` has used so far.
 #[cfg(target_os = "windows")]
 pub fn time(pid: u32) -> io::Result<Duration> {
     use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};

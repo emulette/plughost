@@ -2,7 +2,7 @@
 use std::io;
 use std::process::{Child, Command};
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub fn configure(command: &mut Command) {
     use std::os::unix::process::CommandExt;
     command.process_group(0);
@@ -14,10 +14,10 @@ pub fn configure(command: &mut Command) {
     command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub struct Scope(rustix::process::Pid);
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 impl Scope {
     pub fn attach(child: &Child) -> io::Result<Self> {
         Ok(Self(
@@ -39,10 +39,10 @@ impl Scope {
 }
 
 /// Blocks until the child has exited, without reaping it.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub struct Exit(rustix::process::Pid);
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 impl Exit {
     pub fn of(child: &Child) -> Self {
         Self(rustix::process::Pid::from_raw(child.id() as i32).unwrap())

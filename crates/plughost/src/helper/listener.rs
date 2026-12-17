@@ -7,10 +7,10 @@ use interprocess::local_socket::{
     GenericNamespaced, ListenerNonblockingMode, ListenerOptions, Stream,
 };
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub(super) struct Listener(interprocess::local_socket::Listener);
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 impl Listener {
     pub fn new(name: &str) -> io::Result<Self> {
         ListenerOptions::new()
