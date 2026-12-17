@@ -73,6 +73,19 @@ fn static_metadata_never_substitutes_for_native_inspection_or_native_cache() {
         fs::create_dir_all(native.parent().unwrap()).unwrap();
         copy(&original, &native);
     }
+    #[cfg(target_os = "linux")]
+    {
+        // The module takes its bundle's name, so it is renamed with the bundle.
+        let architecture = format!("Contents/{}-linux", std::env::consts::ARCH);
+        let native = bundle.join(&architecture).join("routing.so");
+        fs::create_dir_all(native.parent().unwrap()).unwrap();
+        copy(
+            &original
+                .join(&architecture)
+                .join("plughost-test-routing.so"),
+            &native,
+        );
+    }
     let metadata = bundle.join("Contents/Resources/moduleinfo.json");
     fs::create_dir_all(metadata.parent().unwrap()).unwrap();
     fs::write(&metadata, METADATA).unwrap();
@@ -290,6 +303,11 @@ fn interrupted_rescan_drops_old_failures() {
     // An update changes the binary; the next scan cannot start its helper.
     let executable = if cfg!(target_os = "macos") {
         bundle.join("Contents/MacOS/plughost-test-crash-on-scan")
+    } else if cfg!(target_os = "linux") {
+        bundle.join(format!(
+            "Contents/{}-linux/plughost-test-crash-on-scan.so",
+            std::env::consts::ARCH
+        ))
     } else {
         bundle.clone()
     };

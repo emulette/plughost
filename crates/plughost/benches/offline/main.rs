@@ -50,8 +50,10 @@ fn options() -> Result<Option<Options>> {
             .join(format!("offline-{}", unix_nanos()?)),
         helper: target.join(if cfg!(target_os = "macos") {
             "helper/PlughostHelper.app/Contents/MacOS/plughost-helper"
-        } else {
+        } else if cfg!(target_os = "windows") {
             "helper/plughost-helper.exe"
+        } else {
+            "helper/plughost-helper"
         }),
         assets: target.join("test-plugins"),
         write_pcm: false,

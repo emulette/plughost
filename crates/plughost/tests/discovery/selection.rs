@@ -166,6 +166,19 @@ fn file_changes_invalidate_native_results_without_rewriting_discovery_cache() {
         fs::create_dir_all(native.parent().unwrap()).unwrap();
         copy(&original, &native);
     }
+    #[cfg(target_os = "linux")]
+    {
+        // The module takes its bundle's name, so it is renamed with the bundle.
+        let architecture = format!("Contents/{}-linux", std::env::consts::ARCH);
+        let native = bundle.join(&architecture).join("routing.so");
+        fs::create_dir_all(native.parent().unwrap()).unwrap();
+        copy(
+            &original
+                .join(&architecture)
+                .join("plughost-test-routing.so"),
+            &native,
+        );
+    }
     let cache = directory.path().join("cache.json");
     let scanner = Scanner::new(&helper(), &cache).directories(vec![directory.path().to_owned()]);
     scanner.scan(&|_| {}).unwrap();
@@ -173,6 +186,11 @@ fn file_changes_invalidate_native_results_without_rewriting_discovery_cache() {
     let executable = bundle.join("Contents/MacOS/plughost-test-routing");
     #[cfg(target_os = "windows")]
     let executable = bundle.join("Contents/x86_64-win/routing.vst3");
+    #[cfg(target_os = "linux")]
+    let executable = bundle.join(format!(
+        "Contents/{}-linux/routing.so",
+        std::env::consts::ARCH
+    ));
     let plist = bundle.join("Contents/Info.plist");
     let metadata = bundle.join("Contents/Resources/moduleinfo.json");
     fs::create_dir_all(metadata.parent().unwrap()).unwrap();
@@ -238,6 +256,11 @@ fn changed_binary_resets_automatic_failure_exclusion() {
     let executable = bundle.join("Contents/MacOS/plughost-test-crash-on-scan");
     #[cfg(target_os = "windows")]
     let executable = bundle;
+    #[cfg(target_os = "linux")]
+    let executable = bundle.join(format!(
+        "Contents/{}-linux/plughost-test-crash-on-scan.so",
+        std::env::consts::ARCH
+    ));
     let modified = fs::metadata(&executable).unwrap().modified().unwrap() + Duration::from_secs(2);
     fs::File::options()
         .write(true)
@@ -310,6 +333,11 @@ fn an_unresponsive_bundle_is_held_after_one_scan_until_it_changes() {
     let executable = bundle.join("Contents/MacOS/plughost-test-hang-on-scan");
     #[cfg(target_os = "windows")]
     let executable = bundle;
+    #[cfg(target_os = "linux")]
+    let executable = bundle.join(format!(
+        "Contents/{}-linux/plughost-test-hang-on-scan.so",
+        std::env::consts::ARCH
+    ));
     let modified = fs::metadata(&executable).unwrap().modified().unwrap() + Duration::from_secs(2);
     fs::File::options()
         .write(true)

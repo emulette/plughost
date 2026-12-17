@@ -42,8 +42,10 @@ pub fn target() -> PathBuf {
 pub fn helper() -> PathBuf {
     target().join(if cfg!(target_os = "macos") {
         "helper/PlughostHelper.app/Contents/MacOS/plughost-helper"
-    } else {
+    } else if cfg!(target_os = "windows") {
         "helper/plughost-helper.exe"
+    } else {
+        "helper/plughost-helper"
     })
 }
 

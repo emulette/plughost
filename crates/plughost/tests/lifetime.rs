@@ -81,7 +81,7 @@ fn pid(path: &Path) -> u32 {
 }
 
 fn terminate(pid: u32) {
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     rustix::process::kill_process(
         rustix::process::Pid::from_raw(pid as i32).unwrap(),
         rustix::process::Signal::KILL,
@@ -99,14 +99,15 @@ fn terminate(pid: u32) {
 }
 
 fn stopped(pid: u32) -> bool {
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     {
         let output = Command::new("/bin/ps")
             .args(["-o", "stat=", "-p", &pid.to_string()])
             .output()
             .unwrap();
         let status = String::from_utf8(output.stdout).unwrap();
-        // Orphan descendants are reaped by launchd; zombies no longer execute or retain sockets.
+        // Orphan descendants are reaped by launchd, or on Linux by init or a subreaper; zombies no
+        // longer execute or retain sockets.
         status.trim().is_empty() || status.trim().starts_with('Z')
     }
     // SAFETY: the process handle is checked and closed once; the calls take only it and a PID.
