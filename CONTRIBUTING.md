@@ -13,7 +13,18 @@ and agree on the design before writing the code.
   developer directory points to Command Line Tools.
 - Windows x64: the MSVC Rust toolchain, Visual Studio C++ build tools, the Windows SDK, CMake and
   PowerShell 7.
-- Python 3.9 or newer, and on macOS `cargo-deny` 0.20.2.
+- Linux x86_64, which releases do not support yet: a C++ compiler, CMake, Ninja, unzip,
+  pkg-config, the ALSA headers, and the headers VSTGUI needs to build the VST3 SDK samples. On
+  Debian or Ubuntu:
+
+  ```sh
+  sudo apt install build-essential cmake ninja-build unzip pkg-config libasound2-dev \
+      libcairo2-dev libfontconfig1-dev libfreetype-dev libglib2.0-dev libpango1.0-dev \
+      libx11-xcb-dev libxcb-cursor-dev libxcb-keysyms1-dev libxcb-util-dev libxcb-xkb-dev \
+      libxkbcommon-dev libxkbcommon-x11-dev
+  ```
+
+- Python 3.9 or newer, and on macOS and Linux `cargo-deny` 0.20.2.
 
 The asset scripts download a pinned VST3 SDK archive into `.vst3sdk/`, or use a complete SDK named
 by `VST3_SDK_DIR`.
@@ -21,12 +32,16 @@ by `VST3_SDK_DIR`.
 ## Checking a change
 
 The verify scripts build the test plugins and the helper, then run the tests, Clippy and rustdoc
-with every feature, and on macOS rustfmt and cargo-deny's license, ban and source checks.
+with every feature, and on macOS and Linux rustfmt and cargo-deny's license, ban and source checks.
 
 ```sh
 scripts/verify-macos.sh                              # macOS
 pwsh -NoProfile -File scripts/verify-windows.ps1     # Windows
+scripts/verify-linux.sh                              # Linux
 ```
+
+On Linux the helper opens no editor window and runs no native event loop, so the tests that need
+them run on macOS and Windows alone.
 
 On macOS the script leaves out the remote sender's preview tests that play at the audio rate, which
 fail when the machine stalls the helper; they run locally, as below.
