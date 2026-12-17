@@ -2815,6 +2815,7 @@ dependencies = [
  "clack-extensions",
  "clack-host",
  "clap-sys",
+ "libc",
  "libloading 0.9.1",
  "objc2",
  "objc2-app-kit",
