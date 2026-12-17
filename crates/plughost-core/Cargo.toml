@@ -33,7 +33,7 @@ serde.workspace = true
 serde_with.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["mm", "shm"] }
+rustix = { workspace = true, features = ["mm", "shm", "time", "thread"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_Threading"] }

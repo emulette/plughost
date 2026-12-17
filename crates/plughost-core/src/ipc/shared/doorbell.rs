@@ -48,6 +48,18 @@ impl Doorbell {
         unsafe { platform::wait(counter, last) };
     }
 
+    #[cfg(target_os = "linux")]
+    fn wake(&self, counter: &AtomicU32) {
+        use rustix::thread::futex::{Flags, wake};
+        let _ = wake(counter, Flags::empty(), 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn sleep(&self, counter: &AtomicU32, last: u32) {
+        use rustix::thread::futex::{Flags, wait};
+        let _ = wait(counter, Flags::empty(), last, None);
+    }
+
     #[cfg(windows)]
     fn wake(&self, _counter: &AtomicU32) {
         platform::set(&self.event);

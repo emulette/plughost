@@ -60,6 +60,21 @@ mod platform {
     }
 }
 
+#[cfg(target_os = "linux")]
+mod platform {
+    use rustix::time::{ClockId, clock_gettime};
+
+    #[inline]
+    pub(super) fn now() -> u64 {
+        let time = clock_gettime(ClockId::Monotonic);
+        (time.tv_sec as u64) * 1_000_000_000 + time.tv_nsec as u64
+    }
+
+    pub(super) fn ticks_per_nanosecond() -> (u64, u64) {
+        (1, 1)
+    }
+}
+
 #[cfg(windows)]
 mod platform {
     use windows_sys::Win32::System::Performance::{
