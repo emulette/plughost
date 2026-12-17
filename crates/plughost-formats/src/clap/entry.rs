@@ -36,6 +36,8 @@ impl Entry {
     pub unsafe fn load(bundle: &Path) -> Result<Entry, crate::Error> {
         // SAFETY: the caller accepts running the module's code.
         let entry = unsafe { PluginEntry::load(bundle) }.map_err(ClapError::Load)?;
+        #[cfg(target_os = "linux")]
+        keep_loaded(bundle);
         Ok(Entry {
             entry,
             path: bundle.to_path_buf(),
@@ -66,5 +68,27 @@ impl Entry {
 
     pub(super) fn native(&self) -> &PluginEntry {
         &self.entry
+    }
+}
+
+/// Keeps the module mapped after its last close: a plugin built with Rust registers thread-local
+/// destructors on the host threads that call it, and they run when those threads end. dyld on
+/// macOS does not unload such an image either.
+#[cfg(target_os = "linux")]
+fn keep_loaded(path: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return;
+    };
+    // SAFETY: with RTLD_NOLOAD `dlopen` only finds the module loaded above and runs none of its
+    // code; the handle it returns is closed once.
+    unsafe {
+        let handle = libc::dlopen(
+            path.as_ptr(),
+            libc::RTLD_LAZY | libc::RTLD_NOLOAD | libc::RTLD_NODELETE,
+        );
+        if !handle.is_null() {
+            libc::dlclose(handle);
+        }
     }
 }

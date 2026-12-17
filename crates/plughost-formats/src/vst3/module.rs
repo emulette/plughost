@@ -321,8 +321,12 @@ mod platform {
     impl Binary {
         pub fn open(path: &Path) -> Result<(Binary, *mut IPluginFactory), Vst3Error> {
             let path = binary_path(path).ok_or(Vst3Error::BundleOpen)?;
+            // RTLD_NODELETE keeps the module mapped after it is closed: a plugin built with Rust
+            // registers thread-local destructors on the host threads that call it, and they run
+            // when those threads end. dyld on macOS does not unload such an image either.
+            let flags = RTLD_LAZY | RTLD_LOCAL | libc::RTLD_NODELETE;
             // SAFETY: running the module's code is the purpose of loading it.
-            let library = unsafe { Library::open(Some(path), RTLD_LAZY | RTLD_LOCAL) }
+            let library = unsafe { Library::open(Some(path), flags) }
                 .map_err(|error| Vst3Error::BundleLoad(Some(Box::new(error))))?;
             // The module gets the handle `dlopen` returned, which the library goes on owning.
             let handle = library.into_raw();
