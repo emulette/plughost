@@ -50,7 +50,13 @@ fn the_editor_s_window_is_saved_as_a_png_file_of_the_size_reported() {
     // The editor draws over the window's own background: a picture taken before it drew, or
     // that failed to read the window, has one colour.
     let pixels = &pixels[..frame.buffer_size()];
-    assert!(pixels.chunks_exact(4).any(|pixel| pixel != &pixels[..4]));
+    assert!(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel != &pixels[..4])
+    );
 }
 
 #[test]

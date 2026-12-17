@@ -230,7 +230,7 @@ fn picture(buffer: &CMSampleBuffer, scale: f64) -> Result<Screenshot, CaptureErr
             // SAFETY: the buffer is locked, holds one plane of at least `height` rows `stride`
             // bytes apart, and each row starts with `width` four-byte pixels.
             let line = unsafe { std::slice::from_raw_parts(base.add(row * stride), width * 4) };
-            for pixel in line.chunks_exact(4) {
+            for pixel in line.as_chunks::<4>().0 {
                 rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
             }
         }

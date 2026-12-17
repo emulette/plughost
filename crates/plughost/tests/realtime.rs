@@ -707,7 +707,9 @@ fn learned(chain: &mut Chain) -> Vec<(i32, i16, i16, bool)> {
     state
         .controller()
         .unwrap_or_default()
-        .chunks_exact(9)
+        .as_chunks::<9>()
+        .0
+        .iter()
         .map(|record| {
             (
                 i32::from_le_bytes(record[..4].try_into().unwrap()),

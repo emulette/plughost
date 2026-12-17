@@ -207,7 +207,9 @@ fn print(
             // SAFETY: the bitmap holds `width` by `height` four-byte pixels with no padding, and
             // lives until it is deleted below.
             let bgra = unsafe { std::slice::from_raw_parts(bits.cast::<u8>(), pixels * 4) };
-            bgra.chunks_exact(4)
+            bgra.as_chunks::<4>()
+                .0
+                .iter()
                 .flat_map(|pixel| [pixel[2], pixel[1], pixel[0], 255])
                 .collect::<Vec<u8>>()
         });

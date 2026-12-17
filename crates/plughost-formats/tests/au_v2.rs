@@ -732,7 +732,7 @@ fn restore(state: &mut State, plist: *const c_void) -> OsStatus {
     let data = entry::<CFData>(dictionary, "data").map(CFData::to_vec);
     match data.as_deref().map(<[u8; 16]>::try_from) {
         Some(Ok(bytes)) if ours => {
-            for (value, bytes) in state.values.iter_mut().zip(bytes.chunks_exact(4)) {
+            for (value, bytes) in state.values.iter_mut().zip(bytes.as_chunks::<4>().0) {
                 *value = f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
             }
             0
