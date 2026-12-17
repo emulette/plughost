@@ -18,6 +18,8 @@ use crate::hosted::ResizeRequest;
 const PLATFORM: vst3::Steinberg::FIDString = vst3::Steinberg::kPlatformTypeNSView;
 #[cfg(target_os = "windows")]
 const PLATFORM: vst3::Steinberg::FIDString = vst3::Steinberg::kPlatformTypeHWND;
+#[cfg(target_os = "linux")]
+const PLATFORM: vst3::Steinberg::FIDString = vst3::Steinberg::kPlatformTypeX11EmbedWindowID;
 
 pub(crate) struct Editor {
     view: ComPtr<IPlugView>,

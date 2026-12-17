@@ -27,7 +27,7 @@ const PROGRAM_DATA_WHILE_PREPARED: &str =
 const GET_PROGRAM_DATA: &str = "the plugin failed to save the program's data";
 const SET_PROGRAM_DATA: &str = "the plugin failed to take the program's data";
 const EVENT_STORAGE: &str = "could not reserve the prepared VST3 event storage";
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 const BUNDLE_OPEN: &str = "could not open the VST3 bundle";
 const BUNDLE_LOAD: &str = "could not load the VST3 module binary";
 const NO_ENTRY_POINT: &str = "the module does not export";
@@ -94,7 +94,7 @@ pub(crate) enum Vst3Error {
     StatePurposeUnsupported,
     ParameterConversion,
     ParameterResult,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     BundleOpen,
     BundleLoad(Option<Box<dyn std::error::Error + Send + Sync>>),
     NoEntryPoint(&'static str),
@@ -169,7 +169,7 @@ impl fmt::Display for Vst3Error {
             Vst3Error::ParameterGroups => f.write_str(PARAMETER_GROUPS),
             Vst3Error::StatePurposeUnsupported => f.write_str(STATE_PURPOSE_UNSUPPORTED),
             Vst3Error::Input(_) => f.write_str(INPUT),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             Vst3Error::BundleOpen => f.write_str(BUNDLE_OPEN),
             Vst3Error::BundleLoad(_) => f.write_str(BUNDLE_LOAD),
             Vst3Error::NoEntryPoint(name) => write!(f, "{NO_ENTRY_POINT} {name}"),
@@ -280,7 +280,7 @@ impl Vst3Error {
             | Self::ProcessModeUnsupported(_)
             | Self::NoEditor
             | Self::NoAudioProcessor => FailureKind::Unsupported,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             Self::BundleOpen => FailureKind::Load,
             Self::BundleLoad(_)
             | Self::NoEntryPoint(_)
