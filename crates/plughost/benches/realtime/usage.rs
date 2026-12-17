@@ -1,7 +1,9 @@
 //! A process's CPU time and memory, read with the platform's process tools: `ps` and the physical
-//! footprint on macOS (resident size there also counts mapped plugin binaries), and the processor
-//! time and working set on Windows.
+//! footprint on macOS (resident size there also counts mapped plugin binaries), the processor
+//! time and working set on Windows, and on Linux `/proc`: the user and system time, and the dirty
+//! private memory, as the macOS footprint counts.
 
+#[cfg(any(target_os = "macos", windows))]
 use std::process::Command;
 use std::time::Duration;
 
@@ -9,6 +11,32 @@ use std::time::Duration;
 pub struct Usage {
     pub cpu: Duration,
     pub memory_mib: f64,
+}
+
+#[cfg(target_os = "linux")]
+pub fn usage(pid: u32) -> Option<Usage> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The command name is parenthesised and may hold spaces; utime and stime are fields 14 and 15.
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace().skip(11);
+    let user: u64 = fields.next()?.parse().ok()?;
+    let system: u64 = fields.next()?.parse().ok()?;
+    // SAFETY: sysconf takes a plain constant.
+    let ticks = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
+        .ok()
+        .filter(|&ticks| ticks > 0)?;
+    let rollup = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok()?;
+    // "Private_Dirty:      4744 kB"
+    let kib: f64 = rollup
+        .lines()
+        .find_map(|line| line.strip_prefix("Private_Dirty:"))?
+        .trim()
+        .trim_end_matches(" kB")
+        .parse()
+        .ok()?;
+    Some(Usage {
+        cpu: Duration::from_secs_f64((user + system) as f64 / ticks as f64),
+        memory_mib: kib / 1024.0,
+    })
 }
 
 #[cfg(target_os = "macos")]

@@ -355,7 +355,7 @@ impl Faults<'_> {
 
 /// Kills the helper process, as a crash does.
 fn terminate(pid: u32) -> Result<()> {
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     rustix::process::kill_process(
         rustix::process::Pid::from_raw(pid as i32).ok_or_else(|| errors::fail(errors::PROCESS))?,
         rustix::process::Signal::KILL,

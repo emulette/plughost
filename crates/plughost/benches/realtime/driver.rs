@@ -1,7 +1,8 @@
 //! The synthetic audio device: a realtime thread that calls back on an absolute grid of quanta,
 //! as an audio device's I/O thread does. On macOS it takes the time-constraint policy and waits
 //! with `mach_wait_until`; on Windows it joins MMCSS "Pro Audio" and waits on a high-resolution
-//! waitable timer. Times are `plughost_core::ipc::shared::clock` ticks.
+//! waitable timer. On Linux it keeps the default policy and sleeps until an absolute
+//! `CLOCK_MONOTONIC` time. Times are `plughost_core::ipc::shared::clock` ticks.
 
 #[cfg(target_os = "macos")]
 mod platform {
@@ -85,6 +86,32 @@ mod platform {
             SetWaitableTimer(timer, &due, 0, None, std::ptr::null(), 0);
             WaitForSingleObject(timer, INFINITE);
         }
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod platform {
+    /// Takes no realtime policy: the thread runs at its default priority.
+    pub fn schedule(_quantum: u64) {}
+
+    /// Sleeps until `deadline`, which on Linux is in `CLOCK_MONOTONIC` nanoseconds.
+    pub fn wait_until(deadline: u64) {
+        const NANOS_PER_SECOND: u64 = 1_000_000_000;
+        let time = libc::timespec {
+            tv_sec: libc::time_t::try_from(deadline / NANOS_PER_SECOND)
+                .unwrap_or(libc::time_t::MAX),
+            tv_nsec: (deadline % NANOS_PER_SECOND) as libc::c_long,
+        };
+        // SAFETY: sleeps on the monotonic clock until an absolute time; `time` outlives the call.
+        // A signal ends the sleep early, and the caller's grid takes the next deadline.
+        unsafe {
+            libc::clock_nanosleep(
+                libc::CLOCK_MONOTONIC,
+                libc::TIMER_ABSTIME,
+                &time,
+                std::ptr::null_mut(),
+            )
+        };
     }
 }
 
