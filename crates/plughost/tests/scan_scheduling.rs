@@ -154,7 +154,7 @@ fn bundle(root: &Path, name: &str) -> PathBuf {
         )
         .unwrap();
     }
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     fs::copy(std::env::current_exe().unwrap(), &path).unwrap();
     path
 }

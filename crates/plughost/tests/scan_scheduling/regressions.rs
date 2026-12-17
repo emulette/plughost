@@ -54,7 +54,10 @@ fn unchanged_native_cache_does_not_read_the_executable() {
     fs::write(directory.path().join("release"), []).unwrap();
     let scanner = directory.scanner();
     let original = scanner.retry(&path).unwrap();
+    #[cfg(target_os = "macos")]
     let executable = path.join("Contents/MacOS/fixture");
+    #[cfg(not(target_os = "macos"))]
+    let executable = path.clone();
     let permissions = fs::metadata(&executable).unwrap().permissions();
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o000)).unwrap();
     assert_eq!(

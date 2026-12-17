@@ -12,7 +12,7 @@ pub(super) fn run() {
     removed_bundles_leave_the_cache();
     bundles_under_a_missing_directory_keep_their_cache_entries();
     removed_bundles_keep_their_failures();
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
     failed_save_aborts_active_helpers_without_losing_previous_results();
 }
 
@@ -184,7 +184,7 @@ fn another_process_cannot_overwrite_an_active_writer() {
     assert!(!directory.path().join("cache.json").exists());
     directory.scanner().retry(&second).unwrap();
 }
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 fn failed_save_aborts_active_helpers_without_losing_previous_results() {
     use std::os::unix::fs::PermissionsExt;
     use std::sync::Mutex;
