@@ -40,7 +40,7 @@ pub(crate) enum Vst3Error {
     StatePurposeUnsupported,
     ParameterConversion,
     ParameterResult,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     BundleOpen,
     BundleLoad(Option<Box<dyn std::error::Error + Send + Sync>>),
     NoEntryPoint(&'static str),
@@ -115,7 +115,7 @@ impl fmt::Display for Vst3Error {
             Vst3Error::ParameterGroups => f.write_str("the plugin returned an invalid parameter group hierarchy"),
             Vst3Error::StatePurposeUnsupported => f.write_str(STATE_PURPOSE_UNSUPPORTED),
             Vst3Error::Input(_) => f.write_str(INPUT),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             Vst3Error::BundleOpen => f.write_str("could not open the VST3 bundle"),
             Vst3Error::BundleLoad(_) => f.write_str("could not load the VST3 module binary"),
             Vst3Error::NoEntryPoint(name) => write!(f, "the module does not export {name}"),
@@ -226,7 +226,7 @@ impl Vst3Error {
             | Self::ProcessModeUnsupported(_)
             | Self::NoEditor
             | Self::NoAudioProcessor => FailureKind::Unsupported,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             Self::BundleOpen => FailureKind::Load,
             Self::BundleLoad(_)
             | Self::NoEntryPoint(_)

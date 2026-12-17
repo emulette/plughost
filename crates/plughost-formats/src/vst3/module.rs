@@ -1,6 +1,7 @@
 //! Loading a `.vst3` module and reading its factory. The module is entered (`bundleEntry` on
-//! macOS, `InitDll` on Windows) before its factory is read, and exited (`bundleExit`, `ExitDll`)
-//! once its factory is released, or when loading fails after it was entered.
+//! macOS, `InitDll` on Windows, `ModuleEntry` on Linux) before its factory is read, and exited
+//! (`bundleExit`, `ExitDll`, `ModuleExit`) once its factory is released, or when loading fails
+//! after it was entered.
 
 use std::ffi::c_char;
 use std::mem::ManuallyDrop;
@@ -285,8 +286,82 @@ pub(crate) fn c_string(chars: &[c_char]) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-compile_error!("plughost supports macOS and Windows");
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+compile_error!("plughost supports macOS, Windows and Linux");
+
+#[cfg(target_os = "linux")]
+mod platform {
+    use std::ffi::c_void;
+    use std::path::{Path, PathBuf};
+
+    use libloading::os::unix::{Library, RTLD_LAZY, RTLD_LOCAL};
+    use vst3::Steinberg::IPluginFactory;
+
+    use crate::vst3::errors::Vst3Error;
+
+    type ModuleEntry = unsafe extern "C" fn(*mut c_void) -> bool;
+    type ModuleExit = unsafe extern "C" fn() -> bool;
+    type GetPluginFactory = unsafe extern "C" fn() -> *mut IPluginFactory;
+
+    #[cfg(target_arch = "x86_64")]
+    const ARCHITECTURE_FOLDER: &str = "x86_64-linux";
+    #[cfg(target_arch = "aarch64")]
+    const ARCHITECTURE_FOLDER: &str = "aarch64-linux";
+
+    pub struct Binary {
+        library: Library,
+    }
+
+    fn binary_path(path: &Path) -> Option<PathBuf> {
+        let stem = Path::new(path.file_name()?).file_stem()?.to_string_lossy();
+        Some(
+            path.join("Contents")
+                .join(ARCHITECTURE_FOLDER)
+                .join(format!("{stem}.so")),
+        )
+    }
+
+    impl Binary {
+        pub fn open(path: &Path) -> Result<(Binary, *mut IPluginFactory), Vst3Error> {
+            let path = binary_path(path).ok_or(Vst3Error::BundleOpen)?;
+            // SAFETY: running the module's code is the purpose of loading it.
+            let library = unsafe { Library::open(Some(path), RTLD_LAZY | RTLD_LOCAL) }
+                .map_err(|error| Vst3Error::BundleLoad(Some(Box::new(error))))?;
+            // The module gets the handle `dlopen` returned, which the library goes on owning.
+            let handle = library.into_raw();
+            // SAFETY: `handle` came from `into_raw` just above.
+            let library = unsafe { Library::from_raw(handle) };
+            let binary = Binary { library };
+            // SAFETY: ModuleEntry, ModuleExit and GetPluginFactory have these signatures in the VST3 module ABI.
+            unsafe {
+                let Ok(entry) = binary.library.get::<ModuleEntry>(b"ModuleEntry\0") else {
+                    return Err(Vst3Error::NoEntryPoint("ModuleEntry"));
+                };
+                if !entry(handle) {
+                    return Err(Vst3Error::EntryFailed);
+                }
+                let Ok(get_factory) = binary
+                    .library
+                    .get::<GetPluginFactory>(b"GetPluginFactory\0")
+                else {
+                    binary.exit();
+                    return Err(Vst3Error::NoEntryPoint("GetPluginFactory"));
+                };
+                let factory = get_factory();
+                Ok((binary, factory))
+            }
+        }
+
+        pub fn exit(&self) {
+            // SAFETY: ModuleExit has this signature in the VST3 module ABI.
+            unsafe {
+                if let Ok(exit) = self.library.get::<ModuleExit>(b"ModuleExit\0") {
+                    exit();
+                }
+            }
+        }
+    }
+}
 
 #[cfg(target_os = "macos")]
 mod platform {

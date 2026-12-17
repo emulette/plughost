@@ -168,5 +168,5 @@ objc2-core-foundation = { workspace = true, optional = true }
 objc2-core-midi = { workspace = true, optional = true }
 objc2-foundation = { workspace = true, optional = true, features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSNull", "NSPropertyList", "NSString", "NSValue", "NSNotification", "NSOperation", "block2"] }
 
-[target.'cfg(target_os = "windows")'.dependencies]
+[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
 libloading = { workspace = true, optional = true }

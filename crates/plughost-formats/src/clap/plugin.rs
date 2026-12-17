@@ -547,6 +547,8 @@ impl Plugin {
         #[cfg(target_os = "windows")]
         // SAFETY: the caller guarantees `parent` is a live HWND that outlives the editor.
         let window = unsafe { Window::from_win32_hwnd(parent) };
+        #[cfg(target_os = "linux")]
+        let window = Window::from_x11_handle(parent as std::ffi::c_ulong);
         // The window takes the editor's size before the editor attaches, as a VST3 view's does:
         // an editor placed at the top of a smaller parent stays below the window's top.
         if let Some(size) = gui.get_size(&handle)
