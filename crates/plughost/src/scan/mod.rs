@@ -215,6 +215,27 @@ pub fn default_directories() -> Vec<PathBuf> {
             }
         }
     }
+    #[cfg(target_os = "linux")]
+    {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        if let Some(home) = &home {
+            directories.push(home.join(".vst3"));
+        }
+        for directory in [
+            "/usr/lib64/vst3",
+            "/usr/lib/vst3",
+            "/usr/local/lib64/vst3",
+            "/usr/local/lib/vst3",
+        ] {
+            directories.push(PathBuf::from(directory));
+        }
+        if let Some(home) = &home {
+            directories.push(home.join(".clap"));
+        }
+        for directory in ["/usr/lib/clap", "/usr/lib64/clap", "/usr/local/lib/clap"] {
+            directories.push(PathBuf::from(directory));
+        }
+    }
     if let Some(paths) = std::env::var_os("CLAP_PATH") {
         directories.extend(std::env::split_paths(&paths));
     }
