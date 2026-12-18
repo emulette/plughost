@@ -12,8 +12,12 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+use interprocess::local_socket::GenericFilePath;
+#[cfg(not(target_os = "linux"))]
+use interprocess::local_socket::GenericNamespaced;
+use interprocess::local_socket::Stream;
 use interprocess::local_socket::prelude::*;
-use interprocess::local_socket::{GenericNamespaced, Stream};
 use plughost::{ScanControl, ScanEvent, ScanOutcome, ScanStage, ScanTarget, Scanner};
 use plughost_core::ipc::{
     HELPER_VARIABLE, Hello, MessageReader, MessageWriter, PROTOCOL_VERSION, Request, Response,
@@ -63,7 +67,12 @@ fn peer(name: &str, token: u64) {
             thread::park();
         }
     }
-    let mut stream = Stream::connect(name.to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
+    // The application's socket is a file on Linux and a namespaced name elsewhere.
+    #[cfg(target_os = "linux")]
+    let name = name.to_fs_name::<GenericFilePath>().unwrap();
+    #[cfg(not(target_os = "linux"))]
+    let name = name.to_ns_name::<GenericNamespaced>().unwrap();
+    let mut stream = Stream::connect(name).unwrap();
     if fault == "hello" {
         use std::io::Write;
         stream.write_all(&[1]).unwrap();

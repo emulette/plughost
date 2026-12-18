@@ -2,8 +2,9 @@
 //!
 //! Applications build a small executable whose `main` calls [`run`], ship it with the same
 //! plughost version, and pass its path to the plughost crate. The application starts the helper
-//! with `<mode> <socket name> <token> <parent pid>`, the mode being `scan`, `host`, or on macOS
-//! `remote` for remote editors; the helper connects back for control messages and completion
+//! with `<mode> <socket> <token> <parent pid>`, the mode being `scan`, `host`, or on macOS
+//! `remote` for remote editors, and the socket a local socket name, or on Linux the path of a
+//! socket file; the helper connects back for control messages and completion
 //! notifications. PCM and events use prepared shared memory. On Unix, host and remote startup
 //! takes a handle-transfer socket from stdin and restores null stdin before loading plugins.
 //! Standard output remains available to plugins and is never used for protocol messages.
@@ -38,8 +39,12 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+use interprocess::local_socket::GenericFilePath;
+#[cfg(not(target_os = "linux"))]
+use interprocess::local_socket::GenericNamespaced;
+use interprocess::local_socket::Stream;
 use interprocess::local_socket::prelude::*;
-use interprocess::local_socket::{GenericNamespaced, Stream};
 use plughost_core::internal::DiagnosticBuffer;
 use plughost_core::ipc::shared::transfer;
 use plughost_core::ipc::{
@@ -132,7 +137,12 @@ fn serve(mode: Mode, name: &str, token: u64) -> io::Result<()> {
         remote::enter();
         remote::input::install(mtm);
     }
-    let stream = Arc::new(Stream::connect(name.to_ns_name::<GenericNamespaced>()?)?);
+    // On Linux the application listens on a socket file in a directory only its user can enter.
+    #[cfg(target_os = "linux")]
+    let name = name.to_fs_name::<GenericFilePath>()?;
+    #[cfg(not(target_os = "linux"))]
+    let name = name.to_ns_name::<GenericNamespaced>()?;
+    let stream = Arc::new(Stream::connect(name)?);
     let receive = Connection(Arc::clone(&stream));
     let mut send = MessageWriter::new(Connection(stream));
     send.write(&Hello {

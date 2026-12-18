@@ -2,27 +2,69 @@
 use std::io;
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
+use interprocess::local_socket::GenericFilePath;
+#[cfg(not(target_os = "linux"))]
+use interprocess::local_socket::GenericNamespaced;
 use interprocess::local_socket::prelude::*;
-use interprocess::local_socket::{
-    GenericNamespaced, ListenerNonblockingMode, ListenerOptions, Stream,
-};
+use interprocess::local_socket::{ListenerNonblockingMode, ListenerOptions, Stream};
 
 #[cfg(unix)]
-pub(super) struct Listener(interprocess::local_socket::Listener);
+pub(super) struct Listener {
+    socket: interprocess::local_socket::Listener,
+    address: String,
+    // Declared after `socket`, so the socket file goes before its directory.
+    #[cfg(target_os = "linux")]
+    _directory: tempfile::TempDir,
+}
 
 #[cfg(unix)]
 impl Listener {
+    /// A socket named `name` that the helper reaches at [`Listener::address`]. On Linux a
+    /// namespaced name is an abstract socket, which any process in the network namespace can
+    /// connect to, so the socket is a file in a new directory that only this user can enter.
     pub fn new(name: &str) -> io::Result<Self> {
-        ListenerOptions::new()
-            .name(name.to_ns_name::<GenericNamespaced>()?)
+        #[cfg(target_os = "linux")]
+        let (directory, address) = {
+            use std::os::unix::fs::PermissionsExt;
+            let base = std::env::var_os("XDG_RUNTIME_DIR")
+                .map(std::path::PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .unwrap_or_else(std::env::temp_dir);
+            let directory = tempfile::Builder::new()
+                .prefix("plughost-")
+                .permissions(std::fs::Permissions::from_mode(0o700))
+                .tempdir_in(base)?;
+            let address = directory
+                .path()
+                .join(name)
+                .into_os_string()
+                .into_string()
+                .map_err(|_| io::Error::from(io::ErrorKind::InvalidFilename))?;
+            (directory, address)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let address = name.to_owned();
+        let socket = ListenerOptions::new()
+            .name(name_of(&address)?)
             .nonblocking(ListenerNonblockingMode::Accept)
-            .create_sync()
-            .map(Self)
+            .create_sync()?;
+        Ok(Self {
+            socket,
+            address,
+            #[cfg(target_os = "linux")]
+            _directory: directory,
+        })
+    }
+
+    /// What the helper connects to, given as its socket argument.
+    pub fn address(&self) -> &str {
+        &self.address
     }
 
     pub fn wait(&mut self, timeout: Duration) -> io::Result<bool> {
         use rustix::event::{PollFd, PollFlags, Timespec, poll};
-        let interprocess::local_socket::Listener::UdSocket(listener) = &self.0;
+        let interprocess::local_socket::Listener::UdSocket(listener) = &self.socket;
         let timeout = Timespec::try_from(timeout).map_err(io::Error::other)?;
         let mut descriptors = [PollFd::new(listener, PollFlags::IN)];
         match poll(&mut descriptors, Some(&timeout)) {
@@ -33,8 +75,19 @@ impl Listener {
     }
 
     pub fn accept(self) -> io::Result<Stream> {
-        self.0.accept()
+        self.socket.accept()
     }
+}
+
+/// The socket name the helper's socket argument stands for.
+#[cfg(target_os = "linux")]
+pub(super) fn name_of(address: &str) -> io::Result<interprocess::local_socket::Name<'_>> {
+    address.to_fs_name::<GenericFilePath>()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn name_of(address: &str) -> io::Result<interprocess::local_socket::Name<'_>> {
+    address.to_ns_name::<GenericNamespaced>()
 }
 
 #[cfg(target_os = "windows")]
@@ -58,6 +111,7 @@ mod windows {
         overlapped: Box<OVERLAPPED>,
         pending: bool,
         _event: OwnedHandle,
+        address: String,
     }
 
     impl Listener {
@@ -98,7 +152,13 @@ mod windows {
                 overlapped,
                 pending,
                 _event: event,
+                address: name.to_owned(),
             })
+        }
+
+        /// What the helper connects to, given as its socket argument.
+        pub fn address(&self) -> &str {
+            &self.address
         }
 
         pub fn wait(&mut self, timeout: Duration) -> io::Result<bool> {
@@ -170,7 +230,7 @@ mod tests {
         for _ in 0..3 {
             assert!(!listener.wait(Duration::ZERO).unwrap());
         }
-        let mut client = Stream::connect(name.to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
+        let mut client = Stream::connect(name_of(listener.address()).unwrap()).unwrap();
         client.write_all(b"hello").unwrap();
         assert!(listener.wait(Duration::from_secs(2)).unwrap());
         let mut server = listener.accept().unwrap();
@@ -189,8 +249,25 @@ mod tests {
         assert!(!listener.wait(Duration::ZERO).unwrap());
         drop(listener);
         let mut replacement = Listener::new(&name).unwrap();
-        let _client = Stream::connect(name.to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
+        let _client = Stream::connect(name_of(replacement.address()).unwrap()).unwrap();
         assert!(replacement.wait(Duration::from_secs(2)).unwrap());
         replacement.accept().unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_socket_is_a_file_only_its_user_can_reach_and_goes_once_connected() {
+        use std::os::unix::fs::PermissionsExt;
+        let name = format!("plughost-listener-test-{:016x}", super::super::random());
+        let mut listener = Listener::new(&name).unwrap();
+        let socket = std::path::PathBuf::from(listener.address());
+        let directory = socket.parent().unwrap().to_owned();
+        assert!(socket.exists());
+        let mode = std::fs::metadata(&directory).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        let _client = Stream::connect(name_of(listener.address()).unwrap()).unwrap();
+        assert!(listener.wait(Duration::from_secs(2)).unwrap());
+        listener.accept().unwrap();
+        assert!(!directory.exists());
     }
 }

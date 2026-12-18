@@ -210,7 +210,7 @@ fn main_thread_ticks_during_queued_requests() {
 
 #[test]
 fn a_helper_that_greets_and_exits_before_its_connection_is_seen_reports_its_hello() {
-    use interprocess::local_socket::{GenericNamespaced, Stream};
+    use interprocess::local_socket::Stream;
     use plughost_core::ipc::{Hello, MessageWriter};
     #[cfg(unix)]
     use std::os::unix::process::ExitStatusExt;
@@ -221,12 +221,12 @@ fn a_helper_that_greets_and_exits_before_its_connection_is_seen_reports_its_hell
     let timeout = Duration::from_secs(5);
     let listener = || {
         let name = format!("plughost-exit-test-{:016x}.sock", random());
-        (listener::Listener::new(&name).unwrap(), name)
+        listener::Listener::new(&name).unwrap()
     };
     // The helper connected, wrote its hello and closed its end as it exited.
     let greeted = |protocol, token_sent| {
-        let (listener, name) = listener();
-        let client = Stream::connect(name.to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
+        let listener = listener();
+        let client = Stream::connect(listener::name_of(listener.address()).unwrap()).unwrap();
         MessageWriter::new(&client)
             .write(&Hello {
                 protocol,
@@ -258,6 +258,6 @@ fn a_helper_that_greets_and_exits_before_its_connection_is_seen_reports_its_hell
     // A helper that greeted correctly and exited still crashed, as did one that never connected.
     let error = greeted(PROTOCOL_VERSION, token);
     assert!(crashed(&error), "{error:?}");
-    let error = exited(listener().0, token, status, timeout);
+    let error = exited(listener(), token, status, timeout);
     assert!(crashed(&error), "{error:?}");
 }

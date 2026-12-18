@@ -2,8 +2,12 @@
 //! No plugin behavior is mocked: this fixture exercises the process/protocol boundary itself.
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+use interprocess::local_socket::GenericFilePath;
+#[cfg(not(target_os = "linux"))]
+use interprocess::local_socket::GenericNamespaced;
+use interprocess::local_socket::Stream;
 use interprocess::local_socket::prelude::*;
-use interprocess::local_socket::{GenericNamespaced, Stream};
 use plughost::{
     AudioBusConfig, AudioInputRoute, AudioSource, BlockContext, Chain, Events, FailureKind,
     HostIdentity, Layout, PluginFormat, PluginRef, RoutedChainConfig, SampleFormat,
@@ -54,7 +58,12 @@ fn main() {
 
 fn peer(name: &str, token: u64) {
     let receiver = transfer::Receiver::take_from_stdin().unwrap();
-    let stream = Stream::connect(name.to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
+    // The application's socket is a file on Linux and a namespaced name elsewhere.
+    #[cfg(target_os = "linux")]
+    let name = name.to_fs_name::<GenericFilePath>().unwrap();
+    #[cfg(not(target_os = "linux"))]
+    let name = name.to_ns_name::<GenericNamespaced>().unwrap();
+    let stream = Stream::connect(name).unwrap();
     let mut read = MessageReader::new(&stream);
     let mut write = MessageWriter::new(&stream);
     write

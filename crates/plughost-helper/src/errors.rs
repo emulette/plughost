@@ -1,6 +1,6 @@
 use std::io::Write;
 
-pub const USAGE: &str = "usage: <scan|host> <socket name> <hexadecimal token> <parent pid>";
+pub const USAGE: &str = "usage: <scan|host> <socket> <hexadecimal token> <parent pid>";
 #[cfg(unix)]
 pub const PROCESS_SCOPE: &str =
     "the helper must run in its own process group with its application parent";

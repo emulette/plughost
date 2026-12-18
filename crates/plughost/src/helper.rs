@@ -156,7 +156,7 @@ impl Helper {
                 Mode::Host => "host",
                 Mode::Remote => "remote",
             })
-            .arg(&name)
+            .arg(listener.address())
             .arg(format!("{token:x}"))
             .arg(std::process::id().to_string())
             .envs(environment.iter().map(|(name, value)| (name, value)))
