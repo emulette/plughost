@@ -1,5 +1,8 @@
 use std::io::Write;
 
+#[cfg(unix)]
+pub(crate) const PROCESS_SCOPE: &str =
+    "the helper must run in its own process group with its application parent";
 pub(crate) const CONNECT: &str = "the helper lost its connection to the application";
 pub(crate) const WRONG_MODE: &str = "the request does not belong to this helper mode";
 #[cfg(target_os = "macos")]

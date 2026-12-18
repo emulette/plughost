@@ -39,6 +39,9 @@ plughost-formats.workspace = true
 libc.workspace = true
 rustix = { workspace = true, features = ["process"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true, features = ["event"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true
 objc2.workspace = true
