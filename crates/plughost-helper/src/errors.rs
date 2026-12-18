@@ -95,7 +95,7 @@ pub const REALTIME_TIME_CONSTRAINT: &str =
 #[cfg(target_os = "macos")]
 pub const REALTIME_WORKGROUP: &str = "the realtime worker could not join a workgroup interval";
 #[cfg(target_os = "linux")]
-pub const REALTIME_SCHEDULE: &str = "the realtime worker has no realtime scheduling on this platform and runs at its default priority";
+pub const REALTIME_SCHEDULE: &str = "the realtime worker got a realtime policy neither from RLIMIT_RTPRIO nor from rtkit and runs at its default priority";
 #[cfg(windows)]
 pub const REALTIME_MMCSS: &str =
     "the realtime worker could not join the MMCSS Pro Audio task and runs at its default priority";
