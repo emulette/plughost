@@ -83,9 +83,7 @@ impl Module {
             binary.exit();
             return Err(Vst3Error::NoFactory.into());
         };
-        let host = ComWrapper::new(HostApplication {
-            name: identity.name.clone(),
-        });
+        let host = ComWrapper::new(HostApplication::new(identity.name.clone()));
         // The host application is an `FUnknown`, so the context is always there.
         if let (Some(factory3), Some(context)) = (
             factory.cast::<IPluginFactory3>(),
@@ -106,6 +104,12 @@ impl Module {
     /// The bundle or module path used to load this factory.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The run loop of the context the factory was given.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn run_loop(&self) -> &super::run_loop::RunLoop {
+        &self._host.run_loop
     }
 
     pub(crate) fn factory(&self) -> &ComPtr<IPluginFactory> {
@@ -271,6 +275,8 @@ struct ClassInfo {
 
 impl Drop for Module {
     fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        self._host.run_loop.clear();
         // SAFETY: the factory is released before the module's exit function and not used again.
         unsafe { ManuallyDrop::drop(&mut self.factory) };
         self.binary.exit();

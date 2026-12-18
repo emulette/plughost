@@ -618,9 +618,16 @@ impl HostedPlugin for Plugin {
 
     /// Serves what the controller needs from the owning thread: values the processing thread
     /// handed back, the controllers queued for its MIDI learn, and new MIDI controller
-    /// assignments and note expressions after it reports them. Call it regularly from that
+    /// assignments and note expressions after it reports them; on Linux, also the timers and
+    /// descriptor handlers it registered with the host's run loop. Call it regularly from that
     /// thread.
     fn idle(&mut self) {
+        #[cfg(target_os = "linux")]
+        {
+            let now = std::time::Instant::now();
+            self._host.run_loop.serve(now);
+            self._module.run_loop().serve(now);
+        }
         self.sync_controller();
         if let Some(learn) = &self.midi_learn {
             learn.deliver();

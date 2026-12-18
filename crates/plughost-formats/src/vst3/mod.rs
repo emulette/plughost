@@ -16,6 +16,8 @@ mod note_expression;
 mod parameter_cache;
 mod plugin;
 mod preset;
+#[cfg(target_os = "linux")]
+mod run_loop;
 mod uid;
 
 pub use engine::Processor;
