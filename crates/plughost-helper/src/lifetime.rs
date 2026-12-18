@@ -1,7 +1,33 @@
 //! Parent death and connection loss must not depend on a responsive plugin/main thread.
 use std::io;
 
-#[cfg(unix)]
+/// Waits on a pidfd of the parent, which becomes readable when the parent ends and, unlike its
+/// PID, cannot come to name another process.
+#[cfg(target_os = "linux")]
+pub fn watch_parent(parent: u32) -> io::Result<()> {
+    use rustix::event::{PollFd, PollFlags, poll};
+    use rustix::process::{Pid, PidfdFlags, getpgrp, getpid, getppid, pidfd_open};
+    let scope = || io::Error::other(crate::errors::PROCESS_SCOPE);
+    let parent = i32::try_from(parent)
+        .ok()
+        .and_then(Pid::from_raw)
+        .ok_or_else(scope)?;
+    // Opened before the checks below: a parent that ends after them still wakes the wait.
+    let pidfd = pidfd_open(parent, PidfdFlags::empty())?;
+    if getpgrp() != getpid() || getppid() != Some(parent) {
+        return Err(scope());
+    }
+    std::thread::spawn(move || {
+        let mut descriptors = [PollFd::new(&pidfd, PollFlags::IN)];
+        // Only an interruption retries: any other result is the parent's end, or a wait that
+        // can no longer see it, and a helper must not outlive its application.
+        while let Err(rustix::io::Errno::INTR) = poll(&mut descriptors, None) {}
+        disconnected();
+    });
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
 pub fn watch_parent(parent: u32) -> io::Result<()> {
     use rustix::process::{getpgrp, getpid, getppid};
     if getpgrp() != getpid() || getppid().map(|pid| pid.as_raw_pid() as u32) != Some(parent) {
