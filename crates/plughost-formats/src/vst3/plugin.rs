@@ -87,9 +87,7 @@ impl Plugin {
     ) -> Result<Plugin, crate::Error> {
         identity.validate()?;
         let (cid, info) = module.find_class(class_id)?;
-        let host = ComWrapper::new(HostApplication {
-            name: identity.name.clone(),
-        });
+        let host = ComWrapper::new(HostApplication::new(identity.name.clone()));
         let instance = Instance::create(module, &cid, &host)?;
         let midi_learn = MidiLearn::new(&instance.controller);
         Ok(Plugin {
@@ -606,9 +604,16 @@ impl Plugin {
 
     /// Serves what the controller needs from the owning thread: values the processing thread
     /// handed back, the controllers queued for its MIDI learn, and new MIDI controller
-    /// assignments and note expressions after it reports them. Call it regularly from that
+    /// assignments and note expressions after it reports them; on Linux, also the timers and
+    /// descriptor handlers it registered with the host's run loop. Call it regularly from that
     /// thread.
     pub(crate) fn idle(&mut self) {
+        #[cfg(target_os = "linux")]
+        {
+            let now = std::time::Instant::now();
+            self._host.run_loop.serve(now);
+            self._module.run_loop().serve(now);
+        }
         self.sync_controller();
         if let Some(learn) = &self.midi_learn {
             learn.deliver();
@@ -660,6 +665,10 @@ impl Drop for Plugin {
         // Terminates the instance while its module is still loaded; processors still held on
         // other threads now fail with Vst3Error::Closed.
         engine.instance = None;
+        drop(engine);
+        // Releases what the terminated plugin left registered while its module is still loaded.
+        #[cfg(target_os = "linux")]
+        self._host.run_loop.clear();
     }
 }
 

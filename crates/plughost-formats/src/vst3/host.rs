@@ -49,10 +49,29 @@ pub(crate) fn wide_string(chars: &[TChar]) -> String {
 
 pub(crate) struct HostApplication {
     pub name: String,
+    #[cfg(target_os = "linux")]
+    pub run_loop: super::run_loop::RunLoop,
+}
+
+impl HostApplication {
+    pub fn new(name: String) -> HostApplication {
+        HostApplication {
+            name,
+            #[cfg(target_os = "linux")]
+            run_loop: super::run_loop::RunLoop::default(),
+        }
+    }
 }
 
 impl Class for HostApplication {
+    #[cfg(not(target_os = "linux"))]
     type Interfaces = (IHostApplication, IPlugInterfaceSupport);
+    #[cfg(target_os = "linux")]
+    type Interfaces = (
+        IHostApplication,
+        IPlugInterfaceSupport,
+        vst3::Steinberg::Linux::IRunLoop,
+    );
 }
 
 /// Whether the host calls the plugin interface `iid`, which plugins may ask before relying on it.

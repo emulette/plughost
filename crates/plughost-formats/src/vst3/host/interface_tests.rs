@@ -14,9 +14,7 @@ fn supported(host: &ComWrapper<HostApplication>, iid: &[u8; 16]) -> tresult {
 
 #[test]
 fn every_plugin_interface_the_host_calls_is_reported_as_supported() {
-    let host = ComWrapper::new(HostApplication {
-        name: String::new(),
-    });
+    let host = ComWrapper::new(HostApplication::new(String::new()));
     for iid in [
         IComponent::IID,
         IAudioProcessor::IID,
