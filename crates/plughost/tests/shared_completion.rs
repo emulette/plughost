@@ -55,10 +55,10 @@ fn main() {
     }
 }
 
-/// Connects to the application's socket `name`, as the helper does: a file on macOS, a named pipe
-/// on Windows.
+/// Connects to the application's socket `name`, as the helper does: a file on macOS and Linux, a
+/// named pipe on Windows.
 fn connect(name: &str) -> Stream {
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     let name = name
         .to_fs_name::<interprocess::local_socket::GenericFilePath>()
         .unwrap();

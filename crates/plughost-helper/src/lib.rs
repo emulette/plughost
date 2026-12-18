@@ -129,7 +129,7 @@ fn serve(mode: Mode, name: &std::ffi::OsStr, token: u64) -> io::Result<()> {
         remote::enter();
         remote::input::install(mtm);
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     let name = name.to_fs_name::<interprocess::local_socket::GenericFilePath>()?;
     #[cfg(target_os = "windows")]
     let name = name.to_ns_name::<interprocess::local_socket::GenericNamespaced>()?;

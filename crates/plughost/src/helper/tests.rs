@@ -258,7 +258,7 @@ fn a_helper_that_greets_and_exits_before_its_connection_is_seen_reports_its_hell
     assert!(crashed(&error), "{error:?}");
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[test]
 fn a_helper_is_given_its_token_on_standard_input_and_not_in_its_arguments() {
     use std::os::unix::fs::PermissionsExt;

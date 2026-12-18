@@ -35,15 +35,15 @@ const DIRECTORY_ATTEMPTS: usize = 8;
 
 #[cfg(unix)]
 impl Listener {
-    /// A listener on a socket in a new directory of the temporary directory. The names are short
+    /// A listener on a socket in a new directory of the base directory. The names are short
     /// because a socket's path takes at most 104 bytes on macOS, and the temporary directory
     /// takes about 50 of them, more in a sandboxed application's container.
     pub(super) fn new() -> io::Result<Self> {
         use std::os::unix::fs::DirBuilderExt;
+        let base = base();
         let mut attempt = 0;
         let directory = loop {
-            let directory =
-                std::env::temp_dir().join(format!("plughost-{:08x}", super::random() as u32));
+            let directory = base.join(format!("plughost-{:08x}", super::random() as u32));
             // Made only by this listener, so no other user can have put anything in it, and only
             // the user opens it: 0700 holds whatever the umask, which can only take bits away.
             match std::fs::DirBuilder::new().mode(0o700).create(&directory) {
@@ -104,6 +104,21 @@ impl Listener {
     pub(super) fn accept(self) -> io::Result<Stream> {
         self.listener.accept()
     }
+}
+
+/// Where the listener makes its directory: on Linux the user's runtime directory, which only the
+/// user enters and the system empties as the user logs out, when `XDG_RUNTIME_DIR` names it with
+/// an absolute path, as the XDG Base Directory specification has a relative one ignored; the
+/// temporary directory otherwise.
+#[cfg(unix)]
+fn base() -> std::path::PathBuf {
+    #[cfg(target_os = "linux")]
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from)
+        && runtime.is_absolute()
+    {
+        return runtime;
+    }
+    std::env::temp_dir()
 }
 
 /// Removes the socket and its directory, so neither outlives the helper's start. One left by an
