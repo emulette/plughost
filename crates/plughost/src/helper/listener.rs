@@ -117,7 +117,7 @@ mod windows {
     impl Listener {
         pub fn new(name: &str) -> io::Result<Self> {
             let socket = ListenerOptions::new()
-                .name(name.to_ns_name::<GenericNamespaced>()?)
+                .name(name_of(name)?)
                 .nonblocking(ListenerNonblockingMode::Neither)
                 .create_sync()?;
             let interprocess::local_socket::Listener::NamedPipe(socket) = socket;
