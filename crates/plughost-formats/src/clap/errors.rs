@@ -11,7 +11,7 @@ use crate::errors::{
 };
 use plughost_core::messages::{
     SOUND_AFTER_SLEEP, STATE_MISMATCH, TAIL_WITHOUT_EXTENSION, UNCONVERTIBLE_OUTPUT_EVENTS,
-    UNDELIVERED_SYSTEM_MESSAGES, UNKNOWN_EVENT_PORT,
+    UNDELIVERED_SYSTEM_MESSAGES, UNDELIVERED_UMP, UNKNOWN_EVENT_PORT,
 };
 
 const AUDIO_METADATA: &str = "the CLAP plugin returned invalid audio bus metadata";
@@ -53,6 +53,12 @@ pub(crate) fn unconvertible_output_events(count: u64) -> String {
 /// last report.
 pub(crate) fn undelivered_system_messages(count: u64) -> String {
     format!("{UNDELIVERED_SYSTEM_MESSAGES} {count}")
+}
+
+/// The diagnostic for packets sent to note ports that take them in no form since the last
+/// report.
+pub(crate) fn undelivered_ump(count: u64) -> String {
+    format!("{UNDELIVERED_UMP} {count}")
 }
 
 /// The diagnostic for blocks whose process status the plugin did not keep to since the last

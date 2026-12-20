@@ -141,7 +141,7 @@ impl Processor {
                 input_events_buffer.parameter(offset, id, value);
             }
         }
-        let mut undelivered_system = 0;
+        let (mut undelivered_system, mut undelivered_ump) = (0, 0);
         // The MPE state the block's events change becomes the state once the plugin processed it.
         if let Some(converter) = prepared.mpe.as_mut() {
             converter.begin();
@@ -167,9 +167,32 @@ impl Processor {
                     .mpe
                     .as_mut()
                     .is_some_and(|converter| converter.convert(&event, expanded));
-            // A bend or an expression without an ID becomes one event per note it reaches.
-            if (if converted { expanded.len() } else { 1 }) > input_events_buffer.room() {
+            // A bend or an expression without an ID becomes one event per note it reaches, a
+            // packet up to four MIDI messages, and system exclusive data a packet per six bytes.
+            let needed = if converted {
+                expanded.len()
+            } else {
+                input_events::InputBuffer::needed(&event, dialects)
+            };
+            if needed > input_events_buffer.room() {
                 return Err(ClapError::Input(plughost_core::InputError::EventCapacity));
+            }
+            if let plughost_core::EventData::NoteParameter(change) = event.data {
+                let parameter = prepared.parameters.get(change.id).ok_or(ClapError::Input(
+                    plughost_core::InputError::UnknownParameter { id: change.id },
+                ))?;
+                let value = parameter
+                    .info
+                    .note_change_value(&change)
+                    .map_err(ClapError::Input)?;
+                let plain = if change.modulation {
+                    parameter.plain_amount(value)
+                } else {
+                    parameter.plain(value)
+                }
+                .ok_or(ClapError::ParameterResult)?;
+                input_events_buffer.note_parameter(&event, parameter.native, plain);
+                continue;
             }
             if converted {
                 for event in expanded.iter() {
@@ -180,7 +203,10 @@ impl Processor {
             if input_events::InputBuffer::drops_system_message(&event, dialects) {
                 undelivered_system += 1;
             }
-            input_events_buffer.note(&event, dialects);
+            let delivered = input_events_buffer.note(&event, dialects);
+            if !delivered && matches!(event.data, plughost_core::EventData::Ump(_)) {
+                undelivered_ump += 1;
+            }
         }
         input_events_buffer.sort();
         let parameter_events =
@@ -223,9 +249,10 @@ impl Processor {
         let mut output_events = OutputEvents::from_buffer(&mut output_events_buffer);
         let steady_time = prepared.steady_time;
         // The block goes to the plugin now; its dropped system messages do not.
-        if undelivered_system > 0 {
+        if undelivered_system > 0 || undelivered_ump > 0 {
             started.access_shared_handler(|shared| {
-                shared.add_undelivered_system_messages(undelivered_system)
+                shared.add_undelivered_system_messages(undelivered_system);
+                shared.add_undelivered_ump(undelivered_ump);
             });
         }
         // Whether the plugin gets nothing new but its input: no events and no edits.

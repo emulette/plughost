@@ -5,8 +5,10 @@
 //! first note port's voices minus the second's. MIDI control change 7 and the system exclusive
 //! message `F0 7D 01 vv F7` set the volume to `vv / 127`. Both CLAP note ports take CLAP and MIDI
 //! note events, with tuning and pressure note expressions. Note ons for keys 0 to 2 drive the CLAP
-//! editor instead of sounding. The CLAP side returns `CLAP_PROCESS_SLEEP` while no voice sounds.
-//! The VST3 side plays notes, tuning and poly pressure on two event buses.
+//! editor instead of sounding. The CLAP side has one parameter, the level, which it takes for every
+//! note and for single notes by note ID or key, as a value and as a modulation; it returns
+//! `CLAP_PROCESS_SLEEP` while no voice sounds. The VST3 side plays notes, tuning and poly pressure
+//! on two event buses.
 
 mod errors;
 mod gui;
@@ -18,7 +20,9 @@ mod vst3_enums;
 use voices::{Expression, PORTS, Target, Voices};
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::ffi::CStr;
+use std::fmt::Write as _;
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use clack_extensions::audio_ports::{
     AudioPortFlags, AudioPortInfo, AudioPortInfoWriter, AudioPortType, PluginAudioPorts,
@@ -29,16 +33,23 @@ use clack_extensions::note_ports::{
     NoteDialect, NoteDialects, NotePortInfo, NotePortInfoWriter, PluginNotePorts,
     PluginNotePortsImpl,
 };
+use clack_extensions::params::{
+    ParamDisplayWriter, ParamInfo, ParamInfoFlags, ParamInfoWriter, PluginAudioProcessorParams,
+    PluginMainThreadParams, PluginParams,
+};
 use clack_plugin::events::Pckn;
 use clack_plugin::events::event_types::NoteExpressionType;
 use clack_plugin::events::spaces::CoreEventSpace;
 use clack_plugin::plugin::features::{INSTRUMENT, STEREO, SYNTHESIZER};
 use clack_plugin::prelude::*;
+use clack_plugin::utils::Cookie;
 
 const ID: &str = "com.studio.plughost.test-synth";
 const NAME: &str = "plughost test synth";
 const VOLUME_CONTROLLER: u8 = 7;
 const SUSTAIN_CONTROLLER: u8 = 64;
+/// The level parameter's ID.
+const LEVEL: u32 = 0;
 
 pub struct TestSynth;
 
@@ -51,6 +62,7 @@ impl Plugin for TestSynth {
         builder
             .register::<PluginAudioPorts>()
             .register::<PluginNotePorts>()
+            .register::<PluginParams>()
             .register::<PluginGui>();
     }
 }
@@ -60,6 +72,14 @@ pub struct Shared<'a> {
     gui: Option<HostGui>,
     /// An editor request from the audio thread, served on the main thread.
     editor_request: AtomicU8,
+    /// The level for every note, as `f64` bits.
+    level: AtomicU64,
+}
+
+impl Shared<'_> {
+    fn level(&self) -> f64 {
+        f64::from_bits(self.level.load(Ordering::Relaxed))
+    }
 }
 
 impl<'a> PluginShared<'a> for Shared<'a> {}
@@ -74,6 +94,7 @@ impl DefaultPluginFactory for TestSynth {
             host,
             gui: host.get_extension(),
             editor_request: AtomicU8::new(0),
+            level: AtomicU64::new(1f64.to_bits()),
         })
     }
 
@@ -140,6 +161,13 @@ impl PluginNotePortsImpl for MainThread<'_> {
 }
 
 enum Action {
+    /// The level of the voices a target addresses, or of every voice, as a value or a
+    /// modulation.
+    Level {
+        target: Option<Target>,
+        value: f64,
+        modulation: bool,
+    },
     On(Target, f64),
     Off(Target),
     Expression(Target, Expression),
@@ -165,6 +193,16 @@ impl Voice<'_> {
             Action::Expression(target, expression) => self.voices.expression(target, &expression),
             Action::Volume(volume) => self.voices.set_volume(volume),
             Action::Sustain(down) => self.voices.set_sustain(down),
+            Action::Level {
+                target,
+                value,
+                modulation,
+            } => {
+                if target.is_none() && !modulation {
+                    self.shared.level.store(value.to_bits(), Ordering::Relaxed);
+                }
+                self.voices.set_level(target, value, modulation);
+            }
         }
     }
 }
@@ -192,7 +230,26 @@ fn midi_target(port: usize, status: u8, key: u8) -> Target {
 
 fn action(event: &UnknownEvent) -> Option<Action> {
     let editor = |key: u16| Some(Action::Editor(key as u8 + gui::HIDE));
+    // A change for every note, or the voices a note address names.
+    let level = |pckn: Pckn, value: f64, modulation: bool| {
+        let target = if pckn.matches_all() {
+            None
+        } else {
+            Some(target(pckn)?)
+        };
+        Some(Action::Level {
+            target,
+            value,
+            modulation,
+        })
+    };
     match event.as_core_event()? {
+        CoreEventSpace::ParamValue(value) if value.param_id()?.get() == LEVEL => {
+            level(value.pckn(), value.value(), false)
+        }
+        CoreEventSpace::ParamMod(modulation) if modulation.param_id()?.get() == LEVEL => {
+            level(modulation.pckn(), modulation.amount(), true)
+        }
         CoreEventSpace::NoteOn(on) => {
             let target = target(on.pckn())?;
             if target.key.is_some_and(|key| key < 3) {
@@ -254,10 +311,9 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, MainThread<'a>> for Voice<'a> {
         shared: &'a Shared<'a>,
         config: PluginAudioConfiguration,
     ) -> Result<Self, PluginError> {
-        Ok(Voice {
-            shared,
-            voices: Voices::new(config.sample_rate),
-        })
+        let mut voices = Voices::new(config.sample_rate);
+        voices.set_level(None, shared.level(), false);
+        Ok(Voice { shared, voices })
     }
 
     fn process(
@@ -297,6 +353,72 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, MainThread<'a>> for Voice<'a> {
 
     fn reset(&mut self) {
         self.voices.reset();
+    }
+}
+
+impl PluginMainThreadParams for MainThread<'_> {
+    fn count(&self) -> u32 {
+        1
+    }
+
+    fn get_info(&self, index: u32, writer: &mut ParamInfoWriter) {
+        if index == 0 {
+            writer.set(&ParamInfo {
+                id: ClapId::new(LEVEL),
+                flags: ParamInfoFlags::IS_AUTOMATABLE
+                    | ParamInfoFlags::IS_AUTOMATABLE_PER_NOTE_ID
+                    | ParamInfoFlags::IS_AUTOMATABLE_PER_KEY
+                    | ParamInfoFlags::IS_MODULATABLE
+                    | ParamInfoFlags::IS_MODULATABLE_PER_NOTE_ID
+                    | ParamInfoFlags::IS_MODULATABLE_PER_KEY,
+                cookie: Cookie::empty(),
+                name: b"Level",
+                module: b"",
+                min_value: 0.0,
+                max_value: 1.0,
+                default_value: 1.0,
+            });
+        }
+    }
+
+    fn get_value(&self, id: ClapId) -> Option<f64> {
+        (id.get() == LEVEL).then(|| self.shared.level())
+    }
+
+    fn value_to_text(
+        &self,
+        _id: ClapId,
+        value: f64,
+        writer: &mut ParamDisplayWriter,
+    ) -> std::fmt::Result {
+        write!(writer, "{value}")
+    }
+
+    fn text_to_value(&self, _id: ClapId, text: &CStr) -> Option<f64> {
+        text.to_str().ok()?.parse().ok()
+    }
+
+    fn flush(&self, input: &InputEvents, _output: &mut OutputEvents) {
+        for event in input {
+            if let Some(CoreEventSpace::ParamValue(value)) = event.as_core_event()
+                && value.param_id().is_some_and(|id| id.get() == LEVEL)
+                && value.pckn().matches_all()
+            {
+                self.shared
+                    .level
+                    .store(value.value().to_bits(), Ordering::Relaxed);
+            }
+        }
+    }
+}
+
+impl PluginAudioProcessorParams for Voice<'_> {
+    fn flush(&mut self, input: &InputEvents, _output: &mut OutputEvents) {
+        for event in input {
+            if let Some(action @ Action::Level { .. }) = action(event) {
+                self.apply(action);
+            }
+        }
     }
 }
 

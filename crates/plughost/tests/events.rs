@@ -162,16 +162,17 @@ fn event_ports_describe_native_buses_in_order() {
             .into_iter()
             .map(|port: EventPortInfo| (port.direction, port.index, port.name))
             .collect();
-        assert_eq!(
-            ports,
-            [
-                (AudioDirection::Input, 0, "Notes".to_owned()),
-                (AudioDirection::Input, 1, "Octave notes".to_owned()),
-                (AudioDirection::Input, 2, "Expressions".to_owned()),
-                (AudioDirection::Output, 0, "Notes out".to_owned()),
-            ],
-            "{format:?}"
-        );
+        let mut expected = vec![
+            (AudioDirection::Input, 0, "Notes".to_owned()),
+            (AudioDirection::Input, 1, "Octave notes".to_owned()),
+            (AudioDirection::Input, 2, "Expressions".to_owned()),
+        ];
+        // The CLAP fixture has a fourth input, which takes MIDI 2.0 only.
+        if format == PluginFormat::Clap {
+            expected.push((AudioDirection::Input, 3, "MIDI 2.0".to_owned()));
+        }
+        expected.push((AudioDirection::Output, 0, "Notes out".to_owned()));
+        assert_eq!(ports, expected, "{format:?}");
     }
 }
 
@@ -188,14 +189,15 @@ fn event_ports_tell_where_note_expressions_and_mpe_arrive() {
             .collect()
     };
     use Support::{Supported, Unknown, Unsupported};
-    // The CLAP routing fixture's first input takes plain MIDI, its second MIDI with MPE, and its
-    // third CLAP notes.
+    // The CLAP routing fixture's first input takes plain MIDI, its second MIDI with MPE, its
+    // third CLAP notes, and its fourth MIDI 2.0.
     assert_eq!(
         inputs(routing(PluginFormat::Clap)),
         [
             (Unsupported, Unsupported),
             (Unsupported, Supported),
-            (Supported, Unsupported)
+            (Supported, Unsupported),
+            (Unsupported, Unsupported)
         ]
     );
     // Its VST3 controller lists no note expressions, and VST3 declares no MPE.
@@ -831,14 +833,15 @@ fn system_messages_reach_clap_midi_ports_and_its_output_at_their_offsets() {
         .into_iter()
         .map(|port| (port.direction, port.system))
         .collect();
-    // The first input takes MIDI, the second MIDI with MPE, and the third CLAP notes only; the
-    // output sends MIDI and CLAP notes.
+    // The first input takes MIDI, the second MIDI with MPE, the third CLAP notes only, and the
+    // fourth MIDI 2.0, which carries system messages too; the output sends all three.
     assert_eq!(
         system,
         [
             (AudioDirection::Input, Support::Supported),
             (AudioDirection::Input, Support::Supported),
             (AudioDirection::Input, Support::Unsupported),
+            (AudioDirection::Input, Support::Supported),
             (AudioDirection::Output, Support::Supported),
         ]
     );
@@ -1613,4 +1616,66 @@ fn events_waiting_beside_the_output_audio_outlast_two_replacements_before_a_bloc
         aligned_block(&mut chain, &silent, &Events::new()).2,
         [Events::from_iter([Event::note_off(0, 0, 72, 0)])]
     );
+}
+
+/// The count in each diagnostic about packets that were not delivered.
+fn undelivered_packets(chain: &mut Chain) -> Vec<u64> {
+    let prefix = plughost_core::messages::UNDELIVERED_UMP;
+    chain
+        .take_diagnostics()
+        .unwrap()
+        .records
+        .into_iter()
+        .filter_map(|record| record.message.strip_prefix(prefix)?.trim().parse().ok())
+        .collect()
+}
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn a_clap_midi_2_0_port_takes_packets_as_they_are_and_midi_1_0_translated() {
+    let (mut chain, mut config) = routing_chain(PluginFormat::Clap, false);
+    let inputs = ports(&mut chain, 0, AudioDirection::Input);
+    let support: Vec<_> = chain
+        .event_ports(0)
+        .unwrap()
+        .into_iter()
+        .map(|port| port.ump)
+        .collect();
+    assert_eq!(
+        support,
+        [
+            Support::Unsupported,
+            Support::Unsupported,
+            Support::Unsupported,
+            Support::Supported,
+            Support::Supported
+        ]
+    );
+    // The first external input reaches the MIDI port, the second the MIDI 2.0 one.
+    config.slots[0].events.inputs = vec![
+        EventInputRoute::new(inputs[0], EventSource::External { port: 0 }),
+        EventInputRoute::new(inputs[3], EventSource::External { port: 1 }),
+    ];
+    chain.prepare_audio(&config).unwrap();
+    let _ = chain.take_diagnostics().unwrap();
+    // A 128-bit packet on group 7, a MIDI 2.0 note on with a velocity MIDI 1.0 has not, and a
+    // MIDI 1.0 control change; then a packet of group 5 for the MIDI port, which it cannot take.
+    let wide = [0x5700_1234, 1, 2, 3];
+    let note = [0x4090_3C00, 0x0123_0000, 0, 0];
+    let events = Events::from_iter([
+        Event::new(0, EventData::Ump(wide)).on_port(1),
+        Event::new(1, EventData::Ump(note)).on_port(1),
+        Event::control_change(2, 0, 7, 127).on_port(1),
+        Event::new(3, EventData::Ump([0x4590_3C00, 0xFFFF_0000, 0, 0])),
+    ]);
+    let (_, produced) = run(&mut chain, &config, 64, &events).unwrap();
+    assert_eq!(
+        produced,
+        [
+            Event::new(0, EventData::Ump(wide)),
+            Event::new(1, EventData::Ump(note)),
+            Event::new(2, EventData::Ump([0x40B0_0700, u32::MAX, 0, 0])),
+        ]
+    );
+    assert_eq!(undelivered_packets(&mut chain), [1]);
 }

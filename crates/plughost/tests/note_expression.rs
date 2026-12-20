@@ -7,7 +7,8 @@ use std::f64::consts::TAU;
 
 use plughost::{
     AudioDirection, BlockContext, Chain, Event, EventData, EventInputRoute, EventSource, Events,
-    ExpressionKind, Layout, Note, NoteExpression, PluginFormat, RoutedChainConfig, SlotEventConfig,
+    ExpressionKind, Layout, Note, NoteExpression, NoteParameter, PluginFormat, RoutedChainConfig,
+    SlotEventConfig,
 };
 
 mod support;
@@ -394,4 +395,40 @@ fn a_first_slot_native_event_overflow_is_rejected_without_advancing() {
     let (retried, _) = run(&mut chain, &config, &Events::new());
     assert_eq!(retried, run(&mut reference, &config, &Events::new()).0);
     assert!(retried.iter().any(|&sample| sample != 0.0));
+}
+
+#[test]
+#[ignore = "needs helper and synth fixtures (.ps1 or .sh build scripts)"]
+fn a_note_parameter_changes_the_level_of_the_note_it_addresses_only() {
+    let mut chain = spawn(&[synth(PluginFormat::Clap)]);
+    let level = chain
+        .parameters(0)
+        .unwrap()
+        .into_iter()
+        .find(|(parameter, _)| parameter.id == 0)
+        .unwrap()
+        .0;
+    assert!(level.flags.note_modulation.note_id && level.flags.note_automation.key);
+    let config = chain
+        .main_bus_config(SAMPLE_RATE, FRAMES, Layout::None, &[Layout::Stereo])
+        .unwrap();
+    chain.prepare_audio(&config).unwrap();
+    // The second of two notes on one key modulated down by half its level plays as at half its
+    // velocity, and the first as it is.
+    let halved = NoteParameter::modulation(0, 0, KEY, -0.5).with_note_id(2);
+    let events = Events::from_iter([
+        note_on(0, 1, 0.5),
+        note_on(0, 2, 0.5),
+        Event::new(0, EventData::NoteParameter(halved)),
+        note_off(256, 1),
+        note_off(256, 2),
+    ]);
+    let (output, _) = run(&mut chain, &config, &events);
+    let equivalent = Events::from_iter([
+        note_on(0, 1, 0.5),
+        note_on(0, 2, 0.25),
+        note_off(256, 1),
+        note_off(256, 2),
+    ]);
+    assert_plays(&output, &equivalent, "modulated");
 }

@@ -8,7 +8,7 @@ use clack_plugin::events::{Match, Pckn};
 impl PluginNotePortsImpl for MainThread<'_> {
     fn count(&self, input: bool) -> u32 {
         if input {
-            crate::EVENT_INPUTS
+            crate::CLAP_EVENT_INPUTS
         } else if COUNTS.load(std::sync::atomic::Ordering::Relaxed) {
             u32::MAX
         } else {
@@ -50,11 +50,12 @@ impl PluginNotePortsImpl for MainThread<'_> {
             (true, 0) => b"Notes",
             (true, 1) => b"Octave notes",
             (true, 2) => b"Expressions",
+            (true, 3) => b"MIDI 2.0",
             _ => return,
         };
         // The second input takes MIDI with MPE only, as MPE controllers' ports do, or CLAP notes
-        // too in the `routing-mpe` bundle; the third takes CLAP notes only, and the output sends
-        // both.
+        // too in the `routing-mpe` bundle; the third takes CLAP notes only, the fourth MIDI 2.0
+        // only, and the output sends all three.
         let mpe = MPE_VARIANT.load(std::sync::atomic::Ordering::Relaxed);
         let (supported_dialects, preferred_dialect) = match (input, index) {
             (true, 1) if mpe => (
@@ -63,7 +64,11 @@ impl PluginNotePortsImpl for MainThread<'_> {
             ),
             (true, 1) => (NoteDialects::MIDI_MPE, NoteDialect::MidiMpe),
             (true, 2) => (NoteDialects::CLAP, NoteDialect::Clap),
-            (false, _) => (NoteDialects::MIDI | NoteDialects::CLAP, NoteDialect::Midi),
+            (true, 3) => (NoteDialects::MIDI2, NoteDialect::Midi2),
+            (false, _) => (
+                NoteDialects::MIDI | NoteDialects::CLAP | NoteDialects::MIDI2,
+                NoteDialect::Midi,
+            ),
             _ => (NoteDialects::MIDI, NoteDialect::Midi),
         };
         writer.set(&NotePortInfo {
@@ -75,7 +80,8 @@ impl PluginNotePortsImpl for MainThread<'_> {
     }
 }
 
-/// Moves input events to output port 0. CLAP note events and note expressions leave unchanged.
+/// Moves input events to output port 0. CLAP note events, note expressions and MIDI 2.0 packets
+/// leave unchanged.
 /// MIDI song position, clock, start, continue and stop, and the sustain and sostenuto pedals,
 /// leave as they came; MIDI notes leave transposed by [`crate::transpose`], each note on with
 /// controller `KEY_CONTROLLER` carrying its input key. System exclusive messages are echoed. With
@@ -100,6 +106,9 @@ pub(super) fn route(input: &InputEvents, output: &mut OutputEvents, frames: u32)
             }
             Some(CoreEventSpace::NoteChoke(choke)) => {
                 let _ = output.try_push(choke.with_pckn(output_port(choke.pckn())));
+            }
+            Some(CoreEventSpace::Midi2(packet)) => {
+                let _ = output.try_push(packet.with_port_index(0));
             }
             Some(CoreEventSpace::Midi(midi)) => {
                 let time = midi.header().time();

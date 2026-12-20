@@ -1,14 +1,21 @@
 //! Owned, bounded standard input events; Clack supplies the native list callbacks.
 use super::*;
 use clack_host::events::event_types::{
-    MidiSysExEvent, NoteChokeEvent, NoteExpressionEvent, NoteExpressionType, ParamModEvent,
+    Midi2Event, MidiSysExEvent, NoteChokeEvent, NoteExpressionEvent, NoteExpressionType,
+    ParamModEvent,
 };
 use clack_host::events::io::InputEventBuffer;
 use clack_host::events::{Event as _, UnknownEvent};
+use plughost_core::internal::{Midi1, ToMidi2, to_midi1, to_note_event};
 use plughost_core::{EventData, ExpressionKind};
 
 // Pending control edits and the current block each have their own bounded input budget.
 const CAPACITY: usize = 2 * plughost_core::MAX_BLOCK_EVENTS;
+/// Room for the system exclusive messages packets translate to: a packet holds at most six
+/// bytes, eight with F0 and F7, and a block at most `MAX_BLOCK_EVENTS` packets.
+const PACKET_SYSEX_BYTES: usize = 8 * plughost_core::MAX_BLOCK_EVENTS;
+/// The system exclusive bytes one 64-bit data packet carries.
+const PACKET_SYSEX_DATA: usize = 6;
 
 enum NativeEvent {
     Parameter(ParamValueEvent),
@@ -18,8 +25,10 @@ enum NativeEvent {
     Choke(NoteChokeEvent),
     Expression(NoteExpressionEvent),
     Midi(ClapMidiEvent),
-    /// Points into the block's input events, which outlive the process call.
+    /// Points into the block's input events, which outlive the process call, or into the
+    /// buffer's own bytes.
     SysEx(MidiSysExEvent),
+    Midi2(Midi2Event),
 }
 impl NativeEvent {
     fn unknown(&self) -> &UnknownEvent {
@@ -32,6 +41,7 @@ impl NativeEvent {
             Self::Expression(event) => event.as_unknown(),
             Self::Midi(event) => event.as_unknown(),
             Self::SysEx(event) => event.as_unknown(),
+            Self::Midi2(event) => event.as_unknown(),
         }
     }
 }
@@ -58,17 +68,42 @@ pub(super) fn expresses_mpe(dialects: NoteDialects) -> bool {
 
 pub(super) struct InputBuffer {
     events: Vec<(usize, NativeEvent)>,
+    /// Per input port, the translation of events to MIDI 2.0 for a port that takes them in no
+    /// other form.
+    midi2: Vec<ToMidi2>,
+    /// The system exclusive messages packets of the block translate to, which its events point
+    /// into. It never grows past the room reserved, so the pointers stay valid.
+    sysex: Vec<u8>,
 }
 impl InputBuffer {
-    pub fn new() -> Result<Self, ClapError> {
+    /// A buffer for a plugin with `ports` note input ports.
+    pub fn new(ports: usize) -> Result<Self, ClapError> {
         let mut events = Vec::new();
         events
             .try_reserve_exact(CAPACITY)
             .map_err(|_| ClapError::EventStorage)?;
-        Ok(Self { events })
+        let mut sysex = Vec::new();
+        sysex
+            .try_reserve_exact(PACKET_SYSEX_BYTES)
+            .map_err(|_| ClapError::EventStorage)?;
+        let mut midi2 = Vec::new();
+        midi2
+            .try_reserve_exact(ports)
+            .map_err(|_| ClapError::EventStorage)?;
+        midi2.resize_with(ports, ToMidi2::default);
+        Ok(Self {
+            events,
+            midi2,
+            sysex,
+        })
     }
     pub fn clear(&mut self) {
         self.events.clear();
+        self.sysex.clear();
+    }
+    /// Forgets the controller selections and banks translation keeps, as a reset does.
+    pub fn reset(&mut self) {
+        self.midi2.iter_mut().for_each(ToMidi2::clear);
     }
     /// How many more events the buffer takes without allocating.
     pub fn room(&self) -> usize {
@@ -94,15 +129,137 @@ impl InputBuffer {
             amount,
         )));
     }
-    /// Queues `event` for its port, whose dialects decide the native form. Ports that take the
+    /// Queues `change`, a note parameter event, as a value or a modulation of parameter `id` by
+    /// `plain`, for the notes it addresses on its port.
+    pub fn note_parameter(&mut self, event: &plughost_core::Event, id: ClapId, plain: f64) {
+        let EventData::NoteParameter(change) = event.data else {
+            return;
+        };
+        let pckn = Pckn::new(
+            event.port as u16,
+            u16::from(change.channel),
+            u16::from(change.key),
+            change.note_id.map_or(Match::All, Match::Specific),
+        );
+        let time = event.offset as u32;
+        self.push(if change.modulation {
+            NativeEvent::Modulation(ParamModEvent::new(time, id, pckn, plain))
+        } else {
+            NativeEvent::Parameter(ParamValueEvent::new(time, id, pckn, plain))
+        });
+    }
+    /// How many native events [`Self::note`] makes of `event` on a port with `dialects`, at most.
+    pub fn needed(event: &plughost_core::Event, dialects: NoteDialects) -> usize {
+        let midi2 = dialects.supports(NoteDialect::Midi2);
+        match event.data {
+            EventData::Ump(words) if !midi2 => {
+                let mut count = 0;
+                to_midi1(&words, |_| count += 1);
+                count.max(1)
+            }
+            EventData::SysEx(bytes) if midi2 && !dialects.supports(NoteDialect::Midi) => bytes
+                .len()
+                .saturating_sub(2)
+                .div_ceil(PACKET_SYSEX_DATA)
+                .max(1),
+            _ => 1,
+        }
+    }
+    /// Queues `event` for its port, whose dialects decide the native form, and returns whether
+    /// it was delivered. Ports that take MIDI 2.0 get packets as they are. Ports that take the
     /// CLAP dialect get notes and expressions as CLAP note and note expression events, and MIDI
     /// notes as CLAP notes too, as well as MIDI poly pressure as pressure when they take no MIDI;
     /// ports that take MIDI or MIDI with MPE get the other channel messages, and the MIDI 1.0
-    /// form of notes and pressure where they have no CLAP dialect, and the system messages.
-    /// System exclusive data goes to ports that take MIDI. The rest are not delivered.
-    /// A system exclusive event refers to the bytes of the `Events` holding `event`, which the
-    /// process call reading the buffer must not outlive.
-    pub fn note(&mut self, event: &plughost_core::Event, dialects: NoteDialects) {
+    /// form of notes and pressure where they have no CLAP dialect nor MIDI 2.0, and the system
+    /// messages. System exclusive data goes to ports that take MIDI. What a port takes in none
+    /// of these forms, it gets as MIDI 2.0 when it takes that. A packet of group 0 reaches a port
+    /// without MIDI 2.0 as the note event or the MIDI 1.0 messages it translates to. The rest
+    /// are not delivered, and note parameters are queued apart ([`Self::note_parameter`]). A
+    /// system exclusive event refers to the bytes of the `Events` holding `event`, or to the
+    /// buffer's own, which the process call reading the buffer must not outlive.
+    pub fn note(&mut self, event: &plughost_core::Event, dialects: NoteDialects) -> bool {
+        let midi2 = dialects.supports(NoteDialect::Midi2);
+        let time = event.offset as u32;
+        let port = event.port as u16;
+        match event.data {
+            EventData::Ump(words) if midi2 => {
+                self.push(NativeEvent::Midi2(Midi2Event::new(time, port, words)));
+                return true;
+            }
+            EventData::Ump(words) => return self.packet(event, words, dialects),
+            EventData::NoteParameter(_) => return false,
+            // Notes keep more of their velocity and expressions as MIDI 2.0 than as MIDI 1.0.
+            EventData::NoteOn(_)
+            | EventData::NoteOff(_)
+            | EventData::Choke(_)
+            | EventData::Expression(_)
+                if midi2 && !dialects.supports(NoteDialect::Clap) =>
+            {
+                return self.translated(event);
+            }
+            _ => {}
+        }
+        self.native(event, dialects) || (midi2 && self.translated(event))
+    }
+    /// Queues the MIDI 2.0 form of `event` for its port.
+    fn translated(&mut self, event: &plughost_core::Event) -> bool {
+        let Some(translator) = self.midi2.get_mut(event.port) else {
+            return false;
+        };
+        let (time, port) = (event.offset as u32, event.port as u16);
+        let events = &mut self.events;
+        translator.translate(&event.data, |words| {
+            let native = NativeEvent::Midi2(Midi2Event::new(time, port, words));
+            events.push((events.len(), native));
+        })
+    }
+    /// Queues what packet `words` of group 0 translates to for a port without MIDI 2.0: the note
+    /// event of a per-note message for a port that takes CLAP notes, or else its MIDI 1.0
+    /// messages, as [`Self::native`] takes them.
+    fn packet(
+        &mut self,
+        event: &plughost_core::Event,
+        words: [u32; 4],
+        dialects: NoteDialects,
+    ) -> bool {
+        if dialects.supports(NoteDialect::Clap)
+            && let Some(data) = to_note_event(&words)
+        {
+            return self.native(
+                &plughost_core::Event::new(event.offset, data).on_port(event.port),
+                dialects,
+            );
+        }
+        let mut delivered = false;
+        to_midi1(&words, |message| match message {
+            Midi1::Message(bytes) => {
+                let midi = plughost_core::Event::midi(event.offset, bytes).on_port(event.port);
+                delivered |= self.native(&midi, dialects);
+            }
+            Midi1::SysEx(bytes) => {
+                let start = self.sysex.len();
+                if dialects.supports(NoteDialect::Midi) && bytes.len() <= PACKET_SYSEX_BYTES - start
+                {
+                    self.sysex.extend_from_slice(bytes);
+                    // SAFETY: the bytes stay in this buffer, which never grows past its room and
+                    // is cleared only before the next block's events are queued.
+                    let sysex = unsafe {
+                        MidiSysExEvent::new(
+                            event.offset as u32,
+                            event.port as u16,
+                            &self.sysex[start..],
+                        )
+                    };
+                    self.push(NativeEvent::SysEx(sysex));
+                    delivered = true;
+                }
+            }
+        });
+        delivered
+    }
+    /// Queues `event` in the forms of the CLAP and MIDI 1.0 dialects, and returns whether the
+    /// port took it in one of them.
+    fn native(&mut self, event: &plughost_core::Event, dialects: NoteDialects) -> bool {
         let time = event.offset as u32;
         let port = event.port as u16;
         let pckn = |channel: u8, key: u8, id: Option<u32>| {
@@ -118,8 +275,9 @@ impl InputBuffer {
                     // call that reads the buffer; the next call clears the buffer before use.
                     let sysex = unsafe { MidiSysExEvent::new(time, port, bytes) };
                     self.push(NativeEvent::SysEx(sysex));
+                    return true;
                 }
-                return;
+                return false;
             }
             EventData::NoteOn(note) if clap_notes => {
                 let pckn = pckn(note.channel, note.key, note.id);
@@ -128,7 +286,7 @@ impl InputBuffer {
                     pckn,
                     note.velocity,
                 )));
-                return;
+                return true;
             }
             EventData::NoteOff(note) if clap_notes => {
                 let pckn = pckn(note.channel, note.key, note.id);
@@ -137,24 +295,25 @@ impl InputBuffer {
                     pckn,
                     note.velocity,
                 )));
-                return;
+                return true;
             }
             EventData::Choke(note) if clap_notes => {
                 let pckn = pckn(note.channel, note.key, note.id);
                 self.push(NativeEvent::Choke(NoteChokeEvent::new(time, pckn)));
-                return;
+                return true;
             }
             EventData::Expression(expression) if clap_notes => {
-                if let Some(kind) = expression_type(expression.kind) {
-                    let pckn = pckn(expression.channel, expression.key, expression.id);
-                    self.push(NativeEvent::Expression(NoteExpressionEvent::new(
-                        time,
-                        pckn,
-                        kind,
-                        expression.value,
-                    )));
-                }
-                return;
+                let Some(kind) = expression_type(expression.kind) else {
+                    return false;
+                };
+                let pckn = pckn(expression.channel, expression.key, expression.id);
+                self.push(NativeEvent::Expression(NoteExpressionEvent::new(
+                    time,
+                    pckn,
+                    kind,
+                    expression.value,
+                )));
+                return true;
             }
             _ => {}
         }
@@ -194,17 +353,21 @@ impl InputBuffer {
                 )));
             }
             _ if midi => {
-                if let Some(data) = event.data.to_midi() {
-                    self.push(NativeEvent::Midi(ClapMidiEvent::new(time, port, data)));
-                }
+                let Some(data) = event.data.to_midi() else {
+                    return false;
+                };
+                self.push(NativeEvent::Midi(ClapMidiEvent::new(time, port, data)));
             }
-            _ => {}
+            _ => return false,
         }
+        true
     }
     /// Whether [`Self::note`] drops `event` as a MIDI system message on a port with `dialects`:
-    /// only the MIDI dialects carry them.
+    /// only the MIDI dialects, and MIDI 2.0, carry them.
     pub fn drops_system_message(event: &plughost_core::Event, dialects: NoteDialects) -> bool {
-        let midi = dialects.supports(NoteDialect::Midi) || dialects.supports(NoteDialect::MidiMpe);
+        let midi = dialects.supports(NoteDialect::Midi)
+            || dialects.supports(NoteDialect::MidiMpe)
+            || dialects.supports(NoteDialect::Midi2);
         !midi && matches!(event.data, EventData::Midi([0xF0..=0xFF, _, _]))
     }
     pub fn sort(&mut self) {
@@ -234,7 +397,7 @@ mod tests {
 
     #[test]
     fn ordered_native_events_keep_duplicate_edits_and_note_off_after_note_on() {
-        let mut input = InputBuffer::new().unwrap();
+        let mut input = InputBuffer::new(2).unwrap();
         input.parameter(0, ClapId::new(7), 0.25);
         input.parameter(2, ClapId::new(7), 0.5);
         input.parameter(2, ClapId::new(7), 0.75);
@@ -283,7 +446,7 @@ mod tests {
             Event::new(1, EventData::Expression(tuning)).on_port(1),
             Event::new(2, EventData::Expression(pressure)).on_port(1),
         ];
-        let mut input = InputBuffer::new().unwrap();
+        let mut input = InputBuffer::new(2).unwrap();
         for event in &events {
             input.note(event, NoteDialects::CLAP | NoteDialects::MIDI);
         }
@@ -326,7 +489,7 @@ mod tests {
 
     #[test]
     fn midi_poly_pressure_reaches_a_port_without_midi_as_pressure() {
-        let mut input = InputBuffer::new().unwrap();
+        let mut input = InputBuffer::new(2).unwrap();
         input.note(
             &Event::midi(3, [0xA2, 64, 127]).on_port(1),
             NoteDialects::CLAP,
@@ -351,7 +514,7 @@ mod tests {
             Event::midi(3, [0xFA, 0, 0]),
         ];
         for dialects in [NoteDialects::MIDI, NoteDialects::MIDI_MPE] {
-            let mut input = InputBuffer::new().unwrap();
+            let mut input = InputBuffer::new(2).unwrap();
             for event in &events {
                 assert!(!InputBuffer::drops_system_message(event, dialects));
                 input.note(event, dialects);
@@ -371,7 +534,7 @@ mod tests {
                 ]
             );
         }
-        let mut input = InputBuffer::new().unwrap();
+        let mut input = InputBuffer::new(2).unwrap();
         for event in &events {
             assert!(InputBuffer::drops_system_message(event, NoteDialects::CLAP));
             input.note(event, NoteDialects::CLAP);
@@ -382,5 +545,114 @@ mod tests {
             &note,
             NoteDialects::CLAP
         ));
+    }
+
+    fn native(input: &InputBuffer) -> Vec<CoreEventSpace<'_>> {
+        (0..input.len())
+            .map(|index| input.get(index).unwrap().as_core_event().unwrap())
+            .collect()
+    }
+
+    fn packets(input: &InputBuffer) -> Vec<[u32; 4]> {
+        native(input)
+            .into_iter()
+            .map(|event| match event {
+                CoreEventSpace::Midi2(event) => event.data(),
+                _ => panic!("expected MIDI 2.0"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_midi_2_0_port_takes_packets_as_they_are_and_the_rest_translated() {
+        let mut input = InputBuffer::new(2).unwrap();
+        let group_3 = [0x4390_3C00, 0xFFFF_0000, 0, 0];
+        for event in [
+            Event::new(0, EventData::Ump(group_3)).on_port(1),
+            Event::control_change(1, 2, 7, 127).on_port(1),
+            Event::new(2, EventData::NoteOn(Note::new(2, 64, 0.5))).on_port(1),
+            Event::sysex(3, &[0xF0, 1, 2, 3, 4, 5, 6, 7, 0xF7]).on_port(1),
+        ] {
+            assert!(input.note(&event, NoteDialects::MIDI2));
+        }
+        assert_eq!(
+            packets(&input),
+            [
+                group_3,
+                [0x40B2_0700, u32::MAX, 0, 0],
+                [0x4092_4000, 0x8000_0000, 0, 0],
+                [0x3016_0102, 0x0304_0506, 0, 0],
+                [0x3031_0700, 0, 0, 0],
+            ]
+        );
+        // A port that takes MIDI 1.0 too gets MIDI 1.0 as it is.
+        input.clear();
+        assert!(input.note(
+            &Event::control_change(0, 2, 7, 127),
+            NoteDialects::MIDI | NoteDialects::MIDI2
+        ));
+        assert!(matches!(native(&input)[..], [CoreEventSpace::Midi(_)]));
+    }
+
+    #[test]
+    fn a_registered_controller_over_two_blocks_reaches_a_midi_2_0_port_as_one_message() {
+        let mut input = InputBuffer::new(1).unwrap();
+        for bytes in [[0xB0, 101, 0], [0xB0, 100, 2]] {
+            assert!(input.note(&Event::midi(0, bytes), NoteDialects::MIDI2));
+        }
+        assert!(packets(&input).is_empty());
+        input.clear();
+        assert!(input.note(&Event::midi(0, [0xB0, 6, 64]), NoteDialects::MIDI2));
+        assert_eq!(packets(&input), [[0x4020_0002, 0x8000_0000, 0, 0]]);
+        // A reset forgets the selection.
+        input.clear();
+        input.reset();
+        assert!(input.note(&Event::midi(0, [0xB0, 6, 64]), NoteDialects::MIDI2));
+        assert_eq!(packets(&input), [[0x40B0_0600, 0x8000_0000, 0, 0]]);
+    }
+
+    #[test]
+    fn a_packet_of_group_0_reaches_other_ports_translated_and_of_another_group_does_not() {
+        let mut input = InputBuffer::new(1).unwrap();
+        let on = Event::new(0, EventData::Ump([0x4090_3C00, 0xFFFF_0000, 0, 0]));
+        assert!(input.note(&on, NoteDialects::CLAP));
+        let Some(CoreEventSpace::NoteOn(note)) = input.get(0).unwrap().as_core_event() else {
+            panic!("expected a note on");
+        };
+        assert_eq!((note.key(), note.velocity()), (Match::Specific(60), 1.0));
+        input.clear();
+        // A registered controller is four controllers, and a short system exclusive message one.
+        let registered = Event::new(1, EventData::Ump([0x4020_0102, u32::MAX, 0, 0]));
+        let sysex = Event::new(2, EventData::Ump([0x3002_0102, 0, 0, 0]));
+        assert_eq!(InputBuffer::needed(&registered, NoteDialects::MIDI), 4);
+        for event in [registered, sysex] {
+            assert!(input.note(&event, NoteDialects::MIDI));
+        }
+        let events = native(&input);
+        assert_eq!(events.len(), 5);
+        let Some(CoreEventSpace::MidiSysEx(bytes)) = events.last().copied() else {
+            panic!("expected system exclusive data");
+        };
+        // SAFETY: the buffer holding the bytes is alive.
+        assert_eq!(unsafe { bytes.data() }, [0xF0, 1, 2, 0xF7]);
+        input.clear();
+        let other = Event::new(0, EventData::Ump([0x4590_3C00, 0xFFFF_0000, 0, 0]));
+        assert!(!input.note(&other, NoteDialects::MIDI | NoteDialects::CLAP));
+        assert_eq!(input.len(), 0);
+    }
+
+    #[test]
+    fn a_note_parameter_addresses_its_notes() {
+        let mut input = InputBuffer::new(2).unwrap();
+        let change = plughost_core::NoteParameter::modulation(9, 3, 61, 0.5).with_note_id(4);
+        let event = Event::new(5, EventData::NoteParameter(change)).on_port(1);
+        assert!(!input.note(&event, NoteDialects::CLAP));
+        input.note_parameter(&event, ClapId::new(9), 0.25);
+        let Some(CoreEventSpace::ParamMod(modulation)) = input.get(0).unwrap().as_core_event()
+        else {
+            panic!("expected a modulation");
+        };
+        assert_eq!(modulation.pckn(), Pckn::new(1u16, 3u16, 61u16, 4u32));
+        assert_eq!(modulation.amount(), 0.25);
     }
 }

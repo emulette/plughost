@@ -500,13 +500,13 @@ impl Plugin {
         }
         let buffers =
             buffers::AudioBuffers::new(&buses, config.sample_format, config.max_block_size)?;
-        let input_events = input_events::InputBuffer::new()?;
         let mut automation = Vec::new();
         automation
             .try_reserve_exact(plughost_core::MAX_BLOCK_EVENTS)
             .map_err(|_| ClapError::EventStorage)?;
         let sounding = output_events::sounding()?;
         let event_inputs = self.event_inputs(events)?;
+        let input_events = input_events::InputBuffer::new(event_inputs.len())?;
         let mut mpe = event_inputs
             .iter()
             .any(|dialects| dialects.is_some_and(input_events::expresses_mpe))

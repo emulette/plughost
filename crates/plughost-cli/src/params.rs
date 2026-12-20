@@ -245,6 +245,14 @@ fn flags(info: &ParameterInfo) -> Vec<&'static str> {
         (flags.bypass, "bypass"),
         (flags.program_change, "program-change"),
         (flags.modulatable, "modulatable"),
+        (flags.note_automation.note_id, "automatable-per-note-id"),
+        (flags.note_automation.key, "automatable-per-key"),
+        (flags.note_automation.channel, "automatable-per-channel"),
+        (flags.note_automation.port, "automatable-per-port"),
+        (flags.note_modulation.note_id, "modulatable-per-note-id"),
+        (flags.note_modulation.key, "modulatable-per-key"),
+        (flags.note_modulation.channel, "modulatable-per-channel"),
+        (flags.note_modulation.port, "modulatable-per-port"),
     ]
     .into_iter()
     .filter_map(|(set, name)| set.then_some(name))

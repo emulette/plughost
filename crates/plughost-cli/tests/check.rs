@@ -85,8 +85,6 @@ fn working_plugins_pass_every_item() {
                 "corrupt state",
                 "host bypass",
                 "bypass persistence",
-                "block automation",
-                "parameters",
             ],
         ),
     ] {

@@ -162,6 +162,8 @@ pub struct Shared {
     /// Output events with no MIDI 1.0 form, not reported yet, counted as the undelivered system
     /// messages are.
     unconvertible: AtomicU64,
+    /// Universal MIDI Packets with no form their port takes, not reported yet.
+    undelivered_ump: AtomicU64,
     /// Blocks that broke the process status of the block before (`CLAP_PROCESS_SLEEP`) and
     /// blocks that returned `CLAP_PROCESS_TAIL` without the tail extension, not reported yet.
     status_broken: [AtomicU64; 2],
@@ -197,6 +199,7 @@ impl Shared {
             pending_dropped: AtomicU64::new(0),
             undelivered_system: AtomicU64::new(0),
             unconvertible: AtomicU64::new(0),
+            undelivered_ump: AtomicU64::new(0),
             status_broken: [AtomicU64::new(0), AtomicU64::new(0)],
         }
     }
@@ -311,6 +314,26 @@ impl Shared {
     /// Counts, on the processing thread, MIDI system messages the plugin's note ports dropped.
     pub fn add_undelivered_system_messages(&self, count: u64) {
         self.undelivered_system.fetch_add(count, Ordering::Relaxed);
+    }
+
+    /// Counts packets dropped because their port takes them in no form.
+    pub fn add_undelivered_ump(&self, count: u64) {
+        self.undelivered_ump.fetch_add(count, Ordering::Relaxed);
+    }
+
+    /// The diagnostic for the packets counted since the last report, if any.
+    pub fn take_undelivered_ump(&self) -> Option<Diagnostic> {
+        let count = self.undelivered_ump.swap(0, Ordering::Relaxed);
+        (count > 0).then(|| {
+            Diagnostic::new(
+                DiagnosticSeverity::Warning,
+                super::errors::undelivered_ump(count),
+                Some(self.plugin.clone()),
+                None,
+                None,
+                false,
+            )
+        })
     }
 
     /// The diagnostic for the MIDI system messages counted since the last report, if any.
@@ -602,7 +625,7 @@ impl HostStateImpl for MainThread<'_> {
 
 impl HostNotePortsImpl for MainThread<'_> {
     fn supported_dialects(&self) -> NoteDialects {
-        NoteDialects::CLAP | NoteDialects::MIDI
+        NoteDialects::CLAP | NoteDialects::MIDI | NoteDialects::MIDI2
     }
 
     /// Port names are read again when next needed; only a changed port list needs the plugin

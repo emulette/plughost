@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use clack_extensions::params::{ParamInfoBuffer, ParamInfoFlags, PluginParams};
 use clack_host::prelude::{ClapId, PluginMainThreadHandle};
-use plughost_core::{ParameterFlags, ParameterInfo};
+use plughost_core::{NoteScope, ParameterFlags, ParameterInfo};
 
 /// More parameters than a plugin has. A plugin that reports more has only the first ones read,
 /// so that its count bounds neither the host's memory nor its time.
@@ -96,6 +96,28 @@ impl ParameterCache {
                             parameter_flags.list = flags.contains(ParamInfoFlags::IS_ENUM);
                             parameter_flags.modulatable =
                                 flags.contains(ParamInfoFlags::IS_MODULATABLE);
+                            // CLAP gives the note scopes only to an automatable or modulatable
+                            // parameter.
+                            parameter_flags.note_automation = note_scope(
+                                flags,
+                                ParamInfoFlags::IS_AUTOMATABLE,
+                                [
+                                    ParamInfoFlags::IS_AUTOMATABLE_PER_NOTE_ID,
+                                    ParamInfoFlags::IS_AUTOMATABLE_PER_KEY,
+                                    ParamInfoFlags::IS_AUTOMATABLE_PER_CHANNEL,
+                                    ParamInfoFlags::IS_AUTOMATABLE_PER_PORT,
+                                ],
+                            );
+                            parameter_flags.note_modulation = note_scope(
+                                flags,
+                                ParamInfoFlags::IS_MODULATABLE,
+                                [
+                                    ParamInfoFlags::IS_MODULATABLE_PER_NOTE_ID,
+                                    ParamInfoFlags::IS_MODULATABLE_PER_KEY,
+                                    ParamInfoFlags::IS_MODULATABLE_PER_CHANNEL,
+                                    ParamInfoFlags::IS_MODULATABLE_PER_PORT,
+                                ],
+                            );
                             parameter_flags
                         };
                         parameter_info
@@ -124,4 +146,18 @@ impl ParameterCache {
     pub fn iter(&self) -> impl Iterator<Item = &Parameter> {
         self.parameters.iter()
     }
+}
+
+/// The note scope `flags` give a parameter that has `base`: by note ID, key, channel and port.
+fn note_scope(
+    flags: ParamInfoFlags,
+    base: ParamInfoFlags,
+    scopes: [ParamInfoFlags; 4],
+) -> NoteScope {
+    let mut scope = NoteScope::default();
+    if flags.contains(base) {
+        let [note_id, key, channel, port] = scopes.map(|scope| flags.contains(scope));
+        (scope.note_id, scope.key, scope.channel, scope.port) = (note_id, key, channel, port);
+    }
+    scope
 }

@@ -15,6 +15,11 @@ Upgrading from 0.5.1:
 
 - MIDI 2.0: `EventData::Ump` carries a Universal MIDI Packet of 32 to 128 bits, MIDI 1.0 and MIDI 2.0 channel voice messages, system exclusive data, mixed data sets and flex data among them, on any of the 16 groups. `EventPortInfo::ump` tells the ports that take packets as they are. Elsewhere a packet of group 0 is translated as the MIDI 2.0 specification does, its per-note messages into note events and note expressions where a port takes them; a note ledger releases the notes packets hold on every group.
 - `EventData::NoteParameter` changes a parameter for the notes it addresses, by a note's ID or by channel and key, as a value or a modulation: CLAP's per-note automation and modulation. `ParameterFlags::note_automation` and `note_modulation` tell how a parameter takes them (`NoteScope`), and `ParameterInfo::note_change_value` validates one. A parameter that does not take a change addressed that way, as no parameter of a VST3 plugin or an Audio Unit does, refuses it as `InputError::NotPerNote`.
+- CLAP: the host takes the MIDI 2.0 note dialect. A port that takes it gets packets as they are (`EventPortInfo::ump`), and MIDI 1.0 messages, system exclusive data, notes and expressions it takes in no other form translated to MIDI 2.0, notes keeping 16 bits of velocity; a plugin's MIDI 2.0 output becomes `EventData::Ump`. A note parameter reaches a CLAP plugin as `CLAP_EVENT_PARAM_VALUE` or `CLAP_EVENT_PARAM_MOD` for the notes it addresses, and `plughost params` lists the note scopes among the flags (`automatable-per-note-id`, `modulatable-per-key` and so on). Packets a port takes in no form are counted in a warning diagnostic.
+
+### Changed
+
+- A CLAP plugin's MIDI 2.0 output is delivered, where the warning for output events with no portable form counted it; that warning now counts only its utility and stream messages, and says so.
 
 ## [0.5.1] - 2026-12-20
 

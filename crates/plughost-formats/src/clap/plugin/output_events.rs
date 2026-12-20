@@ -11,7 +11,7 @@ use clap_sys::events::{
     CLAP_NOTE_EXPRESSION_PRESSURE, CLAP_NOTE_EXPRESSION_TUNING, CLAP_NOTE_EXPRESSION_VIBRATO,
     CLAP_NOTE_EXPRESSION_VOLUME, clap_note_expression,
 };
-use plughost_core::internal::NoteLedger;
+use plughost_core::internal::{NoteLedger, ump_words};
 use plughost_core::{
     EventData, ExpressionKind, MAX_BLOCK_EVENTS, MAX_BLOCK_SYSEX_BYTES, MAX_NOTE_ID, Note,
     NoteExpression,
@@ -43,7 +43,8 @@ pub(super) struct ProcessOutput<'a> {
     pub frames: usize,
     /// Events the block's room could not take.
     pub refused: u64,
-    /// Events with no portable form (MIDI 2.0, notes for any key that no ID names, events
+    /// Events with no portable form (MIDI 2.0 utility and stream messages, notes for any key
+    /// that no ID names, events
     /// whose header gives another size than their type's); a note end only reports a voice that
     /// ended and is not counted.
     pub unconvertible: u64,
@@ -155,6 +156,13 @@ impl ProcessOutput<'_> {
                 usize::from(event.port_index()),
                 EventData::Midi(event.data()),
             )),
+            // Plugins need not clear the words past a packet's length.
+            Some(CoreEventSpace::Midi2(event)) => {
+                let mut words = event.data();
+                let length = ump_words(words[0]);
+                words[length..].fill(0);
+                Some((usize::from(event.port_index()), EventData::Ump(words)))
+            }
             Some(CoreEventSpace::MidiSysEx(event)) => {
                 // The bytes are read only once the size the plugin declares fits the block.
                 if self
@@ -392,5 +400,24 @@ mod tests {
                 0
             )
         );
+    }
+
+    #[test]
+    fn midi_2_0_goes_out_as_packets_with_the_words_past_their_length_cleared() {
+        use clack_host::events::event_types::Midi2Event;
+        let mut sounding = sounding().unwrap();
+        // A 64-bit note on with a stray third word, and a utility message.
+        let on = Midi2Event::new(2, 1, [0x4090_3C00, 0xFFFF_0000, 7, 0]);
+        let utility = Midi2Event::new(3, 1, [0x0010_0000, 0, 0, 0]);
+        let (produced, unconvertible) =
+            block(&mut sounding, &[on.as_unknown(), utility.as_unknown()]);
+        assert_eq!(
+            produced,
+            [
+                plughost_core::Event::new(2, EventData::Ump([0x4090_3C00, 0xFFFF_0000, 0, 0]))
+                    .on_port(1)
+            ]
+        );
+        assert_eq!(unconvertible, 1);
     }
 }

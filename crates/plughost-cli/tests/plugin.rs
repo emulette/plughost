@@ -111,6 +111,26 @@ fn params_lists_the_functions_and_remote_controls_a_plugin_names() {
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn params_lists_the_notes_a_parameter_takes_changes_for() {
+    let synth = plughost(&[
+        "params".as_ref(),
+        plugins().join("plughost-test-synth.clap").as_os_str(),
+    ]);
+    assert_eq!(
+        synth["parameters"][0]["flags"],
+        serde_json::json!([
+            "automatable",
+            "modulatable",
+            "automatable-per-note-id",
+            "automatable-per-key",
+            "modulatable-per-note-id",
+            "modulatable-per-key",
+        ])
+    );
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_title_two_parameters_share_and_a_slot_of_a_target_are_refused() {
     let delay = plugins().join("plughost-test-delay.clap");
     // The delay gives two parameters the title "plughost".

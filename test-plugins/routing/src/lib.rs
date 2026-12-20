@@ -52,6 +52,8 @@ const MALFORMED: [u8; 4] = [0xF0, 0x7D, 0x7C, 0xF7];
 const OVERSIZED: [u8; 4] = [0xF0, 0x7D, 0x7E, 0xF7];
 const FAIL: [u8; 4] = [0xF0, 0x7D, 0x7B, 0xF7];
 const EVENT_INPUTS: u32 = 3;
+/// The CLAP plugin's inputs: the VST3 plugin's, and one that takes MIDI 2.0 only.
+const CLAP_EVENT_INPUTS: u32 = EVENT_INPUTS + 1;
 const EXPRESSION_PORT: usize = 2;
 const LATENCY: u32 = 100;
 const PORTS_GAIN: f64 = 0.125;

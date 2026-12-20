@@ -149,7 +149,10 @@ pub(crate) fn audit_report(processing: [u64; 2], callbacks: [u64; 2], queries: u
 }
 
 /// Diagnostic prefix for output event kinds with no portable representation.
-pub const UNCONVERTIBLE_OUTPUT_EVENTS: &str = "output events with no portable form (chords, scales, text expression, MIDI 2.0) were not delivered:";
+pub const UNCONVERTIBLE_OUTPUT_EVENTS: &str = "output events with no portable form (chords, scales, text expression, MIDI 2.0 utility and stream messages) were not delivered:";
+/// Diagnostic prefix for Universal MIDI Packets sent to event ports that take none, which had no
+/// form there.
+pub const UNDELIVERED_UMP: &str = "Universal MIDI Packets sent to event ports that take none, on a group other than 0 or with no MIDI 1.0 or note form, were not delivered:";
 /// Diagnostic prefix for MIDI system messages sent to event ports that do not take them.
 pub const UNDELIVERED_SYSTEM_MESSAGES: &str = "MIDI system messages (song position, clock, start, continue, stop) sent to event ports that do not take them were not delivered:";
 /// Diagnostic prefix for blocks in which a CLAP plugin changed its output after it returned

@@ -77,18 +77,22 @@ impl Plugin {
             for (index, port) in self.note_ports(input)?.into_iter().enumerate() {
                 let midi = port.dialects.supports(NoteDialect::Midi);
                 let midi_mpe = port.dialects.supports(NoteDialect::MidiMpe);
+                // MIDI 1.0 messages, system exclusive data and system messages reach a port
+                // that takes MIDI 2.0 translated.
+                let midi2 = port.dialects.supports(NoteDialect::Midi2);
                 ports.push({
                     let mut event_port_info =
                         EventPortInfo::new(port.id, index as u32, port.name, direction);
                     event_port_info.midi = Support::from(
-                        midi || port.dialects.supports(NoteDialect::Clap) || midi_mpe,
+                        midi || port.dialects.supports(NoteDialect::Clap) || midi_mpe || midi2,
                     );
-                    event_port_info.sysex = Support::from(midi);
-                    event_port_info.system = Support::from(midi || midi_mpe);
+                    event_port_info.sysex = Support::from(midi || midi2);
+                    event_port_info.system = Support::from(midi || midi_mpe || midi2);
                     event_port_info.note_expression =
                         Support::from(port.dialects.supports(NoteDialect::Clap));
                     event_port_info.mpe =
                         Support::from(port.dialects.supports(NoteDialect::MidiMpe));
+                    event_port_info.ump = Support::from(midi2);
                     event_port_info
                 });
             }

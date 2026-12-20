@@ -49,7 +49,7 @@ pub mod messages {
     pub use crate::errors::{
         AUDIT, CHAIN_NOT_PREPARED, MAIN_BUS, SOUND_AFTER_SLEEP, STATE_MISMATCH,
         TAIL_WITHOUT_EXTENSION, UNCONVERTIBLE_OUTPUT_EVENTS, UNDELIVERED_SYSTEM_MESSAGES,
-        UNKNOWN_EVENT_PORT,
+        UNDELIVERED_UMP, UNKNOWN_EVENT_PORT,
     };
 }
 /// The processing path's real-time audit. Internal to plughost-formats and plughost-helper;

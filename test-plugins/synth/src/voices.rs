@@ -1,6 +1,8 @@
-//! The voices both formats play. A voice is `velocity × volume × (1 + pressure) × cos(phase)` at
-//! the frequency of its key plus its tuning in semitones, so the first sample of a note equals its
-//! velocity, and a tuning or pressure change shows from the sample it arrives at. Voices on the
+//! The voices both formats play. A voice is `velocity × volume × level × (1 + pressure) ×
+//! cos(phase)` at the frequency of its key plus its tuning in semitones, so the first sample of a
+//! note equals its velocity, and a tuning or pressure change shows from the sample it arrives at.
+//! The level is the voice's own value, or else the one for every voice, plus the modulations for
+//! every voice and for the voice, and at least 0; it starts at 1. Voices on the
 //! second note port are inverted. Notes on one key overlap; a note off or expression reaches the
 //! voices it addresses by port, channel, key and note ID, any of which may match all.
 
@@ -36,6 +38,9 @@ struct Voice {
     phase: f64,
     tuning: f64,
     pressure: f64,
+    /// The voice's own level, which takes the place of the one for every voice.
+    level: Option<f64>,
+    level_modulation: f64,
     /// Released while the sustain pedal was down.
     released: bool,
 }
@@ -54,6 +59,8 @@ pub struct Voices {
     sample_rate: f64,
     volume: f64,
     sustain: bool,
+    level: f64,
+    level_modulation: f64,
 }
 
 impl Voices {
@@ -63,6 +70,8 @@ impl Voices {
             sample_rate,
             volume: 1.0,
             sustain: false,
+            level: 1.0,
+            level_modulation: 0.0,
         }
     }
 
@@ -81,6 +90,8 @@ impl Voices {
                 phase: 0.0,
                 tuning: 0.0,
                 pressure: 0.0,
+                level: None,
+                level_modulation: 0.0,
                 released: false,
             });
         }
@@ -120,6 +131,27 @@ impl Voices {
         }
     }
 
+    /// Sets the level, or its modulation, of the voices `target` addresses, or of every voice.
+    pub fn set_level(&mut self, target: Option<Target>, value: f64, modulation: bool) {
+        let Some(target) = target else {
+            if modulation {
+                self.level_modulation = value;
+            } else {
+                self.level = value;
+            }
+            return;
+        };
+        for voice in self.voices.iter_mut().flatten() {
+            if voice.matches(&target) {
+                if modulation {
+                    voice.level_modulation = value;
+                } else {
+                    voice.level = Some(value);
+                }
+            }
+        }
+    }
+
     pub fn set_volume(&mut self, volume: f64) {
         self.volume = volume;
     }
@@ -149,7 +181,11 @@ impl Voices {
     pub fn next_sample(&mut self) -> f32 {
         let mut sample = 0.0;
         for voice in self.voices.iter_mut().flatten() {
-            let level = voice.velocity * self.volume * (1.0 + voice.pressure);
+            let gain = (voice.level.unwrap_or(self.level)
+                + self.level_modulation
+                + voice.level_modulation)
+                .max(0.0);
+            let level = voice.velocity * self.volume * gain * (1.0 + voice.pressure);
             let value = level * (voice.phase * TAU).cos();
             sample += if voice.port == 0 { value } else { -value };
             let pitch = f64::from(voice.key) + voice.tuning;
