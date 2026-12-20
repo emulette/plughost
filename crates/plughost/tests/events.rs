@@ -13,7 +13,7 @@ use plughost::{
 mod support;
 
 use support::realtime::{QUANTUM, settle};
-use support::{delay, routing, spawn, synth};
+use support::{delay, fixture, routing, spawn, synth};
 
 const KEY_CONTROLLER: u8 = 20;
 const FLOOD: [u8; 4] = [0xF0, 0x7D, 0x7F, 0xF7];
@@ -1678,6 +1678,33 @@ fn a_clap_midi_2_0_port_takes_packets_as_they_are_and_midi_1_0_translated() {
         ]
     );
     assert_eq!(undelivered_packets(&mut chain), [1]);
+}
+
+#[test]
+#[ignore = "needs helper and the routing-strict fixture (.ps1 or .sh build scripts)"]
+fn a_vst3_controller_whose_imidimapping2_lists_no_midi_1_0_controllers_keeps_its_imidimapping() {
+    // The routing-strict bundle uses IMidiMapping2 for its assignable controller alone; its
+    // IMidiMapping assigns controllers 3 and 6 of channel 1 to the gain.
+    let strict = fixture(
+        PluginFormat::Vst3,
+        "plughost-test-routing-strict",
+        "706C7567686F7374526F7574696E6701",
+    );
+    let mut chain = spawn(&[strict]);
+    let mut config = chain
+        .main_bus_config(48_000.0, 512, Layout::Stereo, &[Layout::Stereo])
+        .unwrap();
+    two_inputs(&mut chain, &mut config, 0);
+    chain.prepare_audio(&config).unwrap();
+    let events = Events::from_iter([Event::control_change(0, 1, 3, 0)]);
+    run(&mut chain, &config, 64, &events).unwrap();
+    let (_, gain) = chain
+        .parameters(0)
+        .unwrap()
+        .into_iter()
+        .find(|(parameter, _)| parameter.id == 0)
+        .unwrap();
+    assert_eq!(gain, Some(0.0));
 }
 
 #[test]

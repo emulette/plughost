@@ -17,7 +17,9 @@ const MAPPED_CHANNEL: u8 = 1;
 const MAPPED_CONTROLLERS: [CtrlNumber; 2] = [3, 6];
 const MAPPED_ASSIGNABLE: (u8, u8) = (1, 2);
 /// A controller of the mapped channel that the MIDI 1.0 half of `IMidiMapping2` assigns to the
-/// gain too and `IMidiMapping` does not, as a host that takes `IMidiMapping2` reads it there.
+/// gain too and `IMidiMapping` does not, as a host that takes `IMidiMapping2` reads it there. The
+/// `routing-strict` bundle lists no MIDI 1.0 assignments there, as a controller that uses
+/// `IMidiMapping2` for MIDI 2.0 controllers alone, so hosts read its `IMidiMapping`.
 const MAPPING2_CONTROLLER: CtrlNumber = 9;
 
 pub(super) struct Controller {
@@ -169,7 +171,7 @@ impl IMidiMapping2Trait for Controller {
         kResultTrue
     }
     unsafe fn getNumMidi1ControllerAssignments(&self, direction: BusDirections) -> uint32 {
-        if direction == BusDirections_::kInput {
+        if direction == BusDirections_::kInput && !strict() {
             MAPPED_CONTROLLERS.len() as uint32 + 1
         } else {
             0
@@ -185,6 +187,9 @@ impl IMidiMapping2Trait for Controller {
             return kInvalidArgument;
         };
         let controllers = MAPPED_CONTROLLERS.into_iter().chain([MAPPING2_CONTROLLER]);
+        if strict() {
+            return kResultOk;
+        }
         if direction != BusDirections_::kInput
             || (list.count as usize) < controllers.clone().count()
             || list.map.is_null()

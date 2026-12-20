@@ -206,8 +206,8 @@ impl Instance {
 
 /// The controller's MIDI controller assignments by (event bus, channel, controller number) for
 /// the active event input buses: those of the MIDI 1.0 half of VST 3.8's `IMidiMapping2`, or of
-/// `IMidiMapping` for a controller without it or whose `IMidiMapping2` gives no list, as the SDK
-/// orders them. VST3 has no MIDI controller events; hosts send these as changes of the assigned
+/// `IMidiMapping` for a controller without it or whose `IMidiMapping2` lists none, as the SDK
+/// orders them; a controller may use `IMidiMapping2` for MIDI 2.0 controllers alone. VST3 has no MIDI controller events; hosts send these as changes of the assigned
 /// parameters. Call on the thread that owns the controller.
 pub(crate) fn midi_assignments(
     controller: &ComPtr<IEditController>,
@@ -275,7 +275,7 @@ pub(crate) fn midi_assignments(
 }
 
 /// The MIDI 1.0 controller assignments of the controller's `IMidiMapping2` for event inputs, or
-/// `None` for a controller without it or that gives no list.
+/// `None` for a controller without it or that lists none.
 fn midi1_assignments(
     controller: &ComPtr<IEditController>,
 ) -> Option<Vec<Midi1ControllerParamIDAssignment>> {
@@ -283,6 +283,9 @@ fn midi1_assignments(
     let input = BusDirections_::kInput;
     // SAFETY: a ComPtr keeps the interface alive, and the call takes a plain value.
     let count = unsafe { mapping.getNumMidi1ControllerAssignments(input) }.min(MIDI1_ASSIGNMENTS);
+    if count == 0 {
+        return None;
+    }
     // SAFETY: the assignments are plain C data the controller fills in.
     let mut assignments =
         vec![unsafe { std::mem::zeroed::<Midi1ControllerParamIDAssignment>() }; count as usize];
