@@ -349,8 +349,10 @@ pub fn render_wav(
 /// than the output file holds, or reaches 2^32 quarter notes or more bars than an `i32` counts,
 /// [`FileError::NoOutput`] for a chain without audio outputs, [`FileError::OutputLayout`] for an
 /// output layout of other than its output channels, [`FileError::SampleRate`] for a rate that
-/// cannot be converted, [`FileError::Render`] for the chain's errors, among them a chain
-/// without an event input and messages on one sample past
+/// cannot be converted, [`FileError::Render`] with
+/// [`InputError::EventPort`](crate::InputError::EventPort) for messages to a chain without an
+/// event input, before the render starts, and [`FileError::Render`] for the chain's errors, among them
+/// messages on one sample past
 /// [`MAX_BLOCK_EVENTS`](crate::MAX_BLOCK_EVENTS) or
 /// [`MAX_BLOCK_SYSEX_BYTES`](crate::MAX_BLOCK_SYSEX_BYTES) system exclusive bytes, and
 /// [`FileError::Write`] for an output that cannot be written or that, with its tail, grows longer
@@ -361,7 +363,8 @@ pub fn render_midi(
     output: &Path,
     options: &MidiOptions,
 ) -> Result<WavRendered, FileError> {
-    midi::render(chain, input, output, None, options)
+    let ports = event_inputs(chain);
+    midi::render(chain, input, output, None, options, ports)
 }
 
 /// [`render_midi`], also writing the chain's output events that `source` names to the Standard
@@ -419,7 +422,8 @@ pub fn render_midi_with_events(
         chosen: &chosen,
         ports,
     };
-    midi::render(chain, input, output, Some(&file), options)
+    let ports = event_inputs(chain);
+    midi::render(chain, input, output, Some(&file), options, ports)
 }
 
 /// Plays the files and automation of `inputs` through `chain` together into the WAV file
@@ -453,16 +457,15 @@ pub fn render_midi_with_events(
 /// [`InputError::Automation`](crate::InputError::Automation) for automation out of order or
 /// at or past the end of the input, [`FileError::Render`] with
 /// [`InputError::Events`](crate::InputError::Events) for events out of offset order,
-/// [`FileError::Render`] with
+/// [`FileError::Render`] with [`InputError::EventPort`](crate::InputError::EventPort) for a
+/// message or input event on a port the chain does not have, as from a track past its event
+/// input ports with [`MidiPorts::Tracks`], [`FileError::Render`] with
 /// [`InputError::Transport`](crate::InputError::Transport) for an input longer than the
 /// transport counts in quarter notes or bars at its tempo map, and [`FileError::Render`] with the
 /// chain's error for
 /// automation it does not take, such as a parameter that is not automatable. While it renders,
 /// [`FileError::Read`] for an audio file damaged past its header, [`FileError::Render`]
-/// for the chain's errors, among them
-/// [`InputError::EventPort`](crate::InputError::EventPort) for a message on a port the chain
-/// does not have, as from a track past its event input ports with [`MidiPorts::Tracks`], and
-/// messages and automation points on one sample past
+/// for the chain's errors, among them messages and automation points on one sample past
 /// [`MAX_BLOCK_EVENTS`](crate::MAX_BLOCK_EVENTS) or
 /// [`MAX_BLOCK_SYSEX_BYTES`](crate::MAX_BLOCK_SYSEX_BYTES) system exclusive bytes, and
 /// [`FileError::Write`] for an output that cannot be written or grows longer than an RF64 file
@@ -473,7 +476,8 @@ pub fn render_files(
     output: &Path,
     options: &FileOptions,
 ) -> Result<WavRendered, FileError> {
-    combined::render(chain, inputs, output, None, options)
+    let ports = event_inputs(chain);
+    combined::render(chain, inputs, output, None, options, ports)
 }
 
 /// [`render_files`], also writing the chain's output events that `source` names to the Standard
@@ -506,7 +510,14 @@ pub fn render_files_with_events(
         chosen: &chosen,
         ports,
     };
-    combined::render(chain, inputs, output, Some(&file), options)
+    let ports = event_inputs(chain);
+    combined::render(chain, inputs, output, Some(&file), options, ports)
+}
+
+/// The prepared chain's event input ports, or `None` for a chain not prepared, which fails as
+/// the render begins.
+fn event_inputs(chain: &Chain) -> Option<usize> {
+    chain.prepared_config().map(|config| config.event_inputs)
 }
 
 /// The prepared chain's event output slots, and the output ports `source` collects.

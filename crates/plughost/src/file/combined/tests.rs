@@ -292,6 +292,7 @@ fn audio_a_song_and_automation_play_together_at_their_samples() {
         &output,
         Some(&events_file(&events)),
         &options,
+        None,
     )
     .unwrap();
 
@@ -371,6 +372,7 @@ fn without_a_tempo_map_the_render_runs_at_the_options_tempo() {
         &output,
         Some(&events_file(&events)),
         &options,
+        None,
     )
     .unwrap();
     assert_eq!(rendered.frames, 6000);
@@ -394,6 +396,7 @@ fn without_a_tempo_map_the_render_runs_at_the_options_tempo() {
         &output,
         Some(&events_file(&events)),
         &options,
+        None,
     )
     .unwrap();
     assert_eq!(rendered.frames, 30_000);
@@ -437,6 +440,7 @@ fn input_events_play_with_the_song_after_its_messages_and_carry_the_render_past_
         &output,
         Some(&events_file(&events)),
         &options(),
+        None,
     )
     .unwrap();
     assert_eq!(rendered.frames, 9001);
@@ -476,6 +480,7 @@ fn input_events_play_with_the_song_after_its_messages_and_carry_the_render_past_
         &output,
         Some(&events_file(&events)),
         &options(),
+        None,
     )
     .unwrap();
     assert_eq!(rendered.events_left_out, 3);
@@ -488,10 +493,26 @@ fn input_events_play_with_the_song_after_its_messages_and_carry_the_render_past_
         ..FileInputs::default()
     };
     let mut mixer = Mixer::new(0);
-    match render(&mut mixer, &inputs, &output, None, &options()) {
+    match render(&mut mixer, &inputs, &output, None, &options(), None) {
         Err(FileError::Render(Error::Input {
             slot: None,
             error: InputError::Events,
+        })) => {}
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(mixer.processed, 0);
+
+    // An input event on a port the processor does not have fails before anything renders.
+    let on_port = [Event::note_on(0, 0, 60, 100).on_port(1)];
+    let inputs = FileInputs {
+        events: &on_port,
+        ..FileInputs::default()
+    };
+    let mut mixer = Mixer::new(0);
+    match render(&mut mixer, &inputs, &output, None, &options(), Some(1)) {
+        Err(FileError::Render(Error::Input {
+            slot: None,
+            error: InputError::EventPort { port: 1 },
         })) => {}
         other => panic!("{other:?}"),
     }
@@ -503,7 +524,7 @@ fn input_events_play_with_the_song_after_its_messages_and_carry_the_render_past_
         events: &last,
         ..FileInputs::default()
     };
-    match render(&mut Mixer::new(0), &inputs, &output, None, &options()) {
+    match render(&mut Mixer::new(0), &inputs, &output, None, &options(), None) {
         Err(FileError::Midi(error)) => assert!(matches!(
             *error.downcast::<MidiProblem>().unwrap(),
             MidiProblem::WavLength
@@ -531,7 +552,7 @@ fn automation_tempos_and_lengths_a_render_cannot_play_are_refused_before_it_star
             events: &[],
         };
         let mut mixer = Mixer::new(0);
-        let result = render(&mut mixer, &inputs, &output, None, options);
+        let result = render(&mut mixer, &inputs, &output, None, options, None);
         assert_eq!(mixer.processed, 0);
         assert!(!output.exists());
         match result {

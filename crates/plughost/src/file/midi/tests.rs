@@ -271,7 +271,7 @@ fn a_song_without_length_renders_its_tail() {
         render: RenderOptions::new(TailPolicy::Reported, 1.0),
         ..MidiOptions::default()
     };
-    let rendered = render(&mut instrument, &input, &output, None, &options).unwrap();
+    let rendered = render(&mut instrument, &input, &output, None, &options, None).unwrap();
 
     assert_eq!(rendered.frames, 1000);
     assert_eq!(hound::WavReader::open(&output).unwrap().duration(), 1000);
@@ -412,7 +412,7 @@ fn a_render_sounds_each_note_at_its_sample_with_the_transport_of_its_tempo_map()
         render: RenderOptions::new(TailPolicy::Reported, 1.0),
         ..MidiOptions::default()
     };
-    let rendered = render(&mut instrument, &input, &output, None, &options).unwrap();
+    let rendered = render(&mut instrument, &input, &output, None, &options, None).unwrap();
 
     assert_eq!(
         rendered,
@@ -470,7 +470,7 @@ fn a_tempo_change_at_the_end_of_the_song_is_the_tail_s_tempo() {
         render: RenderOptions::new(TailPolicy::Reported, 1.0),
         ..MidiOptions::default()
     };
-    let rendered = render(&mut instrument, &input, &output, None, &options).unwrap();
+    let rendered = render(&mut instrument, &input, &output, None, &options, None).unwrap();
 
     assert_eq!(rendered.frames, 24_000 + 1000);
     let tail = instrument
@@ -500,7 +500,7 @@ fn a_song_longer_than_a_wav_file_holds_is_refused_before_it_renders() {
         sample_rate: Some(u32::MAX),
         ..MidiOptions::default()
     };
-    match render(&mut instrument, &input, &output, None, &options) {
+    match render(&mut instrument, &input, &output, None, &options, None) {
         Err(FileError::Midi(error)) => assert!(matches!(problem(error), MidiProblem::WavLength)),
         other => panic!("rendered {other:?}"),
     }
@@ -658,7 +658,7 @@ fn output_events_are_written_at_the_ticks_of_their_samples_aligned_with_the_audi
         chosen: &[2],
         ports: 3,
     };
-    let rendered = render(&mut echo, &input, &output, Some(&file), &options).unwrap();
+    let rendered = render(&mut echo, &input, &output, Some(&file), &options, None).unwrap();
     assert_eq!(rendered.latency, 480);
     assert!(output.exists());
 
@@ -740,7 +740,7 @@ fn output_events_are_written_at_the_ticks_of_their_samples_aligned_with_the_audi
         chosen: &[2],
         ports: 1,
     };
-    render(&mut echo, &input, &output, Some(&file), &options).unwrap();
+    render(&mut echo, &input, &output, Some(&file), &options, None).unwrap();
     let bytes = std::fs::read(&events).unwrap();
     let smf = Smf::parse(&bytes).unwrap();
     let clocks: Vec<(u64, TrackEventKind<'_>)> = [1390, 2578, 3238, 3238, 4138, 4138]
@@ -772,6 +772,7 @@ fn events_files_that_cannot_be_written_are_refused_before_the_render() {
             &output,
             Some(&file),
             &MidiOptions::default(),
+            None,
         );
         assert_eq!(echo.processed, 0);
         assert!(!output.exists());
@@ -824,6 +825,7 @@ fn events_files_that_cannot_be_written_are_refused_before_the_render() {
         &output,
         Some(&file),
         &MidiOptions::default(),
+        None,
     ) {
         Err(FileError::Write(error)) => assert!(error.is::<EventsOverOutput>(), "{error:?}"),
         other => panic!("{other:?}"),

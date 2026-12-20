@@ -785,6 +785,7 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
     output: &Path,
     events: Option<&EventFile<'_>>,
     options: &MidiOptions,
+    event_inputs: Option<usize>,
 ) -> Result<WavRendered, FileError> {
     let inputs = FileInputs {
         audio: None,
@@ -801,7 +802,7 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         tempo: 60e6 / f64::from(DEFAULT_TEMPO),
         midi_ports: super::MidiPorts::First,
     };
-    super::combined::render(processor, &inputs, output, events, &options)
+    super::combined::render(processor, &inputs, output, events, &options, event_inputs)
 }
 
 #[cfg(test)]

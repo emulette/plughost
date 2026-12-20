@@ -23,6 +23,7 @@ Upgrading from 0.5.1:
 
 ### Changed
 
+- `render_files`, `render_midi` and their `_with_events` forms, and with them `plughost render` and render jobs, refuse a message or input event on an event input port the chain does not have as `InputError::EventPort` before anything renders, where they failed as the render reached it.
 - A CLAP plugin's MIDI 2.0 output is delivered, where the warning for output events with no portable form counted it; that warning now counts only its utility and stream messages, and says so.
 
 ## [0.5.1] - 2026-12-20

@@ -32,13 +32,15 @@ pub(super) fn quarter_length(tempo: f64) -> Result<u32, FileError> {
 }
 
 /// [`render_files`](super::render_files) for any processor with plughost's error, writing the
-/// output events `events` names too.
+/// output events `events` names too. With `event_inputs`, the event input ports the processor
+/// has, a message or input event on another port fails before anything renders.
 pub(super) fn render<P: Process<f32, Error = Error>>(
     processor: &mut P,
     inputs: &FileInputs<'_>,
     output: &Path,
     events: Option<&EventFile<'_>>,
     options: &FileOptions,
+    event_inputs: Option<usize>,
 ) -> Result<WavRendered, FileError> {
     processor.begin_render().map_err(FileError::Render)?;
     processor
@@ -101,6 +103,24 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
             slot: None,
             error: InputError::Events,
         }));
+    }
+    if let Some(ports) = event_inputs {
+        let song_ports: Box<dyn Iterator<Item = usize>> = match options.midi_ports {
+            MidiPorts::First => Box::new(song.events.first().map(|_| 0).into_iter()),
+            MidiPorts::Tracks => Box::new(song.tracks.iter().copied()),
+        };
+        let past = played
+            .iter()
+            .map(|event| event.port)
+            .chain(song_ports)
+            .filter(|&port| port >= ports)
+            .min();
+        if let Some(port) = past {
+            return Err(FileError::Render(Error::Input {
+                slot: None,
+                error: InputError::EventPort { port },
+            }));
+        }
     }
     // The song and the input events after the audio play over silence.
     let silent_end = played
