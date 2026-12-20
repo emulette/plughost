@@ -90,10 +90,9 @@ impl Partial {
 }
 
 impl Collected {
-    /// The offset into the block of an event the unit sends at `time`. Events outside the block,
-    /// and immediate ones, land on its nearest frame.
-    /// The offset of an event list packet the call at `time` gives with time stamp `stamp`: a
-    /// sample offset from `time` where it falls within the block, and otherwise none.
+    /// The offset of an event list packet the call at `time` gives with time stamp `stamp`: the
+    /// stamp as a sample offset from `time` where that falls within the block, and otherwise the
+    /// call's own, as a host time stamp gives no sample.
     fn packet_offset(&self, time: AUEventSampleTime, stamp: u64) -> usize {
         let at = self.offset(time);
         usize::try_from(stamp)
@@ -103,6 +102,8 @@ impl Collected {
             .unwrap_or(at)
     }
 
+    /// The offset into the block of an event the unit sends at `time`. Events outside the block,
+    /// and immediate ones, land on its nearest frame.
     fn offset(&self, time: AUEventSampleTime) -> usize {
         let last = self.frames.saturating_sub(1);
         usize::try_from(time.saturating_sub(self.start))
