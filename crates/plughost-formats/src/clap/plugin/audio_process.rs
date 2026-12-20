@@ -142,10 +142,12 @@ impl Processor {
             }
         }
         let (mut undelivered_system, mut undelivered_ump) = (0, 0);
-        // The MPE state the block's events change becomes the state once the plugin processed it.
+        // The MPE and translation state the block's events change becomes the state once the
+        // plugin processed it.
         if let Some(converter) = prepared.mpe.as_mut() {
             converter.begin();
         }
+        input_events_buffer.begin();
         for event in events {
             let Some(&Some(dialects)) = prepared.event_inputs.get(event.port) else {
                 continue;
@@ -277,6 +279,7 @@ impl Processor {
             if let Some(converter) = prepared.mpe.as_mut() {
                 converter.commit();
             }
+            prepared.input_events.commit();
             processor.access_shared_handler(|shared| {
                 shared.forget_delivered(edits);
                 shared.blocks.fetch_add(1, Ordering::Relaxed);

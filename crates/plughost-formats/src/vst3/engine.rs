@@ -56,7 +56,8 @@ use crate::mpe::{CarriedZone, MAX_EXPANSION, MpeInput};
 const RESTART_REQUIRED: i32 = RestartFlags_::kIoChanged | RestartFlags_::kReloadComponent;
 /// Room for the system exclusive messages a block's packets translate to: a packet holds at most
 /// six bytes, eight with F0 and F7, and a block at most `MAX_BLOCK_EVENTS` packets.
-const PACKET_SYSEX_BYTES: usize = 8 * plughost_core::MAX_BLOCK_EVENTS;
+const PACKET_SYSEX_BYTES: usize =
+    (plughost_core::internal::SYSEX_PACKET_BYTES + 2) * plughost_core::MAX_BLOCK_EVENTS;
 /// The message type of MIDI 2.0 channel voice messages, and the opcodes of those that reach a
 /// parameter through the MIDI mappings (M2-104-UM).
 const MIDI2_VOICE: u32 = 0x4;

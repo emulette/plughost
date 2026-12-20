@@ -6,16 +6,18 @@ use clack_host::events::event_types::{
 };
 use clack_host::events::io::InputEventBuffer;
 use clack_host::events::{Event as _, UnknownEvent};
-use plughost_core::internal::{Midi1, ToMidi2, to_midi1, to_note_event};
+use plughost_core::internal::{Midi1, SYSEX_PACKET_BYTES, ToMidi2, to_midi1, to_note_event};
 use plughost_core::{EventData, ExpressionKind};
 
-// Pending control edits and the current block each have their own bounded input budget.
-const CAPACITY: usize = 2 * plughost_core::MAX_BLOCK_EVENTS;
+// Pending control edits and the current block each have their own bounded input budget: its
+// events, and the packets past the first that its system exclusive bytes take on a port that
+// takes them as MIDI 2.0 alone.
+const CAPACITY: usize = 2
+    * (plughost_core::MAX_BLOCK_EVENTS
+        + plughost_core::MAX_BLOCK_SYSEX_BYTES.div_ceil(SYSEX_PACKET_BYTES));
 /// Room for the system exclusive messages packets translate to: a packet holds at most six
 /// bytes, eight with F0 and F7, and a block at most `MAX_BLOCK_EVENTS` packets.
-const PACKET_SYSEX_BYTES: usize = 8 * plughost_core::MAX_BLOCK_EVENTS;
-/// The system exclusive bytes one 64-bit data packet carries.
-const PACKET_SYSEX_DATA: usize = 6;
+const PACKET_SYSEX_BYTES: usize = (SYSEX_PACKET_BYTES + 2) * plughost_core::MAX_BLOCK_EVENTS;
 
 enum NativeEvent {
     Parameter(ParamValueEvent),
@@ -69,8 +71,11 @@ pub(super) fn expresses_mpe(dialects: NoteDialects) -> bool {
 pub(super) struct InputBuffer {
     events: Vec<(usize, NativeEvent)>,
     /// Per input port, the translation of events to MIDI 2.0 for a port that takes them in no
-    /// other form.
+    /// other form, as of the last block the plugin processed.
     midi2: Vec<ToMidi2>,
+    /// The translations as the block being queued changes them, which become `midi2` once the
+    /// plugin processed it ([`Self::begin`], [`Self::commit`]).
+    staged: Vec<ToMidi2>,
     /// The system exclusive messages packets of the block translate to, which its events point
     /// into. It never grows past the room reserved, so the pointers stay valid.
     sysex: Vec<u8>,
@@ -91,9 +96,15 @@ impl InputBuffer {
             .try_reserve_exact(ports)
             .map_err(|_| ClapError::EventStorage)?;
         midi2.resize_with(ports, ToMidi2::default);
+        let mut staged = Vec::new();
+        staged
+            .try_reserve_exact(ports)
+            .map_err(|_| ClapError::EventStorage)?;
+        staged.resize_with(ports, ToMidi2::default);
         Ok(Self {
             events,
             midi2,
+            staged,
             sysex,
         })
     }
@@ -104,6 +115,16 @@ impl InputBuffer {
     /// Forgets the controller selections and banks translation keeps, as a reset does.
     pub fn reset(&mut self) {
         self.midi2.iter_mut().for_each(ToMidi2::clear);
+        self.staged.iter_mut().for_each(ToMidi2::clear);
+    }
+    /// Starts a block's translation from the state of the last block the plugin processed, so
+    /// that a block refused or failed changes nothing.
+    pub fn begin(&mut self) {
+        self.staged.clone_from_slice(&self.midi2);
+    }
+    /// Keeps the translation state of the block the plugin processed.
+    pub fn commit(&mut self) {
+        self.midi2.clone_from_slice(&self.staged);
     }
     /// How many more events the buffer takes without allocating.
     pub fn room(&self) -> usize {
@@ -160,7 +181,7 @@ impl InputBuffer {
             EventData::SysEx(bytes) if midi2 && !dialects.supports(NoteDialect::Midi) => bytes
                 .len()
                 .saturating_sub(2)
-                .div_ceil(PACKET_SYSEX_DATA)
+                .div_ceil(SYSEX_PACKET_BYTES)
                 .max(1),
             _ => 1,
         }
@@ -203,7 +224,7 @@ impl InputBuffer {
     }
     /// Queues the MIDI 2.0 form of `event` for its port.
     fn translated(&mut self, event: &plughost_core::Event) -> bool {
-        let Some(translator) = self.midi2.get_mut(event.port) else {
+        let Some(translator) = self.staged.get_mut(event.port) else {
             return false;
         };
         let (time, port) = (event.offset as u32, event.port as u16);
@@ -561,6 +582,49 @@ mod tests {
                 _ => panic!("expected MIDI 2.0"),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_block_s_system_exclusive_bytes_fit_a_midi_2_0_port_as_packets() {
+        let mut input = InputBuffer::new(1).unwrap();
+        let mut bytes = vec![1; plughost_core::MAX_BLOCK_SYSEX_BYTES];
+        bytes[0] = 0xF0;
+        *bytes.last_mut().unwrap() = 0xF7;
+        let event = Event::sysex(0, &bytes);
+        assert!(InputBuffer::needed(&event, NoteDialects::MIDI2) <= input.room());
+        assert!(input.note(&event, NoteDialects::MIDI2));
+    }
+
+    #[test]
+    fn a_block_the_plugin_did_not_process_leaves_the_translation_as_it_was() {
+        let mut input = InputBuffer::new(1).unwrap();
+        let entry = Event::control_change(0, 0, 6, 12);
+        // A selection in a block that is refused, then data entry in the next.
+        input.begin();
+        for controller in [101, 100] {
+            assert!(input.note(
+                &Event::control_change(0, 0, controller, 0),
+                NoteDialects::MIDI2
+            ));
+        }
+        input.clear();
+        input.begin();
+        assert!(input.note(&entry, NoteDialects::MIDI2));
+        assert_eq!(packets(&input)[0][0] >> 16, 0x40B0);
+        // The same selection in a block the plugin processed.
+        input.clear();
+        input.begin();
+        for controller in [101, 100] {
+            assert!(input.note(
+                &Event::control_change(0, 0, controller, 0),
+                NoteDialects::MIDI2
+            ));
+        }
+        input.commit();
+        input.clear();
+        input.begin();
+        assert!(input.note(&entry, NoteDialects::MIDI2));
+        assert_eq!(packets(&input)[0][0] >> 16, 0x4020);
     }
 
     #[test]
