@@ -19,10 +19,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::audio::Queried;
 use super::{int32, uint32};
+use plughost_core::internal::{Midi1, to_midi1, to_note_event, ump_group};
 use plughost_core::render::Tail;
 use plughost_core::{
-    AudioBusInfo, AudioConfig, AudioDirection, EventData, ExpressionKind, Layout, Message,
-    ParameterChange, PluginTiming, ProcessConfig, ProcessMode, Sample, SampleFormat,
+    AudioBusInfo, AudioConfig, AudioDirection, EventData, ExpressionKind, Layout, MAX_NOTE_ID,
+    Message, ParameterChange, PluginTiming, ProcessConfig, ProcessMode, Sample, SampleFormat,
 };
 use vst3::Steinberg::Vst::ControllerNumbers_::{
     kAfterTouch, kCountCtrlNumber, kCtrlProgramChange, kPitchBend,
@@ -44,7 +45,8 @@ use super::errors::Vst3Error;
 use super::host::{ComponentHandler, EventList, OutputEventList, ParameterChanges, ParameterInput};
 use super::input_notes::InputNotes;
 use super::instance::{
-    Instance, MidiAssignment, midi_assignments, note_expression_ranges, physical_ui_mappings,
+    Instance, Midi2Controller, MidiAssignment, midi_assignments, midi2_assignments,
+    note_expression_ranges, physical_ui_mappings,
 };
 use super::midi_learn::LiveControllers;
 use super::note_expression;
@@ -52,6 +54,17 @@ use super::parameter_cache::ParameterCache;
 use crate::mpe::{CarriedZone, MAX_EXPANSION, MpeInput};
 
 const RESTART_REQUIRED: i32 = RestartFlags_::kIoChanged | RestartFlags_::kReloadComponent;
+/// Room for the system exclusive messages a block's packets translate to: a packet holds at most
+/// six bytes, eight with F0 and F7, and a block at most `MAX_BLOCK_EVENTS` packets.
+const PACKET_SYSEX_BYTES: usize = 8 * plughost_core::MAX_BLOCK_EVENTS;
+/// The message type of MIDI 2.0 channel voice messages, and the opcodes of those that reach a
+/// parameter through the MIDI mappings (M2-104-UM).
+const MIDI2_VOICE: u32 = 0x4;
+const REGISTERED_CONTROLLER: u8 = 0x2;
+const ASSIGNABLE_CONTROLLER: u8 = 0x3;
+const CONTROL_CHANGE: u8 = 0xB;
+const CHANNEL_PRESSURE: u8 = 0xD;
+const PITCH_BEND: u8 = 0xE;
 
 pub(crate) struct Engine {
     /// `None` once the plugin is closed. The owning thread takes the instance out for queries
@@ -102,6 +115,15 @@ pub(crate) struct Prepared {
     inputs: Vec<(usize, NativeInput)>,
     /// The staged block's MIDI system messages, which VST3 has no event for.
     undelivered_system: u64,
+    /// The staged block's Universal MIDI Packets that reach the plugin in no form.
+    undelivered_ump: u64,
+    /// The system exclusive messages the staged block's packets translate to, which staged data
+    /// events point into. It never grows past the room reserved, so the pointers stay valid
+    /// through the process call.
+    packet_sysex: Vec<u8>,
+    /// The ID the next note on of a packet gets: VST3 reaches a note with an expression by its ID
+    /// alone, and MIDI 2.0 addresses notes by key.
+    packet_note_id: u32,
     changes: ComWrapper<ParameterChanges>,
     output_changes: ComWrapper<ParameterChanges>,
     events: ComWrapper<EventList>,
@@ -117,6 +139,8 @@ pub(crate) struct Prepared {
     pub event_buses: usize,
     /// MIDI controller assignments by (event bus, channel, controller number).
     pub midi_assignments: HashMap<(u8, u8, u8), MidiAssignment>,
+    /// MIDI 2.0 registered and assignable controller assignments (`IMidiMapping2`).
+    pub midi2_assignments: HashMap<Midi2Controller, ParamID>,
     /// The ranges the plugin gives its own note expressions.
     pub expression_ranges: note_expression::Ranges,
     /// MPE, for a plugin with note expressions.
@@ -281,6 +305,8 @@ impl Engine {
         let event_inputs = instance.activate_events(&config.events)?;
         let event_buses = instance.event_buses();
         let midi_assignments = midi_assignments(&instance.controller, parameters, &event_inputs);
+        let midi2_assignments = midi2_assignments(&instance.controller, &event_inputs);
+        let packet_sysex = scratch(PACKET_SYSEX_BYTES)?;
         let expression_ranges = note_expression_ranges(&instance.controller, event_buses);
         let mpe = physical_ui_mappings(&instance.controller, event_buses).map(|gestures| {
             let mut mpe = Box::new(MpeInput::new(gestures, self.mpe));
@@ -333,6 +359,9 @@ impl Engine {
             segments,
             inputs,
             undelivered_system: 0,
+            undelivered_ump: 0,
+            packet_sysex,
+            packet_note_id: MAX_NOTE_ID,
             changes,
             output_changes,
             events,
@@ -342,6 +371,7 @@ impl Engine {
             event_inputs,
             event_buses,
             midi_assignments,
+            midi2_assignments,
             expression_ranges,
             mpe,
             expanded,
@@ -543,6 +573,18 @@ impl Engine {
         if frames == 0 {
             return Ok(());
         }
+        // VST3 has no per-note parameters: no parameter names a note scope, so this refuses every
+        // note parameter.
+        for event in events {
+            if let EventData::NoteParameter(change) = event.data {
+                prepared
+                    .parameters
+                    .find(change.id)
+                    .ok_or(plughost_core::InputError::UnknownParameter { id: change.id })
+                    .and_then(|info| info.note_change_value(&change))
+                    .map_err(Vst3Error::Input)?;
+            }
+        }
         // A note off or an expression without an ID becomes one event per note on its key.
         if prepared.stage_inputs(events) > prepared.events.limit() {
             return Err(Vst3Error::Input(plughost_core::InputError::EventCapacity));
@@ -553,6 +595,9 @@ impl Engine {
         instance
             .handler
             .add_undelivered_system_messages(prepared.undelivered_system);
+        instance
+            .handler
+            .add_undelivered_ump(prepared.undelivered_ump);
         {
             // The cloned COM owner lets the writer borrow the queues while Prepared updates
             // held values and notes. Its locks are released before any plugin callback.
@@ -1018,11 +1063,14 @@ impl Prepared {
 
     /// Translates the inputs once and counts their expansion on a copy of the tracked notes,
     /// so a block that does not fit is refused before it changes anything, and counts the MIDI
-    /// system messages, which VST3 has no event for. SysEx pointers remain valid through this
-    /// process call; staged inputs are overwritten before every use.
+    /// system messages, which VST3 has no event for, and the packets that reach the plugin in no
+    /// form. SysEx pointers remain valid through this process call; staged inputs are
+    /// overwritten before every use.
     fn stage_inputs(&mut self, events: &plughost_core::Events) -> usize {
         self.inputs.clear();
+        self.packet_sysex.clear();
         self.undelivered_system = 0;
+        self.undelivered_ump = 0;
         if let Some(mpe) = &mut self.mpe {
             mpe.begin();
         }
@@ -1033,38 +1081,172 @@ impl Prepared {
         let mut count = 0;
         let mut expanded = std::mem::take(&mut self.expanded);
         for event in events {
-            if matches!(event.data, EventData::Midi([0xF0..=0xFF, _, _])) {
-                self.undelivered_system += 1;
-                continue;
-            }
-            expanded.clear();
-            let converted = self
-                .mpe
-                .as_mut()
-                .is_some_and(|mpe| mpe.convert(&event, &mut expanded));
-            if converted {
-                for event in &expanded {
-                    self.stage(event, &mut count);
+            match event.data {
+                EventData::Midi([0xF0..=0xFF, _, _]) => self.undelivered_system += 1,
+                EventData::Ump(words) => {
+                    if !self.stage_packet(&event, words, &mut count, &mut expanded) {
+                        self.undelivered_ump += 1;
+                    }
                 }
-            } else {
-                self.stage(&event, &mut count);
+                _ => {
+                    self.stage_event(&event, &mut count, &mut expanded);
+                }
             }
         }
         self.expanded = expanded;
         count
     }
 
-    /// Stages one event, counting the native events it becomes in `count`; past the room for
-    /// staged inputs, it counts more than a block holds instead.
-    fn stage(&mut self, event: &plughost_core::Event<'_>, count: &mut usize) {
-        let Some(native) = self.translate(event) else {
-            return;
+    /// Stages one event, or the events MPE makes of it, and returns whether it reaches the
+    /// plugin.
+    fn stage_event(
+        &mut self,
+        event: &plughost_core::Event<'_>,
+        count: &mut usize,
+        expanded: &mut Vec<plughost_core::Event<'static>>,
+    ) -> bool {
+        expanded.clear();
+        let converted = self
+            .mpe
+            .as_mut()
+            .is_some_and(|mpe| mpe.convert(event, expanded));
+        if !converted {
+            return self.stage(event, count);
+        }
+        for event in expanded.iter() {
+            self.stage(event, count);
+        }
+        true
+    }
+
+    /// Stages a Universal MIDI Packet and returns whether it reaches the plugin. VST3 has no
+    /// packets, and only those of group 0 are translated. A per-note message becomes its note
+    /// event or expression, a note on with an ID of its own; a controller, pitch bend or channel
+    /// pressure the MIDI mapping assigns, or a registered or assignable controller
+    /// `IMidiMapping2` assigns, becomes a change of its parameter at the full 32 bits of its
+    /// value; anything else becomes the MIDI 1.0 messages it translates to, which go on as MIDI
+    /// does, save the system messages VST3 has no event for.
+    fn stage_packet(
+        &mut self,
+        event: &plughost_core::Event<'_>,
+        words: [u32; 4],
+        count: &mut usize,
+        expanded: &mut Vec<plughost_core::Event<'static>>,
+    ) -> bool {
+        if ump_group(&words) != 0 {
+            return false;
+        }
+        let (offset, port) = (event.offset, event.port);
+        if let Some(mut data) = to_note_event(&words) {
+            if let EventData::NoteOn(note) = &mut data {
+                *note = note.with_id(self.packet_note_id());
+            }
+            return self.stage(
+                &plughost_core::Event::new(offset, data).on_port(port),
+                count,
+            );
+        }
+        if let Some(native) = self.assigned(&words, offset, port) {
+            self.stage_native(offset, native, count);
+            return true;
+        }
+        let mut delivered = false;
+        to_midi1(&words, |message| {
+            delivered |= match message {
+                Midi1::Message([0xF0..=0xFF, _, _]) => false,
+                Midi1::Message(bytes) => {
+                    let midi = plughost_core::Event::midi(offset, bytes).on_port(port);
+                    self.stage_event(&midi, count, expanded)
+                }
+                Midi1::SysEx(bytes) => self.stage_packet_sysex(offset, port, bytes, count),
+            };
+        });
+        delivered
+    }
+
+    /// The ID of the next note on a packet brings. They count down from [`MAX_NOTE_ID`], away
+    /// from the IDs MPE gives, which count up from 1, as applications' IDs commonly do.
+    fn packet_note_id(&mut self) -> u32 {
+        let id = self.packet_note_id;
+        self.packet_note_id = if id <= 1 { MAX_NOTE_ID } else { id - 1 };
+        id
+    }
+
+    /// The change of the parameter the MIDI mappings assign a MIDI 2.0 controller, pitch bend,
+    /// channel pressure, or registered or assignable controller to, at the full 32 bits of its
+    /// value.
+    fn assigned(&self, words: &[u32; 4], offset: usize, port: usize) -> Option<NativeInput> {
+        if words[0] >> 28 != MIDI2_VOICE {
+            return None;
+        }
+        let [_, status, first, second] = words[0].to_be_bytes();
+        let (bus, channel) = (port as u8, status & 0x0F);
+        let mapped = |controller: u8| {
+            self.midi_assignments
+                .get(&(bus, channel, controller))
+                .map(|assignment| assignment.id)
         };
+        let id = match status >> 4 {
+            CONTROL_CHANGE => mapped(first & 0x7F)?,
+            PITCH_BEND => mapped(kPitchBend as u8)?,
+            CHANNEL_PRESSURE => mapped(kAfterTouch as u8)?,
+            kind @ (REGISTERED_CONTROLLER | ASSIGNABLE_CONTROLLER) => {
+                *self.midi2_assignments.get(&Midi2Controller {
+                    bus,
+                    channel,
+                    registered: kind == REGISTERED_CONTROLLER,
+                    bank: first & 0x7F,
+                    index: second & 0x7F,
+                })?
+            }
+            _ => return None,
+        };
+        let value = f64::from(words[1]) / f64::from(u32::MAX);
+        Some(NativeInput::Parameter(id, offset as i32, value))
+    }
+
+    /// Stages the system exclusive message `bytes` a packet translates to, copied into the room
+    /// the block keeps for them, and returns whether it reaches the plugin.
+    fn stage_packet_sysex(
+        &mut self,
+        offset: usize,
+        port: usize,
+        bytes: &[u8],
+        count: &mut usize,
+    ) -> bool {
+        let start = self.packet_sysex.len();
+        if bytes.len() > self.packet_sysex.capacity() - start {
+            return false;
+        }
+        self.packet_sysex.extend_from_slice(bytes);
+        let sysex =
+            plughost_core::Event::new(offset, EventData::SysEx(&self.packet_sysex[start..]))
+                .on_port(port);
+        let Some(native) = self.translate(&sysex) else {
+            return false;
+        };
+        self.stage_native(offset, native, count);
+        true
+    }
+
+    /// Stages one event, counting the native events it becomes in `count`, and returns whether
+    /// it has a native form.
+    fn stage(&mut self, event: &plughost_core::Event<'_>, count: &mut usize) -> bool {
+        let Some(native) = self.translate(event) else {
+            return false;
+        };
+        self.stage_native(event.offset, native, count);
+        true
+    }
+
+    /// Stages a native event at `offset`, counting the native events it becomes in `count`;
+    /// past the room for staged inputs, it counts more than a block holds instead.
+    fn stage_native(&mut self, offset: usize, native: NativeInput, count: &mut usize) {
         if self.inputs.len() == self.inputs.capacity() {
             *count = (*count).max(self.events.limit() + 1);
             return;
         }
-        self.inputs.push((event.offset, native));
+        self.inputs.push((offset, native));
         match native {
             NativeInput::Note(note) => match u32::from(note.r#type) {
                 NOTE_ON => {

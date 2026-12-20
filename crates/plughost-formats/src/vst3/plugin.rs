@@ -28,7 +28,9 @@ use super::host::{
     AttributeList, ComponentHandler, HostApplication, MemoryStream, StateKind, stream_ptr,
     wide_string,
 };
-use super::instance::{Instance, midi_assignments, note_expression_ranges, physical_ui_mappings};
+use super::instance::{
+    Instance, midi_assignments, midi2_assignments, note_expression_ranges, physical_ui_mappings,
+};
 use super::midi_learn::MidiLearn;
 use super::module::Module;
 use super::parameter_cache::ParameterCache;
@@ -621,8 +623,10 @@ impl Plugin {
                 .map(|prepared| prepared.event_inputs.clone());
             if let Some(inputs) = inputs {
                 let assignments = midi_assignments(&self.controller, &parameters, &inputs);
+                let midi2 = midi2_assignments(&self.controller, &inputs);
                 if let Some(prepared) = &mut lock(&self.engine).prepared {
                     prepared.midi_assignments = assignments;
+                    prepared.midi2_assignments = midi2;
                 }
             }
         }

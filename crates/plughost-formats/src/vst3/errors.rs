@@ -8,7 +8,7 @@ use crate::errors::{
 };
 use plughost_core::messages::{
     MAIN_BUS, STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS, UNDELIVERED_SYSTEM_MESSAGES,
-    UNKNOWN_EVENT_PORT,
+    UNDELIVERED_UMP, UNKNOWN_EVENT_PORT,
 };
 
 const AUDIO_BUS_METADATA: &str = "the plugin returned invalid audio bus metadata";
@@ -62,6 +62,12 @@ pub(crate) fn unconvertible_output_events(count: u64) -> String {
 /// The diagnostic for MIDI system messages, which VST3 has no event for, since the last report.
 pub(crate) fn undelivered_system_messages(count: u64) -> String {
     format!("{UNDELIVERED_SYSTEM_MESSAGES} {count}")
+}
+
+/// The diagnostic for Universal MIDI Packets that reached the plugin in no form since the last
+/// report.
+pub(crate) fn undelivered_ump(count: u64) -> String {
+    format!("{UNDELIVERED_UMP} {count}")
 }
 
 /// The diagnostic for live MIDI controllers dropped before they reached the plugin's MIDI learn,

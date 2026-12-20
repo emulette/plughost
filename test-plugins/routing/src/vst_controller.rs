@@ -10,6 +10,12 @@ const GAIN_POINTS: ParamID = 2;
 /// Read-only, in the `routing-strict` bundle: how many times the host wrote the bypass
 /// parameter with `setParamNormalized`, in hundredths.
 const BYPASS_WRITES: ParamID = 3;
+/// The channel of the first event input whose controllers the MIDI mappings assign to the gain:
+/// controllers 3 and 6, and the assignable controller (NRPN) of bank 1, index 2. Other channels
+/// keep their controllers, which other tests send.
+const MAPPED_CHANNEL: u8 = 1;
+const MAPPED_CONTROLLERS: [CtrlNumber; 2] = [3, 6];
+const MAPPED_ASSIGNABLE: (u8, u8) = (1, 2);
 
 pub(super) struct Controller {
     pub(super) connection: connection::Connection,
@@ -100,7 +106,75 @@ fn module_path() -> String {
     String::from_utf16_lossy(&path[..length])
 }
 impl Class for Controller {
-    type Interfaces = (IEditController, IConnectionPoint);
+    type Interfaces = (
+        IEditController,
+        IConnectionPoint,
+        IMidiMapping,
+        IMidiMapping2,
+    );
+}
+impl IMidiMappingTrait for Controller {
+    unsafe fn getMidiControllerAssignment(
+        &self,
+        bus: int32,
+        channel: int16,
+        controller: CtrlNumber,
+        id: *mut ParamID,
+    ) -> tresult {
+        if bus != 0
+            || channel != i16::from(MAPPED_CHANNEL)
+            || !MAPPED_CONTROLLERS.contains(&controller)
+        {
+            return kResultFalse;
+        }
+        // SAFETY: the host passes a valid ParamID to fill.
+        unsafe { *id = 0 };
+        kResultTrue
+    }
+}
+impl IMidiMapping2Trait for Controller {
+    unsafe fn getNumMidi2ControllerAssignments(&self, direction: BusDirections) -> uint32 {
+        u32::from(direction == int32(BusDirections_::kInput))
+    }
+    unsafe fn getMidi2ControllerAssignments(
+        &self,
+        direction: BusDirections,
+        list: *const Midi2ControllerParamIDAssignmentList,
+    ) -> tresult {
+        // SAFETY: the host passes a valid list, or null, for the duration of the call.
+        let Some(list) = (unsafe { list.as_ref() }) else {
+            return kInvalidArgument;
+        };
+        if direction != int32(BusDirections_::kInput) || list.count < 1 || list.map.is_null() {
+            return kResultFalse;
+        }
+        let (bank, index) = MAPPED_ASSIGNABLE;
+        // SAFETY: the list holds `count` assignments, at least one.
+        unsafe {
+            *list.map = Midi2ControllerParamIDAssignment {
+                pId: 0,
+                busIndex: 0,
+                channel: MAPPED_CHANNEL,
+                controller: Midi2Controller {
+                    bank,
+                    registered: 0,
+                    index,
+                    reserved: 0,
+                },
+            }
+        };
+        kResultTrue
+    }
+    unsafe fn getNumMidi1ControllerAssignments(&self, _direction: BusDirections) -> uint32 {
+        0
+    }
+    unsafe fn getMidi1ControllerAssignments(
+        &self,
+        _direction: BusDirections,
+        _list: *const Midi1ControllerParamIDAssignmentList,
+    ) -> tresult {
+        kResultFalse
+    }
 }
 impl IPluginBaseTrait for Controller {
     unsafe fn initialize(&self, context: *mut FUnknown) -> tresult {

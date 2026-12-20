@@ -5,9 +5,9 @@ use plughost::{
     AudioBusConfig, AudioDirection, AudioInputRoute, AudioSource, AutomationEvent, BlockContext,
     Chain, DiagnosticSeverity, Error, Event, EventData, EventInputRoute, EventPortInfo,
     EventSource, Events, FailureKind, FallbackReason, InputError, Layout, MAX_BLOCK_EVENTS, Note,
-    ParameterChange, PluginFormat, PluginRef, RealtimeConfig, RealtimeEndpoint, RealtimeOutput,
-    RenderOptions, RoutedChainConfig, SampleFormat, SlotAudioConfig, SlotEventConfig, StatePurpose,
-    Support, TailPolicy, render,
+    NoteParameter, ParameterChange, PluginFormat, PluginRef, RealtimeConfig, RealtimeEndpoint,
+    RealtimeOutput, RenderOptions, RoutedChainConfig, SampleFormat, SlotAudioConfig,
+    SlotEventConfig, StatePurpose, Support, TailPolicy, render,
 };
 
 mod support;
@@ -1678,4 +1678,70 @@ fn a_clap_midi_2_0_port_takes_packets_as_they_are_and_midi_1_0_translated() {
         ]
     );
     assert_eq!(undelivered_packets(&mut chain), [1]);
+}
+
+#[test]
+#[ignore = "needs helper and routing fixtures (.ps1 or .sh build scripts)"]
+fn vst3_mapped_controllers_take_a_packet_s_32_bit_value() {
+    let (mut chain, config) = routing_chain(PluginFormat::Vst3, false);
+    assert!(
+        chain
+            .event_ports(0)
+            .unwrap()
+            .iter()
+            .all(|port| port.ump == Support::Unsupported)
+    );
+    let gain = |chain: &mut Chain| {
+        chain
+            .parameters(0)
+            .unwrap()
+            .into_iter()
+            .find(|(parameter, _)| parameter.id == 0)
+            .unwrap()
+            .1
+            .unwrap()
+    };
+    // The fixture's MIDI mappings assign controllers 3 and 6 and the assignable controller of
+    // bank 1, index 2, all on channel 1, to its gain.
+    let control_change = [0x40B1_0300, 0x1234_5678, 0, 0];
+    let assignable = [0x4031_0102, 0x8765_4321, 0, 0];
+    // A registered controller no mapping assigns goes as its MIDI 1.0 controllers, the data
+    // entry among them.
+    let registered = [0x4021_0000, 0x8000_0000, 0, 0];
+    for (words, expected) in [
+        (
+            control_change,
+            f64::from(0x1234_5678u32) / f64::from(u32::MAX),
+        ),
+        (assignable, f64::from(0x8765_4321u32) / f64::from(u32::MAX)),
+        (registered, 64.0 / 127.0),
+    ] {
+        let events = Events::from_iter([Event::new(0, EventData::Ump(words))]);
+        run(&mut chain, &config, 64, &events).unwrap();
+        assert_eq!(gain(&mut chain), expected, "{words:08X?}");
+    }
+    let _ = chain.take_diagnostics().unwrap();
+    // A packet of group 1 reaches the plugin in no form.
+    let other_group = Events::from_iter([Event::new(0, EventData::Ump([0x41B1_0300, 0, 0, 0]))]);
+    run(&mut chain, &config, 64, &other_group).unwrap();
+    assert_eq!(undelivered_packets(&mut chain), [1]);
+    // VST3 parameters take no change for single notes.
+    let note_gain = NoteParameter::value(0, 0, 60, 0.5);
+    let error = run(
+        &mut chain,
+        &config,
+        64,
+        &Events::from_iter([Event::new(0, EventData::NoteParameter(note_gain))]),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::Input {
+                slot: Some(0),
+                error: InputError::NotPerNote { id: 0 }
+            }
+        ),
+        "{error:?}"
+    );
 }

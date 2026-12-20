@@ -432,3 +432,42 @@ fn a_note_parameter_changes_the_level_of_the_note_it_addresses_only() {
     ]);
     assert_plays(&output, &equivalent, "modulated");
 }
+
+#[test]
+#[ignore = "needs helper and synth fixtures (.ps1 or .sh build scripts)"]
+fn packets_play_as_the_notes_and_expressions_they_carry() {
+    // MIDI 2.0 channel voice messages on group 0 and channel 0 for the key.
+    let packet = |offset, opcode: u32, data| {
+        let words = [0x4000_0000 | opcode << 20 | u32::from(KEY) << 8, data, 0, 0];
+        Event::new(offset, EventData::Ump(words))
+    };
+    let events = Events::from_iter([
+        // A velocity MIDI 1.0 has not, half of 16 bits.
+        packet(0, 0x9, 0x8000_0000),
+        // A per-note pitch bend a quarter of its 48 semitones up.
+        packet(128, 0x6, 0xA000_0000),
+        packet(192, 0xA, 0x8000_0000),
+        packet(256, 0x8, 0),
+    ]);
+    let equivalent = Events::from_iter([
+        note_on(0, 1, 32_768.0 / 65_535.0),
+        expression(128, 1, ExpressionKind::Tuning, 12.0),
+        expression(
+            192,
+            1,
+            ExpressionKind::Pressure,
+            f64::from(0x8000_0000u32) / f64::from(u32::MAX),
+        ),
+        note_off(256, 1),
+    ]);
+    for format in FORMATS {
+        let mut chain = spawn(&[synth(format)]);
+        let config = chain
+            .main_bus_config(SAMPLE_RATE, FRAMES, Layout::None, &[Layout::Stereo])
+            .unwrap();
+        chain.prepare_audio(&config).unwrap();
+        let (output, _) = run(&mut chain, &config, &events);
+        assert_plays(&output, &equivalent, &format!("{format:?}"));
+        assert!(output[256..].iter().all(|&s| s == 0.0), "{format:?}");
+    }
+}

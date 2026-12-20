@@ -1,8 +1,9 @@
 use super::*;
 use vst3::Steinberg::Vst::ChannelContext::IInfoListener;
 use vst3::Steinberg::Vst::{
-    IAudioProcessor, IComponent, IEditController, IMidiMapping, INoteExpressionController,
-    IParameterFinder, IParameterFunctionName, IProcessContextRequirements, IUnitInfo,
+    IAudioProcessor, IComponent, IEditController, IMidiMapping, IMidiMapping2,
+    INoteExpressionController, IParameterFinder, IParameterFunctionName,
+    IProcessContextRequirements, IUnitInfo,
 };
 
 fn supported(host: &ComWrapper<HostApplication>, iid: &[u8; 16]) -> tresult {
@@ -24,6 +25,7 @@ fn every_plugin_interface_the_host_calls_is_reported_as_supported() {
         IConnectionPoint::IID,
         IUnitInfo::IID,
         IMidiMapping::IID,
+        IMidiMapping2::IID,
         IProcessContextRequirements::IID,
         INoteExpressionController::IID,
         IParameterFunctionName::IID,

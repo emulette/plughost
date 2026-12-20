@@ -60,8 +60,8 @@ fn calls_interface(iid: &[u8; 16]) -> bool {
     use vst3::Steinberg::IPlugViewContentScaleSupport;
     use vst3::Steinberg::Vst::ChannelContext::IInfoListener;
     use vst3::Steinberg::Vst::{
-        IAudioProcessor, IComponent, IEditController, IMidiMapping, INoteExpressionController,
-        IParameterFunctionName, IProcessContextRequirements, IUnitInfo,
+        IAudioProcessor, IComponent, IEditController, IMidiMapping, IMidiMapping2,
+        INoteExpressionController, IParameterFunctionName, IProcessContextRequirements, IUnitInfo,
     };
     [
         IComponent::IID,
@@ -70,6 +70,7 @@ fn calls_interface(iid: &[u8; 16]) -> bool {
         IConnectionPoint::IID,
         IUnitInfo::IID,
         IMidiMapping::IID,
+        IMidiMapping2::IID,
         IProcessContextRequirements::IID,
         INoteExpressionController::IID,
         IParameterFunctionName::IID,
@@ -580,6 +581,8 @@ pub(crate) struct ComponentHandler {
     unconvertible_output_events: AtomicU64,
     /// MIDI system messages sent to the processor, which VST3 has no event for.
     undelivered_system_messages: AtomicU64,
+    /// Universal MIDI Packets sent to the processor that reached it in no form.
+    undelivered_ump: AtomicU64,
 }
 
 impl Default for ComponentHandler {
@@ -596,6 +599,7 @@ impl Default for ComponentHandler {
             taken: AtomicU64::new(0),
             unconvertible_output_events: AtomicU64::new(0),
             undelivered_system_messages: AtomicU64::new(0),
+            undelivered_ump: AtomicU64::new(0),
         }
     }
 }
@@ -702,6 +706,16 @@ impl ComponentHandler {
 
     pub fn take_undelivered_system_messages(&self) -> u64 {
         self.undelivered_system_messages.swap(0, Ordering::Relaxed)
+    }
+
+    pub fn add_undelivered_ump(&self, count: u64) {
+        if count != 0 {
+            self.undelivered_ump.fetch_add(count, Ordering::Relaxed);
+        }
+    }
+
+    pub fn take_undelivered_ump(&self) -> u64 {
+        self.undelivered_ump.swap(0, Ordering::Relaxed)
     }
 }
 

@@ -6,12 +6,13 @@ use std::ffi::c_void;
 
 use vst3::Steinberg::Vst::ControllerNumbers_::kCtrlProgramChange;
 use vst3::Steinberg::Vst::{
-    ControllerNumbers_, IAudioProcessor, IComponent, IComponentHandler, IComponentTrait,
-    IConnectionPoint, IConnectionPointTrait, IEditController, IEditControllerTrait,
-    IHostApplication, IMidiMapping, IMidiMappingTrait, INoteExpressionController,
-    INoteExpressionControllerTrait, INoteExpressionPhysicalUIMapping,
-    INoteExpressionPhysicalUIMappingTrait, NoteExpressionTypeInfo, ParamID, PhysicalUIMap,
-    PhysicalUIMapList, PhysicalUITypeID,
+    BusDirections_, ControllerNumbers_, IAudioProcessor, IComponent, IComponentHandler,
+    IComponentTrait, IConnectionPoint, IConnectionPointTrait, IEditController,
+    IEditControllerTrait, IHostApplication, IMidiMapping, IMidiMapping2, IMidiMapping2Trait,
+    IMidiMappingTrait, INoteExpressionController, INoteExpressionControllerTrait,
+    INoteExpressionPhysicalUIMapping, INoteExpressionPhysicalUIMappingTrait,
+    Midi2ControllerParamIDAssignment, Midi2ControllerParamIDAssignmentList, NoteExpressionTypeInfo,
+    ParamID, PhysicalUIMap, PhysicalUIMapList, PhysicalUITypeID,
 };
 use vst3::Steinberg::{
     FIDString, FUnknown, IPluginBaseTrait, IPluginFactoryTrait, TUID, kResultOk, kResultTrue,
@@ -20,6 +21,7 @@ use vst3::{ComPtr, ComWrapper, Interface};
 
 use super::errors::Vst3Error;
 use super::host::{ComponentHandler, ConnectionProxy, HostApplication, MemoryStream, stream_ptr};
+use super::int32;
 use super::module::Module;
 use super::no_controller::NoController;
 use super::note_expression;
@@ -32,6 +34,10 @@ use vst3::Steinberg::Vst::PhysicalUITypeIDs_::{kPUIPressure, kPUIXMovement, kPUI
 /// and the SDK's aftertouch (128), pitch bend (129), and program change (130).
 const MIDI_CHANNELS: i16 = 16;
 const MIDI_CONTROLLERS: i16 = kCtrlProgramChange as i16 + 1;
+/// The most MIDI 2.0 controller assignments read: one bank of registered and one of assignable
+/// controllers on every channel of 16 event buses (16 × 16 × 2 × 128), 768 KiB as the 12-byte
+/// assignments VST3 lists them in.
+const MIDI2_ASSIGNMENTS: u32 = 1 << 16;
 /// The most note expressions read for one channel of a bus.
 const NOTE_EXPRESSIONS: i32 = 128;
 
@@ -41,6 +47,17 @@ const NOTE_EXPRESSIONS: i32 = 128;
 pub(crate) struct MidiAssignment {
     pub id: ParamID,
     pub full_scale: f64,
+}
+
+/// A MIDI 2.0 registered (RPN) or assignable (NRPN) controller of an event bus's channel, which a
+/// controller's `IMidiMapping2` assigns to a parameter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Midi2Controller {
+    pub bus: u8,
+    pub channel: u8,
+    pub registered: bool,
+    pub bank: u8,
+    pub index: u8,
 }
 
 pub(crate) struct Instance {
@@ -229,6 +246,53 @@ pub(crate) fn midi_assignments(
         }
     }
     assignments
+}
+
+/// The controller's MIDI 2.0 registered and assignable controller assignments for the active
+/// event input buses (VST 3.8's `IMidiMapping2`). Call on the thread that owns the controller.
+pub(crate) fn midi2_assignments(
+    controller: &ComPtr<IEditController>,
+    inputs: &[bool],
+) -> HashMap<Midi2Controller, ParamID> {
+    let Some(mapping) = controller.cast::<IMidiMapping2>() else {
+        return HashMap::new();
+    };
+    let input = int32(BusDirections_::kInput);
+    // SAFETY: a ComPtr keeps the interface alive, and the call takes a plain value.
+    let count = unsafe { mapping.getNumMidi2ControllerAssignments(input) }.min(MIDI2_ASSIGNMENTS);
+    // SAFETY: the assignments are plain C data the controller fills in.
+    let mut assignments =
+        vec![unsafe { std::mem::zeroed::<Midi2ControllerParamIDAssignment>() }; count as usize];
+    let list = Midi2ControllerParamIDAssignmentList {
+        count,
+        map: assignments.as_mut_ptr(),
+    };
+    // SAFETY: a ComPtr keeps the interface alive, and the list holds `count` assignments, which
+    // outlive the call.
+    if unsafe { mapping.getMidi2ControllerAssignments(input, &list) } != kResultOk {
+        return HashMap::new();
+    }
+    assignments
+        .into_iter()
+        .filter_map(|assignment| {
+            let bus = u8::try_from(assignment.busIndex).ok()?;
+            let controller = assignment.controller;
+            let valid = inputs.get(usize::from(bus)).copied().unwrap_or(false)
+                && assignment.channel < 16
+                && controller.bank < 0x80
+                && controller.index < 0x80;
+            valid.then_some((
+                Midi2Controller {
+                    bus,
+                    channel: assignment.channel,
+                    registered: controller.registered != 0,
+                    bank: controller.bank,
+                    index: controller.index,
+                },
+                assignment.pId,
+            ))
+        })
+        .collect()
 }
 
 /// The expressions the controller maps each channel's gestures to, for `buses` event buses, or

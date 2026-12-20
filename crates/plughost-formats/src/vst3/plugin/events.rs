@@ -16,8 +16,9 @@ impl Plugin {
     }
 
     /// Reports output events the plugin produced that have no MIDI 1.0 form, the MIDI system
-    /// messages it was sent, which VST3 has no event for, and the live MIDI controllers its MIDI
-    /// learn had no room for; none is delivered.
+    /// messages it was sent, which VST3 has no event for, the packets it was sent that reached it
+    /// in no form, and the live MIDI controllers its MIDI learn had no room for; none is
+    /// delivered.
     pub(crate) fn take_diagnostics(&self) -> DiagnosticBatch {
         let warning = |message| {
             Diagnostic::new(
@@ -31,6 +32,7 @@ impl Plugin {
         };
         let unconvertible = self.handler.take_unconvertible_output_events();
         let undelivered = self.handler.take_undelivered_system_messages();
+        let packets = self.handler.take_undelivered_ump();
         let unlearned = self
             .midi_learn
             .as_ref()
@@ -47,6 +49,7 @@ impl Plugin {
                         undelivered,
                     ))
                 }),
+                (packets > 0).then(|| warning(super::super::errors::undelivered_ump(packets))),
                 (unlearned > 0)
                     .then(|| warning(super::super::errors::midi_learn_dropped(unlearned))),
             ]
