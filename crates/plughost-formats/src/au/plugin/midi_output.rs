@@ -1,6 +1,8 @@
 //! MIDI the unit sends through its `MIDIOutputEventBlock` while it renders, split into messages
 //! within the block's budgets, while the unit's bytes are still valid, and the Universal MIDI
-//! Packets a unit that takes MIDI 2.0 sends in event lists through its `MIDIOutputEventListBlock`. Past the budgets new notes
+//! Packets a unit that takes MIDI 2.0 sends in event lists through its `MIDIOutputEventListBlock`,
+//! each list's packets at the sample time the call gives: an event packet's own time stamp is a
+//! CoreMIDI host time, not a sample, and is not read. Past the budgets new notes
 //! and other messages are refused, and the releases of the notes and pedals the unit holds keep
 //! their room (see [`NoteLedger`]). The unit reaches the
 //! collected events without an OS lock. A call waits while another of the unit's calls collects;
@@ -109,7 +111,8 @@ pub(super) struct Output {
 
 impl Output {
     /// Installs the collector as the unit's MIDI output block, and for a unit that takes MIDI 2.0
-    /// as its MIDI output event list block too, before render resources are allocated. Messages
+    /// as its MIDI output event list block too, before render resources are allocated, so that
+    /// what such a unit sends through either reaches the host. Messages
     /// with no MIDI 1.0 event form, and packets that are not whole or valid, are counted in
     /// `unconvertible`.
     pub fn install(

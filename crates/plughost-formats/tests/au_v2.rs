@@ -29,6 +29,9 @@ const TIMED: f32 = 7.0;
 static RESETS_FLUSHED: Mutex<Vec<bool>> = Mutex::new(Vec::new());
 /// A note on this key makes the next render fail.
 const FAIL_KEY: u8 = 127;
+/// A MIDI 2.0 note on this key makes the unit that takes MIDI 2.0 send a MIDI 1.0 note on of
+/// it, velocity 100, through its MIDI 1.0 output callback rather than its event list one.
+const LEGACY_KEY: u8 = 61;
 
 /// The values the unit received for `STEPS`: set, or scheduled at a buffer offset.
 static STEPS_RECEIVED: Mutex<Vec<(Option<u32>, f32)>> = Mutex::new(Vec::new());
@@ -101,7 +104,7 @@ use objc2_core_foundation::{
     CFArray, CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType, ConcreteType,
 };
 use objc2_core_midi::{MIDIEventList, MIDIEventPacket, MIDIProtocolID};
-use plughost_core::internal::ToMidi2;
+use plughost_core::internal::{Midi1, ToMidi2, to_midi1};
 use plughost_core::render::Tail;
 use plughost_core::{
     AudioBusConfig, AudioConfig, AudioDirection, Event, EventConfig, EventData, Events,
@@ -1089,7 +1092,15 @@ unsafe extern "C-unwind" fn render(
         // scratch.
         unsafe { std::ptr::write_bytes(buffer.mData.cast::<f32>(), 0, frames) };
     }
-    let packets = std::mem::take(&mut state.received_packets);
+    let (legacy, packets): (Vec<_>, Vec<_>) = std::mem::take(&mut state.received_packets)
+        .into_iter()
+        .partition(|(_, words)| {
+            words.first().is_some_and(|&word| {
+                word >> 28 == 4
+                    && (word >> 20) & 0xF == 9
+                    && (word >> 8) & 0x7F == u32::from(LEGACY_KEY)
+            })
+        });
     if let Some(output) = &state.list_output {
         // SAFETY: the caller passes a valid time stamp.
         let start = unsafe { (*time).mSampleTime } as i64;
@@ -1108,7 +1119,11 @@ unsafe extern "C-unwind" fn render(
             output.call((start + i64::from(offset), 0, std::ptr::from_ref(&list)));
         }
     }
-    let received = std::mem::take(&mut state.received);
+    let mut received = std::mem::take(&mut state.received);
+    received.extend(legacy.into_iter().map(|(offset, words)| {
+        let channel = ((words[0] >> 16) & 0xF) as u8;
+        (offset, vec![0x90 | channel, LEGACY_KEY, 100])
+    }));
     let Some(OutputTarget {
         callback: Some(callback),
         user_data,
@@ -1308,6 +1323,40 @@ fn a_unit_that_takes_midi_2_0_takes_and_sends_packets_of_every_group() {
             Event::new(300, EventData::Ump(translated[0])),
         ]
     );
+    assert!(plugin.take_diagnostics().records.is_empty());
+}
+
+#[test]
+fn a_unit_that_takes_midi_2_0_and_sends_midi_1_0_is_heard() {
+    // Asked for MIDI 2.0, the unit may still send through its MIDI 1.0 output callback; what it
+    // sends there reaches the host in the one form or the other, whole.
+    let mut plugin = prepare(MIDI2, 48_000.0, 512).unwrap();
+    let on = [0x4091_0000 | u32::from(LEGACY_KEY) << 8, 0x8000_0000, 0, 0];
+    let produced = block(
+        &mut plugin,
+        &Events::from_iter([Event::new(100, EventData::Ump(on))]),
+    );
+    let sent = [0x91, LEGACY_KEY, 100];
+    let heard: Vec<_> = produced
+        .iter()
+        .map(|event| {
+            let bytes = match event.data {
+                EventData::Midi(bytes) => Some(bytes),
+                EventData::Ump(words) => {
+                    let mut bytes = None;
+                    to_midi1(&words, |message| {
+                        if let Midi1::Message(message) = message {
+                            bytes = Some(message);
+                        }
+                    });
+                    bytes
+                }
+                _ => None,
+            };
+            (event.offset, bytes)
+        })
+        .collect();
+    assert_eq!(heard, [(100, Some(sent))]);
     assert!(plugin.take_diagnostics().records.is_empty());
 }
 
