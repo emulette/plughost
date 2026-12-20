@@ -198,6 +198,18 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_utf16_string_counts_two_bytes_a_unit() {
+        let string = |units: usize| {
+            let mut object = vec![0x6F, 0x13];
+            object.extend((units as u64).to_be_bytes());
+            object.resize(object.len() + units * 2, 0);
+            binary(&[object])
+        };
+        assert!(fits(&string(MAX_LEAF_BYTES / 2)));
+        assert!(!fits(&string(MAX_LEAF_BYTES / 2 + 1)));
+    }
+
+    #[test]
     fn malformed_and_other_property_lists_do_not_fit() {
         assert!(!fits(b"bplist00"));
         assert!(!fits(b"(1, 2)"));
