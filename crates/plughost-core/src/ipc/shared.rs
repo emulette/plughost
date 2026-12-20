@@ -46,7 +46,9 @@ const RAMP_BIT: u32 = 62;
 /// One event record, four words: the offset; the port, with the kind, channel, key and
 /// expression above it; the note ID plus one, or 0 without one; and the payload: the MIDI bytes,
 /// the system exclusive start and length in the region's arena, the velocity, or the value. A
-/// Universal MIDI Packet keeps its first two words in the ID word and its last two in the payload.
+/// Universal MIDI Packet keeps its first two words in the ID word and its last two in the payload;
+/// a note parameter keeps its parameter ID in the high half of the ID word, and whether it is a
+/// modulation in the expression byte.
 const EVENT_BYTES: usize = 32;
 const MIDI_KIND: u64 = 0;
 const SYSEX_KIND: u64 = 1;
@@ -55,6 +57,7 @@ const NOTE_OFF_KIND: u64 = 3;
 const EXPRESSION_KIND: u64 = 4;
 const CHOKE_KIND: u64 = 5;
 const UMP_KIND: u64 = 6;
+const NOTE_PARAMETER_KIND: u64 = 7;
 /// The expression code of a plugin's own expression.
 const CUSTOM_CODE: u64 = 7;
 /// A slot output event region: its event count, its records and its system exclusive bytes.
@@ -373,6 +376,17 @@ impl SharedAudio {
                     id(expression.id) | custom_type(expression.kind) << 32,
                     expression.value.to_bits(),
                 ),
+                // Note parameter IDs are 32-bit, as validation keeps them.
+                EventData::NoteParameter(change) => (
+                    note(
+                        NOTE_PARAMETER_KIND,
+                        change.channel,
+                        change.key,
+                        u64::from(change.modulation),
+                    ),
+                    id(change.note_id) | (change.id & u64::from(u32::MAX)) << 32,
+                    change.value.to_bits(),
+                ),
                 EventData::Ump([first, second, third, fourth]) => (
                     UMP_KIND,
                     u64::from(first) | u64::from(second) << 32,
@@ -474,7 +488,11 @@ impl SharedAudio {
             };
             let code = header >> 24 & 0xFF;
             let kind = header & 0xFF;
-            if custom != 0 && kind != UMP_KIND && (kind != EXPRESSION_KIND || code != CUSTOM_CODE) {
+            // The high half of the ID word is a packet's second word, a note parameter's ID, or
+            // a plugin's own expression's type.
+            let wide = matches!(kind, UMP_KIND | NOTE_PARAMETER_KIND)
+                || (kind == EXPRESSION_KIND && code == CUSTOM_CODE);
+            if custom != 0 && !wide {
                 return Err(invalid(EVENTS));
             }
             let payload = self.load(offset + 24);
@@ -528,6 +546,18 @@ impl SharedAudio {
                         code => expression_kind(code).ok_or_else(|| invalid(EVENTS))?,
                     },
                     value: f64::from_bits(payload),
+                }),
+                NOTE_PARAMETER_KIND => EventData::NoteParameter(crate::NoteParameter {
+                    id: custom,
+                    note_id: id,
+                    channel,
+                    key,
+                    value: f64::from_bits(payload),
+                    modulation: match code {
+                        0 => false,
+                        1 => true,
+                        _ => return Err(invalid(EVENTS)),
+                    },
                 }),
                 UMP_KIND => EventData::Ump([
                     id_word as u32,

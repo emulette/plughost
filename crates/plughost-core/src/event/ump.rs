@@ -380,6 +380,7 @@ impl ToMidi2 {
                 }
             }
             EventData::Midi(bytes) => return self.midi(bytes, emit),
+            EventData::NoteParameter(_) => return false,
         }
         true
     }

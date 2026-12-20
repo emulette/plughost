@@ -139,6 +139,18 @@ fn fixed_slots_preserve_precision_event_order_and_variable_frames() {
         Event::sysex(0, &[0xF0, 0xF7]),
         // A packet of every word, whose second word would be a custom expression's type.
         Event::new(0, EventData::Ump([0x5F00_1234, u32::MAX, 0x8000_0001, 7])).on_port(4),
+        Event::new(
+            0,
+            EventData::NoteParameter(
+                crate::NoteParameter::modulation(u64::from(u32::MAX), 15, 127, -0.5)
+                    .with_note_id(crate::MAX_NOTE_ID),
+            ),
+        ),
+        Event::new(
+            0,
+            EventData::NoteParameter(crate::NoteParameter::value(3, 0, 60, 1.0 / 3.0)),
+        )
+        .on_port(1),
     ];
     let mut produced = Events::for_block();
     for (index, frames) in [8, 3, 0, 1, 8].into_iter().enumerate() {

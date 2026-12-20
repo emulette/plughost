@@ -42,6 +42,7 @@ enum RecordData {
     Expression(NoteExpression),
     Choke(Note),
     Ump([u32; 4]),
+    NoteParameter(super::NoteParameter),
 }
 
 impl Events {
@@ -189,6 +190,7 @@ impl Events {
             EventData::Expression(expression) => RecordData::Expression(expression),
             EventData::Choke(note) => RecordData::Choke(note),
             EventData::Ump(words) => RecordData::Ump(words),
+            EventData::NoteParameter(change) => RecordData::NoteParameter(change),
         };
         self.records.push(Record {
             offset: event.offset,
@@ -279,6 +281,7 @@ fn event<'a>(record: &Record, sysex: &'a [u8]) -> Event<'a> {
         RecordData::Expression(expression) => EventData::Expression(expression),
         RecordData::Choke(note) => EventData::Choke(note),
         RecordData::Ump(words) => EventData::Ump(words),
+        RecordData::NoteParameter(change) => EventData::NoteParameter(change),
     };
     Event {
         offset: record.offset,

@@ -19,6 +19,41 @@ pub struct ParameterFlags {
     /// The plugin takes modulation of this parameter ([`ParameterChange::modulation`]): CLAP's
     /// `CLAP_PARAM_IS_MODULATABLE`. Other formats have no modulation.
     pub modulatable: bool,
+    /// How the plugin takes automation of this parameter for single notes
+    /// ([`EventData::NoteParameter`](crate::EventData::NoteParameter) with a value): CLAP's
+    /// `CLAP_PARAM_IS_AUTOMATABLE_PER_NOTE_ID`, `_PER_KEY`, `_PER_CHANNEL` and `_PER_PORT`. Other
+    /// formats have none.
+    pub note_automation: NoteScope,
+    /// How the plugin takes modulation of this parameter for single notes
+    /// ([`EventData::NoteParameter`](crate::EventData::NoteParameter) with an amount): CLAP's
+    /// `CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID`, `_PER_KEY`, `_PER_CHANNEL` and `_PER_PORT`.
+    /// Other formats have none.
+    pub note_modulation: NoteScope,
+}
+
+/// The ways a plugin takes a parameter's changes for some notes only, as CLAP addresses them: by
+/// a note's ID, by its key, by its channel, or by its port. A
+/// [`NoteParameter`](crate::NoteParameter) addresses a note by its ID, which needs `note_id`, or
+/// by its channel and key, which needs `key`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct NoteScope {
+    /// By the note's ID.
+    pub note_id: bool,
+    /// By the note's key, on one channel.
+    pub key: bool,
+    /// By channel, for every key on it.
+    pub channel: bool,
+    /// By port, for every channel and key.
+    pub port: bool,
+}
+
+impl NoteScope {
+    /// Whether the plugin takes the change for some notes in any of these ways.
+    #[must_use]
+    pub fn any(&self) -> bool {
+        self.note_id || self.key || self.channel || self.port
+    }
 }
 
 /// Native parameter identity, labels, normalized default, and edit capabilities.
@@ -138,6 +173,52 @@ impl ParameterInfo {
             return Err(crate::InputError::ParameterValue);
         }
         Ok(change.value)
+    }
+
+    /// What a change of single notes, `change`, gives this parameter: as
+    /// [`Self::change_value`] for the same change of every note, once its address is one the
+    /// parameter takes. A note ID needs [`NoteScope::note_id`] and a channel and key
+    /// [`NoteScope::key`], of [`ParameterFlags::note_automation`] for a value and of
+    /// [`ParameterFlags::note_modulation`] for an amount.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::InputError::ReadOnlyParameter`] for a read-only parameter,
+    /// [`crate::InputError::NotPerNote`] when the parameter does not take the change for a note
+    /// addressed that way, and [`crate::InputError::ParameterValue`] for a value not in `0..=1`
+    /// or an amount not in `-1..=1`.
+    pub fn note_change_value(
+        &self,
+        change: &crate::NoteParameter,
+    ) -> Result<f64, crate::InputError> {
+        if self.flags.read_only {
+            return Err(crate::InputError::ReadOnlyParameter { id: self.id });
+        }
+        let scope = if change.modulation {
+            self.flags.note_modulation
+        } else {
+            self.flags.note_automation
+        };
+        let addressed = match change.note_id {
+            Some(_) => scope.note_id,
+            None => scope.key,
+        };
+        if !addressed {
+            return Err(crate::InputError::NotPerNote { id: self.id });
+        }
+        let range = if change.modulation {
+            -1.0..=1.0
+        } else {
+            0.0..=1.0
+        };
+        if !range.contains(&change.value) {
+            return Err(crate::InputError::ParameterValue);
+        }
+        Ok(if change.modulation || self.step_count == 0 {
+            change.value
+        } else {
+            (change.value * f64::from(self.step_count)).round() / f64::from(self.step_count)
+        })
     }
 
     /// Rejects a host edit before a controller or processing queue is changed.

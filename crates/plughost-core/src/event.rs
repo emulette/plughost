@@ -134,6 +134,80 @@ pub enum EventData<'a> {
     /// with the precision beyond MIDI 1.0 lost and a note on of velocity 0 raised to 1. Packets of
     /// other groups, and messages without such a form, are not delivered there.
     Ump([u32; 4]),
+    /// A change of a parameter for the notes it addresses, as CLAP's per-note automation and
+    /// modulation: for those notes it takes the place of the parameter's value, or of its
+    /// modulation, which every other note keeps. The parameter belongs to the plugin that
+    /// receives the event, and must take changes of notes addressed this way
+    /// ([`ParameterInfo::note_change_value`](crate::ParameterInfo::note_change_value));
+    /// processing fails with [`InputError::NotPerNote`](crate::InputError::NotPerNote) where it
+    /// does not, and with a VST3 plugin or an Audio Unit, which have no such parameters.
+    NoteParameter(NoteParameter),
+}
+
+/// A change of a parameter for some notes: its value, or a modulation of it, for the note with
+/// an ID, or for the notes on a channel and key, on the event's port.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct NoteParameter {
+    /// Native parameter ID, at most `u32::MAX`, as CLAP's are.
+    pub id: u64,
+    /// The note's ID, at most [`MAX_NOTE_ID`]; without one, the notes on `channel` and `key`.
+    pub note_id: Option<u32>,
+    /// 0..=15.
+    pub channel: u8,
+    /// 0..=127.
+    pub key: u8,
+    /// A normalized value in `0..=1`; for a modulation, its amount in `-1..=1`.
+    pub value: f64,
+    /// Whether this is a modulation, whose `value` is an amount the plugin adds to the
+    /// parameter's normalized value for the notes, rather than a value.
+    pub modulation: bool,
+}
+
+impl NoteParameter {
+    /// Parameter `id` taking normalized `value` for the notes on `channel` and `key`.
+    #[must_use]
+    pub fn value(id: u64, channel: u8, key: u8, value: f64) -> NoteParameter {
+        NoteParameter {
+            id,
+            note_id: None,
+            channel,
+            key,
+            value,
+            modulation: false,
+        }
+    }
+
+    /// Parameter `id` modulated by `amount`, in normalized units, for the notes on `channel` and
+    /// `key`, as [`ParameterChange::modulation`](crate::ParameterChange::modulation) does for
+    /// every note.
+    #[must_use]
+    pub fn modulation(id: u64, channel: u8, key: u8, amount: f64) -> NoteParameter {
+        NoteParameter {
+            modulation: true,
+            ..NoteParameter::value(id, channel, key, amount)
+        }
+    }
+
+    /// The same change for the note with this ID only.
+    #[must_use]
+    pub fn with_note_id(self, note_id: u32) -> NoteParameter {
+        NoteParameter {
+            note_id: Some(note_id),
+            ..self
+        }
+    }
+
+    fn is_valid(&self) -> bool {
+        let range = if self.modulation {
+            -1.0..=1.0
+        } else {
+            0.0..=1.0
+        };
+        valid_address(self.note_id, self.channel, self.key)
+            && self.id <= u64::from(u32::MAX)
+            && range.contains(&self.value)
+    }
 }
 
 /// A note, or the notes a note off addresses. A note with an ID is told apart from other notes on
@@ -355,7 +429,9 @@ impl EventData<'_> {
                 });
                 return (messages == 1 && bytes[0] != 0).then_some(bytes);
             }
-            EventData::Expression(_) | EventData::SysEx(_) => return None,
+            EventData::Expression(_) | EventData::SysEx(_) | EventData::NoteParameter(_) => {
+                return None;
+            }
         })
     }
 }
@@ -573,6 +649,7 @@ impl<'a> Event<'a> {
             EventData::Choke(note) => valid_address(note.id, note.channel, note.key),
             EventData::Expression(expression) => expression.is_valid(),
             EventData::Ump(words) => ump::is_valid(&words),
+            EventData::NoteParameter(change) => change.is_valid(),
         }
     }
 }

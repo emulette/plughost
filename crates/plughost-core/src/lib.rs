@@ -77,14 +77,14 @@ pub mod internal {
 }
 pub use event::{
     Event, EventData, Events, ExpressionKind, Iter as EventsIter, MAX_BLOCK_EVENTS,
-    MAX_BLOCK_SYSEX_BYTES, MAX_NOTE_ID, Message, Note, NoteExpression,
+    MAX_BLOCK_SYSEX_BYTES, MAX_NOTE_ID, Message, Note, NoteExpression, NoteParameter,
 };
 pub use event_routing::{
     EventConfig, EventInputRoute, EventPortInfo, EventSource, MAX_EVENT_PORTS, SlotEventConfig,
 };
 pub use host::HostIdentity;
 pub use parameter::{
-    AutomationEvent, MAX_REMOTE_CONTROL_PAGES, PARAMETER_TEXT_BYTES, ParameterChange,
+    AutomationEvent, MAX_REMOTE_CONTROL_PAGES, NoteScope, PARAMETER_TEXT_BYTES, ParameterChange,
     ParameterFlags, ParameterFunction, ParameterInfo, REMOTE_CONTROLS_PER_PAGE, RemoteControlPage,
 };
 pub use parameter_events::{PARAMETER_EVENT_CAPACITY, ParameterEvent, ParameterEventBatch};

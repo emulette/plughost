@@ -925,6 +925,9 @@ pub(super) enum InputErrorDef {
         id: u64,
     },
     RenderQuality,
+    NotPerNote {
+        id: u64,
+    },
 }
 remote!(InputErrorDef, crate::InputError);
 
@@ -1040,8 +1043,23 @@ pub(super) struct ParameterFlagsDef {
     list: bool,
     program_change: bool,
     modulatable: bool,
+    #[serde_as(as = "NoteScopeDef")]
+    note_automation: crate::NoteScope,
+    #[serde_as(as = "NoteScopeDef")]
+    note_modulation: crate::NoteScope,
 }
 remote!(ParameterFlagsDef, crate::ParameterFlags);
+
+#[serde_as]
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::NoteScope")]
+pub(super) struct NoteScopeDef {
+    note_id: bool,
+    key: bool,
+    channel: bool,
+    port: bool,
+}
+remote!(NoteScopeDef, crate::NoteScope);
 
 #[serde_as]
 #[derive(Serialize, Deserialize)]
