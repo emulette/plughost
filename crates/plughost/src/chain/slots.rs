@@ -113,12 +113,18 @@ impl Chain {
         Ok(())
     }
 
-    /// Sends a change of the slots and takes the plugins the helper now holds; the helper left
-    /// the chain unprepared.
+    /// Sends a change of the slots and takes the plugins the helper now holds, as many as the
+    /// change leaves; the helper left the chain unprepared.
     fn change_slots(&mut self, request: Request<'_>) -> Result<(), Error> {
         let moved_in_place = matches!(request, Request::MoveSlot { from, to } if from == to);
+        let slots = match request {
+            Request::InsertSlot { .. } => self.plugins.len() + 1,
+            Request::RemoveSlot { .. } => self.plugins.len() - 1,
+            _ => self.plugins.len(),
+        };
         match self.request(request, self.timeouts.load)? {
-            Response::Loaded(infos) => {
+            // The slot numbers the application keeps are the helper's.
+            Response::Loaded(infos) if infos.len() == slots => {
                 self.helper.set_slots(infos.len());
                 self.infos = infos;
                 if !moved_in_place {

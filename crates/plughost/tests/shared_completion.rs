@@ -44,6 +44,7 @@ fn main() {
         "rejection-slot",
         "activity-slot",
         "loaded-count",
+        "slot-count",
         "reprepare-timeout",
         "reset-timeout",
         "render-targets",
@@ -251,6 +252,11 @@ fn peer(name: &str, token: u64) {
                     })
                     .unwrap();
             }
+            Request::MoveSlot { .. } => {
+                assert_eq!(fault, "slot-count");
+                // A move keeps the one slot.
+                write.write(&Response::Loaded(vec![])).unwrap();
+            }
             Request::Shutdown => return,
             _ => panic!("unexpected request: {request:?}"),
         }
@@ -275,6 +281,13 @@ fn caller(fault: &str) {
         return;
     }
     let mut chain = result.unwrap();
+    if fault == "slot-count" {
+        assert!(matches!(
+            chain.move_slot(0, 0),
+            Err(plughost::Error::Protocol)
+        ));
+        return;
+    }
     let stereo = AudioBusConfig::new(0, Layout::Stereo, true);
     let config = RoutedChainConfig::new(
         48_000.0,

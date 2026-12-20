@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - Counts a helper writes to shared memory that add past their largest value stay there, and so does a bundle's failure count in the scan cache, where a build with overflow checks panicked, in the audio callback among other places, and a release build wrapped them, which let an excluded bundle load again. A realtime ring whose generations would wrap is refused.
 - The remote sender's `IceServer` leaves its TURN credential out of its `Debug`, and so does `IceProvider::Static`, as the provider's documentation says.
 - A remote sender whose shared-secret TURN provider is `valid` for as long as a `Duration` holds gives credentials, where each token's request panicked.
+- `Chain::insert_slot`, `replace_slot`, `remove_slot` and `move_slot` fail with `Error::Protocol` when the helper answers with another number of plugins than the slots the change leaves, where the chain took that list and `Chain::plugins` no longer matched its slots.
 
 ### Security
 
