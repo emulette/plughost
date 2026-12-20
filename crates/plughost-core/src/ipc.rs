@@ -596,6 +596,7 @@ pub enum AudioSamples {
     F64(Vec<Vec<f64>>),
 }
 
+mod budget;
 mod framing;
 mod state;
 mod wire;

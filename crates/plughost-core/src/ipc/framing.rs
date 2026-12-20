@@ -3,6 +3,7 @@
 #[path = "framing_read_tests.rs"]
 mod read_tests;
 use super::MAX_MESSAGE_BYTES;
+use super::budget::{Budget, Counted, MAX_COLLECTION_BYTES};
 use crate::errors::{MALFORMED_MESSAGE, MESSAGE_TOO_LARGE};
 use serde::{Serialize, de::DeserializeOwned};
 use std::io::{self, Read, Write};
@@ -260,10 +261,22 @@ impl postcard::ser_flavors::Flavor for MessageBuffer<'_> {
     }
 }
 
-/// Decodes one payload, which must be exactly one message.
+/// Decodes one payload, which must be exactly one message whose collections stay within
+/// [`MAX_COLLECTION_BYTES`].
 fn decode<T: DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
-    let (message, remaining) = postcard::take_from_bytes(bytes)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, MALFORMED_MESSAGE))?;
+    decode_bounded(bytes, MAX_COLLECTION_BYTES)
+}
+
+fn decode_bounded<T: DeserializeOwned>(bytes: &[u8], budget: usize) -> io::Result<T> {
+    let malformed = |_| io::Error::new(io::ErrorKind::InvalidData, MALFORMED_MESSAGE);
+    let budget = Budget::new(budget);
+    let mut deserializer = postcard::Deserializer::from_bytes(bytes);
+    let message = T::deserialize(Counted {
+        inner: &mut deserializer,
+        budget: &budget,
+    })
+    .map_err(malformed)?;
+    let remaining = deserializer.finalize().map_err(malformed)?;
     if !remaining.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -276,7 +289,38 @@ fn decode<T: DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ipc::Request;
+    use crate::ipc::{Request, Response};
+
+    #[test]
+    fn a_message_whose_collections_decode_past_the_budget_is_malformed() {
+        // Empty vectors take a byte each on the wire and 24 bytes decoded.
+        let empty = |count: usize| {
+            let mut bytes = postcard::to_stdvec(&(count as u64)).unwrap();
+            bytes.resize(bytes.len() + count, 0);
+            bytes
+        };
+        let budget = 10 * size_of::<Vec<u8>>();
+        assert_eq!(
+            decode_bounded::<Vec<Vec<u8>>>(&empty(10), budget)
+                .unwrap()
+                .len(),
+            10
+        );
+        let error = decode_bounded::<Vec<Vec<u8>>>(&empty(11), budget).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        // Elements inside an enum's variant are charged too.
+        use crate::plugin::{PluginFormat, PluginId, PluginInfo, PluginKind};
+        let info = PluginInfo::new(
+            PluginId::new(PluginFormat::Clap, "id"),
+            "name",
+            PluginKind::Effect,
+        );
+        let loaded = postcard::to_stdvec(&Response::Loaded(vec![info; 2])).unwrap();
+        let fits = 2 * size_of::<PluginInfo>();
+        assert!(decode_bounded::<Response>(&loaded, fits).is_ok());
+        let error = decode_bounded::<Response>(&loaded, fits - 1).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
 
     #[test]
     fn messages_round_trip_through_the_framing() {
