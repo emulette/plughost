@@ -315,7 +315,7 @@ pub(crate) unsafe extern "C-unwind" fn get_property(
             QUALITY => put(data, size, state.render_quality),
             // A host's buffer for the view's bundle and classes is whole pointers, so a size that
             // is not, such as the growing view's reported one, would be written past.
-            COCOA_UI if (*size as usize) % size_of::<*const c_void>() != 0 => {
+            COCOA_UI if !(*size as usize).is_multiple_of(size_of::<*const c_void>()) => {
                 kAudioUnitErr_InvalidPropertyValue
             }
             COCOA_UI => match view::info(state.variant) {
