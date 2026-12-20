@@ -441,3 +441,42 @@ fn ports_a_prepared_plugin_renames_are_reported_under_their_new_names() {
     assert_eq!(name(&buses, 20).as_deref(), Some("External key"));
     assert_eq!(note_input(&mut plugin).as_deref(), Some("Renamed notes"));
 }
+#[test]
+#[ignore = "needs native routing fixture"]
+fn untyped_ports_take_their_channels_layout_and_a_port_kept_active_is_left_out() {
+    // CLAP lets a port leave its type unset, and a plugin refuse to deactivate a port.
+    let mut plugin = bundle("plughost-test-routing-untyped");
+    let mut request = config(SampleFormat::F32, Layout::Stereo, 101);
+    request.inputs.remove(0);
+    request.outputs.remove(0);
+    let _ = plugin.take_diagnostics();
+    let buses = plugin.prepare_audio(&request).unwrap();
+    let bus = |id| {
+        let bus = buses.iter().find(|bus| bus.id == id).unwrap();
+        (bus.layout, bus.active)
+    };
+    assert_eq!(bus(21), (Some(Layout::Stereo), Some(true)));
+    assert_eq!(bus(31), (Some(Layout::Stereo), Some(true)));
+    assert_eq!(bus(20), (Some(Layout::Mono), Some(false)));
+    assert_eq!(bus(30), (Some(Layout::Stereo), Some(false)));
+    let diagnostics = plugin.take_diagnostics().records;
+    assert!(
+        diagnostics
+            .iter()
+            .any(|record| record.severity == DiagnosticSeverity::Info),
+        "{diagnostics:?}"
+    );
+    // The kept ports take no channels, and the key input's silence leaves the main input as is.
+    let (mut left, mut right) = (vec![0.0f32; 32], vec![0.0f32; 32]);
+    plugin
+        .process(
+            &BlockContext::new(32),
+            &[&[0.5; 32], &[0.75; 32]],
+            &mut [&mut left, &mut right],
+            &[],
+            &Events::new(),
+            &mut Events::for_block(),
+        )
+        .unwrap();
+    assert_eq!((left, right), (vec![0.5; 32], vec![0.75; 32]));
+}

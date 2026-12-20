@@ -65,7 +65,10 @@ fn port(
             } else {
                 AudioPortFlags::empty()
             },
-        port_type: Some(port_type),
+        // The `routing-untyped` bundle leaves its mono and stereo ports untyped, as CLAP allows.
+        port_type: (!(UNTYPED.load(std::sync::atomic::Ordering::Relaxed)
+            && (port_type == AudioPortType::MONO || port_type == AudioPortType::STEREO)))
+            .then_some(port_type),
         in_place_pair: None,
     });
 }
@@ -164,7 +167,8 @@ impl PluginAudioPortsActivationSetImpl for audio::Processor<'_> {
     }
 }
 fn activate(shared: &Shared, input: bool, index: u32, active: bool) -> bool {
-    if index >= 2 {
+    // The `routing-untyped` bundle keeps every port active, as CLAP lets a plugin refuse.
+    if index >= 2 || (!active && UNTYPED.load(std::sync::atomic::Ordering::Relaxed)) {
         return false;
     }
     lock(&shared.active)[usize::from(!input)][index as usize] = active;

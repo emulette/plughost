@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+### Fixed
+
+- A CLAP plugin's mono or stereo audio port that leaves its type unset, as CLAP allows for a port that carries any audio, has the layout its channel count gives, where it had none and preparing it with a layout failed, including in `plughost check`, `render` and `run`.
+- A CLAP plugin that refuses to deactivate an audio port that a bus preparation leaves out, as CLAP allows, keeps that port active and gets silence on it, and its output is discarded, as for a plugin without port activation; the bus is reported inactive and an `Info` diagnostic says so. The preparation failed as a refused bus configuration.
+
 ## [0.5.0] - 2026-12-16
 
 Upgrading from 0.4:

@@ -374,6 +374,12 @@ impl Shared {
         })
     }
 
+    /// Reports something the plugin did within CLAP's rules that the host worked around.
+    pub fn info(&self, message: &str) {
+        self.diagnostics
+            .record(DiagnosticSeverity::Info, message, None, None);
+    }
+
     /// Reports something the plugin did against CLAP's rules, which the host did not follow.
     pub fn plugin_misbehaving(&self, message: &str) {
         self.diagnostics

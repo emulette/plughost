@@ -352,7 +352,13 @@ impl Plugin {
                         active,
                         size,
                     ) {
-                        return Err(ClapError::AudioConfiguration);
+                        if active {
+                            return Err(ClapError::AudioConfiguration);
+                        }
+                        // CLAP lets a plugin refuse to deactivate a port, which then stays active
+                        // as without port activation: it gets host silence and its output is
+                        // discarded, so the bus is still left out.
+                        self.shared().info(super::super::errors::PORT_KEPT_ACTIVE);
                     }
                 }
                 self.audio_active
@@ -651,6 +657,9 @@ impl Plugin {
 fn bus_info(info: &AudioPortInfo<'_>, index: u32, input: bool) -> AudioBusInfo {
     let layout = match (info.channel_count, info.port_type) {
         (0, _) => Some(Layout::None),
+        // An untyped port carries any audio, so its channels alone give mono or stereo.
+        (1, None) => Some(Layout::Mono),
+        (2, None) => Some(Layout::Stereo),
         (1, Some(kind)) if kind == AudioPortType::MONO => Some(Layout::Mono),
         (2, Some(kind)) if kind == AudioPortType::STEREO => Some(Layout::Stereo),
         _ => None,

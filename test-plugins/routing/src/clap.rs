@@ -282,6 +282,9 @@ const UNBOUNDED: u32 = 2;
 const GAIN_READS: u32 = 3;
 /// The `routing-fixed-ports` bundle leaves out audio port activation, so every port stays active.
 static FIXED_PORTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The `routing-untyped` bundle leaves its mono and stereo audio ports' type unset and refuses to
+/// deactivate a port, as CLAP allows both.
+static UNTYPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The `routing-counts` bundle reports `u32::MAX` parameters, note outputs that take no dialect
 /// and audio port configurations, and describes each of them.
 static COUNTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -310,6 +313,10 @@ impl Entry for RoutingEntry {
         );
         FIXED_PORTS.store(
             named(b"routing-fixed-ports"),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        UNTYPED.store(
+            named(b"routing-untyped"),
             std::sync::atomic::Ordering::Relaxed,
         );
         COUNTS.store(
