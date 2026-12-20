@@ -134,7 +134,7 @@ impl IMidiMappingTrait for Controller {
 }
 impl IMidiMapping2Trait for Controller {
     unsafe fn getNumMidi2ControllerAssignments(&self, direction: BusDirections) -> uint32 {
-        u32::from(direction == int32(BusDirections_::kInput))
+        u32::from(direction == BusDirections_::kInput)
     }
     unsafe fn getMidi2ControllerAssignments(
         &self,
@@ -145,7 +145,7 @@ impl IMidiMapping2Trait for Controller {
         let Some(list) = (unsafe { list.as_ref() }) else {
             return kInvalidArgument;
         };
-        if direction != int32(BusDirections_::kInput) || list.count < 1 || list.map.is_null() {
+        if direction != BusDirections_::kInput || list.count < 1 || list.map.is_null() {
             return kResultFalse;
         }
         let (bank, index) = MAPPED_ASSIGNABLE;

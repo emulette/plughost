@@ -21,7 +21,6 @@ use vst3::{ComPtr, ComWrapper, Interface};
 
 use super::errors::Vst3Error;
 use super::host::{ComponentHandler, ConnectionProxy, HostApplication, MemoryStream, stream_ptr};
-use super::int32;
 use super::module::Module;
 use super::no_controller::NoController;
 use super::note_expression;
@@ -257,7 +256,7 @@ pub(crate) fn midi2_assignments(
     let Some(mapping) = controller.cast::<IMidiMapping2>() else {
         return HashMap::new();
     };
-    let input = int32(BusDirections_::kInput);
+    let input = BusDirections_::kInput;
     // SAFETY: a ComPtr keeps the interface alive, and the call takes a plain value.
     let count = unsafe { mapping.getNumMidi2ControllerAssignments(input) }.min(MIDI2_ASSIGNMENTS);
     // SAFETY: the assignments are plain C data the controller fills in.
