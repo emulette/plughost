@@ -76,7 +76,7 @@ impl Plugin {
         let unit = self.shared_unit()?;
         // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
         let mpe = Support::from(unsafe { unit.supportsMPE() });
-        let ump = Support::from(super::midi2::takes_midi_2_0(&unit));
+        let ump = Support::from(self.midi_2_0);
         let port = |index: u32, name: String, direction| {
             let mut event_port_info =
                 plughost_core::EventPortInfo::new(u64::from(index), index, name, direction);

@@ -4,7 +4,8 @@
 use std::ptr::NonNull;
 
 use block2::{DynBlock, RcBlock};
-use objc2::msg_send;
+use objc2::runtime::Sel;
+use objc2::{msg_send, sel};
 use objc2_audio_toolbox::{
     AUAudioUnit, AUAudioUnitV2Bridge, AUEventSampleTime, AudioUnit, AudioUnitGetProperty,
     AudioUnitSetProperty, MusicDeviceMIDIEventList, kAudioUnitProperty_AudioUnitMIDIProtocol,
@@ -27,8 +28,8 @@ pub(super) type EventList = dyn Fn(AUEventSampleTime, u8, *const MIDIEventList) 
 /// also turns what a unit sends through its MIDI 1.0 output block into MIDI 2.0, and asks only a
 /// unit that takes MIDI 2.0. A version 2 unit is asked through its property, which it may not have. The protocol properties
 /// are reached by message and property rather than through `objc2-audio-toolbox`'s methods,
-/// which declare a 32-bit `MIDIProtocolID` where the system's methods take and give an
-/// `NSInteger`.
+/// which declare a 32-bit `MIDIProtocolID` where some of the system's methods take and give an
+/// `NSInteger` (see [`Width`]).
 pub(super) fn ask_for_midi_2_0(unit: &AUAudioUnit) {
     let protocol = MIDIProtocolID::Protocol_2_0.0;
     if let Some(bridge) = unit.downcast_ref::<AUAudioUnitV2Bridge>() {
@@ -46,8 +47,47 @@ pub(super) fn ask_for_midi_2_0(unit: &AUAudioUnit) {
         };
         return;
     }
-    // SAFETY: AUAudioUnit has the setter on every system this crate supports.
-    let () = unsafe { msg_send![unit, setHostMIDIProtocol: protocol as NSInteger] };
+    match Width::of(unit, sel!(setHostMIDIProtocol:), Some(0)) {
+        // SAFETY: the unit's method takes an NSInteger, as its encoding says.
+        Some(Width::Word) => unsafe {
+            let () = msg_send![unit, setHostMIDIProtocol: protocol as NSInteger];
+        },
+        // SAFETY: the unit's method takes an SInt32, as its encoding says.
+        Some(Width::Int) => unsafe {
+            let () = msg_send![unit, setHostMIDIProtocol: protocol];
+        },
+        None => {}
+    }
+}
+
+/// How a unit's method passes a MIDI protocol. `MIDIProtocolID` is an `SInt32`, and
+/// `AUAudioUnit`'s own methods pass it so, but the version 2 bridge's pass an `NSInteger`; a
+/// message of the other width is refused, or reads bits the method did not set.
+#[derive(Clone, Copy)]
+enum Width {
+    /// An `NSInteger`.
+    Word,
+    /// An `SInt32`.
+    Int,
+}
+
+impl Width {
+    /// The width with which `unit`'s method `selector` gives its result, or takes its argument
+    /// `argument`, counted from 0, as its type encoding says. `None` for a method the unit does
+    /// not have or a type that is neither.
+    fn of(unit: &AUAudioUnit, selector: Sel, argument: Option<usize>) -> Option<Width> {
+        let method = unit.class().instance_method(selector)?;
+        let width = |encoding: &std::ffi::CStr| match encoding.to_bytes() {
+            b"q" => Some(Width::Word),
+            b"i" => Some(Width::Int),
+            _ => None,
+        };
+        match argument {
+            // The encoding counts the receiver and the selector first.
+            Some(index) => width(&method.argument_type(index + 2)?),
+            None => width(&method.return_type()),
+        }
+    }
 }
 
 /// Whether the unit takes MIDI 2.0 event lists, as it reports; a version 2 unit through its
@@ -70,9 +110,19 @@ pub(super) fn takes_midi_2_0(unit: &AUAudioUnit) -> bool {
         };
         return status == 0 && value == protocol;
     }
-    // SAFETY: AUAudioUnit has the getter on every system this crate supports.
-    let value: NSInteger = unsafe { msg_send![unit, AudioUnitMIDIProtocol] };
-    value == protocol as NSInteger
+    match Width::of(unit, sel!(AudioUnitMIDIProtocol), None) {
+        Some(Width::Word) => {
+            // SAFETY: the unit's method gives an NSInteger, as its encoding says.
+            let value: NSInteger = unsafe { msg_send![unit, AudioUnitMIDIProtocol] };
+            value == protocol as NSInteger
+        }
+        Some(Width::Int) => {
+            // SAFETY: the unit's method gives an SInt32, as its encoding says.
+            let value: i32 = unsafe { msg_send![unit, AudioUnitMIDIProtocol] };
+            value == protocol
+        }
+        None => false,
+    }
 }
 
 /// Installs `block` as the unit's MIDI output event list block, or none for null, before render
@@ -96,11 +146,9 @@ pub(super) enum Input {
 }
 
 impl Input {
-    /// Where the unit takes event lists, or None for one that does not take MIDI 2.0.
+    /// Where a unit that takes MIDI 2.0 ([`takes_midi_2_0`]) takes event lists, or None for a
+    /// version 3 unit without the block.
     pub(super) fn new(unit: &AUAudioUnit) -> Option<Input> {
-        if !takes_midi_2_0(unit) {
-            return None;
-        }
         if let Some(bridge) = unit.downcast_ref::<AUAudioUnitV2Bridge>() {
             // SAFETY: a Retained keeps the bridge alive, and its AudioUnit with it.
             return Some(Input::Device(unsafe { bridge.audioUnit() }));

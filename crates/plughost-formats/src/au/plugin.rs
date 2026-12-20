@@ -106,6 +106,8 @@ struct Engine {
     unconvertible: Arc<AtomicU64>,
     /// Universal MIDI Packets that reached the unit in no form, since diagnostics last took them.
     undelivered_ump: Arc<AtomicU64>,
+    /// Whether the unit takes MIDI 2.0, as it said when it was made.
+    midi_2_0: bool,
 }
 
 // SAFETY: AUAudioUnit may be rendered from a processing thread and configured from the owning
@@ -267,6 +269,8 @@ pub struct Plugin {
     notified: Option<std::time::Instant>,
     unconvertible: Arc<AtomicU64>,
     undelivered_ump: Arc<AtomicU64>,
+    /// Whether the unit takes MIDI 2.0, as it said when it was made.
+    midi_2_0: bool,
 }
 
 impl std::fmt::Debug for Plugin {
@@ -327,8 +331,10 @@ impl Plugin {
     ) -> Result<Plugin, crate::Error> {
         let unit = instantiate(description)?;
         // The host protocol also turns what a unit sends through its MIDI 1.0 output block into
-        // MIDI 2.0, so only a unit whose event lists the host takes is asked for it.
-        if midi2::takes_midi_2_0(&unit) {
+        // MIDI 2.0, so only a unit whose event lists the host takes is asked for it. What the
+        // unit says here holds for the instance, so that its ports, blocks and input agree.
+        let midi_2_0 = midi2::takes_midi_2_0(&unit);
+        if midi_2_0 {
             midi2::ask_for_midi_2_0(&unit);
         }
         let invalidated = Arc::new(AtomicBool::new(false));
@@ -341,6 +347,7 @@ impl Plugin {
             info,
             engine: Arc::new(Mutex::new(Engine {
                 unit: Some(unit),
+                midi_2_0,
                 prepared: None,
                 invalidated: Arc::clone(&invalidated),
                 announced: Arc::clone(&announced),
@@ -360,6 +367,7 @@ impl Plugin {
             notified: None,
             unconvertible,
             undelivered_ump,
+            midi_2_0,
         };
         plugin.refresh_parameter_observer();
         plugin.parameter_metadata_changed = false;
@@ -1019,7 +1027,7 @@ impl Engine {
             unit.setTransportStateBlock(RcBlock::as_ptr(&transport));
         }
         // Units read the output blocks when they allocate render resources.
-        let lists = midi2::takes_midi_2_0(unit);
+        let lists = self.midi_2_0;
         let midi_output = if audio_config.events.outputs.is_empty() {
             // SAFETY: the unit takes a null block to mean none.
             unsafe {
@@ -1076,7 +1084,10 @@ impl Engine {
             unsafe { unit.deallocateRenderResources() };
             return Err(AuError::RenderBlocks);
         };
-        let midi2_input = schedule_midi.as_ref().and_then(|_| midi2::Input::new(unit));
+        let midi2_input = schedule_midi
+            .as_ref()
+            .filter(|_| self.midi_2_0)
+            .and_then(|_| midi2::Input::new(unit));
         scratch_guard.disarm();
         self.prepared = Some(Prepared {
             config: audio_config.clone(),
