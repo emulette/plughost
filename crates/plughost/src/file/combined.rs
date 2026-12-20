@@ -73,7 +73,8 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         .transpose()?;
     let song = match inputs.midi {
         Some(path) => {
-            let bytes = std::fs::read(path).map_err(|error| FileError::Midi(Box::new(error)))?;
+            let bytes = crate::read::within(path, super::MAX_MIDI_FILE_BYTES)
+                .map_err(|error| FileError::Midi(Box::new(error)))?;
             Song::read(&bytes, chain_rate, tempo)?
         }
         None => Song::fixed(chain_rate, tempo)?,

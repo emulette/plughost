@@ -40,6 +40,10 @@ use resample::Resample;
 
 /// Frames read from the input at a time.
 const BLOCK: usize = 4096;
+/// The longest MIDI file read, refused as [`FileError::Midi`] past it. Each message of about three
+/// bytes is held as some 50 bytes once read, so this bounds a song to a few GiB of memory; a whole
+/// album of ordinary songs takes a few megabytes.
+const MAX_MIDI_FILE_BYTES: usize = 64 << 20;
 
 /// A WAV file's sample format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -327,9 +331,9 @@ pub fn render_wav(
 ///
 /// # Errors
 ///
-/// [`FileError::Midi`] for an input that cannot be read, is not a Standard MIDI File, is of
-/// type 2, has a damaged header, tempo or time signature, lasts longer than the output file
-/// holds, or reaches 2^32 quarter notes or more bars than an `i32` counts,
+/// [`FileError::Midi`] for an input that cannot be read or is longer than 64 MiB, is not a
+/// Standard MIDI File, is of type 2, has a damaged header, tempo or time signature, lasts longer
+/// than the output file holds, or reaches 2^32 quarter notes or more bars than an `i32` counts,
 /// [`FileError::NoOutput`] for a chain without audio outputs, [`FileError::OutputLayout`] for an
 /// output layout of other than its output channels, [`FileError::SampleRate`] for a rate that
 /// cannot be converted, [`FileError::Render`] for the chain's errors, among them a chain

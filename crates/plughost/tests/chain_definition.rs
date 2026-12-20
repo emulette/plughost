@@ -3,8 +3,8 @@ use std::path::Path;
 
 use plughost::{
     CHAIN_DEFINITION_SCHEMA, Chain, ChainDefinition, ChainLayout, DefinitionError, Layout,
-    ParameterAddress, ParameterSetting, ParameterTitleError, ParameterValue, PluginFormat,
-    PluginId, PluginRef, SlotDefinition, SlotState, SpawnOptions, StatePurpose,
+    MAX_STATE_BYTES, ParameterAddress, ParameterSetting, ParameterTitleError, ParameterValue,
+    PluginFormat, PluginId, PluginRef, SlotDefinition, SlotState, SpawnOptions, StatePurpose,
 };
 
 mod support;
@@ -149,6 +149,34 @@ fn a_definition_takes_json5_and_defaults_and_refuses_what_it_does_not_know() {
         ),
         Err(DefinitionError::State { slot: 0, .. })
     ));
+}
+
+#[test]
+fn a_state_file_longer_than_any_state_is_refused_as_too_long() {
+    let directory = tempfile::tempdir().unwrap();
+    // Sparse, so it takes no space. One byte past an identity and a payload of the most bytes
+    // each, the 16-byte header and three 12-byte section headers.
+    let file = std::fs::File::create(directory.path().join("long.plughost-state")).unwrap();
+    file.set_len(2 * MAX_STATE_BYTES as u64 + 16 + 3 * 12 + 1)
+        .unwrap();
+    let definition = ChainDefinition::parse(
+        r#"{schema: 1, slots: [{plugin: {format: "clap", class_id: "x"}, state: {file: "long.plughost-state"}}]}"#,
+        directory.path(),
+    )
+    .unwrap();
+    let result = definition.open(
+        Path::new("no helper"),
+        |id| Some(PluginRef::clap("x.clap", id.class_id().as_str())),
+        &SpawnOptions::default(),
+    );
+    assert!(
+        matches!(
+            result,
+            Err(DefinitionError::StateFile { slot: 0, ref error })
+                if error.kind() == std::io::ErrorKind::FileTooLarge
+        ),
+        "{result:?}"
+    );
 }
 
 #[test]

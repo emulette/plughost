@@ -25,6 +25,8 @@ pub const RENDER_JOB_SCHEMA: u32 = 1;
 
 /// The sample rate a chain renders at without one given or an audio file to take it from.
 const DEFAULT_SAMPLE_RATE: u32 = 44_100;
+/// The longest job file read: room for an inline chain definition's largest states, in base64.
+const MAX_JOB_BYTES: usize = 1 << 30;
 /// Frames the chain processes per call.
 const BLOCK: usize = 1024;
 /// The tempo, in quarter notes a minute, of a job that gives none.
@@ -210,9 +212,10 @@ impl RenderJob {
     ///
     /// # Errors
     ///
-    /// [`JobError::Read`] for a file that cannot be read, and as [`Self::parse`].
+    /// [`JobError::Read`] for a file that cannot be read or is longer than 1 GiB, and as
+    /// [`Self::parse`].
     pub fn read(path: &Path) -> Result<RenderJob, JobError> {
-        let text = std::fs::read_to_string(path).map_err(JobError::Read)?;
+        let text = crate::read::text_within(path, MAX_JOB_BYTES).map_err(JobError::Read)?;
         RenderJob::parse(&text, path.parent().unwrap_or(Path::new("")))
     }
 
@@ -321,7 +324,7 @@ impl RenderJob {
         let tempo = super::combined::quarter_length(self.tempo).map_err(JobError::File)?;
         let song = match midi {
             Some(path) => {
-                let bytes = std::fs::read(path)
+                let bytes = crate::read::within(path, super::MAX_MIDI_FILE_BYTES)
                     .map_err(|error| JobError::File(super::FileError::Midi(Box::new(error))))?;
                 Song::read(&bytes, rate, tempo)
             }

@@ -4,7 +4,7 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use plughost::{Chain, FactoryPreset, StatePurpose, UserPreset};
+use plughost::{Chain, FactoryPreset, MAX_PRESET_BYTES, MAX_STATE_BYTES, StatePurpose, UserPreset};
 use serde::Serialize;
 
 use crate::errors::{
@@ -199,13 +199,15 @@ pub fn on_chain(
         select_user(chain, slot, &users, name)?;
     }
     if let Some(path) = request.import {
-        let bytes = std::fs::read(path).map_err(|error| ToolError::new(PRESET_READ, &error))?;
+        let bytes = state::read_within(path, MAX_PRESET_BYTES)
+            .map_err(|error| ToolError::new(PRESET_READ, &error))?;
         chain
             .import_preset(slot, &bytes)
             .map_err(|error| ToolError::new(PRESET_IMPORT, &error))?;
     }
     if let (Some(name), Some(path)) = (request.program, request.load_program) {
-        let bytes = std::fs::read(path).map_err(|error| ToolError::new(PROGRAM_READ, &error))?;
+        let bytes = state::read_within(path, MAX_STATE_BYTES)
+            .map_err(|error| ToolError::new(PROGRAM_READ, &error))?;
         chain
             .set_program_data(slot, &program(&presets, name)?.id, &bytes)
             .map_err(|error| ToolError::new(PROGRAM_LOAD, &error))?;

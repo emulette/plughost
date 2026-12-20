@@ -174,3 +174,21 @@ fn a_finished_writer_releases_the_lock_while_its_file_is_still_open_elsewhere() 
     Writer::open(&path).unwrap();
     drop(shared);
 }
+
+#[test]
+fn a_cache_longer_than_any_read_is_rebuilt() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("cache.json");
+    // Sparse, so it takes no space.
+    File::create(&path)
+        .unwrap()
+        .set_len(MAX_CACHE_BYTES as u64 + 1)
+        .unwrap();
+    assert!(load(&path).bundles.is_empty());
+    let mut writer = Writer::open(&path).unwrap();
+    writer
+        .update(&root.path().join("a.vst3"), Some(entry("a")))
+        .unwrap();
+    writer.finish().unwrap();
+    assert_eq!(load(&path).bundles.len(), 1);
+}

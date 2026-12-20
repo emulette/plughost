@@ -2,12 +2,13 @@
 //! binary. The SDK reads these files as JSON5, and so does this. A file that does not parse is
 //! ignored during discovery, leaving native inspection to an explicit scan.
 
-use std::fs;
 use std::path::Path;
 
 use plughost_core::{PluginFormat, PluginId, PluginInfo, PluginKind};
 
 const AUDIO_MODULE_CLASS: &str = "Audio Module Class";
+/// The longest module info read: SDK-generated files take a few kilobytes.
+const MAX_MODULE_INFO_BYTES: usize = 16 << 20;
 
 pub fn read(bundle: &Path) -> Option<Vec<PluginInfo>> {
     parse(&text(bundle)?)
@@ -22,7 +23,7 @@ fn text(bundle: &Path) -> Option<String> {
         .join("Contents")
         .join("Resources")
         .join("moduleinfo.json");
-    fs::read_to_string(path).ok()
+    crate::read::text_within(&path, MAX_MODULE_INFO_BYTES).ok()
 }
 
 /// Gives each of `classes` the classes it replaces: from the bundle's module info when it has

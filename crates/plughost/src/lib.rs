@@ -73,6 +73,7 @@ pub mod file;
 mod helper;
 mod preset_paths;
 mod presets;
+mod read;
 mod realtime;
 pub mod remote;
 mod scan;

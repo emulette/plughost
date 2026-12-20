@@ -38,6 +38,9 @@ pub struct Entry {
     pub failures: u32,
 }
 
+/// The longest cache read: many times what tens of thousands of bundles' entries take.
+const MAX_CACHE_BYTES: usize = 256 << 20;
+
 /// Discovery tolerates a missing, unreadable, malformed or outdated cache.
 pub fn load(path: &Path) -> Cache {
     read(path).unwrap_or_default()
@@ -45,9 +48,18 @@ pub fn load(path: &Path) -> Cache {
 
 /// Writers must not replace an unreadable existing file with an empty cache.
 fn read(path: &Path) -> io::Result<Cache> {
-    let bytes = match fs::read(path) {
+    let bytes = match crate::read::within(path, MAX_CACHE_BYTES) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Cache::default()),
+        // A cache this long is taken as malformed, as one that does not decode, and rebuilt: unlike
+        // an unreadable one, it stays too long however often it is read.
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::FileTooLarge
+            ) =>
+        {
+            return Ok(Cache::default());
+        }
         Err(error) => return Err(error),
     };
     Ok(decode(&bytes))
