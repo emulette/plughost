@@ -2744,7 +2744,7 @@ dependencies = [
 
 [[package]]
 name = "plughost"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "base64 0.23.1",
  "cpal",
@@ -2769,7 +2769,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-capture"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "block2",
  "dispatch2",
@@ -2786,7 +2786,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-cli"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "clap",
  "cpal",
@@ -2812,7 +2812,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "bitflags 2.13.2",
  "interprocess",
@@ -2827,7 +2827,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-device"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "core-foundation-sys",
  "midir",
@@ -2835,7 +2835,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-formats"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "block2",
  "clack-extensions",
@@ -2858,7 +2858,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-helper"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "block2",
  "interprocess",
@@ -2876,7 +2876,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-remote-example"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -2898,7 +2898,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-remote-sender"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "axum",
