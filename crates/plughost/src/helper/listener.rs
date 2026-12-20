@@ -2,9 +2,9 @@
 //!
 //! On macOS the socket is a file in a directory of its own that only the user opens, so another
 //! user of the machine cannot connect first, whatever the application's umask. On Windows it is a
-//! named pipe with the default security, which lets other users open it only to read: such a
-//! connection can take the helper's place and keep it from starting, but cannot greet the
-//! application or read anything from it.
+//! named pipe that only its owner, the user who started the application, opens: the default
+//! security lets other users open it to read, which takes the helper's place and keeps it from
+//! starting.
 use std::ffi::OsStr;
 use std::io;
 use std::time::Duration;
@@ -122,8 +122,16 @@ impl Drop for Listener {
 mod windows {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
+    use interprocess::os::windows::local_socket::ListenerOptionsExt;
+    use interprocess::os::windows::security_descriptor::{
+        AsSecurityDescriptorExt, BorrowedSecurityDescriptor, SecurityDescriptor,
+    };
     use windows_sys::Win32::Foundation::{
-        ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, GetLastError, WAIT_TIMEOUT,
+        ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, GetLastError, LocalFree,
+        WAIT_TIMEOUT,
+    };
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
     };
     use windows_sys::Win32::System::IO::{
         CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED,
@@ -132,6 +140,35 @@ mod windows {
     use windows_sys::Win32::System::Threading::CreateEventW;
 
     use super::*;
+
+    /// A protected DACL whose one entry gives all access to the owner rights SID: the pipe's
+    /// owner opens it, and no one else does.
+    const OWNER_ONLY: &str = "D:P(A;;GA;;;OW)";
+
+    /// The security descriptor of [`OWNER_ONLY`].
+    fn owner_only() -> io::Result<SecurityDescriptor> {
+        let text: Vec<u16> = OWNER_ONLY.encode_utf16().chain([0]).collect();
+        let mut descriptor = std::ptr::null_mut();
+        // SAFETY: `text` is nul-terminated UTF-16, `descriptor` receives the converted
+        // descriptor, and the size is not asked for.
+        let converted = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                text.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                std::ptr::null_mut(),
+            )
+        };
+        if converted == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: the conversion gave a valid self-relative descriptor that nothing else
+        // refers to, which is copied before it is freed.
+        let owned = unsafe { BorrowedSecurityDescriptor::from_ptr(descriptor) }.to_owned_sd();
+        // SAFETY: the conversion allocated the descriptor with LocalAlloc, for the caller to free.
+        unsafe { LocalFree(descriptor) };
+        owned
+    }
 
     pub(in crate::helper) struct Listener {
         name: std::ffi::OsString,
@@ -156,6 +193,7 @@ mod windows {
                         .to_ns_name::<interprocess::local_socket::GenericNamespaced>()?,
                 )
                 .nonblocking(ListenerNonblockingMode::Neither)
+                .security_descriptor(owner_only()?)
                 .create_sync()?;
             let interprocess::local_socket::Listener::NamedPipe(socket) = socket;
             // interprocess creates its pipe instances with FILE_FLAG_OVERLAPPED.
