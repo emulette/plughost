@@ -2,6 +2,7 @@
 //! sender is configured with: none, a fixed list, a TURN server sharing a secret with the sender, or Cloudflare
 //! Realtime TURN. Secrets stay with the sender; the peers get credentials made for them.
 
+use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
@@ -19,7 +20,7 @@ const CLOUDFLARE_TTL_SECONDS: u32 = 3600;
 const CLOUDFLARE_WAIT: Duration = Duration::from_secs(10);
 
 /// One ICE server as browsers and the WebRTC stack take it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct IceServer {
     /// The server's `stun:`, `turn:` or `turns:` URLs.
@@ -30,6 +31,16 @@ pub struct IceServer {
     /// The TURN password, empty for a STUN server.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub credential: String,
+}
+
+/// Leaves the credential out.
+impl fmt::Debug for IceServer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IceServer")
+            .field("urls", &self.urls)
+            .field("username", &self.username)
+            .finish_non_exhaustive()
+    }
 }
 
 impl IceServer {
@@ -84,7 +95,9 @@ impl Ice {
                 let now = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or_default();
-                Ok(vec![shared_secret(urls, key, (now + *valid).as_secs())])
+                // A validity as long as a `Duration` holds, as tokens take, never expires.
+                let expiry = now.checked_add(*valid).unwrap_or(Duration::MAX);
+                Ok(vec![shared_secret(urls, key, expiry.as_secs())])
             }
             Self::Cloudflare(cloudflare) => cloudflare.ice_servers().await,
         }
@@ -187,6 +200,20 @@ mod tests {
         };
         let expiry: u64 = server.username.parse().expect("the expiry");
         assert!((before + 600..=before + 601).contains(&expiry), "{expiry}");
+    }
+
+    #[tokio::test]
+    async fn a_shared_secret_valid_for_as_long_as_a_duration_holds_gives_credentials() {
+        let ice = Ice::new(&IceProvider::SharedSecret {
+            urls: vec!["turn:turn.example:3478".to_owned()],
+            secret: "north-wind".to_owned(),
+            valid: Duration::MAX,
+        })
+        .expect("a provider");
+
+        let servers = ice.ice_servers().await.expect("ICE servers");
+
+        assert_eq!(servers[0].username, Duration::MAX.as_secs().to_string());
     }
 
     #[test]

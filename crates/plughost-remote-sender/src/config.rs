@@ -225,11 +225,17 @@ mod tests {
             key_id: "key-7".to_owned(),
             api_token: "cf-token".to_owned(),
         });
+        let fixed = IceProvider::Static(vec![IceServer::new(
+            vec!["turn:turn.example:3478".to_owned()],
+            "user".to_owned(),
+            "turn-password".to_owned(),
+        )]);
 
-        let shown = format!("{shared:?} {cloudflare:?}");
+        let shown = format!("{shared:?} {cloudflare:?} {fixed:?}");
 
         assert!(!shown.contains("north-wind"), "{shown}");
         assert!(!shown.contains("cf-token"), "{shown}");
+        assert!(!shown.contains("turn-password"), "{shown}");
         assert!(
             shown.contains("turn.example") && shown.contains("key-7"),
             "{shown}"

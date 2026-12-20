@@ -15,6 +15,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - The realtime endpoint of a chain prepared at a sample rate so low that its latency outlasts a `Duration` starts, where the application and the helper panicked.
 - `plughost run` refuses a `--quantum` of 0 or above 8192 frames as a usage error, where a device that gave no range of sizes took any: one longer than a second at the device's rate panicked the audio callback of an instrument played without a MIDI input, and a huge one reserved buffers until the command ended.
 - Counts a helper writes to shared memory that add past their largest value stay there, and so does a bundle's failure count in the scan cache, where a build with overflow checks panicked, in the audio callback among other places, and a release build wrapped them, which let an excluded bundle load again. A realtime ring whose generations would wrap is refused.
+- The remote sender's `IceServer` leaves its TURN credential out of its `Debug`, and so does `IceProvider::Static`, as the provider's documentation says.
+- A remote sender whose shared-secret TURN provider is `valid` for as long as a `Duration` holds gives credentials, where each token's request panicked.
 
 ### Security
 
