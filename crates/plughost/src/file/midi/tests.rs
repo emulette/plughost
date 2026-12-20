@@ -509,6 +509,33 @@ fn a_song_longer_than_a_wav_file_holds_is_refused_before_it_renders() {
 }
 
 #[test]
+fn a_song_for_a_processor_without_its_event_port_is_refused_before_it_renders() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("song.mid");
+    let output = directory.path().join("song.wav");
+    let track = vec![(96, vec![0x90, 60, 100]), (0, end())];
+    std::fs::write(&input, smf(0, 96, &[track])).unwrap();
+    let mut instrument = impulses();
+    // Every message goes to port 0, which a processor without event inputs does not have.
+    match render(
+        &mut instrument,
+        &input,
+        &output,
+        None,
+        &MidiOptions::default(),
+        Some(0),
+    ) {
+        Err(FileError::Render(crate::Error::Input {
+            slot: None,
+            error: crate::InputError::EventPort { port: 0 },
+        })) => {}
+        other => panic!("rendered {other:?}"),
+    }
+    assert_eq!(instrument.processed, 0);
+    assert!(!output.exists());
+}
+
+#[test]
 fn a_sample_comes_back_to_the_tick_nearest_it() {
     // At 44.1 kHz and 120 a minute a tick of 480 a quarter note is 45.9375 samples, and at 150,
     // from tick 1440, 36.75.
