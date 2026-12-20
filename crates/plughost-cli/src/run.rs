@@ -37,7 +37,7 @@ use crate::errors::{
 use crate::json::{self, Class, Output};
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, describe, state};
-use audio::{Callback, Source};
+use audio::{Callback, ResyncSignal, Source};
 use histogram::Histogram;
 use measure::{Measure, Measurements};
 use midi::Ports;
@@ -56,6 +56,21 @@ const REPORT_EVERY: u32 = 5;
 /// How long the helper may go without completing a quantum before the processing counts as hung:
 /// many quanta, and long enough not to mistake a slow moment for a hang.
 const HANG_AFTER: Duration = Duration::from_millis(500);
+/// How long the helper is given, once the endpoint asks to be resynchronized, to finish the quanta
+/// submitted before: a tenth of [`HANG_AFTER`], the stall a helper that counts as well stays under.
+const DRAIN: Duration = Duration::from_millis(50);
+/// Room for a line from the standard input and a resynchronization: the loop takes each as it
+/// comes, and one that finds no room is taken up by the loop's next check.
+const WAKES: usize = 2;
+
+/// What wakes the control loop before its next check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wake {
+    /// A line on the standard input, which ends the run.
+    Line,
+    /// The endpoint plays its fallback until it is resynchronized.
+    Resync,
+}
 
 #[derive(clap::Args)]
 pub struct Arguments {
@@ -389,9 +404,10 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
         .start_realtime()
         .map_err(|error| chain_error(&error))?;
     let processed = Arc::new(Histogram::new());
+    let (wake, wakes) = mpsc::sync_channel(WAKES);
     let mut callback = Callback::new(
         endpoint,
-        Arc::clone(&processed),
+        (Arc::clone(&processed), ResyncSignal::new(wake.clone())),
         (quantum, f64::from(rate)),
         layout,
         source,
@@ -541,9 +557,9 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     let (mut chain, snapshot) = play(
         chain,
         measure,
-        (&reports, &stream_errors),
+        (&reports, &stream_errors, &wakes),
         &ports,
-        (arguments.seconds, !arguments.json),
+        (arguments.seconds, (!arguments.json).then_some(wake)),
         &mut ran,
         people,
     )?;
@@ -733,29 +749,33 @@ impl Liveness {
     }
 }
 
-/// Keeps the chain playing until Enter, when `stdin` is read, or for `seconds`, or until the
-/// output device stops, by an error or by no longer calling back: resynchronizes the endpoint
-/// after a resynchronization, snapshots the chain while it is well, moves the endpoint to a new
-/// helper from the last snapshot when the helper exits or its processing stalls, or until no new
-/// helper can take its place, and reports the device's `errors` and the MIDI `ports`' changes
+/// Keeps the chain playing until Enter, when `stdin` gives a sender to wake it with, or for
+/// `seconds`, or until the output device stops, by an error or by no longer calling back:
+/// resynchronizes the endpoint once the callback says through `wakes` that it asks to be and the
+/// helper has finished what was submitted, snapshots the chain while it is well, moves the
+/// endpoint to a new helper from the last snapshot when the helper exits or its processing
+/// stalls, or until no new helper can take its place, and reports the device's `errors` and the MIDI `ports`' changes
 /// each second and the measurements every [`REPORT_EVERY`] seconds and at the end, to `out` and
 /// into `ran`. Returns the chain with the last snapshot taken of it.
 fn play(
     mut chain: Chain,
     mut measure: Measure,
-    (reports, errors): (&StreamReports, &mpsc::Receiver<cpal::Error>),
+    (reports, errors, wakes): (
+        &StreamReports,
+        &mpsc::Receiver<cpal::Error>,
+        &mpsc::Receiver<Wake>,
+    ),
     ports: &Ports,
-    (seconds, stdin): (Option<u32>, bool),
+    (seconds, stdin): (Option<u32>, Option<mpsc::SyncSender<Wake>>),
     ran: &mut Ran,
     out: &mut dyn Write,
 ) -> Result<(Chain, ChainSnapshot), ToolError> {
-    let (enter, entered) = mpsc::channel();
-    if stdin {
+    if let Some(wake) = stdin {
         std::thread::spawn(move || {
             let read = std::io::stdin().lock().read_line(&mut String::new());
             // Input that ends without a line, as from a script, ends only a run with no time set.
             if seconds.is_none() || matches!(read, Ok(length) if length > 0) {
-                let _ = enter.send(());
+                let _ = wake.send(Wake::Line);
             }
         });
     }
@@ -764,20 +784,26 @@ fn play(
     let end = seconds.map(|seconds| Instant::now() + Duration::from_secs(seconds.into()));
     let mut liveness = Liveness::new(reports.callbacks.load(Ordering::Relaxed), Instant::now());
     let mut second = 0u32;
+    let mut check = Instant::now() + Duration::from_secs(1);
     while end.is_none_or(|end| Instant::now() < end) {
-        let wait = end.map_or(Duration::from_secs(1), |end| {
-            end.saturating_duration_since(Instant::now())
-                .min(Duration::from_secs(1))
-        });
-        let stop = match entered.recv_timeout(wait) {
-            Ok(()) => true,
-            Err(mpsc::RecvTimeoutError::Timeout) => false,
-            // The input ended without a line and the time ends the run.
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                std::thread::sleep(wait);
-                false
+        let stop = match wait(wakes, end.map_or(check, |end| end.min(check))) {
+            Some(Wake::Line) => true,
+            // The endpoint plays its fallback until then, so this is not left to the next check.
+            // A helper still processing what was submitted may be held up in a plugin, which would
+            // hold up the resynchronization until the control timeout: the check sees to that one.
+            Some(Wake::Resync) => {
+                std::thread::sleep(DRAIN);
+                if chain
+                    .realtime_status()
+                    .is_some_and(|status| status.resync && status.stalled.is_zero())
+                {
+                    let _ = chain.resync_realtime();
+                }
+                continue;
             }
+            None => false,
         };
+        check = Instant::now() + Duration::from_secs(1);
         let stopped = match reports.take(errors) {
             Ok(reported) => {
                 for line in reported.lines() {
@@ -857,6 +883,20 @@ fn play(
     Ok((chain, snapshot))
 }
 
+/// Waits until `until` for what wakes the control loop sooner, and answers `None` at `until`.
+fn wait(wakes: &mpsc::Receiver<Wake>, until: Instant) -> Option<Wake> {
+    let wait = until.saturating_duration_since(Instant::now());
+    match wakes.recv_timeout(wait) {
+        Ok(wake) => Some(wake),
+        Err(mpsc::RecvTimeoutError::Timeout) => None,
+        // The callback keeps a sender while the stream plays.
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            std::thread::sleep(wait);
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -864,6 +904,15 @@ mod tests {
         BackendError, DeviceChanged, DeviceNotAvailable, Other, RealtimeDenied, StreamInvalidated,
         Xrun,
     };
+
+    #[test]
+    fn a_resynchronization_ends_the_wait_before_the_next_check() {
+        let (wake, wakes) = mpsc::sync_channel(WAKES);
+        let _ = wake.try_send(Wake::Resync);
+        let check = Instant::now() + Duration::from_secs(60);
+        assert_eq!(wait(&wakes, check), Some(Wake::Resync));
+        assert!(Instant::now() < check);
+    }
 
     #[test]
     fn an_error_that_stopped_the_stream_fails_the_run() {

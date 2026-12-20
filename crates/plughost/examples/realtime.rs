@@ -1,19 +1,20 @@
 //! Plays a plugin through the default output device with a realtime endpoint. The control thread
-//! prints the endpoint's status each second, resynchronizes it after a failure, and recovers it in
-//! a new helper from a periodic snapshot when the helper exits or stalls. A failed recovery ends
-//! the example.
+//! prints the endpoint's status each second, resynchronizes it as soon as the callback says a
+//! failure asks for it, and recovers it in a new helper from a periodic snapshot when the helper
+//! exits or stalls. A failed recovery ends the example.
 //!
 //! usage: realtime <helper executable> <bundle.vst3 | bundle.clap | Audio Unit class ID> [class index] [seconds] [quantum]
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::sync::mpsc::{self, SyncSender};
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use plughost::{
-    BlockContext, Chain, Error, Event, Events, Layout, PluginFormat, PluginId, PluginKind,
-    PluginRef, RealtimeConfig, RealtimeEndpoint, Scanner, SpawnOptions,
+    BlockContext, Chain, Error, Event, Events, FallbackReason, Layout, PluginFormat, PluginId,
+    PluginKind, PluginRef, RealtimeConfig, RealtimeEndpoint, RealtimeOutput, Scanner, SpawnOptions,
 };
 
 const USAGE: &str = "usage: realtime <helper executable> <bundle.vst3 | bundle.clap | Audio Unit class ID> [class index] [seconds] [quantum]";
@@ -83,6 +84,10 @@ struct Callback {
     /// The quantum's notes and the events the chain produced, in room reserved up front.
     notes: Events,
     produced: Events,
+    /// Wakes the control thread, which resynchronizes the endpoint, and whether the endpoint
+    /// already asked for that.
+    resync: SyncSender<()>,
+    asking: bool,
 }
 
 impl Callback {
@@ -138,6 +143,14 @@ impl Callback {
             left.fill(0.0);
             right.fill(0.0);
         }
+        // The endpoint plays its fallback until it is resynchronized. The control thread is woken
+        // once for it, through a channel the audio thread never waits on; when that is full, the
+        // next second's check resynchronizes.
+        let asking = matches!(played, Ok(RealtimeOutput::Fallback(FallbackReason::Resync)));
+        if asking && !self.asking {
+            let _ = self.resync.try_send(());
+        }
+        self.asking = asking;
         self.quanta += 1;
         self.played = 0;
     }
@@ -188,6 +201,7 @@ fn run(
         "playing at {rate} Hz in quanta of {quantum} frames, latency {latency} frames plus up to {quantum} for the device's callback size"
     );
 
+    let (resync, resyncs) = mpsc::sync_channel(1);
     let mut callback = Callback {
         endpoint,
         quantum,
@@ -199,6 +213,8 @@ fn run(
         quanta: 0,
         notes: Events::for_block(),
         produced: Events::for_block(),
+        resync,
+        asking: false,
     };
     let stream = device
         .build_output_stream::<f32, _, _>(
@@ -219,8 +235,27 @@ fn run(
     // Snapshots restore the plugins' settings in a new helper, so take them while the chain is
     // well.
     let mut snapshot = chain.snapshot()?;
-    for second in 1..=seconds {
-        std::thread::sleep(Duration::from_secs(1));
+    let (mut second, mut check) = (0, Instant::now() + Duration::from_secs(1));
+    while second < seconds {
+        if resyncs
+            .recv_timeout(check.saturating_duration_since(Instant::now()))
+            .is_ok()
+        {
+            // A helper still processing what was submitted may be held up in a plugin, which
+            // would hold up the resynchronization until the control timeout: the next check
+            // recovers that one.
+            std::thread::sleep(HANG_AFTER / 10);
+            let status = chain.realtime_status();
+            if let Some(status) = status.filter(|status| status.resync && status.stalled.is_zero())
+            {
+                out!("resynchronizing after {:?}", status.last_failure);
+                if let Err(error) = chain.resync_realtime() {
+                    out!("resynchronization failed: {}", describe(&error));
+                }
+            }
+            continue;
+        }
+        (second, check) = (second + 1, Instant::now() + Duration::from_secs(1));
         let exit = chain.helper_monitor().exit_status();
         let Some(status) = chain.realtime_status() else {
             break;

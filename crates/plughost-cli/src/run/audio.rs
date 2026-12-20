@@ -3,10 +3,15 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::mpsc::SyncSender;
 use std::time::{Duration, Instant};
 
-use plughost::{BlockContext, Event, Events, Layout, RealtimeEndpoint, Transport};
+use plughost::{
+    BlockContext, Event, Events, FallbackReason, Layout, RealtimeEndpoint, RealtimeOutput,
+    Transport,
+};
 
+use super::Wake;
 use super::histogram::Histogram;
 use super::midi::Midi;
 use crate::ToolError;
@@ -81,14 +86,42 @@ pub struct Callback {
     pub transport: Transport,
     /// The MIDI ports' messages in and out.
     pub midi: Midi,
+    /// Tells the control loop when the endpoint asks to be resynchronized.
+    pub resync: ResyncSignal,
+}
+
+/// Wakes the control loop once each time the endpoint starts playing its fallback until it is
+/// resynchronized, which it does not do on its own. The channel is bounded and never waited on, as
+/// the audio thread must not wait: when it is full, the loop's next check resynchronizes.
+pub struct ResyncSignal {
+    wake: SyncSender<Wake>,
+    asking: bool,
+}
+
+impl ResyncSignal {
+    pub fn new(wake: SyncSender<Wake>) -> ResyncSignal {
+        ResyncSignal {
+            wake,
+            asking: false,
+        }
+    }
+
+    /// Notes whether a callback played the fallback for want of a resynchronization.
+    fn played(&mut self, resync: bool) {
+        if resync && !self.asking {
+            let _ = self.wake.try_send(Wake::Resync);
+        }
+        self.asking = resync;
+    }
 }
 
 impl Callback {
     /// A callback of quanta of `quantum` frames at `sample_rate`, for a chain whose main output is
-    /// in `layout`, and its input too unless the source is an instrument's.
+    /// in `layout`, and its input too unless the source is an instrument's, which records the
+    /// quanta it `processed` and gives the control loop its `resync` requests.
     pub fn new(
         endpoint: RealtimeEndpoint,
-        processed: Arc<Histogram>,
+        (processed, resync): (Arc<Histogram>, ResyncSignal),
         (quantum, sample_rate): (usize, f64),
         layout: Layout,
         source: Source,
@@ -114,6 +147,7 @@ impl Callback {
             produced: Events::for_block(),
             transport,
             midi,
+            resync,
         }
     }
 
@@ -198,6 +232,10 @@ impl Callback {
             &self.notes,
             &mut self.produced,
         );
+        self.resync.played(matches!(
+            played,
+            Ok(RealtimeOutput::Fallback(FallbackReason::Resync))
+        ));
         // Invalid buffers leave the output as it was; play silence instead.
         if played.is_err() {
             for channel in &mut self.output {
@@ -223,6 +261,16 @@ impl Callback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_control_loop_is_woken_once_each_time_a_resynchronization_is_asked() {
+        let (wake, wakes) = std::sync::mpsc::sync_channel(8);
+        let mut signal = ResyncSignal::new(wake);
+        for resync in [false, true, true, true, false, true] {
+            signal.played(resync);
+        }
+        assert_eq!(wakes.try_iter().collect::<Vec<_>>(), [Wake::Resync; 2]);
+    }
 
     #[test]
     fn an_input_file_without_frames_is_refused() {
