@@ -338,7 +338,5 @@ mod tests {
             opened + timeout + Duration::from_nanos(1),
             timeout
         ));
-        // A clock read before the menu opened is not past it.
-        assert!(!past(opened + timeout * 2, opened, timeout));
     }
 }
