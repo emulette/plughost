@@ -103,7 +103,11 @@ impl RingDescriptor {
     }
 
     fn validate(&self) -> io::Result<()> {
-        if !(3..=MAX_LANES).contains(&self.lanes) || self.control == 0 || self.first_lane == 0 {
+        if !(3..=MAX_LANES).contains(&self.lanes)
+            || self.control == 0
+            || self.first_lane == 0
+            || self.first_lane.checked_add(self.lanes as u64).is_none()
+        {
             return Err(invalid(CONFIGURATION));
         }
         Ok(())
@@ -134,11 +138,11 @@ impl Completions {
     #[must_use]
     pub fn and(self, later: Completions) -> Completions {
         Completions {
-            count: self.count + later.count,
-            late: self.late + later.late,
-            ticks: self.ticks + later.ticks,
+            count: self.count.saturating_add(later.count),
+            late: self.late.saturating_add(later.late),
+            ticks: self.ticks.saturating_add(later.ticks),
             longest: self.longest.max(later.longest),
-            processing: self.processing + later.processing,
+            processing: self.processing.saturating_add(later.processing),
             longest_processing: self.longest_processing.max(later.longest_processing),
         }
     }
@@ -721,7 +725,7 @@ impl Ring {
         self.read_lane_events(generation, sequence, |lane, submission, count, refused| {
             let skipped =
                 lane.read_output_events_within_capacity(submission, count, event_ports, produced)?;
-            Ok(skipped as u64 + refused)
+            Ok((skipped as u64).saturating_add(refused))
         })
     }
 

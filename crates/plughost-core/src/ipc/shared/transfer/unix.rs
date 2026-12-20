@@ -146,10 +146,9 @@ impl Receiver {
         };
         if *control != descriptor.control
             || lanes.len() != descriptor.lanes
-            || lanes
-                .iter()
-                .enumerate()
-                .any(|(index, &token)| token != descriptor.first_lane + index as u64)
+            || lanes.iter().enumerate().any(|(index, &token)| {
+                Some(token) != descriptor.first_lane.checked_add(index as u64)
+            })
         {
             return Err(invalid(TRANSFER));
         }

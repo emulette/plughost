@@ -12,6 +12,7 @@ pub(super) fn run() {
     removed_bundles_leave_the_cache();
     bundles_under_a_missing_directory_keep_their_cache_entries();
     removed_bundles_keep_their_failures();
+    a_failure_count_at_its_largest_stays_there();
     #[cfg(unix)]
     failed_save_aborts_active_helpers_without_losing_previous_results();
 }
@@ -333,6 +334,21 @@ fn removed_bundles_keep_their_failures() {
     let saved = directory.read();
     assert_eq!(saved["bundles"][failed.to_str().unwrap()]["failures"], 2);
     assert!(saved["bundles"].get(found.to_str().unwrap()).is_none());
+}
+
+fn a_failure_count_at_its_largest_stays_there() {
+    let directory = Directory::new();
+    let crashing = bundle(directory.path(), "crashing");
+    let scanner = directory.fault("crash-scan");
+    assert_eq!(scanner.retry(&crashing).unwrap().failures, 1);
+    let mut cache = directory.read();
+    cache["bundles"][crashing.to_str().unwrap()]["failures"] = u32::MAX.into();
+    fs::write(
+        directory.path().join("cache.json"),
+        serde_json::to_vec(&cache).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(scanner.retry(&crashing).unwrap().failures, u32::MAX);
 }
 
 #[cfg(unix)]

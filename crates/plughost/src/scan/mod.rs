@@ -672,7 +672,7 @@ impl Scanner {
         let before = unchanged.map_or(0, |entry| entry.failures);
         let failures = match outcome {
             ScanOutcome::TimedOut => before,
-            ref outcome if outcome.is_failure() => before + 1,
+            ref outcome if outcome.is_failure() => before.saturating_add(1),
             _ => 0,
         };
         let entry = cache::Entry {

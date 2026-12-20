@@ -188,6 +188,44 @@ fn output_events_beyond_the_readers_room_are_counted_instead() {
 }
 
 #[test]
+fn events_the_worker_refused_past_the_count_stay_at_its_largest() {
+    let (mut owner, mut worker) = pair(3);
+    owner.start(4, 1000);
+    worker.started();
+    owner
+        .submit::<f32>(
+            4,
+            1,
+            &BlockContext::new(8),
+            &[&[0.5; 8], &[0.25; 8]],
+            &[],
+            &Events::new(),
+        )
+        .unwrap();
+    let (quantum, _, _) = take(&mut worker, 4, 1);
+    worker
+        .complete::<f32>(
+            &quantum,
+            &[&[1.0; 8], &[2.0; 8]],
+            &Events::from_iter([Event::note_on(2, 0, 60, 100)]),
+            &[],
+            Finished {
+                latency: 32,
+                latency_changed: false,
+                restart_required: false,
+                tail: Tail::Samples(64),
+                refused: u64::MAX,
+            },
+        )
+        .unwrap();
+    let mut produced = Events::new();
+    assert_eq!(
+        owner.read_events(4, 1, 1, &mut produced).unwrap(),
+        Some(u64::MAX)
+    );
+}
+
+#[test]
 fn a_lane_is_reused_only_after_its_previous_quantum_completed() {
     let (mut owner, mut worker) = pair(3);
     owner.start(1, 1000);
@@ -580,6 +618,37 @@ fn rings_outside_the_supported_lane_counts_are_refused() {
     for lanes in [0, 2, MAX_LANES + 1] {
         assert!(Ring::new(descriptor(lanes)).is_err(), "{lanes}");
     }
+}
+
+#[test]
+fn a_ring_whose_lanes_number_past_the_generations_is_refused() {
+    let mut overflowing = descriptor(3);
+    overflowing.first_lane = u64::MAX - 1;
+    assert_eq!(
+        Ring::new(overflowing).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn completions_that_add_past_the_counts_stay_at_their_largest() {
+    let full = Completions {
+        count: u64::MAX,
+        late: u64::MAX,
+        ticks: u64::MAX,
+        longest: u64::MAX,
+        processing: u64::MAX,
+        longest_processing: u64::MAX,
+    };
+    let later = Completions {
+        count: 1,
+        late: 1,
+        ticks: 1,
+        longest: 1,
+        processing: 1,
+        longest_processing: 1,
+    };
+    assert_eq!(full.and(later), full);
 }
 
 #[test]

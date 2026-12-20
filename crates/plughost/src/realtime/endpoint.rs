@@ -278,7 +278,7 @@ impl RealtimeEndpoint {
     /// is read before its lane is.
     fn take_late(&mut self, generation: u64) {
         let mut kept = 0;
-        let mut dropped = 0;
+        let mut dropped = 0u64;
         for index in 0..self.missed_len {
             let sequence = self.missed[index];
             match self
@@ -290,7 +290,9 @@ impl RealtimeEndpoint {
                     kept += 1;
                 }
                 Ok(Some(skipped)) => {
-                    dropped += skipped + set_aside(&self.scratch, &mut self.late);
+                    dropped = dropped
+                        .saturating_add(skipped)
+                        .saturating_add(set_aside(&self.scratch, &mut self.late));
                     for (index, (&(_, ports), late)) in self
                         .output_slots
                         .iter()
@@ -305,7 +307,9 @@ impl RealtimeEndpoint {
                             ports,
                             &mut self.scratch,
                         ) {
-                            dropped += skipped + set_aside(&self.scratch, late);
+                            dropped = dropped
+                                .saturating_add(skipped)
+                                .saturating_add(set_aside(&self.scratch, late));
                         }
                     }
                 }
@@ -327,7 +331,7 @@ impl RealtimeEndpoint {
     /// as is, with no events of the old one's timeline. Those the helper has completed count as
     /// dropped events; the events of one it has not completed are unknown, and are not counted.
     fn drop_missed(&mut self) {
-        let mut dropped = 0;
+        let mut dropped = 0u64;
         for index in 0..self.missed_len {
             let sequence = self.missed[index];
             if let Ok(Some(skipped)) = self.ring.read_events(
@@ -336,7 +340,9 @@ impl RealtimeEndpoint {
                 self.event_outputs,
                 &mut self.scratch,
             ) {
-                dropped += self.scratch.len() as u64 + skipped;
+                dropped = dropped
+                    .saturating_add(skipped)
+                    .saturating_add(self.scratch.len() as u64);
                 for (index, &(_, ports)) in self.output_slots.iter().enumerate() {
                     if let Ok(Some(skipped)) = self.ring.read_slot_events(
                         self.generation,
@@ -345,7 +351,9 @@ impl RealtimeEndpoint {
                         ports,
                         &mut self.scratch,
                     ) {
-                        dropped += self.scratch.len() as u64 + skipped;
+                        dropped = dropped
+                            .saturating_add(skipped)
+                            .saturating_add(self.scratch.len() as u64);
                     }
                 }
             }
@@ -470,7 +478,7 @@ impl RealtimeEndpoint {
                     self.state.resync.store(true, Ordering::Relaxed);
                     return Ok(self.fallback(output, FallbackReason::Resync));
                 }
-                let mut dropped = dropped as u64 + refused;
+                let mut dropped = (dropped as u64).saturating_add(refused);
                 for (index, (&(_, ports), events)) in self
                     .output_slots
                     .iter()
@@ -484,7 +492,7 @@ impl RealtimeEndpoint {
                         ports,
                         events,
                     ) {
-                        Ok(Some(skipped)) => dropped += skipped,
+                        Ok(Some(skipped)) => dropped = dropped.saturating_add(skipped),
                         _ => {
                             produced.clear();
                             self.slot_events.iter_mut().for_each(Events::clear);

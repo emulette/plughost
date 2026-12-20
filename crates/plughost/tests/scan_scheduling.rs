@@ -102,6 +102,9 @@ fn peer(name: &str, token: u64) {
     while let Ok(request) = read.read::<Request>() {
         match request {
             Request::Scan { bundle, .. } => {
+                if fault == "crash-scan" {
+                    std::process::exit(1);
+                }
                 let gate = bundle.parent().unwrap();
                 fs::write(
                     bundle.with_extension("started"),
