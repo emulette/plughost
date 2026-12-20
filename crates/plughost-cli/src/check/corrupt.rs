@@ -260,16 +260,62 @@ mod audio_unit {
         Ok(outside)
     }
 
+    /// The deepest a state's property list may nest arrays and dictionaries: Audio Unit states
+    /// nest a few levels, and breaking, writing and dropping a property list recurse once a
+    /// level, so a plugin's deeply nested state would overflow the stack.
+    const MAX_DEPTH: usize = 128;
+
     /// The property list with each data value in it broken `way`, or `None` when it does not
-    /// decode or holds no data.
+    /// decode, nests deeper than `MAX_DEPTH`, or holds no data.
     pub fn broken(payload: &[u8], way: Break) -> Option<Vec<u8>> {
+        // Reading builds the value without recursion.
         let mut value = Value::from_reader(Cursor::new(payload)).ok()?;
+        if !shallow(&value) {
+            dismantle(value);
+            return None;
+        }
         if !break_data(&mut value, way) {
             return None;
         }
         let mut bytes = Vec::new();
         value.to_writer_binary(&mut bytes).ok()?;
         Some(bytes)
+    }
+
+    /// Whether `value` nests arrays and dictionaries no deeper than `MAX_DEPTH`, found without
+    /// recursion.
+    fn shallow(value: &Value) -> bool {
+        let mut pending = vec![(value, 0usize)];
+        while let Some((value, depth)) = pending.pop() {
+            let children: Box<dyn Iterator<Item = &Value>> = match value {
+                Value::Array(array) => Box::new(array.iter()),
+                Value::Dictionary(dictionary) => Box::new(dictionary.values()),
+                _ => continue,
+            };
+            if depth == MAX_DEPTH {
+                return false;
+            }
+            pending.extend(children.map(|child| (child, depth + 1)));
+        }
+        true
+    }
+
+    /// Drops `value` one level at a time, where its own drop would recurse through every level.
+    fn dismantle(value: Value) {
+        let mut pending = vec![value];
+        while let Some(mut value) = pending.pop() {
+            match &mut value {
+                Value::Array(array) => pending.append(array),
+                Value::Dictionary(dictionary) => {
+                    pending.extend(
+                        std::mem::take(dictionary)
+                            .into_iter()
+                            .map(|(_, child)| child),
+                    );
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Breaks every data value in `value`, and tells whether there was one.
@@ -293,5 +339,25 @@ mod audio_unit {
             found |= break_data(value, way);
         }
         found
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn nested(levels: usize) -> String {
+            format!(
+                "<?xml version=\"1.0\"?><plist version=\"1.0\">{}<data>AAAA</data>{}</plist>",
+                "<array>".repeat(levels),
+                "</array>".repeat(levels)
+            )
+        }
+
+        #[test]
+        fn a_state_nested_past_the_limit_is_left_unbroken_and_one_within_it_is_broken() {
+            assert!(broken(nested(MAX_DEPTH).as_bytes(), Break::Halved).is_some());
+            // Deep enough to overflow the stack, were it built.
+            assert!(broken(nested(200_000).as_bytes(), Break::Halved).is_none());
+        }
     }
 }
