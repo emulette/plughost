@@ -92,11 +92,26 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         .format
         .or(reader.as_ref().map(wav::Reader::format))
         .unwrap_or(WavFormat::Int24);
-    let at_output = u128::from(song.frames) * u128::from(sample_rate) / u128::from(chain_rate);
+    let played = inputs.events;
+    if !played
+        .windows(2)
+        .all(|pair| pair[0].offset <= pair[1].offset)
+    {
+        return Err(FileError::Render(Error::Input {
+            slot: None,
+            error: InputError::Events,
+        }));
+    }
+    // The song and the input events after the audio play over silence.
+    let silent_end = played
+        .last()
+        .map_or(0, |event| event.offset as u64 + 1)
+        .max(song.frames);
+    let at_output = u128::from(silent_end) * u128::from(sample_rate) / u128::from(chain_rate);
     if !u64::try_from(at_output).is_ok_and(|frames| format.holds(outputs, frames)) {
         return Err(MidiProblem::WavLength.into());
     }
-    let length = audio_frames.max(u128::from(song.frames));
+    let length = audio_frames.max(u128::from(silent_end));
     // The song's transport counts its quarter notes and bars to the song's end; the input may
     // go on past it.
     if let Some((sample, transport)) = song.transport.last() {
@@ -146,31 +161,51 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
     let mut input_events = Events::new();
     let mut changes = Vec::new();
     let mut points = Vec::new();
-    let (mut next_event, mut next_change, mut next_point) = (0, 0, 0);
+    let (mut next_event, mut next_played, mut next_change, mut next_point) = (0, 0, 0, 0);
     // The latency a push reports, and the output events it put at the output's start.
     let (mut latency, mut early) = (0u64, 0usize);
-    // Pushes `frames` of `audio` from sample `start` with what of the song and the automation
-    // falls within them; a transport change at their end goes with the next piece.
+    // Pushes `frames` of `audio` from sample `start` with what of the song, the input events and
+    // the automation falls within them; a transport change at their end goes with the next piece.
     let mut feed = |audio: &[&[f32]], frames: usize, start: u64| -> Result<(), FileError> {
         let end = start + frames as u64;
         input_events.clear();
-        while let Some((sample, message)) = song.events.get(next_event)
-            && *sample < end
-        {
-            // Within the piece, so a usize.
-            let offset = (sample - start) as usize;
-            let event = match message {
-                Message::Midi(bytes) => Event::midi(offset, *bytes),
-                Message::SysEx(bytes) => Event::sysex(offset, bytes),
-            };
-            let event = match options.midi_ports {
-                MidiPorts::First => event,
-                MidiPorts::Tracks => event.on_port(song.tracks[next_event]),
+        loop {
+            let song_sample = song
+                .events
+                .get(next_event)
+                .map(|(sample, _)| *sample)
+                .filter(|sample| *sample < end);
+            let played_sample = played
+                .get(next_played)
+                .map(|event| event.offset as u64)
+                .filter(|sample| *sample < end);
+            // At one sample the song's messages come first.
+            let event = match (song_sample, played_sample) {
+                (Some(sample), played) if played.is_none_or(|played| sample <= played) => {
+                    // Within the piece, so a usize.
+                    let offset = (sample - start) as usize;
+                    let event = match &song.events[next_event].1 {
+                        Message::Midi(bytes) => Event::midi(offset, *bytes),
+                        Message::SysEx(bytes) => Event::sysex(offset, bytes),
+                    };
+                    let event = match options.midi_ports {
+                        MidiPorts::First => event,
+                        MidiPorts::Tracks => event.on_port(song.tracks[next_event]),
+                    };
+                    next_event += 1;
+                    event
+                }
+                (_, Some(sample)) => {
+                    let event = played[next_played].at((sample - start) as usize);
+                    next_played += 1;
+                    event
+                }
+                // The guard holds for a song message with no input event to play first.
+                (_, None) => break,
             };
             input_events
                 .push(event)
                 .map_err(|error| FileError::Render(Error::Input { slot: None, error }))?;
-            next_event += 1;
         }
         changes.clear();
         while let Some((sample, transport)) = song.transport.get(next_change)
@@ -233,9 +268,9 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
     }
     // After the audio, or without it, the song goes on over silence.
     let silence = vec![0.0; BLOCK];
-    while start < song.frames {
+    while start < silent_end {
         // At most BLOCK, so a usize.
-        let frames = (song.frames - start).min(BLOCK as u64) as usize;
+        let frames = (silent_end - start).min(BLOCK as u64) as usize;
         let audio = vec![&silence[..frames]; inputs_channels];
         feed(&audio, frames, start)?;
         start += frames as u64;
@@ -256,7 +291,9 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
     })?;
     early += progress.early_events;
     // Both files are complete before either replaces its path.
-    let written = match (events, recorder.into_inner(), events_temporary) {
+    let recorder = recorder.into_inner();
+    let events_left_out = recorder.as_ref().map_or(0, Recorder::left_out);
+    let written = match (events, recorder, events_temporary) {
         (Some(file), Some(recorder), Some(events_temporary)) => {
             recorder.write(&song.map, events_temporary.as_file())?;
             Some((file.path, events_temporary))
@@ -280,6 +317,7 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         chain_rate,
         status: progress.status,
         early_events: early,
+        events_left_out,
     })
 }
 

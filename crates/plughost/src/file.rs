@@ -30,10 +30,12 @@ use std::cell::RefCell;
 use std::path::Path;
 
 pub use errors::FileError;
-pub use job::{AutomationPoint, AutomationTime, JobError, JobEvents, RENDER_JOB_SCHEMA, RenderJob};
+pub use job::{
+    AutomationPoint, AutomationTime, InputEvent, JobError, JobEvents, RENDER_JOB_SCHEMA, RenderJob,
+};
 
 use crate::{
-    AutomationEvent, Chain, ChannelAdaptation, Delivery, Error, Events, Layout, Process,
+    AutomationEvent, Chain, ChannelAdaptation, Delivery, Error, Event, Events, Layout, Process,
     RenderInput, RenderOptions, RenderProgress, RenderSession, RenderStatus,
 };
 use resample::Resample;
@@ -140,6 +142,11 @@ pub struct FileInputs<'a> {
     /// the song; empty by default. A point holds its value until the next point for its
     /// parameter, as in [`RenderSchedule::automation`](crate::RenderSchedule::automation).
     pub automation: &'a [AutomationEvent],
+    /// Events played into the chain's event input ports with the MIDI file's messages, each
+    /// offset a sample at the chain's rate counted from the start of the render, in
+    /// nondecreasing offset order; empty by default. The render lasts at least until the last of
+    /// them, and at one sample the MIDI file's messages come first.
+    pub events: &'a [Event<'a>],
 }
 
 /// How [`render_files`] and [`render_files_with_events`] read, render and write.
@@ -245,6 +252,10 @@ pub struct WavRendered {
     /// was written ([`RenderProgress::early_events`](crate::RenderProgress::early_events)); 0
     /// for a render without MIDI.
     pub early_events: usize,
+    /// The output events the events file left out, having no MIDI 1.0 form: note expressions
+    /// other than pressure, note parameters, and packets of groups other than 0 or of messages
+    /// MIDI 1.0 does not have. 0 without an events file.
+    pub events_left_out: usize,
 }
 
 /// What a WAV file holds, as [`wav_info`] reads it from its header.
@@ -646,6 +657,7 @@ fn render_with<P: Process<f32, Error = Error>>(
         chain_rate,
         status: progress.status,
         early_events: 0,
+        events_left_out: 0,
     })
 }
 

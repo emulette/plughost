@@ -70,6 +70,12 @@
           "description": "The Standard MIDI File the plugin's output events were written to, if any.",
           "type": "string"
         },
+        "events_left_out": {
+          "description": "The plugin's output events the events file left out, having no MIDI 1.0 form.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "format": {
           "type": "string"
         },
@@ -140,7 +146,8 @@
         "frames",
         "tail",
         "tail_cut",
-        "early_events"
+        "early_events",
+        "events_left_out"
       ],
       "title": "Rendered",
       "type": "object"
@@ -156,6 +163,12 @@
         },
         "events": {
           "type": "string"
+        },
+        "events_left_out": {
+          "description": "The chain's output events the events file left out, having no MIDI 1.0 form.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
         },
         "format": {
           "type": "string"
@@ -223,7 +236,8 @@
         "frames",
         "tail",
         "tail_cut",
-        "early_events"
+        "early_events",
+        "events_left_out"
       ],
       "title": "JobRendered",
       "type": "object"

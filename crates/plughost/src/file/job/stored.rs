@@ -6,13 +6,18 @@ use crate::{RenderOptions, TailPolicy};
 use serde::{Deserialize, Deserializer};
 
 use super::errors::{
-    ADDRESS, BEAT, FORMAT, MODULATION, RATE, SCHEMA_FIELD, SLOT, TAIL, TAIL_SECONDS, TEMPO, TIME,
-    VALUE, VALUE_OR_MODULATION,
+    ADDRESS, BEAT, EVENT_BEAT, EVENT_EXPRESSION, EVENT_FIELD, EVENT_INVALID, EVENT_KIND,
+    EVENT_LENGTH, EVENT_MISSING, EVENT_SCHEMA, EVENT_TIME, FORMAT, MODULATION, RATE, SCHEMA_FIELD,
+    SLOT, TAIL, TAIL_SECONDS, TEMPO, TIME, VALUE, VALUE_OR_MODULATION,
 };
 use super::{
-    AutomationPoint, AutomationTime, JobError, JobEvents, RENDER_JOB_SCHEMA, RenderJob, WavFormat,
+    AutomationPoint, AutomationTime, InputEvent, JobError, JobEvents, RENDER_JOB_SCHEMA, RenderJob,
+    WavFormat,
 };
-use crate::{ChainDefinition, ParameterAddress};
+use crate::{
+    ChainDefinition, Event, EventData, ExpressionKind, Note, NoteExpression, NoteParameter,
+    ParameterAddress,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +32,8 @@ struct Stored {
     midi: Option<String>,
     #[serde(default)]
     automation: Vec<StoredPoint>,
+    #[serde(default, deserialize_with = "present")]
+    input_events: Option<Vec<StoredEvent>>,
     output: String,
     #[serde(default, deserialize_with = "present")]
     events: Option<StoredEvents>,
@@ -68,6 +75,179 @@ struct StoredPoint {
     sample: Option<u64>,
     #[serde(default, deserialize_with = "present")]
     beat: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredEvent {
+    #[serde(default, deserialize_with = "present")]
+    sample: Option<u64>,
+    #[serde(default, deserialize_with = "present")]
+    beat: Option<f64>,
+    #[serde(default)]
+    port: usize,
+    kind: String,
+    #[serde(default, deserialize_with = "present")]
+    channel: Option<u8>,
+    #[serde(default, deserialize_with = "present")]
+    key: Option<u8>,
+    #[serde(default, deserialize_with = "present")]
+    velocity: Option<f64>,
+    #[serde(default, deserialize_with = "present")]
+    note_id: Option<u32>,
+    #[serde(default, deserialize_with = "present")]
+    expression: Option<StoredExpression>,
+    #[serde(default, deserialize_with = "present")]
+    value: Option<f64>,
+    #[serde(default, deserialize_with = "present")]
+    modulation: Option<f64>,
+    #[serde(default, deserialize_with = "present")]
+    id: Option<u64>,
+    #[serde(default, deserialize_with = "present")]
+    bytes: Option<Vec<u8>>,
+    #[serde(default, deserialize_with = "present")]
+    words: Option<Vec<u32>>,
+}
+
+/// A note expression by name, or a VST3 plugin's own by its type ID.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredExpression {
+    Name(String),
+    Custom(u32),
+}
+
+/// The fields each kind of input event takes, besides its time and port.
+fn event_fields(kind: &str) -> Option<&'static [&'static str]> {
+    Some(match kind {
+        "note_on" | "note_off" => &["channel", "key", "velocity", "note_id"],
+        "choke" => &["channel", "key", "note_id"],
+        "expression" => &["channel", "key", "note_id", "expression", "value"],
+        "midi" | "sysex" => &["bytes"],
+        "ump" => &["words"],
+        "note_parameter" => &["id", "channel", "key", "note_id", "value", "modulation"],
+        _ => return None,
+    })
+}
+
+impl StoredEvent {
+    /// The event, or why it is not one.
+    fn event(self) -> Result<InputEvent, JobError> {
+        let time = match (self.sample, self.beat) {
+            (Some(sample), None) => AutomationTime::Sample(sample),
+            (None, Some(beat)) if beat >= 0.0 => AutomationTime::Beat(beat),
+            (None, Some(_)) => return Err(syntax(&EVENT_BEAT)),
+            _ => return Err(syntax(&EVENT_TIME)),
+        };
+        let kind = self.kind.as_str();
+        let allowed =
+            event_fields(kind).ok_or_else(|| syntax(&format_args!("{EVENT_KIND} {kind:?}")))?;
+        let present = [
+            ("channel", self.channel.is_some()),
+            ("key", self.key.is_some()),
+            ("velocity", self.velocity.is_some()),
+            ("note_id", self.note_id.is_some()),
+            ("expression", self.expression.is_some()),
+            ("value", self.value.is_some()),
+            ("modulation", self.modulation.is_some()),
+            ("id", self.id.is_some()),
+            ("bytes", self.bytes.is_some()),
+            ("words", self.words.is_some()),
+        ];
+        if let Some((name, _)) = present
+            .iter()
+            .find(|(name, present)| *present && !allowed.contains(name))
+        {
+            return Err(syntax(&format_args!("{EVENT_FIELD} {name:?}: {kind:?}")));
+        }
+        let needed = |name: &str| syntax(&format_args!("{EVENT_MISSING} {name:?}: {kind:?}"));
+        let channel = self.channel.unwrap_or(0);
+        let note = || -> Result<Note, JobError> {
+            let velocity = if kind == "choke" {
+                0.0
+            } else {
+                self.velocity.ok_or_else(|| needed("velocity"))?
+            };
+            let note = Note::new(channel, self.key.ok_or_else(|| needed("key"))?, velocity);
+            Ok(match self.note_id {
+                Some(id) => note.with_id(id),
+                None => note,
+            })
+        };
+        let data = match kind {
+            "note_on" => EventData::NoteOn(note()?),
+            "note_off" => EventData::NoteOff(note()?),
+            "choke" => EventData::Choke(note()?),
+            "expression" => {
+                let kind = match self.expression.ok_or_else(|| needed("expression"))? {
+                    StoredExpression::Custom(id) => ExpressionKind::Custom(id),
+                    StoredExpression::Name(name) => match name.as_str() {
+                        "volume" => ExpressionKind::Volume,
+                        "pan" => ExpressionKind::Pan,
+                        "tuning" => ExpressionKind::Tuning,
+                        "vibrato" => ExpressionKind::Vibrato,
+                        "expression" => ExpressionKind::Expression,
+                        "brightness" => ExpressionKind::Brightness,
+                        "pressure" => ExpressionKind::Pressure,
+                        _ => return Err(syntax(&format_args!("{EVENT_EXPRESSION} {name:?}"))),
+                    },
+                };
+                let expression = NoteExpression::new(
+                    channel,
+                    self.key.ok_or_else(|| needed("key"))?,
+                    kind,
+                    self.value.ok_or_else(|| needed("value"))?,
+                );
+                EventData::Expression(match self.note_id {
+                    Some(id) => expression.with_id(id),
+                    None => expression,
+                })
+            }
+            "midi" => {
+                let bytes = self.bytes.ok_or_else(|| needed("bytes"))?;
+                let mut message = [0; 3];
+                message
+                    .get_mut(..bytes.len())
+                    .ok_or_else(|| syntax(&EVENT_LENGTH))?
+                    .copy_from_slice(&bytes);
+                EventData::Midi(message)
+            }
+            "sysex" => {
+                let bytes = self.bytes.ok_or_else(|| needed("bytes"))?;
+                if !Event::sysex(0, &bytes).is_valid() {
+                    return Err(syntax(&EVENT_INVALID));
+                }
+                return Ok(InputEvent::sysex(time, bytes).on_port(self.port));
+            }
+            "ump" => {
+                let words = self.words.ok_or_else(|| needed("words"))?;
+                let mut packet = [0; 4];
+                packet
+                    .get_mut(..words.len())
+                    .ok_or_else(|| syntax(&EVENT_LENGTH))?
+                    .copy_from_slice(&words);
+                EventData::Ump(packet)
+            }
+            // "note_parameter", the one kind left.
+            _ => {
+                let id = self.id.ok_or_else(|| needed("id"))?;
+                let key = self.key.ok_or_else(|| needed("key"))?;
+                let change = match (self.value, self.modulation) {
+                    (Some(value), None) => NoteParameter::value(id, channel, key, value),
+                    (None, Some(amount)) => NoteParameter::modulation(id, channel, key, amount),
+                    _ => return Err(syntax(&VALUE_OR_MODULATION)),
+                };
+                EventData::NoteParameter(match self.note_id {
+                    Some(id) => change.with_note_id(id),
+                    None => change,
+                })
+            }
+        };
+        if !Event::new(0, data).is_valid() {
+            return Err(syntax(&EVENT_INVALID));
+        }
+        Ok(InputEvent::new(time, data).on_port(self.port))
+    }
 }
 
 /// A field that, when present, holds a value: a `null`, which JSON5 also reads `NaN` and
@@ -136,6 +316,15 @@ pub fn parse(text: &str, directory: &Path) -> Result<RenderJob, JobError> {
             }
         })
         .collect::<Result<_, _>>()?;
+    if stored.input_events.is_some() && schema < 2 {
+        return Err(syntax(&EVENT_SCHEMA));
+    }
+    let input_events = stored
+        .input_events
+        .unwrap_or_default()
+        .into_iter()
+        .map(StoredEvent::event)
+        .collect::<Result<_, _>>()?;
     let events = stored
         .events
         .map(|events| {
@@ -175,6 +364,7 @@ pub fn parse(text: &str, directory: &Path) -> Result<RenderJob, JobError> {
     job.audio = stored.audio.map(PathBuf::from);
     job.midi = stored.midi.map(PathBuf::from);
     job.automation = automation;
+    job.input_events = input_events;
     job.events = events;
     job.sample_rate = stored.sample_rate;
     job.output_rate = stored.output_rate;

@@ -7,16 +7,16 @@ use midly::MetaMessage;
 use midly::num::u4;
 use midly::{MidiMessage, Smf, TrackEventKind};
 use plughost::file::{
-    AutomationPoint, AutomationTime, FileError, FileInputs, FileOptions, JobError, JobEvents,
-    MidiOptions, MidiPorts, OutputEvents, RenderJob, WavFormat, render_files_with_events,
-    render_midi, render_midi_with_events,
+    AutomationPoint, AutomationTime, FileError, FileInputs, FileOptions, InputEvent, JobError,
+    JobEvents, MidiOptions, MidiPorts, OutputEvents, RenderJob, WavFormat,
+    render_files_with_events, render_midi, render_midi_with_events,
 };
 use plughost::{
     AudioBusConfig, AudioDirection, AudioInputRoute, AudioSource, AutomationEvent, BlockContext,
-    Chain, ChainDefinition, DefinitionError, Event, EventInputRoute, EventSource, Events,
-    InputError, Layout, ParameterAddress, ParameterChange, PluginFormat, PluginId, RenderOptions,
-    RoutedChainConfig, SampleFormat, SlotAudioConfig, SlotDefinition, SlotEventConfig,
-    SpawnOptions, TailPolicy,
+    Chain, ChainDefinition, DefinitionError, Event, EventData, EventInputRoute, EventSource,
+    Events, ExpressionKind, InputError, Layout, Note, NoteExpression, NoteParameter,
+    ParameterAddress, ParameterChange, PluginFormat, PluginId, RenderOptions, RoutedChainConfig,
+    SampleFormat, SlotAudioConfig, SlotDefinition, SlotEventConfig, SpawnOptions, TailPolicy,
 };
 
 mod support;
@@ -789,8 +789,8 @@ fn a_render_job_reads_its_chain_paths_and_automation_and_refuses_what_it_does_no
     assert!(matches!(refused(&deep), Err(JobError::Syntax(_))));
     let chain = r#"chain: "chain.json", output: "out.wav""#;
     assert!(matches!(
-        refused(&format!("{{schema: 2, {chain}, mix: true}}")),
-        Err(JobError::Schema(2))
+        refused(&format!("{{schema: 3, {chain}, mix: true}}")),
+        Err(JobError::Schema(3))
     ));
     assert!(matches!(
         refused(r#"{schema: 1, chain: "missing.json", output: "out.wav"}"#),
@@ -823,6 +823,104 @@ fn a_render_job_reads_its_chain_paths_and_automation_and_refuses_what_it_does_no
         ),
     ] {
         assert!(matches!(refused(&text), Err(JobError::Syntax(_))), "{text}");
+    }
+}
+
+#[test]
+fn a_render_job_of_schema_2_reads_input_events_of_every_kind() {
+    let directory = tempfile::tempdir().unwrap();
+    ChainDefinition::new(vec![SlotDefinition::new(PluginId::new(
+        PluginFormat::Clap,
+        "com.studio.plughost.test-synth",
+    ))])
+    .write(&directory.path().join("chain.json"))
+    .unwrap();
+    let job = RenderJob::parse(
+        r#"{
+            schema: 2,
+            chain: "chain.json",
+            output: "out.wav",
+            input_events: [
+                {beat: 1, kind: "note_on", channel: 1, key: 60, velocity: 0.5, note_id: 7},
+                {sample: 10, port: 1, kind: "note_off", key: 60, velocity: 0},
+                {sample: 0, kind: "choke", key: 61},
+                {sample: 0, kind: "expression", key: 60, expression: "tuning", value: -2},
+                {sample: 0, kind: "expression", key: 60, expression: 100001, value: 0.5},
+                {sample: 0, kind: "midi", bytes: [0xC2, 5]},
+                {sample: 0, kind: "sysex", bytes: [0xF0, 0x7D, 0xF7]},
+                {sample: 0, kind: "ump", words: [0x40903C00, 0x80000000]},
+                {sample: 0, kind: "note_parameter", id: 3, key: 60, modulation: -0.5},
+            ],
+        }"#,
+        directory.path(),
+    )
+    .unwrap();
+    let sample = AutomationTime::Sample;
+    assert_eq!(
+        job.input_events,
+        [
+            InputEvent::new(
+                AutomationTime::Beat(1.0),
+                EventData::NoteOn(Note::new(1, 60, 0.5).with_id(7))
+            ),
+            InputEvent::new(sample(10), EventData::NoteOff(Note::new(0, 60, 0.0))).on_port(1),
+            InputEvent::new(sample(0), EventData::Choke(Note::new(0, 61, 0.0))),
+            InputEvent::new(
+                sample(0),
+                EventData::Expression(NoteExpression::new(0, 60, ExpressionKind::Tuning, -2.0))
+            ),
+            InputEvent::new(
+                sample(0),
+                EventData::Expression(NoteExpression::new(
+                    0,
+                    60,
+                    ExpressionKind::Custom(100_001),
+                    0.5
+                ))
+            ),
+            InputEvent::new(sample(0), EventData::Midi([0xC2, 5, 0])),
+            InputEvent::sysex(sample(0), [0xF0, 0x7D, 0xF7]),
+            InputEvent::new(sample(0), EventData::Ump([0x4090_3C00, 0x8000_0000, 0, 0])),
+            InputEvent::new(
+                sample(0),
+                EventData::NoteParameter(NoteParameter::modulation(3, 0, 60, -0.5))
+            ),
+        ]
+    );
+    assert_eq!(
+        job.input_events[6].data(),
+        EventData::SysEx(&[0xF0, 0x7D, 0xF7])
+    );
+
+    let chain = r#"chain: "chain.json", output: "out.wav""#;
+    for events in [
+        // A job of schema 1 has none.
+        "schema: 1, input_events: []",
+        "schema: 2, input_events: [{kind: \"note_on\", key: 60, velocity: 1}]",
+        "schema: 2, input_events: [{sample: 0, beat: 0, kind: \"choke\", key: 60}]",
+        "schema: 2, input_events: [{beat: -1, kind: \"choke\", key: 60}]",
+        "schema: 2, input_events: [{sample: 0, kind: \"tap\", key: 60}]",
+        "schema: 2, input_events: [{sample: 0, kind: \"choke\", key: 60, velocity: 1}]",
+        "schema: 2, input_events: [{sample: 0, kind: \"note_on\", key: 60}]",
+        "schema: 2, input_events: [{sample: 0, kind: \"note_on\", key: 128, velocity: 1}]",
+        "schema: 2, input_events: [{sample: 0, kind: \"note_on\", key: 60, velocity: 2}]",
+        "schema: 2, input_events: [{sample: 0, kind: \"expression\", key: 60, expression: \"wah\", value: 0}]",
+        "schema: 2, input_events: [{sample: 0, kind: \"midi\", bytes: [0x90, 60, 1, 2]}]",
+        "schema: 2, input_events: [{sample: 0, kind: \"midi\", bytes: [0xF6]}]",
+        "schema: 2, input_events: [{sample: 0, kind: \"sysex\", bytes: [0xF0, 0x80, 0xF7]}]",
+        "schema: 2, input_events: [{sample: 0, kind: \"ump\", words: [0, 0, 0, 0, 0]}]",
+        "schema: 2, input_events: [{sample: 0, kind: \"ump\", words: [0x00100000]}]",
+        "schema: 2, input_events: [{sample: 0, kind: \"note_parameter\", id: 0, key: 60}]",
+        "schema: 2, input_events: [{sample: 0, kind: \"note_parameter\", id: 0, key: 60, value: 0, modulation: 0}]",
+    ] {
+        let text = format!("{{{events}, {chain}}}");
+        assert!(
+            matches!(
+                RenderJob::parse(&text, directory.path()),
+                Err(JobError::Syntax(_))
+            ),
+            "{text}"
+        );
     }
 }
 

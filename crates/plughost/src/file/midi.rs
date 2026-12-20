@@ -10,6 +10,8 @@ use midly::{
     Format, Fps, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind,
 };
 
+use plughost_core::internal::{Midi1, to_midi1};
+
 use super::errors::MidiProblem;
 use super::{FileError, FileInputs, FileOptions, MidiOptions, OutputEvents, WavRendered};
 use crate::{
@@ -599,6 +601,8 @@ pub(super) struct Recorder {
     ports: usize,
     /// Each event's sample, port and message, in time order.
     events: Vec<(u64, usize, Message)>,
+    /// The events that have no MIDI 1.0 form, which the file leaves out.
+    left_out: usize,
 }
 
 impl Recorder {
@@ -616,27 +620,48 @@ impl Recorder {
             slot,
             ports: file.ports,
             events: Vec::new(),
+            left_out: 0,
         })
     }
 
-    /// Records the delivery's events, whose offsets count from `start`. Events without a MIDI
-    /// 1.0 form are left out.
+    /// Records the delivery's events, whose offsets count from `start`: a packet as the messages
+    /// of its MIDI 1.0 form, which only packets of group 0 have. Events without a MIDI 1.0 form
+    /// are left out, and counted.
     pub(super) fn record(&mut self, start: u64, delivery: &Delivery<'_, f32>) {
         let events = match self.slot {
             None => Some(delivery.events),
             Some(index) => delivery.slot_events.get(index),
         };
         for event in events.into_iter().flatten() {
+            let (sample, port) = (start + event.offset as u64, event.port);
             let message = match event.data {
                 EventData::SysEx(bytes) => Message::SysEx(bytes.to_vec()),
+                EventData::Ump(words) => {
+                    let recorded = to_midi1(&words, |message| {
+                        let message = match message {
+                            Midi1::Message(bytes) => Message::Midi(bytes),
+                            Midi1::SysEx(bytes) => Message::SysEx(bytes.to_vec()),
+                        };
+                        self.events.push((sample, port, message));
+                    });
+                    self.left_out += usize::from(!recorded);
+                    continue;
+                }
                 data => match data.to_midi() {
                     Some(bytes) => Message::Midi(bytes),
-                    None => continue,
+                    None => {
+                        self.left_out += 1;
+                        continue;
+                    }
                 },
             };
-            self.events
-                .push((start + event.offset as u64, event.port, message));
+            self.events.push((sample, port, message));
         }
+    }
+
+    /// The events recorded so far that have no MIDI 1.0 form, which the file leaves out.
+    pub(super) fn left_out(&self) -> usize {
+        self.left_out
     }
 
     /// The tracks of a type 1 file of `map`'s division: a first track of its tempos and time
@@ -761,6 +786,7 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         audio: None,
         midi: Some(input),
         automation: &[],
+        events: &[],
     };
     let options = FileOptions {
         channels: ChannelAdaptation::Exact,

@@ -158,6 +158,8 @@ pub struct Rendered {
     /// The plugin's output events the latency put before the output's start, which are at its
     /// first frame instead.
     early_events: usize,
+    /// The plugin's output events the events file left out, having no MIDI 1.0 form.
+    events_left_out: usize,
 }
 
 impl Rendered {
@@ -179,6 +181,9 @@ impl Rendered {
         if self.early_events > 0 {
             line.push_str(&early(self.early_events));
         }
+        if self.events_left_out > 0 {
+            line.push_str(&left_out(self.events_left_out));
+        }
         if self.tail_cut {
             line.push_str("; the tail was cut at its maximum length before the output fell silent");
         }
@@ -189,6 +194,11 @@ impl Rendered {
 /// What the result line says of `count` output events the latency put before the output.
 fn early(count: usize) -> String {
     format!("; {count} output events the latency put before the start are at its start")
+}
+
+/// What the result line says of `count` output events the events file left out.
+fn left_out(count: usize) -> String {
+    format!("; {count} output events with no MIDI 1.0 form were left out of the events file")
 }
 
 /// The name `--format` gives `format`.
@@ -315,6 +325,8 @@ pub struct JobRendered {
     /// The chain's output events the latency put before the output's start, which are at its
     /// first frame instead.
     early_events: usize,
+    /// The chain's output events the events file left out, having no MIDI 1.0 form.
+    events_left_out: usize,
 }
 
 impl JobRendered {
@@ -334,6 +346,9 @@ impl JobRendered {
         }
         if self.early_events > 0 {
             line.push_str(&early(self.early_events));
+        }
+        if self.events_left_out > 0 {
+            line.push_str(&left_out(self.events_left_out));
         }
         if self.tail_cut {
             line.push_str("; the tail was cut at its maximum length before the output fell silent");
@@ -377,6 +392,7 @@ fn render_job(
             .as_ref()
             .map(|events| directory.join(&events.file).display().to_string()),
         early_events: rendered.early_events,
+        events_left_out: rendered.events_left_out,
     };
     if arguments.json {
         json::write(OUTPUT, &rendered, out).map_err(|error| ToolError::new(WRITE, &error))?;
@@ -553,6 +569,7 @@ pub fn render(
             .as_ref()
             .map(|events| events.display().to_string()),
         early_events: rendered.early_events,
+        events_left_out: rendered.events_left_out,
     };
     if arguments.json {
         json::write(OUTPUT, &rendered, out).map_err(|error| ToolError::new(WRITE, &error))?;
@@ -607,6 +624,7 @@ mod tests {
             tail_cut,
             events: None,
             early_events: 0,
+            events_left_out: 0,
         }
     }
 
@@ -641,6 +659,7 @@ mod tests {
                 "tail": 4410,
                 "tail_cut": false,
                 "early_events": 0,
+                "events_left_out": 0,
             })
         );
 

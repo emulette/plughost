@@ -574,6 +574,57 @@ fn a_render_job_plays_a_midi_effect_into_an_instrument_found_in_the_scan_cache()
     assert!(events.windows(3).any(|bytes| bytes == [0x91, 81, 127]));
 }
 
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_render_job_plays_its_input_events_and_renders_them_alike_each_time() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().join("plugins");
+    std::fs::create_dir(&folder).unwrap();
+    let bundle = "plughost-test-synth.clap";
+    support::copy(&plugins().join(bundle), &folder.join(bundle));
+    let cache = directory.path().join("scan-cache.json");
+    let plughost = |arguments: &[&std::ffi::OsStr]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_plughost"))
+            .args(arguments)
+            .arg("--folder")
+            .arg(&folder)
+            .arg("--cache")
+            .arg(&cache)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    plughost(&["scan".as_ref()]);
+    // A note at the second beat, half a second in, without a MIDI file: a MIDI 2.0 note on and a
+    // note off.
+    std::fs::write(
+        directory.path().join("job.json"),
+        r#"{
+            schema: 2,
+            chain: {schema: 1, slots: [
+                {plugin: {format: "clap", class_id: "com.studio.plughost.test-synth"}},
+            ]},
+            input_events: [
+                {beat: 2, kind: "note_off", key: 69, velocity: 0},
+                {beat: 1, kind: "ump", words: [0x40904500, 0xFFFF0000]},
+            ],
+            output: "out.wav",
+        }"#,
+    )
+    .unwrap();
+    let job = directory.path().join("job.json");
+    let mut renders = Vec::new();
+    for _ in 0..2 {
+        plughost(&["render".as_ref(), "--job".as_ref(), job.as_os_str()]);
+        renders.push(std::fs::read(directory.path().join("out.wav")).unwrap());
+    }
+    assert_eq!(renders[0], renders[1]);
+    let mut reader = hound::WavReader::open(directory.path().join("out.wav")).unwrap();
+    let samples: Vec<i32> = reader.samples::<i32>().map(Result::unwrap).collect();
+    let first = samples.iter().position(|sample| *sample != 0).unwrap();
+    assert_eq!(first / 2, 22_050);
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]

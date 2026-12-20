@@ -218,10 +218,13 @@ its arguments, starting with the helper executable.
   to `MidiPorts::Tracks` each track goes to the event input port of its index, not all to port
   0. `render_files_with_events` also
   writes output events as `render_midi_with_events` does, with that tempo map. All return
-  `WavRendered`: the frames written and the tail's among them at the output's rate, and the
-  latency removed at the chain's rate.
+  `WavRendered`: the frames written and the tail's among them at the output's rate, the
+  latency removed at the chain's rate, and the output events the events file left out for
+  having no MIDI 1.0 form. `FileInputs::events` plays events with the MIDI file, in order of
+  their offsets, after its messages at the same sample.
   `RenderJob::read` reads a render job, a JSON5 file holding a chain definition or its path, the
-  audio and MIDI files, automation at samples or beats, the output and an events slot; open
+  audio and MIDI files, automation and (schema 2) input events at samples or beats, the output
+  and an events slot; open
   `job.chain` and call `job.render(&mut chain)`.
   `read_wav` reads a file at a rate; `wav_info` reads its header. Files are RIFF WAV files or,
   past 4 GiB of data, RF64 files, which are read alike; an output is written as RF64 only when

@@ -425,6 +425,7 @@ fn a_render_sounds_each_note_at_its_sample_with_the_transport_of_its_tempo_map()
             chain_rate: 48_000,
             status: RenderStatus::Complete,
             early_events: 0,
+            events_left_out: 0,
         }
     );
     let samples: Vec<f32> = hound::WavReader::open(&output)
@@ -850,6 +851,7 @@ fn events_further_apart_than_a_track_event_counts_have_empty_text_events_between
         slot: None,
         ports: 1,
         events: vec![(20, 0, Message::Midi([0x91, 64, 90]))],
+        left_out: 0,
     };
     let file = tempfile::NamedTempFile::new().unwrap();
     recorder.write(&song.map, file.as_file()).unwrap();

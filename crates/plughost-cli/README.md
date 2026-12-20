@@ -462,6 +462,7 @@ could not run.
 | `tail_cut` | `true` when the tail reached its maximum length before the output fell silent |
 | `events` | The `--events` file as given, once written; absent without `--events` |
 | `early_events` | The instrument's output events the latency put before the start of the output, which are at its first frame instead |
+| `events_left_out` | The output events the `--events` file left out, having no MIDI 1.0 form: note expressions other than pressure, and Universal MIDI Packets of groups other than 0 or of MIDI 2.0 messages MIDI 1.0 lacks; 0 without `--events` |
 
 A failure, exit code 2, prints an object of `schema`, `stable` and `error`, whose `message` is the
 text stderr shows too; a usage error prints only its text on stderr. Whitespace and the order of
@@ -474,7 +475,7 @@ It refuses a target, `--class`, `--state`, `--sample-rate`, `--output-rate`, `--
 
 ```json5
 {
-  schema: 1,
+  schema: 2,
   // A chain definition file, relative to the job's folder, or the definition itself.
   chain: {schema: 1, slots: [
     {plugin: {format: "clap", class_id: "com.example.arpeggiator"}},
@@ -482,6 +483,11 @@ It refuses a target, `--class`, `--state`, `--sample-rate`, `--output-rate`, `--
   ]},
   midi: "song.mid",          // and/or audio: "in.wav"
   automation: [{slot: 1, title: "Cutoff", value: 0.8, beat: 8}],  // or id, sample, modulation
+  input_events: [            // played with the MIDI file's messages
+    {beat: 0, kind: "note_on", key: 60, velocity: 0.8},  // channel, note_id and port optional
+    {beat: 4, kind: "note_off", key: 60, velocity: 0},
+    {sample: 0, kind: "ump", words: [0x40B00700, 0x80000000]},
+  ],
   output: "out.wav",
   events: {file: "arp.mid", slot: 0},  // the arpeggiator's output events
   sample_rate: 48000,        // also output_rate, format, tail ("until_silence" or "reported"),
@@ -497,10 +503,28 @@ buses where they have them, unless the definition gives its `layout`. Automation
 normalized, at a sample of the chain's rate or a beat by the MIDI file's tempo map. A point with
 `modulation`, an amount from -1 to 1, in place of `value` modulates a parameter that takes
 modulation, as a CLAP plugin's may, by that much of its range until the parameter's next
-modulation, and leaves its value as it is. With
+modulation, and leaves its value as it is.
+
+`input_events`, from schema 2, play into the chain's event input port `port` (0 by default) at
+a `sample` or `beat`, as automation points are timed, after the MIDI file's messages at the same
+time; the render lasts at least until the last of them. Each has a `kind`, and the fields of that
+kind:
+
+| `kind` | Fields |
+| --- | --- |
+| `note_on`, `note_off` | `key`, `velocity` from 0 to 1, and optional `channel` (0 by default) and `note_id` |
+| `choke` | `key`, and optional `channel` and `note_id` |
+| `expression` | `key`, `expression` (`"volume"`, `"pan"`, `"tuning"`, `"vibrato"`, `"expression"`, `"brightness"`, `"pressure"`, or a VST3 plugin's own expression type ID), `value` in the expression's range, and optional `channel` and `note_id` |
+| `midi` | `bytes`: a MIDI 1.0 message of one to three bytes |
+| `sysex` | `bytes`: a system exclusive message from its F0 to its F7 |
+| `ump` | `words`: a Universal MIDI Packet of one to four 32-bit words |
+| `note_parameter` | `id`, `key`, one of `value` (0 to 1) and `modulation` (-1 to 1), and optional `channel` and `note_id` |
+
+A job of schema 1 is read as before. With
 `--json` the object has `job`, `slots`, the classes of the chain's slots in order, `output`,
-`sample_rate`, `latency`, `output_rate`, `format`, `frames`, `tail`, `tail_cut`, `events` and
-`early_events`, as above; `output` and `events` are the paths the job names, from the job file's folder.
+`sample_rate`, `latency`, `output_rate`, `format`, `frames`, `tail`, `tail_cut`, `events`,
+`early_events` and `events_left_out`, as above; `output` and `events` are the paths the job names,
+from the job file's folder.
 
 ## scan and list
 

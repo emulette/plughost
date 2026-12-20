@@ -10,8 +10,8 @@ use crate::{
 };
 
 /// A mono effect that adds an impulse of each note on's velocity to its input times a gain,
-/// parameter 0 of slot 0, after its latency, and outputs each MIDI message it receives at the
-/// sample it received it. It keeps each block's transport at its sample and each note on's
+/// parameter 0 of slot 0, after its latency, and outputs each event it receives at the sample it
+/// received it. It keeps each block's transport at its sample and each note on's
 /// sample.
 struct Mixer {
     latency: u32,
@@ -99,13 +99,13 @@ impl Process<f32> for Mixer {
         }
         produced.clear();
         for event in events {
-            if let EventData::Midi(bytes) = event.data {
-                if bytes[0] & 0xF0 == 0x90 {
-                    self.line[latency + event.offset] += f32::from(bytes[2]) / 128.0;
-                    self.notes.push(self.processed + event.offset as u64);
-                }
-                produced.push(Event::midi(event.offset, bytes)).unwrap();
+            if let EventData::Midi(bytes) = event.data
+                && bytes[0] & 0xF0 == 0x90
+            {
+                self.line[latency + event.offset] += f32::from(bytes[2]) / 128.0;
+                self.notes.push(self.processed + event.offset as u64);
             }
+            produced.push(event).unwrap();
         }
         output[0].copy_from_slice(&self.line[..context.frames]);
         self.line.drain(..context.frames);
@@ -272,6 +272,7 @@ fn audio_a_song_and_automation_play_together_at_their_samples() {
         audio: Some(&audio),
         midi: Some(&midi),
         automation: &automation,
+        events: &[],
     };
     let mut mixer = Mixer::new(100);
     let mut options = options();
@@ -296,6 +297,7 @@ fn audio_a_song_and_automation_play_together_at_their_samples() {
             chain_rate: 48_000,
             status: RenderStatus::Complete,
             early_events: 0,
+            events_left_out: 0,
         }
     );
     let notes: [(u64, u8); 3] = [(2000, 64), (10_000, 32), (18_000, 96)];
@@ -402,6 +404,89 @@ fn without_a_tempo_map_the_render_runs_at_the_options_tempo() {
 }
 
 #[test]
+fn input_events_play_with_the_song_after_its_messages_and_carry_the_render_past_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let midi = directory.path().join("song.mid");
+    let output = directory.path().join("out.wav");
+    let events = directory.path().join("events.mid");
+    // At 120 quarter notes a minute, 250 samples a tick: a note on at sample 2500, and the song's
+    // end at 5000.
+    write_midi(&midi, &[vec![(10, vec![0x90, 60, 64]), (10, end())]]);
+    let played = [
+        Event::note_on(2500, 0, 61, 100),
+        Event::note_on(9000, 0, 62, 100),
+    ];
+    let inputs = FileInputs {
+        midi: Some(&midi),
+        events: &played,
+        ..FileInputs::default()
+    };
+    let mut mixer = Mixer::new(0);
+    let rendered = render(
+        &mut mixer,
+        &inputs,
+        &output,
+        Some(&events_file(&events)),
+        &options(),
+    )
+    .unwrap();
+    assert_eq!(rendered.frames, 9001);
+    assert_eq!(mixer.notes, [2500, 2500, 9000]);
+    let (_, notes) = read_events(&events, 96);
+    assert_eq!(notes, [(10, 60), (10, 61), (36, 62)]);
+    assert_eq!(rendered.events_left_out, 0);
+
+    // The events file holds what of the output has a MIDI 1.0 form: a packet of group 0 as its
+    // MIDI 1.0 messages, four controller changes for a registered controller. The others are
+    // counted.
+    let output_events = [
+        Event::new(100, EventData::Ump([0x4091_3E00, 0x8000_0000, 0, 0])),
+        Event::new(150, EventData::Ump([0x4021_0000, 0x8000_0000, 0, 0])),
+        // A controller change on group 3.
+        Event::new(200, EventData::Ump([0x43B1_0700, 0x8000_0000, 0, 0])),
+        Event::new(
+            300,
+            EventData::Expression(crate::NoteExpression::new(
+                0,
+                60,
+                crate::ExpressionKind::Brightness,
+                0.5,
+            )),
+        ),
+    ];
+    let inputs = FileInputs {
+        events: &output_events,
+        ..FileInputs::default()
+    };
+    let rendered = render(
+        &mut Mixer::new(0),
+        &inputs,
+        &output,
+        Some(&events_file(&events)),
+        &options(),
+    )
+    .unwrap();
+    assert_eq!(rendered.events_left_out, 2);
+    let (_, notes) = read_events(&events, 960);
+    assert_eq!(notes.iter().map(|(_, key)| *key).collect::<Vec<_>>(), [62]);
+
+    let unordered = [played[1], played[0]];
+    let inputs = FileInputs {
+        events: &unordered,
+        ..FileInputs::default()
+    };
+    let mut mixer = Mixer::new(0);
+    match render(&mut mixer, &inputs, &output, None, &options()) {
+        Err(FileError::Render(Error::Input {
+            slot: None,
+            error: InputError::Events,
+        })) => {}
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(mixer.processed, 0);
+}
+
+#[test]
 fn automation_tempos_and_lengths_a_render_cannot_play_are_refused_before_it_starts() {
     let directory = tempfile::tempdir().unwrap();
     let audio = directory.path().join("in.wav");
@@ -417,6 +502,7 @@ fn automation_tempos_and_lengths_a_render_cannot_play_are_refused_before_it_star
             audio: Some(audio),
             midi,
             automation,
+            events: &[],
         };
         let mut mixer = Mixer::new(0);
         let result = render(&mut mixer, &inputs, &output, None, options);

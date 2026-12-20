@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use plughost_core::{
-    AudioBusRole, AudioDirection, AutomationEvent, ChainLayout, Layout, ParameterChange,
-    ParameterInfo,
+    AudioBusRole, AudioDirection, AutomationEvent, ChainLayout, Event, EventData, Layout,
+    ParameterChange, ParameterInfo,
 };
 
 use super::{
@@ -21,7 +21,7 @@ pub use errors::JobError;
 
 /// The schema [`RenderJob::parse`] reads at newest. A job of a later schema is refused, so that
 /// a newer version's fields are not dropped unread.
-pub const RENDER_JOB_SCHEMA: u32 = 1;
+pub const RENDER_JOB_SCHEMA: u32 = 2;
 
 /// The sample rate a chain renders at without one given or an audio file to take it from.
 const DEFAULT_SAMPLE_RATE: u32 = 44_100;
@@ -58,6 +58,10 @@ pub struct RenderJob {
     /// Automation points and modulations, in any order; at one time, in the order given. None by
     /// default.
     pub automation: Vec<AutomationPoint>,
+    /// Events played into the chain's event input ports with the MIDI file's messages, in any
+    /// order; at one time, after the MIDI file's and in the order given. The render lasts at
+    /// least until the last of them. None by default; a job of schema 1 has none.
+    pub input_events: Vec<InputEvent>,
     /// The WAV file written.
     pub output: PathBuf,
     /// A Standard MIDI File to write output events to; `None`, the default, for none.
@@ -159,6 +163,61 @@ impl AutomationPoint {
     }
 }
 
+/// An event a [`RenderJob`] plays into one of the chain's event input ports.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct InputEvent {
+    /// When the event is played, timed as an automation point is.
+    pub time: AutomationTime,
+    /// The chain's event input port; 0 by default.
+    pub port: usize,
+    data: InputData,
+}
+
+/// What an [`InputEvent`] plays: system exclusive bytes it owns, or other data.
+#[derive(Clone, Debug, PartialEq)]
+enum InputData {
+    Event(EventData<'static>),
+    SysEx(Vec<u8>),
+}
+
+impl InputEvent {
+    /// `data` played at `time` on port 0.
+    #[must_use]
+    pub fn new(time: AutomationTime, data: EventData<'static>) -> InputEvent {
+        InputEvent {
+            time,
+            port: 0,
+            data: InputData::Event(data),
+        }
+    }
+
+    /// The system exclusive message `bytes`, from its F0 to its F7, played at `time` on port 0.
+    #[must_use]
+    pub fn sysex(time: AutomationTime, bytes: impl Into<Vec<u8>>) -> InputEvent {
+        InputEvent {
+            time,
+            port: 0,
+            data: InputData::SysEx(bytes.into()),
+        }
+    }
+
+    /// The same event on `port`.
+    #[must_use]
+    pub fn on_port(self, port: usize) -> InputEvent {
+        InputEvent { port, ..self }
+    }
+
+    /// What the event plays.
+    #[must_use]
+    pub fn data(&self) -> EventData<'_> {
+        match &self.data {
+            InputData::Event(data) => *data,
+            InputData::SysEx(bytes) => EventData::SysEx(bytes),
+        }
+    }
+}
+
 /// When an automation point sets its value, counted from the start of the render.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
@@ -180,6 +239,7 @@ impl RenderJob {
             audio: None,
             midi: None,
             automation: Vec::new(),
+            input_events: Vec::new(),
             output: output.into(),
             events: None,
             sample_rate: None,
@@ -202,7 +262,9 @@ impl RenderJob {
     /// exactly one address, one of a value and a modulation, and one time, with a value outside
     /// `0..=1`, a modulation outside `-1..=1` or a negative beat, an
     /// unknown tail policy or sample format, a tempo not above 0, a negative maximum tail or a
-    /// sample rate of 0. [`JobError::Schema`] for a schema later than
+    /// sample rate of 0; for `input_events` in a job of schema 1, and for an input event without
+    /// exactly one time, with a negative beat, of an unknown kind or expression, with a field its
+    /// kind does not take or without one it needs, or with values outside their ranges. [`JobError::Schema`] for a schema later than
     /// [`RENDER_JOB_SCHEMA`], and [`JobError::Chain`] for a chain definition that cannot be read.
     pub fn parse(text: &str, directory: &Path) -> Result<RenderJob, JobError> {
         stored::parse(text, directory)
@@ -223,6 +285,13 @@ impl RenderJob {
     #[must_use]
     pub fn with_automation(mut self, point: AutomationPoint) -> RenderJob {
         self.automation.push(point);
+        self
+    }
+
+    /// Adds an input event.
+    #[must_use]
+    pub fn with_input_event(mut self, event: InputEvent) -> RenderJob {
+        self.input_events.push(event);
         self
     }
 
@@ -280,12 +349,19 @@ impl RenderJob {
             None => OutputEvents::Chain,
         };
         chain.prepare_audio(&config).map_err(chain_error)?;
-        let automation = self.automation_events(chain, midi.as_deref(), rate)?;
+        let (automation, events) = match self.song(midi.as_deref(), rate)? {
+            Some(song) => (
+                self.automation_events(chain, &song)?,
+                self.timed_events(&song)?,
+            ),
+            None => (Vec::new(), Vec::new()),
+        };
 
         let inputs = FileInputs {
             audio: audio.as_deref(),
             midi: midi.as_deref(),
             automation: &automation,
+            events: &events,
         };
         let options = FileOptions {
             channels,
@@ -311,18 +387,14 @@ impl RenderJob {
         .map_err(JobError::File)
     }
 
-    /// The job's automation for `chain` at `rate`, in time order.
-    fn automation_events(
-        &self,
-        chain: &mut Chain,
-        midi: Option<&Path>,
-        rate: u32,
-    ) -> Result<Vec<AutomationEvent>, JobError> {
-        if self.automation.is_empty() {
-            return Ok(Vec::new());
+    /// The song that times beats at `rate`: the MIDI file's tempo map, or the job's tempo. None
+    /// for a job that times nothing.
+    fn song(&self, midi: Option<&Path>, rate: u32) -> Result<Option<Song>, JobError> {
+        if self.automation.is_empty() && self.input_events.is_empty() {
+            return Ok(None);
         }
         let tempo = super::combined::quarter_length(self.tempo).map_err(JobError::File)?;
-        let song = match midi {
+        match midi {
             Some(path) => {
                 let bytes = crate::read::within(path, super::MAX_MIDI_FILE_BYTES)
                     .map_err(|error| JobError::File(super::FileError::Midi(Box::new(error))))?;
@@ -330,7 +402,42 @@ impl RenderJob {
             }
             None => Song::fixed(rate, tempo),
         }
-        .map_err(JobError::File)?;
+        .map(Some)
+        .map_err(JobError::File)
+    }
+
+    /// The sample at which `time` falls, by `song`'s tempo map.
+    fn sample(time: AutomationTime, song: &Song) -> Result<u64, JobError> {
+        match time {
+            AutomationTime::Sample(sample) => Ok(sample),
+            AutomationTime::Beat(beat) => song.beat_sample(beat).map_err(JobError::File),
+        }
+    }
+
+    /// The job's input events, each at its sample by `song`, in time order.
+    fn timed_events(&self, song: &Song) -> Result<Vec<Event<'_>>, JobError> {
+        let mut timed = Vec::with_capacity(self.input_events.len());
+        for event in &self.input_events {
+            let sample = Self::sample(event.time, song)?;
+            let offset = usize::try_from(sample).map_err(|_| {
+                JobError::File(super::FileError::Render(crate::Error::Input {
+                    slot: None,
+                    error: crate::InputError::Events,
+                }))
+            })?;
+            timed.push(Event::new(offset, event.data()).on_port(event.port));
+        }
+        // Stable, so events at one time keep the order they were given in.
+        timed.sort_by_key(|event| event.offset);
+        Ok(timed)
+    }
+
+    /// The job's automation for `chain`, timed by `song`, in time order.
+    fn automation_events(
+        &self,
+        chain: &mut Chain,
+        song: &Song,
+    ) -> Result<Vec<AutomationEvent>, JobError> {
         let mut listings: HashMap<usize, Vec<ParameterInfo>> = HashMap::new();
         let mut timed = Vec::with_capacity(self.automation.len());
         for point in &self.automation {
@@ -357,10 +464,7 @@ impl RenderJob {
                         .id
                 }
             };
-            let sample = match point.time {
-                AutomationTime::Sample(sample) => sample,
-                AutomationTime::Beat(beat) => song.beat_sample(beat).map_err(JobError::File)?,
-            };
+            let sample = Self::sample(point.time, song)?;
             timed.push((sample, point.slot, id, point.value, point.modulation));
         }
         // Stable, so points at one time keep the order they were given in.
