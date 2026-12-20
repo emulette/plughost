@@ -247,6 +247,35 @@ fn a_bundle_only_for_other_architectures_is_unsupported_rather_than_invalid() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_vst3_that_is_one_file_is_invalid() {
+    let directory = tempfile::tempdir().unwrap();
+    // A 64-bit little-endian ELF header for the host's machine, as a VST3 module's binary has.
+    let mut header = vec![0; 0x40];
+    header[..4].copy_from_slice(b"\x7fELF");
+    header[4] = 2;
+    header[5] = 1;
+    #[cfg(target_arch = "x86_64")]
+    let machine: u16 = 62;
+    #[cfg(target_arch = "aarch64")]
+    let machine: u16 = 183;
+    header[18..20].copy_from_slice(&machine.to_le_bytes());
+    fs::write(directory.path().join("single.vst3"), header).unwrap();
+    let scanner = Scanner::new(
+        &directory.path().join("no helper"),
+        &directory.path().join("cache.json"),
+    )
+    .directories(vec![directory.path().to_owned()]);
+    let outcomes: Vec<_> = scanner
+        .discover()
+        .bundles
+        .into_iter()
+        .map(|scan| scan.outcome)
+        .collect();
+    assert_eq!(outcomes, [ScanOutcome::InvalidBundle]);
+}
+
 #[test]
 #[ignore = "needs helper and routing VST3 fixture"]
 fn file_changes_invalidate_native_results_without_rewriting_discovery_cache() {

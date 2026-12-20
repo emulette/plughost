@@ -132,8 +132,15 @@ pub(super) fn other_architectures(bundle: &Path) -> Vec<PathBuf> {
     folders
 }
 
+/// The binary of a `.vst3` folder, `Contents/<machine>-linux/<stem>.so`, or a `.clap` file itself.
+/// A `.vst3` that is not a folder has none: the VST3 format lays a module out as one file on
+/// Windows alone, and the Linux loader opens the binary in the folder, so such a file would be
+/// found here and fail as it loads.
 #[cfg(target_os = "linux")]
 pub(super) fn executable(bundle: &Path) -> Option<PathBuf> {
+    let vst3 = bundle
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("vst3"));
     let path = match bundle.file_name() {
         Some(name) if bundle.is_dir() => {
             let stem = Path::new(name).file_stem()?.to_string_lossy();
@@ -142,6 +149,7 @@ pub(super) fn executable(bundle: &Path) -> Option<PathBuf> {
                 .join(ARCHITECTURE_FOLDER)
                 .join(format!("{stem}.so"))
         }
+        _ if vst3 => return None,
         _ => bundle.to_path_buf(),
     };
     path.is_file().then_some(path)
@@ -150,7 +158,7 @@ pub(super) fn executable(bundle: &Path) -> Option<PathBuf> {
 /// The binaries of a bundle folder in architecture folders other than the host's: each
 /// `Contents/<architecture>-linux/<bundle name's stem>.so` that is a file, by folder name.
 #[cfg(target_os = "linux")]
-pub fn other_architectures(bundle: &Path) -> Vec<PathBuf> {
+pub(super) fn other_architectures(bundle: &Path) -> Vec<PathBuf> {
     let (Some(stem), Ok(entries)) = (bundle.file_stem(), fs::read_dir(bundle.join("Contents")))
     else {
         return Vec::new();
