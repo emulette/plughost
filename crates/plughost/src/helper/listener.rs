@@ -2,9 +2,9 @@
 //!
 //! On macOS the socket is a file in a directory of its own that only the user opens, so another
 //! user of the machine cannot connect first, whatever the application's umask. On Windows it is a
-//! named pipe that only its owner, the user who started the application, opens: the default
-//! security lets other users open it to read, which takes the helper's place and keeps it from
-//! starting.
+//! named pipe that only its owner opens, the owner of the application's token: the user who
+//! started it or, elevated, the Administrators group. The default security lets other users open
+//! it to read, which takes the helper's place and keeps it from starting.
 use std::ffi::OsStr;
 use std::io;
 use std::time::Duration;
@@ -286,6 +286,66 @@ mod windows {
                     GetOverlappedResult(handle, &*self.overlapped, &mut transferred, 1);
                 }
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SE_KERNEL_OBJECT,
+        };
+        use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
+
+        use super::*;
+
+        #[test]
+        fn the_pipe_opens_only_for_its_owner() {
+            let listener = Listener::new().unwrap();
+            let handle = listener.handle.as_ref().unwrap().as_raw_handle();
+            let mut descriptor = std::ptr::null_mut();
+            // SAFETY: `handle` is the listener's open pipe instance; only the descriptor is asked
+            // for, and it is freed below.
+            let error = unsafe {
+                GetSecurityInfo(
+                    handle,
+                    SE_KERNEL_OBJECT,
+                    DACL_SECURITY_INFORMATION,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    &mut descriptor,
+                )
+            };
+            assert_eq!(error, 0);
+            let mut text = std::ptr::null_mut();
+            let mut length = 0;
+            // SAFETY: `descriptor` is the valid descriptor read above; `text` receives a string
+            // of `length` UTF-16 units, freed below.
+            let converted = unsafe {
+                ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                    descriptor,
+                    SDDL_REVISION_1,
+                    DACL_SECURITY_INFORMATION,
+                    &mut text,
+                    &mut length,
+                )
+            };
+            assert_ne!(converted, 0);
+            // SAFETY: the conversion wrote `length` units at `text`, the last of them the nul.
+            let units = unsafe { std::slice::from_raw_parts(text, length as usize) };
+            let sddl = String::from_utf16_lossy(units)
+                .trim_end_matches('\0')
+                .to_owned();
+            // SAFETY: both were allocated with LocalAlloc for the caller to free.
+            unsafe {
+                LocalFree(text.cast());
+                LocalFree(descriptor);
+            }
+            // Protected from inherited entries, with one entry, for the owner rights SID.
+            assert!(sddl.starts_with("D:P("), "{sddl}");
+            assert_eq!(sddl.matches('(').count(), 1, "{sddl}");
+            assert!(sddl.ends_with(";;;OW)"), "{sddl}");
         }
     }
 }
