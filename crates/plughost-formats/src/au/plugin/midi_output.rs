@@ -1,8 +1,11 @@
 //! MIDI the unit sends through its `MIDIOutputEventBlock` while it renders, split into messages
 //! within the block's budgets, while the unit's bytes are still valid, and the Universal MIDI
 //! Packets a unit that takes MIDI 2.0 sends in event lists through its `MIDIOutputEventListBlock`,
-//! each list's packets at the sample time the call gives: an event packet's own time stamp is a
-//! CoreMIDI host time, not a sample, and is not read. Past the budgets new notes
+//! each at the sample time the call gives plus its event packet's time stamp, where that falls
+//! within the block: Apple's version 2 bridge, which turns what a unit sends through its MIDI 1.0
+//! output into MIDI 2.0, gives each packet's sample offset there, as a version 2 unit's MIDI
+//! packets carry it; a stamp past the block, as a CoreMIDI host time is, is not read. Past the
+//! budgets new notes
 //! and other messages are refused, and the releases of the notes and pedals the unit holds keep
 //! their room (see [`NoteLedger`]). The unit reaches the
 //! collected events without an OS lock. A call waits while another of the unit's calls collects;
@@ -89,6 +92,17 @@ impl Partial {
 impl Collected {
     /// The offset into the block of an event the unit sends at `time`. Events outside the block,
     /// and immediate ones, land on its nearest frame.
+    /// The offset of an event list packet the call at `time` gives with time stamp `stamp`: a
+    /// sample offset from `time` where it falls within the block, and otherwise none.
+    fn packet_offset(&self, time: AUEventSampleTime, stamp: u64) -> usize {
+        let at = self.offset(time);
+        usize::try_from(stamp)
+            .ok()
+            .and_then(|stamp| at.checked_add(stamp))
+            .filter(|&offset| offset < self.frames)
+            .unwrap_or(at)
+    }
+
     fn offset(&self, time: AUEventSampleTime) -> usize {
         let last = self.frames.saturating_sub(1);
         usize::try_from(time.saturating_sub(self.start))
@@ -149,11 +163,11 @@ impl Output {
                     if !collected.cables.contains(&u64::from(cable)) {
                         return 0;
                     }
-                    let offset = collected.offset(time);
                     let mut invalid = 0;
                     // SAFETY: the unit passes a valid event list, valid during this call.
                     let truncated = unsafe {
-                        midi2::packets(list, |words| {
+                        midi2::packets(list, |stamp, words| {
+                            let offset = collected.packet_offset(time, stamp);
                             let event = Event::new(offset, EventData::Ump(words))
                                 .on_port(usize::from(cable));
                             if event.is_valid() {

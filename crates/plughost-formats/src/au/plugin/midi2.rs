@@ -196,8 +196,8 @@ impl Input {
     }
 }
 
-/// Gives `each` every Universal MIDI Packet in `list`, as four words with those past its length
-/// zero, and returns how many it left out: a packet longer than the words left in its event
+/// Gives `each` every Universal MIDI Packet in `list`, with the time stamp of its event packet,
+/// as four words with those past its length zero, and returns how many it left out: a packet longer than the words left in its event
 /// packet, which ends that event packet, and an event packet longer than its 64 words, which ends
 /// the list. A list is read to at most one block's events of event packets.
 ///
@@ -205,7 +205,10 @@ impl Input {
 ///
 /// `list` is null or a `MIDIEventList` the unit passed, valid during the call, that holds the
 /// packets it counts, each followed by the next.
-pub(super) unsafe fn packets(list: *const MIDIEventList, mut each: impl FnMut([u32; 4])) -> u64 {
+pub(super) unsafe fn packets(
+    list: *const MIDIEventList,
+    mut each: impl FnMut(u64, [u32; 4]),
+) -> u64 {
     if list.is_null() {
         return 0;
     }
@@ -228,6 +231,13 @@ pub(super) unsafe fn packets(list: *const MIDIEventList, mut each: impl FnMut([u
             truncated += 1;
             break;
         }
+        // SAFETY: the packet is one the list counts, and begins with its time stamp.
+        let stamp = unsafe {
+            packet
+                .add(std::mem::offset_of!(MIDIEventPacket, timeStamp))
+                .cast::<u64>()
+                .read_unaligned()
+        };
         // SAFETY: the packet holds `length` words after its count.
         let words = unsafe { packet.add(words_offset) }.cast::<u32>();
         let mut index = 0;
@@ -244,7 +254,7 @@ pub(super) unsafe fn packets(list: *const MIDIEventList, mut each: impl FnMut([u
                 // SAFETY: `at` is within the packet's words.
                 *word = unsafe { words.add(at).read_unaligned() };
             }
-            each(ump);
+            each(stamp, ump);
             index += size;
         }
         // SAFETY: the next packet follows this one's words, as `MIDIEventPacketNext` finds it.
