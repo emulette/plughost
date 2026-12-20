@@ -11,7 +11,8 @@ pub const MAX_AUDIO_CHANNELS: usize = 512;
 /// the external-input delays, with the host bypass delays of the slots whose host bypass is on,
 /// exceed the budget; a slot whose host bypass is off gets its delay only while it fits, and
 /// cannot turn host bypass on without it. During replacement both the old bank and its prepared
-/// replacement may coexist.
+/// replacement may coexist. A realtime endpoint's dry fallback holds its delay line to the same
+/// budget.
 pub const MAX_ALIGNMENT_BYTES: usize = 256 * 1024 * 1024;
 
 /// Direction of an audio or event port relative to its plugin.

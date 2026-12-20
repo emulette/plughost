@@ -26,7 +26,9 @@ pub enum Fallback {
     /// Silence.
     Silence,
     /// The callback's input, delayed by the endpoint's whole latency so it lines up with the
-    /// processed output. Needs as many output channels as input channels; for effects.
+    /// processed output. Needs as many output channels as input channels, and a delay line
+    /// within [`crate::MAX_ALIGNMENT_BYTES`]; for effects. A latency the plugins announce later
+    /// that the line cannot grow to within it makes the fallback silent.
     Dry,
 }
 

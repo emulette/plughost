@@ -296,7 +296,8 @@ pub enum InputError {
     RealtimeQuantum,
     /// A realtime latency is not one, two or three quanta.
     RealtimeLatency,
-    /// A dry fallback needs as many output channels as input channels.
+    /// A dry fallback needs as many output channels as input channels, and a delay as long as the
+    /// chain's whole latency that fits in [`crate::MAX_ALIGNMENT_BYTES`].
     RealtimeDry,
     /// No remote editor region was set, or the one given does not have a finite position and a
     /// positive size within an existing display.
@@ -385,7 +386,7 @@ const PATH_ENCODING: &str = "plugin bundle and preset paths must be valid Unicod
 const REALTIME_QUANTUM: &str =
     "a realtime quantum must be at least one frame and at most the prepared maximum block size";
 const REALTIME_LATENCY: &str = "a realtime latency must be one, two or three quanta";
-const REALTIME_DRY: &str = "a dry fallback needs as many output channels as input channels";
+const REALTIME_DRY: &str = "a dry fallback needs as many output channels as input channels and a delay within MAX_ALIGNMENT_BYTES";
 const REMOTE_EDITOR: &str = "the slot has no open remote editor";
 const EDITOR_SIZE: &str = "an editor size must be between 1 and i32::MAX in each dimension";
 const REMOTE_REGION: &str = "a remote editor needs a region set, with a finite position and a positive size within an existing display";

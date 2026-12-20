@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use plughost::{
     AutomationEvent, BlockContext, Chain, Error, Event, Events, FailureKind, Fallback,
-    FallbackReason, ParameterChange, PluginFormat, PluginRef, RealtimeConfig, RealtimeEndpoint,
-    RealtimeOutput, StatePurpose, Timeouts,
+    FallbackReason, InputError, ParameterChange, PluginFormat, PluginRef, RealtimeConfig,
+    RealtimeEndpoint, RealtimeOutput, StatePurpose, Timeouts,
 };
 
 mod support;
@@ -138,6 +138,36 @@ fn offline_equivalence(plugin: PluginRef, plugin_latency: usize) {
     assert_eq!(
         callback(&chain, &mut endpoint, &sine(0)).0,
         RealtimeOutput::Fallback(FallbackReason::Stopped)
+    );
+}
+
+#[test]
+#[ignore = "needs helper and the latency-overflow fixture (.ps1 or .sh build scripts)"]
+fn a_dry_fallback_longer_than_the_alignment_budget_is_refused() {
+    // The fixture reports a latency of u32::MAX samples, which the dry path would delay by.
+    let mut chain = spawn(&[delay_variant(PluginFormat::Vst3, "latency-overflow")]);
+    prepare(&mut chain);
+    // The silent fallback delays nothing.
+    let mut endpoint = chain
+        .realtime_endpoint(&RealtimeConfig::new(QUANTUM))
+        .unwrap();
+    let dry = RealtimeConfig::new(QUANTUM).with_fallback(Fallback::Dry);
+    assert!(matches!(
+        chain.realtime_endpoint(&dry),
+        Err(Error::Input {
+            slot: None,
+            error: InputError::RealtimeDry,
+        })
+    ));
+    // The refusal left the endpoint created before as it was.
+    chain.start_realtime().unwrap();
+    let played: Vec<_> = (0..3)
+        .map(|_| callback(&chain, &mut endpoint, &silence(QUANTUM)).0)
+        .collect();
+    assert_eq!(
+        played.last(),
+        Some(&RealtimeOutput::Processed),
+        "{played:?}"
     );
 }
 

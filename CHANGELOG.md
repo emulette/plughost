@@ -14,6 +14,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `plughost run` resynchronizes the realtime endpoint as soon as the endpoint asks for it, where it played silence until its next check, up to a second later.
 - `plughost run` refuses a `--quantum` of 0 or above 8192 frames as a usage error, where a device that gave no range of sizes took any: one longer than a second at the device's rate panicked the audio callback of an instrument played without a MIDI input, and a huge one reserved buffers until the command ended.
 
+### Security
+
+- The realtime endpoint's dry fallback and the remote sender's preview hold the delay line the plugins' reported latency asks for to `MAX_ALIGNMENT_BYTES`, as the chain's own delays are held, where a plugin that reported a very long latency made the application allocate until it ended. `Chain::realtime_endpoint` refuses a dry fallback whose line does not fit with `InputError::RealtimeDry`; a latency announced later that the line cannot grow to makes the fallback silent, and the preview delays its bypassed sound by less.
+
 ## [0.5.0] - 2026-12-16
 
 Upgrading from 0.4:

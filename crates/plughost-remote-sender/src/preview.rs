@@ -376,13 +376,23 @@ fn heard_as(channels: &[Vec<f32>], audio: &PreviewAudio) -> Vec<Vec<f32>> {
     }
 }
 
+/// The frames of a delay of `latency` on `channels` channels that fit in the chain's alignment
+/// budget, [`plughost::MAX_ALIGNMENT_BYTES`].
+fn held(channels: usize, latency: usize) -> usize {
+    latency.min(plughost::MAX_ALIGNMENT_BYTES / size_of::<f32>() / channels.max(1))
+}
+
 /// The input as it was the endpoint's whole latency ago, for the bypassed sound.
 struct Delay {
     channels: Vec<VecDeque<f32>>,
 }
 
 impl Delay {
+    /// A delay of `latency` frames on `channels` channels. The plugins report the latency, so the
+    /// storage is held to the chain's own alignment budget: a longer latency delays the bypassed
+    /// sound by less.
     fn new(channels: usize, latency: usize) -> Self {
+        let latency = held(channels, latency);
         Self {
             channels: (0..channels)
                 .map(|_| std::iter::repeat_n(0.0, latency).collect())
@@ -720,6 +730,13 @@ mod tests {
         playback.advance(&mut input, 3);
 
         assert_eq!(contract::json(&playback.message())["position"], json!(0.01));
+    }
+
+    #[test]
+    fn a_latency_longer_than_the_alignment_budget_is_held_to_it() {
+        let frames = held(2, usize::MAX);
+        assert!(2 * frames * size_of::<f32>() <= plughost::MAX_ALIGNMENT_BYTES);
+        assert_eq!(held(2, 480), 480);
     }
 
     #[test]

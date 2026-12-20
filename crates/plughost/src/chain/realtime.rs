@@ -87,16 +87,21 @@ impl Chain {
         if dry && chain.input_channels() != chain.output_channels() {
             return Err(invalid(InputError::RealtimeDry));
         }
+        let added = config.latency * config.quantum;
+        let dry_delay = (self.latency as usize).saturating_add(added);
+        let dry_capacity = dry_delay.saturating_add(config.quantum);
+        // Refused before the ring is installed, which would replace the helper's current one.
+        let dry = if dry {
+            let mut delay = dry_storage(chain.input_channels(), dry_capacity)
+                .ok_or(invalid(InputError::RealtimeDry))?;
+            delay.set_delay(dry_delay);
+            Some(delay)
+        } else {
+            None
+        };
         let ring = self.install_ring(config)?;
         let chain = self.config.as_ref().ok_or(Error::NotPrepared)?;
         let state = Arc::new(State::default());
-        let added = config.latency * config.quantum;
-        let dry_capacity = self.latency as usize + added + config.quantum;
-        let dry = dry.then(|| {
-            let mut delay = DryDelay::new(chain.input_channels(), dry_capacity);
-            delay.set_delay(self.latency as usize + added);
-            Box::new(delay)
-        });
         let control = ring.control();
         let endpoint = RealtimeEndpoint::new(ring, Arc::clone(&state), config, chain, dry);
         self.realtime = Some(Realtime {
@@ -241,12 +246,15 @@ impl Chain {
     fn dry_delay(&mut self) -> Result<usize, Error> {
         let config = self.config.as_ref().ok_or(Error::NotPrepared)?;
         let realtime = self.realtime.as_mut().ok_or(Error::NotPrepared)?;
-        let delay = self.latency as usize + realtime.added() as usize;
-        let capacity = delay + realtime.config.quantum;
-        if realtime.config.fallback == Fallback::Dry && capacity > realtime.dry_capacity {
-            realtime
-                .state
-                .send_dry(Box::new(DryDelay::new(config.input_channels(), capacity)));
+        let delay = (self.latency as usize).saturating_add(realtime.added() as usize);
+        let capacity = delay.saturating_add(realtime.config.quantum);
+        // Past the budget the callback keeps the line it has, too short for the delay, and its
+        // dry fallback plays silence.
+        if realtime.config.fallback == Fallback::Dry
+            && capacity > realtime.dry_capacity
+            && let Some(dry) = dry_storage(config.input_channels(), capacity)
+        {
+            realtime.state.send_dry(dry);
             realtime.dry_capacity = capacity;
         }
         Ok(delay)
@@ -299,4 +307,15 @@ impl Chain {
         }
         Ok(())
     }
+}
+
+/// The dry fallback's delay line of `capacity` frames on `channels` channels, or `None` past
+/// [`crate::MAX_ALIGNMENT_BYTES`]: its length is the latency the plugins report, so its storage
+/// has the budget the chain's own delays have.
+fn dry_storage(channels: usize, capacity: usize) -> Option<Box<DryDelay>> {
+    channels
+        .checked_mul(capacity)
+        .and_then(|samples| samples.checked_mul(size_of::<f64>()))
+        .filter(|&bytes| bytes <= crate::MAX_ALIGNMENT_BYTES)?;
+    Some(Box::new(DryDelay::new(channels, capacity)))
 }
