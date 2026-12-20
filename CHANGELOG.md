@@ -28,7 +28,7 @@ Upgrading from 0.5.0:
 - `Chain::insert_slot`, `replace_slot`, `remove_slot` and `move_slot` fail with `Error::Protocol` when the helper answers with another number of plugins than the slots the change leaves, where the chain took that list and `Chain::plugins` no longer matched its slots.
 - A version 2 Audio Unit that reports the size of its Cocoa view information as other than whole pointers, or as naming more than 16 view classes, is asked for as much as the host's buffer holds, where an uneven size let it write past the buffer and a large one made the host allocate as much as it reported.
 - On Windows, a bundle folder with binaries only in other architectures' folders, such as `Contents/arm64-win`, is `ScanOutcome::UnsupportedArchitecture` (`unsupported_architecture` in `plughost scan --json`), where it was `ScanOutcome::InvalidBundle`. One with no readable binary there stays `InvalidBundle`.
-- `plughost check` leaves out of its broken-state item an Audio Unit state whose property list nests more than 128 arrays and dictionaries, or holds more than 1,048,576 values counting each shared object every time it is referred to. A deep enough state overflowed the stack and ended the command, and a small binary property list that shares its objects could take minutes and tens of gigabytes to read.
+- `plughost check` leaves out of its broken-state item an Audio Unit state whose property list nests more than 128 arrays and dictionaries, or holds more than 1,048,576 values or 128 MiB of data and strings, counting each shared object every time it is referred to. A deep enough state overflowed the stack and ended the command, and a small binary property list that shares its objects could take minutes and gigabytes to read.
 
 ### Security
 

@@ -304,17 +304,10 @@ mod audio_unit {
         use super::*;
 
         #[test]
-        fn a_deep_state_that_fails_to_decode_is_left_unbroken() {
-            // The decoder drops what it built of a property list it fails to finish through every
-            // level: this deep a one would overflow the stack.
-            let unfinished = format!(
-                "<?xml version=\"1.0\"?><plist version=\"1.0\"><array>{}<data>AAAA</data>{}",
-                "<array>".repeat(200_000),
-                "</array>".repeat(200_000)
-            );
-            assert!(broken(unfinished.as_bytes(), Break::Halved).is_none());
-            let shallow = "<plist version=\"1.0\"><array><data>AAAA</data></array></plist>";
-            assert!(broken(shallow.as_bytes(), Break::Halved).is_some());
+        fn a_state_past_the_limits_is_left_unbroken_and_one_within_them_is_broken() {
+            // Breaking this deep a state would overflow the stack.
+            assert!(broken(&plist_shape::tests::chain(200_000), Break::Halved).is_none());
+            assert!(broken(&plist_shape::tests::chain(1), Break::Halved).is_some());
         }
     }
 }
