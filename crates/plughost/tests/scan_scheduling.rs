@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use interprocess::local_socket::Stream;
 use interprocess::local_socket::prelude::*;
-use interprocess::local_socket::{GenericNamespaced, Stream};
 use plughost::{ScanControl, ScanEvent, ScanOutcome, ScanStage, ScanTarget, Scanner};
 use plughost_core::ipc::{
     HELPER_VARIABLE, Hello, MessageReader, MessageWriter, PROTOCOL_VERSION, Request, Response,
@@ -31,7 +31,10 @@ fn main() {
     }
     // A chain starts its helper in host mode; only the protocol fault is used there.
     if matches!(args.get(1).map(String::as_str), Some("scan" | "host")) {
-        peer(&args[2], u64::from_str_radix(&args[3], 16).unwrap());
+        peer(
+            &args[2],
+            plughost_core::ipc::bootstrap::read_token().unwrap(),
+        );
         return;
     }
     if args.get(1).map(String::as_str) == Some("--regression") {
@@ -44,6 +47,20 @@ fn main() {
     control::run();
     cache::run();
     regressions::run(None);
+}
+
+/// Connects to the application's socket `name`, as the helper does: a file on macOS, a named pipe
+/// on Windows.
+fn connect(name: &str) -> Stream {
+    #[cfg(target_os = "macos")]
+    let name = name
+        .to_fs_name::<interprocess::local_socket::GenericFilePath>()
+        .unwrap();
+    #[cfg(target_os = "windows")]
+    let name = name
+        .to_ns_name::<interprocess::local_socket::GenericNamespaced>()
+        .unwrap();
+    Stream::connect(name).unwrap()
 }
 
 fn peer(name: &str, token: u64) {
@@ -63,7 +80,7 @@ fn peer(name: &str, token: u64) {
             thread::park();
         }
     }
-    let mut stream = Stream::connect(name.to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
+    let mut stream = connect(name);
     if fault == "hello" {
         use std::io::Write;
         stream.write_all(&[1]).unwrap();

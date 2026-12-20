@@ -1,28 +1,94 @@
 //! One helper connection, waited on by the OS while the supervisor keeps its deadline.
+//!
+//! On macOS the socket is a file in a directory of its own that only the user opens, so another
+//! user of the machine cannot connect first, whatever the application's umask. On Windows it is a
+//! named pipe with the default security, which lets other users open it only to read: such a
+//! connection can take the helper's place and keep it from starting, but cannot greet the
+//! application or read anything from it.
+use std::ffi::OsStr;
 use std::io;
 use std::time::Duration;
 
 use interprocess::local_socket::prelude::*;
-use interprocess::local_socket::{
-    GenericNamespaced, ListenerNonblockingMode, ListenerOptions, Stream,
-};
+use interprocess::local_socket::{ListenerNonblockingMode, ListenerOptions, Stream};
+
+/// Connects to the socket `name` a listener gave, as the helper does.
+#[cfg(test)]
+pub(super) fn connect(name: &OsStr) -> io::Result<Stream> {
+    #[cfg(target_os = "macos")]
+    let name = name.to_fs_name::<interprocess::local_socket::GenericFilePath>()?;
+    #[cfg(target_os = "windows")]
+    let name = name.to_ns_name::<interprocess::local_socket::GenericNamespaced>()?;
+    Stream::connect(name)
+}
 
 #[cfg(target_os = "macos")]
-pub(super) struct Listener(interprocess::local_socket::Listener);
+pub(super) struct Listener {
+    listener: interprocess::local_socket::Listener,
+    path: std::path::PathBuf,
+}
+
+/// How many directory names are tried before the listener gives up, in case one was taken.
+#[cfg(target_os = "macos")]
+const DIRECTORY_ATTEMPTS: usize = 8;
 
 #[cfg(target_os = "macos")]
 impl Listener {
-    pub fn new(name: &str) -> io::Result<Self> {
-        ListenerOptions::new()
-            .name(name.to_ns_name::<GenericNamespaced>()?)
-            .nonblocking(ListenerNonblockingMode::Accept)
-            .create_sync()
-            .map(Self)
+    /// A listener on a socket in a new directory of the temporary directory. The names are short
+    /// because a socket's path takes at most 104 bytes on macOS, and the temporary directory
+    /// takes about 50 of them, more in a sandboxed application's container.
+    pub fn new() -> io::Result<Self> {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut attempt = 0;
+        let directory = loop {
+            let directory =
+                std::env::temp_dir().join(format!("plughost-{:08x}", super::random() as u32));
+            // Made only by this listener, so no other user can have put anything in it, and only
+            // the user opens it: 0700 holds whatever the umask, which can only take bits away.
+            match std::fs::DirBuilder::new().mode(0o700).create(&directory) {
+                Ok(()) => break directory,
+                Err(error)
+                    if error.kind() == io::ErrorKind::AlreadyExists
+                        && attempt + 1 < DIRECTORY_ATTEMPTS =>
+                {
+                    attempt += 1;
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        let path = directory.join("s");
+        let listener = path
+            .as_path()
+            .to_fs_name::<interprocess::local_socket::GenericFilePath>()
+            .and_then(|name| {
+                ListenerOptions::new()
+                    .name(name)
+                    .nonblocking(ListenerNonblockingMode::Accept)
+                    // `Drop` removes the socket while the directory is still this listener's;
+                    // interprocess would unlink the path again once the directory is gone, when
+                    // another user could have put a link to elsewhere in its place.
+                    .reclaim_name(false)
+                    .create_sync()
+            });
+        match listener {
+            Ok(listener) => Ok(Self { listener, path }),
+            Err(error) => {
+                // A socket bound but not listening is left behind by a failure too.
+                let _ = std::fs::remove_file(&path);
+                let _ = std::fs::remove_dir(&directory);
+                Err(error)
+            }
+        }
+    }
+
+    /// The socket's name, for the helper to connect to.
+    pub fn name(&self) -> &OsStr {
+        self.path.as_os_str()
     }
 
     pub fn wait(&mut self, timeout: Duration) -> io::Result<bool> {
         use rustix::event::{PollFd, PollFlags, Timespec, poll};
-        let interprocess::local_socket::Listener::UdSocket(listener) = &self.0;
+        let interprocess::local_socket::Listener::UdSocket(listener) = &self.listener;
         let timeout = Timespec::try_from(timeout).map_err(io::Error::other)?;
         let mut descriptors = [PollFd::new(listener, PollFlags::IN)];
         match poll(&mut descriptors, Some(&timeout)) {
@@ -32,8 +98,23 @@ impl Listener {
         }
     }
 
+    /// The connection, after which the socket and its directory are removed: the connection
+    /// needs neither.
     pub fn accept(self) -> io::Result<Stream> {
-        self.0.accept()
+        self.listener.accept()
+    }
+}
+
+/// Removes the socket and its directory, so neither outlives the helper's start. One left by an
+/// application that ended while its helper started stays until the system clears the temporary
+/// directory.
+#[cfg(target_os = "macos")]
+impl Drop for Listener {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+        if let Some(directory) = self.path.parent() {
+            let _ = std::fs::remove_dir(directory);
+        }
     }
 }
 
@@ -53,6 +134,7 @@ mod windows {
     use super::*;
 
     pub(in crate::helper) struct Listener {
+        name: std::ffi::OsString,
         handle: Option<OwnedHandle>,
         // Stable until completion, including if the listener moves or its deadline passes.
         overlapped: Box<OVERLAPPED>,
@@ -61,9 +143,18 @@ mod windows {
     }
 
     impl Listener {
-        pub fn new(name: &str) -> io::Result<Self> {
+        /// A listener on a new named pipe.
+        pub fn new() -> io::Result<Self> {
+            let name = format!(
+                "plughost-{:016x}{:016x}.sock",
+                super::super::random(),
+                super::super::random()
+            );
             let socket = ListenerOptions::new()
-                .name(name.to_ns_name::<GenericNamespaced>()?)
+                .name(
+                    name.as_str()
+                        .to_ns_name::<interprocess::local_socket::GenericNamespaced>()?,
+                )
                 .nonblocking(ListenerNonblockingMode::Neither)
                 .create_sync()?;
             let interprocess::local_socket::Listener::NamedPipe(socket) = socket;
@@ -94,11 +185,17 @@ mod windows {
                 }
             };
             Ok(Self {
+                name: name.into(),
                 handle: Some(handle),
                 overlapped,
                 pending,
                 _event: event,
             })
+        }
+
+        /// The pipe's name, for the helper to connect to.
+        pub fn name(&self) -> &OsStr {
+            &self.name
         }
 
         pub fn wait(&mut self, timeout: Duration) -> io::Result<bool> {
@@ -165,12 +262,11 @@ mod tests {
 
     #[test]
     fn readiness_keeps_timeouts_resumable_and_preserves_the_connected_stream() {
-        let name = format!("plughost-listener-test-{:016x}", super::super::random());
-        let mut listener = Listener::new(&name).unwrap();
+        let mut listener = Listener::new().unwrap();
         for _ in 0..3 {
             assert!(!listener.wait(Duration::ZERO).unwrap());
         }
-        let mut client = Stream::connect(name.to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
+        let mut client = connect(listener.name()).unwrap();
         client.write_all(b"hello").unwrap();
         assert!(listener.wait(Duration::from_secs(2)).unwrap());
         let mut server = listener.accept().unwrap();
@@ -184,13 +280,33 @@ mod tests {
 
     #[test]
     fn an_unconnected_listener_can_be_cancelled_and_replaced() {
-        let name = format!("plughost-listener-test-{:016x}", super::super::random());
-        let mut listener = Listener::new(&name).unwrap();
+        let mut listener = Listener::new().unwrap();
         assert!(!listener.wait(Duration::ZERO).unwrap());
+        #[cfg(target_os = "macos")]
+        let name = listener.name().to_owned();
         drop(listener);
-        let mut replacement = Listener::new(&name).unwrap();
-        let _client = Stream::connect(name.to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
+        let mut replacement = Listener::new().unwrap();
+        #[cfg(target_os = "macos")]
+        assert!(!std::path::Path::new(&name).parent().unwrap().exists());
+        let _client = connect(replacement.name()).unwrap();
         assert!(replacement.wait(Duration::from_secs(2)).unwrap());
         replacement.accept().unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_socket_is_alone_in_a_directory_only_the_user_opens_until_the_helper_connects() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut listener = Listener::new().unwrap();
+        let directory = std::path::Path::new(listener.name())
+            .parent()
+            .unwrap()
+            .to_owned();
+        let mode = std::fs::metadata(&directory).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        let _client = connect(listener.name()).unwrap();
+        assert!(listener.wait(Duration::from_secs(2)).unwrap());
+        listener.accept().unwrap();
+        assert!(!directory.exists());
     }
 }

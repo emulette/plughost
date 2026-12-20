@@ -128,9 +128,12 @@ impl Helper {
         if cancelled() {
             return Ok(None);
         }
+        // The token goes first on the helper's standard input, where only it reads it, rather
+        // than in its arguments, which other users of the machine can list.
+        let token = random();
         let (shared, stdin) = match mode {
             Mode::Host | Mode::Remote => {
-                let (sender, stdin) = transfer::Sender::new().map_err(Error::HelperStart)?;
+                let (sender, stdin) = transfer::Sender::new(token).map_err(Error::HelperStart)?;
                 let activity = Activity::new().map_err(Error::HelperStart)?;
                 (
                     Some(Shared {
@@ -141,11 +144,12 @@ impl Helper {
                     stdin,
                 )
             }
-            Mode::Scan => (None, Stdio::null()),
+            Mode::Scan => (
+                None,
+                plughost_core::ipc::bootstrap::token_input(token).map_err(Error::HelperStart)?,
+            ),
         };
-        let name = format!("plughost-{:016x}{:016x}.sock", random(), random());
-        let token = random();
-        let mut listener = listener::Listener::new(&name).map_err(Error::HelperStart)?;
+        let mut listener = listener::Listener::new().map_err(Error::HelperStart)?;
         let mut command = Command::new(path);
         if cancelled() {
             return Ok(None);
@@ -156,8 +160,7 @@ impl Helper {
                 Mode::Host => "host",
                 Mode::Remote => "remote",
             })
-            .arg(&name)
-            .arg(format!("{token:x}"))
+            .arg(listener.name())
             .arg(std::process::id().to_string())
             .envs(environment.iter().map(|(name, value)| (name, value)))
             .env(HELPER_VARIABLE, "1")

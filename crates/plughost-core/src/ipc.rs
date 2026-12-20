@@ -18,7 +18,7 @@ use crate::render::Tail;
 use crate::state::{PluginState, PresetInfo, StatePurpose};
 use crate::{CapabilityReport, DiagnosticBatch, Failure, HostIdentity};
 
-pub const PROTOCOL_VERSION: u32 = 60;
+pub const PROTOCOL_VERSION: u32 = 61;
 /// The environment variable the application sets in each helper it starts, and in no other
 /// process, so an executable that is also the helper can tell how it was started.
 pub const HELPER_VARIABLE: &str = "PLUGHOST_HELPER";
@@ -596,6 +596,7 @@ pub enum AudioSamples {
     F64(Vec<Vec<f64>>),
 }
 
+pub mod bootstrap;
 mod budget;
 mod framing;
 mod state;

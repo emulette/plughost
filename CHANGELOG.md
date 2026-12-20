@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+Upgrading from 0.5.0:
+
+- Rebuild the helper (protocol 61). A helper of an earlier version, which takes other arguments, ends before it greets the application, so it is reported as `Error::Crashed`, not `Error::ProtocolVersion`.
+
 ### Fixed
 
 - A CLAP plugin's mono or stereo audio port that leaves its type unset, as CLAP allows for a port that carries any audio, has the layout its channel count gives, where it had none and preparing it with a layout failed, including in `plughost check`, `render` and `run`.
@@ -27,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - A message from the helper whose sequences would take more than 256 MiB once decoded is refused with `Error::Protocol`, as a message longer than 256 MiB is, where a helper whose memory a plugin corrupted could send a message of a few hundred megabytes that made the application allocate many gigabytes. The helper holds the application's requests to the same bound.
 - `ChainDefinition::parse` and `read` and `RenderJob::parse` and `read`, and so `plughost render` and the definitions the command opens, refuse text nested deeper than 64 arrays and objects as a syntax error, where a deeply nested file overflowed the stack and ended the process.
 - State files are read no further than the longest state, a little over twice `MAX_STATE_BYTES`, where a chain definition's state file, or the one `plughost run`, `check`, `edit`, `params`, `render`, `screenshot` or `state` takes, was read whole before its size was checked, so that a file that never ends, such as a device, used up the application's memory. A longer one is `DefinitionError::StateFile` in a definition. Definition and job files are read no further than 1 GiB, MIDI files no further than 64 MiB, the files `plughost preset --import` and `--load-program` take no further than `MAX_PRESET_BYTES` and `MAX_STATE_BYTES`, the scan cache no further than 256 MiB, as a malformed one, and a bundle's `moduleinfo.json` no further than 16 MiB, as one that does not parse.
+- On macOS, the socket the helper connects to is in a directory of its own that only the user opens, where it was in `/tmp` with the permissions the application's umask gave, so that with a loose umask another user of the machine could connect first. The helper reads the token it greets the application with on its standard input, where it was an argument that other users could list.
 
 ## [0.5.0] - 2026-12-16
 

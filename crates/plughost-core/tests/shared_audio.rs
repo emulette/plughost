@@ -10,12 +10,14 @@ use interprocess::local_socket::{
     GenericNamespaced, ListenerNonblockingMode, ListenerOptions, Stream,
 };
 use plughost_core::ipc::shared::{Descriptor, SharedAudio, SlotConfig, Submission, transfer};
-use plughost_core::ipc::{MessageReader, MessageWriter};
+use plughost_core::ipc::{MessageReader, MessageWriter, bootstrap};
 use plughost_core::{
     AutomationEvent, Event, Events, MAX_BLOCK_EVENTS, ParameterChange, SampleFormat,
 };
 
 const CHILD_SOCKET: &str = "PLUGHOST_SHARED_TEST_SOCKET";
+/// The token the child reads first, before the handles that follow it on the same channel.
+const TOKEN: u64 = 0x5eed;
 
 thread_local! {
     static HEAP_REQUESTS: Cell<u64> = const { Cell::new(0) };
@@ -77,6 +79,7 @@ fn child(name: &str) {
     let stream = Stream::connect(name.to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
     let mut read = MessageReader::new(&stream);
     let mut write = MessageWriter::new(&stream);
+    assert_eq!(bootstrap::read_token().unwrap(), TOKEN);
     let receiver = transfer::Receiver::take_from_stdin().unwrap();
     let (descriptor, token): (Descriptor, u64) = read.read().unwrap();
     // SAFETY: this test's parent transferred one live anonymous file handle and never exposes it.
@@ -137,7 +140,7 @@ fn anonymous_slots_survive_the_child_process() {
             .nonblocking(ListenerNonblockingMode::Accept)
             .create_sync()
             .unwrap();
-        let (sender, child_stdin) = transfer::Sender::new().unwrap();
+        let (sender, child_stdin) = transfer::Sender::new(TOKEN).unwrap();
         let mut child = Running(
             Command::new(std::env::current_exe().unwrap())
                 .args([

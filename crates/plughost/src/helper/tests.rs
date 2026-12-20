@@ -203,7 +203,6 @@ fn main_thread_ticks_during_queued_requests() {
 
 #[test]
 fn a_helper_that_greets_and_exits_before_its_connection_is_seen_reports_its_hello() {
-    use interprocess::local_socket::{GenericNamespaced, Stream};
     use plughost_core::ipc::{Hello, MessageWriter};
     #[cfg(unix)]
     use std::os::unix::process::ExitStatusExt;
@@ -212,14 +211,11 @@ fn a_helper_that_greets_and_exits_before_its_connection_is_seen_reports_its_hell
     let status = std::process::ExitStatus::from_raw(0);
     let token = 0x5eed;
     let timeout = Duration::from_secs(5);
-    let listener = || {
-        let name = format!("plughost-exit-test-{:016x}.sock", random());
-        (listener::Listener::new(&name).unwrap(), name)
-    };
+    let listener = || listener::Listener::new().unwrap();
     // The helper connected, wrote its hello and closed its end as it exited.
     let greeted = |protocol, token_sent| {
-        let (listener, name) = listener();
-        let client = Stream::connect(name.to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
+        let listener = listener();
+        let client = listener::connect(listener.name()).unwrap();
         MessageWriter::new(&client)
             .write(&Hello {
                 protocol,
@@ -251,6 +247,33 @@ fn a_helper_that_greets_and_exits_before_its_connection_is_seen_reports_its_hell
     // A helper that greeted correctly and exited still crashed, as did one that never connected.
     let error = greeted(PROTOCOL_VERSION, token);
     assert!(crashed(&error), "{error:?}");
-    let error = exited(listener().0, token, status, timeout);
+    let error = exited(listener(), token, status, timeout);
     assert!(crashed(&error), "{error:?}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_helper_is_given_its_token_on_standard_input_and_not_in_its_arguments() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir().unwrap();
+    let script = directory.path().join("helper");
+    // Records its arguments and the first 8 bytes of its standard input, which in host mode is a
+    // socket that does not end, then exits without connecting.
+    std::fs::write(
+        &script,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.arguments\"\nhead -c 8 > \"$0.input\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    for mode in [Mode::Scan, Mode::Host] {
+        let error = Helper::spawn(&script, mode, &[]).err().unwrap();
+        assert!(matches!(error, Error::Crashed { .. }), "{error:?}");
+        let arguments = std::fs::read_to_string(directory.path().join("helper.arguments")).unwrap();
+        let arguments: Vec<_> = arguments.lines().collect();
+        // The mode, the socket's path and this process's ID: no token.
+        assert_eq!(arguments.len(), 3, "{arguments:?}");
+        assert_eq!(arguments[2], std::process::id().to_string());
+        let input = std::fs::read(directory.path().join("helper.input")).unwrap();
+        assert_eq!(input.len(), 8);
+    }
 }

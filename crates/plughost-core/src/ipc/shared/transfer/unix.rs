@@ -31,9 +31,15 @@ pub struct Receiver {
 }
 
 impl Sender {
-    /// The returned stdio must be installed as the helper's stdin before spawning it.
-    pub fn new() -> io::Result<(Self, Stdio)> {
+    /// The returned stdio must be installed as the helper's stdin before spawning it. Its first
+    /// datagram is `token`, which the helper reads with
+    /// [`read_token`](crate::ipc::bootstrap::read_token) before it connects.
+    pub fn new(token: u64) -> io::Result<(Self, Stdio)> {
         let (socket, child) = UnixDatagram::pair()?;
+        let payload = token.to_le_bytes();
+        if socket.send(&payload)? != payload.len() {
+            return Err(invalid(TRANSFER));
+        }
         Ok((Self { socket }, Stdio::from(OwnedFd::from(child))))
     }
 

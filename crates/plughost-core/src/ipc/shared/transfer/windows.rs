@@ -18,8 +18,10 @@ pub struct Sender;
 pub struct Receiver;
 
 impl Sender {
-    pub fn new() -> io::Result<(Self, Stdio)> {
-        Ok((Self, Stdio::null()))
+    /// Handles go to the helper by duplication, so its standard input carries only `token`, as
+    /// [`token_input`](crate::ipc::bootstrap::token_input) puts it there.
+    pub fn new(token: u64) -> io::Result<(Self, Stdio)> {
+        Ok((Self, crate::ipc::bootstrap::token_input(token)?))
     }
 
     /// Duplicates ownership into the actual child process, not a PID looked up later. The caller

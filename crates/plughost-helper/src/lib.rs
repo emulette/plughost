@@ -2,10 +2,11 @@
 //!
 //! Applications build a small executable whose `main` calls [`run`], ship it with the same
 //! plughost version, and pass its path to the plughost crate. The application starts the helper
-//! with `<mode> <socket name> <token> <parent pid>`, the mode being `scan`, `host`, or on macOS
-//! `remote` for remote editors; the helper connects back for control messages and completion
-//! notifications. PCM and events use prepared shared memory. On Unix, host and remote startup
-//! takes a handle-transfer socket from stdin and restores null stdin before loading plugins.
+//! with `<mode> <socket name> <parent pid>`, the mode being `scan`, `host`, or on macOS `remote`
+//! for remote editors, and puts the token the helper greets it with first on its standard input;
+//! the helper connects back for control messages and completion notifications. PCM and events use
+//! prepared shared memory. On Unix, host and remote startup takes a handle-transfer socket from
+//! stdin and restores null stdin before loading plugins.
 //! Standard output remains available to plugins and is never used for protocol messages.
 //!
 //! An executable can also be the helper itself, as the `plughost` command-line tool is: its
@@ -38,8 +39,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use interprocess::local_socket::Stream;
 use interprocess::local_socket::prelude::*;
-use interprocess::local_socket::{GenericNamespaced, Stream};
 use plughost_core::internal::DiagnosticBuffer;
 use plughost_core::ipc::shared::transfer;
 use plughost_core::ipc::{
@@ -70,25 +71,37 @@ pub fn started_as_helper() -> bool {
 /// Runs the helper until the application disconnects or asks it to shut down.
 pub fn run() -> ExitCode {
     abort_on_panic();
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // The socket's name is a path on macOS, which need not be Unicode.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let parsed = match args.as_slice() {
-        [mode, name, token, parent] => {
-            let mode = match mode.as_str() {
-                "scan" => Some(Mode::Scan),
-                "host" => Some(Mode::Host),
+        [mode, name, parent] => {
+            let mode = match mode.to_str() {
+                Some("scan") => Some(Mode::Scan),
+                Some("host") => Some(Mode::Host),
                 #[cfg(target_os = "macos")]
-                "remote" => Some(Mode::Remote),
+                Some("remote") => Some(Mode::Remote),
                 _ => None,
             };
-            mode.zip(u64::from_str_radix(token, 16).ok())
-                .zip(parent.parse::<u32>().ok())
-                .map(|((mode, token), parent)| (mode, name.as_str(), token, parent))
+            mode.zip(
+                parent
+                    .to_str()
+                    .and_then(|parent| parent.parse::<u32>().ok()),
+            )
+            .map(|(mode, parent)| (mode, name.as_os_str(), parent))
         }
         _ => None,
     };
-    let Some((mode, name, token, parent)) = parsed else {
+    let Some((mode, name, parent)) = parsed else {
         errors::report(USAGE);
         return ExitCode::from(2);
+    };
+    // Read before anything else reads standard input, and before a plugin could.
+    let token = match plughost_core::ipc::bootstrap::read_token() {
+        Ok(token) => token,
+        Err(error) => {
+            errors::report(&format!("{CONNECT}: {error}"));
+            return ExitCode::FAILURE;
+        }
     };
     if std::env::var_os(plughost_core::ipc::KEEP_SUBNORMALS_VARIABLE)
         .is_some_and(|value| value == "1")
@@ -122,7 +135,7 @@ fn abort_on_panic() {
     }));
 }
 
-fn serve(mode: Mode, name: &str, token: u64) -> io::Result<()> {
+fn serve(mode: Mode, name: &std::ffi::OsStr, token: u64) -> io::Result<()> {
     let _runtime = events::init(mode != Mode::Scan)?;
     // Before any plugin loads, so none sees the helper activate or inactive.
     #[cfg(target_os = "macos")]
@@ -132,7 +145,11 @@ fn serve(mode: Mode, name: &str, token: u64) -> io::Result<()> {
         remote::enter();
         remote::input::install(mtm);
     }
-    let stream = Arc::new(Stream::connect(name.to_ns_name::<GenericNamespaced>()?)?);
+    #[cfg(target_os = "macos")]
+    let name = name.to_fs_name::<interprocess::local_socket::GenericFilePath>()?;
+    #[cfg(target_os = "windows")]
+    let name = name.to_ns_name::<interprocess::local_socket::GenericNamespaced>()?;
+    let stream = Arc::new(Stream::connect(name)?);
     let receive = Connection(Arc::clone(&stream));
     let mut send = MessageWriter::new(Connection(stream));
     send.write(&Hello {

@@ -2,8 +2,8 @@
 //! No plugin behavior is mocked: this fixture exercises the process/protocol boundary itself.
 use std::time::{Duration, Instant};
 
+use interprocess::local_socket::Stream;
 use interprocess::local_socket::prelude::*;
-use interprocess::local_socket::{GenericNamespaced, Stream};
 use plughost::{
     AudioBusConfig, AudioInputRoute, AudioSource, BlockContext, Chain, Events, FailureKind,
     HostIdentity, Layout, PluginFormat, PluginRef, RoutedChainConfig, SampleFormat,
@@ -18,7 +18,10 @@ use plughost_core::{MAX_BLOCK_EVENTS, PluginInfo, PluginKind};
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("host") {
-        peer(&args[2], u64::from_str_radix(&args[3], 16).unwrap());
+        peer(
+            &args[2],
+            plughost_core::ipc::bootstrap::read_token().unwrap(),
+        );
         return;
     }
     if args.get(1).map(String::as_str) == Some("--fault") {
@@ -53,9 +56,23 @@ fn main() {
     }
 }
 
+/// Connects to the application's socket `name`, as the helper does: a file on macOS, a named pipe
+/// on Windows.
+fn connect(name: &str) -> Stream {
+    #[cfg(target_os = "macos")]
+    let name = name
+        .to_fs_name::<interprocess::local_socket::GenericFilePath>()
+        .unwrap();
+    #[cfg(target_os = "windows")]
+    let name = name
+        .to_ns_name::<interprocess::local_socket::GenericNamespaced>()
+        .unwrap();
+    Stream::connect(name).unwrap()
+}
+
 fn peer(name: &str, token: u64) {
     let receiver = transfer::Receiver::take_from_stdin().unwrap();
-    let stream = Stream::connect(name.to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
+    let stream = connect(name);
     let mut read = MessageReader::new(&stream);
     let mut write = MessageWriter::new(&stream);
     write
