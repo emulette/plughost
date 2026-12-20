@@ -11,6 +11,7 @@ use vst3::Steinberg::Vst::{
     IEditControllerTrait, IHostApplication, IMidiMapping, IMidiMapping2, IMidiMapping2Trait,
     IMidiMappingTrait, INoteExpressionController, INoteExpressionControllerTrait,
     INoteExpressionPhysicalUIMapping, INoteExpressionPhysicalUIMappingTrait,
+    Midi1ControllerParamIDAssignment, Midi1ControllerParamIDAssignmentList,
     Midi2ControllerParamIDAssignment, Midi2ControllerParamIDAssignmentList, NoteExpressionTypeInfo,
     ParamID, PhysicalUIMap, PhysicalUIMapList, PhysicalUITypeID,
 };
@@ -37,6 +38,9 @@ const MIDI_CONTROLLERS: i16 = kCtrlProgramChange as i16 + 1;
 /// controllers on every channel of 16 event buses (16 × 16 × 2 × 128), 768 KiB as the 12-byte
 /// assignments VST3 lists them in.
 const MIDI2_ASSIGNMENTS: u32 = 1 << 16;
+/// The most MIDI 1.0 controller assignments read from `IMidiMapping2`: every controller number on
+/// every channel of 16 event buses (16 × 16 × 131), about 400 KiB as its 12-byte assignments.
+const MIDI1_ASSIGNMENTS: u32 = 16 * MIDI_CHANNELS as u32 * MIDI_CONTROLLERS as u32;
 /// The most note expressions read for one channel of a bus.
 const NOTE_EXPRESSIONS: i32 = 128;
 
@@ -201,50 +205,95 @@ impl Instance {
 }
 
 /// The controller's MIDI controller assignments by (event bus, channel, controller number) for
-/// the active event input buses. VST3 has no MIDI controller events; hosts send these as changes
-/// of the assigned parameters. Call on the thread that owns the controller.
+/// the active event input buses: those of the MIDI 1.0 half of VST 3.8's `IMidiMapping2`, or of
+/// `IMidiMapping` for a controller without it or whose `IMidiMapping2` gives no list, as the SDK
+/// orders them. VST3 has no MIDI controller events; hosts send these as changes of the assigned
+/// parameters. Call on the thread that owns the controller.
 pub(crate) fn midi_assignments(
     controller: &ComPtr<IEditController>,
     parameters: &ParameterCache,
     inputs: &[bool],
 ) -> HashMap<(u8, u8, u8), MidiAssignment> {
-    let Some(mapping) = controller.cast::<IMidiMapping>() else {
-        return HashMap::new();
-    };
     let mut assignments = HashMap::new();
+    let mut insert = |bus: usize, channel: i16, number: i16, id: ParamID| {
+        let active = inputs.get(bus).copied().unwrap_or(false);
+        let (Ok(bus), Ok(channel), Ok(number)) = (
+            u8::try_from(bus),
+            u8::try_from(channel),
+            u8::try_from(number),
+        ) else {
+            return;
+        };
+        if !active || i16::from(channel) >= MIDI_CHANNELS || i16::from(number) >= MIDI_CONTROLLERS {
+            return;
+        }
+        // A program change maps program numbers to the steps of a discrete parameter.
+        let steps = parameters
+            .find(u64::from(id))
+            .map_or(0, |info| info.step_count);
+        let full_scale = if i16::from(number) == ControllerNumbers_::kPitchBend as i16 {
+            16383.0
+        } else if i16::from(number) == kCtrlProgramChange as i16 && steps > 0 {
+            f64::from(steps)
+        } else {
+            127.0
+        };
+        assignments.insert((bus, channel, number), MidiAssignment { id, full_scale });
+    };
+    if let Some(listed) = midi1_assignments(controller) {
+        for assignment in listed {
+            let Ok(bus) = usize::try_from(assignment.busIndex) else {
+                continue;
+            };
+            insert(
+                bus,
+                i16::from(assignment.channel),
+                assignment.controller,
+                assignment.pId,
+            );
+        }
+        return assignments;
+    }
+    let Some(mapping) = controller.cast::<IMidiMapping>() else {
+        return assignments;
+    };
     let buses = (0..inputs.len()).filter(|&bus| inputs[bus]);
     for (bus, channel, number) in buses.flat_map(|bus| {
         (0..MIDI_CHANNELS).flat_map(move |channel| {
             (0..MIDI_CONTROLLERS).map(move |number| (bus, channel, number))
         })
     }) {
-        {
-            let mut id: ParamID = 0;
-            // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
-            let assigned = unsafe {
-                mapping.getMidiControllerAssignment(bus as i32, channel, number, &mut id)
-            };
-            if assigned != kResultTrue {
-                continue;
-            }
-            // A program change maps program numbers to the steps of a discrete parameter.
-            let steps = parameters
-                .find(u64::from(id))
-                .map_or(0, |info| info.step_count);
-            let full_scale = if number == ControllerNumbers_::kPitchBend as i16 {
-                16383.0
-            } else if number == kCtrlProgramChange as i16 && steps > 0 {
-                f64::from(steps)
-            } else {
-                127.0
-            };
-            assignments.insert(
-                (bus as u8, channel as u8, number as u8),
-                MidiAssignment { id, full_scale },
-            );
+        let mut id: ParamID = 0;
+        // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
+        let assigned =
+            unsafe { mapping.getMidiControllerAssignment(bus as i32, channel, number, &mut id) };
+        if assigned == kResultTrue {
+            insert(bus, channel, number, id);
         }
     }
     assignments
+}
+
+/// The MIDI 1.0 controller assignments of the controller's `IMidiMapping2` for event inputs, or
+/// `None` for a controller without it or that gives no list.
+fn midi1_assignments(
+    controller: &ComPtr<IEditController>,
+) -> Option<Vec<Midi1ControllerParamIDAssignment>> {
+    let mapping = controller.cast::<IMidiMapping2>()?;
+    let input = BusDirections_::kInput;
+    // SAFETY: a ComPtr keeps the interface alive, and the call takes a plain value.
+    let count = unsafe { mapping.getNumMidi1ControllerAssignments(input) }.min(MIDI1_ASSIGNMENTS);
+    // SAFETY: the assignments are plain C data the controller fills in.
+    let mut assignments =
+        vec![unsafe { std::mem::zeroed::<Midi1ControllerParamIDAssignment>() }; count as usize];
+    let list = Midi1ControllerParamIDAssignmentList {
+        count,
+        map: assignments.as_mut_ptr(),
+    };
+    // SAFETY: a ComPtr keeps the interface alive, and the list holds `count` assignments, which
+    // outlive the call.
+    (unsafe { mapping.getMidi1ControllerAssignments(input, &list) } == kResultOk)
+        .then_some(assignments)
 }
 
 /// The controller's MIDI 2.0 registered and assignable controller assignments for the active

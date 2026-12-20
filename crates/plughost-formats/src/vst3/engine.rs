@@ -1085,7 +1085,7 @@ impl Prepared {
             match event.data {
                 EventData::Midi([0xF0..=0xFF, _, _]) => self.undelivered_system += 1,
                 EventData::Ump(words) => {
-                    if !self.stage_packet(&event, words, &mut count, &mut expanded) {
+                    if !self.stage_packet(&event, words, &mut count) {
                         self.undelivered_ump += 1;
                     }
                 }
@@ -1126,13 +1126,13 @@ impl Prepared {
     /// pressure the MIDI mapping assigns, or a registered or assignable controller
     /// `IMidiMapping2` assigns, becomes a change of its parameter at the full 32 bits of its
     /// value; anything else becomes the MIDI 1.0 messages it translates to, which go on as MIDI
-    /// does, save the system messages VST3 has no event for.
+    /// does, save the system messages VST3 has no event for. MPE reads none of them: it is a
+    /// MIDI 1.0 convention, and MIDI 2.0 addresses each note itself.
     fn stage_packet(
         &mut self,
         event: &plughost_core::Event<'_>,
         words: [u32; 4],
         count: &mut usize,
-        expanded: &mut Vec<plughost_core::Event<'static>>,
     ) -> bool {
         if ump_group(&words) != 0 {
             return false;
@@ -1157,7 +1157,7 @@ impl Prepared {
                 Midi1::Message([0xF0..=0xFF, _, _]) => false,
                 Midi1::Message(bytes) => {
                     let midi = plughost_core::Event::midi(offset, bytes).on_port(port);
-                    self.stage_event(&midi, count, expanded)
+                    self.stage(&midi, count)
                 }
                 Midi1::SysEx(bytes) => self.stage_packet_sysex(offset, port, bytes, count),
             };

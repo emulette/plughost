@@ -1702,7 +1702,11 @@ fn vst3_mapped_controllers_take_a_packet_s_32_bit_value() {
             .unwrap()
     };
     // The fixture's MIDI mappings assign controllers 3 and 6 and the assignable controller of
-    // bank 1, index 2, all on channel 1, to its gain.
+    // bank 1, index 2, all on channel 1, to its gain, and its IMidiMapping2 controller 9 too,
+    // which the host reads there before IMidiMapping.
+    let mapping2_only = Events::from_iter([Event::control_change(0, 1, 9, 0)]);
+    run(&mut chain, &config, 64, &mapping2_only).unwrap();
+    assert_eq!(gain(&mut chain), 0.0);
     let control_change = [0x40B1_0300, 0x1234_5678, 0, 0];
     let assignable = [0x4031_0102, 0x8765_4321, 0, 0];
     // A registered controller no mapping assigns goes as its MIDI 1.0 controllers, the data

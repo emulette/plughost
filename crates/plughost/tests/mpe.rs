@@ -130,6 +130,35 @@ fn with_mpe_a_vst3_instrument_bends_each_note_of_a_zone_by_its_own_channel() {
 
 #[test]
 #[ignore = "needs helper and synth fixtures (.ps1 or .sh build scripts)"]
+fn with_mpe_a_vst3_instrument_plays_midi_2_0_packets_as_it_does_without() {
+    // MPE reads MIDI 1.0 messages. MIDI 2.0 addresses each note itself, so packets on the zone's
+    // member channels, a note and a CC74 alike, play as they do with MPE off: the CC74, which
+    // the synth assigns no parameter, moves no note's weight, not even that of a MIDI 1.0 note
+    // MPE plays on its channel.
+    let packet = |offset, words| Event::new(offset, EventData::Ump(words));
+    let events = Events::from_iter([
+        Event::note_on(0, 1, KEY, 64),
+        packet(64, [0x4092_4500, 0xFFFF_0000, 0, 0]),
+        packet(128, [0x40B1_4A00, 0xFFFF_FFFF, 0, 0]),
+    ]);
+    let mut chain = spawn(&[synth(PluginFormat::Vst3)]);
+    let config = chain
+        .main_bus_config(SAMPLE_RATE, FRAMES, Layout::None, &[Layout::Stereo])
+        .unwrap();
+    chain.prepare_audio(&config).unwrap();
+    let options = RenderOptions::new(TailPolicy::Reported, 0.0);
+    let plain = render::<f32, _>(&mut chain, &[], FRAMES, &events, &options).unwrap();
+    chain.reset().unwrap();
+    let mpe = render::<f32, _>(&mut chain, &[], FRAMES, &events, &options.with_mpe(true)).unwrap();
+    assert!(
+        mpe.channels == plain.channels,
+        "MPE changed what packets play"
+    );
+    assert!(plain.channels[0].iter().any(|&sample| sample != 0.0));
+}
+
+#[test]
+#[ignore = "needs helper and synth fixtures (.ps1 or .sh build scripts)"]
 fn with_mpe_a_gesture_a_vst3_plugin_maps_to_its_own_expression_takes_its_range() {
     // The synth maps CC74 to weight, which it lists from 0 to 0.5 at first and from 0 to 1 once
     // a reset activated it again, when it maps channel pressure to weight too; it plays weight as

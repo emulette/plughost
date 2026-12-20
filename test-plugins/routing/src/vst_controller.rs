@@ -16,6 +16,9 @@ const BYPASS_WRITES: ParamID = 3;
 const MAPPED_CHANNEL: u8 = 1;
 const MAPPED_CONTROLLERS: [CtrlNumber; 2] = [3, 6];
 const MAPPED_ASSIGNABLE: (u8, u8) = (1, 2);
+/// A controller of the mapped channel that the MIDI 1.0 half of `IMidiMapping2` assigns to the
+/// gain too and `IMidiMapping` does not, as a host that takes `IMidiMapping2` reads it there.
+const MAPPING2_CONTROLLER: CtrlNumber = 9;
 
 pub(super) struct Controller {
     pub(super) connection: connection::Connection,
@@ -165,15 +168,41 @@ impl IMidiMapping2Trait for Controller {
         };
         kResultTrue
     }
-    unsafe fn getNumMidi1ControllerAssignments(&self, _direction: BusDirections) -> uint32 {
-        0
+    unsafe fn getNumMidi1ControllerAssignments(&self, direction: BusDirections) -> uint32 {
+        if direction == BusDirections_::kInput {
+            MAPPED_CONTROLLERS.len() as uint32 + 1
+        } else {
+            0
+        }
     }
     unsafe fn getMidi1ControllerAssignments(
         &self,
-        _direction: BusDirections,
-        _list: *const Midi1ControllerParamIDAssignmentList,
+        direction: BusDirections,
+        list: *const Midi1ControllerParamIDAssignmentList,
     ) -> tresult {
-        kResultFalse
+        // SAFETY: the host passes a valid list, or null, for the duration of the call.
+        let Some(list) = (unsafe { list.as_ref() }) else {
+            return kInvalidArgument;
+        };
+        let controllers = MAPPED_CONTROLLERS.into_iter().chain([MAPPING2_CONTROLLER]);
+        if direction != BusDirections_::kInput
+            || (list.count as usize) < controllers.clone().count()
+            || list.map.is_null()
+        {
+            return kResultFalse;
+        }
+        for (index, controller) in controllers.enumerate() {
+            // SAFETY: the list holds `count` assignments, at least one per controller.
+            unsafe {
+                *list.map.add(index) = Midi1ControllerParamIDAssignment {
+                    pId: 0,
+                    busIndex: 0,
+                    channel: MAPPED_CHANNEL,
+                    controller,
+                }
+            };
+        }
+        kResultTrue
     }
 }
 impl IPluginBaseTrait for Controller {
