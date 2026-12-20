@@ -248,6 +248,7 @@ pub(crate) struct State {
     non_finite_outputs: AtomicU64,
     /// The kind's index plus one above the slot plus one, or 0.
     last_failure: AtomicU64,
+    /// Added to with [`add_saturating`]: a helper's counts can be as large as a `u64` holds.
     dropped_events: AtomicU64,
     late_events: AtomicU64,
     /// The chain's latency the helper last reported.
@@ -423,6 +424,22 @@ impl Drop for Call<'_> {
 }
 
 pub(crate) use dry::DryDelay;
+
+/// Adds `count` to `counter`, which stays at the largest `u64` rather than wrap, so a count a
+/// helper wrote past any real one cannot make the total go down. Lock-free, for the audio thread.
+fn add_saturating(counter: &AtomicU64, count: u64) {
+    // A loop of its own: `fetch_update` is deprecated in later Rust for `try_update`, which the
+    // minimum supported version does not have.
+    let mut total = counter.load(Ordering::Relaxed);
+    while let Err(now) = counter.compare_exchange_weak(
+        total,
+        total.saturating_add(count),
+        Ordering::Relaxed,
+        Ordering::Relaxed,
+    ) {
+        total = now;
+    }
+}
 
 #[cfg(test)]
 mod tests;

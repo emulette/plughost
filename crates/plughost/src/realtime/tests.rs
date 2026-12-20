@@ -3,6 +3,7 @@
 //! the control thread frees.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use plughost_core::ipc::shared::SlotConfig;
 use plughost_core::ipc::shared::clock;
@@ -15,7 +16,7 @@ use plughost_core::{
 
 use super::{
     DryDelay, Fallback, FallbackReason, RealtimeConfig, RealtimeEndpoint, RealtimeFailure,
-    RealtimeOutput, State,
+    RealtimeOutput, State, add_saturating,
 };
 
 const QUANTUM: usize = 64;
@@ -599,4 +600,12 @@ fn a_new_generation_counts_a_chosen_slots_events_of_a_missed_quantum_it_drops() 
             .dropped_events,
         4
     );
+}
+
+#[test]
+fn a_dropped_count_past_the_total_leaves_it_at_its_largest() {
+    let counter = AtomicU64::new(1);
+    add_saturating(&counter, u64::MAX);
+    add_saturating(&counter, 1);
+    assert_eq!(counter.load(Ordering::Relaxed), u64::MAX);
 }

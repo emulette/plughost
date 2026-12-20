@@ -241,9 +241,7 @@ impl RealtimeEndpoint {
                 dropped += self.notes.end(slot, events);
             }
             dropped += self.notes.forget();
-            self.state
-                .dropped_events
-                .fetch_add(dropped, Ordering::Relaxed);
+            super::add_saturating(&self.state.dropped_events, dropped);
         }
         let (mut delivered, mut dropped) =
             deliver_late(&mut self.late, &mut self.scratch, produced);
@@ -257,9 +255,7 @@ impl RealtimeEndpoint {
                 .late_events
                 .fetch_add(delivered, Ordering::Relaxed);
         }
-        self.state
-            .dropped_events
-            .fetch_add(dropped, Ordering::Relaxed);
+        super::add_saturating(&self.state.dropped_events, dropped);
         played
     }
 
@@ -322,9 +318,7 @@ impl RealtimeEndpoint {
         for (&(slot, _), late) in self.output_slots.iter().zip(&self.slot_late) {
             self.notes.record(slot, late);
         }
-        self.state
-            .dropped_events
-            .fetch_add(dropped, Ordering::Relaxed);
+        super::add_saturating(&self.state.dropped_events, dropped);
     }
 
     /// Gives up the missed quanta of the generation that ends: the new one's first output plays
@@ -360,9 +354,7 @@ impl RealtimeEndpoint {
         }
         self.missed_len = 0;
         self.scratch.clear();
-        self.state
-            .dropped_events
-            .fetch_add(dropped, Ordering::Relaxed);
+        super::add_saturating(&self.state.dropped_events, dropped);
     }
 
     fn serve<S: Wire>(
@@ -508,9 +500,7 @@ impl RealtimeEndpoint {
                 }
                 self.completion = Some(elapsed);
                 self.processing = Some(processing);
-                self.state
-                    .dropped_events
-                    .fetch_add(dropped, Ordering::Relaxed);
+                super::add_saturating(&self.state.dropped_events, dropped);
                 self.state.latency.store(latency, Ordering::Relaxed);
                 self.state
                     .latency_changed
