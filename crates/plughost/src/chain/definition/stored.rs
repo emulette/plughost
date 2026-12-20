@@ -116,7 +116,7 @@ fn syntax(error: &dyn std::fmt::Display) -> DefinitionError {
 }
 
 pub fn parse(text: &str, directory: &Path) -> Result<ChainDefinition, DefinitionError> {
-    let value: serde_json::Value = json5::from_str(text).map_err(|error| syntax(&error))?;
+    let crate::document::Document(value) = json5::from_str(text).map_err(|error| syntax(&error))?;
     from_value(value, directory)
 }
 

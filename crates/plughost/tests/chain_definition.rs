@@ -108,6 +108,9 @@ fn a_definition_takes_json5_and_defaults_and_refuses_what_it_does_not_know() {
         Path::new(""),
     ));
     syntax(ChainDefinition::parse("{slots: []}", Path::new("")));
+    // Nesting deep enough to overflow the stack, were it not bounded.
+    let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
+    syntax(ChainDefinition::parse(&deep, Path::new("")));
     syntax(ChainDefinition::parse(
         "{schema: 0, slots: []}",
         Path::new(""),

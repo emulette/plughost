@@ -24,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 - The realtime endpoint's dry fallback and the remote sender's preview hold the delay line the plugins' reported latency asks for to `MAX_ALIGNMENT_BYTES`, as the chain's own delays are held, where a plugin that reported a very long latency made the application allocate until it ended. `Chain::realtime_endpoint` refuses a dry fallback whose line does not fit with `InputError::RealtimeDry`; a latency announced later that the line cannot grow to makes the fallback silent, and the preview delays its bypassed sound by less.
 - A message from the helper whose sequences would take more than 256 MiB once decoded is refused with `Error::Protocol`, as a message longer than 256 MiB is, where a helper whose memory a plugin corrupted could send a message of a few hundred megabytes that made the application allocate many gigabytes. The helper holds the application's requests to the same bound.
+- `ChainDefinition::parse` and `read` and `RenderJob::parse` and `read`, and so `plughost render` and the definitions the command opens, refuse text nested deeper than 64 arrays and objects as a syntax error, where a deeply nested file overflowed the stack and ended the process.
 
 ## [0.5.0] - 2026-12-16
 

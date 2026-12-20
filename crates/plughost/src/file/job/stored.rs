@@ -83,7 +83,7 @@ fn syntax(error: &dyn std::fmt::Display) -> JobError {
 }
 
 pub fn parse(text: &str, directory: &Path) -> Result<RenderJob, JobError> {
-    let value: serde_json::Value = json5::from_str(text).map_err(|error| syntax(&error))?;
+    let crate::document::Document(value) = json5::from_str(text).map_err(|error| syntax(&error))?;
     // A later schema is reported as such, before its new fields are refused as unknown.
     let schema = value
         .get("schema")

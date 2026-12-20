@@ -784,6 +784,9 @@ fn a_render_job_reads_its_chain_paths_and_automation_and_refuses_what_it_does_no
     );
 
     let refused = |text: &str| RenderJob::parse(text, directory.path());
+    // Nesting deep enough to overflow the stack, were it not bounded.
+    let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
+    assert!(matches!(refused(&deep), Err(JobError::Syntax(_))));
     let chain = r#"chain: "chain.json", output: "out.wav""#;
     assert!(matches!(
         refused(&format!("{{schema: 2, {chain}, mix: true}}")),

@@ -1,4 +1,5 @@
-//! Bound Serde recursion before entering another JSON5 container. The JSON5 library owns syntax.
+//! Bound Serde recursion before entering another JSON5 container, so that a file nested deeply
+//! is refused rather than overflowing the stack. The JSON5 library owns syntax.
 use std::fmt;
 
 use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
@@ -6,7 +7,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 const MAX_DEPTH: usize = 64;
-const DEPTH: &str = "moduleinfo JSON5 exceeds the maximum nesting depth";
+const DEPTH: &str = "the JSON5 nests deeper than 64 arrays and objects";
 const VALUE: &str = "a JSON5 value";
 
 pub(crate) struct Document(pub Value);
