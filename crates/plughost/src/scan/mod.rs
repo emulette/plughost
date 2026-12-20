@@ -188,7 +188,8 @@ impl Catalog {
 }
 
 /// The standard VST3 and CLAP folders of the platform, highest priority first, and the folders in
-/// `CLAP_PATH`. Applications add their own plugin folders.
+/// `CLAP_PATH`; on Linux the absolute folders in `VST3_PATH` come before the VST3 folders.
+/// Applications add their own plugin folders.
 pub fn default_directories() -> Vec<PathBuf> {
     let mut directories = Vec::new();
     #[cfg(target_os = "macos")]
@@ -216,28 +217,45 @@ pub fn default_directories() -> Vec<PathBuf> {
         }
     }
     #[cfg(target_os = "linux")]
-    {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        if let Some(home) = &home {
-            directories.push(home.join(".vst3"));
-        }
-        for directory in [
-            "/usr/lib64/vst3",
-            "/usr/lib/vst3",
-            "/usr/local/lib64/vst3",
-            "/usr/local/lib/vst3",
-        ] {
-            directories.push(PathBuf::from(directory));
-        }
-        if let Some(home) = &home {
-            directories.push(home.join(".clap"));
-        }
-        for directory in ["/usr/lib/clap", "/usr/lib64/clap", "/usr/local/lib/clap"] {
-            directories.push(PathBuf::from(directory));
-        }
-    }
+    directories.extend(linux_directories(
+        std::env::var_os("HOME").map(PathBuf::from).as_deref(),
+        std::env::var_os("VST3_PATH").as_deref(),
+    ));
     if let Some(paths) = std::env::var_os("CLAP_PATH") {
         directories.extend(std::env::split_paths(&paths));
+    }
+    directories
+}
+
+/// The standard VST3 and CLAP folders of Linux under `home`, after the folders `vst3_path` lists.
+/// The VST3 SDK's hosts read no variable; `VST3_PATH` is the Linux hosts' own, read here as JUCE's
+/// hosts read it: split at `:` and put before the standard folders, which stay. An empty or
+/// relative entry is left out, as a scan would otherwise depend on the working folder.
+#[cfg(target_os = "linux")]
+fn linux_directories(home: Option<&Path>, vst3_path: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+    let mut directories: Vec<PathBuf> = vst3_path
+        .map(|paths| {
+            std::env::split_paths(paths)
+                .filter(|path| path.is_absolute())
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(home) = home {
+        directories.push(home.join(".vst3"));
+    }
+    for directory in [
+        "/usr/lib64/vst3",
+        "/usr/lib/vst3",
+        "/usr/local/lib64/vst3",
+        "/usr/local/lib/vst3",
+    ] {
+        directories.push(PathBuf::from(directory));
+    }
+    if let Some(home) = home {
+        directories.push(home.join(".clap"));
+    }
+    for directory in ["/usr/lib/clap", "/usr/lib64/clap", "/usr/local/lib/clap"] {
+        directories.push(PathBuf::from(directory));
     }
     directories
 }
@@ -729,5 +747,24 @@ fn outcome_of(error: Error) -> ScanOutcome {
         Error::TimedOut { .. } => ScanOutcome::TimedOut,
         Error::Operation { failure, .. } => ScanOutcome::Failed(failure),
         error => ScanOutcome::Failed(Failure::new(error.kind(), error.diagnostic())),
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod directory_tests {
+    use super::*;
+
+    #[test]
+    fn the_absolute_folders_of_vst3_path_come_before_the_standard_ones() {
+        let home = Path::new("/home/user");
+        let standard = linux_directories(Some(home), None);
+        let listed = linux_directories(
+            Some(home),
+            Some(std::ffi::OsStr::new("/opt/vst3::relative/vst3:/srv/vst3")),
+        );
+        let mut expected = vec![PathBuf::from("/opt/vst3"), PathBuf::from("/srv/vst3")];
+        expected.extend(standard.iter().cloned());
+        assert_eq!(listed, expected);
+        assert_eq!(standard.first(), Some(&home.join(".vst3")));
     }
 }
