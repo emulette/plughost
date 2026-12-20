@@ -154,8 +154,8 @@ impl Midi {
 
     /// Gives the chain's output `events` of the quantum that started at `start` to the output
     /// port, each due one quantum later at its offset. Events without a MIDI 1.0 form of three
-    /// bytes or fewer, system exclusive messages and expressions other than pressure, are left
-    /// out.
+    /// bytes or fewer, system exclusive messages, expressions other than pressure and packets
+    /// that translate to no single message, are left out.
     pub fn give(&mut self, start: Instant, quantum: usize, sample_rate: f64, events: &Events) {
         let Some(sender) = &mut self.sender else {
             return;

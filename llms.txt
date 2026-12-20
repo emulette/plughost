@@ -137,9 +137,17 @@ its arguments, starting with the helper executable.
   unit that refuses that render, as a version 2 unit with no output element may, still prepares
   and then fails every block.
 - **Events.** An event is a MIDI 1.0 channel message, a song position, clock, start, continue or
-  stop message, a system exclusive message, or a note on, note off, choke or note expression, with
-  an optional note ID. `EventPortInfo` tells what a port takes (`midi`, `sysex`, `system`,
-  `note_expression`, `mpe`): system messages reach CLAP note ports with a MIDI dialect and Audio
+  stop message, a system exclusive message, a note on, note off, choke or note expression, with
+  an optional note ID, a Universal MIDI Packet of 32 to 128 bits on any group (`EventData::Ump`),
+  or a note parameter (`EventData::NoteParameter`): a parameter's value or modulation for the
+  notes a note ID or a channel and key address, which CLAP plugins take where
+  `ParameterFlags::note_automation` or `note_modulation` allows it and VST3 plugins and Audio
+  Units refuse (`InputError::NotPerNote`). A port that takes packets (`EventPortInfo::ump`: a
+  CLAP port with the MIDI 2.0 dialect, an Audio Unit that takes MIDI 2.0) gets them as they are
+  and other events translated to MIDI 2.0; elsewhere a packet of group 0 becomes the note events,
+  note expressions and MIDI 1.0 messages it translates to, a VST3 plugin's mapped controllers
+  taking all 32 bits, and other packets are counted in a warning diagnostic. `EventPortInfo` tells
+  what a port takes (`midi`, `sysex`, `system`, `note_expression`, `mpe`, `ump`): system messages reach CLAP note ports with a MIDI dialect and Audio
   Units that take MIDI events, and come back from them; VST3 has no event for them. A VST3 plugin
   takes a control change, channel pressure, pitch bend or program change as a change of the
   parameter its MIDI mapping (`IMidiMapping`) assigns to it; one without an assignment is dropped,

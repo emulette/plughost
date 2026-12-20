@@ -32,6 +32,9 @@ open, render files through a chain of plugins, or serve all of that to an agent 
 - Instruments: notes with IDs, per-note expression, MIDI 1.0 and SysEx. MIDI clock, start, stop,
   continue and song position reach CLAP plugins with MIDI note ports and Audio Units that take
   MIDI events, and come back from them; VST3 has no event for them.
+- MIDI 2.0 Universal MIDI Packets, as they are for CLAP plugins and Audio Units that take MIDI
+  2.0, and translated as the MIDI 2.0 specification does for the others. Per-note parameter
+  automation and modulation for CLAP plugins.
 - Events routed from plugin to plugin, such as a MIDI effect playing an instrument, with the
   output events of any slot you choose delivered to your app.
 - Sidechains, multiple output buses, channel layouts up to 7.1.6 and 9.1.6, and ambisonics up to

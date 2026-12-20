@@ -291,8 +291,9 @@ the one they arrived in, at the offset where they arrived, so they keep their sp
 late; when the device calls back late, those that arrived past a quantum's length go at its last
 frame. The events the plugin outputs go to the output port a quantum after the quantum it produced
 them in, at their offsets, never before and up to about a millisecond after, plus the system's sleep precision. Both ports carry channel messages
-and song position, clock, start, continue and stop; system exclusive messages, and note
-expressions other than pressure, are left out. A port that leaves the system, as a device
+and song position, clock, start, continue and stop, the output port also a Universal MIDI Packet
+of group 0 that translates to one such message; system exclusive messages, note expressions other
+than pressure and other packets are left out. A port that leaves the system, as a device
 unplugged does, is reported and the run plays on; when it comes back it is connected again and
 reported: on macOS the same port, on Windows the first port of its name. Messages that come faster than the plugin or the output port takes
 them are dropped, and their count is reported when the run ends. These reports are in `notes` too.
@@ -400,7 +401,9 @@ the instrument from its default preset.
 **The instrument's output events.** With `--events <file>`, the events the instrument outputs on
 its first event output, through the song, its latency and its tail, are written to a Standard MIDI
 File of type 1 with the input's division: a first track of the input's tempos and time signatures,
-then a track of the events; a plugin without an event output has the first track only. Each event
+then a track of the events; a plugin without an event output has the first track only. A
+Universal MIDI Packet of group 0 is written as the MIDI 1.0 messages it translates to; events with
+no MIDI 1.0 form are left out and counted (`events_left_out`). Each event
 is beside the audio the instrument produced with it, at the tick nearest that sample: the latency
 removed from the audio is removed from the events too, and an event it would put before the start
 is at the first tick. The events end where processing ends: the file may hold events of
