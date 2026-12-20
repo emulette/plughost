@@ -1,7 +1,8 @@
 //! A process's CPU time and memory, read with the platform's process tools: `ps` and the physical
 //! footprint on macOS (resident size there also counts mapped plugin binaries), the processor
-//! time and working set on Windows, and on Linux `/proc`: the user and system time, and the dirty
-//! private memory, as the macOS footprint counts.
+//! time and working set on Windows, and on Linux `/proc`: the user and system time, and the
+//! anonymous memory, resident or swapped out, which leaves the mapped plugin binaries out as the
+//! macOS footprint does.
 
 #[cfg(any(target_os = "macos", windows))]
 use std::process::Command;
@@ -24,15 +25,18 @@ pub(crate) fn usage(pid: u32) -> Option<Usage> {
     let ticks = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
         .ok()
         .filter(|&ticks| ticks > 0)?;
-    let rollup = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok()?;
-    // "Private_Dirty:      4744 kB"
-    let kib: f64 = rollup
-        .lines()
-        .find_map(|line| line.strip_prefix("Private_Dirty:"))?
-        .trim()
-        .trim_end_matches(" kB")
-        .parse()
-        .ok()?;
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    // "RssAnon:\t    4744 kB"; no "VmSwap" line counts as none swapped.
+    let kib = |name: &str| -> Option<f64> {
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix(name))?
+            .trim()
+            .trim_end_matches(" kB")
+            .parse()
+            .ok()
+    };
+    let kib = kib("RssAnon:")? + kib("VmSwap:").unwrap_or(0.0);
     Some(Usage {
         cpu: Duration::from_secs_f64((user + system) as f64 / ticks as f64),
         memory_mib: kib / 1024.0,

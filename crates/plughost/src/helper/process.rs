@@ -62,7 +62,9 @@ impl HelperMonitor {
     /// Memory and which leaves out pages the allocator freed for the OS to take back; a resident
     /// set size counts those, and can stay tens of MiB above the footprint after chains are
     /// prepared again and again. On Windows it is the private bytes: the memory the process
-    /// committed for itself, resident or paged out. `None` once its exit is observed, or when the
+    /// committed for itself, resident or paged out. On Linux it is the anonymous memory, resident
+    /// or swapped out, without the pages of the files it maps, as the plugins' binaries, which a
+    /// resident set size counts. `None` once its exit is observed, or when the
     /// OS cannot tell. Compare it with a threshold to restart a helper that a plugin's leak has
     /// grown.
     pub fn memory_footprint(&self) -> Option<u64> {
