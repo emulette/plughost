@@ -5,7 +5,7 @@ use super::int32;
 use super::{errors::Vst3Error, host::wide_string, instance::Instance};
 use plughost_core::{AudioDirection, EventConfig, EventPortInfo, Support};
 use vst3::Steinberg::Vst::{
-    BusInfo, IComponentTrait, IMidiMapping, IMidiMapping2, INoteExpressionController,
+    BusInfo, IComponentTrait, IMidiMapping, INoteExpressionController,
     INoteExpressionControllerTrait, MediaTypes_,
 };
 use vst3::Steinberg::kResultOk;
@@ -22,8 +22,7 @@ impl Instance {
     /// they arrive on input port 0 as parameter changes, while notes and data have no bus.
     fn controllers_only(&self) -> bool {
         self.event_count(AudioDirection::Input) == 0
-            && (self.controller.cast::<IMidiMapping>().is_some()
-                || self.controller.cast::<IMidiMapping2>().is_some())
+            && self.controller.cast::<IMidiMapping>().is_some()
     }
 
     /// Event input buses the plugin declares, which receive notes and data events.
