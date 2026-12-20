@@ -42,8 +42,8 @@ pub enum ScanOutcome {
     Skipped,
     /// Excluded by the caller's policy, including during retry. Cached results are preserved.
     Blocked,
-    /// The binary does not contain the helper's architecture, or, on Windows, a bundle folder has
-    /// binaries only in other architectures' folders; it was not loaded.
+    /// The binary does not contain the helper's architecture, or, on Windows and Linux, a bundle
+    /// folder has binaries only in other architectures' folders; it was not loaded.
     UnsupportedArchitecture,
     /// There is no binary, for example the remains of an interrupted install.
     InvalidBundle,
@@ -621,7 +621,7 @@ impl Scanner {
             // A bundle built only for other architectures cannot run here, which is no fault of
             // the bundle. Only the host's folder is loaded, so a binary in another does not run
             // here whatever its header says: an ARM64EC binary's header names x64.
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
             let outcome = if bundle::other_architectures(path)
                 .iter()
                 .any(|binary| !matches!(bundle::inspect(binary), Inspection::Invalid))
@@ -630,7 +630,7 @@ impl Scanner {
             } else {
                 ScanOutcome::InvalidBundle
             };
-            #[cfg(not(target_os = "windows"))]
+            #[cfg(not(any(target_os = "windows", target_os = "linux")))]
             let outcome = ScanOutcome::InvalidBundle;
             return (scan(outcome, Source::Inspected, 0, false), None);
         };

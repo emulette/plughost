@@ -147,6 +147,28 @@ pub(super) fn executable(bundle: &Path) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+/// The binaries of a bundle folder in architecture folders other than the host's: each
+/// `Contents/<architecture>-linux/<bundle name's stem>.so` that is a file, by folder name.
+#[cfg(target_os = "linux")]
+pub fn other_architectures(bundle: &Path) -> Vec<PathBuf> {
+    let (Some(stem), Ok(entries)) = (bundle.file_stem(), fs::read_dir(bundle.join("Contents")))
+    else {
+        return Vec::new();
+    };
+    let binary = format!("{}.so", stem.to_string_lossy());
+    let mut folders: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| {
+            let folder = entry.file_name();
+            folder != ARCHITECTURE_FOLDER && folder.to_string_lossy().ends_with("-linux")
+        })
+        .map(|entry| entry.path().join(&binary))
+        .collect();
+    folders.retain(|binary| binary.is_file());
+    folders.sort();
+    folders
+}
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const ARCHITECTURE_FOLDER: &str = "x86_64-linux";
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]

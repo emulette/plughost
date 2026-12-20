@@ -196,6 +196,57 @@ fn a_bundle_only_for_other_architectures_is_unsupported_rather_than_invalid() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_bundle_only_for_other_architectures_is_unsupported_rather_than_invalid() {
+    let directory = tempfile::tempdir().unwrap();
+    // A 64-bit little-endian ELF header: the magic, the class, the data encoding, and the
+    // machine at offset 18.
+    let elf = |machine: u16| {
+        let mut header = vec![0; 0x40];
+        header[..4].copy_from_slice(b"\x7fELF");
+        header[4] = 2;
+        header[5] = 1;
+        header[18..20].copy_from_slice(&machine.to_le_bytes());
+        header
+    };
+    // Only the host's folder is loaded, so a binary in another does not run here whatever its
+    // header says.
+    #[cfg(target_arch = "x86_64")]
+    let other = "aarch64-linux";
+    #[cfg(target_arch = "aarch64")]
+    let other = "x86_64-linux";
+    for (name, folder, binary) in [
+        ("other.vst3", other, elf(183)),
+        ("riscv.vst3", "riscv64-linux", elf(243)),
+        ("text.vst3", other, b"not a binary".to_vec()),
+    ] {
+        let folder = directory.path().join(name).join("Contents").join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        let stem = name.trim_end_matches(".vst3");
+        fs::write(folder.join(format!("{stem}.so")), binary).unwrap();
+    }
+    let scanner = Scanner::new(
+        &directory.path().join("no helper"),
+        &directory.path().join("cache.json"),
+    )
+    .directories(vec![directory.path().to_owned()]);
+    let outcomes: Vec<_> = scanner
+        .discover()
+        .bundles
+        .into_iter()
+        .map(|scan| scan.outcome)
+        .collect();
+    assert_eq!(
+        outcomes,
+        [
+            ScanOutcome::UnsupportedArchitecture,
+            ScanOutcome::UnsupportedArchitecture,
+            ScanOutcome::InvalidBundle
+        ]
+    );
+}
+
 #[test]
 #[ignore = "needs helper and routing VST3 fixture"]
 fn file_changes_invalidate_native_results_without_rewriting_discovery_cache() {
