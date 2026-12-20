@@ -2,9 +2,10 @@
 //!
 //! On macOS the socket is a file in a directory of its own that only the user opens, so another
 //! user of the machine cannot connect first, whatever the application's umask. On Windows it is a
-//! named pipe that only its owner opens, the default owner of the application's token: the user
-//! who started the application or, when it runs elevated, usually the Administrators group. The default security lets other users open
-//! it to read, which takes the helper's place and keeps it from starting.
+//! named pipe that only its owner opens, the default owner of the application's token: the user who
+//! started the application or, when it runs elevated, usually the Administrators group. The default
+//! security lets other users open it to read, which takes the helper's place and keeps it from
+//! starting.
 use std::ffi::OsStr;
 use std::io;
 use std::time::Duration;
