@@ -134,6 +134,7 @@ mod tests {
             include_bytes!("../corpus/shared_output/f64-note"),
             include_bytes!("../corpus/shared_output/sysex"),
             include_bytes!("../corpus/shared_output/slot-midi"),
+            include_bytes!("../corpus/shared_output/ump"),
         ] {
             assert!(output(bytes));
         }
@@ -148,6 +149,7 @@ mod tests {
             include_bytes!("../corpus/shared_output/nonfinite-velocity"),
             include_bytes!("../corpus/shared_output/sysex-outside"),
             include_bytes!("../corpus/shared_output/slot-invalid-port"),
+            include_bytes!("../corpus/shared_output/ump-utility"),
         ] {
             assert!(!output(bytes));
         }
