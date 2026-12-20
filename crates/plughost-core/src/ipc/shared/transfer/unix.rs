@@ -200,3 +200,31 @@ impl Receiver {
         received_fd.ok_or_else(|| invalid(TRANSFER))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SampleFormat;
+    use crate::ipc::shared::SlotConfig;
+
+    #[test]
+    fn a_ring_whose_lane_tokens_would_wrap_is_refused_before_anything_is_received() {
+        let (_sender, socket) = UnixDatagram::pair().unwrap();
+        let receiver = Receiver { socket };
+        let descriptor = RingDescriptor {
+            control: 7,
+            first_lane: u64::MAX,
+            lanes: 3,
+            config: SlotConfig {
+                sample_format: SampleFormat::F32,
+                max_frames: 8,
+                input_channels: 2,
+                output_channels: 2,
+                event_slots: 0,
+            },
+        };
+        // SAFETY: nothing was sent, so no mapping can be taken.
+        let result = unsafe { receiver.receive_ring(descriptor, &[7, u64::MAX, 0, 1]) };
+        assert_eq!(result.err().unwrap().kind(), io::ErrorKind::InvalidData);
+    }
+}
