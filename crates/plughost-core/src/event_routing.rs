@@ -41,6 +41,10 @@ pub struct EventPortInfo {
     /// and a CLAP port that takes CLAP notes but not MIDI with MPE get notes with IDs and note
     /// expressions instead.
     pub mpe: Support,
+    /// Universal MIDI Packets ([`EventData::Ump`](crate::EventData::Ump)) of every group, as
+    /// they are: CLAP ports that take the MIDI 2.0 dialect, and Audio Units that take MIDI 2.0
+    /// event lists. Other ports receive what a packet of group 0 translates to.
+    pub ump: Support,
 }
 
 impl EventPortInfo {
@@ -57,6 +61,7 @@ impl EventPortInfo {
             system: Support::Unknown,
             note_expression: Support::Unknown,
             mpe: Support::Unknown,
+            ump: Support::Unknown,
         }
     }
 }

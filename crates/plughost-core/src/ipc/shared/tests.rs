@@ -137,6 +137,8 @@ fn fixed_slots_preserve_precision_event_order_and_variable_frames() {
         Event::new(0, EventData::Choke(note)).on_port(2),
         Event::new(0, EventData::Expression(own.with_id(crate::MAX_NOTE_ID))).on_port(1),
         Event::sysex(0, &[0xF0, 0xF7]),
+        // A packet of every word, whose second word would be a custom expression's type.
+        Event::new(0, EventData::Ump([0x5F00_1234, u32::MAX, 0x8000_0001, 7])).on_port(4),
     ];
     let mut produced = Events::for_block();
     for (index, frames) in [8, 3, 0, 1, 8].into_iter().enumerate() {

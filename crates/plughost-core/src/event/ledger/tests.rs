@@ -110,3 +110,39 @@ fn releases_keep_the_ledger_and_absorb_adds_another() {
         ]
     );
 }
+
+#[test]
+fn packets_hold_notes_on_their_group_and_release_them_there() {
+    let mut ledger = NoteLedger::new();
+    // A MIDI 2.0 note on of velocity 0 on group 0, held as a MIDI note.
+    ledger.record(&Event::new(0, EventData::Ump([0x4090_3C00, 0, 0, 0])));
+    // A MIDI 1.0 note on in a packet on group 2, pressed twice and held once.
+    ledger.record(&Event::new(0, EventData::Ump([0x2291_4064, 0, 0, 0])));
+    ledger.record(&Event::new(0, EventData::Ump([0x2291_4064, 0, 0, 0])));
+    // Sustain on group 2.
+    ledger.record(&Event::new(
+        0,
+        EventData::Ump([0x42B1_4000, u32::MAX, 0, 0]),
+    ));
+    assert_eq!(ledger.owed(), 3);
+    let mut into = Events::for_block();
+    assert_eq!(ledger.releases(5, &mut into), 0);
+    assert_eq!(
+        collect(&into),
+        [
+            (5, 0, EventData::Midi([0x80, 60, 0])),
+            (5, 0, EventData::Ump([0x4281_4000, 0, 0, 0])),
+            (5, 0, EventData::Ump([0x42B1_4000, 0, 0, 0])),
+        ]
+    );
+    // A note off on another group ends nothing; one on the group ends its note, and all notes
+    // off on group 0 the MIDI note.
+    ledger.record(&Event::new(0, EventData::Ump([0x4381_4000, 0, 0, 0])));
+    assert_eq!(ledger.owed(), 3);
+    ledger.record(&Event::new(0, EventData::Ump([0x4281_4000, 0, 0, 0])));
+    ledger.record(&Event::new(0, EventData::Ump([0x40B0_7B00, 0, 0, 0])));
+    assert_eq!(ledger.owed(), 1);
+    let mut other = NoteLedger::new();
+    other.absorb(&mut ledger);
+    assert_eq!(other.owed(), 1);
+}

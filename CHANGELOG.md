@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+Upgrading from 0.5.1:
+
+- Rebuild the helper (protocol 62).
+
+### Added
+
+- MIDI 2.0: `EventData::Ump` carries a Universal MIDI Packet of 32 to 128 bits, MIDI 1.0 and MIDI 2.0 channel voice messages, system exclusive data, mixed data sets and flex data among them, on any of the 16 groups. `EventPortInfo::ump` tells the ports that take packets as they are. Elsewhere a packet of group 0 is translated as the MIDI 2.0 specification does, its per-note messages into note events and note expressions where a port takes them; a note ledger releases the notes packets hold on every group.
+
 ## [0.5.1] - 2026-12-20
 
 Upgrading from 0.5.0:

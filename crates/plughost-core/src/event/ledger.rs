@@ -1,14 +1,17 @@
 //! The notes and pedals one stream of events holds: what a slot received or sent, or what reached
 //! the application. Counts are kept per port, channel and key, so a key pressed twice ends twice,
-//! and a note is told by its key: the releases the ledger sends name no note ID. The tables have a
-//! fixed size, reserved when the ledger is made, so following and admitting events never
+//! and a note is told by its key: the releases the ledger sends name no note ID. Notes of
+//! Universal MIDI Packets on groups other than 0 are kept per group, as held or not. The tables
+//! have a fixed size, reserved when the ledger is made, so following and admitting events never
 //! allocates.
 
-use super::{Event, EventData, Events, MAX_BLOCK_EVENTS, Message, Note};
+use super::{Event, EventData, Events, MAX_BLOCK_EVENTS, Message, Note, ump};
 use crate::MAX_EVENT_PORTS;
 
 const CHANNELS: usize = 16;
 const KEYS: usize = 128;
+/// The groups of Universal MIDI Packets. Group 0 is the one MIDI 1.0 and note events are on.
+const GROUPS: usize = 16;
 const SUSTAIN: u8 = 64;
 const SOSTENUTO: u8 = 66;
 const ALL_SOUND_OFF: u8 = 120;
@@ -30,10 +33,12 @@ enum Kind {
 /// How a held note started, which is how its release goes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Form {
-    /// A MIDI 1.0 note on; a MIDI note off ends it.
+    /// A MIDI 1.0 note on, or a packet's on group 0; a MIDI note off ends it.
     Midi,
     /// A note event; a note off without an ID ends it.
     Note,
+    /// A packet's note on, on a group other than 0; a MIDI 2.0 note off on its group ends it.
+    Ump,
 }
 
 /// The notes and pedals held on one port.
@@ -41,10 +46,12 @@ struct Port {
     port: usize,
     /// Held MIDI notes, then held note events, per channel and key.
     counts: Box<[u8]>,
-    /// Per channel, a bit per pedal in [`PEDALS`].
-    pedals: [u8; CHANNELS],
-    /// Held notes per channel, of either form.
-    channel_notes: [u16; CHANNELS],
+    /// Held notes of packets on groups 1 to 15, a bit per key, per group and channel.
+    group_notes: Box<[u128]>,
+    /// Per group and channel, a bit per pedal in [`PEDALS`].
+    pedals: [u8; GROUPS * CHANNELS],
+    /// Held notes per group and channel, of any form.
+    channel_notes: [u16; GROUPS * CHANNELS],
 }
 
 impl Port {
@@ -52,14 +59,20 @@ impl Port {
         Port {
             port: usize::MAX,
             counts: vec![0; 2 * CHANNELS * KEYS].into_boxed_slice(),
-            pedals: [0; CHANNELS],
-            channel_notes: [0; CHANNELS],
+            group_notes: vec![0; (GROUPS - 1) * CHANNELS].into_boxed_slice(),
+            pedals: [0; GROUPS * CHANNELS],
+            channel_notes: [0; GROUPS * CHANNELS],
         }
+    }
+
+    /// The held keys of a group other than 0, a bit per key.
+    fn group_keys(&mut self, group: u8, channel: u8) -> &mut u128 {
+        &mut self.group_notes[(usize::from(group) - 1) * CHANNELS + usize::from(channel)]
     }
 
     fn count(&mut self, form: Form, channel: u8, key: u8) -> &mut u8 {
         let table = match form {
-            Form::Midi => 0,
+            Form::Midi | Form::Ump => 0,
             Form::Note => CHANNELS * KEYS,
         };
         &mut self.counts[table + usize::from(channel) * KEYS + usize::from(key)]
@@ -69,7 +82,9 @@ impl Port {
 /// The notes and pedals one stream of events holds: note ons not yet ended, and sustain
 /// (controller 64) and sostenuto (controller 66) pressed and not released. A note off ends one
 /// note on its port, channel and key; all notes off and all sound off (controllers 123 and 120) end
-/// every note on their channel.
+/// every note on their channel. Universal MIDI Packets count by their MIDI 1.0 meaning, on their
+/// group: a MIDI 2.0 note on of velocity 0 is a note on, and a group other than 0 holds a key
+/// once, however often it is pressed.
 ///
 /// A ledger also admits events into a block's room so that what it holds can always be released:
 /// it keeps a place for each release it owes, and once the room left is that, it refuses new notes
@@ -125,8 +140,9 @@ impl NoteLedger {
     pub fn clear(&mut self) {
         for port in &mut self.ports[..self.used] {
             port.counts.fill(0);
-            port.pedals = [0; CHANNELS];
-            port.channel_notes = [0; CHANNELS];
+            port.group_notes.fill(0);
+            port.pedals = [0; GROUPS * CHANNELS];
+            port.channel_notes = [0; GROUPS * CHANNELS];
             port.port = usize::MAX;
         }
         self.used = 0;
@@ -183,7 +199,9 @@ impl NoteLedger {
                                 + usize::from(key);
                             for _ in 0..port.counts[index] {
                                 let data = match form {
-                                    Form::Midi => EventData::Midi([0x80 | channel, key, 0]),
+                                    Form::Midi | Form::Ump => {
+                                        EventData::Midi([0x80 | channel, key, 0])
+                                    }
                                     Form::Note => EventData::NoteOff(Note::new(channel, key, 0.0)),
                                 };
                                 push(Event::new(offset, data).on_port(port.port));
@@ -195,6 +213,22 @@ impl NoteLedger {
                     if port.pedals[usize::from(channel)] & (1 << bit) != 0 {
                         let data = EventData::Midi([0xB0 | channel, controller, 0]);
                         push(Event::new(offset, data).on_port(port.port));
+                    }
+                }
+            }
+            for group in 1..GROUPS as u8 {
+                for channel in 0..CHANNELS as u8 {
+                    let index = usize::from(group) * CHANNELS + usize::from(channel);
+                    let keys = port.group_notes[index - CHANNELS];
+                    for key in (0..KEYS as u8).filter(|&key| keys >> key & 1 != 0) {
+                        let data = EventData::Ump(ump::note_off(group, channel, key));
+                        push(Event::new(offset, data).on_port(port.port));
+                    }
+                    for (bit, controller) in PEDALS.into_iter().enumerate() {
+                        if port.pedals[index] & (1 << bit) != 0 {
+                            let words = ump::release_controller(group, channel, controller);
+                            push(Event::new(offset, EventData::Ump(words)).on_port(port.port));
+                        }
                     }
                 }
             }
@@ -222,6 +256,12 @@ impl NoteLedger {
                 into.channel_notes[index % (CHANNELS * KEYS) / KEYS] += u16::from(added);
                 self.owed += usize::from(added);
             }
+            for (index, &keys) in from.group_notes.iter().enumerate() {
+                let added = keys & !into.group_notes[index];
+                into.group_notes[index] |= added;
+                into.channel_notes[CHANNELS + index] += added.count_ones() as u16;
+                self.owed += added.count_ones() as usize;
+            }
             for (channel, &pedals) in from.pedals.iter().enumerate() {
                 let added = pedals & !into.pedals[channel];
                 into.pedals[channel] |= added;
@@ -239,22 +279,37 @@ impl NoteLedger {
 
     fn kind(&self, event: &Event<'_>) -> Kind {
         let held = self.port(event.port).map(|index| &self.ports[index]);
-        let pressed = |channel: u8, bit: u8| {
-            held.is_some_and(|port| port.pedals[usize::from(channel)] & bit != 0)
+        let at = |group: u8, channel: u8| usize::from(group) * CHANNELS + usize::from(channel);
+        let pressed = |group: u8, channel: u8, bit: u8| {
+            held.is_some_and(|port| port.pedals[at(group, channel)] & bit != 0)
         };
         match change(event) {
             Some(Change::On { .. }) => Kind::Start,
-            Some(Change::Press { channel, bit }) if !pressed(channel, bit) => Kind::Start,
-            Some(Change::Off { channel, key, .. }) => {
+            Some(Change::Press {
+                group,
+                channel,
+                bit,
+            }) if !pressed(group, channel, bit) => Kind::Start,
+            Some(Change::Off {
+                group,
+                channel,
+                key,
+                ..
+            }) => {
                 let index = usize::from(channel) * KEYS + usize::from(key);
-                let holds = held.is_some_and(|port| {
-                    port.counts[index] > 0 || port.counts[CHANNELS * KEYS + index] > 0
+                let holds = held.is_some_and(|port| match group {
+                    0 => port.counts[index] > 0 || port.counts[CHANNELS * KEYS + index] > 0,
+                    _ => port.group_notes[at(group, channel) - CHANNELS] >> key & 1 != 0,
                 });
                 if holds { Kind::Release } else { Kind::Other }
             }
-            Some(Change::Lift { channel, bit }) if pressed(channel, bit) => Kind::Release,
-            Some(Change::AllOff { channel })
-                if held.is_some_and(|port| port.channel_notes[usize::from(channel)] > 0) =>
+            Some(Change::Lift {
+                group,
+                channel,
+                bit,
+            }) if pressed(group, channel, bit) => Kind::Release,
+            Some(Change::AllOff { group, channel })
+                if held.is_some_and(|port| port.channel_notes[at(group, channel)] > 0) =>
             {
                 Kind::Release
             }
@@ -281,8 +336,24 @@ impl NoteLedger {
             }
         };
         let port = &mut self.ports[index];
+        let at = |group: u8, channel: u8| usize::from(group) * CHANNELS + usize::from(channel);
         match change {
-            Change::On { form, channel, key } => {
+            Change::On {
+                form: Form::Ump,
+                group,
+                channel,
+                key,
+            } => {
+                let keys = port.group_keys(group, channel);
+                if *keys >> key & 1 == 0 {
+                    *keys |= 1 << key;
+                    port.channel_notes[at(group, channel)] += 1;
+                    self.owed += 1;
+                }
+            }
+            Change::On {
+                form, channel, key, ..
+            } => {
                 let count = port.count(form, channel, key);
                 if *count < u8::MAX {
                     *count += 1;
@@ -290,9 +361,24 @@ impl NoteLedger {
                     self.owed += 1;
                 }
             }
-            Change::Off { form, channel, key } => {
+            Change::Off {
+                form: Form::Ump,
+                group,
+                channel,
+                key,
+            } => {
+                let keys = port.group_keys(group, channel);
+                if *keys >> key & 1 != 0 {
+                    *keys &= !(1 << key);
+                    port.channel_notes[at(group, channel)] -= 1;
+                    self.owed -= 1;
+                }
+            }
+            Change::Off {
+                form, channel, key, ..
+            } => {
                 let other = match form {
-                    Form::Midi => Form::Note,
+                    Form::Midi | Form::Ump => Form::Note,
                     Form::Note => Form::Midi,
                 };
                 for form in [form, other] {
@@ -305,26 +391,38 @@ impl NoteLedger {
                     }
                 }
             }
-            Change::Press { channel, bit } => {
-                let pedals = &mut port.pedals[usize::from(channel)];
+            Change::Press {
+                group,
+                channel,
+                bit,
+            } => {
+                let pedals = &mut port.pedals[at(group, channel)];
                 if *pedals & bit == 0 {
                     *pedals |= bit;
                     self.owed += 1;
                 }
             }
-            Change::Lift { channel, bit } => {
-                let pedals = &mut port.pedals[usize::from(channel)];
+            Change::Lift {
+                group,
+                channel,
+                bit,
+            } => {
+                let pedals = &mut port.pedals[at(group, channel)];
                 if *pedals & bit != 0 {
                     *pedals &= !bit;
                     self.owed -= 1;
                 }
             }
-            Change::AllOff { channel } => {
-                let notes = std::mem::take(&mut port.channel_notes[usize::from(channel)]);
+            Change::AllOff { group, channel } => {
+                let notes = std::mem::take(&mut port.channel_notes[at(group, channel)]);
                 if notes > 0 {
-                    for table in [0, CHANNELS * KEYS] {
-                        let start = table + usize::from(channel) * KEYS;
-                        port.counts[start..start + KEYS].fill(0);
+                    if group == 0 {
+                        for table in [0, CHANNELS * KEYS] {
+                            let start = table + usize::from(channel) * KEYS;
+                            port.counts[start..start + KEYS].fill(0);
+                        }
+                    } else {
+                        *port.group_keys(group, channel) = 0;
                     }
                     self.owed -= usize::from(notes);
                 }
@@ -333,30 +431,35 @@ impl NoteLedger {
     }
 }
 
-/// What an event changes of the notes and pedals on its port.
+/// What an event changes of the notes and pedals on its port. Group is 0 but for packets.
 #[derive(Clone, Copy)]
 enum Change {
     On {
         form: Form,
+        group: u8,
         channel: u8,
         key: u8,
     },
     Off {
         form: Form,
+        group: u8,
         channel: u8,
         key: u8,
     },
     /// A pedal pressed, by its bit.
     Press {
+        group: u8,
         channel: u8,
         bit: u8,
     },
     /// A pedal released, by its bit.
     Lift {
+        group: u8,
         channel: u8,
         bit: u8,
     },
     AllOff {
+        group: u8,
         channel: u8,
     },
 }
@@ -365,45 +468,67 @@ fn change(event: &Event<'_>) -> Option<Change> {
     match event.data {
         EventData::NoteOn(note) => valid(note.channel, note.key).then_some(Change::On {
             form: Form::Note,
+            group: 0,
             channel: note.channel,
             key: note.key,
         }),
         EventData::NoteOff(note) | EventData::Choke(note) => valid(note.channel, note.key)
             .then_some(Change::Off {
                 form: Form::Note,
+                group: 0,
                 channel: note.channel,
                 key: note.key,
             }),
-        EventData::Midi(_) => match event.message()? {
-            Message::NoteOn { channel, key, .. } => Some(Change::On {
-                form: Form::Midi,
-                channel,
-                key,
-            }),
-            Message::NoteOff { channel, key, .. } => Some(Change::Off {
-                form: Form::Midi,
-                channel,
-                key,
-            }),
-            Message::ControlChange {
-                channel,
-                controller: ALL_SOUND_OFF | ALL_NOTES_OFF,
-                ..
-            } => Some(Change::AllOff { channel }),
-            Message::ControlChange {
-                channel,
-                controller,
-                value,
-            } => {
-                let bit = 1 << PEDALS.iter().position(|&pedal| pedal == controller)?;
-                Some(if value >= 64 {
-                    Change::Press { channel, bit }
-                } else {
-                    Change::Lift { channel, bit }
-                })
-            }
-            _ => None,
-        },
+        EventData::Midi(_) => message_change(0, event.message()?),
+        EventData::Ump(words) => {
+            let (group, message) = ump::held_change(&words)?;
+            message_change(group, message)
+        }
+        _ => None,
+    }
+}
+
+/// What a MIDI 1.0 message on `group` changes.
+fn message_change(group: u8, message: Message) -> Option<Change> {
+    let form = if group == 0 { Form::Midi } else { Form::Ump };
+    match message {
+        Message::NoteOn { channel, key, .. } => Some(Change::On {
+            form,
+            group,
+            channel,
+            key,
+        }),
+        Message::NoteOff { channel, key, .. } => Some(Change::Off {
+            form,
+            group,
+            channel,
+            key,
+        }),
+        Message::ControlChange {
+            channel,
+            controller: ALL_SOUND_OFF | ALL_NOTES_OFF,
+            ..
+        } => Some(Change::AllOff { group, channel }),
+        Message::ControlChange {
+            channel,
+            controller,
+            value,
+        } => {
+            let bit = 1 << PEDALS.iter().position(|&pedal| pedal == controller)?;
+            Some(if value >= 64 {
+                Change::Press {
+                    group,
+                    channel,
+                    bit,
+                }
+            } else {
+                Change::Lift {
+                    group,
+                    channel,
+                    bit,
+                }
+            })
+        }
         _ => None,
     }
 }

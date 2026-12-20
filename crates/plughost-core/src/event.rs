@@ -6,6 +6,7 @@ use std::ops::RangeInclusive;
 
 mod events;
 mod ledger;
+pub(crate) mod ump;
 pub use events::{Events, Iter};
 pub use ledger::{NoteLedger, sent_events};
 
@@ -119,6 +120,20 @@ pub enum EventData<'a> {
     /// by the note's ID, or without one by its key, for VST3, and as MIDI 1.0 for MIDI ports and
     /// Audio Units.
     Choke(Note),
+    /// A Universal MIDI Packet: one to four 32-bit words, as many as the message type in the first
+    /// word's top four bits gives, and the words past them 0. Events carry the system messages
+    /// [`EventData::Midi`] carries, MIDI 1.0 and MIDI 2.0 channel voice messages, system exclusive
+    /// data in 64-bit and 128-bit data messages, the mixed data sets, and flex data. They carry no
+    /// utility or stream messages (message types 0x0 and 0xF): an event's time is its offset, and
+    /// stream messages pass between MIDI endpoints, not to plugins.
+    ///
+    /// A port that takes Universal MIDI Packets receives the packet as it is
+    /// ([`EventPortInfo::ump`](crate::EventPortInfo::ump)). Elsewhere a packet of group 0 is
+    /// translated as the MIDI 2.0 specification does: a MIDI 2.0 per-note message becomes a note
+    /// event or note expression on a port that takes them, and other messages their MIDI 1.0 form,
+    /// with the precision beyond MIDI 1.0 lost and a note on of velocity 0 raised to 1. Packets of
+    /// other groups, and messages without such a form, are not delivered there.
+    Ump([u32; 4]),
 }
 
 /// A note, or the notes a note off addresses. A note with an ID is told apart from other notes on
@@ -299,10 +314,12 @@ fn seven_bits(value: f64) -> u8 {
 
 impl EventData<'_> {
     /// The MIDI 1.0 form: the message itself, a note on (with a velocity of at least 1, since 0
-    /// would end the note) or note off, a note off of velocity 0 for a choke, or poly pressure for
-    /// a pressure expression. Bytes past the message's length are 0: the third of a program change
-    /// or channel pressure, and both data bytes of clock, start, continue and stop. `None` for
-    /// system exclusive data and the other expressions.
+    /// would end the note) or note off, a note off of velocity 0 for a choke, poly pressure for
+    /// a pressure expression, or the one message a Universal MIDI Packet of group 0 translates to.
+    /// Bytes past the message's length are 0: the third of a program change or channel pressure,
+    /// and both data bytes of clock, start, continue and stop. `None` for system exclusive data,
+    /// the other expressions, and packets that translate to no message or to several, as a
+    /// registered controller does.
     pub fn to_midi(&self) -> Option<[u8; 3]> {
         Some(match self {
             EventData::Midi(bytes) => {
@@ -327,6 +344,17 @@ impl EventData<'_> {
                 expression.key & 0x7F,
                 seven_bits(expression.value),
             ],
+            EventData::Ump(words) => {
+                let mut messages = 0;
+                let mut bytes = [0; 3];
+                ump::to_midi1(words, |message| {
+                    messages += 1;
+                    if let ump::Midi1::Message(message) = message {
+                        bytes = message;
+                    }
+                });
+                return (messages == 1 && bytes[0] != 0).then_some(bytes);
+            }
             EventData::Expression(_) | EventData::SysEx(_) => return None,
         })
     }
@@ -529,8 +557,9 @@ impl<'a> Event<'a> {
     }
 
     /// Whether the data is a MIDI 1.0 message [`EventData::Midi`] carries, a complete system
-    /// exclusive message, a note or expression with values in their ranges, or a choke of a note
-    /// whose ID, channel and key are in their ranges, whatever its velocity.
+    /// exclusive message, a note or expression with values in their ranges, a choke of a note
+    /// whose ID, channel and key are in their ranges, whatever its velocity, or a Universal MIDI
+    /// Packet [`EventData::Ump`] carries, with its 7-bit fields in their range.
     pub fn is_valid(&self) -> bool {
         match self.data {
             EventData::Midi(_) => self.message().is_some(),
@@ -543,6 +572,7 @@ impl<'a> Event<'a> {
             EventData::NoteOn(note) | EventData::NoteOff(note) => note.is_valid(),
             EventData::Choke(note) => valid_address(note.id, note.channel, note.key),
             EventData::Expression(expression) => expression.is_valid(),
+            EventData::Ump(words) => ump::is_valid(&words),
         }
     }
 }

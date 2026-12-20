@@ -45,7 +45,8 @@ const MODULATION_BIT: u32 = 63;
 const RAMP_BIT: u32 = 62;
 /// One event record, four words: the offset; the port, with the kind, channel, key and
 /// expression above it; the note ID plus one, or 0 without one; and the payload: the MIDI bytes,
-/// the system exclusive start and length in the region's arena, the velocity, or the value.
+/// the system exclusive start and length in the region's arena, the velocity, or the value. A
+/// Universal MIDI Packet keeps its first two words in the ID word and its last two in the payload.
 const EVENT_BYTES: usize = 32;
 const MIDI_KIND: u64 = 0;
 const SYSEX_KIND: u64 = 1;
@@ -53,6 +54,7 @@ const NOTE_ON_KIND: u64 = 2;
 const NOTE_OFF_KIND: u64 = 3;
 const EXPRESSION_KIND: u64 = 4;
 const CHOKE_KIND: u64 = 5;
+const UMP_KIND: u64 = 6;
 /// The expression code of a plugin's own expression.
 const CUSTOM_CODE: u64 = 7;
 /// A slot output event region: its event count, its records and its system exclusive bytes.
@@ -371,6 +373,11 @@ impl SharedAudio {
                     id(expression.id) | custom_type(expression.kind) << 32,
                     expression.value.to_bits(),
                 ),
+                EventData::Ump([first, second, third, fourth]) => (
+                    UMP_KIND,
+                    u64::from(first) | u64::from(second) << 32,
+                    u64::from(third) | u64::from(fourth) << 32,
+                ),
             };
             self.store(offset, event.offset as u64);
             // Ports are event port indices, which are 32-bit.
@@ -466,7 +473,8 @@ impl SharedAudio {
                 id => Some((id - 1) as u32),
             };
             let code = header >> 24 & 0xFF;
-            if custom != 0 && (header & 0xFF != EXPRESSION_KIND || code != CUSTOM_CODE) {
+            let kind = header & 0xFF;
+            if custom != 0 && kind != UMP_KIND && (kind != EXPRESSION_KIND || code != CUSTOM_CODE) {
                 return Err(invalid(EVENTS));
             }
             let payload = self.load(offset + 24);
@@ -521,6 +529,12 @@ impl SharedAudio {
                     },
                     value: f64::from_bits(payload),
                 }),
+                UMP_KIND => EventData::Ump([
+                    id_word as u32,
+                    (id_word >> 32) as u32,
+                    payload as u32,
+                    (payload >> 32) as u32,
+                ]),
                 _ => return Err(invalid(EVENTS)),
             };
             let event = Event {

@@ -957,6 +957,8 @@ pub(super) struct EventPortInfoDef {
     note_expression: Support,
     #[serde_as(as = "SupportDef")]
     mpe: Support,
+    #[serde_as(as = "SupportDef")]
+    ump: Support,
 }
 remote!(EventPortInfoDef, crate::EventPortInfo);
 
