@@ -54,8 +54,9 @@ const LATE_STATE: [u8; 4] = *b"v2lt";
 /// Takes MIDI 2.0.
 const MIDI2: [u8; 4] = *b"v2m2";
 
-/// The MIDI protocols hosts asked units of the `MIDI2` registration to send in.
-static HOST_PROTOCOLS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+/// The MIDI protocols hosts asked units to send in, with the subtypes of the units' registrations.
+/// Every unit takes the property, as a unit may that does not know it.
+static HOST_PROTOCOLS: Mutex<Vec<([u8; 4], i32)>> = Mutex::new(Vec::new());
 
 /// The output element and the number of buffers of each render of a unit of the `SILENT`
 /// registration.
@@ -687,11 +688,11 @@ unsafe extern "C-unwind" fn set_property(
                 state.list_output = RcBlock::copy(block);
                 0
             }
-            HOST_MIDI_PROTOCOL if state.subtype == MIDI2 && size == size_of::<i32>() => {
+            HOST_MIDI_PROTOCOL if size == size_of::<i32>() => {
                 HOST_PROTOCOLS
                     .lock()
                     .unwrap()
-                    .push(data.cast::<i32>().read_unaligned());
+                    .push((state.subtype, data.cast::<i32>().read_unaligned()));
                 0
             }
             CLASS_INFO if state.subtype == LATE_STATE && !state.initialized => {
@@ -1278,7 +1279,7 @@ fn a_unit_that_takes_midi_2_0_takes_and_sends_packets_of_every_group() {
         HOST_PROTOCOLS
             .lock()
             .unwrap()
-            .contains(&MIDIProtocolID::Protocol_2_0.0)
+            .contains(&(MIDI2, MIDIProtocolID::Protocol_2_0.0))
     );
     let ports = plugin.event_ports().unwrap();
     assert_eq!(ports.len(), 2);
@@ -1313,6 +1314,14 @@ fn a_unit_that_takes_midi_2_0_takes_and_sends_packets_of_every_group() {
 #[test]
 fn a_unit_that_takes_midi_1_0_takes_what_a_packet_of_group_0_translates_to() {
     let mut plugin = prepared();
+    // The host protocol would turn the unit's MIDI 1.0 output into MIDI 2.0.
+    assert!(
+        HOST_PROTOCOLS
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(subtype, _)| *subtype != ECHO)
+    );
     let ports = plugin.event_ports().unwrap();
     assert!(ports.iter().all(|port| port.ump == Support::Unsupported));
     let produced = block(

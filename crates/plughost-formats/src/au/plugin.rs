@@ -326,7 +326,11 @@ impl Plugin {
         info: PluginInfo,
     ) -> Result<Plugin, crate::Error> {
         let unit = instantiate(description)?;
-        midi2::ask_for_midi_2_0(&unit);
+        // The host protocol also turns what a unit sends through its MIDI 1.0 output block into
+        // MIDI 2.0, so only a unit whose event lists the host takes is asked for it.
+        if midi2::takes_midi_2_0(&unit) {
+            midi2::ask_for_midi_2_0(&unit);
+        }
         let invalidated = Arc::new(AtomicBool::new(false));
         let announced = Arc::new(AnnouncedTiming::default());
         let invalidation = invalidation::Observation::new(&unit, invalidated.clone());

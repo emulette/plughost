@@ -22,8 +22,10 @@ const PACKET_WORDS: usize = 64;
 pub(super) type EventList = dyn Fn(AUEventSampleTime, u8, *const MIDIEventList) -> i32;
 
 /// Asks the unit to send its MIDI output in MIDI 2.0, which a unit can be asked only before it
-/// allocates render resources and before its own protocol is read, as Apple orders the calls. A
-/// version 2 unit is asked through its property, which it may not have. The protocol properties
+/// allocates render resources. Apple would have the host ask before it reads the unit's own
+/// protocol, so that a unit can match it; the host reads it first, because the host protocol
+/// also turns what a unit sends through its MIDI 1.0 output block into MIDI 2.0, and asks only a
+/// unit that takes MIDI 2.0. A version 2 unit is asked through its property, which it may not have. The protocol properties
 /// are reached by message and property rather than through `objc2-audio-toolbox`'s methods,
 /// which declare a 32-bit `MIDIProtocolID` where the system's methods take and give an
 /// `NSInteger`.
