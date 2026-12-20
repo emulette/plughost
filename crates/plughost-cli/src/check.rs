@@ -8,6 +8,8 @@ mod corrupt;
 mod editor;
 mod items;
 mod output;
+#[cfg(target_os = "macos")]
+mod plist_shape;
 mod session;
 
 use std::io::Write;

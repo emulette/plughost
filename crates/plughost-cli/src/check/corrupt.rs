@@ -124,7 +124,7 @@ pub fn corrupt_state(session: &mut Session, info: &PluginInfo) -> Result<Outcome
     let broken = broken_states(info, &state);
     if broken.is_empty() {
         return Ok(Outcome::skipped(
-            "the saved state holds nothing to break".to_owned(),
+            "the saved state holds nothing check can break".to_owned(),
         ));
     }
     let frames = RATE as usize / 2;
@@ -201,6 +201,7 @@ mod audio_unit {
     use plughost::{Chain, ParameterDetails};
 
     use super::Break;
+    use crate::check::plist_shape;
 
     /// How far past an end of its range a value may be and still be in it: rounding, as a share of
     /// the range's span, or of 1 for a narrower range. An Audio Unit keeps values as 32-bit
@@ -260,62 +261,19 @@ mod audio_unit {
         Ok(outside)
     }
 
-    /// The deepest a state's property list may nest arrays and dictionaries: Audio Unit states
-    /// nest a few levels, and breaking, writing and dropping a property list recurse once a
-    /// level, so a plugin's deeply nested state would overflow the stack.
-    const MAX_DEPTH: usize = 128;
-
     /// The property list with each data value in it broken `way`, or `None` when it does not
-    /// decode, nests deeper than `MAX_DEPTH`, or holds no data.
+    /// decode, does not fit the limits of [`plist_shape`], or holds no data.
     pub fn broken(payload: &[u8], way: Break) -> Option<Vec<u8>> {
-        // Reading builds the value without recursion.
-        let mut value = Value::from_reader(Cursor::new(payload)).ok()?;
-        if !shallow(&value) {
-            dismantle(value);
+        if !plist_shape::fits(payload) {
             return None;
         }
+        let mut value = Value::from_reader(Cursor::new(payload)).ok()?;
         if !break_data(&mut value, way) {
             return None;
         }
         let mut bytes = Vec::new();
         value.to_writer_binary(&mut bytes).ok()?;
         Some(bytes)
-    }
-
-    /// Whether `value` nests arrays and dictionaries no deeper than `MAX_DEPTH`, found without
-    /// recursion.
-    fn shallow(value: &Value) -> bool {
-        let mut pending = vec![(value, 0usize)];
-        while let Some((value, depth)) = pending.pop() {
-            let children: Box<dyn Iterator<Item = &Value>> = match value {
-                Value::Array(array) => Box::new(array.iter()),
-                Value::Dictionary(dictionary) => Box::new(dictionary.values()),
-                _ => continue,
-            };
-            if depth == MAX_DEPTH {
-                return false;
-            }
-            pending.extend(children.map(|child| (child, depth + 1)));
-        }
-        true
-    }
-
-    /// Drops `value` one level at a time, where its own drop would recurse through every level.
-    fn dismantle(value: Value) {
-        let mut pending = vec![value];
-        while let Some(mut value) = pending.pop() {
-            match &mut value {
-                Value::Array(array) => pending.append(array),
-                Value::Dictionary(dictionary) => {
-                    pending.extend(
-                        std::mem::take(dictionary)
-                            .into_iter()
-                            .map(|(_, child)| child),
-                    );
-                }
-                _ => {}
-            }
-        }
     }
 
     /// Breaks every data value in `value`, and tells whether there was one.
@@ -345,19 +303,18 @@ mod audio_unit {
     mod tests {
         use super::*;
 
-        fn nested(levels: usize) -> String {
-            format!(
-                "<?xml version=\"1.0\"?><plist version=\"1.0\">{}<data>AAAA</data>{}</plist>",
-                "<array>".repeat(levels),
-                "</array>".repeat(levels)
-            )
-        }
-
         #[test]
-        fn a_state_nested_past_the_limit_is_left_unbroken_and_one_within_it_is_broken() {
-            assert!(broken(nested(MAX_DEPTH).as_bytes(), Break::Halved).is_some());
-            // Deep enough to overflow the stack, were it built.
-            assert!(broken(nested(200_000).as_bytes(), Break::Halved).is_none());
+        fn a_deep_state_that_fails_to_decode_is_left_unbroken() {
+            // The decoder drops what it built of a property list it fails to finish through every
+            // level: this deep a one would overflow the stack.
+            let unfinished = format!(
+                "<?xml version=\"1.0\"?><plist version=\"1.0\"><array>{}<data>AAAA</data>{}",
+                "<array>".repeat(200_000),
+                "</array>".repeat(200_000)
+            );
+            assert!(broken(unfinished.as_bytes(), Break::Halved).is_none());
+            let shallow = "<plist version=\"1.0\"><array><data>AAAA</data></array></plist>";
+            assert!(broken(shallow.as_bytes(), Break::Halved).is_some());
         }
     }
 }

@@ -83,7 +83,9 @@ Runs each class of the target through its format's own API:
   and keeps processing; it fails on a crash, a hang, or NaN or infinite output. An Audio Unit may
   take a broken state without a refusal, and a version 3 unit cannot report one, so after a state
   it took, it fails when a writable parameter that had a value in its range is left without one.
-  It is skipped for a plugin that saves no project state, or whose state holds nothing to break.
+  It is skipped for a plugin that saves no project state, or whose state holds nothing check can
+  break: an Audio Unit state whose property list nests more than 128 arrays and dictionaries, or
+  holds more than 1,048,576 values, is not broken.
 - **rate changes** fails on NaN or infinite output, and warns when the latency or tail the plugin
   reports at a rate it changed to is not what a fresh instance reports at that rate, as from a
   plugin that keeps what it worked out for the rate before. A chain prepares a CLAP plugin, and a
