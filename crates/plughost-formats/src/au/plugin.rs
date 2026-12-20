@@ -5,6 +5,7 @@ mod bypass;
 mod editor;
 mod events;
 mod invalidation;
+mod midi2;
 mod midi_output;
 mod musical_context;
 mod parameters;
@@ -37,6 +38,7 @@ use objc2_audio_toolbox::{
 use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp};
 use objc2_core_foundation::CFString;
 use objc2_foundation::{NSError, NSInteger, NSPropertyListFormat, NSString};
+use plughost_core::internal::{Midi1, ToMidi2, to_midi1, ump_words};
 use plughost_core::render::Tail;
 use plughost_core::{Capabilities, Support};
 use plughost_core::{
@@ -102,6 +104,8 @@ struct Engine {
     announced: Arc<AnnouncedTiming>,
     /// MIDI output messages with no MIDI 1.0 event form, since diagnostics last took them.
     unconvertible: Arc<AtomicU64>,
+    /// Universal MIDI Packets that reached the unit in no form, since diagnostics last took them.
+    undelivered_ump: Arc<AtomicU64>,
 }
 
 // SAFETY: AUAudioUnit may be rendered from a processing thread and configured from the owning
@@ -120,6 +124,10 @@ struct Prepared {
     schedule_midi: Option<RcBlock<ScheduleMidi>>,
     /// Collects the unit's MIDI output when event outputs were requested.
     midi_output: Option<midi_output::Output>,
+    /// Where a unit that takes MIDI 2.0 takes its input, which then goes in MIDI 2.0 alone.
+    midi2_input: Option<midi2::Input>,
+    /// Translates the input of a unit that takes MIDI 2.0.
+    to_midi2: ToMidi2,
     /// Parameter ranges, to turn normalized changes into plain values.
     ranges: HashMap<u64, (f32, f32, ParameterInfo)>,
     /// Validated parameter addresses, offsets and plain values for the whole next block.
@@ -258,6 +266,7 @@ pub struct Plugin {
     /// When this host last notified a v2 unit's parameter listeners; see [`NOTIFY_SETTLE`].
     notified: Option<std::time::Instant>,
     unconvertible: Arc<AtomicU64>,
+    undelivered_ump: Arc<AtomicU64>,
 }
 
 impl std::fmt::Debug for Plugin {
@@ -317,11 +326,13 @@ impl Plugin {
         info: PluginInfo,
     ) -> Result<Plugin, crate::Error> {
         let unit = instantiate(description)?;
+        midi2::ask_for_midi_2_0(&unit);
         let invalidated = Arc::new(AtomicBool::new(false));
         let announced = Arc::new(AnnouncedTiming::default());
         let invalidation = invalidation::Observation::new(&unit, invalidated.clone());
         let properties = events::Properties::new(&unit);
         let unconvertible = Arc::new(AtomicU64::new(0));
+        let undelivered_ump = Arc::new(AtomicU64::new(0));
         let mut plugin = Plugin {
             info,
             engine: Arc::new(Mutex::new(Engine {
@@ -330,6 +341,7 @@ impl Plugin {
                 invalidated: Arc::clone(&invalidated),
                 announced: Arc::clone(&announced),
                 unconvertible: Arc::clone(&unconvertible),
+                undelivered_ump: Arc::clone(&undelivered_ump),
             })),
             invalidated,
             announced,
@@ -343,6 +355,7 @@ impl Plugin {
             host_edits: HashMap::new(),
             notified: None,
             unconvertible,
+            undelivered_ump,
         };
         plugin.refresh_parameter_observer();
         plugin.parameter_metadata_changed = false;
@@ -353,23 +366,32 @@ impl Plugin {
         &self.info
     }
 
-    /// Reports MIDI output messages that have no MIDI 1.0 event form, which are not delivered.
+    /// Reports MIDI output messages that have no MIDI 1.0 event form and output packets that are
+    /// not whole or valid, which are not delivered, and the Universal MIDI Packets that reached a
+    /// unit in no form.
     pub(crate) fn take_diagnostics(&self) -> plughost_core::DiagnosticBatch {
         let unconvertible = self.unconvertible.swap(0, Ordering::Relaxed);
+        let undelivered_ump = self.undelivered_ump.swap(0, Ordering::Relaxed);
+        let warning = |message| {
+            plughost_core::Diagnostic::new(
+                plughost_core::DiagnosticSeverity::Warning,
+                message,
+                None,
+                None,
+                None,
+                false,
+            )
+        };
         plughost_core::DiagnosticBatch::new(
-            (unconvertible > 0)
-                .then(|| {
-                    plughost_core::Diagnostic::new(
-                        plughost_core::DiagnosticSeverity::Warning,
-                        super::errors::unconvertible_output_events(unconvertible),
-                        None,
-                        None,
-                        None,
-                        false,
-                    )
-                })
-                .into_iter()
-                .collect(),
+            [
+                (unconvertible > 0)
+                    .then(|| warning(super::errors::unconvertible_output_events(unconvertible))),
+                (undelivered_ump > 0)
+                    .then(|| warning(super::errors::undelivered_ump(undelivered_ump))),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
             0,
         )
     }
@@ -682,10 +704,11 @@ impl Plugin {
             // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             unsafe { unit.reset() };
         }
-        if let Some(prepared) = &engine.prepared {
+        if let Some(prepared) = &mut engine.prepared {
             if let Some(midi_output) = &prepared.midi_output {
                 midi_output.reset();
             }
+            prepared.to_midi2.clear();
             engine.take_latency()?;
         }
         Ok(())
@@ -991,16 +1014,23 @@ impl Engine {
             unit.setMusicalContextBlock(RcBlock::as_ptr(&context));
             unit.setTransportStateBlock(RcBlock::as_ptr(&transport));
         }
-        // Units read the output block when they allocate render resources.
+        // Units read the output blocks when they allocate render resources.
+        let lists = midi2::takes_midi_2_0(unit);
         let midi_output = if audio_config.events.outputs.is_empty() {
             // SAFETY: the unit takes a null block to mean none.
-            unsafe { unit.setMIDIOutputEventBlock(std::ptr::null_mut()) };
+            unsafe {
+                unit.setMIDIOutputEventBlock(std::ptr::null_mut());
+                if lists {
+                    midi2::set_output(unit, std::ptr::null_mut());
+                }
+            }
             None
         } else {
             Some(midi_output::Output::install(
                 unit,
                 audio_config.events.outputs.clone(),
                 Arc::clone(&self.unconvertible),
+                lists,
             )?)
         };
         // Allocation can reset an unprepared unit's restored state. A unit whose state changed
@@ -1042,6 +1072,7 @@ impl Engine {
             unsafe { unit.deallocateRenderResources() };
             return Err(AuError::RenderBlocks);
         };
+        let midi2_input = schedule_midi.as_ref().and_then(|_| midi2::Input::new(unit));
         scratch_guard.disarm();
         self.prepared = Some(Prepared {
             config: audio_config.clone(),
@@ -1052,6 +1083,8 @@ impl Engine {
             schedule,
             schedule_midi,
             midi_output,
+            midi2_input,
+            to_midi2: ToMidi2::default(),
             ranges,
             automation,
             position: 0.0,
@@ -1161,6 +1194,17 @@ impl Engine {
         if !events.iter().all(native) {
             return Err(AuError::Input(plughost_core::InputError::EventCapacity));
         }
+        // Audio Units have no parameter changes for single notes.
+        for event in events {
+            if let EventData::NoteParameter(change) = event.data {
+                prepared
+                    .ranges
+                    .get(&change.id)
+                    .ok_or(plughost_core::InputError::UnknownParameter { id: change.id })
+                    .and_then(|(_, _, info)| info.note_change_value(&change))
+                    .map_err(AuError::Input)?;
+            }
+        }
         let frames = context.frames;
         if !plughost_core::internal::buffers_fit(
             input,
@@ -1222,8 +1266,43 @@ impl Engine {
         if let Some(midi_output) = &prepared.midi_output {
             midi_output.begin(position, frames);
         }
-        if let Some(schedule) = &prepared.schedule_midi {
+        if let Some(lists) = &prepared.midi2_input {
+            // Every event goes in MIDI 2.0, translated here so that all formats translate alike.
+            let to_midi2 = &mut prepared.to_midi2;
             for event in events {
+                to_midi2.translate(&event.data, |words| {
+                    let length = ump_words(words[0]);
+                    lists.send(
+                        position as AUEventSampleTime,
+                        event.offset,
+                        &words[..length],
+                    );
+                });
+            }
+        } else if let Some(schedule) = &prepared.schedule_midi {
+            let send = |offset: usize, bytes: &[u8]| {
+                let _call = crate::float_mode::PluginCall::enter();
+                schedule.call((
+                    position as AUEventSampleTime + offset as AUEventSampleTime,
+                    0,
+                    bytes.len() as NSInteger,
+                    NonNull::from(bytes).cast(),
+                ));
+            };
+            let mut undelivered = 0;
+            for event in events {
+                // A packet goes as its MIDI 1.0 form, which only packets of group 0 have.
+                if let EventData::Ump(words) = event.data {
+                    let delivered = to_midi1(&words, |message| match message {
+                        Midi1::Message(bytes) => {
+                            let length = plughost_core::internal::midi_length(bytes[0]);
+                            send(event.offset, &bytes[..length.unwrap_or(bytes.len())]);
+                        }
+                        Midi1::SysEx(bytes) => send(event.offset, bytes),
+                    });
+                    undelivered += u64::from(!delivered);
+                    continue;
+                }
                 // The block takes complete MIDI messages, each at its own length, system
                 // exclusive included. Notes and pressure go in their MIDI 1.0 form; other
                 // expressions have none. A version 2 unit gets system exclusive through
@@ -1238,13 +1317,11 @@ impl Engine {
                     }
                     (_, None) => continue,
                 };
-                let _call = crate::float_mode::PluginCall::enter();
-                schedule.call((
-                    position as AUEventSampleTime + event.offset as AUEventSampleTime,
-                    0,
-                    bytes.len() as NSInteger,
-                    NonNull::from(bytes).cast(),
-                ));
+                send(event.offset, bytes);
+            }
+            if undelivered > 0 {
+                self.undelivered_ump
+                    .fetch_add(undelivered, Ordering::Relaxed);
             }
         }
 

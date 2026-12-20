@@ -1,5 +1,6 @@
 //! MIDI the unit sends through its `MIDIOutputEventBlock` while it renders, split into messages
-//! within the block's budgets, while the unit's bytes are still valid. Past the budgets new notes
+//! within the block's budgets, while the unit's bytes are still valid, and the Universal MIDI
+//! Packets a unit that takes MIDI 2.0 sends in event lists through its `MIDIOutputEventListBlock`. Past the budgets new notes
 //! and other messages are refused, and the releases of the notes and pedals the unit holds keep
 //! their room (see [`NoteLedger`]). The unit reaches the
 //! collected events without an OS lock. A call waits while another of the unit's calls collects;
@@ -16,6 +17,7 @@ use plughost_core::internal::{NoteLedger, midi_length};
 use plughost_core::{Event, EventData, Events, MAX_BLOCK_EVENTS, MAX_BLOCK_SYSEX_BYTES};
 
 use super::super::errors::AuError;
+use super::midi2::{self, EventList};
 use crate::exclusive::Exclusive;
 
 type OutputEvent = dyn Fn(AUEventSampleTime, u8, NSInteger, NonNull<u8>) -> i32;
@@ -83,6 +85,15 @@ impl Partial {
 }
 
 impl Collected {
+    /// The offset into the block of an event the unit sends at `time`. Events outside the block,
+    /// and immediate ones, land on its nearest frame.
+    fn offset(&self, time: AUEventSampleTime) -> usize {
+        let last = self.frames.saturating_sub(1);
+        usize::try_from(time.saturating_sub(self.start))
+            .unwrap_or(0)
+            .min(last)
+    }
+
     fn push(&mut self, event: Event<'_>) {
         if !self.ledger.admit(event, &mut self.events, MAX_BLOCK_EVENTS) {
             self.refused += 1;
@@ -93,15 +104,19 @@ impl Collected {
 pub(super) struct Output {
     collected: Arc<Exclusive<Collected>>,
     _block: RcBlock<OutputEvent>,
+    _list_block: Option<RcBlock<EventList>>,
 }
 
 impl Output {
-    /// Installs the collector as the unit's MIDI output block, before render resources are
-    /// allocated. Messages with no MIDI 1.0 event form are counted in `unconvertible`.
+    /// Installs the collector as the unit's MIDI output block, and for a unit that takes MIDI 2.0
+    /// as its MIDI output event list block too, before render resources are allocated. Messages
+    /// with no MIDI 1.0 event form, and packets that are not whole or valid, are counted in
+    /// `unconvertible`.
     pub fn install(
         unit: &AUAudioUnit,
         cables: Vec<u64>,
         unconvertible: Arc<AtomicU64>,
+        lists: bool,
     ) -> Result<Output, AuError> {
         let events = Events::try_for_block().map_err(|_| AuError::ProcessingStorage)?;
         let partial = cables
@@ -117,6 +132,42 @@ impl Output {
             ledger: NoteLedger::new(),
             refused: 0,
         }));
+        let list_block = lists.then(|| {
+            let sink = Arc::clone(&collected);
+            let unconvertible = Arc::clone(&unconvertible);
+            RcBlock::new(
+                move |time: AUEventSampleTime,
+                      cable: u8,
+                      list: *const objc2_core_midi::MIDIEventList| {
+                    let _audit = plughost_core::audit::callback();
+                    let Some(mut collected) = sink.claim_as_callback() else {
+                        return kAudioUnitErr_CannotDoInCurrentContext;
+                    };
+                    if !collected.cables.contains(&u64::from(cable)) {
+                        return 0;
+                    }
+                    let offset = collected.offset(time);
+                    let mut invalid = 0;
+                    // SAFETY: the unit passes a valid event list, valid during this call.
+                    let truncated = unsafe {
+                        midi2::packets(list, |words| {
+                            let event = Event::new(offset, EventData::Ump(words))
+                                .on_port(usize::from(cable));
+                            if event.is_valid() {
+                                collected.push(event);
+                            } else {
+                                invalid += 1;
+                            }
+                        })
+                    };
+                    let skipped = truncated + invalid;
+                    if skipped > 0 {
+                        unconvertible.fetch_add(skipped, Ordering::Relaxed);
+                    }
+                    0
+                },
+            )
+        });
         let sink = Arc::clone(&collected);
         let block = RcBlock::new(
             move |time: AUEventSampleTime, cable: u8, length: NSInteger, bytes: NonNull<u8>| {
@@ -136,11 +187,7 @@ impl Output {
                 else {
                     return 0;
                 };
-                // Events outside the block, and immediate ones, land on its nearest frame.
-                let last = collected.frames.saturating_sub(1);
-                let offset = usize::try_from(time.saturating_sub(collected.start))
-                    .unwrap_or(0)
-                    .min(last);
+                let offset = collected.offset(time);
                 let mut partial = std::mem::take(&mut collected.partial[index]);
                 let result = split(bytes, &mut partial, |data| {
                     collected.push(Event::new(offset, data).on_port(usize::from(cable)))
@@ -156,9 +203,14 @@ impl Output {
         // SAFETY: the block lives in the returned Output, which the plugin keeps while the unit can
         // call it.
         unsafe { unit.setMIDIOutputEventBlock(RcBlock::as_ptr(&block)) };
+        if let Some(list_block) = &list_block {
+            // SAFETY: the block lives in the returned Output, as the other one does.
+            unsafe { midi2::set_output(unit, RcBlock::as_ptr(list_block)) };
+        }
         Ok(Output {
             collected,
             _block: block,
+            _list_block: list_block,
         })
     }
 

@@ -6,7 +6,9 @@ use crate::errors::{
     CLOSED, INPUT, NOT_PREPARED, PARAMETER_CONVERSION, PARAMETER_RESULT, STATE_PURPOSE_UNSUPPORTED,
     state_too_large,
 };
-use plughost_core::messages::{STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS, UNKNOWN_EVENT_PORT};
+use plughost_core::messages::{
+    STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS, UNDELIVERED_UMP, UNKNOWN_EVENT_PORT,
+};
 
 const AUDIO_BUS_METADATA: &str = "the Audio Unit returned invalid audio bus metadata";
 const AUDIO_CONFIGURATION: &str = "the Audio Unit does not support the requested bus configuration";
@@ -45,6 +47,12 @@ const NO_EDITOR: &str = "the Audio Unit has no editor view";
 
 pub(crate) fn unconvertible_output_events(count: u64) -> String {
     format!("{UNCONVERTIBLE_OUTPUT_EVENTS} {count}")
+}
+
+/// The diagnostic for Universal MIDI Packets that reached the unit in no form since the last
+/// report.
+pub(crate) fn undelivered_ump(count: u64) -> String {
+    format!("{UNDELIVERED_UMP} {count}")
 }
 
 /// The code and localized description of an `NSError` returned by an Audio Unit call. The code

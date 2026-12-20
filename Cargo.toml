@@ -61,6 +61,7 @@ objc2-avf-audio = "0.3.2"
 objc2-core-audio-kit = "0.3.2"
 objc2-core-audio-types = "0.3.2"
 objc2-core-foundation = "0.3.2"
+objc2-core-midi = { version = "0.3.2", default-features = false, features = ["std", "MIDIServices", "objc2"] }
 objc2-core-graphics = "0.3.2"
 objc2-core-media = "0.3.2"
 objc2-core-video = "0.3.2"

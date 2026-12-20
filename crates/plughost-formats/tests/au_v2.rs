@@ -13,7 +13,8 @@
 //! outputs have different sample rates, one reports a tail of `HOUR_TAIL` seconds, the length
 //! plugframe's glue gives an infinite tail, one takes two or four output channels, lists
 //! stereo and quad as the layouts it supports, and refuses any other layout, keeping none, and
-//! one has no audio outputs.
+//! one has no audio outputs. One more takes MIDI 2.0: it receives event lists, and sends them back
+//! through the event list output callback.
 
 #![cfg(target_os = "macos")]
 
@@ -50,6 +51,11 @@ const LAYOUTS: [u8; 4] = *b"v2ly";
 const SILENT: [u8; 4] = *b"v2no";
 /// Refuses a state until it is initialized.
 const LATE_STATE: [u8; 4] = *b"v2lt";
+/// Takes MIDI 2.0.
+const MIDI2: [u8; 4] = *b"v2m2";
+
+/// The MIDI protocols hosts asked units of the `MIDI2` registration to send in.
+static HOST_PROTOCOLS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
 
 /// The output element and the number of buffers of each render of a unit of the `SILENT`
 /// registration.
@@ -64,6 +70,7 @@ const SUPPORTED_LAYOUTS: [AudioChannelLayoutTag; 2] = [
 /// The tail the `HOUR` registration reports, in seconds.
 const HOUR_TAIL: f64 = 3600.0;
 
+use block2::{DynBlock, RcBlock};
 use objc2_audio_toolbox::{
     AUChannelInfo, AudioComponentDescription, AudioComponentInstance, AudioComponentMethod,
     AudioComponentPlugInInterface, AudioComponentRegister, AudioUnit, AudioUnitParameterInfo,
@@ -71,16 +78,17 @@ use objc2_audio_toolbox::{
     AudioUnitPropertyID, AudioUnitPropertyListenerProc, AudioUnitRenderActionFlags, AudioUnitScope,
     kAudioUnitErr_FormatNotSupported, kAudioUnitErr_InvalidElement, kAudioUnitErr_InvalidParameter,
     kAudioUnitErr_InvalidProperty, kAudioUnitErr_InvalidPropertyValue, kAudioUnitErr_Uninitialized,
-    kAudioUnitProperty_AudioChannelLayout, kAudioUnitProperty_ContextName,
-    kAudioUnitProperty_ElementCount, kAudioUnitProperty_Latency,
+    kAudioUnitProperty_AudioChannelLayout, kAudioUnitProperty_AudioUnitMIDIProtocol,
+    kAudioUnitProperty_ContextName, kAudioUnitProperty_ElementCount,
+    kAudioUnitProperty_HostMIDIProtocol, kAudioUnitProperty_Latency,
     kAudioUnitProperty_MIDIOutputCallback, kAudioUnitProperty_MIDIOutputCallbackInfo,
-    kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitProperty_ParameterInfo,
-    kAudioUnitProperty_ParameterList, kAudioUnitProperty_ParameterStringFromValue,
-    kAudioUnitProperty_ParameterValueStrings, kAudioUnitProperty_RenderQuality,
-    kAudioUnitProperty_SampleRate, kAudioUnitProperty_StreamFormat,
-    kAudioUnitProperty_SupportedChannelLayoutTags, kAudioUnitProperty_SupportedNumChannels,
-    kAudioUnitProperty_TailTime, kAudioUnitScope_Global, kAudioUnitScope_Input,
-    kAudioUnitScope_Output, kAudioUnitType_MIDIProcessor,
+    kAudioUnitProperty_MIDIOutputEventListCallback, kAudioUnitProperty_MaximumFramesPerSlice,
+    kAudioUnitProperty_ParameterInfo, kAudioUnitProperty_ParameterList,
+    kAudioUnitProperty_ParameterStringFromValue, kAudioUnitProperty_ParameterValueStrings,
+    kAudioUnitProperty_RenderQuality, kAudioUnitProperty_SampleRate,
+    kAudioUnitProperty_StreamFormat, kAudioUnitProperty_SupportedChannelLayoutTags,
+    kAudioUnitProperty_SupportedNumChannels, kAudioUnitProperty_TailTime, kAudioUnitScope_Global,
+    kAudioUnitScope_Input, kAudioUnitScope_Output, kAudioUnitType_MIDIProcessor,
 };
 use objc2_core_audio_types::{
     AudioBufferList, AudioChannelBitmap, AudioChannelDescription, AudioChannelFlags,
@@ -91,10 +99,13 @@ use objc2_core_audio_types::{
 use objc2_core_foundation::{
     CFArray, CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType, ConcreteType,
 };
+use objc2_core_midi::{MIDIEventList, MIDIEventPacket, MIDIProtocolID};
+use plughost_core::internal::ToMidi2;
 use plughost_core::render::Tail;
 use plughost_core::{
-    AudioBusConfig, AudioConfig, AudioDirection, Event, EventConfig, Events, FailureKind, Layout,
-    ParameterEvent, PluginState, SampleFormat, StatePurpose,
+    AudioBusConfig, AudioConfig, AudioDirection, Event, EventConfig, EventData, Events,
+    FailureKind, Layout, NoteParameter, ParameterEvent, PluginState, SampleFormat, StatePurpose,
+    Support,
 };
 use plughost_formats::HostedPlugin;
 use plughost_formats::au::{self, Plugin};
@@ -119,6 +130,10 @@ const SUPPORTED_NUM_CHANNELS: AudioUnitPropertyID = kAudioUnitProperty_Supported
 const TAIL_TIME: AudioUnitPropertyID = kAudioUnitProperty_TailTime;
 const CONTEXT_NAME: AudioUnitPropertyID = kAudioUnitProperty_ContextName;
 const RENDER_QUALITY: AudioUnitPropertyID = kAudioUnitProperty_RenderQuality;
+const MIDI_OUTPUT_EVENT_LIST_CALLBACK: AudioUnitPropertyID =
+    kAudioUnitProperty_MIDIOutputEventListCallback;
+const UNIT_MIDI_PROTOCOL: AudioUnitPropertyID = kAudioUnitProperty_AudioUnitMIDIProtocol;
+const HOST_MIDI_PROTOCOL: AudioUnitPropertyID = kAudioUnitProperty_HostMIDIProtocol;
 
 type OsStatus = i32;
 type OutputCallback = unsafe extern "C-unwind" fn(
@@ -127,6 +142,9 @@ type OutputCallback = unsafe extern "C-unwind" fn(
     u32,
     *const PacketList,
 ) -> OsStatus;
+
+/// `AUMIDIEventListBlock`, through which the unit sends event lists.
+type EventListBlock = dyn Fn(i64, u8, *const MIDIEventList) -> OsStatus;
 
 /// AUMIDIOutputCallbackStruct.
 #[repr(C)]
@@ -188,8 +206,11 @@ struct State {
     tail: f64,
     listeners: Vec<Listener>,
     output: Option<OutputTarget>,
+    list_output: Option<RcBlock<EventListBlock>>,
     /// MIDI received for the next render, with its offset into it.
     received: Vec<(u32, Vec<u8>)>,
+    /// The words of the event list packets received for the next render, with their offsets.
+    received_packets: Vec<(u32, Vec<u32>)>,
     scratch: Vec<f32>,
     names: [CFRetained<CFString>; 4],
 }
@@ -272,7 +293,9 @@ unsafe extern "C-unwind" fn factory(
             tail: if subtype == HOUR { HOUR_TAIL } else { 0.0 },
             listeners: Vec::new(),
             output: None,
+            list_output: None,
             received: Vec::new(),
+            received_packets: Vec::new(),
             scratch: Vec::new(),
             names: NAMES.map(CFString::from_str),
         }),
@@ -317,6 +340,7 @@ extern "C-unwind" fn lookup(selector: i16) -> AudioComponentMethod {
         0x0011 => schedule_parameters as *const c_void,
         0x0101 => midi_event as *const c_void,
         0x0102 => sysex as *const c_void,
+        0x0107 => midi_event_list as *const c_void,
         _ => return None,
     };
     // SAFETY: each function has the signature of its selector's API call.
@@ -376,6 +400,10 @@ fn property_size(
         SUPPORTED_NUM_CHANNELS => size_of::<AUChannelInfo>(),
         MIDI_OUTPUT_CALLBACK_INFO => size_of::<*const CFArray>(),
         MIDI_OUTPUT_CALLBACK => size_of::<OutputTarget>(),
+        UNIT_MIDI_PROTOCOL if global && state.subtype == MIDI2 => size_of::<i32>(),
+        MIDI_OUTPUT_EVENT_LIST_CALLBACK if global && state.subtype == MIDI2 => {
+            size_of::<*const c_void>()
+        }
         _ => return None,
     })
 }
@@ -563,6 +591,7 @@ unsafe extern "C-unwind" fn get_property(
                 },
             ),
             MIDI_OUTPUT_CALLBACK_INFO => put(data, size, names_array(&["Out"])),
+            UNIT_MIDI_PROTOCOL => put(data, size, MIDIProtocolID::Protocol_2_0.0),
             _ => kAudioUnitErr_InvalidProperty,
         }
     }
@@ -646,6 +675,23 @@ unsafe extern "C-unwind" fn set_property(
             }
             MIDI_OUTPUT_CALLBACK if size == size_of::<OutputTarget>() => {
                 state.output = Some(data.cast::<OutputTarget>().read_unaligned());
+                0
+            }
+            // The callback is an `AUMIDIEventListBlock`, or null for none, which the unit copies.
+            MIDI_OUTPUT_EVENT_LIST_CALLBACK
+                if state.subtype == MIDI2 && size == size_of::<*const c_void>() =>
+            {
+                let block = data
+                    .cast::<*mut DynBlock<EventListBlock>>()
+                    .read_unaligned();
+                state.list_output = RcBlock::copy(block);
+                0
+            }
+            HOST_MIDI_PROTOCOL if state.subtype == MIDI2 && size == size_of::<i32>() => {
+                HOST_PROTOCOLS
+                    .lock()
+                    .unwrap()
+                    .push(data.cast::<i32>().read_unaligned());
                 0
             }
             CLASS_INFO if state.subtype == LATE_STATE && !state.initialized => {
@@ -956,6 +1002,33 @@ unsafe extern "C-unwind" fn sysex(this: NonNull<c_void>, data: *const u8, length
     0
 }
 
+/// Receives an event list, whose packets the unit sends back in the next render, one list each.
+///
+/// # Safety
+///
+/// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and `list`
+/// is a valid event list, packets of which follow each other.
+unsafe extern "C-unwind" fn midi_event_list(
+    this: NonNull<c_void>,
+    offset: u32,
+    list: *const MIDIEventList,
+) -> OsStatus {
+    // SAFETY: AudioToolbox passes the instance the factory made, open until `close`.
+    let mut state = unsafe { state(this) };
+    // SAFETY: the caller passes a valid list whose packets each follow the one before.
+    unsafe {
+        let mut packet = std::ptr::addr_of!((*list).packet).cast::<MIDIEventPacket>();
+        for _ in 0..(*list).numPackets {
+            let count = std::ptr::addr_of!((*packet).wordCount).read_unaligned() as usize;
+            let words = std::ptr::addr_of!((*packet).words).cast::<u32>();
+            let received = (0..count).map(|index| words.add(index).read_unaligned());
+            state.received_packets.push((offset, received.collect()));
+            packet = words.add(count).cast();
+        }
+    }
+    0
+}
+
 /// # Safety
 ///
 /// The Audio Unit API's contract for the call: `this` is an instance [`factory`] made, and
@@ -1015,6 +1088,25 @@ unsafe extern "C-unwind" fn render(
         // scratch.
         unsafe { std::ptr::write_bytes(buffer.mData.cast::<f32>(), 0, frames) };
     }
+    let packets = std::mem::take(&mut state.received_packets);
+    if let Some(output) = &state.list_output {
+        // SAFETY: the caller passes a valid time stamp.
+        let start = unsafe { (*time).mSampleTime } as i64;
+        for (offset, words) in packets {
+            let mut packet = [0; 64];
+            packet[..words.len()].copy_from_slice(&words);
+            let list = MIDIEventList {
+                protocol: MIDIProtocolID::Protocol_2_0,
+                numPackets: 1,
+                packet: [MIDIEventPacket {
+                    timeStamp: 0,
+                    wordCount: words.len() as u32,
+                    words: packet,
+                }],
+            };
+            output.call((start + i64::from(offset), 0, std::ptr::from_ref(&list)));
+        }
+    }
     let received = std::mem::take(&mut state.received);
     let Some(OutputTarget {
         callback: Some(callback),
@@ -1063,6 +1155,7 @@ fn registered(subtype: [u8; 4]) -> String {
             (LAYOUTS, "plughost: v2 layouts"),
             (SILENT, "plughost: v2 without audio"),
             (LATE_STATE, "plughost: v2 late state"),
+            (MIDI2, "plughost: v2 MIDI 2.0"),
         ] {
             // SAFETY: the description and name are values, and `factory` has the factory signature.
             unsafe {
@@ -1175,6 +1268,112 @@ fn midi_a_v2_unit_sends_arrives_through_the_bridge_at_its_offsets() {
         block(&mut plugin, &Events::from_iter([sysex])),
         [sysex.at(0)]
     );
+    assert_eq!(block(&mut plugin, &Events::new()), []);
+}
+
+#[test]
+fn a_unit_that_takes_midi_2_0_takes_and_sends_packets_of_every_group() {
+    let mut plugin = prepare(MIDI2, 48_000.0, 512).unwrap();
+    assert!(
+        HOST_PROTOCOLS
+            .lock()
+            .unwrap()
+            .contains(&MIDIProtocolID::Protocol_2_0.0)
+    );
+    let ports = plugin.event_ports().unwrap();
+    assert_eq!(ports.len(), 2);
+    assert!(ports.iter().all(|port| port.ump == Support::Supported));
+    // A MIDI 2.0 note on of group 0, and one of group 3.
+    let on = [0x4091_3C00, 0x8000_0000, 0, 0];
+    let elsewhere = [0x4391_3C00, 0x8000_0000, 0, 0];
+    let produced = block(
+        &mut plugin,
+        &Events::from_iter([
+            Event::new(100, EventData::Ump(on)),
+            Event::new(200, EventData::Ump(elsewhere)),
+            Event::note_on(300, 0, 60, 100),
+        ]),
+    );
+    // Other events go in their MIDI 2.0 form, as the translator gives it.
+    let mut translated = Vec::new();
+    ToMidi2::default().translate(&Event::note_on(0, 0, 60, 100).data, |words| {
+        translated.push(words)
+    });
+    assert_eq!(
+        produced,
+        [
+            Event::new(100, EventData::Ump(on)),
+            Event::new(200, EventData::Ump(elsewhere)),
+            Event::new(300, EventData::Ump(translated[0])),
+        ]
+    );
+    assert!(plugin.take_diagnostics().records.is_empty());
+}
+
+#[test]
+fn a_unit_that_takes_midi_1_0_takes_what_a_packet_of_group_0_translates_to() {
+    let mut plugin = prepared();
+    let ports = plugin.event_ports().unwrap();
+    assert!(ports.iter().all(|port| port.ump == Support::Unsupported));
+    let produced = block(
+        &mut plugin,
+        &Events::from_iter([
+            Event::new(100, EventData::Ump([0x4091_3C00, 0x8000_0000, 0, 0])),
+            // A SysEx of one packet, and a note on of group 3, which has no MIDI 1.0 form.
+            Event::new(150, EventData::Ump([0x3002_7D01, 0, 0, 0])),
+            Event::new(200, EventData::Ump([0x4391_3C00, 0x8000_0000, 0, 0])),
+        ]),
+    );
+    // v2 units receive system exclusive messages without a time.
+    assert_eq!(
+        produced,
+        [
+            Event::sysex(0, &[0xF0, 0x7D, 0x01, 0xF7]),
+            Event::note_on(100, 1, 60, 64),
+        ]
+    );
+    let diagnostics = plugin.take_diagnostics().records;
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(
+        diagnostics[0]
+            .message
+            .strip_prefix(plughost_core::messages::UNDELIVERED_UMP)
+            .map(str::trim),
+        Some("1"),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
+fn a_note_parameter_is_refused_before_anything_is_scheduled() {
+    let mut plugin = prepared();
+    let mut output = vec![vec![0.0f32; 512]; 2];
+    let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
+    let events = Events::from_iter([
+        Event::note_on(0, 0, 60, 100),
+        Event::new(
+            10,
+            EventData::NoteParameter(NoteParameter::value(u64::from(MODE), 0, 60, 0.5)),
+        ),
+    ]);
+    let error = plugin
+        .process(
+            &plughost_core::BlockContext::new(512),
+            &[],
+            &mut outputs,
+            &[],
+            &events,
+            &mut Events::for_block(),
+        )
+        .unwrap_err();
+    assert_eq!(
+        error.input_error(),
+        Some(plughost_core::InputError::NotPerNote {
+            id: u64::from(MODE)
+        }),
+        "{error}"
+    );
+    // The note on before it was not scheduled either.
     assert_eq!(block(&mut plugin, &Events::new()), []);
 }
 

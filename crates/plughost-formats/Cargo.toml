@@ -37,6 +37,7 @@ au = [
     "dep:objc2-core-audio-kit",
     "dep:objc2-core-audio-types",
     "dep:objc2-core-foundation",
+    "dep:objc2-core-midi",
     "dep:objc2-foundation",
 ]
 
@@ -159,11 +160,12 @@ tempfile.workspace = true
 block2 = { workspace = true, optional = true }
 objc2 = { workspace = true, optional = true }
 objc2-app-kit = { workspace = true, optional = true, features = ["NSView", "NSViewController", "NSResponder"] }
-objc2-audio-toolbox = { workspace = true, optional = true }
+objc2-audio-toolbox = { workspace = true, optional = true, features = ["objc2-core-midi"] }
 objc2-avf-audio = { workspace = true, optional = true }
 objc2-core-audio-kit = { workspace = true, optional = true }
 objc2-core-audio-types = { workspace = true, optional = true }
 objc2-core-foundation = { workspace = true, optional = true }
+objc2-core-midi = { workspace = true, optional = true }
 objc2-foundation = { workspace = true, optional = true, features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSPropertyList", "NSString", "NSValue", "NSNotification", "NSOperation", "block2"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
