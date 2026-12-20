@@ -69,6 +69,8 @@ fn an_uninstalled_bundle_is_scanned_loaded_processed_and_edited() {
 #[test]
 #[ignore = "needs helper and AU test bundle fixtures and a desktop session"]
 fn the_editor_window_follows_a_size_the_view_takes_itself() {
+    // The unit also reports its Cocoa view's size uneven, and refuses to write that many bytes
+    // into a buffer of whole pointers.
     let _serial = support::editor_test();
     let mut chain = spawn(&[scanned("plughost-test-au-growing-view")]);
     chain.open_editor_without_focus(0).unwrap();

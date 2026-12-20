@@ -60,6 +60,8 @@ const QUALITY: AudioUnitPropertyID = kAudioUnitProperty_RenderQuality;
 const MIDI_OUTPUT: &str = "MIDI Out";
 /// The preset number of a user preset, which is named rather than numbered.
 const USER_PRESET: i32 = -1;
+/// The bytes past its view information the growing view's unit reports for its Cocoa view.
+const UNEVEN_VIEW_BYTES: usize = 4;
 /// The top of the range of the workgroup variant's count of workgroups.
 const MAX_COUNT: f32 = 1000.0;
 
@@ -72,7 +74,8 @@ struct RenderContext {
 
 /// The size of a property, or `None` when the unit of `variant` does not have it there. The MIDI
 /// processor and the instruments have no input, the MIDI processor has a MIDI output, one
-/// instrument has a bypass, one variant has no Cocoa view, the workgroup variant has a render
+/// instrument has a bypass, one variant has no Cocoa view and the growing view reports its own
+/// longer than it is, the workgroup variant has a render
 /// context observer and two read-only parameters more, and the render quality variant a render
 /// quality and a read-only parameter more.
 fn property_size(
@@ -102,6 +105,10 @@ fn property_size(
         LATENCY_TIME | TAIL_TIME if global => size_of::<f64>(),
         SUPPORTED_NUM_CHANNELS if global => size_of::<AUChannelInfo>(),
         MAXIMUM_FRAMES_PER_SLICE if global => size_of::<u32>(),
+        // The growing view's unit reports a size that is not whole pointers, as a unit may.
+        COCOA_UI if global && variant == Variant::GrowingView => {
+            size_of::<AudioUnitCocoaViewInfo>() + UNEVEN_VIEW_BYTES
+        }
         COCOA_UI if global && variant != Variant::WithoutView => {
             size_of::<AudioUnitCocoaViewInfo>()
         }
@@ -306,6 +313,11 @@ pub(crate) unsafe extern "C-unwind" fn get_property(
             MAXIMUM_FRAMES_PER_SLICE => put(data, size, state.max_frames),
             BYPASS_EFFECT => put(data, size, u32::from(state.bypassed)),
             QUALITY => put(data, size, state.render_quality),
+            // A host's buffer for the view's bundle and classes is whole pointers, so a size that
+            // is not, such as the growing view's reported one, would be written past.
+            COCOA_UI if (*size as usize) % size_of::<*const c_void>() != 0 => {
+                kAudioUnitErr_InvalidPropertyValue
+            }
             COCOA_UI => match view::info(state.variant) {
                 Some(info) => put(data, size, info),
                 None => kAudioUnitErr_InvalidProperty,

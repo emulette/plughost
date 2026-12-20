@@ -24,6 +24,10 @@ use objc2_foundation::{NSPoint, NSRect, NSSize};
 use super::{AuError, Handoff, Plugin, Slot};
 use crate::ResizeRequest;
 
+/// The most view factory classes read from `kAudioUnitProperty_CocoaUI`: units name one, and the
+/// first is the one taken.
+const MAX_VIEW_CLASSES: usize = 16;
+
 /// An open editor: its view in the host's window, and the view controller that owns the view.
 pub(super) struct Editor {
     view: Retained<NSView>,
@@ -164,12 +168,14 @@ impl Plugin {
         };
         let url = size_of::<NonNull<CFURL>>();
         let name = size_of::<NonNull<CFString>>();
-        let count = (bytes as usize).saturating_sub(url) / name;
+        let count = ((bytes as usize).saturating_sub(url) / name).min(MAX_VIEW_CLASSES);
         if status != 0 || count == 0 {
             return Ok(None);
         }
-        // AudioUnitCocoaViewInfo with `count` class names; pointer-aligned storage.
+        // AudioUnitCocoaViewInfo with `count` class names; pointer-aligned storage, whose size the
+        // unit is given rather than the one it reported, which need not be whole pointers.
         let mut storage = vec![std::ptr::null_mut::<c_void>(); 1 + count];
+        let mut bytes = (storage.len() * size_of::<*mut c_void>()) as u32;
         // SAFETY: `storage` holds `bytes` bytes, pointer-aligned, and `bytes` is a local.
         let status = unsafe {
             AudioUnitGetProperty(
