@@ -13,7 +13,7 @@ Upgrading from 0.5.0:
 
 ### Changed
 
-- `plughost-formats` builds `libloading` and `objc2-core-foundation` only with the formats that use them, where every build did: an application that turns off the `vst3` and `au` features no longer builds them.
+- `plughost-formats` depends on `libloading` (Windows) only with the `vst3` feature, and on `objc2-core-foundation` (macOS) only with `vst3` or `au`, where every Windows or macOS build did. The `clap` feature still brings both in through `clack-host`.
 
 ### Fixed
 
@@ -22,18 +22,18 @@ Upgrading from 0.5.0:
 - `plughost run` resynchronizes the realtime endpoint as soon as the endpoint asks for it, where it played silence until its next check, up to a second later.
 - The realtime endpoint of a chain prepared at a sample rate so low that its latency outlasts a `Duration` starts, where the application and the helper panicked.
 - `plughost run` refuses a `--quantum` of 0 or above 8192 frames as a usage error, where a device that gave no range of sizes took any: one longer than a second at the device's rate panicked the audio callback of an instrument played without a MIDI input, and a huge one reserved buffers until the command ended.
-- Counts a helper writes to shared memory that add past their largest value stay there, and so does a bundle's failure count in the scan cache, where a build with overflow checks panicked, in the audio callback among other places, and a release build wrapped them, which let an excluded bundle load again. A realtime ring whose generations would wrap is refused.
+- Counts a helper writes to shared memory that add past their largest value stay there, and so does `RealtimeStatus::dropped_events`, and so does a bundle's failure count in the scan cache, where a build with overflow checks panicked, in the audio callback among other places, and a release build wrapped them, which let an excluded bundle load again. A realtime ring whose generations would wrap is refused.
 - The remote sender's `IceServer` leaves its TURN credential out of its `Debug`, and so does `IceProvider::Static`, as the provider's documentation says.
 - A remote sender whose shared-secret TURN provider is `valid` for as long as a `Duration` holds gives credentials, where each token's request panicked.
 - `Chain::insert_slot`, `replace_slot`, `remove_slot` and `move_slot` fail with `Error::Protocol` when the helper answers with another number of plugins than the slots the change leaves, where the chain took that list and `Chain::plugins` no longer matched its slots.
-- A version 2 Audio Unit that reports the size of its Cocoa view information as other than whole pointers, or as naming more than 16 view classes, is asked for as much as the host's buffer holds, where it was asked for the size it reported and could write past the buffer.
+- A version 2 Audio Unit that reports the size of its Cocoa view information as other than whole pointers, or as naming more than 16 view classes, is asked for as much as the host's buffer holds, where an uneven size let it write past the buffer and a large one made the host allocate as much as it reported.
 - On Windows, a bundle folder with binaries only in other architectures' folders, such as `Contents/arm64-win`, is `ScanOutcome::UnsupportedArchitecture` (`unsupported_architecture` in `plughost scan --json`), where it was `ScanOutcome::InvalidBundle`. One with no readable binary there stays `InvalidBundle`.
 
 ### Security
 
 - The realtime endpoint's dry fallback and the remote sender's preview hold the delay line the plugins' reported latency asks for to `MAX_ALIGNMENT_BYTES`, as the chain's own delays are held, where a plugin that reported a very long latency made the application allocate until it ended. `Chain::realtime_endpoint` refuses a dry fallback whose line does not fit with `InputError::RealtimeDry`; a latency announced later that the line cannot grow to makes the fallback silent, and the preview delays its bypassed sound by less.
 - A message from the helper whose sequences would take more than 256 MiB once decoded is refused with `Error::Protocol`, as a message longer than 256 MiB is, where a helper whose memory a plugin corrupted could send a message of a few hundred megabytes that made the application allocate many gigabytes. The helper holds the application's requests to the same bound.
-- `ChainDefinition::parse` and `read` and `RenderJob::parse` and `read`, and so `plughost render` and the definitions the command opens, refuse text nested deeper than 64 arrays and objects as a syntax error, where a deeply nested file overflowed the stack and ended the process.
+- `ChainDefinition::parse` and `read` and `RenderJob::parse` and `read`, and so every `plughost` command that takes a chain definition or a render job, refuse text that nests a value inside more than 63 arrays and objects as a syntax error, where a deeply nested file overflowed the stack and ended the process.
 - State files are read no further than the longest state, a little over twice `MAX_STATE_BYTES`, where a chain definition's state file, or the one `plughost run`, `check`, `edit`, `params`, `render`, `screenshot` or `state` takes, was read whole before its size was checked, so that a file that never ends, such as a device, used up the application's memory. A longer one is `DefinitionError::StateFile` in a definition. Definition and job files are read no further than 1 GiB, MIDI files no further than 64 MiB, the files `plughost preset --import` and `--load-program` take no further than `MAX_PRESET_BYTES` and `MAX_STATE_BYTES`, the scan cache no further than 256 MiB, as a malformed one, and a bundle's `moduleinfo.json` no further than 16 MiB, as one that does not parse.
 - On macOS, the socket the helper connects to is in a directory of its own that only the user opens, where it was in `/tmp` with the permissions the application's umask gave, so that with a loose umask another user of the machine could connect first. The helper reads the token it greets the application with on its standard input, where it was an argument that other users could list.
 

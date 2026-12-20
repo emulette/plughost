@@ -6,8 +6,10 @@ use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
+/// The deepest a value may be, the outermost at 1: inside at most 63 arrays and objects. Real
+/// files nest a handful of levels; this is far from the stack's limit.
 const MAX_DEPTH: usize = 64;
-const DEPTH: &str = "the JSON5 nests deeper than 64 arrays and objects";
+const DEPTH: &str = "the JSON5 nests a value inside more than 63 arrays and objects";
 const VALUE: &str = "a JSON5 value";
 
 pub(crate) struct Document(pub Value);

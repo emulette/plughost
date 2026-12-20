@@ -75,9 +75,9 @@ struct RenderContext {
 /// The size of a property, or `None` when the unit of `variant` does not have it there. The MIDI
 /// processor and the instruments have no input, the MIDI processor has a MIDI output, one
 /// instrument has a bypass, one variant has no Cocoa view and the growing view reports its own
-/// longer than it is, the workgroup variant has a render
-/// context observer and two read-only parameters more, and the render quality variant a render
-/// quality and a read-only parameter more.
+/// longer than it is, the workgroup variant has a render context observer and two read-only
+/// parameters more, and the render quality variant a render quality and a read-only parameter
+/// more.
 fn property_size(
     variant: Variant,
     id: AudioUnitPropertyID,
