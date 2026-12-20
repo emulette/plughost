@@ -185,10 +185,15 @@ impl InputEvent {
     /// `data` played at `time` on port 0.
     #[must_use]
     pub fn new(time: AutomationTime, data: EventData<'static>) -> InputEvent {
+        let data = match data {
+            // Held as `sysex` holds it, so that the two are equal.
+            EventData::SysEx(bytes) => InputData::SysEx(bytes.to_vec()),
+            data => InputData::Event(data),
+        };
         InputEvent {
             time,
             port: 0,
-            data: InputData::Event(data),
+            data,
         }
     }
 

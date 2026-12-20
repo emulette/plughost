@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::{RenderOptions, TailPolicy};
+use plughost_core::internal::{midi_length, ump_words};
 use serde::{Deserialize, Deserializer};
 
 use super::errors::{
@@ -205,11 +206,16 @@ impl StoredEvent {
             }
             "midi" => {
                 let bytes = self.bytes.ok_or_else(|| needed("bytes"))?;
+                let length = bytes
+                    .first()
+                    .and_then(|status| midi_length(*status))
+                    .ok_or_else(|| syntax(&EVENT_INVALID))?;
+                // A message is given whole, as a packet is.
+                if bytes.len() != length {
+                    return Err(syntax(&EVENT_LENGTH));
+                }
                 let mut message = [0; 3];
-                message
-                    .get_mut(..bytes.len())
-                    .ok_or_else(|| syntax(&EVENT_LENGTH))?
-                    .copy_from_slice(&bytes);
+                message[..length].copy_from_slice(&bytes);
                 EventData::Midi(message)
             }
             "sysex" => {
@@ -221,11 +227,11 @@ impl StoredEvent {
             }
             "ump" => {
                 let words = self.words.ok_or_else(|| needed("words"))?;
+                if words.first().map(|first| ump_words(*first)) != Some(words.len()) {
+                    return Err(syntax(&EVENT_LENGTH));
+                }
                 let mut packet = [0; 4];
-                packet
-                    .get_mut(..words.len())
-                    .ok_or_else(|| syntax(&EVENT_LENGTH))?
-                    .copy_from_slice(&words);
+                packet[..words.len()].copy_from_slice(&words);
                 EventData::Ump(packet)
             }
             // "note_parameter", the one kind left.

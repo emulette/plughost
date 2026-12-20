@@ -465,7 +465,7 @@ could not run.
 | `tail_cut` | `true` when the tail reached its maximum length before the output fell silent |
 | `events` | The `--events` file as given, once written; absent without `--events` |
 | `early_events` | The instrument's output events the latency put before the start of the output, which are at its first frame instead |
-| `events_left_out` | The output events the `--events` file left out, having no MIDI 1.0 form: note expressions other than pressure, and Universal MIDI Packets of groups other than 0 or of MIDI 2.0 messages MIDI 1.0 lacks; 0 without `--events` |
+| `events_left_out` | The output events the `--events` file left out, having no form a Standard MIDI File holds: note expressions other than pressure, system messages other than song position, clock, start, continue and stop, and Universal MIDI Packets of groups other than 0, of system exclusive data split over several packets, or of MIDI 2.0 messages MIDI 1.0 lacks; 0 without `--events` |
 
 A failure, exit code 2, prints an object of `schema`, `stable` and `error`, whose `message` is the
 text stderr shows too; a usage error prints only its text on stderr. Whitespace and the order of

@@ -891,6 +891,10 @@ fn a_render_job_of_schema_2_reads_input_events_of_every_kind() {
         job.input_events[6].data(),
         EventData::SysEx(&[0xF0, 0x7D, 0xF7])
     );
+    assert_eq!(
+        InputEvent::new(sample(0), EventData::SysEx(&[0xF0, 0x7D, 0xF7])),
+        job.input_events[6]
+    );
 
     let chain = r#"chain: "chain.json", output: "out.wav""#;
     for events in [
@@ -907,6 +911,9 @@ fn a_render_job_of_schema_2_reads_input_events_of_every_kind() {
         "schema: 2, input_events: [{sample: 0, kind: \"expression\", key: 60, expression: \"wah\", value: 0}]",
         "schema: 2, input_events: [{sample: 0, kind: \"midi\", bytes: [0x90, 60, 1, 2]}]",
         "schema: 2, input_events: [{sample: 0, kind: \"midi\", bytes: [0xF6]}]",
+        // A note on without its velocity, and a MIDI 2.0 note on without its second word.
+        "schema: 2, input_events: [{sample: 0, kind: \"midi\", bytes: [0x90, 60]}]",
+        "schema: 2, input_events: [{sample: 0, kind: \"ump\", words: [0x40903C00]}]",
         "schema: 2, input_events: [{sample: 0, kind: \"sysex\", bytes: [0xF0, 0x80, 0xF7]}]",
         "schema: 2, input_events: [{sample: 0, kind: \"ump\", words: [0, 0, 0, 0, 0]}]",
         "schema: 2, input_events: [{sample: 0, kind: \"ump\", words: [0x00100000]}]",

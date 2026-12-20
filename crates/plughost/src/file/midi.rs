@@ -10,7 +10,7 @@ use midly::{
     Format, Fps, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind,
 };
 
-use plughost_core::internal::{Midi1, to_midi1};
+use plughost_core::internal::{Midi1, midi_length, to_midi1};
 
 use super::errors::MidiProblem;
 use super::{FileError, FileInputs, FileOptions, MidiOptions, OutputEvents, WavRendered};
@@ -637,19 +637,23 @@ impl Recorder {
             let message = match event.data {
                 EventData::SysEx(bytes) => Message::SysEx(bytes.to_vec()),
                 EventData::Ump(words) => {
-                    let recorded = to_midi1(&words, |message| {
-                        let message = match message {
-                            Midi1::Message(bytes) => Message::Midi(bytes),
-                            Midi1::SysEx(bytes) => Message::SysEx(bytes.to_vec()),
-                        };
-                        self.events.push((sample, port, message));
+                    let recorded = to_midi1(&words, |message| match message {
+                        Midi1::Message(bytes) if midi_length(bytes[0]).is_some() => {
+                            self.events.push((sample, port, Message::Midi(bytes)))
+                        }
+                        Midi1::Message(_) => self.left_out += 1,
+                        Midi1::SysEx(bytes) => {
+                            self.events
+                                .push((sample, port, Message::SysEx(bytes.to_vec())));
+                        }
                     });
                     self.left_out += usize::from(!recorded);
                     continue;
                 }
                 data => match data.to_midi() {
-                    Some(bytes) => Message::Midi(bytes),
-                    None => {
+                    // A file holds the system messages of a length, as a track's escapes.
+                    Some(bytes) if midi_length(bytes[0]).is_some() => Message::Midi(bytes),
+                    _ => {
                         self.left_out += 1;
                         continue;
                     }

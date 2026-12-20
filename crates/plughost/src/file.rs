@@ -124,8 +124,8 @@ impl Default for MidiOptions {
 }
 
 /// What [`render_files`] and [`render_files_with_events`] play through a chain: a WAV file, a
-/// Standard MIDI File and automation, each of which may be left out. The default has none of
-/// them.
+/// Standard MIDI File, automation and events, each of which may be left out. The default has
+/// none of them.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct FileInputs<'a> {
@@ -252,9 +252,11 @@ pub struct WavRendered {
     /// was written ([`RenderProgress::early_events`](crate::RenderProgress::early_events)); 0
     /// for a render without MIDI.
     pub early_events: usize,
-    /// The output events the events file left out, having no MIDI 1.0 form: note expressions
-    /// other than pressure, note parameters, and packets of groups other than 0 or of messages
-    /// MIDI 1.0 does not have. 0 without an events file.
+    /// The output events the events file left out, having no form a Standard MIDI File holds:
+    /// note expressions other than pressure, note parameters, system messages other than song
+    /// position, clock, start, continue and stop, and packets of groups other than 0, of system
+    /// exclusive data split over several packets, or of messages MIDI 1.0 does not have. 0
+    /// without an events file.
     pub events_left_out: usize,
 }
 
@@ -431,9 +433,10 @@ pub fn render_midi_with_events(
 /// time by the file's tempo map, which runs at `options.tempo` before its first tempo. The transport plays throughout, from sample 0 of the
 /// audio and the song, and gives each block its sample, quarter note, bar, tempo and time
 /// signature by that tempo map; without a MIDI file it is at `options.tempo` in 4/4 throughout.
-/// Each automation point applies from its sample. The input lasts as long as the longer of the
-/// audio and the song; the shorter goes on as silence or without messages, and the tail follows
-/// it by `options.render`. The chain's latency is removed, so the output is aligned with the
+/// Each automation point applies from its sample, and each of `inputs.events` plays at its
+/// sample, after the song's messages at that sample. The input lasts as long as the longest of
+/// the audio, the song and the events up to the last of them; the others go on as silence or
+/// without messages, and the tail follows it by `options.render`. The chain's latency is removed, so the output is aligned with the
 /// audio and each message's sound starts at its time. The output, the chain's output channels,
 /// is converted to `options.sample_rate` and written in `options.format`, to a temporary file
 /// next to `output` that replaces `output` once complete, so a failed render leaves `output` as
@@ -449,6 +452,8 @@ pub fn render_midi_with_events(
 /// [`FileError::Midi`] for a MIDI file [`render_midi`] refuses, [`FileError::Render`] with
 /// [`InputError::Automation`](crate::InputError::Automation) for automation out of order or
 /// at or past the end of the input, [`FileError::Render`] with
+/// [`InputError::Events`](crate::InputError::Events) for events out of offset order,
+/// [`FileError::Render`] with
 /// [`InputError::Transport`](crate::InputError::Transport) for an input longer than the
 /// transport counts in quarter notes or bars at its tempo map, and [`FileError::Render`] with the
 /// chain's error for

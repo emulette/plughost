@@ -11,10 +11,11 @@ use crate::{
 
 /// A mono effect that adds an impulse of each note on's velocity to its input times a gain,
 /// parameter 0 of slot 0, after its latency, and outputs each event it receives at the sample it
-/// received it. It keeps each block's transport at its sample and each note on's
-/// sample.
+/// received it, then the events of `sends` at their samples. It keeps each block's transport at its
+/// sample and each note on's sample.
 struct Mixer {
     latency: u32,
+    sends: Vec<(u64, EventData<'static>)>,
     gain: f32,
     line: Vec<f32>,
     processed: u64,
@@ -26,6 +27,7 @@ impl Mixer {
     fn new(latency: u32) -> Mixer {
         Mixer {
             latency,
+            sends: Vec::new(),
             gain: 1.0,
             line: Vec::new(),
             processed: 0,
@@ -106,6 +108,13 @@ impl Process<f32> for Mixer {
                 self.notes.push(self.processed + event.offset as u64);
             }
             produced.push(event).unwrap();
+        }
+        let end = self.processed + context.frames as u64;
+        for (sample, data) in &self.sends {
+            if (self.processed..end).contains(sample) {
+                let offset = (sample - self.processed) as usize;
+                produced.push(Event::new(offset, *data)).unwrap();
+            }
         }
         output[0].copy_from_slice(&self.line[..context.frames]);
         self.line.drain(..context.frames);
@@ -458,15 +467,18 @@ fn input_events_play_with_the_song_after_its_messages_and_carry_the_render_past_
         events: &output_events,
         ..FileInputs::default()
     };
+    // The processor also sends active sensing, which a file does not hold.
+    let mut mixer = Mixer::new(0);
+    mixer.sends = vec![(300, EventData::Ump([0x10FE_0000, 0, 0, 0]))];
     let rendered = render(
-        &mut Mixer::new(0),
+        &mut mixer,
         &inputs,
         &output,
         Some(&events_file(&events)),
         &options(),
     )
     .unwrap();
-    assert_eq!(rendered.events_left_out, 2);
+    assert_eq!(rendered.events_left_out, 3);
     let (_, notes) = read_events(&events, 960);
     assert_eq!(notes.iter().map(|(_, key)| *key).collect::<Vec<_>>(), [62]);
 
@@ -484,6 +496,20 @@ fn input_events_play_with_the_song_after_its_messages_and_carry_the_render_past_
         other => panic!("{other:?}"),
     }
     assert_eq!(mixer.processed, 0);
+
+    // An event at the last sample there is makes a render too long to write.
+    let last = [Event::note_on(usize::MAX, 0, 60, 100)];
+    let inputs = FileInputs {
+        events: &last,
+        ..FileInputs::default()
+    };
+    match render(&mut Mixer::new(0), &inputs, &output, None, &options()) {
+        Err(FileError::Midi(error)) => assert!(matches!(
+            *error.downcast::<MidiProblem>().unwrap(),
+            MidiProblem::WavLength
+        )),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]

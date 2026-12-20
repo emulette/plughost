@@ -105,7 +105,8 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
     // The song and the input events after the audio play over silence.
     let silent_end = played
         .last()
-        .map_or(0, |event| event.offset as u64 + 1)
+        // Saturating, so that an event at the last sample is a render too long to write.
+        .map_or(0, |event| (event.offset as u64).saturating_add(1))
         .max(song.frames);
     let at_output = u128::from(silent_end) * u128::from(sample_rate) / u128::from(chain_rate);
     if !u64::try_from(at_output).is_ok_and(|frames| format.holds(outputs, frames)) {
