@@ -6,8 +6,10 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 const MAX_DEPTH: usize = 64;
+const DEPTH: &str = "moduleinfo JSON5 exceeds the maximum nesting depth";
+const VALUE: &str = "a JSON5 value";
 
-pub(super) struct Document(pub Value);
+pub(crate) struct Document(pub Value);
 
 impl<'de> Deserialize<'de> for Document {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -22,7 +24,7 @@ impl<'de> DeserializeSeed<'de> for Depth {
 
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Value, D::Error> {
         if self.0 == 0 {
-            return Err(de::Error::custom(super::errors::DEPTH));
+            return Err(de::Error::custom(DEPTH));
         }
         deserializer.deserialize_any(self)
     }
@@ -32,7 +34,7 @@ impl<'de> Visitor<'de> for Depth {
     type Value = Value;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(super::errors::VALUE)
+        formatter.write_str(VALUE)
     }
 
     fn visit_unit<E: de::Error>(self) -> Result<Value, E> {

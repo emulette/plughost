@@ -66,6 +66,7 @@
 #![warn(missing_docs)]
 
 mod chain;
+mod document;
 mod errors;
 #[cfg(feature = "file")]
 pub mod file;

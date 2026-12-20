@@ -6,8 +6,6 @@ use std::fs;
 use std::path::Path;
 
 use plughost_core::{PluginFormat, PluginId, PluginInfo, PluginKind};
-mod errors;
-mod value;
 
 const AUDIO_MODULE_CLASS: &str = "Audio Module Class";
 
@@ -36,7 +34,8 @@ pub(super) fn apply_bundle_compatibility(
     factory: Option<&str>,
     classes: &mut [PluginInfo],
 ) {
-    let module_info = text(bundle).and_then(|text| json5::from_str::<value::Document>(&text).ok());
+    let module_info =
+        text(bundle).and_then(|text| json5::from_str::<crate::document::Document>(&text).ok());
     match (module_info, factory) {
         (Some(document), _) => apply(&document.0["Compatibility"], classes),
         (None, Some(factory)) => apply_compatibility(factory, classes),
@@ -45,7 +44,7 @@ pub(super) fn apply_bundle_compatibility(
 }
 
 pub(super) fn parse(text: &str) -> Option<Vec<PluginInfo>> {
-    let root = json5::from_str::<value::Document>(text).ok()?.0;
+    let root = json5::from_str::<crate::document::Document>(text).ok()?.0;
     let mut classes = classes(&root)?;
     apply(&root["Compatibility"], &mut classes);
     Some(classes)
@@ -55,7 +54,7 @@ pub(super) fn parse(text: &str) -> Option<Vec<PluginInfo>> {
 /// in the form of module info's `Compatibility`: `[{ "New": <class ID>, "Old": [<class IDs>] }]`.
 /// JSON that does not parse, and entries without a class ID, are left out.
 pub(super) fn apply_compatibility(text: &str, classes: &mut [PluginInfo]) {
-    if let Ok(document) = json5::from_str::<value::Document>(text) {
+    if let Ok(document) = json5::from_str::<crate::document::Document>(text) {
         apply(&document.0, classes);
     }
 }
