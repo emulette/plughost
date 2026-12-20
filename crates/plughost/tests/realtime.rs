@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use plughost::{
     AutomationEvent, BlockContext, Chain, Error, Event, Events, FailureKind, Fallback,
-    FallbackReason, InputError, ParameterChange, PluginFormat, PluginRef, RealtimeConfig,
+    FallbackReason, InputError, Layout, ParameterChange, PluginFormat, PluginRef, RealtimeConfig,
     RealtimeEndpoint, RealtimeOutput, StatePurpose, Timeouts,
 };
 
@@ -139,6 +139,20 @@ fn offline_equivalence(plugin: PluginRef, plugin_latency: usize) {
         callback(&chain, &mut endpoint, &sine(0)).0,
         RealtimeOutput::Fallback(FallbackReason::Stopped)
     );
+}
+
+#[test]
+#[ignore = "needs helper and the delay fixture (.ps1 or .sh build scripts)"]
+fn an_endpoint_starts_at_a_sample_rate_whose_quanta_outlast_a_duration() {
+    let mut chain = spawn(&[delay(PluginFormat::Clap)]);
+    let config = chain
+        .main_bus_config(1e-300, 512, Layout::Stereo, &[Layout::Stereo])
+        .unwrap();
+    chain.prepare_audio(&config).unwrap();
+    let _endpoint = chain
+        .realtime_endpoint(&RealtimeConfig::new(QUANTUM))
+        .unwrap();
+    chain.start_realtime().unwrap();
 }
 
 #[test]

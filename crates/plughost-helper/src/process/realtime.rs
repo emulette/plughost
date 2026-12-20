@@ -76,7 +76,9 @@ pub(super) fn run(
     let (generation, deadline) = transport.ring.started();
     let quantum = transport.ring.descriptor().config.max_frames as f64 / config.sample_rate;
     let midi_learn = transport.midi_learn;
-    let schedule = Schedule::enter(Duration::from_secs_f64(quantum), deadline, responder);
+    // A chain prepared at a vanishing sample rate has quanta longer than a `Duration`.
+    let period = Duration::try_from_secs_f64(quantum).unwrap_or(Duration::MAX);
+    let schedule = Schedule::enter(period, deadline, responder);
     defer_restarts(pipeline, true);
     pass_live_controllers(pipeline, midi_learn);
     if !handed_back.send(start) {
