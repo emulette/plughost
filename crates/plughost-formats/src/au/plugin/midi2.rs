@@ -6,9 +6,12 @@ use std::ptr::NonNull;
 use block2::{DynBlock, RcBlock};
 use objc2::msg_send;
 use objc2_audio_toolbox::{
-    AUAudioUnit, AUAudioUnitV2Bridge, AUEventSampleTime, AudioUnit, MusicDeviceMIDIEventList,
+    AUAudioUnit, AUAudioUnitV2Bridge, AUEventSampleTime, AudioUnit, AudioUnitGetProperty,
+    AudioUnitSetProperty, MusicDeviceMIDIEventList, kAudioUnitProperty_AudioUnitMIDIProtocol,
+    kAudioUnitProperty_HostMIDIProtocol, kAudioUnitScope_Global,
 };
 use objc2_core_midi::{MIDIEventList, MIDIEventPacket, MIDIProtocolID};
+use objc2_foundation::NSInteger;
 use plughost_core::MAX_BLOCK_EVENTS;
 use plughost_core::internal::ump_words;
 
@@ -19,16 +22,55 @@ const PACKET_WORDS: usize = 64;
 pub(super) type EventList = dyn Fn(AUEventSampleTime, u8, *const MIDIEventList) -> i32;
 
 /// Asks the unit to send its MIDI output in MIDI 2.0, which a unit can be asked only before it
-/// allocates render resources and before its own protocol is read, as Apple orders the calls.
+/// allocates render resources and before its own protocol is read, as Apple orders the calls. A
+/// version 2 unit is asked through its property, which it may not have. The protocol properties
+/// are reached by message and property rather than through `objc2-audio-toolbox`'s methods,
+/// which declare a 32-bit `MIDIProtocolID` where the system's methods take and give an
+/// `NSInteger`.
 pub(super) fn ask_for_midi_2_0(unit: &AUAudioUnit) {
-    // SAFETY: a Retained keeps the object alive, and the setter takes a plain value.
-    unsafe { unit.setHostMIDIProtocol(MIDIProtocolID::Protocol_2_0) };
+    let protocol = MIDIProtocolID::Protocol_2_0.0;
+    if let Some(bridge) = unit.downcast_ref::<AUAudioUnitV2Bridge>() {
+        // SAFETY: a Retained keeps the bridge alive, and its AudioUnit with it; the property is
+        // an SInt32, which the call reads during the call. A unit without it refuses it.
+        let _ = unsafe {
+            AudioUnitSetProperty(
+                bridge.audioUnit(),
+                kAudioUnitProperty_HostMIDIProtocol,
+                kAudioUnitScope_Global,
+                0,
+                std::ptr::from_ref(&protocol).cast(),
+                size_of::<i32>() as u32,
+            )
+        };
+        return;
+    }
+    // SAFETY: AUAudioUnit has the setter on every system this crate supports.
+    let () = unsafe { msg_send![unit, setHostMIDIProtocol: protocol as NSInteger] };
 }
 
-/// Whether the unit takes MIDI 2.0 event lists, as it reports.
+/// Whether the unit takes MIDI 2.0 event lists, as it reports; a version 2 unit through its
+/// property, as [`ask_for_midi_2_0`] asks it.
 pub(super) fn takes_midi_2_0(unit: &AUAudioUnit) -> bool {
-    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-    (unsafe { unit.AudioUnitMIDIProtocol() }) == MIDIProtocolID::Protocol_2_0
+    let protocol = MIDIProtocolID::Protocol_2_0.0;
+    if let Some(bridge) = unit.downcast_ref::<AUAudioUnitV2Bridge>() {
+        let (mut value, mut size) = (0i32, size_of::<i32>() as u32);
+        // SAFETY: a Retained keeps the bridge alive, and its AudioUnit with it; the property is
+        // an SInt32, written to `value` within `size` bytes.
+        let status = unsafe {
+            AudioUnitGetProperty(
+                bridge.audioUnit(),
+                kAudioUnitProperty_AudioUnitMIDIProtocol,
+                kAudioUnitScope_Global,
+                0,
+                NonNull::from(&mut value).cast(),
+                NonNull::from(&mut size),
+            )
+        };
+        return status == 0 && value == protocol;
+    }
+    // SAFETY: AUAudioUnit has the getter on every system this crate supports.
+    let value: NSInteger = unsafe { msg_send![unit, AudioUnitMIDIProtocol] };
+    value == protocol as NSInteger
 }
 
 /// Installs `block` as the unit's MIDI output event list block, or none for null, before render
