@@ -105,6 +105,11 @@ fn registered_controllers_join_their_selection_and_data_entry() {
             [0xB0, 38, 50]
         ])
     );
+    // Data increment and decrement stay control changes while a controller is selected.
+    for controller in [96, 97] {
+        let step = packets(&mut translator, EventData::Midi([0xB0, controller, 0]));
+        assert_eq!(step, [midi2(CONTROL_CHANGE, 0, controller, 0, 0)]);
+    }
     // An assignable controller on another channel keeps its own selection.
     for bytes in [[0xB1, 99, 3], [0xB1, 98, 9]] {
         assert!(packets(&mut translator, EventData::Midi(bytes)).is_empty());
@@ -171,6 +176,17 @@ fn notes_and_expressions_keep_their_precision_in_midi_2_0() {
     assert_eq!(
         to_note_event(&on[0]),
         Some(EventData::NoteOn(Note::new(3, 64, 32768.0 / 65535.0)))
+    );
+    // A note on of velocity 0 is still a note on, as quiet as one can be; a note off keeps 0.
+    let quiet = midi2(NOTE_ON, 3, 64, 0, 0);
+    assert_eq!(
+        to_note_event(&quiet),
+        Some(EventData::NoteOn(Note::new(3, 64, 1.0 / 65535.0)))
+    );
+    let off = midi2(NOTE_OFF, 3, 64, 0, 0);
+    assert_eq!(
+        to_note_event(&off),
+        Some(EventData::NoteOff(Note::new(3, 64, 0.0)))
     );
     let choke = packets(&mut translator, EventData::Choke(Note::new(3, 64, 0.9)));
     assert_eq!(choke, [midi2(NOTE_OFF, 3, 64, 0, 0)]);

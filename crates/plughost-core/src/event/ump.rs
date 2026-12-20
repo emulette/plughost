@@ -253,7 +253,8 @@ pub fn to_midi1(words: &[u32; 4], mut emit: impl FnMut(Midi1<'_>)) -> bool {
 }
 
 /// The note event or note expression a MIDI 2.0 per-note message of group 0 is, for a port that
-/// takes note events: a note on or off, poly pressure, a per-note pitch bend as tuning across
+/// takes note events: a note on or off, a note on of velocity 0 at the least velocity 16 bits
+/// give, as MIDI 2.0 keeps it a note on and its MIDI 1.0 form is velocity 1, poly pressure, a per-note pitch bend as tuning across
 /// [`PER_NOTE_BEND_SEMITONES`], and the registered per-note controllers of pan (10), expression
 /// (11) and brightness (74). `None` for other packets.
 #[must_use]
@@ -271,7 +272,8 @@ pub fn to_note_event(words: &[u32; 4]) -> Option<EventData<'static>> {
     };
     match status(words) >> 4 {
         opcode @ (NOTE_ON | NOTE_OFF) => {
-            let velocity = f64::from(data >> 16) / f64::from(u16::MAX);
+            let velocity = (data >> 16).max(u32::from(opcode == NOTE_ON));
+            let velocity = f64::from(velocity) / f64::from(u16::MAX);
             let note = Note::new(channel, key, velocity);
             Some(if opcode == NOTE_ON {
                 EventData::NoteOn(note)
@@ -332,6 +334,8 @@ struct Channel {
 /// channel messages scaled up; the controllers that select a registered or assignable controller
 /// and enter its data, joined into one message for each data entry; and bank select joined to the
 /// program change after it. Notes, chokes and the expressions MIDI 2.0 has keep their precision.
+/// Data increment and decrement (controllers 96 and 97) stay control changes, as common
+/// translators leave them: the step a relative controller would take is the receiver's to choose.
 /// It keeps a fixed state per channel, so translating never allocates.
 #[derive(Clone, Debug, Default)]
 pub struct ToMidi2 {
