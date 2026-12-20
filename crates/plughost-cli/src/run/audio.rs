@@ -196,7 +196,7 @@ impl Callback {
             }
             Source::Played => {}
             Source::Note => {
-                let second = (self.sample_rate / self.quantum as f64) as u64;
+                let second = quanta_per_second(self.sample_rate, self.quantum);
                 let note = match self.quanta % (2 * second) {
                     0 => Some(Event::note_on(0, 0, KEY, 100)),
                     phase if phase == second => Some(Event::note_off(0, 0, KEY, 0)),
@@ -258,9 +258,20 @@ impl Callback {
     }
 }
 
+/// The whole quanta of `quantum` frames in a second at `sample_rate`, and at least one, so that a
+/// device rate below the quantum still times the note.
+fn quanta_per_second(sample_rate: f64, quantum: usize) -> u64 {
+    ((sample_rate / quantum as f64) as u64).max(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quantum_longer_than_a_second_still_times_the_note() {
+        assert_eq!(quanta_per_second(4_000.0, 8_192), 1);
+    }
 
     #[test]
     fn the_control_loop_is_woken_once_each_time_a_resynchronization_is_asked() {

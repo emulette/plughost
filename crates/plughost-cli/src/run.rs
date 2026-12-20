@@ -62,6 +62,9 @@ const DRAIN: Duration = Duration::from_millis(50);
 /// Room for a line from the standard input and a resynchronization: the loop takes each as it
 /// comes, and one that finds no room is taken up by the loop's next check.
 const WAKES: usize = 2;
+/// The largest `--quantum`, in frames, which the callback's buffers are reserved for: as long as
+/// the longest buffers audio devices are commonly asked for.
+const MAX_QUANTUM: u32 = 8192;
 
 /// What wakes the control loop before its next check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,9 +110,13 @@ pub struct Arguments {
     /// the current directory by default
     #[arg(long, value_name = "FILE")]
     state: Option<PathBuf>,
-    /// Frames per callback asked of the device
-    #[arg(long, default_value_t = 256)]
-    quantum: usize,
+    /// Frames per callback asked of the device, up to 8192
+    #[arg(
+        long,
+        default_value_t = 256,
+        value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_QUANTUM))
+    )]
+    quantum: u32,
     /// The plugin's main output layout, and an effect's input layout, such as `mono`, `stereo`
     /// or `surround51`. The device plays its first channels, as many as it has, and silence on
     /// any more
@@ -342,7 +349,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
     let rate = device_config.sample_rate();
     let channels = usize::from(device_config.channels());
     let mut stream_config = device_config.config();
-    let mut quantum = arguments.quantum;
+    let mut quantum = arguments.quantum as usize;
     // The device calls back with sizes in this range only; WASAPI's shared mode has one, its
     // period.
     if let cpal::SupportedBufferSize::Range { min, max } = *device_config.buffer_size() {

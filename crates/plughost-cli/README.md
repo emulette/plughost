@@ -249,7 +249,7 @@ channel.
 | `--class <ID>` | Class to play | the first class |
 | `--input <file.wav>` | Input for an effect | a tone |
 | `--state <file>` | State file to restore and save | `<class ID>.plughost-state` in the current directory |
-| `--quantum <frames>` | Frames per callback asked of the device, kept within the range of sizes the device takes when it gives one | 256 |
+| `--quantum <frames>` | Frames per callback asked of the device, from 1 to 8192, kept within the range of sizes the device takes when it gives one | 256 |
 | `--layout <name>` | The plugin's main output layout, and an effect's input layout, by the names `render --layout` takes | `stereo` |
 | `--no-editor` | Play without opening the editor | |
 | `--keep-in-front` | macOS: keep the editor and its plugin's windows in front of other apps' windows, so an editor that stops drawing while covered draws on; not with `--no-editor` | |
