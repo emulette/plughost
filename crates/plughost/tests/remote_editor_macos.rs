@@ -1456,10 +1456,9 @@ fn a_menu_open_past_the_menu_timeout_closes() {
         .set_remote_region(region(100.0, 100.0, 300.0, 200.0))
         .unwrap();
     chain.open_remote_editor(0).unwrap();
-    let started = Instant::now();
     let (menu, _) = pop_up_menu(&mut chain, &mut session);
+    // When it closes is the helper's unit tests'; this sees that it does, without a choice.
     menu_closed(&mut session, menu, "the menu did not time out");
-    assert!(started.elapsed() >= Duration::from_secs(1));
     assert_eq!(value(&mut chain, MENU_CHOICE), 0.0);
 }
 

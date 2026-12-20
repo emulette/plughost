@@ -295,16 +295,21 @@ pub fn set_timeout(timeout: Duration) {
 
 /// Closes the menus open past the timeout.
 pub fn expire() {
-    let timeout = TIMEOUT.get();
+    let (timeout, now) = (TIMEOUT.get(), Instant::now());
     let expired: Vec<_> = OPEN.with_borrow(|open| {
         open.iter()
-            .filter(|open| open.opened.elapsed() > timeout)
+            .filter(|open| past(open.opened, now, timeout))
             .map(|open| open.menu.clone())
             .collect()
     });
     for menu in expired {
         menu.cancelTracking();
     }
+}
+
+/// Whether a menu opened at `opened` has been open longer than `timeout` at `now`.
+fn past(opened: Instant, now: Instant, timeout: Duration) -> bool {
+    now.saturating_duration_since(opened) > timeout
 }
 
 /// Tells a new session the open menus it was told; the others are told as their windows show.
@@ -316,5 +321,24 @@ pub fn tell_all() {
     });
     for (id, menu, frame) in open {
         session::notify(Notice::menu_opened(id, items(&menu, 0), frame));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_menu_expires_only_once_open_longer_than_the_timeout() {
+        let opened = Instant::now();
+        let timeout = Duration::from_secs(1);
+        assert!(!past(opened, opened + timeout, timeout));
+        assert!(past(
+            opened,
+            opened + timeout + Duration::from_nanos(1),
+            timeout
+        ));
+        // A clock read before the menu opened is not past it.
+        assert!(!past(opened + timeout * 2, opened, timeout));
     }
 }
