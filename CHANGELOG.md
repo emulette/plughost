@@ -11,6 +11,10 @@ Upgrading from 0.5.0:
 
 - Rebuild the helper (protocol 61). A helper of an earlier version, which takes other arguments, ends before it greets the application, so it is reported as `Error::Crashed`, not `Error::ProtocolVersion`.
 
+### Changed
+
+- `plughost-formats` builds `libloading` and `objc2-core-foundation` only with the formats that use them, where every build did: an application that turns off the `vst3` and `au` features no longer builds them.
+
 ### Fixed
 
 - A CLAP plugin's mono or stereo audio port that leaves its type unset, as CLAP allows for a port that carries any audio, has the layout its channel count gives, where it had none and preparing it with a layout failed, including in `plughost check`, `render` and `run`.
