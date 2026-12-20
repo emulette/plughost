@@ -139,8 +139,11 @@ pub enum EventData<'a> {
     /// modulation, which every other note keeps. The parameter belongs to the plugin that
     /// receives the event, and must take changes of notes addressed this way
     /// ([`ParameterInfo::note_change_value`](crate::ParameterInfo::note_change_value));
-    /// processing fails with [`InputError::NotPerNote`](crate::InputError::NotPerNote) where it
-    /// does not, and with a VST3 plugin or an Audio Unit, which have no such parameters.
+    /// processing fails with the error that gives where it does not, among them
+    /// [`InputError::NotPerNote`](crate::InputError::NotPerNote), as for every parameter of a
+    /// VST3 plugin or an Audio Unit, and with
+    /// [`InputError::UnknownParameter`](crate::InputError::UnknownParameter) for a parameter the
+    /// plugin does not have.
     NoteParameter(NoteParameter),
 }
 

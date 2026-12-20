@@ -114,6 +114,19 @@ fn registered_controllers_join_their_selection_and_data_entry() {
         assignable,
         [midi2(ASSIGNABLE, 1, 3, 9, scale_up(127 << 7, 14, 32))]
     );
+    // The index may come before the bank, and a new selection does not take the last one's
+    // coarse data entry.
+    for bytes in [[0xB2, 100, 1], [0xB2, 101, 0]] {
+        assert!(packets(&mut translator, EventData::Midi(bytes)).is_empty());
+    }
+    let reversed = packets(&mut translator, EventData::Midi([0xB2, 6, 12]));
+    assert_eq!(
+        reversed,
+        [midi2(REGISTERED, 2, 0, 1, scale_up(12 << 7, 14, 32))]
+    );
+    assert!(packets(&mut translator, EventData::Midi([0xB2, 100, 2])).is_empty());
+    let fine_only = packets(&mut translator, EventData::Midi([0xB2, 38, 5]));
+    assert_eq!(fine_only, [midi2(REGISTERED, 2, 0, 2, scale_up(5, 14, 32))]);
     // The null selection ends it, and data entry is a controller again.
     for bytes in [[0xB0, 101, 127], [0xB0, 100, 127]] {
         assert!(packets(&mut translator, EventData::Midi(bytes)).is_empty());

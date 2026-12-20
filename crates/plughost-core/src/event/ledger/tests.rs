@@ -142,6 +142,16 @@ fn packets_hold_notes_on_their_group_and_release_them_there() {
     ledger.record(&Event::new(0, EventData::Ump([0x4281_4000, 0, 0, 0])));
     ledger.record(&Event::new(0, EventData::Ump([0x40B0_7B00, 0, 0, 0])));
     assert_eq!(ledger.owed(), 1);
+    // A packet of a key past 127, which no validated event has, holds nothing.
+    ledger.record(&Event::new(
+        0,
+        EventData::Ump([0x4190_C800, u32::MAX, 0, 0]),
+    ));
+    ledger.record(&Event::new(
+        0,
+        EventData::Ump([0x4090_C800, u32::MAX, 0, 0]),
+    ));
+    assert_eq!(ledger.owed(), 1);
     let mut other = NoteLedger::new();
     other.absorb(&mut ledger);
     assert_eq!(other.owed(), 1);

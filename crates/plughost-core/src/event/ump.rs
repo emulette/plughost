@@ -36,7 +36,7 @@ const SYSEX_START: u8 = 0x1;
 const SYSEX_CONTINUE: u8 = 0x2;
 const SYSEX_END: u8 = 0x3;
 /// The system exclusive bytes one 64-bit data message carries at most.
-const SYSEX_PACKET_BYTES: usize = 6;
+pub const SYSEX_PACKET_BYTES: usize = 6;
 
 /// The bit of a MIDI 2.0 program change's option flags that says its bank is valid.
 const BANK_VALID: u8 = 1;
@@ -144,6 +144,11 @@ pub(super) fn is_valid(words: &[u32; 4]) -> bool {
 /// `value` of `from` bits scaled up to `to` bits by the specification's min-center-max scaling:
 /// 0 stays 0, the center stays the center, and the largest value becomes the largest, with the
 /// values above the center spread evenly up to it.
+///
+/// # Panics
+///
+/// Where `from` is 0, `to` is less than `from`, or `to - from` is 32 or more: the widths of
+/// MIDI's values are constants, from 7 to 32 bits.
 #[must_use]
 pub fn scale_up(value: u32, from: u32, to: u32) -> u32 {
     let shift = to - from;
@@ -315,8 +320,10 @@ fn unsigned(value: f64, bits: u32) -> u32 {
 /// selected.
 #[derive(Clone, Copy, Debug, Default)]
 struct Channel {
-    /// Whether the selection is of an assignable controller, its bank, and its index once given.
-    selection: Option<(bool, u8, Option<u8>)>,
+    /// Whether the selection is of an assignable controller, and its bank and index as each is
+    /// given, in either order.
+    selection: Option<(bool, Option<u8>, Option<u8>)>,
+    /// The last coarse data entry for the selection, 0 until one comes.
     data_entry: u8,
     bank: Option<(u8, u8)>,
 }
@@ -416,23 +423,27 @@ impl ToMidi2 {
                 BANK_SELECT_FINE => {
                     state.bank = Some((state.bank.map_or(0, |bank| bank.0), second));
                 }
-                REGISTERED_BANK | ASSIGNABLE_BANK => {
-                    state.selection = Some((first == ASSIGNABLE_BANK, second, None));
-                }
-                REGISTERED_INDEX | ASSIGNABLE_INDEX => {
-                    let assignable = first == ASSIGNABLE_INDEX;
-                    state.selection = match state.selection {
-                        Some((kind, bank, _))
-                            if kind == assignable
-                                && !(bank == NULL_SELECTION && second == NULL_SELECTION) =>
-                        {
-                            Some((kind, bank, Some(second)))
-                        }
-                        _ => None,
+                REGISTERED_BANK | ASSIGNABLE_BANK | REGISTERED_INDEX | ASSIGNABLE_INDEX => {
+                    let assignable = matches!(first, ASSIGNABLE_BANK | ASSIGNABLE_INDEX);
+                    // A selection of the other kind starts over; one of the same kind keeps the
+                    // half it does not give.
+                    let (mut bank, mut index) = match state.selection {
+                        Some((kind, bank, index)) if kind == assignable => (bank, index),
+                        _ => (None, None),
                     };
+                    if matches!(first, REGISTERED_BANK | ASSIGNABLE_BANK) {
+                        bank = Some(second);
+                    } else {
+                        index = Some(second);
+                    }
+                    state.selection = match (bank, index) {
+                        (Some(NULL_SELECTION), Some(NULL_SELECTION)) => None,
+                        _ => Some((assignable, bank, index)),
+                    };
+                    state.data_entry = 0;
                 }
                 DATA_ENTRY | DATA_ENTRY_FINE => match state.selection {
-                    Some((assignable, bank, Some(index))) => {
+                    Some((assignable, Some(bank), Some(index))) => {
                         // Each data entry gives the whole value, a coarse one with the fine part 0
                         // so that a sender that gives only the coarse one is heard, and a fine one
                         // with the last coarse one.

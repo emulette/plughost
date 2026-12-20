@@ -65,8 +65,8 @@ pub mod internal {
     pub use crate::channel_views::ChannelViews;
     pub use crate::diagnostics::DiagnosticBuffer;
     pub use crate::event::ump::{
-        Midi1, PER_NOTE_BEND_SEMITONES, ToMidi2, scale_up, to_midi1, to_note_event, ump_group,
-        ump_words,
+        Midi1, PER_NOTE_BEND_SEMITONES, SYSEX_PACKET_BYTES, ToMidi2, scale_up, to_midi1,
+        to_note_event, ump_group, ump_words,
     };
     pub use crate::event::{NoteLedger, midi_length, sent_events, validate_event_budget};
     pub use crate::parameter::{

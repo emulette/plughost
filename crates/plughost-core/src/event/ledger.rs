@@ -492,13 +492,14 @@ fn change(event: &Event<'_>) -> Option<Change> {
 fn message_change(group: u8, message: Message) -> Option<Change> {
     let form = if group == 0 { Form::Midi } else { Form::Ump };
     match message {
-        Message::NoteOn { channel, key, .. } => Some(Change::On {
+        // A key past 127 is no key: only an event no one validated has one.
+        Message::NoteOn { channel, key, .. } if valid(channel, key) => Some(Change::On {
             form,
             group,
             channel,
             key,
         }),
-        Message::NoteOff { channel, key, .. } => Some(Change::Off {
+        Message::NoteOff { channel, key, .. } if valid(channel, key) => Some(Change::Off {
             form,
             group,
             channel,
