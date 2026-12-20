@@ -18,6 +18,12 @@ use crate::{Exit, ToolError};
 
 const EXTENSION: &str = "plughost-state";
 
+/// The state in the state file at `path`.
+pub fn read(path: &Path) -> Result<PluginState, ToolError> {
+    let bytes = std::fs::read(path).map_err(|error| ToolError::new(STATE_READ, &error))?;
+    PluginState::from_bytes(&bytes).map_err(|error| ToolError::new(STATE_READ, &error))
+}
+
 /// `<class ID>.plughost-state` in the current directory, with characters a file name may not
 /// have replaced.
 pub fn default_path(info: &PluginInfo) -> PathBuf {

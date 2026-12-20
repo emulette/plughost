@@ -62,7 +62,11 @@ pub struct Arguments {
 }
 
 pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
-    let state = arguments.state.as_deref().map(read_state).transpose()?;
+    let state = arguments
+        .state
+        .as_deref()
+        .map(crate::state::read)
+        .transpose()?;
     let timeout = arguments.timeout.map(Duration::from_secs);
     let discovery = discover(
         helper,
@@ -162,7 +166,7 @@ fn comparison(
         .collect::<Result<Vec<_>, _>>()?;
     let mut states: Vec<PluginState> = Vec::new();
     for path in &arguments.compare_state {
-        let state = read_state(path)?;
+        let state = crate::state::read(path)?;
         let refused =
             |message: &str| Err(ToolError::message(format!("{message}: {}", path.display())));
         if !classes
@@ -204,11 +208,6 @@ fn compared_class(
 struct Comparison<'a> {
     classes: &'a [(PluginRef, PluginInfo)],
     states: &'a [PluginState],
-}
-
-fn read_state(path: &Path) -> Result<PluginState, ToolError> {
-    let bytes = std::fs::read(path).map_err(|error| ToolError::new(errors::STATE_READ, &error))?;
-    PluginState::from_bytes(&bytes).map_err(|error| ToolError::new(errors::STATE_READ, &error))
 }
 
 fn item(name: &'static str, sample_rate: Option<f64>, status: Status, detail: String) -> Item {
