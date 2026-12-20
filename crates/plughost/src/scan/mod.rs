@@ -42,7 +42,8 @@ pub enum ScanOutcome {
     Skipped,
     /// Excluded by the caller's policy, including during retry. Cached results are preserved.
     Blocked,
-    /// The binary does not contain the helper's architecture; it was not loaded.
+    /// The binary does not contain the helper's architecture, or, on Windows, a bundle folder has
+    /// binaries only in other architectures' folders; it was not loaded.
     UnsupportedArchitecture,
     /// There is no binary, for example the remains of an interrupted install.
     InvalidBundle,
@@ -596,10 +597,21 @@ impl Scanner {
             );
         }
         let Some(executable) = bundle::executable(path) else {
-            return (
-                scan(ScanOutcome::InvalidBundle, Source::Inspected, 0, false),
-                None,
-            );
+            // A bundle built only for other architectures cannot run here, which is no fault of
+            // the bundle. Only the host's folder is loaded, so a binary in another does not run
+            // here whatever its header says: an ARM64EC binary's header names x64.
+            #[cfg(target_os = "windows")]
+            let outcome = if bundle::other_architectures(path)
+                .iter()
+                .any(|binary| !matches!(bundle::inspect(binary), Inspection::Invalid))
+            {
+                ScanOutcome::UnsupportedArchitecture
+            } else {
+                ScanOutcome::InvalidBundle
+            };
+            #[cfg(not(target_os = "windows"))]
+            let outcome = ScanOutcome::InvalidBundle;
+            return (scan(outcome, Source::Inspected, 0, false), None);
         };
         let fingerprint = bundle::fingerprint(path, &executable);
         let unchanged = cached.filter(|entry| entry.fingerprint == fingerprint);

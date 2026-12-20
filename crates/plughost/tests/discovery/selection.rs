@@ -152,6 +152,50 @@ fn allow_only_selection_keeps_unselected_modules_unloaded() {
     assert!(matches!(catalog.audio_units, ScanOutcome::Found(ref items) if items.is_empty()));
 }
 
+#[cfg(target_os = "windows")]
+#[test]
+fn a_bundle_only_for_other_architectures_is_unsupported_rather_than_invalid() {
+    let directory = tempfile::tempdir().unwrap();
+    // A PE header: the `MZ` stub, the PE header's offset, and the machine.
+    let pe = |machine: u16| {
+        let mut header = vec![0; 0x80];
+        header[..2].copy_from_slice(b"MZ");
+        header[0x3C..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        header[0x40..0x44].copy_from_slice(b"PE\0\0");
+        header[0x44..0x46].copy_from_slice(&machine.to_le_bytes());
+        header
+    };
+    // An ARM64EC binary's header names x64, but it is not in the folder the host loads.
+    for (name, folder, binary) in [
+        ("arm64.vst3", "arm64-win", pe(0xAA64)),
+        ("arm64ec.vst3", "arm64ec-win", pe(0x8664)),
+        ("text.vst3", "arm64-win", b"not a binary".to_vec()),
+    ] {
+        let folder = directory.path().join(name).join("Contents").join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(name), binary).unwrap();
+    }
+    let scanner = Scanner::new(
+        &directory.path().join("no helper"),
+        &directory.path().join("cache.json"),
+    )
+    .directories(vec![directory.path().to_owned()]);
+    let outcomes: Vec<_> = scanner
+        .discover()
+        .bundles
+        .into_iter()
+        .map(|scan| scan.outcome)
+        .collect();
+    assert_eq!(
+        outcomes,
+        [
+            ScanOutcome::UnsupportedArchitecture,
+            ScanOutcome::UnsupportedArchitecture,
+            ScanOutcome::InvalidBundle
+        ]
+    );
+}
+
 #[test]
 #[ignore = "needs helper and routing VST3 fixture"]
 fn file_changes_invalidate_native_results_without_rewriting_discovery_cache() {

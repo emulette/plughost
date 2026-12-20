@@ -111,6 +111,27 @@ pub fn executable(bundle: &Path) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+/// The binaries of a bundle folder in architecture folders other than the host's: each
+/// `Contents/<architecture>-win/<bundle name>` that is a file, by folder name.
+#[cfg(target_os = "windows")]
+pub fn other_architectures(bundle: &Path) -> Vec<PathBuf> {
+    let (Some(name), Ok(entries)) = (bundle.file_name(), fs::read_dir(bundle.join("Contents")))
+    else {
+        return Vec::new();
+    };
+    let mut folders: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| {
+            let folder = entry.file_name();
+            folder != "x86_64-win" && folder.to_string_lossy().ends_with("-win")
+        })
+        .map(|entry| entry.path().join(name))
+        .collect();
+    folders.retain(|binary| binary.is_file());
+    folders.sort();
+    folders
+}
+
 /// Architectures are identified by their Mach-O CPU type or PE machine type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Architecture {

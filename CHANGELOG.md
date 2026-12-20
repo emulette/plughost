@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - A remote sender whose shared-secret TURN provider is `valid` for as long as a `Duration` holds gives credentials, where each token's request panicked.
 - `Chain::insert_slot`, `replace_slot`, `remove_slot` and `move_slot` fail with `Error::Protocol` when the helper answers with another number of plugins than the slots the change leaves, where the chain took that list and `Chain::plugins` no longer matched its slots.
 - A version 2 Audio Unit that reports the size of its Cocoa view information as other than whole pointers, or as naming more than 16 view classes, is asked for as much as the host's buffer holds, where it was asked for the size it reported and could write past the buffer.
+- On Windows, a bundle folder with binaries only in other architectures' folders, such as `Contents/arm64-win`, is `ScanOutcome::UnsupportedArchitecture` (`unsupported_architecture` in `plughost scan --json`), where it was `ScanOutcome::InvalidBundle`. One with no readable binary there stays `InvalidBundle`.
 
 ### Security
 
