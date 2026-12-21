@@ -98,6 +98,8 @@ mod mapping_probe;
 #[cfg(target_os = "macos")]
 mod metal_layer;
 mod midi_learn;
+#[path = "../../module_stem.rs"]
+mod module_stem;
 mod program_data;
 mod remote_controls;
 mod stall;

@@ -4,7 +4,6 @@ pub const REACTIVATE_STATE: &str = "test state rejected as the instance activate
 pub const UNRECOVERABLE_STATE: &str = "the unrecoverable test plugin restores no state";
 pub const FIRST_START: &str = "test processor rejects its first start";
 pub const DESCENDANT: &str = "could not start the lifetime test descendant";
-pub const MODULE_PATH: &str = "could not find the path of the loaded test plugin module";
 pub const UNKNOWN_VARIANT: &str =
     "the test plugin module is not named after one of its variants, plughost-test-<variant>";
 #[cfg(target_os = "macos")]

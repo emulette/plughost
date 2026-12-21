@@ -37,6 +37,8 @@
 //! without one output -1 meanwhile.
 mod clap;
 mod errors;
+#[path = "../../module_stem.rs"]
+mod module_stem;
 mod vst;
 #[path = "../../vst3_enums.rs"]
 mod vst3_enums;

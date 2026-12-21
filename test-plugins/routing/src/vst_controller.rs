@@ -42,11 +42,7 @@ impl Controller {
 /// The name of the module this copy of the fixture was loaded from, without its extension.
 fn module_stem() -> &'static str {
     static STEM: OnceLock<String> = OnceLock::new();
-    STEM.get_or_init(|| {
-        std::path::Path::new(&module_path())
-            .file_stem()
-            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
-    })
+    STEM.get_or_init(crate::module_stem::module_stem)
 }
 
 /// Whether this copy of the fixture is the `routing-strict` bundle.
@@ -64,45 +60,6 @@ pub(super) fn no_controller() -> bool {
 /// between the points of its queue, as VST3 lets a plugin, rather than stepping at each point.
 pub(super) fn ramps() -> bool {
     module_stem() == "plughost-test-routing-ramps"
-}
-
-#[cfg(target_os = "macos")]
-fn module_path() -> String {
-    // SAFETY: `dladdr` fills `info` for an address inside this loaded image, and `dli_fname` is a
-    // NUL-terminated path that stays valid while the image is loaded.
-    unsafe {
-        let mut info = std::mem::zeroed::<libc::Dl_info>();
-        assert_ne!(
-            libc::dladdr(module_stem as *const std::ffi::c_void, &mut info),
-            0,
-            "{}",
-            crate::errors::MODULE_PATH
-        );
-        std::ffi::CStr::from_ptr(info.dli_fname)
-            .to_string_lossy()
-            .into_owned()
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn module_path() -> String {
-    use windows_sys::Win32::System::LibraryLoader::{
-        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        GetModuleFileNameW, GetModuleHandleExW,
-    };
-    let mut path = [0u16; 1024];
-    // SAFETY: the address is inside this module, and the buffer length is passed along.
-    let length = unsafe {
-        let mut module = std::ptr::null_mut();
-        let found = GetModuleHandleExW(
-            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            module_stem as *const u16,
-            &mut module,
-        );
-        assert_ne!(found, 0, "{}", crate::errors::MODULE_PATH);
-        GetModuleFileNameW(module, path.as_mut_ptr(), path.len() as u32) as usize
-    };
-    String::from_utf16_lossy(&path[..length])
 }
 impl Class for Controller {
     type Interfaces = (

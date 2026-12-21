@@ -377,59 +377,11 @@ impl Variant {
 pub fn variant() -> Variant {
     static VARIANT: OnceLock<Variant> = OnceLock::new();
     *VARIANT.get_or_init(|| {
-        let module = module_file_stem();
+        let module = crate::module_stem::module_stem();
         VARIANTS
             .iter()
             .find(|entry| entry.1 == module)
             .expect(errors::UNKNOWN_VARIANT)
             .0
     })
-}
-
-#[cfg(target_os = "macos")]
-fn module_file_stem() -> String {
-    // SAFETY: `dladdr` fills `info` for an address inside this loaded image, and `dli_fname` is a
-    // NUL-terminated path that stays valid while the image is loaded.
-    let path = unsafe {
-        let mut info = std::mem::zeroed::<libc::Dl_info>();
-        assert_ne!(
-            libc::dladdr(variant as *const std::ffi::c_void, &mut info),
-            0,
-            "{}",
-            errors::MODULE_PATH
-        );
-        std::ffi::CStr::from_ptr(info.dli_fname)
-            .to_string_lossy()
-            .into_owned()
-    };
-    file_stem(&path)
-}
-
-#[cfg(target_os = "windows")]
-fn module_file_stem() -> String {
-    use windows_sys::Win32::System::LibraryLoader::{
-        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        GetModuleFileNameW, GetModuleHandleExW,
-    };
-    let mut path = [0u16; 1024];
-    // SAFETY: the address is inside this module, and the buffer length is passed along.
-    let length = unsafe {
-        let mut module = std::ptr::null_mut();
-        let found = GetModuleHandleExW(
-            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            variant as *const u16,
-            &mut module,
-        );
-        assert_ne!(found, 0, "{}", errors::MODULE_PATH);
-        GetModuleFileNameW(module, path.as_mut_ptr(), path.len() as u32) as usize
-    };
-    file_stem(&String::from_utf16_lossy(&path[..length]))
-}
-
-fn file_stem(path: &str) -> String {
-    std::path::Path::new(path)
-        .file_stem()
-        .expect(errors::MODULE_PATH)
-        .to_string_lossy()
-        .into_owned()
 }
