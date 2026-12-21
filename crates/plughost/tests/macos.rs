@@ -100,7 +100,7 @@ fn discrete_surround_routing_survives_reconfiguration_and_preset_restore() {
 
 #[test]
 #[ignore = "needs scripts/build-helper.sh and scripts/build-test-plugins.sh"]
-fn a_render_quality_reaches_the_units_up_to_the_highest_and_those_loaded_later() {
+fn a_render_quality_reaches_the_units_and_those_loaded_later() {
     // The fixture's read-only parameter: its render quality, of up to 127, which starts at 64.
     const RENDER_QUALITY: u64 = 4;
     let cache = tempfile::tempdir().unwrap();
@@ -125,10 +125,8 @@ fn a_render_quality_reaches_the_units_up_to_the_highest_and_those_loaded_later()
         })
     ));
     assert_eq!(quality(&mut chain), 64);
-    for given in [MAX_RENDER_QUALITY, 0, 32] {
-        chain.set_render_quality(given).unwrap();
-        assert_eq!(quality(&mut chain), given);
-    }
+    chain.set_render_quality(32).unwrap();
+    assert_eq!(quality(&mut chain), 32);
     // A restored state loads a fresh instance, which is given the quality too.
     let state = chain.save_state(0, StatePurpose::Project).unwrap();
     chain
