@@ -177,11 +177,19 @@ fn notes_and_expressions_keep_their_precision_in_midi_2_0() {
         to_note_event(&on[0]),
         Some(EventData::NoteOn(Note::new(3, 64, 32768.0 / 65535.0)))
     );
-    // A note on of velocity 0 is still a note on, as quiet as one can be; a note off keeps 0.
-    let quiet = midi2(NOTE_ON, 3, 64, 0, 0);
+    // A note on of velocity 0 is still a note on, and no note on is quieter than MIDI 1.0's
+    // velocity 1, which a plugin reading 7 bits still takes as a note on; a note off keeps 0.
+    for velocity in [0, 1, 0x0200] {
+        let quiet = midi2(NOTE_ON, 3, 64, 0, velocity << 16);
+        assert_eq!(
+            to_note_event(&quiet),
+            Some(EventData::NoteOn(Note::new(3, 64, 1.0 / 127.0)))
+        );
+    }
+    let louder = midi2(NOTE_ON, 3, 64, 0, 0x0300 << 16);
     assert_eq!(
-        to_note_event(&quiet),
-        Some(EventData::NoteOn(Note::new(3, 64, 1.0 / 65535.0)))
+        to_note_event(&louder),
+        Some(EventData::NoteOn(Note::new(3, 64, 768.0 / 65535.0)))
     );
     let off = midi2(NOTE_OFF, 3, 64, 0, 0);
     assert_eq!(

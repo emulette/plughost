@@ -252,11 +252,18 @@ pub fn to_midi1(words: &[u32; 4], mut emit: impl FnMut(Midi1<'_>)) -> bool {
     true
 }
 
+/// The least velocity of a note on a MIDI 2.0 packet becomes: MIDI 1.0's velocity 1. MIDI 2.0
+/// keeps a note on of velocity 0 a note on, and its MIDI 1.0 form, as the specification
+/// translates it, has velocity 1 for every velocity below 1/128 of the range. Plugins commonly
+/// read a note's velocity in MIDI 1.0's 7 bits, rounding down, and take velocity 0 as a note off,
+/// so a quieter note on would end the note it starts.
+const LEAST_NOTE_ON_VELOCITY: f64 = 1.0 / 127.0;
+
 /// The note event or note expression a MIDI 2.0 per-note message of group 0 is, for a port that
-/// takes note events: a note on or off, a note on of velocity 0 at the least velocity 16 bits
-/// give, as MIDI 2.0 keeps it a note on and its MIDI 1.0 form is velocity 1, poly pressure, a per-note pitch bend as tuning across
-/// [`PER_NOTE_BEND_SEMITONES`], and the registered per-note controllers of pan (10), expression
-/// (11) and brightness (74). `None` for other packets.
+/// takes note events: a note on or off, a note on no quieter than MIDI 1.0's velocity 1, poly
+/// pressure, a per-note pitch bend as tuning across [`PER_NOTE_BEND_SEMITONES`], and the
+/// registered per-note controllers of pan (10), expression (11) and brightness (74). `None` for
+/// other packets.
 #[must_use]
 pub fn to_note_event(words: &[u32; 4]) -> Option<EventData<'static>> {
     if message_type(words) != MIDI2 || ump_group(words) != 0 {
@@ -272,8 +279,12 @@ pub fn to_note_event(words: &[u32; 4]) -> Option<EventData<'static>> {
     };
     match status(words) >> 4 {
         opcode @ (NOTE_ON | NOTE_OFF) => {
-            let velocity = (data >> 16).max(u32::from(opcode == NOTE_ON));
-            let velocity = f64::from(velocity) / f64::from(u16::MAX);
+            let velocity = f64::from(data >> 16) / f64::from(u16::MAX);
+            let velocity = if opcode == NOTE_ON {
+                velocity.max(LEAST_NOTE_ON_VELOCITY)
+            } else {
+                velocity
+            };
             let note = Note::new(channel, key, velocity);
             Some(if opcode == NOTE_ON {
                 EventData::NoteOn(note)
