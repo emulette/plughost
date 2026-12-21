@@ -6,7 +6,7 @@ use super::wav::Reader;
 
 /// Reads a RIFF or RF64 WAV file's header and every frame through the production reader, and
 /// returns the frames its header gives and the frames read; `None` for a file it refuses.
-pub(crate) fn wav(bytes: &[u8]) -> Option<(u64, u64)> {
+pub fn wav(bytes: &[u8]) -> Option<(u64, u64)> {
     let mut reader = Reader::new(Cursor::new(bytes)).ok()?;
     let mut planar = vec![Vec::new(); reader.channels()];
     let mut read = 0;
