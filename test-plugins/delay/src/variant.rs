@@ -59,7 +59,9 @@ pub enum Variant {
     LateState,
 }
 
-/// Module file name (without extension), class ID suffix, and plugin name of each variant.
+/// Module file name (without extension), class ID suffix, and plugin name of each variant. The
+/// build scripts copy the binary under each module name, read from this table: keep each name
+/// a string literal on a line of its own.
 const VARIANTS: [(Variant, &str, u32, &str); 49] = [
     (
         Variant::Delay,

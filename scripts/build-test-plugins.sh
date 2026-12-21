@@ -38,13 +38,8 @@ PLIST
 }
 
 cargo build --release --locked -p plughost-test-delay --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
-for variant in delay crash-in-process hang-in-process crash-on-scan hang-on-scan noop-reset \
-    latency-overflow large-state stall-main-thread arrangement-false editor restart-on-activate \
-    timers latency-change thread-check start-failure flush-request mpe-ports context-required mapping-probe \
-    crash-on-destroy no-factory slow-unload stall-in-process stall-in-state float-mode slow-load reset-failure \
-    meters transport slow-process repaint hot resizable refuse-writes unrecoverable midi-learn \
-    busy-process support-folder square subnormal-cost sleepwalk lfo semantics track-info modulation \
-    thread-pool compatibility late-state; do
+# The variants are the module names of the table in the fixture's src/variant.rs.
+for variant in $(sed -n 's/^ *"plughost-test-\([a-z0-9-]*\)",$/\1/p' "$root/test-plugins/delay/src/variant.rs"); do
     for extension in vst3 clap; do
         package "$root/target/release/libplughost_test_delay.dylib" "plughost-test-$variant" "$extension"
     done
