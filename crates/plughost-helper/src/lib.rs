@@ -1,26 +1,4 @@
-//! Helper process that loads and runs plugins for plughost.
-//!
-//! Applications build a small executable whose `main` calls [`run`], ship it with the same
-//! plughost version, and pass its path to the plughost crate. The application starts the helper
-//! with `<mode> <socket name> <parent pid>`, the mode being `scan`, `host`, or on macOS `remote`
-//! for remote editors, and puts the token the helper greets it with first on its standard input;
-//! the helper connects back for control messages and completion notifications. PCM and events use
-//! prepared shared memory. On Unix, host and remote startup takes a handle-transfer socket from
-//! stdin and restores null stdin before loading plugins.
-//! Standard output remains available to plugins and is never used for protocol messages.
-//!
-//! An executable can also be the helper itself, as the `plughost` command-line tool is: its
-//! `main` calls [`run`] when [`started_as_helper`] says the application started it, and does its
-//! own work otherwise.
-//!
-//! An IPC thread receives requests and passes audio blocks to a processing thread, so a main
-//! thread held up by a plugin (a modal dialog, a window being dragged) does not stall audio. The
-//! processing thread owns the chain's processing state and also makes the audio-thread calls
-//! plugins need between blocks. The main thread makes every other plugin call, runs the editors,
-//! and runs the OS event loop between requests, since plugins' dialogs, timers, and editors
-//! depend on it. Both threads record the slot they are calling in the application's activity
-//! mapping.
-
+#![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
 #![warn(clippy::unwrap_used)]
 

@@ -33,4 +33,32 @@ allocates nothing and makes no system call through them. A message that finds a 
 dropped and counted. Messages are channel messages and system common and real-time messages of up
 to three bytes; system exclusive messages are not carried.
 
+## Playing input in a callback
+
+```rust,no_run
+use std::time::Instant;
+
+use plughost_device::{MidiInput, quantum_offset};
+
+fn main() -> Result<(), plughost_device::Error> {
+    let (_input, mut receiver) = MidiInput::open("Keyboard")?;
+    let (quantum, sample_rate) = (256, 48_000.0);
+    let mut previous: Option<Instant> = None;
+    // The audio callback, once a quantum:
+    let mut callback = move || {
+        let start = Instant::now();
+        while let Some(message) = receiver.pop_before(start) {
+            let offset = previous.map_or(0, |previous| {
+                quantum_offset(message.arrival(), previous, quantum, sample_rate)
+            });
+            // Hand the message's bytes at `offset` to what the callback processes.
+            let _ = (message.bytes(), offset);
+        }
+        previous = Some(start);
+    };
+    callback();
+    Ok(())
+}
+```
+
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.
