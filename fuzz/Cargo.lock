@@ -631,6 +631,7 @@ dependencies = [
  "objc2-core-audio",
  "objc2-core-audio-types",
  "objc2-core-foundation",
+ "objc2-core-midi",
  "objc2-foundation",
 ]
 
@@ -696,6 +697,17 @@ dependencies = [
  "dispatch2",
  "libc",
  "objc2",
+]
+
+[[package]]
+name = "objc2-core-midi"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f171af1a0d1762fb4ca116a58a584cf0238f7b02e9cf7af08a10755424c15950"
+dependencies = [
+ "bitflags",
+ "objc2",
+ "objc2-core-foundation",
 ]
 
 [[package]]
@@ -774,6 +786,7 @@ dependencies = [
  "objc2-core-audio-kit",
  "objc2-core-audio-types",
  "objc2-core-foundation",
+ "objc2-core-midi",
  "objc2-foundation",
  "plughost-core",
  "vst3",
