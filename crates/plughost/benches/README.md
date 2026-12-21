@@ -62,8 +62,9 @@ resynchronized, and the CPU and memory of the application and the helper. The ti
 the machine, its power settings and what else runs on it, so the benchmark reports them and does
 not judge them: to see what a change costs, run the same options on a checkout before it and one
 after it, alternately, on the same otherwise idle machine.
-On Linux the synthetic thread and the helper run at the default priority, without realtime
-scheduling.
+On Linux the synthetic thread runs at the default priority, without a realtime policy; the
+helper's realtime worker takes one as on the other systems, `SCHED_FIFO` where `RLIMIT_RTPRIO`
+allows it and otherwise through rtkit.
 
 `--load`, `--automation`, `--control` and `--stall` add load. `--crash`, `--hang`, `--overflow`
 and `--rate-change` inject faults that the control thread recovers from, and `--reconfigure`
