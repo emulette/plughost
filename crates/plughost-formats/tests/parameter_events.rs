@@ -93,7 +93,7 @@ fn clap_flush_reports_native_gestures_dirty_and_parameter_rescans() {
 #[cfg(feature = "clap")]
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
-fn clap_process_events_preserve_order_and_bound_overflow() {
+fn clap_native_edits_come_as_a_gesture_in_order() {
     let _serial = serial();
     let mut plugin = plughost_formats::clap::Plugin::new(
         &entry(&bundle("clap")),
@@ -105,26 +105,21 @@ fn clap_process_events_preserve_order_and_bound_overflow() {
     let _ = plugin.take_parameter_events();
     let input = [0.0f32; 4];
     let (mut left, mut right) = ([0.0; 4], [0.0; 4]);
-    for _ in 0..100 {
-        plugin.set_parameter(0, 0.5).unwrap();
-        plugin
-            .processor()
-            .process_audio_f32(
-                &BlockContext::new(4),
-                &[&input, &input],
-                &mut [&mut left, &mut right],
-                &[],
-                &Events::new(),
-                &mut Events::for_block(),
-            )
-            .unwrap();
-    }
+    plugin.set_parameter(0, 0.5).unwrap();
+    plugin
+        .processor()
+        .process_audio_f32(
+            &BlockContext::new(4),
+            &[&input, &input],
+            &mut [&mut left, &mut right],
+            &[],
+            &Events::new(),
+            &mut Events::for_block(),
+        )
+        .unwrap();
     let batch = plugin.take_parameter_events();
-    assert_eq!(batch.events.len(), plughost_core::PARAMETER_EVENT_CAPACITY);
-    assert_eq!(batch.dropped, 44);
-    assert!(batch.resync_required);
     assert_eq!(
-        &batch.events[batch.events.len() - 3..],
+        batch.events.as_slice(),
         &[
             ParameterEvent::BeginEdit { id: 0 },
             ParameterEvent::Value {
