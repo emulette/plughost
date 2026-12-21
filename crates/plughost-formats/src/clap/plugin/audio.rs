@@ -4,17 +4,12 @@ use clack_extensions::ambisonic::{
 };
 use clack_extensions::audio_ports::{AudioPortInfo, AudioPortInfoBuffer};
 use clack_extensions::audio_ports_activation::SampleSize;
-use clack_extensions::audio_ports_config::AudioPortsConfigBuffer;
 use clack_extensions::configurable_audio_ports::{AudioPortRequest, AudioPortRequestDetails};
 use clack_extensions::surround::SurroundConfig;
 use plughost_core::{
-    AudioBusConfig, AudioBusInfo, AudioBusRole, AudioConfig, AudioConfiguration, AudioDirection,
-    BypassState, Support,
+    AudioBusConfig, AudioBusInfo, AudioBusRole, AudioConfig, AudioDirection, Support,
 };
 
-/// More port configurations than a plugin offers; a plugin that reports more fails to list them,
-/// as one with more ports than callers receive does.
-const MAX_AUDIO_CONFIGURATIONS: u32 = 1024;
 /// How many activations in a row may each ask for a restart before preparation fails.
 const ACTIVATIONS: usize = 10;
 /// The ambisonic format of the portable ambisonic layouts.
@@ -34,35 +29,8 @@ impl Plugin {
             .and_then(|prepared| prepared.audio_config.clone())
     }
 
-    /// The audio ports; a prepared plugin's are those it was prepared with, under the names it
-    /// gave them since.
-    pub(crate) fn audio_buses(&mut self) -> Result<Vec<AudioBusInfo>, ClapError> {
-        let names = if self
-            .shared()
-            .audio_ports_renamed
-            .swap(false, Ordering::Relaxed)
-        {
-            self.audio_port_names()?
-        } else {
-            Vec::new()
-        };
-        if let Some(prepared) = &mut lock(&self.engine).prepared {
-            for bus in &mut prepared.buses {
-                let input = bus.direction == AudioDirection::Input;
-                if let Some((.., name)) = names
-                    .iter()
-                    .find(|(direction, id, _)| (*direction, *id) == (input, bus.id))
-                {
-                    bus.name.clone_from(name);
-                }
-            }
-            return Ok(prepared.buses.clone());
-        }
-        self.read_audio_buses()
-    }
-
     /// Each audio port's direction (whether it is an input), ID and name.
-    fn audio_port_names(&mut self) -> Result<Vec<(bool, u64, String)>, ClapError> {
+    pub(super) fn audio_port_names(&mut self) -> Result<Vec<(bool, u64, String)>, ClapError> {
         let Some(extension) = self.shared().extensions().audio_ports else {
             return Ok(Vec::new());
         };
@@ -87,7 +55,7 @@ impl Plugin {
         }
         Ok(names)
     }
-    fn read_audio_buses(&mut self) -> Result<Vec<AudioBusInfo>, ClapError> {
+    pub(super) fn read_audio_buses(&mut self) -> Result<Vec<AudioBusInfo>, ClapError> {
         if self
             .shared()
             .audio_ports_reset
@@ -150,51 +118,6 @@ impl Plugin {
                 }
                 result.push(bus);
             }
-        }
-        Ok(result)
-    }
-    pub(crate) fn audio_configurations(&mut self) -> Result<Vec<AudioConfiguration>, ClapError> {
-        let extensions = self.shared().extensions();
-        // Without audio-ports-config the plugin has no configurations to select.
-        let Some(extension) = extensions.audio_config else {
-            return Ok(Vec::new());
-        };
-        // Configurations it cannot describe port by port are not listed as if they had none.
-        let info = extensions
-            .audio_config_info
-            .ok_or(ClapError::AudioUnsupported)?;
-        let handle = self.instance.plugin_handle();
-        let count = extension.count(&handle);
-        if count > MAX_AUDIO_CONFIGURATIONS {
-            return Err(ClapError::AudioMetadata);
-        }
-        let mut buffer = AudioPortsConfigBuffer::new();
-        let mut result = Vec::new();
-        for index in 0..count {
-            let config = extension
-                .get(&handle, index, &mut buffer)
-                .ok_or(ClapError::AudioMetadata)?;
-            let buses = |input: bool, count: u32| -> Result<Vec<AudioBusInfo>, ClapError> {
-                // As for the active configuration's ports.
-                if count as usize > plughost_core::MAX_AUDIO_BUSES {
-                    return Err(ClapError::AudioMetadata);
-                }
-                let mut buffer = AudioPortInfoBuffer::new();
-                let mut result = Vec::new();
-                for index in 0..count {
-                    let port = info
-                        .get(&handle, config.id, index, input, &mut buffer)
-                        .ok_or(ClapError::AudioMetadata)?;
-                    result.push(bus_info(&port, index, input));
-                }
-                Ok(result)
-            };
-            result.push(AudioConfiguration::new(
-                u64::from(config.id.get()),
-                String::from_utf8_lossy(config.name).into_owned(),
-                buses(true, config.input_port_count)?,
-                buses(false, config.output_port_count)?,
-            ));
         }
         Ok(result)
     }
@@ -262,17 +185,11 @@ impl Plugin {
         let events = self.main_event_config()?;
         self.activate_audio(*config, buses, None, &events, main_input, main_output)
     }
-    /// Prepares all requested buses and reserves native audio storage for the maximum block size.
-    /// A failure after validation may leave this instance unprepared. Processing may still allocate.
-    pub(crate) fn prepare_audio(
+
+    pub(super) fn prepare_audio_once(
         &mut self,
         config: &AudioConfig,
     ) -> Result<Vec<AudioBusInfo>, ClapError> {
-        config.validate().map_err(ClapError::Input)?;
-        self.activate_until_settled(|plugin| plugin.prepare_audio_once(config))
-    }
-
-    fn prepare_audio_once(&mut self, config: &AudioConfig) -> Result<Vec<AudioBusInfo>, ClapError> {
         self.deactivate();
         if let Some(id) = config.configuration {
             let id = u32::try_from(id)
@@ -403,7 +320,7 @@ impl Plugin {
     /// as hosts restart such a plugin, and fails after [`ACTIVATIONS`] activations that each
     /// asked, as clap-validator does. Blocks that come while an active plugin is activated again
     /// come out silent. A plugin that fails to activate is left inactive, and its blocks fail.
-    fn activate_until_settled<T>(
+    pub(super) fn activate_until_settled<T>(
         &mut self,
         mut activate: impl FnMut(&mut Self) -> Result<T, ClapError>,
     ) -> Result<T, ClapError> {
@@ -616,7 +533,7 @@ impl Plugin {
         });
         Ok(())
     }
-    fn bypass_parameter(&mut self) -> Result<Option<u64>, ClapError> {
+    pub(super) fn bypass_parameter(&mut self) -> Result<Option<u64>, ClapError> {
         let mut result = None;
         for parameter in self.parameter_cache().iter() {
             let flags = parameter.info.flags;
@@ -629,32 +546,8 @@ impl Plugin {
         }
         Ok(result)
     }
-    pub(crate) fn bypass(&mut self) -> Result<BypassState, ClapError> {
-        self.flush();
-        let Some(id) = self.bypass_parameter()? else {
-            return Ok(BypassState::new(Support::Unsupported, None));
-        };
-        let cache = self.parameter_cache();
-        let parameter = cache.get(id).ok_or(ClapError::AudioMetadata)?;
-        let value = self
-            .current_plain(parameter.native)
-            .and_then(|plain| parameter.normalized(plain));
-        // A value the plugin does not give leaves the state unknown.
-        Ok(BypassState::new(
-            Support::Supported,
-            value.map(|value| value >= 0.5),
-        ))
-    }
-    pub(crate) fn set_bypass(&mut self, enabled: bool) -> Result<(), ClapError> {
-        let id = self
-            .bypass_parameter()?
-            .ok_or(ClapError::BypassUnsupported)?;
-        self.set_parameter(id, f64::from(u8::from(enabled)))?;
-        self.flush();
-        Ok(())
-    }
 }
-fn bus_info(info: &AudioPortInfo<'_>, index: u32, input: bool) -> AudioBusInfo {
+pub(super) fn bus_info(info: &AudioPortInfo<'_>, index: u32, input: bool) -> AudioBusInfo {
     let layout = match (info.channel_count, info.port_type) {
         (0, _) => Some(Layout::None),
         // An untyped port carries any audio, so its channels alone give mono or stereo.

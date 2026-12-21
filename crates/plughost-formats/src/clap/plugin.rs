@@ -7,6 +7,7 @@ mod buffers;
 mod event_ports;
 mod events;
 mod flushing;
+mod hosted;
 mod input_events;
 mod output_events;
 mod parameter_cache;
@@ -47,7 +48,7 @@ use super::errors::ClapError;
 use super::host::{Host, MainThread, Shared, in_audio_context};
 use crate::AudioThread;
 use crate::audio_thread::AudioCalls;
-use crate::hosted::{EditorRequest, EditorView, ResizeRequest};
+use crate::hosted::{EditorView, ResizeRequest};
 use parameter_cache::ParameterCache;
 
 const INSTRUMENT: &str = "instrument";
@@ -288,16 +289,6 @@ impl Plugin {
         })
     }
 
-    pub(crate) fn info(&self) -> &PluginInfo {
-        &self.info
-    }
-
-    /// Makes the plugin's audio-thread calls between blocks on `thread`, the thread that
-    /// processes it.
-    pub fn set_audio_thread(&mut self, thread: Arc<dyn AudioThread>) {
-        self.audio = AudioCalls::new(thread);
-    }
-
     /// Drains messages from the CLAP host log extension, including initialization messages, and
     /// reports the output events with no MIDI 1.0 form, the MIDI system messages note ports
     /// without a MIDI dialect dropped, the packets note ports took in no form, and the blocks
@@ -388,31 +379,6 @@ impl Plugin {
         Ok(timing(processor, prepared))
     }
 
-    /// The timing, when the plugin asked for a restart or the request went since this was last
-    /// read: CLAP lets a plugin ask from any thread at any time, and the owning thread tells it
-    /// without waiting for a block to refuse. `None` otherwise, or while a block holds the
-    /// engine, so that the next read tells it.
-    pub(crate) fn poll_timing(&self) -> Option<PluginTiming> {
-        let shared = self.shared();
-        let requested = shared.restart_requested.load(Ordering::Relaxed)
-            || shared.latency_changed.load(Ordering::Relaxed);
-        if requested == self.restart_polled.load(Ordering::Relaxed) {
-            return None;
-        }
-        let engine = match self.engine.try_lock() {
-            Ok(engine) => engine,
-            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return None,
-        };
-        let (Some(processor), Some(prepared)) = (&engine.processor, &engine.prepared) else {
-            return None;
-        };
-        let timing = timing(processor, prepared);
-        self.restart_polled
-            .store(timing.restart_required, Ordering::Relaxed);
-        Some(timing)
-    }
-
     /// The cached parameter list, read again after the plugin rescanned its parameter info. The
     /// processing thread's copy follows.
     fn parameter_cache(&mut self) -> Arc<ParameterCache> {
@@ -461,18 +427,6 @@ impl Plugin {
             .collect()
     }
 
-    /// One parameter's current value as [`Self::parameters`] gives it. Queued host edits reach
-    /// the plugin first.
-    pub(crate) fn parameter_value(&mut self, id: u64) -> Result<Option<f64>, ClapError> {
-        let cache = self.parameter_cache();
-        let parameter = cache.get(id).ok_or(ClapError::Input(
-            plughost_core::InputError::UnknownParameter { id },
-        ))?;
-        Ok(self
-            .current_plain(parameter.native)
-            .and_then(|plain| parameter.normalized(plain)))
-    }
-
     /// The plugin's remote controls pages, in its order, or none when it has no
     /// `remote-controls`: the first [`plughost_core::MAX_REMOTE_CONTROL_PAGES`] of those it
     /// counts. A page the plugin does not give, or gives without a valid ID, is left out.
@@ -502,19 +456,6 @@ impl Plugin {
             .collect()
     }
 
-    /// Keeps the track `track-info` gives the plugin, and tells a plugin that has the extension
-    /// that it changed.
-    pub(crate) fn set_track_info(&mut self, track: Option<&plughost_core::TrackInfo>) {
-        *self
-            .shared()
-            .track
-            .lock()
-            .unwrap_or_else(|p| p.into_inner()) = track.cloned();
-        if let Some(extension) = self.shared().extensions().track_info {
-            extension.changed(&self.instance.plugin_handle());
-        }
-    }
-
     /// A parameter's current plain value, not clamped to its range, or `None` when the plugin
     /// gives none or one that is not finite. Queued host edits reach the plugin first.
     pub(crate) fn current_plain(&mut self, native: ClapId) -> Option<f64> {
@@ -526,103 +467,6 @@ impl Plugin {
         params
             .get_value(&handle, native)
             .filter(|value| value.is_finite())
-    }
-
-    /// Queues a host edit of a normalized value. An inactive plugin is flushed with it right
-    /// away; an active one takes it with the next block, or with a flush from [`Plugin::idle`]
-    /// once no block came for two of the longest blocks.
-    pub(crate) fn set_parameter(&mut self, id: u64, value: f64) -> Result<(), ClapError> {
-        if !(0.0..=1.0).contains(&value) {
-            return Err(ClapError::Input(plughost_core::InputError::ParameterValue));
-        }
-        let cache = self.parameter_cache();
-        let parameter = cache.get(id).ok_or(ClapError::Input(
-            plughost_core::InputError::UnknownParameter { id },
-        ))?;
-        if parameter.info.flags.read_only {
-            return Err(ClapError::Input(
-                plughost_core::InputError::ReadOnlyParameter { id },
-            ));
-        }
-        let plain = parameter.plain(value).ok_or(ClapError::ParameterResult)?;
-        let mut pending = self
-            .shared()
-            .pending
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        if pending.len() == plughost_core::MAX_BLOCK_EVENTS {
-            return Err(ClapError::Input(plughost_core::InputError::EventCapacity));
-        }
-        pending.push((parameter.native.get(), plain));
-        drop(pending);
-        // An inactive plugin gets no blocks; its editor shows the edit once it is flushed.
-        if lock(&self.engine).processor.is_none() {
-            self.flush();
-        }
-        Ok(())
-    }
-
-    pub(crate) fn save_state(
-        &mut self,
-        purpose: plughost_core::StatePurpose,
-    ) -> Result<PluginState, ClapError> {
-        let context = self.shared().extensions().state_context;
-        if context.is_none() && purpose != plughost_core::StatePurpose::Project {
-            return Err(ClapError::StatePurposeUnsupported);
-        }
-        let context_type = state_context(purpose)?;
-        self.flush();
-        let state = self
-            .shared()
-            .extensions()
-            .state
-            .ok_or(ClapError::StateUnsupported)?;
-        let mut bytes = crate::state_stream::StateWriter::new(plughost_core::MAX_STATE_BYTES);
-        let result = if let Some(context) = context {
-            context.save(&self.instance.plugin_handle(), &mut bytes, context_type)
-        } else {
-            state.save(&self.instance.plugin_handle(), &mut bytes)
-        };
-        if bytes.exceeded() {
-            return Err(ClapError::StateTooLarge);
-        }
-        result.map_err(|_| ClapError::State)?;
-        Ok(PluginState::new(&self.info, bytes.into_bytes(), None))
-    }
-
-    pub(crate) fn restore_state(
-        &mut self,
-        state: &PluginState,
-        purpose: plughost_core::StatePurpose,
-    ) -> Result<(), ClapError> {
-        state.validate().map_err(ClapError::Input)?;
-        let context = self.shared().extensions().state_context;
-        if context.is_none() && purpose != plughost_core::StatePurpose::Project {
-            return Err(ClapError::StatePurposeUnsupported);
-        }
-        let context_type = state_context(purpose)?;
-        if state.id() != &self.info.id {
-            return Err(ClapError::StateMismatch);
-        }
-        self.shared().take_pending(|_, _| {});
-        let extension = self
-            .shared()
-            .extensions()
-            .state
-            .ok_or(ClapError::StateUnsupported)?;
-        if let Some(context) = context {
-            context.load(
-                &self.instance.plugin_handle(),
-                &mut Cursor::new(state.component()),
-                context_type,
-            )
-        } else {
-            extension.load(
-                &self.instance.plugin_handle(),
-                &mut Cursor::new(state.component()),
-            )
-        }
-        .map_err(|_| ClapError::State)
     }
 
     /// Clears the plugin's internal audio state with its native `reset`, an audio-thread
@@ -721,28 +565,6 @@ impl Plugin {
         Ok(EditorView::Embedded { width, height })
     }
 
-    pub(crate) fn set_editor_visible(&mut self, visible: bool) {
-        if self.editor.is_none() {
-            return;
-        }
-        if let Some(gui) = self.shared().extensions().gui {
-            let handle = self.instance.plugin_handle();
-            let _ = if visible {
-                gui.show(&handle)
-            } else {
-                gui.hide(&handle)
-            };
-        }
-    }
-
-    pub(crate) fn take_editor_request(&mut self) -> Option<EditorRequest> {
-        self.shared()
-            .editor_request
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take()
-    }
-
     pub(crate) fn close_editor(&mut self) {
         self.shared().editor_open.store(false, Ordering::Relaxed);
         self.shared()
@@ -752,118 +574,6 @@ impl Plugin {
             && let Some(gui) = self.shared().extensions().gui
         {
             gui.destroy(&self.instance.plugin_handle());
-        }
-    }
-
-    pub(crate) fn editor_can_resize(&mut self) -> bool {
-        match (&self.editor, self.shared().extensions().gui) {
-            (Some(_), Some(gui)) => gui.can_resize(&self.instance.plugin_handle()),
-            _ => false,
-        }
-    }
-
-    /// Applies the monitor scale when the Windows GUI supports it and returns its pixel size.
-    #[cfg(target_os = "windows")]
-    pub(crate) fn set_editor_scale(&mut self, scale: f64) -> Option<(u32, u32)> {
-        self.editor.as_ref()?;
-        let gui = self.shared().extensions().gui?;
-        let handle = self.instance.plugin_handle();
-        gui.set_scale(&handle, scale).ok()?;
-        let size = gui.get_size(&handle)?;
-        self.editor_size = Some((size.width, size.height));
-        Some((size.width, size.height))
-    }
-
-    /// The size the open GUI reports now.
-    pub(crate) fn editor_size(&mut self) -> Option<(u32, u32)> {
-        self.editor.as_ref()?;
-        let gui = self.shared().extensions().gui?;
-        let size = gui.get_size(&self.instance.plugin_handle())?;
-        Some((size.width, size.height))
-    }
-
-    pub(crate) fn resize_editor(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
-        self.editor.as_ref()?;
-        let gui = self.shared().extensions().gui?;
-        let handle = self.instance.plugin_handle();
-        let size = gui
-            .adjust_size(&handle, GuiSize { width, height })
-            .unwrap_or(GuiSize { width, height });
-        gui.set_size(&handle, size).ok()?;
-        self.editor_size = Some((size.width, size.height));
-        Some((size.width, size.height))
-    }
-
-    /// Serves what the plugin asked of the main thread: callbacks, timers, parameter flushes and
-    /// editor resizes. A restart it asked for needs the plugin prepared again. Call it regularly
-    /// from the owning thread.
-    pub(crate) fn idle(&mut self) {
-        let (callback, flush, timer, requested) = {
-            let shared = self.shared();
-            (
-                shared.callback_requested.swap(false, Ordering::Relaxed),
-                shared.flush_requested.load(Ordering::Relaxed),
-                shared.extensions().timer,
-                shared
-                    .resize_requested
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .take(),
-            )
-        };
-        if callback {
-            self.instance.call_on_main_thread_callback();
-        }
-        if let Some(timer) = timer {
-            let now = Instant::now();
-            let due: Vec<_> = self.instance.access_handler(|main| {
-                let mut timers = main.timers.borrow_mut();
-                timers
-                    .iter_mut()
-                    .filter(|t| t.due <= now)
-                    .map(|t| {
-                        t.due = now + t.period;
-                        t.id
-                    })
-                    .collect()
-            });
-            for id in due {
-                // An earlier callback of this tick may have removed the timer.
-                let registered = self
-                    .instance
-                    .access_handler(|main| main.timers.borrow().iter().any(|timer| timer.id == id));
-                if registered {
-                    timer.on_timer(&self.instance.plugin_handle(), id);
-                }
-            }
-        }
-        // An active plugin takes host edits with the next block. When blocks stopped coming,
-        // edits that waited at least two of the longest blocks with none are flushed; blocks that
-        // come, as realtime ones do, take them.
-        let blocks = self.shared().blocks.load(Ordering::Relaxed);
-        self.idle_edits = match self.idle_edits {
-            _ if !self.shared().has_pending() => None,
-            Some((seen, since)) if seen == blocks => Some((seen, since)),
-            _ => Some((blocks, Instant::now())),
-        };
-        let stalled = self.idle_edits.is_some_and(|(_, since)| {
-            let longest = lock(&self.engine).prepared.as_ref().map(|prepared| {
-                prepared.config.max_block_size as f64 / prepared.config.sample_rate
-            });
-            longest.is_none_or(|longest| since.elapsed().as_secs_f64() >= 2.0 * longest)
-        });
-        if flush || stalled {
-            self.flush();
-        }
-        if let (Some((width, height)), Some(resize)) = (requested, &self.editor) {
-            if resize(width, height) {
-                self.editor_size = Some((width, height));
-            } else if let (Some(gui), Some((width, height))) =
-                (self.shared().extensions().gui, self.editor_size)
-            {
-                // The plugin may already draw at the size it asked for.
-                let _ = gui.set_size(&self.instance.plugin_handle(), GuiSize { width, height });
-            }
         }
     }
 }
@@ -1042,13 +752,6 @@ impl Processor {
     ) -> Result<(), ClapError> {
         self.process_audio_impl(context, input, output, automation, events, produced)
     }
-    pub(crate) fn defer_restart(&self, deferred: bool) {
-        lock(&self.engine).restart_deferred = deferred;
-    }
-
-    pub(crate) fn set_mpe(&self, enabled: bool) {
-        lock(&self.engine).set_mpe(enabled);
-    }
 
     pub(crate) fn mpe_zones(&self) -> Vec<[CarriedZone; 2]> {
         lock(&self.engine).mpe_zones()
@@ -1063,35 +766,6 @@ impl Processor {
             .and_then(|prepared| prepared.mpe.as_mut())
         {
             mpe.set_zones(zones);
-        }
-    }
-
-    pub(crate) fn take_refused_events(&self) -> u64 {
-        lock(&self.engine)
-            .prepared
-            .as_mut()
-            .map_or(0, |prepared| std::mem::take(&mut prepared.refused))
-    }
-
-    pub(crate) fn restart_required(&self) -> bool {
-        lock(&self.engine)
-            .processor
-            .as_ref()
-            .is_some_and(|processor| {
-                processor.access_shared_handler(|shared| {
-                    shared.restart_requested.load(Ordering::Relaxed)
-                        || shared.latency_changed.load(Ordering::Relaxed)
-                })
-            })
-    }
-
-    /// The latency read as the plugin activated and the tail last read, or while it is activated
-    /// again the ones it had; no call into the plugin.
-    pub(crate) fn timing(&self) -> Result<PluginTiming, ClapError> {
-        let engine = lock(&self.engine);
-        match (&engine.processor, &engine.prepared) {
-            (Some(processor), Some(prepared)) => Ok(timing(processor, prepared)),
-            _ => engine.reactivating.ok_or(ClapError::NotPrepared),
         }
     }
 }

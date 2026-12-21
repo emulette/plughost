@@ -6,8 +6,8 @@ use clack_host::events::event_types::{
 };
 use clack_host::events::spaces::CoreEventSpace;
 use clack_host::events::{Event as _, UnknownEvent};
+use plughost_core::ParameterEvent;
 use plughost_core::internal::ParameterEventBuffer;
-use plughost_core::{ParameterEvent, ParameterEventBatch};
 
 /// The core event a plugin's output `event` is, when its header gives the size of its type.
 /// `UnknownEvent::as_core_event` reads the type alone, so an event the plugin declared shorter
@@ -33,14 +33,7 @@ pub(super) fn core_event(event: &UnknownEvent) -> Option<CoreEventSpace<'_>> {
     })
 }
 
-impl Plugin {
-    /// Drains the plugin's parameter events. A rescan of parameter info among them also refreshes
-    /// the processing thread's parameter list.
-    pub(crate) fn take_parameter_events(&mut self) -> ParameterEventBatch {
-        self.parameter_cache();
-        self.shared().parameter_events.take()
-    }
-}
+impl Plugin {}
 
 /// The parameter events a plugin outputs from `process` or `flush`, which the queue takes without
 /// a lock or an allocation.
