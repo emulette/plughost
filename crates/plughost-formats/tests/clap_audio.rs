@@ -67,7 +67,8 @@ fn native_port_ids_roles_and_configurations_are_preserved() {
     let mut output = vec![vec![0.0f32; 32]; 8];
     let mut outputs: Vec<_> = output.iter_mut().map(Vec::as_mut_slice).collect();
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &BlockContext::new(32),
             &refs,
             &mut outputs,
@@ -93,7 +94,8 @@ fn multibus_f64_preserves_precision_sidechain_auxiliary_and_native_bypass() {
     let right = vec![0.875f64; 32];
     let mut output = vec![vec![0.0f64; 32]; 4];
     plugin
-        .process(
+        .processor()
+        .process_audio_f64(
             &BlockContext::new(32),
             &[&left, &right, &key],
             &mut output.iter_mut().map(Vec::as_mut_slice).collect::<Vec<_>>(),
@@ -114,7 +116,8 @@ fn multibus_f64_preserves_precision_sidechain_auxiliary_and_native_bypass() {
     plugin.set_bypass(true).unwrap();
     assert_eq!(plugin.bypass().unwrap().enabled, Some(true));
     plugin
-        .process(
+        .processor()
+        .process_audio_f64(
             &BlockContext::new(32),
             &[&left, &right, &key],
             &mut output.iter_mut().map(Vec::as_mut_slice).collect::<Vec<_>>(),
@@ -145,7 +148,8 @@ fn inactive_ports_keep_native_indices_and_reset_retains_routing() {
             plugin.reset().unwrap();
         }
         plugin
-            .process(
+            .processor()
+            .process_audio_f64(
                 &BlockContext::new(32),
                 &[&left, &right],
                 &mut output.iter_mut().map(Vec::as_mut_slice).collect::<Vec<_>>(),
@@ -175,7 +179,8 @@ fn inactive_ports_keep_native_indices_and_reset_retains_routing() {
     let mut left_out = vec![0.0f32; 32];
     let mut right_out = vec![0.0f32; 32];
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &BlockContext::new(32),
             &[&[0.5; 32], &[0.75; 32]],
             &mut [&mut left_out, &mut right_out],
@@ -208,7 +213,8 @@ fn main_bus_preparation_follows_ports_left_out_without_port_activation() {
         .unwrap();
     let (mut left, mut right) = (vec![0.0f32; 32], vec![0.0f32; 32]);
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &BlockContext::new(32),
             &[&[0.5; 32], &[0.75; 32]],
             &mut [&mut left, &mut right],
@@ -235,7 +241,8 @@ fn invalid_requested_layout_and_precision_buffers_are_rejected() {
     let mut output = vec![vec![0.0f32; 32]; 4];
     assert_eq!(
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &BlockContext::new(32),
                 &[&[0.0f32; 32][..]; 3],
                 &mut output.iter_mut().map(Vec::as_mut_slice).collect::<Vec<_>>(),
@@ -367,7 +374,8 @@ fn full_bus_calls_of_varying_length_do_not_reuse_old_sidechain_audio() {
             .map(|channel| &mut channel[..frames])
             .collect();
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &BlockContext::new(frames),
                 &[&left[..frames], &right[..frames], &key[..frames]],
                 &mut outputs,
@@ -469,7 +477,8 @@ fn untyped_ports_take_their_channels_layout_and_a_port_kept_active_is_left_out()
     // The kept ports take no channels, and the key input's silence leaves the main input as is.
     let (mut left, mut right) = (vec![0.0f32; 32], vec![0.0f32; 32]);
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &BlockContext::new(32),
             &[&[0.5; 32], &[0.75; 32]],
             &mut [&mut left, &mut right],

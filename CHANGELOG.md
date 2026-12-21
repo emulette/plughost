@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Removed
 
+- `plughost_formats::{vst3, clap, au}::Plugin::process` and `vst3::Plugin::parameter_value`, which did what `HostedPlugin::processor` with `BlockProcessor::process_audio_f32` or `process_audio_f64`, and `HostedPlugin::parameter_value`, do.
 - `plughost_formats::Error::is_output_event_overflow`, deprecated since 0.4.0, which always returned `false`: count refused output events with `BlockProcessor::take_refused_events`.
 - `plughost_formats::au::{to_preset, from_preset, inspect_preset}`: use `plughost_formats::preset::encode` and `decode` with `PluginFormat::AudioUnit`, which do the same.
 - `plughost check` is a smoke test of `load`, `process`, `latency`, `state`, `state file`, `editor` (opened and closed) and `compare`: the `rate changes`, `corrupt state`, `reset`, `determinism`, `host bypass`, `bypass persistence`, `block sizes`, `block automation`, `process status`, `output` and `parameters` items and the editor's size steps are gone, so a reader of the report that looks for them finds none, and `--strict` fails only on `compare` warnings.

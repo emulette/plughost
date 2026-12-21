@@ -100,7 +100,8 @@ mod tests {
         let mut left = [17.0f32; 32];
         let mut right = [23.0f32; 32];
         let input = [0.0f32; 32];
-        let result = invalid.process(
+        let result = crate::BlockProcessor::process_audio_f32(
+            &processor,
             &BlockContext::new(32),
             &[&input, &input],
             &mut [&mut left, &mut right],

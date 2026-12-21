@@ -55,7 +55,8 @@ fn native_bus_roles_and_main_convenience_do_not_assume_bus_zero() {
     let input = [2.0f32; 4];
     let (mut left, mut right) = ([0.0; 4], [0.0; 4]);
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(4),
             &[&input, &input],
             &mut [&mut left, &mut right],
@@ -85,7 +86,8 @@ fn sidechain_auxiliary_outputs_and_point_automation_follow_native_bus_order() {
         .map(|channel| channel.as_mut_slice())
         .collect();
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(4),
             &[&key, &left, &right],
             &mut slices,
@@ -145,7 +147,8 @@ fn multibus_f64_surround_and_bypass_survive_state_and_reset() {
     assert_eq!(plugin.audio_buses().unwrap(), active);
     let mut output: Vec<_> = outputs.iter_mut().map(Vec::as_mut_slice).collect();
     plugin
-        .process(
+        .processor()
+        .process_audio_f64(
             &plughost_core::BlockContext::new(4),
             &input,
             &mut output,
@@ -171,7 +174,7 @@ fn multibus_f64_surround_and_bypass_survive_state_and_reset() {
         .unwrap();
     assert_eq!(restored.bypass().unwrap().enabled, Some(true));
     restored.set_bypass(false).unwrap();
-    assert_eq!(restored.parameter_value(0), Some(0.5));
+    assert_eq!(restored.parameter_value(0).unwrap(), Some(0.5));
     assert_eq!(
         restored.audio_config(),
         Some(buses(SampleFormat::F64, Layout::Surround51))
@@ -200,7 +203,8 @@ fn preparing_again_holds_the_value_automation_left() {
             .map(|channel| channel.as_mut_slice())
             .collect();
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &plughost_core::BlockContext::new(4),
                 &[&key, &left, &right],
                 &mut slices,
@@ -248,7 +252,8 @@ fn bypass_set_before_preparation_holds_once_prepared() {
         .map(|channel| channel.as_mut_slice())
         .collect();
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(4),
             &[&key, &left, &right],
             &mut slices,
@@ -352,7 +357,8 @@ fn arrangements_the_plugin_took_are_used_whatever_it_answered() {
     let input = vec![1.0f32; 512];
     let (mut left, mut right) = (vec![0.0f32; 512], vec![0.0f32; 512]);
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(512),
             &[&input, &input],
             &mut [&mut left, &mut right],
@@ -381,7 +387,8 @@ fn automate_gain(plugin: &mut Plugin, offset: usize) {
     let mut outputs = [[0.0f32; 4]; 4];
     let mut slices: Vec<_> = outputs.iter_mut().map(|c| c.as_mut_slice()).collect();
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(4),
             &[&input, &input, &input],
             &mut slices,

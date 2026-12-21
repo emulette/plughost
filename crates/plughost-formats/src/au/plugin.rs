@@ -460,26 +460,6 @@ impl Plugin {
         self.prepare_audio(&audio_config).map(|_| ())
     }
 
-    /// Processes one block; `events` go to the unit's MIDI input on port 0 when preparation
-    /// requested it. `produced` receives the MIDI the unit sent on the prepared outputs.
-    ///
-    /// # Errors
-    ///
-    /// Fails for input that does not fit the block or the preparation, before the unit is
-    /// prepared, and when the unit fails to render.
-    pub fn process(
-        &mut self,
-        context: &plughost_core::BlockContext,
-        input: &[&[f32]],
-        output: &mut [&mut [f32]],
-        automation: &[plughost_core::ParameterChange],
-        events: &plughost_core::Events,
-        produced: &mut plughost_core::Events,
-    ) -> Result<(), crate::Error> {
-        produced.clear();
-        Ok(lock(&self.engine).process(context, input, output, automation, events, produced)?)
-    }
-
     pub(crate) fn processor(&self) -> Processor {
         Processor {
             engine: Arc::clone(&self.engine),
@@ -1378,7 +1358,8 @@ impl Engine {
     }
 }
 
-/// Processes an Audio Unit from a processing thread.
+/// Processes an Audio Unit from a processing thread. A block's events go to the unit's MIDI input
+/// on port 0 when preparation requested it.
 #[derive(Clone)]
 pub struct Processor {
     engine: Arc<Mutex<Engine>>,

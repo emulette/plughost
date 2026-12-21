@@ -138,7 +138,8 @@ fn native_logs_can_be_drained_without_an_application_callback() {
     let input = [0.0f32; BLOCK];
     let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(left.len()),
             &[&input, &input],
             &mut [&mut left, &mut right],
@@ -176,7 +177,8 @@ fn play(synth: &mut Plugin, events: &Events) -> Vec<f32> {
     let mut output = vec![vec![1.0f32; BLOCK]; 2];
     let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
     synth
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(outputs.first().map_or(0, |channel| channel.len())),
             &[],
             &mut outputs,

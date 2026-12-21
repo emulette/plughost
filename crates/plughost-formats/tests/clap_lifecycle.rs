@@ -45,7 +45,7 @@ fn prepare(plugin: &mut Plugin) {
 fn process(plugin: &mut Plugin) -> Result<[Vec<f32>; 2], Error> {
     let input = [1.0f32; 512];
     let (mut left, mut right) = (vec![0.0; 512], vec![0.0; 512]);
-    plugin.process(
+    plugin.processor().process_audio_f32(
         &BlockContext::new(512),
         &[&input, &input],
         &mut [&mut left, &mut right],
@@ -170,7 +170,8 @@ fn meters_that_report_every_block_take_one_record_each() {
     for _ in 0..8 {
         let (mut left, mut right) = (vec![0.0; 64], vec![0.0; 64]);
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &BlockContext::new(64),
                 &[&input, &input],
                 &mut [&mut left, &mut right],

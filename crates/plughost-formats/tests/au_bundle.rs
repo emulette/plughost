@@ -57,7 +57,8 @@ fn play(plugin: &mut Plugin) -> Vec<Vec<f32>> {
     let mut output = vec![vec![0.5f32; BLOCK]; 2];
     let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &BlockContext::new(BLOCK),
             &[],
             &mut outputs,
@@ -82,7 +83,8 @@ fn process(plugin: &mut Plugin) -> (Vec<Vec<f32>>, Vec<Vec<f32>>) {
     let mut output = vec![vec![0.0f32; BLOCK]; 2];
     let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &BlockContext::new(BLOCK),
             &inputs,
             &mut outputs,

@@ -351,7 +351,7 @@ fn block(plugin: &mut Plugin, events: &Events) -> Result<Events, Error> {
     let mut output = vec![vec![0.0f32; 512]; 2];
     let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
     let mut produced = Events::for_block();
-    plugin.process(
+    plugin.processor().process_audio_f32(
         &plughost_core::BlockContext::new(512),
         &[],
         &mut outputs,
@@ -628,7 +628,8 @@ fn a_unit_prepared_with_no_output_receives_and_sends_midi_as_it_renders() {
     let note = Event::note_on(3, 0, 64, 90);
     let mut produced = Events::for_block();
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(512),
             &[],
             &mut [],
@@ -656,7 +657,8 @@ fn a_unit_without_audio_outputs_renders_into_no_buffers_and_sends_midi() {
     for _ in 0..2 {
         let mut produced = Events::for_block();
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &plughost_core::BlockContext::new(512),
                 &[],
                 &mut [],

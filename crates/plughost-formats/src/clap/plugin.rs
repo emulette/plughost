@@ -369,36 +369,6 @@ impl Plugin {
         }
     }
 
-    /// Processes one block on this thread. `input` and `output` hold the main port channels
-    /// after [`HostedPlugin::prepare`], or every active port's channels in native order after
-    /// [`HostedPlugin::prepare_audio`]. `events` address note input ports by native index: the
-    /// first one after [`HostedPlugin::prepare`], the requested ones after
-    /// [`HostedPlugin::prepare_audio`]; an event on another port fails the block with
-    /// `InputError::EventPort`. Notes go as CLAP note events when the port takes them, other
-    /// messages (and notes on MIDI-only ports) as MIDI events when it takes MIDI; messages the
-    /// port takes in neither form are dropped.
-    ///
-    /// [`HostedPlugin::prepare`]: crate::HostedPlugin::prepare
-    /// [`HostedPlugin::prepare_audio`]: crate::HostedPlugin::prepare_audio
-    ///
-    /// # Errors
-    ///
-    /// Fails for input that does not fit the block or the preparation, an event on a port that
-    /// does not take it, before the plugin is prepared, and when the plugin fails the block.
-    pub fn process<S: plughost_core::Sample>(
-        &mut self,
-        context: &plughost_core::BlockContext,
-        input: &[&[S]],
-        output: &mut [&mut [S]],
-        automation: &[plughost_core::ParameterChange],
-        events: &plughost_core::Events,
-        produced: &mut plughost_core::Events,
-    ) -> Result<(), crate::Error> {
-        Ok(self
-            .processor()
-            .process(context, input, output, automation, events, produced)?)
-    }
-
     /// The prepared plugin's timing, with its tail read again: a plugin reports a changed tail
     /// only from a block it processes, so a tail it changed since, for example with a state it
     /// loaded, shows here before the next block.
@@ -1034,6 +1004,15 @@ fn is_ambisonic(layout: Layout) -> bool {
 }
 
 /// Processes a CLAP plugin from a processing thread.
+///
+/// A block's events address note input ports by native index: the first one after
+/// [`HostedPlugin::prepare`], the requested ones after [`HostedPlugin::prepare_audio`]; an event on
+/// another port fails the block with `InputError::EventPort`. Notes go as CLAP note events when
+/// the port takes them, other messages (and notes on MIDI-only ports) as MIDI events when it takes
+/// MIDI; messages the port takes in neither form are dropped.
+///
+/// [`HostedPlugin::prepare`]: crate::HostedPlugin::prepare
+/// [`HostedPlugin::prepare_audio`]: crate::HostedPlugin::prepare_audio
 #[derive(Clone)]
 pub struct Processor {
     engine: Arc<Mutex<Engine>>,

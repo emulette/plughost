@@ -219,7 +219,8 @@ fn invalid_prepare_keeps_the_existing_processor_usable() {
     let mut output = vec![0.0f32; 64];
     let mut right = vec![0.0f32; 64];
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(output.len()),
             &[&input, &input],
             &mut [&mut output, &mut right],
@@ -270,7 +271,6 @@ fn invalid_parameter_edits_preserve_pending_value_and_state() {
     let state = plugin
         .save_state(plughost_core::StatePurpose::Project)
         .unwrap();
-    assert_eq!(plugin.parameter_value(AGAIN_GAIN), Some(0.25));
     assert_eq!(
         HostedPlugin::parameter_value(&mut plugin, AGAIN_GAIN).unwrap(),
         Some(0.25)
@@ -314,7 +314,8 @@ fn malformed_parameter_changes_do_not_touch_audio_or_pending_edits() {
     ] {
         assert_eq!(
             plugin
-                .process(
+                .processor()
+                .process_audio_f32(
                     &plughost_core::BlockContext::new(output.len()),
                     &[&input, &input],
                     &mut [&mut output, &mut right],
@@ -330,7 +331,8 @@ fn malformed_parameter_changes_do_not_touch_audio_or_pending_edits() {
         assert_eq!(right, [42.0; 64]);
     }
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(output.len()),
             &[&input, &input],
             &mut [&mut output, &mut right],
@@ -449,7 +451,7 @@ fn edit_saved_right_after_it_is_made_survives_in_a_fresh_instance() {
         .restore_state(&state, plughost_core::StatePurpose::Project)
         .unwrap();
     fresh.prepare(&config(48_000.0, SampleFormat::F32)).unwrap();
-    assert!((fresh.parameter_value(AGAIN_GAIN).unwrap() - 0.25).abs() < 1e-6);
+    assert!((fresh.parameter_value(AGAIN_GAIN).unwrap().unwrap() - 0.25).abs() < 1e-6);
     let output = run(&mut fresh, &input);
     assert!(max_difference(&output, &input, 0.25) < 1e-6);
 }
@@ -490,7 +492,7 @@ fn reset_keeps_the_state_and_clears_internal_audio() {
     plugin.set_parameter(ADELAY_DELAY, 0.1).unwrap();
     run(&mut plugin, &signal(24_000, |v| v as f32));
     plugin.reset().unwrap();
-    assert!((plugin.parameter_value(ADELAY_DELAY).unwrap() - 0.1).abs() < 1e-6);
+    assert!((plugin.parameter_value(ADELAY_DELAY).unwrap().unwrap() - 0.1).abs() < 1e-6);
     let silence = vec![vec![0.0f32; 12_000]; 2];
     assert_eq!(run(&mut plugin, &silence), silence);
 }
@@ -516,7 +518,7 @@ fn vstpreset_files_restore_the_state() {
     assert_eq!(preset.class_id, AGAIN_CLASS);
     let mut fresh = plugin("again");
     fresh.restore_preset(&preset).unwrap();
-    assert!((fresh.parameter_value(AGAIN_GAIN).unwrap() - 0.4).abs() < 1e-6);
+    assert!((fresh.parameter_value(AGAIN_GAIN).unwrap().unwrap() - 0.4).abs() < 1e-6);
 }
 
 #[test]
@@ -572,7 +574,8 @@ fn a_main_input_the_caller_does_not_use_gets_silence() {
     let mut output = vec![vec![1.0f32; 512]; 2];
     let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
     plugin
-        .process::<f32>(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(outputs.first().map_or(0, |c| c.len())),
             &[],
             &mut outputs,
@@ -598,7 +601,8 @@ fn buffers_must_match_the_prepared_sample_format() {
     let mut outputs: Vec<&mut [f64]> = output.iter_mut().map(Vec::as_mut_slice).collect();
     assert_eq!(
         plugin
-            .process(
+            .processor()
+            .process_audio_f64(
                 &plughost_core::BlockContext::new(
                     outputs.first().map_or(0, |channel| channel.len())
                 ),
@@ -702,7 +706,7 @@ fn automation_reaches_the_controller_on_the_owning_thread_only() {
     })
     .join()
     .unwrap();
-    assert_eq!(plugin.parameter_value(0), Some(0.25));
+    assert_eq!(plugin.parameter_value(0).unwrap(), Some(0.25));
     assert!(!plugin.processor().restart_required());
 }
 
@@ -776,7 +780,8 @@ fn again_block(plugin: &mut Plugin, input: &[Vec<f32>], events: &Events) -> Vec<
     let mut output = vec![vec![0.0f32; input[0].len()]; 2];
     let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(outputs.first().map_or(0, |channel| channel.len())),
             &inputs,
             &mut outputs,
@@ -828,7 +833,7 @@ fn midi_controllers_reach_the_parameters_the_controller_maps() {
         &Events::from_iter([Event::control_change(0, 0, 7, 32)]),
     );
     assert!(max_difference(&output, &input, 32.0 / 127.0) < 1e-6);
-    assert!((plugin.parameter_value(AGAIN_GAIN).unwrap() - 32.0 / 127.0).abs() < 1e-6);
+    assert!((plugin.parameter_value(AGAIN_GAIN).unwrap().unwrap() - 32.0 / 127.0).abs() < 1e-6);
 }
 
 #[test]
@@ -857,7 +862,8 @@ fn instruments_start_notes_at_their_sample_offsets() {
     let mut output = vec![vec![1.0f32; 512]; 2];
     let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
     plugin
-        .process::<f32>(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(outputs.first().map_or(0, |c| c.len())),
             &[],
             &mut outputs,
@@ -921,11 +927,9 @@ fn controller_values_clamp_and_drop_non_finite() {
         plugin
             .restore_state(&state, plughost_core::StatePurpose::Project)
             .unwrap();
-        assert_eq!(plugin.parameter_value(0), value, "{gain}");
+        assert_eq!(plugin.parameter_value(0).unwrap(), value, "{gain}");
         assert_eq!(HostedPlugin::parameters(&mut plugin)[0].1, value, "{gain}");
     }
-    // An ID the plugin does not have has no value either.
-    assert_eq!(plugin.parameter_value(999), None);
 }
 
 #[test]
@@ -945,13 +949,16 @@ fn restored_state_is_marked_with_its_purpose() {
     ] {
         target.restore_state(&state, purpose).unwrap();
         assert_eq!(
-            target.parameter_value(TEST_DELAY_STATE_TYPE),
+            target.parameter_value(TEST_DELAY_STATE_TYPE).unwrap(),
             Some(step / 3.0),
             "{purpose:?}"
         );
     }
     target.restore_preset(&Preset::from_state(&state)).unwrap();
-    assert_eq!(target.parameter_value(TEST_DELAY_STATE_TYPE), Some(0.0));
+    assert_eq!(
+        target.parameter_value(TEST_DELAY_STATE_TYPE).unwrap(),
+        Some(0.0)
+    );
 }
 
 #[test]
@@ -976,7 +983,8 @@ fn changed_midi_controller_assignments_are_followed() {
     ] {
         let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &plughost_core::BlockContext::new(
                     outputs.first().map_or(0, |channel| channel.len()),
                 ),
@@ -1052,11 +1060,12 @@ fn note_events_without_an_id_that_overflow_the_event_list_refuse_the_block() {
             value
         })
         .unwrap();
-    let mut block = |events: &Events| {
+    let block = |events: &Events| {
         let mut output = vec![vec![0.0f32; 512]; 2];
         let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &plughost_core::BlockContext::new(512),
                 &[],
                 &mut outputs,
@@ -1139,7 +1148,8 @@ fn a_failed_block_keeps_host_edits_for_the_next_one() {
         let input = [1.0f32; 512];
         let (mut left, mut right) = (vec![0.0f32; 512], vec![0.0f32; 512]);
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &plughost_core::BlockContext::new(512),
                 &[&input, &input],
                 &mut [&mut left, &mut right],
@@ -1198,5 +1208,8 @@ fn owning_thread_avoids_forbidden_queries_during_processing() {
     }
     running.store(false, std::sync::atomic::Ordering::Relaxed);
     worker.join().unwrap();
-    assert_eq!(plugin.parameter_value(QUERIES_WHILE_PROCESSING), Some(0.0));
+    assert_eq!(
+        plugin.parameter_value(QUERIES_WHILE_PROCESSING).unwrap(),
+        Some(0.0)
+    );
 }

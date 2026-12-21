@@ -38,7 +38,8 @@ fn run(plugin: &mut Plugin, input: &[Vec<f32>], blocks: usize) -> Vec<Vec<f32>> 
         let mut out = vec![vec![0.0f32; 512]; 2];
         let mut outs: Vec<&mut [f32]> = out.iter_mut().map(Vec::as_mut_slice).collect();
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &plughost_core::BlockContext::new(outs.first().map_or(0, |channel| channel.len())),
                 &slices,
                 &mut outs,
@@ -180,11 +181,12 @@ fn an_instrument_plays_notes_from_their_offset() {
     // SAFETY: the tests load only the repository's fixtures and Apple's own units.
     let mut plugin = unsafe { Plugin::new(&class) }.unwrap();
     plugin.prepare(&config(Layout::None)).unwrap();
-    let mut block = |events: &Events| {
+    let block = |events: &Events| {
         let mut output = vec![vec![1.0f32; 512]; 2];
         let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &plughost_core::BlockContext::new(
                     outputs.first().map_or(0, |channel| channel.len()),
                 ),
@@ -244,7 +246,8 @@ fn layouts_pass_each_channel_through_in_speaker_order_and_reject_f64() {
         let mut output = vec![vec![0.0f32; 512]; layout.channels()];
         let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &plughost_core::BlockContext::new(
                     outputs.first().map_or(0, |channel| channel.len()),
                 ),

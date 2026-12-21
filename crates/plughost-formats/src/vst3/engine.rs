@@ -780,6 +780,13 @@ fn main_layout(buses: &[AudioBusInfo], direction: AudioDirection) -> Layout {
 /// Processes a plugin on a thread other than the one that owns it, for example while its editor
 /// runs on the main thread. Calls wait for any other processor call on the same plugin. Once the
 /// plugin is dropped, calls fail with `FailureKind::Closed`.
+///
+/// A block is one native process call. Its events go to the event input as notes and, through
+/// the controller's MIDI mapping, as parameter changes; MIDI messages without an assignment are
+/// dropped, or, with MIDI learn enabled (see [`BlockProcessor::set_midi_learn`]), queued for the
+/// controller's MIDI learn.
+///
+/// [`BlockProcessor::set_midi_learn`]: crate::BlockProcessor::set_midi_learn
 #[derive(Clone)]
 pub struct Processor {
     engine: Shared,
@@ -800,7 +807,7 @@ impl Processor {
         }
     }
 
-    /// See [`crate::vst3::Plugin::process`]. Channels are flattened in native active-bus order.
+    /// Processes one block. Channels are flattened in native active-bus order.
     pub(crate) fn process<S: Sample>(
         &self,
         context: &plughost_core::BlockContext,

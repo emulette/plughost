@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use plughost_core::render::{Process, Tail};
 use plughost_core::{
-    HostIdentity, ParameterChange, ParameterEvent, ParameterFlags, ParameterInfo, PluginFormat,
-    PluginInfo, PluginState, PluginTiming, ProcessConfig, Sample,
+    HostIdentity, ParameterEvent, ParameterFlags, ParameterInfo, PluginFormat, PluginInfo,
+    PluginState, PluginTiming, ProcessConfig, Sample,
 };
 use vst3::Steinberg::Vst::ParameterInfo_::ParameterFlags_;
 use vst3::Steinberg::Vst::{
@@ -166,31 +166,6 @@ impl Plugin {
             .map(|prepared| prepared.config)
     }
 
-    /// Processes one block with one native process call. `input` and `output` hold one slice per
-    /// active bus channel in native bus order, all of the same length, at most the prepared block
-    /// size. `changes` take effect at their sample offsets and hold until the next change.
-    /// `events` go to the event input as notes and, through the controller's MIDI mapping, as
-    /// parameter changes; MIDI messages without an assignment are dropped, or, with MIDI learn
-    /// enabled (see [`BlockProcessor::set_midi_learn`]), queued for the controller's MIDI learn.
-    ///
-    /// [`BlockProcessor::set_midi_learn`]: crate::BlockProcessor::set_midi_learn
-    ///
-    /// # Errors
-    ///
-    /// Fails for input that does not fit the block or the preparation, before the plugin is
-    /// prepared, and when the plugin fails the block.
-    pub fn process<S: Sample>(
-        &mut self,
-        context: &plughost_core::BlockContext,
-        input: &[&[S]],
-        output: &mut [&mut [S]],
-        changes: &[ParameterChange],
-        events: &plughost_core::Events,
-        produced: &mut plughost_core::Events,
-    ) -> Result<(), crate::Error> {
-        Ok(lock(&self.engine).process(context, input, output, changes, events, produced)?)
-    }
-
     /// A handle that processes this plugin from another thread.
     pub(crate) fn processor(&self) -> Processor {
         Processor::new(&self.engine)
@@ -262,7 +237,7 @@ impl Plugin {
     /// value late; the processor's value is what [`HostedPlugin::save_state`] stores.
     ///
     /// [`HostedPlugin::save_state`]: crate::HostedPlugin::save_state
-    pub fn parameter_value(&self, id: u64) -> Option<f64> {
+    pub(crate) fn parameter_value(&self, id: u64) -> Option<f64> {
         self.known_parameter_value(id).ok().flatten()
     }
 
@@ -775,7 +750,7 @@ impl<S: Sample> Process<S> for Plugin {
             return Err(plughost_core::InputError::Slot.into());
         }
         let changes: Vec<_> = automation.iter().map(|event| event.change).collect();
-        Plugin::process(self, context, input, output, &changes, events, produced)
+        Ok(lock(&self.engine).process(context, input, output, &changes, events, produced)?)
     }
 }
 

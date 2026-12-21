@@ -108,7 +108,8 @@ fn clap_process_events_preserve_order_and_bound_overflow() {
     for _ in 0..100 {
         plugin.set_parameter(0, 0.5).unwrap();
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &BlockContext::new(4),
                 &[&input, &input],
                 &mut [&mut left, &mut right],
@@ -179,7 +180,8 @@ fn vst3_latency_announcements_are_recorded() {
     // The fixture announces a new latency from the process call that reaches 2,400 frames.
     for blocks in 1..=5 {
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &BlockContext::new(512),
                 &[&input, &input],
                 &mut [&mut left, &mut right],
@@ -230,7 +232,8 @@ fn vst3_callbacks_and_processor_output_reach_the_consumer() {
     let input = [0.0f32; 4];
     let (mut left, mut right) = ([0.0; 4], [0.0; 4]);
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &BlockContext::new(4),
             &[&input, &input],
             &mut [&mut left, &mut right],
@@ -248,5 +251,5 @@ fn vst3_callbacks_and_processor_output_reach_the_consumer() {
                 normalized: 0.375
             })
     );
-    assert_eq!(plugin.parameter_value(0), Some(0.375));
+    assert_eq!(plugin.parameter_value(0).unwrap(), Some(0.375));
 }

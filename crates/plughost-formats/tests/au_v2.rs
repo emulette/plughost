@@ -1259,7 +1259,8 @@ fn block(plugin: &mut Plugin, events: &Events) -> Events {
     let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
     let mut produced = Events::for_block();
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(512),
             &[],
             &mut outputs,
@@ -1415,7 +1416,8 @@ fn a_note_parameter_is_refused_before_anything_is_scheduled() {
         ),
     ]);
     let error = plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(512),
             &[],
             &mut outputs,
@@ -1551,7 +1553,8 @@ fn index_values_reach_the_unit_whole_and_scheduled_at_their_offsets() {
     let mut output = vec![vec![0.0f32; 512]; 2];
     let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(512),
             &[],
             &mut outputs,
@@ -1581,10 +1584,10 @@ fn a_failed_render_still_moves_the_timeline_on() {
     plugin
         .set_parameter(u64::from(STEPS), f64::from(TIMED) / 22.0)
         .unwrap();
-    let mut render = |events: &Events| {
+    let render = |events: &Events| {
         let mut output = vec![vec![0.0f32; 512]; 2];
         let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
-        plugin.process(
+        plugin.processor().process_audio_f32(
             &plughost_core::BlockContext::new(512),
             &[],
             &mut outputs,
@@ -1621,7 +1624,7 @@ fn non_realtime_parameters_allow_edits_but_reject_block_automation() {
         .iter_mut()
         .map(|channel| channel.as_mut_slice())
         .collect();
-    let result = plugin.process(
+    let result = plugin.processor().process_audio_f32(
         &plughost_core::BlockContext::new(512),
         &[],
         &mut channels,
@@ -1659,11 +1662,12 @@ fn a_maximum_block_size_the_unit_lowers_fails_preparation() {
         .err()
         .unwrap();
     assert_eq!(error.kind(), plughost_core::FailureKind::Configuration);
-    let mut plugin = prepare(LIMITED, 48_000.0, FRAME_LIMIT as usize).unwrap();
+    let plugin = prepare(LIMITED, 48_000.0, FRAME_LIMIT as usize).unwrap();
     let mut output = vec![vec![0.0f32; FRAME_LIMIT as usize]; 2];
     let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
     plugin
-        .process(
+        .processor()
+        .process_audio_f32(
             &plughost_core::BlockContext::new(FRAME_LIMIT as usize),
             &[],
             &mut outputs,
@@ -1837,7 +1841,8 @@ fn a_unit_with_its_output_off_receives_and_sends_midi_as_it_renders() {
     for _ in 0..2 {
         let mut produced = Events::for_block();
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &plughost_core::BlockContext::new(512),
                 &[],
                 &mut [],
@@ -1872,7 +1877,8 @@ fn a_unit_without_audio_outputs_renders_into_no_buffers_and_sends_midi() {
     for _ in 0..2 {
         let mut produced = Events::for_block();
         plugin
-            .process(
+            .processor()
+            .process_audio_f32(
                 &plughost_core::BlockContext::new(512),
                 &[],
                 &mut [],
