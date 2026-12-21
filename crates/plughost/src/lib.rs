@@ -101,23 +101,25 @@ pub use plughost_core::{
     Failure, FailureKind, HostIdentity, InputError, Layout, LoopRegion, MAX_ALIGNMENT_BYTES,
     MAX_AUDIO_BUSES, MAX_AUDIO_CHANNELS, MAX_BLOCK_EVENTS, MAX_BLOCK_SYSEX_BYTES, MAX_EVENT_PORTS,
     MAX_FACTORY_PRESETS, MAX_NOTE_ID, MAX_PRESET_BYTES, MAX_REMOTE_CONTROL_PAGES,
-    MAX_RENDER_QUALITY, MAX_STATE_BYTES, Message, Note, NoteExpression, NoteParameter, NoteScope,
-    PARAMETER_CHOICE_PAGE_SIZE, PARAMETER_EVENT_CAPACITY, PARAMETER_TEXT_BYTES,
-    PRESET_DISCOVERY_TEXT_BYTES, ParameterChange, ParameterChoice, ParameterChoicePage,
-    ParameterDetails, ParameterEvent, ParameterEventBatch, ParameterFlags, ParameterFunction,
-    ParameterGroup, ParameterInfo, ParameterTitleError, PluginFormat, PluginId, PluginInfo,
-    PluginKind, PluginRef, PluginState, PluginTiming, PresetDiscovery, PresetDiscoveryTarget,
-    PresetFileFailure, PresetFileType, PresetFlags, PresetInfo, PresetLocation, PresetLocationInfo,
-    PresetMetadata, PresetPluginId, PresetProviderInfo, PresetSoundpack, ProcessMode,
-    REMOTE_CONTROLS_PER_PAGE, RemoteControlPage, RenderError, RoutedChainConfig, Sample,
-    SampleFormat, SlotAudioConfig, SlotChange, SlotEventConfig, StatePurpose, Support,
-    TRACK_NAME_BYTES, TimeSignature, TrackColor, TrackInfo, TrackKind, Transport, UserPreset,
+    MAX_RENDER_QUALITY, MAX_STATE_BYTES, MAX_STATE_FILE_BYTES, Message, Note, NoteExpression,
+    NoteParameter, NoteScope, PARAMETER_CHOICE_PAGE_SIZE, PARAMETER_EVENT_CAPACITY,
+    PARAMETER_TEXT_BYTES, PRESET_DISCOVERY_TEXT_BYTES, ParameterChange, ParameterChoice,
+    ParameterChoicePage, ParameterDetails, ParameterEvent, ParameterEventBatch, ParameterFlags,
+    ParameterFunction, ParameterGroup, ParameterInfo, ParameterTitleError, PluginFormat, PluginId,
+    PluginInfo, PluginKind, PluginRef, PluginState, PluginTiming, PresetDiscovery,
+    PresetDiscoveryTarget, PresetFileFailure, PresetFileType, PresetFlags, PresetInfo,
+    PresetLocation, PresetLocationInfo, PresetMetadata, PresetPluginId, PresetProviderInfo,
+    PresetSoundpack, ProcessMode, REMOTE_CONTROLS_PER_PAGE, RemoteControlPage, RenderError,
+    RoutedChainConfig, Sample, SampleFormat, SlotAudioConfig, SlotChange, SlotEventConfig,
+    StatePurpose, Support, TRACK_NAME_BYTES, TimeSignature, TrackColor, TrackInfo, TrackKind,
+    Transport, UserPreset,
 };
 pub use preset_paths::{
     PresetDirectory, PresetFile, PresetSearchError, discover_preset_files,
     standard_preset_directories,
 };
 pub use presets::{PresetQueryOptions, discover_presets, preset_providers};
+pub use read::within as read_within;
 pub use realtime::{
     Fallback, FallbackReason, RealtimeConfig, RealtimeEndpoint, RealtimeFailure, RealtimeOutput,
     RealtimeStatus,

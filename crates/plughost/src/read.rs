@@ -6,9 +6,17 @@ use std::path::Path;
 
 const TOO_LONG: &str = "the file is longer than the most read of its kind, in bytes:";
 
-/// The bytes of the file at `path`, of which no more than one past `limit` are read: a longer file
-/// fails with [`io::ErrorKind::FileTooLarge`].
-pub(crate) fn within(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
+/// The bytes of the file at `path`, of which no more than one past `limit` are read, so that a
+/// file that never ends, such as a device, is refused before it is held in memory. Pass the limit
+/// of the file's kind, such as [`MAX_STATE_FILE_BYTES`](crate::MAX_STATE_FILE_BYTES) for a file
+/// of [`PluginState::to_bytes`](crate::PluginState::to_bytes) or
+/// [`MAX_PRESET_BYTES`](crate::MAX_PRESET_BYTES) for a preset file.
+///
+/// # Errors
+///
+/// Fails with [`io::ErrorKind::FileTooLarge`] for a file longer than `limit`, and with the error
+/// of opening or reading it.
+pub fn within(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)?
         .take((limit as u64).saturating_add(1))

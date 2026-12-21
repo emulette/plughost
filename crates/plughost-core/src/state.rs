@@ -25,6 +25,10 @@ pub struct PluginState {
 /// Maximum aggregate processor and controller payload for one project state (128 MiB).
 /// This does not include the plugin's identity strings or serialization framing.
 pub const MAX_STATE_BYTES: usize = 128 << 20;
+/// The longest bytes [`PluginState::from_bytes`] takes, and so the most a reader of a state file
+/// needs to read: an identity and a payload of [`MAX_STATE_BYTES`] each, the 16-byte header, and
+/// the 12-byte headers of three sections, the identity, the VST3 component and its controller.
+pub const MAX_STATE_FILE_BYTES: usize = 2 * MAX_STATE_BYTES + 16 + 3 * 12;
 
 impl PluginState {
     /// A state of the loaded plugin `info` describes, which names its identity, with a `controller`

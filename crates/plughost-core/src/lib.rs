@@ -90,7 +90,7 @@ pub use parameter::{
 pub use parameter_events::{PARAMETER_EVENT_CAPACITY, ParameterEvent, ParameterEventBatch};
 pub use plugin::{ClassId, PluginFormat, PluginId, PluginInfo, PluginKind, PluginRef};
 pub use sample::Sample;
-pub use state::{MAX_STATE_BYTES, PluginState};
+pub use state::{MAX_STATE_BYTES, MAX_STATE_FILE_BYTES, PluginState};
 pub use track::{MAX_RENDER_QUALITY, TRACK_NAME_BYTES, TrackColor, TrackInfo, TrackKind};
 pub use transport::{BarPosition, BlockContext, LoopRegion, TimeSignature, Transport};
 

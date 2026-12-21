@@ -8,7 +8,7 @@ mod stored;
 use std::path::{Path, PathBuf};
 
 use plughost_core::{
-    ChainLayout, MAX_STATE_BYTES, ParameterInfo, PluginId, PluginRef, PluginState,
+    ChainLayout, MAX_STATE_FILE_BYTES, ParameterInfo, PluginId, PluginRef, PluginState,
 };
 
 use crate::{Chain, ChainSlot, SpawnOptions};
@@ -17,10 +17,6 @@ pub use errors::DefinitionError;
 /// The longest definition file read: room for several slots' largest inline states, in base64.
 /// Larger states belong in state files.
 const MAX_DEFINITION_BYTES: usize = 1 << 30;
-/// The longest state file read, the longest [`PluginState::from_bytes`] takes: an identity and a
-/// payload of `MAX_STATE_BYTES` each, the 16-byte header, and the 12-byte headers of three
-/// sections, the identity, the VST3 component and its controller.
-const MAX_STATE_FILE_BYTES: usize = 2 * MAX_STATE_BYTES + 16 + 3 * 12;
 
 /// The schema [`ChainDefinition::to_json`] writes and the newest [`ChainDefinition::parse`]
 /// reads. A file of a later schema is refused, so that a newer version's fields are not dropped
@@ -144,7 +140,7 @@ impl ChainDefinition {
     ///
     /// [`DefinitionError::Plugin`] for a plugin `resolve` does not find,
     /// [`DefinitionError::StateFile`] for a state file that cannot be read or is longer than any
-    /// state, a little over twice [`MAX_STATE_BYTES`], [`DefinitionError::State`] for one that is
+    /// state, [`MAX_STATE_FILE_BYTES`], [`DefinitionError::State`] for one that is
     /// not a state plughost wrote, [`DefinitionError::Parameter`] for a title that no parameter or
     /// more than one has, and [`DefinitionError::Chain`] when the
     /// chain does not start or a slot refuses its state, a value or its host bypass.

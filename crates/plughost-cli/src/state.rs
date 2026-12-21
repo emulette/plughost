@@ -3,12 +3,12 @@
 //! state form, and `plughost state`, which loads and saves it.
 
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use plughost::{
-    Chain, ChainSlot, FailureKind, MAX_STATE_BYTES, PluginInfo, PluginRef, PluginState,
-    StatePurpose,
+    Chain, ChainSlot, FailureKind, MAX_STATE_FILE_BYTES, PluginInfo, PluginRef, PluginState,
+    StatePurpose, read_within,
 };
 use serde::Serialize;
 
@@ -18,28 +18,6 @@ use crate::open::Plugin;
 use crate::{Exit, ToolError};
 
 const EXTENSION: &str = "plughost-state";
-/// The longest state file read, the longest `PluginState::from_bytes` takes: an identity and a
-/// payload of `MAX_STATE_BYTES` each, the 16-byte header, and the 12-byte headers of three
-/// sections, the identity, the VST3 component and its controller.
-const MAX_STATE_FILE_BYTES: usize = 2 * MAX_STATE_BYTES + 16 + 3 * 12;
-const TOO_LONG: &str = "the file is longer than the most read of its kind, in bytes:";
-
-/// The bytes of the file at `path`, of which no more than one past `limit` are read, so that a
-/// file that never ends, such as a device, is refused: a longer file fails with
-/// [`io::ErrorKind::FileTooLarge`].
-pub fn read_within(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take((limit as u64).saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    if bytes.len() > limit {
-        return Err(io::Error::new(
-            io::ErrorKind::FileTooLarge,
-            format!("{TOO_LONG} {limit}"),
-        ));
-    }
-    Ok(bytes)
-}
 
 /// The state in the state file at `path`.
 pub fn read(path: &Path) -> Result<PluginState, ToolError> {
@@ -283,17 +261,6 @@ fn write_stated(stated: &Stated, out: &mut dyn Write) -> io::Result<()> {
 mod tests {
     use super::*;
     use plughost::SpawnOptions;
-
-    #[test]
-    fn a_file_longer_than_its_limit_is_refused_and_one_as_long_is_read() {
-        let file = tempfile::NamedTempFile::new().unwrap();
-        fs::write(file.path(), [7; 8]).unwrap();
-        assert_eq!(read_within(file.path(), 8).unwrap(), [7; 8]);
-        assert_eq!(
-            read_within(file.path(), 7).unwrap_err().kind(),
-            io::ErrorKind::FileTooLarge
-        );
-    }
 
     fn target() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target")

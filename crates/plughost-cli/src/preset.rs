@@ -198,14 +198,14 @@ pub fn on_chain(
         select_user(chain, slot, &users, name)?;
     }
     if let Some(path) = request.import {
-        let bytes = state::read_within(path, MAX_PRESET_BYTES)
+        let bytes = plughost::read_within(path, MAX_PRESET_BYTES)
             .map_err(|error| ToolError::new("could not read the preset file", &error))?;
         chain
             .import_preset(slot, &bytes)
             .map_err(|error| ToolError::new("the plugin could not load the preset file", &error))?;
     }
     if let (Some(name), Some(path)) = (request.program, request.load_program) {
-        let bytes = state::read_within(path, MAX_STATE_BYTES)
+        let bytes = plughost::read_within(path, MAX_STATE_BYTES)
             .map_err(|error| ToolError::new("could not read the program data file", &error))?;
         chain
             .set_program_data(slot, &program(&presets, name)?.id, &bytes)

@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+### Added
+
+- `plughost::read_within` reads a file no further than a limit, such as the new `MAX_STATE_FILE_BYTES` for a file of `PluginState::to_bytes` or `MAX_PRESET_BYTES` for a preset file, and refuses a longer one with `io::ErrorKind::FileTooLarge`.
+
 ### Changed
 
 - A helper must be built from the same plughost version as the application, patch releases included, and `Error::ProtocolVersion`'s `application` and `helper` are those versions as strings rather than protocol numbers; a helper of 0.5 or earlier fails the handshake with `Error::Protocol`.
