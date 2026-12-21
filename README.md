@@ -70,25 +70,20 @@ plughost render au:6175667864656C796170706C in.wav out.wav
 plughost run    au:6175667864656C796170706C --input in.wav
 ```
 
-Any `.vst3`, `.clap` or `.component` bundle works in place of `au:<class ID>`, for example
-`plughost check "C:\Program Files\Common Files\VST3\MyPlugin.vst3"`. `check` is a smoke test
-of loading, processing at six sample rates, latency, state and the editor, and with `--compare`
-compares another build of the plugin. It exits 0 when everything
-passed, 1 when something failed and 2 when it could not run, so it fits in CI; `--json`
-prints the report. The other commands but `mcp` print what they did as JSON with `--json` too
-(`run` with `--seconds <n>`), whose JSON Schemas are in the plughost-cli crate's `schemas` folder;
-the output of `check`, `render`, `run`, `scan`, `list` and `params` is stable. `edit` opens the plugin's editor to look at and operate with
-nothing playing and no audio device, until you close its window. `run` plays the plugin through
-the default output device with its editor open and saves the plugin's state when you press Enter;
-`--midi-input` and `--midi-output` play it from a MIDI port and send what it outputs to another.
-`render --state <file>` renders with that state. `render` also plays a `.mid` file through an
-instrument, and `--events <file>` writes the events the instrument outputs to another one;
-`render --job <file>` renders a job file: a chain of plugins found in the scan cache, with its
-audio and MIDI files and automation. `scan` and `list` find installed plugins; `params`, `state`
-and `preset` read and write parameters, state files and presets; `analyze` measures loudness,
-peaks, latency, aliasing, the time to process silence and whether two renders null; `screenshot` saves the editor as a PNG file; and
-`plughost mcp` serves the commands to an agent as the tools of an MCP server. The
-[command's README](https://github.com/emulette/plughost/blob/v0.5.2/crates/plughost-cli/README.md) lists every option.
+Any `.vst3`, `.clap` or `.component` bundle works in place of `au:<class ID>`. `check` is a smoke
+test that exits 0 when everything passed, 1 when something failed and 2 when it could not run, so
+it fits in CI. A few more:
+
+```sh
+plughost render MySynth.clap song.mid out.wav --events out.mid   # an instrument and its MIDI
+plughost run MyPlugin.vst3 --midi-input "My Keyboard"            # play it from a MIDI port
+plughost scan && plughost list                                   # find installed plugins
+plughost check MyPlugin.vst3 --json                              # the report as JSON
+plughost mcp                                                     # serve the commands over MCP
+```
+
+The [command's README](https://github.com/emulette/plughost/blob/v0.5.2/crates/plughost-cli/README.md)
+lists every command and option, the JSON output and which of it is stable, and the MCP server.
 
 ## Use it from Rust
 
