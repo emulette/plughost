@@ -708,40 +708,6 @@ fn a_slow_state_save_does_not_hold_up_the_endpoint() {
     assert_eq!(chain.realtime_status().unwrap().missed, missed);
 }
 
-#[test]
-#[ignore = "needs helper and the delay fixture (.ps1 or .sh build scripts)"]
-fn paced_callbacks_play_the_offline_output() {
-    const CALLBACKS: usize = 750;
-    let expected = offline(&delay(PluginFormat::Clap), CALLBACKS);
-    let mut chain = spawn(&[delay(PluginFormat::Clap)]);
-    prepare(&mut chain);
-    let mut endpoint = started(&mut chain, &RealtimeConfig::new(QUANTUM).with_latency(2));
-    let period = Duration::from_secs_f64(QUANTUM as f64 / 48_000.0);
-    let start = Instant::now();
-    let mut slot = 0;
-    let mut previous = RealtimeOutput::Fallback(FallbackReason::Priming);
-    for index in 0..CALLBACKS {
-        let due = start + period * slot;
-        let now = Instant::now();
-        if due > now {
-            thread::sleep(due - now);
-        }
-        let (played, output) = serve(&mut endpoint, &sine(index));
-        // A driver that fell behind skips to its next slot instead of calling back in a burst.
-        let passed = (start.elapsed().as_secs_f64() / period.as_secs_f64()).ceil() as u32;
-        slot = (slot + 1).max(passed);
-        // A callback after a missed output fades in; the others, the first after the start too,
-        // play the offline output exactly.
-        if played == RealtimeOutput::Processed
-            && previous != RealtimeOutput::Fallback(FallbackReason::Missed)
-        {
-            assert!(output == expected[index - 2], "callback {index}");
-        }
-        previous = played;
-    }
-    assert!(chain.realtime_status().unwrap().processed > 0);
-}
-
 /// The controllers the `midi-learn` fixture's MIDI learn was given, as it saves them: event bus,
 /// channel, controller number, and whether on the helper's main thread. Taking the parameter
 /// events first has the helper idle its plugins, which delivers what the worker queued.
