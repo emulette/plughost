@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 /// Whether scanning may include a bundle or registered Audio Unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ScanAction {
     #[default]
     /// Permit normal discovery and native inspection, subject to automatic exclusion.
