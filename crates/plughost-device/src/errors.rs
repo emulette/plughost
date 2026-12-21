@@ -1,13 +1,5 @@
 use std::fmt;
 
-const UNAVAILABLE: &str = "the system's MIDI service is unavailable";
-const NO_PORT: &str = "no MIDI port is named";
-const PORTS: &str = "the ports are";
-const NO_PORTS: &str = "there are none";
-const CONNECT: &str = "could not connect to the MIDI port";
-const THREAD: &str = "could not start the MIDI port's thread";
-pub(crate) const NEW_QUEUE: &str = "a new queue has no writer";
-
 /// Why a MIDI port could not be listed or opened.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -37,20 +29,22 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Unavailable => f.write_str(UNAVAILABLE),
+            Error::Unavailable => f.write_str("the system's MIDI service is unavailable"),
             Error::NoPort { name, ports } if ports.is_empty() => {
-                write!(f, "{NO_PORT} {name:?}; {NO_PORTS}")
+                write!(f, "no MIDI port is named {name:?}; there are none")
             }
             Error::NoPort { name, ports } => {
-                write!(f, "{NO_PORT} {name:?}; {PORTS}")?;
+                write!(f, "no MIDI port is named {name:?}; the ports are")?;
                 for (index, port) in ports.iter().enumerate() {
                     let separator = if index == 0 { " " } else { ", " };
                     write!(f, "{separator}{port:?}")?;
                 }
                 Ok(())
             }
-            Error::Connect { name, reason } => write!(f, "{CONNECT} {name:?}: {reason}"),
-            Error::Thread(_) => f.write_str(THREAD),
+            Error::Connect { name, reason } => {
+                write!(f, "could not connect to the MIDI port {name:?}: {reason}")
+            }
+            Error::Thread(_) => f.write_str("could not start the MIDI port's thread"),
         }
     }
 }
