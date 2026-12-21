@@ -56,17 +56,9 @@ pub(super) trait Sink {
     /// The block completed with the chain's output, its output events, and the output events of
     /// each slot the application chose; `refused` holds the events each slot's block left out
     /// because a block's room was full.
-    fn complete_f32(
+    fn complete<S: Sample>(
         &mut self,
-        output: &[&[f32]],
-        events: &Events,
-        slot_events: &[Events],
-        timing: ChainTiming,
-        refused: &[u64],
-    ) -> io::Result<()>;
-    fn complete_f64(
-        &mut self,
-        output: &[&[f64]],
+        output: &[&[S]],
         events: &Events,
         slot_events: &[Events],
         timing: ChainTiming,
@@ -84,17 +76,9 @@ trait WireSample: Sample + Add<Output = Self> + Mul<Output = Self> + From<f32> {
         events: &Events,
         produced: &mut Events,
     ) -> Result<(), plughost_formats::Error>;
-    fn respond(
-        output: &[&[Self]],
-        events: &Events,
-        slot_events: &[Events],
-        timing: ChainTiming,
-        refused: &[u64],
-        sink: &mut dyn Sink,
-    ) -> io::Result<()>;
 }
 macro_rules! wire_sample {
-    ($sample:ty, $method:ident, $finish:ident) => {
+    ($sample:ty, $method:ident) => {
         impl WireSample for $sample {
             fn call(
                 p: &dyn BlockProcessor,
@@ -107,21 +91,11 @@ macro_rules! wire_sample {
             ) -> Result<(), plughost_formats::Error> {
                 p.$method(c, i, o, a, e, produced)
             }
-            fn respond(
-                output: &[&[Self]],
-                events: &Events,
-                slot_events: &[Events],
-                timing: ChainTiming,
-                refused: &[u64],
-                sink: &mut dyn Sink,
-            ) -> io::Result<()> {
-                sink.$finish(output, events, slot_events, timing, refused)
-            }
         }
     };
 }
-wire_sample!(f32, process_audio_f32, complete_f32);
-wire_sample!(f64, process_audio_f64, complete_f64);
+wire_sample!(f32, process_audio_f32);
+wire_sample!(f64, process_audio_f64);
 
 /// Whether `slot` takes the ramps of parameter `id` as segments: its processor takes them, and
 /// the parameter is automatable and continuous.
@@ -188,7 +162,7 @@ pub(super) fn process(
     context: &plughost_core::BlockContext,
     automation: plughost_core::render::BlockAutomation<'_>,
     events: &Events,
-    sink: &mut dyn Sink,
+    sink: &mut impl Sink,
 ) -> io::Result<()> {
     let Some(config) = &pipeline.audio_config else {
         return sink.fail(
@@ -301,7 +275,7 @@ fn run<S: WireSample>(
     context: &plughost_core::BlockContext,
     automation: plughost_core::render::BlockAutomation<'_>,
     events: &Events,
-    sink: &mut dyn Sink,
+    sink: &mut impl Sink,
 ) -> io::Result<()> {
     if let Some(slot) = state
         .processors
@@ -451,13 +425,12 @@ fn run<S: WireSample>(
         );
     };
     last.with_output(|output| {
-        S::respond(
+        sink.complete(
             output,
             &state.event_buffers.output,
             &state.event_buffers.slot_outputs,
             timing,
             &state.event_buffers.refused,
-            sink,
         )
     })
 }

@@ -20,7 +20,6 @@ pub const NO_DISPLAY: &str = "the helper's session has no display to open an edi
 pub const NOT_REMOTE: &str = "remote editors need a chain started in remote mode";
 pub const IN_FRONT_IN_REMOTE: &str =
     "a helper in remote mode places its windows itself; keeping them in front is for local editors";
-pub const IN_FRONT_ON_WINDOWS: &str = "keeping editors in front is available on macOS only";
 #[cfg(not(target_os = "macos"))]
 pub const AUDIO_UNITS_MACOS: &str = "Audio Unit bundles load on macOS only";
 pub const LOCAL_EDITOR_IN_REMOTE: &str =
@@ -44,10 +43,6 @@ pub const FLOATING_REMOTE: &str =
 pub const EDITOR_WINDOW: &str = "could not create or resize the editor window";
 #[cfg(target_os = "windows")]
 pub const COM_INIT: &str = "could not initialize the helper's COM apartment";
-
-/// A routing with an audio source or channel adaptation this helper cannot process.
-pub const ROUTING_UNSUPPORTED: &str =
-    "the routing uses an audio source or channel adaptation this helper cannot process";
 
 /// A sample format this helper cannot process, which preparation reports.
 pub fn sample_format() -> plughost_core::Failure {

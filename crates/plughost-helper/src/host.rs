@@ -467,7 +467,7 @@ impl Host {
             } => self.remote_session(commands, notices),
             #[cfg(target_os = "windows")]
             Request::RemoteSession { .. } => {
-                Response::failed(None, FailureKind::Unsupported, crate::errors::NOT_REMOTE)
+                unreachable!("the application starts remote sessions on macOS only")
             }
             Request::RealtimeInstall {
                 ring,
@@ -595,11 +595,7 @@ impl Host {
             );
         }
         if cfg!(not(target_os = "macos")) {
-            return Response::failed(
-                None,
-                FailureKind::Unsupported,
-                crate::errors::IN_FRONT_ON_WINDOWS,
-            );
+            unreachable!("the application keeps editors in front on macOS only");
         }
         self.editors_in_front = true;
         Response::Done
@@ -639,9 +635,6 @@ impl Host {
             Err(error) => {
                 return Response::failed(None, FailureKind::Protocol, error.to_string());
             }
-        }
-        if let Err(error) = host.validate() {
-            return Response::Rejected { slot: None, error };
         }
         if plugins.is_empty() {
             return Response::Rejected {

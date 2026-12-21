@@ -118,30 +118,6 @@ impl Prepared {
         timings: &[PluginTiming],
         dry: &[Option<DryPath>],
     ) -> Result<Self, plughost_core::Failure> {
-        // What processing reads of each route, so that it never meets one it cannot follow.
-        let supported = config
-            .slots
-            .iter()
-            .flat_map(|slot| &slot.inputs)
-            .all(|route| {
-                matches!(
-                    route.source,
-                    AudioSource::External { .. }
-                        | AudioSource::Previous { .. }
-                        | AudioSource::Silence
-                ) && matches!(
-                    route.adaptation,
-                    ChannelAdaptation::Exact
-                        | ChannelAdaptation::MonoToStereo
-                        | ChannelAdaptation::StereoToMono
-                )
-            });
-        if !supported {
-            return Err(plughost_core::Failure::new(
-                plughost_core::FailureKind::Configuration,
-                crate::errors::ROUTING_UNSUPPORTED,
-            ));
-        }
         Ok(match config.sample_format {
             SampleFormat::F32 => Self::F32(Routed::new(config, timings, dry)),
             SampleFormat::F64 => Self::F64(Routed::new(config, timings, dry)),
@@ -190,8 +166,7 @@ impl<S: Sample> Routed<S> {
                             Source::Previous(start..start + channels)
                         }
                         AudioSource::Silence => Source::Silence,
-                        // Refused by `Prepared::new`.
-                        _ => unreachable!(),
+                        _ => unreachable!("plughost-core has no other audio source"),
                     };
                     let end = input_count + route.bus.layout.channels();
                     routes.push(Route {
@@ -404,7 +379,7 @@ impl<S: Sample + Add<Output = S> + Mul<Output = S> + From<f32>> Slot<S> {
     }
 }
 
-/// Copies `source` into `target` with `adaptation`; `Prepared::new` refuses other adaptations.
+/// Copies `source` into `target` with `adaptation`.
 fn adapt<S: Sample + Add<Output = S> + Mul<Output = S> + From<f32>>(
     source: &[Vec<S>],
     adaptation: ChannelAdaptation,
@@ -421,11 +396,12 @@ fn adapt<S: Sample + Add<Output = S> + Mul<Output = S> + From<f32>>(
                 *out = *left * S::from(0.5) + *right * S::from(0.5);
             }
         }
-        _ => {
+        ChannelAdaptation::Exact => {
             for (out, input) in target.iter_mut().zip(source) {
                 out.copy_from_slice(input);
             }
         }
+        _ => unreachable!("plughost-core has no other channel adaptation"),
     }
 }
 

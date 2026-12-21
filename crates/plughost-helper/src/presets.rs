@@ -16,10 +16,6 @@ pub fn discover(
     target: &PresetDiscoveryTarget,
     responder: &Responder,
 ) -> io::Result<()> {
-    // The target is checked before the module's code runs.
-    if let Err(error) = target.validate() {
-        return responder.fail(None, plughost_formats::Error::from(error).failure());
-    }
     match entry(bundle)
         .and_then(|entry| plughost_formats::clap::discover_presets(&entry, host, target))
     {

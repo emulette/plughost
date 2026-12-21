@@ -14,7 +14,9 @@ use std::time::Duration;
 
 use plughost_core::ipc::AudioSamples;
 use plughost_core::ipc::shared::realtime::{Control, Finished, Quantum, Ring};
-use plughost_core::{AutomationEvent, Events, Failure, FailureKind, InputError, MAX_BLOCK_EVENTS};
+use plughost_core::{
+    AutomationEvent, Events, Failure, FailureKind, InputError, MAX_BLOCK_EVENTS, Sample,
+};
 
 use super::{Command, HandBack, Pipeline, Work, audio};
 use crate::Responder;
@@ -251,28 +253,9 @@ impl audio::Sink for Lane<'_> {
         self.failed(slot, FailureKind::InvalidInput)
     }
 
-    fn complete_f32(
+    fn complete<S: Sample>(
         &mut self,
-        output: &[&[f32]],
-        events: &Events,
-        slot_events: &[Events],
-        timing: audio::ChainTiming,
-        refused: &[u64],
-    ) -> io::Result<()> {
-        let finished = Finished {
-            latency: timing.latency,
-            latency_changed: timing.latency_changed,
-            restart_required: timing.restart_required,
-            tail: timing.tail,
-            refused: refused.iter().sum(),
-        };
-        self.ring
-            .complete(self.quantum, output, events, slot_events, finished)
-    }
-
-    fn complete_f64(
-        &mut self,
-        output: &[&[f64]],
+        output: &[&[S]],
         events: &Events,
         slot_events: &[Events],
         timing: audio::ChainTiming,
