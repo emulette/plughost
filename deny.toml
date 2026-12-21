@@ -16,7 +16,15 @@ ignore = []
 multiple-versions = "warn"
 wildcards = "deny"
 highlight = "all"
-deny = []
+# The format crates are used only by plughost-formats and by the test plug-ins, so a change in one of
+# them stays inside the formats layer.
+deny = [
+    { crate = "clack-extensions", wrappers = ["plughost-formats", "plughost-test-delay", "plughost-test-presets", "plughost-test-routing", "plughost-test-synth"] },
+    { crate = "clack-host", wrappers = ["clack-extensions", "plughost-formats"] },
+    { crate = "clack-plugin", wrappers = ["clack-extensions", "plughost-test-delay", "plughost-test-presets", "plughost-test-routing", "plughost-test-synth"] },
+    { crate = "clap-sys", wrappers = ["clack-common", "clack-extensions", "clack-host", "clack-plugin", "plughost-formats"] },
+    { crate = "vst3", wrappers = ["plughost-formats", "plughost-test-delay", "plughost-test-routing", "plughost-test-synth"] },
+]
 skip = []
 skip-tree = []
 
