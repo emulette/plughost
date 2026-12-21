@@ -358,17 +358,9 @@ after the tail is cut at silence are not rendered. `--events` is for a MIDI inpu
 name another file than the output; a WAV input with it is an error.
 
 **MPE.** With `--mpe`, the MIDI file's MPE reaches the instrument as per-note expression where it
-has it. A VST3 instrument with note expressions gets each note on a member channel of an MPE zone
-with a note ID, and the channel's pitch bend, CC74 and channel pressure as the note expressions it
-maps those gestures to, each note with its own, its own kinds of expression included, across the
-range it gives them; a gesture it maps to none reaches it as MIDI, as without `--mpe`. A note's
-bend is its channel's and its zone's manager channel's together. The lower zone has channels 2 to
-16 until an MPE configuration message (RPN 6) sets the zones, with bend ranges of 48 semitones for
-the member channels and 2 for the manager, which RPN 0 sets. A CLAP instrument whose note input
-takes MIDI with MPE gets the notes as MIDI too, in one stream with the rest, instead of as CLAP
-notes; one whose note input takes CLAP notes and not MIDI with MPE gets them with note IDs, and the
-bend, CC74 and channel pressure as tuning, brightness and pressure expressions, each note with its
-own. Other instruments play as without it. `--mpe` takes a MIDI input only, and a render job, which
+has it, as
+[`Process::set_mpe`](https://docs.rs/plughost/0.5.2/plughost/trait.Process.html#method.set_mpe)
+describes. Other instruments play as without it. `--mpe` takes a MIDI input only, and a render job, which
 plays its MIDI files as they are, refuses it.
 
 | Option | Meaning | Default |

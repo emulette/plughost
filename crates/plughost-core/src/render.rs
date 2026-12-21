@@ -174,16 +174,29 @@ pub trait Process<S: Sample> {
         Ok(())
     }
     /// Turns MPE on or off for the blocks after it. With it on, the processor takes the MIDI 1.0
-    /// MPE its input events carry as per-note expression where its plugins have it: for a VST3
-    /// plugin with note expressions, the notes on an MPE zone's member channels as notes with IDs
-    /// and their channels' pitch bend, CC74 and channel pressure as the note expressions the
-    /// plugin maps them to, for a CLAP port that takes MIDI with MPE, the notes that came as
-    /// MIDI as MIDI with the rest, and for a CLAP port that takes CLAP notes without MIDI with
-    /// MPE, those notes with IDs and their bend, CC74 and pressure as tuning, brightness and
-    /// pressure expressions. Turning it on or off starts from the state before any MPE
-    /// message: the lower zone of channels 2 to 16, until an MPE configuration message sets the
-    /// zones, which a plugin prepared again keeps. Setting it as it is changes nothing. The
-    /// default ignores it.
+    /// MPE its input events carry as per-note expression where its plugins have it:
+    ///
+    /// - A VST3 plugin with note expressions gets the notes of an MPE zone's member channels with
+    ///   note IDs, and their pitch bend, CC74 and channel pressure as the note expressions its
+    ///   physical UI mapping (`INoteExpressionPhysicalUIMapping`) names for them, its own kinds
+    ///   included, across the range it gives them; a gesture it maps to none goes on as MIDI. A
+    ///   channel the mapping gives nothing for has channel 0's, as controllers that map their
+    ///   gestures for channel 0 alone mean.
+    /// - A CLAP port that takes MIDI with MPE gets the notes that came as MIDI as MIDI, with the
+    ///   other messages, instead of as CLAP notes; notes that came as note events stay CLAP notes,
+    ///   with their IDs and expressions.
+    /// - A CLAP port that takes CLAP notes and not MIDI with MPE gets them as the VST3 plugin
+    ///   does, with a member channel's pitch bend, CC74 and channel pressure as tuning,
+    ///   brightness and pressure expressions.
+    ///
+    /// A note's bend is its member channel's and its zone's manager channel's together, and a
+    /// bend, CC74 or pressure that came before a note is the note's from its start. Turning it on
+    /// or off starts from the state before any MPE message: until an MPE configuration message
+    /// (RPN 6) sets the zones, the lower zone has channels 2 to 16; one sets its zone's member
+    /// bend range to 48 semitones and its manager's to 2, and RPN 0 sets either, a member
+    /// channel's for each member of its zone. The zones last until MPE is turned on or off, a
+    /// plugin prepared again included. Setting it as it is changes nothing. Other plugins and
+    /// formats ignore it, and so does the default.
     ///
     /// # Errors
     ///

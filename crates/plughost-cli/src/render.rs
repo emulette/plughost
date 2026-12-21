@@ -95,11 +95,7 @@ pub(crate) struct Arguments {
     /// beside the audio it produced with them, by the input's tempo map
     #[arg(long, value_name = "FILE")]
     events: Option<PathBuf>,
-    /// Take the MIDI file's MPE as per-note expression where the plugin has it: for a VST3
-    /// plugin with note expressions, each note of an MPE zone with its own bend, CC74 and
-    /// pressure, for a CLAP plugin whose note input takes MIDI with MPE, the notes as MIDI, and
-    /// for one whose note input takes CLAP notes and not MIDI with MPE, each note with its own
-    /// tuning, brightness and pressure
+    /// Take the MIDI file's MPE as per-note expression where the plugin has it
     #[arg(long)]
     mpe: bool,
     #[command(flatten)]
