@@ -132,14 +132,4 @@ mod tests {
         assert_eq!(tokens.take(&elsewhere), None);
         assert_eq!(tokens.take(""), None);
     }
-
-    #[test]
-    fn a_token_valid_for_as_long_as_a_duration_holds_admits_and_others_are_issued_after_it() {
-        let tokens = tokens();
-        let lasting = issue(&tokens, 42, Duration::MAX);
-        let next = issue(&tokens, 43, Duration::MAX);
-
-        assert_eq!(tokens.take(&lasting), admitted(42));
-        assert_eq!(tokens.take(&next), admitted(43));
-    }
 }

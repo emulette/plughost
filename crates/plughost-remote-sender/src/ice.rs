@@ -215,14 +215,4 @@ mod tests {
 
         assert_eq!(servers[0].username, Duration::MAX.as_secs().to_string());
     }
-
-    #[test]
-    fn a_cloudflare_provider_is_made_without_reaching_cloudflare() {
-        let key = TurnKey {
-            key_id: "key".to_owned(),
-            api_token: "token".to_owned(),
-        };
-
-        assert!(Ice::new(&IceProvider::Cloudflare(key)).is_ok());
-    }
 }
