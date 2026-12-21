@@ -6,7 +6,7 @@ use std::net::{SocketAddr, TcpStream};
 /// Announces entry to the test's barrier at `address` and holds up the calling thread until the
 /// test explicitly releases or disconnects. No timer can end it prematurely.
 pub fn stall(address: Option<SocketAddr>) {
-    let address = address.expect(crate::errors::STALL_ADDRESS);
+    let address = address.expect("the stall fixture needs a barrier address as its host name");
     let mut connection = TcpStream::connect(address).expect(crate::errors::STALL_CONNECT);
     connection
         .write_all(&[1])

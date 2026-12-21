@@ -4,14 +4,12 @@
 
 use std::sync::OnceLock;
 
-use crate::errors;
-
 include!("../variants.rs");
 
 /// The variant named by the module this code was loaded from.
 pub fn variant() -> Variant {
     static VARIANT: OnceLock<Variant> = OnceLock::new();
     *VARIANT.get_or_init(|| {
-        Variant::of_module(&crate::module_stem::module_stem()).expect(errors::UNKNOWN_VARIANT)
+        Variant::of_module(&crate::module_stem::module_stem()).expect("the test plugin module is not named after one of its variants, plughost-test-<variant>")
     })
 }

@@ -574,7 +574,7 @@ define_class!(
             panel.setNameFieldStringValue(&NSString::from_str("Untitled"));
             panel.setMessage(Some(&NSString::from_str("Save the preset")));
             let saved = panel.runModal() == 1;
-            INPUT.panel_result.store(if saved { 1 } else { 2 }, Ordering::Relaxed);
+            INPUT.panel_result.store(if saved {1} else {2}, Ordering::Relaxed);
             if saved && let Some(path) = panel.URL().and_then(|url| url.path()) {
                 INPUT.panel_files.store(1, Ordering::Relaxed);
                 let _ = std::fs::write(path.to_string(), b"saved");
@@ -593,7 +593,7 @@ define_class!(
             let handler = block2::RcBlock::new(move |response: isize| {
                 INPUT
                     .panel_result
-                    .store(if response == 1 { 3 } else { 4 }, Ordering::Relaxed);
+                    .store(if response == 1 {3} else {4}, Ordering::Relaxed);
                 INPUT
                     .panel_files
                     .store(read.URLs().count() as i64, Ordering::Relaxed);
@@ -625,7 +625,7 @@ define_class!(
             let handler = block2::RcBlock::new(move |response: isize| {
                 INPUT
                     .panel_result
-                    .store(if response == 1 { 5 } else { 6 }, Ordering::Relaxed);
+                    .store(if response == 1 {5} else {6}, Ordering::Relaxed);
             });
             panel.beginSheetModalForWindow_completionHandler(&window, &handler);
         }
@@ -908,7 +908,7 @@ fn image_cursor(red: bool) -> Retained<NSCursor> {
             32,
         )
     }
-    .expect(crate::errors::BITMAP);
+    .expect("AppKit could not create the test cursor's bitmap");
     let pixel: [u8; 4] = if red { [255, 0, 0, 255] } else { [0; 4] };
     // SAFETY: the representation holds SIDE * SIDE pixels of 4 bytes.
     let data =

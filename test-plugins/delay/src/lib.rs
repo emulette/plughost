@@ -1209,7 +1209,7 @@ fn mark_exit() {
     if variant() == Variant::NoFactory
         && let Some(marker) = std::env::var_os("PLUGHOST_TEST_EXIT_MARKER")
     {
-        std::fs::write(marker, []).expect(errors::EXIT_MARKER);
+        std::fs::write(marker, []).expect("could not create the module exit marker");
     }
 }
 

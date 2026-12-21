@@ -12,7 +12,9 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
     ) -> Result<Self, PluginError> {
         if config.sample_rate == 12345.0 {
             lock(&shared.values)[0] = 0.0;
-            return Err(PluginError::Message(crate::errors::SAMPLE_RATE));
+            return Err(PluginError::Message(
+                "routing fixture rejected the sample rate after changing gain",
+            ));
         }
         if RESTART_ON_ACTIVATE.load(std::sync::atomic::Ordering::Relaxed) {
             if let Some(params) = main.host.get_extension::<HostParams>() {
@@ -35,7 +37,9 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                     if unsafe { sysex.data() } == crate::FAIL)
             })
         {
-            return Err(PluginError::Message(crate::errors::PROCESS));
+            return Err(PluginError::Message(
+                "routing fixture failed the block it was asked to fail",
+            ));
         }
         let frames = audio.frames_count() as usize;
         super::events::route(events.input, events.output, frames as u32);

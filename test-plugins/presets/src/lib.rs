@@ -96,7 +96,7 @@ impl PluginPresetLoadImpl for MainThread<'_> {
             return Ok(());
         }
         if key != c"half" && key != c"quarter" {
-            return Err(PluginError::Message(errors::UNKNOWN));
+            return Err(PluginError::Message("fixture preset key is unknown"));
         }
         if key == c"quarter" {
             self.shared.0.store(0.25f32.to_bits(), Ordering::Relaxed);

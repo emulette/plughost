@@ -135,7 +135,9 @@ impl PluginAudioPortsConfigImpl for MainThread<'_> {
     }
     fn select(&self, id: ClapId) -> Result<(), PluginError> {
         if channels(id.get()).is_none() {
-            return Err(PluginError::Message(crate::errors::CONFIGURATION));
+            return Err(PluginError::Message(
+                "routing fixture rejected the configuration",
+            ));
         }
         *lock(&self.shared.configuration) = id.get();
         *lock(&self.shared.main) = None;

@@ -321,7 +321,7 @@ impl Shared {
             self.wrong_threads.fetch_add(1, Ordering::Relaxed);
             if let Some(log) = host.get_extension::<HostLog>()
                 && let Ok(message) =
-                    std::ffi::CString::new(format!("{}{function}", crate::errors::WRONG_THREAD))
+                    std::ffi::CString::new(format!("{}{function}", "called on the wrong thread: "))
             {
                 log.log(host, LogSeverity::HostMisbehaving, &message);
             }
@@ -1043,7 +1043,9 @@ impl PluginStateImpl for MainThread<'_> {
     fn load(&self, input: &mut InputStream) -> Result<(), PluginError> {
         self.check("state.load");
         if variant() == Variant::Unrecoverable {
-            return Err(PluginError::Message(crate::errors::UNRECOVERABLE_STATE));
+            return Err(PluginError::Message(
+                "the unrecoverable test plugin restores no state",
+            ));
         }
         let mut bytes = [0; 8];
         input.read_exact(&mut bytes)?;
@@ -1058,7 +1060,9 @@ impl PluginStateImpl for MainThread<'_> {
             .gain
             .store(f64::from_le_bytes(bytes).to_bits(), Ordering::Relaxed);
         if f64::from_le_bytes(bytes) < 0.0 {
-            return Err(PluginError::Message(crate::errors::PARTIAL_STATE));
+            return Err(PluginError::Message(
+                "test state rejected after partial application",
+            ));
         }
         if variant() == Variant::Semantics {
             crate::remote_controls::loaded(self);
@@ -1110,10 +1114,14 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
     ) -> Result<Self, PluginError> {
         shared.check(&host.shared(), Thread::Main, "activate");
         if shared.gain() == 42.0 {
-            return Err(PluginError::Message(crate::errors::PREPARE_STATE));
+            return Err(PluginError::Message(
+                "test state rejected during preparation",
+            ));
         }
         if shared.activated.swap(true, Ordering::Relaxed) && shared.gain() == 43.0 {
-            return Err(PluginError::Message(crate::errors::REACTIVATE_STATE));
+            return Err(PluginError::Message(
+                "test state rejected as the instance activates again",
+            ));
         }
         let restart_mode = shared.restart_mode.load(Ordering::Relaxed);
         let rate = config.sample_rate;
@@ -1392,7 +1400,9 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
         self.check("start_processing");
         if variant() == Variant::StartFailure && !std::mem::replace(&mut self.start_attempted, true)
         {
-            return Err(PluginError::Message(crate::errors::FIRST_START));
+            return Err(PluginError::Message(
+                "test processor rejects its first start",
+            ));
         }
         Ok(())
     }
