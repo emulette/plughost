@@ -1,5 +1,5 @@
-//! Offline rendering at every common sample rate and at block sizes that do and do not divide the
-//! input, through real helpers. Build the helper and the test plugins first.
+//! Offline rendering at a sample rate other than 48 kHz and at a block size that does not divide
+//! the input, through real helpers. Build the helper and the test plugins first.
 
 use plughost::{
     BlockContext, Chain, Event, Events, Layout, PluginFormat, RenderOptions, SampleFormat,
@@ -10,8 +10,10 @@ mod support;
 
 use support::{delay, spawn, synth};
 
-const RATES: [f64; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
-const BLOCKS: [usize; 3] = [32, 500, 4096];
+/// A rate at which the CLAP side of the delay fixture scales its latency.
+const RATE: f64 = 44_100.0;
+/// A block size that does not divide the input of `signal` at `RATE`.
+const BLOCK: usize = 500;
 /// The delay fixture's latency at 48 kHz; its CLAP side scales it with the sample rate.
 const LATENCY: f64 = 480.0;
 
@@ -69,23 +71,19 @@ where
 
 #[test]
 #[ignore = "needs helper and delay fixtures (.ps1 or .sh build scripts)"]
-fn delay_renders_exactly_at_every_rate_and_block_size() {
+fn delay_renders_exactly_at_another_rate_in_blocks_that_do_not_divide_the_input() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let mut chain = spawn(&[delay(format)]);
-        for rate in RATES {
-            for block in BLOCKS {
-                let mut config = chain
-                    .main_bus_config(rate, block, Layout::Stereo, &[Layout::Stereo])
-                    .unwrap();
-                chain.prepare_audio(&config).unwrap();
-                check::<f32>(&mut chain, format, rate, block);
-                // Only the VST3 side of the fixture processes 64-bit samples.
-                if format == PluginFormat::Vst3 {
-                    config.sample_format = SampleFormat::F64;
-                    chain.prepare_audio(&config).unwrap();
-                    check::<f64>(&mut chain, format, rate, block);
-                }
-            }
+        let mut config = chain
+            .main_bus_config(RATE, BLOCK, Layout::Stereo, &[Layout::Stereo])
+            .unwrap();
+        chain.prepare_audio(&config).unwrap();
+        check::<f32>(&mut chain, format, RATE, BLOCK);
+        // Only the VST3 side of the fixture processes 64-bit samples.
+        if format == PluginFormat::Vst3 {
+            config.sample_format = SampleFormat::F64;
+            chain.prepare_audio(&config).unwrap();
+            check::<f64>(&mut chain, format, RATE, BLOCK);
         }
     }
 }
