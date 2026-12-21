@@ -38,8 +38,6 @@ pub struct Example {
     pub page: PathBuf,
     /// The receiver package's build.
     pub receiver: PathBuf,
-    /// The receiver's zod, which its build imports.
-    pub zod: PathBuf,
 }
 
 type Shared = Arc<Example>;
@@ -90,9 +88,6 @@ pub fn page(example: Shared) -> Router {
         }))
         .route("/receiver/{*path}", get(|State(example): State<Shared>, UrlPath(path): UrlPath<String>| async move {
             file(&example.receiver, &path).await
-        }))
-        .route("/zod/{*path}", get(|State(example): State<Shared>, UrlPath(path): UrlPath<String>| async move {
-            file(&example.zod, &path).await
         }))
         .route("/example/config", get(config))
         .with_state(example)

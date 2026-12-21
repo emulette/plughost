@@ -5,8 +5,7 @@ the server that [`plughost-remote-sender`](https://crates.io/crates/plughost-rem
 it connects over WebRTC, shows the editor's picture as a `MediaStream`, plays the preview's sound
 through an AudioWorklet, turns the viewer's pointer and keyboard into input for the editor, and
 keeps the session's state (windows, menus, panels, transport, idle time) for the application's
-interface to draw. It depends on no UI framework; its one peer dependency is
-[zod](https://zod.dev).
+interface to draw. It depends on no UI framework and on no other package.
 
 The [sender's README](https://github.com/emulette/plughost/blob/v0.5.2/crates/plughost-remote-sender/README.md)
 describes the whole system: how a session runs, preparing the Mac, the
@@ -145,7 +144,7 @@ The wire's contract is a pair of JSON Schemas made from the sender's Rust types,
 `schema/`: `remote-management.json` for the management API's requests and answers, which an
 application's server can make its client's types from, and `remote-viewer.json` for the messages
 on the `control` channel. Both import as `plughost-remote-receiver/schema/<name>.json`. The
-package's types and its check of each server message come from them; a message the contract does
-not hold is dropped. `npm run generate` makes the types again after the schemas change.
+package's types come from them, and it reads each server message by its `t`, leaving a kind it does
+not know. `npm run generate` makes the types again after the schemas change.
 
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - A helper must be built from the same plughost version as the application, patch releases included, and `Error::ProtocolVersion`'s `application` and `helper` are those versions as strings rather than protocol numbers; a helper of 0.5 or earlier fails the handshake with `Error::Protocol`.
 - `render_wav`, and with it `plughost render` of an audio file, plays the transport at 120 quarter notes a minute in 4/4, as `render_files` does without a MIDI file, where the plugin got no transport.
 - `plughost-remote-receiver`'s `idleEndsAt` is the time the sender last told, in `hello` and now in each `pong` (wire protocol 2), so other viewers' input and the management API's changes move it; update the sender and the receiver together.
+- `plughost-remote-receiver` reads each server message by its `t` without checking it against the schema, as the sender of its release sends only messages its types hold, and leaves a kind it does not know; it no longer has `zod` as a peer dependency, which an application may drop.
 
 ### Removed
 
@@ -22,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - The MCP `open` tool no longer takes `--slot`, which it ignored, since it keeps the whole chain open: leave it out.
 - `plughost_remote_sender::SenderError::Random`: a sender no longer makes a key when it is made, so it never fails for want of random bytes there.
 - `plughost-remote-receiver`'s `RemoteSession.acted()` and `countsAsAction`, which kept `idleEndsAt` from the viewer's own count: drop the calls.
+- `plughost-remote-receiver`'s `ServerMessageSchema` and `ViewerMessageSchema`: validate against `plughost-remote-receiver/schema/remote-viewer.json` with a JSON Schema validator of your own where you need it.
 
 ## [0.5.2] - 2026-12-21
 

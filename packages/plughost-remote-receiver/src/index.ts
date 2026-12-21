@@ -38,8 +38,6 @@ export {
 } from "./session.js";
 export {
   PROTOCOL_VERSION,
-  ServerMessageSchema,
-  ViewerMessageSchema,
   parseServerText,
   type CursorMessage,
   type PanelMessage,

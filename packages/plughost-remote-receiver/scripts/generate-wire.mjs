@@ -1,5 +1,4 @@
-// Writes the wire's TypeScript types (src/wire.generated.ts) and the schemas of the messages a viewer receives and
-// sends, which the receiver checks messages with (src/wire-schemas.generated.ts), from the JSON Schemas the sender's
+// Writes the wire's TypeScript types and protocol version (src/wire.generated.ts) from the JSON Schemas the sender's
 // types make (schema/*.json). Run `npm run generate` after the schemas change.
 import { readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
@@ -78,19 +77,11 @@ const withoutRoot = types
   .replace(/\/\*\*\n \* This interface was referenced by `Wire`'s JSON-Schema\n \* via the `definition` "\w+"\.\n \*\/\n/g, "");
 if (withoutRoot.includes(ROOT_NAME)) throw new Error(SCRIPT_ERROR_MESSAGES.rootStillNamed(ROOT_NAME));
 
-writeFileSync(new URL("src/wire.generated.ts", root), `${HEADER}\n${withoutRoot}`);
 writeFileSync(
-  new URL("src/wire-schemas.generated.ts", root),
+  new URL("src/wire.generated.ts", root),
   `${HEADER}
-import type { z } from "zod";
-
 /** The version of the messages this receiver reads and sends, which the sender's \`hello\` tells. */
 export const PROTOCOL_VERSION = ${viewerDocument.protocol};
 
-/** The JSON Schema of what the sender sends a viewer. */
-export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = ${JSON.stringify(viewer.serverMessage, null, 2)};
-
-/** The JSON Schema of what a viewer sends the sender. */
-export const viewerMessageJsonSchema: z.core.JSONSchema.JSONSchema = ${JSON.stringify(viewer.viewerMessage, null, 2)};
-`,
+${withoutRoot}`,
 );

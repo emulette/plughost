@@ -1,5 +1,8 @@
 // Written by scripts/generate-wire.mjs from schema/*.json. Do not edit.
 
+/** The version of the messages this receiver reads and sends, which the sender's `hello` tells. */
+export const PROTOCOL_VERSION = 2;
+
 /**
  * A pointer shape: a CSS cursor name, or an image.
  */

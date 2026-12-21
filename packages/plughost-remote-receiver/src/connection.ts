@@ -1,4 +1,3 @@
-import { z } from "zod";
 import {
   parseServerText,
   AUDIO_BLOCK,
@@ -12,8 +11,6 @@ const GATHERING_MS = 4000;
 
 /** How long the offer waits for the server's answer, which comes after its own gathering, before the connection is lost. */
 const SIGNALING_MS = 15_000;
-
-const AnswerSchema = z.object({ type: z.literal("answer"), sdp: z.string() });
 
 export type RemoteConnectionState = "connecting" | "open" | "closed";
 
@@ -134,7 +131,7 @@ export class RemoteConnection {
     // Closed while it gathered: the server is not asked for a connection no one takes.
     if (this.closed) return;
     const timeout = setTimeout(() => this.signaling.abort(), SIGNALING_MS);
-    let answer: z.infer<typeof AnswerSchema>;
+    let answer: RTCSessionDescriptionInit;
     try {
       const response = await fetch(signalingUrl, {
         method: "POST",
@@ -147,7 +144,17 @@ export class RemoteConnection {
       });
       if (!response.ok)
         throw new Error(RECEIVER_ERROR_MESSAGES.OFFER_REFUSED);
-      answer = AnswerSchema.parse(await response.json());
+      const body: unknown = await response.json();
+      if (
+        typeof body !== "object" ||
+        body === null ||
+        !("type" in body) ||
+        body.type !== "answer" ||
+        !("sdp" in body) ||
+        typeof body.sdp !== "string"
+      )
+        throw new Error(RECEIVER_ERROR_MESSAGES.NOT_AN_ANSWER);
+      answer = { type: "answer", sdp: body.sdp };
     } finally {
       clearTimeout(timeout);
     }
@@ -171,15 +178,12 @@ export class RemoteConnection {
   async pictureLossCount(): Promise<number> {
     const report = await this.pc.getStats();
     let count = 0;
-    report.forEach((entry: unknown) => {
-      const stat = z
-        .object({
-          type: z.literal("inbound-rtp"),
-          kind: z.literal("video"),
-          pliCount: z.number(),
-        })
-        .safeParse(entry);
-      if (stat.success) count = stat.data.pliCount;
+    report.forEach((entry: RTCStats) => {
+      if (entry.type !== "inbound-rtp") return;
+      const inbound = entry as RTCInboundRtpStreamStats;
+      if (inbound.kind === "video" && typeof inbound.pliCount === "number") {
+        count = inbound.pliCount;
+      }
     });
     return count;
   }

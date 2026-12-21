@@ -134,7 +134,6 @@ fn run(args: &Args) -> Result<(), ExampleError> {
         relay: args.relay,
         page: Path::new(env!("CARGO_MANIFEST_DIR")).join("page"),
         receiver: receiver.join("dist"),
-        zod: receiver.join("node_modules/zod"),
     });
     let mut routes = routes::page(Arc::clone(&example))
         .merge(sender.management(routes::api(example)))

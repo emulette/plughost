@@ -1,12 +1,4 @@
-import { z } from "zod";
-import type { ServerMessage, ViewerMessage } from "./wire.generated.js";
-import {
-  PROTOCOL_VERSION,
-  serverMessageJsonSchema,
-  viewerMessageJsonSchema,
-} from "./wire-schemas.generated.js";
-
-export { PROTOCOL_VERSION };
+import { PROTOCOL_VERSION, type ServerMessage } from "./wire.generated.js";
 
 /*
  * What a viewer of a remote editor session and the sender send each other on
@@ -15,16 +7,7 @@ export { PROTOCOL_VERSION };
  */
 
 export type * from "./wire.generated.js";
-
-/** Checks a message the sender sends a viewer. */
-export const ServerMessageSchema = z.fromJSONSchema(
-  serverMessageJsonSchema,
-) as z.ZodType<ServerMessage>;
-
-/** Checks a message a viewer sends the sender. */
-export const ViewerMessageSchema = z.fromJSONSchema(
-  viewerMessageJsonSchema,
-) as z.ZodType<ViewerMessage>;
+export { PROTOCOL_VERSION };
 
 export type PanelMessage = Extract<ServerMessage, { t: "panel" }>;
 export type CursorMessage = Extract<ServerMessage, { t: "cursor" }>;
@@ -34,24 +17,16 @@ export type TransportMessage = Extract<ServerMessage, { t: "transport" }>;
 export const AUDIO_BLOCK = 2;
 
 /**
- * What a text message of the server is to this viewer: a message of the
- * contract; the `hello` of a sender of another {@link PROTOCOL_VERSION}, or of
- * none (`protocol` null); or `unread`, not JSON or a message the contract does
- * not hold.
+ * What a text message of the server is to this viewer: a message, by its
+ * `t`; the `hello` of a sender of another {@link PROTOCOL_VERSION}, or of none
+ * (`protocol` null); or `unread`, not a JSON object with a `t`. A sender of
+ * this version sends the messages its types hold, so a message is not checked
+ * further, and one of a kind the viewer does not know is left by its reader.
  */
 export type ServerText =
   | { kind: "message"; message: ServerMessage }
   | { kind: "otherProtocol"; protocol: number | null }
   | { kind: "unread" };
-
-/**
- * A `hello`'s version, read before the contract checks it: a sender of
- * another version may send another `hello`.
- */
-const HelloSchema = z.object({
-  t: z.literal("hello"),
-  protocol: z.unknown().optional(),
-});
 
 /** What the server's text message `text` is to this viewer. */
 export function parseServerText(text: string): ServerText {
@@ -61,16 +36,19 @@ export function parseServerText(text: string): ServerText {
   } catch {
     return { kind: "unread" };
   }
-  const hello = HelloSchema.safeParse(raw);
-  if (hello.success && hello.data.protocol !== PROTOCOL_VERSION) {
-    const { protocol } = hello.data;
-    return {
-      kind: "otherProtocol",
-      protocol: typeof protocol === "number" ? protocol : null,
-    };
+  if (typeof raw !== "object" || raw === null || !("t" in raw)) {
+    return { kind: "unread" };
   }
-  const parsed = ServerMessageSchema.safeParse(raw);
-  return parsed.success
-    ? { kind: "message", message: parsed.data }
-    : { kind: "unread" };
+  if (typeof raw.t !== "string") return { kind: "unread" };
+  // A sender of another version may send another `hello`, so its version is read before the rest.
+  if (raw.t === "hello") {
+    const protocol = "protocol" in raw ? raw.protocol : undefined;
+    if (protocol !== PROTOCOL_VERSION) {
+      return {
+        kind: "otherProtocol",
+        protocol: typeof protocol === "number" ? protocol : null,
+      };
+    }
+  }
+  return { kind: "message", message: raw as ServerMessage };
 }

@@ -3,35 +3,29 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { z } from "zod";
 
-import { PROTOCOL_VERSION, ViewerMessageSchema, parseServerText } from "../dist/index.js";
+import { PROTOCOL_VERSION, parseServerText } from "../dist/index.js";
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const samples = read("./messages.json");
 const { protocol, schemas } = read("../schema/remote-viewer.json");
 const management = read("../schema/remote-management.json").schemas;
+const serverMessage = z.fromJSONSchema(schemas.serverMessage);
+const viewerMessage = z.fromJSONSchema(schemas.viewerMessage);
 const kinds = (schema) =>
   new Set(schema.oneOf.map((message) => message.properties.t.const));
 
-test("every kind of message the sender sends is read as itself", () => {
+test("every kind of message the sender sends is one the contract takes and is read as itself", () => {
   const seen = new Set();
   for (const sample of samples.server) {
+    assert.ok(serverMessage.safeParse(sample).success, JSON.stringify(sample));
     assert.deepEqual(parseServerText(JSON.stringify(sample)), { kind: "message", message: sample });
     seen.add(sample.t);
   }
   assert.deepEqual(seen, kinds(schemas.serverMessage));
 });
 
-test("a server message the contract does not hold is dropped", () => {
-  const hello = samples.server.find((sample) => sample.t === "hello");
-  const ended = samples.server.find((sample) => sample.t === "ended");
-  const dropped = [
-    "not json",
-    { t: "unknown" },
-    { ...hello, session: undefined },
-    { ...ended, reason: "SOMETHING_ELSE" },
-  ];
-  for (const message of dropped) {
-    const text = typeof message === "string" ? message : JSON.stringify(message);
+test("text that is not a JSON object with a kind is not read", () => {
+  for (const text of ["not json", "3", "null", "[]", "{}", JSON.stringify({ t: 3 })]) {
     assert.deepEqual(parseServerText(text), { kind: "unread" }, text);
   }
 });
@@ -39,11 +33,10 @@ test("a server message the contract does not hold is dropped", () => {
 test("every kind of message a viewer sends is one the contract takes", () => {
   const seen = new Set();
   for (const sample of samples.viewer) {
-    assert.ok(ViewerMessageSchema.safeParse(sample).success, JSON.stringify(sample));
+    assert.ok(viewerMessage.safeParse(sample).success, JSON.stringify(sample));
     seen.add(sample.t);
   }
   assert.deepEqual(seen, kinds(schemas.viewerMessage));
-  assert.equal(ViewerMessageSchema.safeParse({ t: "pointer", seq: 1 }).success, false);
 });
 
 test("every management body the sender makes or reads is one its schema takes", () => {

@@ -1,7 +1,7 @@
 // Packs the package as npm publishes it and uses it from a clean project: the files it ships, its
 // imports in Node, its schemas and its types.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { SCRIPT_ERROR_MESSAGES } from "./scripts.errors.mjs";
@@ -42,8 +42,6 @@ for (const file of shipped) {
 const stray = files.filter((file) => /^(src|test|scripts)\//.test(file));
 if (stray.length > 0) throw new Error(SCRIPT_ERROR_MESSAGES.strayFiles(stray));
 
-// The zod the package was tested with, not the newest the peer range takes.
-const lock = JSON.parse(readFileSync(new URL("package-lock.json", root), "utf8"));
 writeFileSync(
   new URL("package.json", consumer),
   JSON.stringify({
@@ -52,7 +50,6 @@ writeFileSync(
     type: "module",
     dependencies: {
       "plughost-remote-receiver": `file:../${packed.filename}`,
-      zod: lock.packages["node_modules/zod"].version,
     },
   }),
 );
