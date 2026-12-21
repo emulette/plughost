@@ -107,7 +107,15 @@ passed is not run again unless the code changes after it.
 
 1. On the last code commit, the verify scripts on both systems, where the tests that print
    `skipped:` can judge, and the heavier checks above that the release's changes touch. A fix after
-   this is checked by what it touches.
+   this is checked by what it touches. When the tests grew more than the code since the last tag,
+   read the tests the release adds again by the Tests rules in `AGENTS.md`:
+
+   ```sh
+   PREV=$(git describe --tags --abbrev=0)
+   git diff --shortstat "$PREV" -- ':(glob)**/tests/**' ':(glob)**/*tests.rs'
+   git diff --shortstat "$PREV" -- ':(glob)crates/*/src/**' ':(exclude,glob)**/*tests.rs'
+   ```
+
 2. On `main`, `scripts/bump-version.sh X.Y.Z`, which moves the workspace and receiver versions and
    the links and install lines that name the version, and opens the dated changelog section. The
    changelog section names a new scan cache `SCHEMA` or `--json` `schema`. The bump changes no code, so the checks are not run again.
