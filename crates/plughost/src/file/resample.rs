@@ -135,10 +135,10 @@ impl Converter {
         let channels = self.pending.len();
         let available = self.pending[0].len();
         let input = SequentialSliceOfVecs::new(&self.pending, channels, available)
-            .expect(super::errors::PENDING_FRAMES);
+            .expect("every pending channel holds the same frames");
         let capacity = self.output[0].len();
         let mut output = SequentialSliceOfVecs::new_mut(&mut self.output, channels, capacity)
-            .expect(super::errors::OUTPUT_CAPACITY);
+            .expect("every output channel holds the chunk's largest output");
         let mut indexing = Indexing::new().input_offset(offset);
         if let Some(partial) = partial {
             indexing = indexing.partial_len(partial);
@@ -146,7 +146,7 @@ impl Converter {
         let (consumed, produced) = self
             .resampler
             .process_into_buffer(&input, &mut output, Some(&indexing))
-            .expect(super::errors::CHUNK_BUFFERS);
+            .expect("the buffers hold the chunk the resampler asks for");
         let skip = self.trim.min(produced);
         self.trim -= skip;
         let mut end = produced;

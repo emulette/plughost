@@ -4,13 +4,6 @@ use std::path::PathBuf;
 
 use plughost_core::PluginFormat;
 
-const SEARCH_IO: &str = "could not search the preset directory";
-const UNSUPPORTED: &str = "this format has no standard preset file extension";
-#[cfg(target_os = "windows")]
-const KNOWN_FOLDER: &str = "could not resolve the Windows known folder";
-#[cfg(target_os = "macos")]
-pub(super) const HOME: &str = "could not resolve the user's home directory";
-
 /// Why a preset search root could not be searched.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -30,8 +23,15 @@ pub enum PresetSearchError {
 impl fmt::Display for PresetSearchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io { path, .. } => write!(f, "{SEARCH_IO} ({})", path.display()),
-            Self::UnsupportedFormat(format) => write!(f, "{UNSUPPORTED}: {format:?}"),
+            Self::Io { path, .. } => write!(
+                f,
+                "could not search the preset directory ({})",
+                path.display()
+            ),
+            Self::UnsupportedFormat(format) => write!(
+                f,
+                "this format has no standard preset file extension: {format:?}"
+            ),
         }
     }
 }
@@ -47,5 +47,7 @@ impl std::error::Error for PresetSearchError {
 
 #[cfg(target_os = "windows")]
 pub(super) fn known_folder_error(result: i32) -> io::Error {
-    io::Error::other(format!("{KNOWN_FOLDER}: 0x{result:08X}"))
+    io::Error::other(format!(
+        "could not resolve the Windows known folder: 0x{result:08X}"
+    ))
 }

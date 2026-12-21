@@ -5,38 +5,10 @@ use plughost_core::ParameterTitleError;
 use crate::DefinitionError;
 use crate::file::FileError;
 
-pub(super) const ADDRESS: &str = "an automation point needs exactly one of `id` and `title`";
-pub(super) const TIME: &str = "an automation point needs exactly one of `sample` and `beat`";
-pub(super) const SLOT: &str = "the chain has no slot";
-pub(super) const SCHEMA_FIELD: &str = "`schema` must be a whole number from 1";
-pub(super) const TAIL: &str = "unknown tail policy";
-pub(super) const FORMAT: &str = "unknown sample format";
-pub(super) const VALUE: &str = "an automation value must be from 0 to 1";
-pub(super) const MODULATION: &str = "a modulation amount must be from -1 to 1";
 pub(super) const VALUE_OR_MODULATION: &str =
     "an automation point needs exactly one of `value` and `modulation`";
-pub(super) const BEAT: &str = "an automation beat must be from 0";
-pub(super) const TEMPO: &str = "the tempo must be a number above 0";
-pub(super) const TAIL_SECONDS: &str = "the maximum tail must be from 0 seconds";
-pub(super) const RATE: &str = "a sample rate must be above 0";
-pub(super) const EVENT_TIME: &str = "an input event needs exactly one of `sample` and `beat`";
-pub(super) const EVENT_BEAT: &str = "an input event's beat must be from 0";
-pub(super) const EVENT_KIND: &str = "unknown input event kind";
-pub(super) const EVENT_FIELD: &str = "an input event of this kind does not take the field";
-pub(super) const EVENT_MISSING: &str = "an input event of this kind needs the field";
-pub(super) const EVENT_EXPRESSION: &str = "unknown note expression";
 pub(super) const EVENT_LENGTH: &str = "an input event's bytes or words are not one whole message";
 pub(super) const EVENT_INVALID: &str = "an input event's values are out of their ranges";
-pub(super) const EVENT_SCHEMA: &str = "`input_events` needs schema 2";
-const READ: &str = "could not read the render job";
-const SYNTAX: &str = "the render job is not valid";
-const SCHEMA: &str = "the render job has a schema later than this version reads:";
-const CHAIN: &str = "could not read the render job's chain definition";
-const PREPARE: &str = "the chain could not be prepared for the render job";
-const AUDIO: &str = "the render job's audio file cannot feed the chain";
-const PARAMETER: &str = "could not find the automated parameter titled";
-const IN_SLOT: &str = "in slot";
-const FILE: &str = "the render failed";
 
 /// Why a [`RenderJob`](super::RenderJob) could not be read or rendered.
 #[derive(Debug)]
@@ -71,16 +43,22 @@ pub enum JobError {
 impl fmt::Display for JobError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Read(_) => f.write_str(READ),
-            Self::Syntax(message) => write!(f, "{SYNTAX}: {message}"),
-            Self::Schema(schema) => write!(f, "{SCHEMA} {schema}"),
-            Self::Chain(_) => f.write_str(CHAIN),
-            Self::Prepare(_) => f.write_str(PREPARE),
-            Self::Audio(_) => f.write_str(AUDIO),
+            Self::Read(_) => f.write_str("could not read the render job"),
+            Self::Syntax(message) => write!(f, "the render job is not valid: {message}"),
+            Self::Schema(schema) => write!(
+                f,
+                "the render job has a schema later than this version reads: {schema}"
+            ),
+            Self::Chain(_) => f.write_str("could not read the render job's chain definition"),
+            Self::Prepare(_) => f.write_str("the chain could not be prepared for the render job"),
+            Self::Audio(_) => f.write_str("the render job's audio file cannot feed the chain"),
             Self::Parameter { slot, title, .. } => {
-                write!(f, "{PARAMETER} {title:?} {IN_SLOT} {slot}")
+                write!(
+                    f,
+                    "could not find the automated parameter titled {title:?} in slot {slot}"
+                )
             }
-            Self::File(_) => f.write_str(FILE),
+            Self::File(_) => f.write_str("the render failed"),
         }
     }
 }

@@ -208,13 +208,17 @@ impl std::ops::Deref for ChainHelper {
     type Target = Helper;
 
     fn deref(&self) -> &Helper {
-        self.helper.as_ref().expect(crate::errors::HELPER_DROPPED)
+        self.helper
+            .as_ref()
+            .expect("a chain's helper is taken only as the chain drops")
     }
 }
 
 impl std::ops::DerefMut for ChainHelper {
     fn deref_mut(&mut self) -> &mut Helper {
-        self.helper.as_mut().expect(crate::errors::HELPER_DROPPED)
+        self.helper
+            .as_mut()
+            .expect("a chain's helper is taken only as the chain drops")
     }
 }
 
@@ -1152,7 +1156,7 @@ fn start(
             slot: None,
             failure: plughost_core::Failure::new(
                 plughost_core::FailureKind::Unsupported,
-                crate::errors::REMOTE_UNSUPPORTED,
+                "remote mode is available on macOS only",
             ),
         });
     }

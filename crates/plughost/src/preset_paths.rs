@@ -143,8 +143,12 @@ fn known_folder(folder: &windows_sys::core::GUID) -> io::Result<PathBuf> {
 
 #[cfg(target_os = "macos")]
 fn platform_directories() -> io::Result<Vec<PresetDirectory>> {
-    let home = std::env::home_dir()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, errors::HOME))?;
+    let home = std::env::home_dir().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "could not resolve the user's home directory",
+        )
+    })?;
     let paths = [
         home.join("Library/Audio/Presets"),
         PathBuf::from("/Library/Audio/Presets"),

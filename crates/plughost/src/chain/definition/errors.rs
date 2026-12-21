@@ -2,26 +2,7 @@ use std::fmt;
 
 use plughost_core::{InputError, ParameterTitleError, PluginId};
 
-pub(super) const ADDRESS: &str = "a parameter needs exactly one of `id` and `title`";
-pub(super) const VALUE: &str =
-    "a parameter needs exactly one of `normalized`, `plain` and `text`, each a number or text";
-pub(super) const LAYOUT: &str = "unknown layout";
 pub(super) const LAYOUT_SLOTS: &str = "the layout needs one output for each slot";
-const LAYOUT_FOR: &str = "outputs for";
-const LAYOUT_SLOT_COUNT: &str = "slots";
-pub(super) const SCHEMA_FIELD: &str = "`schema` must be a whole number from 1";
-const READ: &str = "could not read the chain definition";
-const WRITE: &str = "could not write the chain definition";
-const NON_FINITE: &str = "a parameter value is not a finite number, in slot";
-const PATH_ENCODING: &str = "the state file path is not Unicode, in slot";
-const SYNTAX: &str = "the chain definition is not valid";
-const SCHEMA: &str = "the chain definition has a schema later than this version reads:";
-const STATE_FILE: &str = "could not read the state file of slot";
-const STATE: &str = "the state is not one plughost wrote, in slot";
-const PLUGIN: &str = "no installed plugin was found for slot";
-const PARAMETER: &str = "could not find the parameter titled";
-const CHAIN: &str = "the chain could not be opened";
-const SLOT: &str = "in slot";
 
 /// Why a [`ChainDefinition`](super::ChainDefinition) could not be read or opened.
 #[derive(Debug)]
@@ -89,30 +70,42 @@ pub enum DefinitionError {
 impl fmt::Display for DefinitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Read(_) => f.write_str(READ),
-            Self::Write(_) => f.write_str(WRITE),
-            Self::NonFinite { slot } => write!(f, "{NON_FINITE} {slot}"),
-            Self::PathEncoding { slot } => write!(f, "{PATH_ENCODING} {slot}"),
-            Self::LayoutSlots { outputs, slots } => {
-                write!(
-                    f,
-                    "{LAYOUT_SLOTS}: {outputs} {LAYOUT_FOR} {slots} {LAYOUT_SLOT_COUNT}"
-                )
+            Self::Read(_) => f.write_str("could not read the chain definition"),
+            Self::Write(_) => f.write_str("could not write the chain definition"),
+            Self::NonFinite { slot } => write!(
+                f,
+                "a parameter value is not a finite number, in slot {slot}"
+            ),
+            Self::PathEncoding { slot } => {
+                write!(f, "the state file path is not Unicode, in slot {slot}")
             }
-            Self::Syntax(message) => write!(f, "{SYNTAX}: {message}"),
-            Self::Schema(schema) => write!(f, "{SCHEMA} {schema}"),
-            Self::StateFile { slot, .. } => write!(f, "{STATE_FILE} {slot}"),
-            Self::State { slot, .. } => write!(f, "{STATE} {slot}"),
+            Self::LayoutSlots { outputs, slots } => {
+                write!(f, "{LAYOUT_SLOTS}: {outputs} outputs for {slots} slots")
+            }
+            Self::Syntax(message) => write!(f, "the chain definition is not valid: {message}"),
+            Self::Schema(schema) => write!(
+                f,
+                "the chain definition has a schema later than this version reads: {schema}"
+            ),
+            Self::StateFile { slot, .. } => {
+                write!(f, "could not read the state file of slot {slot}")
+            }
+            Self::State { slot, .. } => {
+                write!(f, "the state is not one plughost wrote, in slot {slot}")
+            }
             Self::Plugin { slot, plugin } => write!(
                 f,
-                "{PLUGIN} {slot} ({:?} {})",
+                "no installed plugin was found for slot {slot} ({:?} {})",
                 plugin.format(),
                 plugin.class_id()
             ),
             Self::Parameter { slot, title, error } => {
-                write!(f, "{PARAMETER} {title:?} {SLOT} {slot}: {error}")
+                write!(
+                    f,
+                    "could not find the parameter titled {title:?} in slot {slot}: {error}"
+                )
             }
-            Self::Chain(_) => f.write_str(CHAIN),
+            Self::Chain(_) => f.write_str("the chain could not be opened"),
         }
     }
 }

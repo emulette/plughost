@@ -4,29 +4,6 @@ use std::process::ExitStatus;
 use plughost_core::messages::CHAIN_NOT_PREPARED;
 use plughost_core::{Failure, FailureKind, InputError, RenderError};
 
-const HELPER_START: &str = "could not start the helper";
-const HANDSHAKE: &str = "the helper did not identify itself with the expected token";
-const PROTOCOL_VERSION: &str = "the helper was built with another plughost version:";
-const APPLICATION_PROTOCOL: &str = "the application with";
-const CRASHED: &str = "the helper exited";
-const TIMED_OUT: &str = "the helper stopped responding and was terminated";
-const CANCELLED: &str = "the call was cancelled and the helper was terminated";
-const OPERATION: &str = "the operation failed";
-pub(crate) const REMOTE_UNSUPPORTED: &str = "remote mode is available on macOS only";
-pub(crate) const HELPER_DROPPED: &str = "a chain's helper is taken only as the chain drops";
-const REMOTE_BACKLOG: &str =
-    "the remote session's commands back up: the helper does not take them as fast as they come";
-const REMOTE_CHANNEL: &str = "could not make the remote session's channel";
-const REMOTE_SESSION_ENDED: &str =
-    "the remote session ended: its helper exited or a later session replaced it";
-const PROTOCOL: &str = "the helper sent an invalid or unexpected message";
-const SLOT: &str = "slot";
-const CACHE: &str = "could not access the scan cache";
-const INPUT: &str = "invalid input";
-const RENDER: &str = "rendering failed";
-const REALTIME_RUNNING: &str =
-    "the operation is refused while the chain's realtime endpoint runs; stop it first";
-
 /// Failures in helper supervision, native operations, input validation, or rendering.
 /// Use [`Error::kind`] for a stable category and [`std::error::Error::source`] for details.
 #[derive(Debug)]
@@ -105,7 +82,7 @@ pub enum Error {
 
 fn slot(f: &mut fmt::Formatter<'_>, slot: &Option<usize>) -> fmt::Result {
     match slot {
-        Some(slot) => write!(f, " ({SLOT} {slot})"),
+        Some(slot) => write!(f, " (slot {slot})"),
         None => Ok(()),
     }
 }
@@ -113,20 +90,20 @@ fn slot(f: &mut fmt::Formatter<'_>, slot: &Option<usize>) -> fmt::Result {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::HelperStart(_) => f.write_str(HELPER_START),
-            Error::Handshake => f.write_str(HANDSHAKE),
+            Error::HelperStart(_) => f.write_str("could not start the helper"),
+            Error::Handshake => f.write_str("the helper did not identify itself with the expected token"),
             Error::ProtocolVersion {
                 application,
                 helper,
             } => write!(
                 f,
-                "{PROTOCOL_VERSION} {helper}, {APPLICATION_PROTOCOL} {application}"
+                "the helper was built with another plughost version: {helper}, the application with {application}"
             ),
             Error::Crashed {
                 slot: which,
                 status,
             } => {
-                f.write_str(CRASHED)?;
+                f.write_str("the helper exited")?;
                 slot(f, which)?;
                 match status {
                     Some(status) => write!(f, ": {status}"),
@@ -134,29 +111,29 @@ impl fmt::Display for Error {
                 }
             }
             Error::TimedOut { slot: which } => {
-                f.write_str(TIMED_OUT)?;
+                f.write_str("the helper stopped responding and was terminated")?;
                 slot(f, which)
             }
             Error::Cancelled { slot: which } => {
-                f.write_str(CANCELLED)?;
+                f.write_str("the call was cancelled and the helper was terminated")?;
                 slot(f, which)
             }
             Error::Operation { slot: which, .. } => {
-                f.write_str(OPERATION)?;
+                f.write_str("the operation failed")?;
                 slot(f, which)
             }
-            Error::Protocol => f.write_str(PROTOCOL),
+            Error::Protocol => f.write_str("the helper sent an invalid or unexpected message"),
             Error::NotPrepared => f.write_str(CHAIN_NOT_PREPARED),
             Error::Input { slot: which, .. } => {
-                f.write_str(INPUT)?;
+                f.write_str("invalid input")?;
                 slot(f, which)
             }
-            Error::Render(_) => f.write_str(RENDER),
-            Error::Cache(_) => f.write_str(CACHE),
-            Error::RealtimeRunning => f.write_str(REALTIME_RUNNING),
-            Error::RemoteSessionEnded => f.write_str(REMOTE_SESSION_ENDED),
-            Error::RemoteBacklog => f.write_str(REMOTE_BACKLOG),
-            Error::RemoteChannel(_) => f.write_str(REMOTE_CHANNEL),
+            Error::Render(_) => f.write_str("rendering failed"),
+            Error::Cache(_) => f.write_str("could not access the scan cache"),
+            Error::RealtimeRunning => f.write_str("the operation is refused while the chain's realtime endpoint runs; stop it first"),
+            Error::RemoteSessionEnded => f.write_str("the remote session ended: its helper exited or a later session replaced it"),
+            Error::RemoteBacklog => f.write_str("the remote session's commands back up: the helper does not take them as fast as they come"),
+            Error::RemoteChannel(_) => f.write_str("could not make the remote session's channel"),
         }
     }
 }

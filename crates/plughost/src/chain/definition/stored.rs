@@ -7,7 +7,7 @@ use base64::engine::general_purpose::STANDARD;
 use plughost_core::{ChainLayout, InputError, Layout, PluginId, PluginState};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::errors::{ADDRESS, LAYOUT, LAYOUT_SLOTS, SCHEMA_FIELD, VALUE};
+use super::errors::LAYOUT_SLOTS;
 use super::{
     CHAIN_DEFINITION_SCHEMA, ChainDefinition, DefinitionError, ParameterAddress, ParameterSetting,
     ParameterValue, SlotDefinition, SlotState,
@@ -129,7 +129,7 @@ pub fn from_value(
         .get("schema")
         .and_then(serde_json::Value::as_u64)
         .filter(|schema| *schema > 0)
-        .ok_or_else(|| syntax(&SCHEMA_FIELD))?;
+        .ok_or_else(|| syntax(&"`schema` must be a whole number from 1"))?;
     if schema > u64::from(CHAIN_DEFINITION_SCHEMA) {
         return Err(DefinitionError::Schema(
             u32::try_from(schema).unwrap_or(u32::MAX),
@@ -155,7 +155,7 @@ pub fn from_value(
 
 fn read_layout(stored: StoredLayout, slots: usize) -> Result<ChainLayout, DefinitionError> {
     let layout = |name: &str| {
-        Layout::from_name(name).ok_or_else(|| syntax(&format_args!("{LAYOUT} {name:?}")))
+        Layout::from_name(name).ok_or_else(|| syntax(&format_args!("unknown layout {name:?}")))
     };
     if stored.outputs.len() != slots {
         return Err(syntax(&LAYOUT_SLOTS));
@@ -205,13 +205,17 @@ fn read_parameter(stored: StoredParameter) -> Result<ParameterSetting, Definitio
     let parameter = match (stored.id, stored.title) {
         (Some(id), None) => ParameterAddress::Id(id),
         (None, Some(title)) => ParameterAddress::Title(title),
-        _ => return Err(syntax(&ADDRESS)),
+        _ => return Err(syntax(&"a parameter needs exactly one of `id` and `title`")),
     };
     let value = match (stored.normalized, stored.plain, stored.text) {
         (Some(value), None, None) => ParameterValue::Normalized(value),
         (None, Some(plain), None) => ParameterValue::Plain(plain),
         (None, None, Some(text)) => ParameterValue::Text(text),
-        _ => return Err(syntax(&VALUE)),
+        _ => {
+            return Err(syntax(
+                &"a parameter needs exactly one of `normalized`, `plain` and `text`, each a number or text",
+            ));
+        }
     };
     Ok(ParameterSetting { parameter, value })
 }
