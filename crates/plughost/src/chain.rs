@@ -166,11 +166,16 @@ impl SpawnOptions {
     }
 }
 
-/// Plugins processed in order, isolated in their own helper process. If a plugin crashes or
-/// hangs, the chain's methods return [`Error::Crashed`] or [`Error::TimedOut`] (or
-/// [`Error::Cancelled`] after a [`Chain::canceller`] ended the hang), and the application
-/// decides whether to [`Chain::recover`], or [`Chain::recover_realtime`] for a chain with a
-/// realtime endpoint.
+/// Plugins processed in order, isolated in their own helper process.
+///
+/// # Helper failures
+///
+/// A method that asks the helper fails with [`Error::Crashed`] when the helper ends, as when a
+/// plugin crashes, [`Error::TimedOut`] when it does not answer within the operation's
+/// [`Timeouts`], [`Error::Cancelled`] after a [`Chain::canceller`] ended it, and
+/// [`Error::Protocol`] when its answer breaks the protocol. The application then decides whether
+/// to [`Chain::recover`], or [`Chain::recover_realtime`] for a chain with a realtime endpoint. A
+/// method's own `# Errors` section lists what else it fails with.
 pub struct Chain {
     identity: HostIdentity,
     helper_path: PathBuf,
@@ -260,8 +265,7 @@ impl Chain {
     /// Fails with [`Error::HelperStart`], [`Error::Handshake`] or [`Error::ProtocolVersion`] when
     /// the helper does not start as this plughost's, [`Error::Input`] for invalid `options` or
     /// slots, [`Error::Operation`] when a plugin does not load or take its state, bypass or host
-    /// bypass, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
-    /// [`Error::Protocol`] when the helper fails.
+    /// bypass, and a [helper failure](crate::Chain#helper-failures).
     pub fn spawn(
         helper: &Path,
         slots: &[ChainSlot],
@@ -387,8 +391,7 @@ impl Chain {
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
-    /// [`Error::Protocol`] when the helper fails.
+    /// Fails with a [helper failure](crate::Chain#helper-failures).
     pub fn take_diagnostics(&mut self) -> Result<plughost_core::DiagnosticBatch, Error> {
         match self.request(Request::Diagnostics, self.timeouts.control)? {
             Response::Diagnostics(batch) => Ok(batch),
@@ -402,8 +405,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn capabilities(&mut self, slot: usize) -> Result<CapabilityReport, Error> {
         match self.request(Request::Capabilities { slot }, self.timeouts.control)? {
             Response::Capabilities(report) => Ok(report),
@@ -417,8 +420,7 @@ impl Chain {
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
-    /// [`Error::Protocol`] when the helper fails.
+    /// Fails with a [helper failure](crate::Chain#helper-failures).
     pub fn take_changes(&mut self) -> Result<plughost_core::ChangeBatch, Error> {
         match self.request(Request::Changes, self.timeouts.control)? {
             Response::Changes(batch) => Ok(batch),
@@ -457,8 +459,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn parameters(&mut self, slot: usize) -> Result<Vec<(ParameterInfo, Option<f64>)>, Error> {
         match self.request(Request::Parameters { slot }, self.timeouts.control)? {
             Response::Parameters(parameters) => Ok(parameters),
@@ -473,9 +475,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or a parameter its plugin
-    /// does not have, [`Error::Operation`] when the plugin or the helper cannot do it, and
-    /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the
-    /// helper fails.
+    /// does not have, [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn parameter_value(&mut self, slot: usize, id: u64) -> Result<Option<f64>, Error> {
         match self.request(Request::ParameterValue { slot, id }, self.timeouts.control)? {
             Response::CurrentParameterValue(value) => Ok(value),
@@ -500,9 +501,8 @@ impl Chain {
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`]
-    /// when the plugin or the helper cannot do it, and [`Error::Crashed`], [`Error::TimedOut`],
-    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] when
+    /// the plugin or the helper cannot do it, and a [helper failure](crate::Chain#helper-failures).
     pub fn parameter_for_function(
         &mut self,
         slot: usize,
@@ -525,9 +525,8 @@ impl Chain {
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`]
-    /// when the plugin or the helper cannot do it, and [`Error::Crashed`], [`Error::TimedOut`],
-    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] when
+    /// the plugin or the helper cannot do it, and a [helper failure](crate::Chain#helper-failures).
     pub fn compatible_parameter(
         &mut self,
         slot: usize,
@@ -555,9 +554,8 @@ impl Chain {
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`]
-    /// when the plugin or the helper cannot do it, and [`Error::Crashed`], [`Error::TimedOut`],
-    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] when
+    /// the plugin or the helper cannot do it, and a [helper failure](crate::Chain#helper-failures).
     pub fn remote_control_pages(
         &mut self,
         slot: usize,
@@ -573,8 +571,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn parameter_details(
         &mut self,
         slot: usize,
@@ -595,8 +593,7 @@ impl Chain {
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or a page that is empty,
     /// longer than 256 entries or starts past `u32::MAX + 1`, [`Error::Operation`] when the plugin
-    /// or the helper cannot do it, and [`Error::Crashed`], [`Error::TimedOut`],
-    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// or the helper cannot do it, and a [helper failure](crate::Chain#helper-failures).
     pub fn parameter_choices(
         &mut self,
         slot: usize,
@@ -627,8 +624,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn set_parameter(&mut self, slot: usize, id: u64, value: f64) -> Result<(), Error> {
         self.request_edit(Request::SetParameter { slot, id, value })
     }
@@ -638,8 +635,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn parameter_text(&mut self, slot: usize, id: u64, value: f64) -> Result<String, Error> {
         match self.request(
             Request::ParameterText { slot, id, value },
@@ -656,8 +653,7 @@ impl Chain {
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or text that is too long,
     /// holds a NUL or the plugin does not parse, [`Error::Operation`] when the plugin or the helper
-    /// cannot do it, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
-    /// [`Error::Protocol`] when the helper fails.
+    /// cannot do it, and a [helper failure](crate::Chain#helper-failures).
     pub fn set_parameter_text(&mut self, slot: usize, id: u64, text: &str) -> Result<(), Error> {
         validate_parameter_text(text).map_err(|error| Error::Input {
             slot: Some(slot),
@@ -676,8 +672,7 @@ impl Chain {
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or text that is too long,
     /// holds a NUL or the plugin does not parse, [`Error::Operation`] when the plugin or the helper
-    /// cannot do it, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
-    /// [`Error::Protocol`] when the helper fails.
+    /// cannot do it, and a [helper failure](crate::Chain#helper-failures).
     pub fn parameter_from_text(&mut self, slot: usize, id: u64, text: &str) -> Result<f64, Error> {
         validate_parameter_text(text).map_err(|error| Error::Input {
             slot: Some(slot),
@@ -701,8 +696,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn parameter_to_plain(&mut self, slot: usize, id: u64, value: f64) -> Result<f64, Error> {
         match self.request(
             Request::ParameterToPlain { slot, id, value },
@@ -718,8 +713,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn parameter_to_normalized(
         &mut self,
         slot: usize,
@@ -752,8 +747,7 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::RealtimeRunning`] while the realtime endpoint runs, [`Error::Operation`]
-    /// when a plugin's reset fails, and [`Error::Crashed`], [`Error::TimedOut`],
-    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// when a plugin's reset fails, and a [helper failure](crate::Chain#helper-failures).
     pub fn reset(&mut self) -> Result<(), Error> {
         self.refuse_while_realtime()?;
         self.request_refreshed(Request::Reset)
@@ -764,8 +758,7 @@ impl Chain {
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
-    /// [`Error::Protocol`] when the helper fails.
+    /// Fails with a [helper failure](crate::Chain#helper-failures).
     pub fn set_mpe(&mut self, enabled: bool) -> Result<(), Error> {
         self.turn_mpe(enabled)
     }
@@ -779,9 +772,8 @@ impl Chain {
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::Input`] for a name [`TrackInfo::validate`] refuses, and
-    /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when
-    /// the helper fails.
+    /// Fails with [`Error::Input`] for a name [`TrackInfo::validate`] refuses, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn set_track_info(&mut self, track: Option<TrackInfo>) -> Result<(), Error> {
         if let Some(track) = &track {
             track
@@ -810,8 +802,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `quality` over
-    /// [`MAX_RENDER_QUALITY`](crate::MAX_RENDER_QUALITY), and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`MAX_RENDER_QUALITY`](crate::MAX_RENDER_QUALITY), and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn set_render_quality(&mut self, quality: u8) -> Result<(), Error> {
         if quality > plughost_core::MAX_RENDER_QUALITY {
             return Err(Error::Input {
@@ -841,8 +833,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] when
-    /// the plugin has no editor or it cannot open, as without a display, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// the plugin has no editor or it cannot open, as without a display, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn open_editor(&mut self, slot: usize) -> Result<(), Error> {
         self.request_done(
             Request::OpenEditor {
@@ -877,8 +869,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn close_editor(&mut self, slot: usize) -> Result<(), Error> {
         self.request_done(Request::CloseEditor { slot }, self.timeouts.control)
     }
@@ -893,9 +885,8 @@ impl Chain {
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::Operation`] for a remote chain, which does not support it, and
-    /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when
-    /// the helper fails.
+    /// Fails with [`Error::Operation`] for a remote chain, which does not support it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn keep_editors_in_front(&mut self) -> Result<(), Error> {
         self.request_done(Request::KeepEditorsInFront, self.timeouts.control)
     }
@@ -908,8 +899,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn editor_window(&mut self, slot: usize) -> Result<Option<u64>, Error> {
         match self.request(Request::EditorWindow { slot }, self.timeouts.control)? {
             Response::EditorWindow(window) => Ok(window),
@@ -925,8 +916,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn editor_size(&mut self, slot: usize) -> Result<Option<(u32, u32)>, Error> {
         match self.request(Request::EditorSize { slot }, self.timeouts.control)? {
             Response::EditorSize(size) => Ok(size),
@@ -947,9 +938,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or a size of zero or over
-    /// `i32::MAX`, [`Error::Operation`] when the plugin or the helper cannot do it, and
-    /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when
-    /// the helper fails.
+    /// `i32::MAX`, [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn resize_editor(
         &mut self,
         slot: usize,
@@ -979,8 +969,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn editor_open(&mut self, slot: usize) -> Result<bool, Error> {
         match self.request(Request::EditorOpen { slot }, self.timeouts.control)? {
             Response::EditorOpen(open) => Ok(open),
@@ -997,8 +987,7 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a region that is not on a display, [`Error::Operation`] for
-    /// a chain that is not remote, and [`Error::Crashed`], [`Error::TimedOut`],
-    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// a chain that is not remote, and a [helper failure](crate::Chain#helper-failures).
     pub fn set_remote_region(&mut self, region: remote::Region) -> Result<(), Error> {
         self.request_done(Request::SetRemoteRegion { region }, self.timeouts.control)
     }
@@ -1018,8 +1007,7 @@ impl Chain {
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or without a region,
     /// [`Error::Operation`] for a chain that is not remote or an editor that cannot open in one,
-    /// and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`]
-    /// when the helper fails.
+    /// and a [helper failure](crate::Chain#helper-failures).
     pub fn open_remote_editor(&mut self, slot: usize) -> Result<remote::Opened, Error> {
         match self.request(Request::OpenRemoteEditor { slot }, self.timeouts.load)? {
             Response::RemoteEditorOpened(opened) => Ok(opened),
@@ -1032,8 +1020,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn show_remote_editor(&mut self, slot: usize) -> Result<(), Error> {
         self.request_done(Request::ShowRemoteEditor { slot }, self.timeouts.control)
     }
@@ -1046,8 +1034,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::RemoteChannel`] when the session's channel cannot be made,
-    /// [`Error::Operation`] for a chain that is not remote, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] for a chain that is not remote, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn remote_session(&mut self) -> Result<remote::Session, Error> {
         let (commands_read, commands_write) = remote::pipe().map_err(Error::RemoteChannel)?;
         let (notices_read, notices_write) = remote::pipe().map_err(Error::RemoteChannel)?;

@@ -18,8 +18,8 @@ impl Chain {
     ///
     /// Fails with [`Error::RealtimeRunning`] while the realtime endpoint runs, [`Error::Input`] for
     /// a position past the slot count or a slot that is not valid, [`Error::Operation`] when the
-    /// plugin does not load or take its state, and [`Error::Crashed`], [`Error::TimedOut`],
-    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// plugin does not load or take its state, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn insert_slot(&mut self, slot: usize, plugin: &ChainSlot) -> Result<(), Error> {
         self.refuse_while_realtime()?;
         self.check_position(slot, self.plugins.len())?;
@@ -66,8 +66,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::RealtimeRunning`] while the realtime endpoint runs, [`Error::Input`] for
-    /// a `slot` the chain does not have or its last one, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// a `slot` the chain does not have or its last one, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn remove_slot(&mut self, slot: usize) -> Result<(), Error> {
         self.refuse_while_realtime()?;
         self.check_position(slot, self.plugins.len() - 1)?;
@@ -89,8 +89,7 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::RealtimeRunning`] while the realtime endpoint runs, [`Error::Input`] for
-    /// a position the chain does not have, and [`Error::Crashed`], [`Error::TimedOut`],
-    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// a position the chain does not have, and a [helper failure](crate::Chain#helper-failures).
     pub fn move_slot(&mut self, from: usize, to: usize) -> Result<(), Error> {
         self.refuse_while_realtime()?;
         let last = self.plugins.len() - 1;

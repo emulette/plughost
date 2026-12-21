@@ -68,8 +68,7 @@ impl Chain {
     ///
     /// Fails with [`Error::RealtimeRunning`] while an endpoint runs, [`Error::NotPrepared`] for a
     /// chain that is not prepared, [`Error::Input`] for a quantum, latency or dry setting the chain
-    /// cannot take, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
-    /// [`Error::Protocol`] when the helper fails.
+    /// cannot take, and a [helper failure](crate::Chain#helper-failures).
     pub fn realtime_endpoint(
         &mut self,
         config: &RealtimeConfig,
@@ -159,8 +158,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::NotPrepared`] without an endpoint or a prepared chain,
-    /// [`Error::Operation`] when the helper's worker cannot start, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the helper's worker cannot start, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn start_realtime(&mut self) -> Result<u32, Error> {
         self.start_generation(None)
     }
@@ -216,8 +215,7 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::NotPrepared`] without an endpoint, [`Error::TimedOut`] when a plugin's
-    /// reset does not return in time, and [`Error::Crashed`], [`Error::TimedOut`],
-    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// reset does not return in time, and a [helper failure](crate::Chain#helper-failures).
     pub fn resync_realtime(&mut self) -> Result<u32, Error> {
         let realtime = self.realtime.as_ref().ok_or(Error::NotPrepared)?;
         if !realtime.running {
@@ -268,8 +266,8 @@ impl Chain {
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::Operation`] when the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// Fails with [`Error::Operation`] when the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn stop_realtime(&mut self) -> Result<(), Error> {
         let Some(realtime) = &mut self.realtime else {
             return Ok(());

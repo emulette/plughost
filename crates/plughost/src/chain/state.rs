@@ -9,8 +9,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn take_parameter_events(
         &mut self,
         slot: usize,
@@ -25,8 +25,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn factory_presets(
         &mut self,
         slot: usize,
@@ -41,8 +41,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] when
-    /// the plugin has no such preset or the fresh instance fails, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// the plugin has no such preset or the fresh instance fails, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn select_factory_preset(
         &mut self,
         slot: usize,
@@ -63,13 +63,13 @@ impl Chain {
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`]
-    /// with `FailureKind::Unsupported` for a plugin that gives no data of the program's list, as
-    /// no CLAP plugin or Audio Unit does, `FailureKind::InvalidInput` for a program it does not
-    /// list, and `FailureKind::State` when the plugin cannot save the data or it is over
-    /// [`crate::MAX_STATE_BYTES`], with [`Error::Operation`] when the active instance fails to
-    /// save its state or the fresh one cannot be loaded or restored, and with [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] with
+    /// `FailureKind::Unsupported` for a plugin that gives no data of the program's list, as no CLAP
+    /// plugin or Audio Unit does, `FailureKind::InvalidInput` for a program it does not list, and
+    /// `FailureKind::State` when the plugin cannot save the data or it is over
+    /// [`crate::MAX_STATE_BYTES`], with [`Error::Operation`] when the active instance fails to save
+    /// its state or the fresh one cannot be loaded or restored, and with a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn program_data(
         &mut self,
         slot: usize,
@@ -130,9 +130,8 @@ impl Chain {
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`]
-    /// when the plugin's list is not valid, and [`Error::Crashed`], [`Error::TimedOut`],
-    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] when
+    /// the plugin's list is not valid, and a [helper failure](crate::Chain#helper-failures).
     pub fn user_presets(&mut self, slot: usize) -> Result<Vec<plughost_core::UserPreset>, Error> {
         match self.request(Request::UserPresets { slot }, self.timeouts.control)? {
             Response::UserPresets(presets) => Ok(presets),
@@ -144,11 +143,10 @@ impl Chain {
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`]
-    /// with `FailureKind::Unsupported` for a plugin without user presets,
-    /// `FailureKind::InvalidInput` for a number it does not list, `FailureKind::State` when the
-    /// unit does not take the preset, or when the fresh instance fails, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
-    /// [`Error::Protocol`] when the helper fails.
+    /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] with
+    /// `FailureKind::Unsupported` for a plugin without user presets, `FailureKind::InvalidInput`
+    /// for a number it does not list, `FailureKind::State` when the unit does not take the preset,
+    /// or when the fresh instance fails, and a [helper failure](crate::Chain#helper-failures).
     pub fn select_user_preset(&mut self, slot: usize, number: i64) -> Result<(), Error> {
         self.accept_restored(Request::SelectUserPreset { slot, number })
     }
@@ -158,8 +156,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or a location that is not
-    /// valid, [`Error::Operation`] when the plugin rejects the preset, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// valid, [`Error::Operation`] when the plugin rejects the preset, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn load_discovered_preset(
         &mut self,
         slot: usize,
@@ -184,8 +182,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn save_state(
         &mut self,
         slot: usize,
@@ -222,8 +220,7 @@ impl Chain {
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or a state over the size
     /// limit, [`Error::Operation`] when the state is another plugin's or the fresh instance fails,
-    /// and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`]
-    /// when the helper fails.
+    /// and a [helper failure](crate::Chain#helper-failures).
     pub fn restore_state(
         &mut self,
         slot: usize,
@@ -297,9 +294,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or bytes over the size
-    /// limit, [`Error::Operation`] for bytes that are not a preset the plugin's format reads, and
-    /// [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when
-    /// the helper fails.
+    /// limit, [`Error::Operation`] for bytes that are not a preset the plugin's format reads, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn inspect_preset(
         &mut self,
         slot: usize,
@@ -324,8 +320,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] for a
-    /// CLAP plugin or when the plugin cannot save its state, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// CLAP plugin or when the plugin cannot save its state, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn export_preset(&mut self, slot: usize) -> Result<Vec<u8>, Error> {
         match self.request(Request::ExportPreset { slot }, self.timeouts.control)? {
             Response::Preset(bytes) => Ok(bytes),

@@ -16,8 +16,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn audio_buses(&mut self, slot: usize) -> Result<Vec<AudioBusInfo>, Error> {
         match self.request(Request::AudioBuses { slot }, self.timeouts.control)? {
             Response::AudioBuses(buses) => Ok(buses),
@@ -31,8 +31,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn event_ports(&mut self, slot: usize) -> Result<Vec<EventPortInfo>, Error> {
         match self.request(Request::EventPorts { slot }, self.timeouts.control)? {
             Response::EventPorts(ports) => Ok(ports),
@@ -48,8 +48,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn audio_configurations(&mut self, slot: usize) -> Result<Vec<AudioConfiguration>, Error> {
         match self.request(Request::AudioConfigurations { slot }, self.timeouts.control)? {
             Response::AudioConfigurations(configurations) => Ok(configurations),
@@ -155,8 +155,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn bypass(&mut self, slot: usize) -> Result<BypassState, Error> {
         match self.request(Request::Bypass { slot }, self.timeouts.control)? {
             Response::Bypass(state) => Ok(state),
@@ -171,8 +171,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] when
-    /// the plugin has no native bypass or refuses the change, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// the plugin has no native bypass or refuses the change, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn set_bypass(&mut self, slot: usize, enabled: bool) -> Result<(), Error> {
         match self.request(Request::SetBypass { slot, enabled }, self.timeouts.control)? {
             Response::Bypass(_) => Ok(()),
@@ -185,8 +185,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,
-    /// [`Error::Operation`] when the plugin or the helper cannot do it, and [`Error::Crashed`],
-    /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// [`Error::Operation`] when the plugin or the helper cannot do it, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn host_bypass(&mut self, slot: usize) -> Result<bool, Error> {
         match self.request(Request::HostBypass { slot }, self.timeouts.control)? {
             Response::HostBypass(enabled) => Ok(enabled),
@@ -219,8 +219,8 @@ impl Chain {
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] for a
-    /// slot whose main buses cannot be passed through, and [`Error::Crashed`], [`Error::TimedOut`],
-    /// [`Error::Cancelled`] or [`Error::Protocol`] when the helper fails.
+    /// slot whose main buses cannot be passed through, and a
+    /// [helper failure](crate::Chain#helper-failures).
     pub fn set_host_bypass(&mut self, slot: usize, enabled: bool) -> Result<(), Error> {
         self.request_edit(Request::SetHostBypass { slot, enabled })
     }
@@ -250,8 +250,7 @@ impl Chain {
     ///
     /// Fails with [`Error::RealtimeRunning`] while the realtime endpoint runs, [`Error::Input`] or
     /// [`Error::Operation`] for a configuration the chain or a plugin cannot take, its storage over
-    /// budget included, and [`Error::Crashed`], [`Error::TimedOut`], [`Error::Cancelled`] or
-    /// [`Error::Protocol`] when the helper fails.
+    /// budget included, and a [helper failure](crate::Chain#helper-failures).
     pub fn prepare_audio(
         &mut self,
         config: &RoutedChainConfig,
@@ -509,9 +508,8 @@ macro_rules! audio_process {
             /// Fails with [`Error::RealtimeRunning`] while the realtime endpoint runs,
             /// [`Error::NotPrepared`] for a chain that is not prepared, [`Error::Input`] for
             /// buffers, automation or events that do not fit the block or the configuration,
-            /// [`Error::Operation`] when a plugin fails the block, and [`Error::Crashed`],
-            /// [`Error::TimedOut`], [`Error::Cancelled`] or [`Error::Protocol`] when the helper
-            /// fails.
+            /// [`Error::Operation`] when a plugin fails the block, and a
+            /// [helper failure](crate::Chain#helper-failures).
             pub fn $method(
                 &mut self,
                 context: &BlockContext,
