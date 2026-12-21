@@ -70,6 +70,12 @@ are the source of truth: where they say something more specific than this file, 
   arithmetic for lengths and counts, a cap before allocating, and a finite check before casting a
   float. A number that fails becomes a returned error or a clamped value, never an `unwrap` or
   `expect`.
+- Validate a value once, where it enters from a source this build does not control. Code that
+  receives a value this build already validated does not check it again; where the assumption is
+  not obvious, state it with `debug_assert!`. The app does not trust messages from the helper,
+  which runs plug-in code.
+- Define errors as types in the crate's `errors.rs`; the message belongs to the variant. Do not
+  make a constant for a message used in one place or for an `expect` text.
 - Name limits and tuning values by purpose and unit, and state beside a non-obvious number how it
   was chosen or derived.
 - Library crates do not print and do not install a logger; they log through the `log` or
@@ -79,8 +85,9 @@ are the source of truth: where they say something more specific than this file, 
 
 ## Tests
 
-- A behavior change comes with tests. A bug fix comes with a regression test that fails without the
-  fix; run it once with the fix reverted to see it fail.
+- A behavior change comes with tests. A bug fix comes with a test that fails without the fix; run it
+  once with the fix reverted to see it fail. Add the case to an existing test or table first, and
+  write a new test function or file only when no test covers that behavior at its level.
 - Test observable behavior through the public API where practical, in the style of the
   neighboring tests.
 - Keep tests deterministic: no network, no fixed sleeps, no reliance on test order or timing.
@@ -88,21 +95,27 @@ are the source of truth: where they say something more specific than this file, 
 - Test each behavior once, at the level closest to it. Do not assert it again in another test
   file, layer, language binding or the package consumer check.
 - Test what this project does, not the platform, a dependency or the CI configuration.
+- Do not read source, documentation or workflow files as text in a test.
 - Assert error kinds or codes, not message text, unless the text is the contract.
 - Assert relations ("louder than", "within", "unchanged"), not exact values that are tuning choices.
   Exact values are for specifications and deliberate output locks.
 - A performance claim needs benchmark results from before and after the change.
+- Removing a test that repeats another or cannot fail is not weakening a check. Say in the commit
+  body what still catches the change it guarded.
 
 ## Documentation and changelog
 
 - Public items have doc comments that state the contract, with `# Errors`, `# Panics` and
   `# Safety` sections where they apply. Doc examples compile and run as tests.
+- Each fact has one source; other places link to it instead of restating it. `llms.txt` holds an
+  index and what spans several types, and links to the rest.
 - Update the README, guides and examples that describe behavior you changed.
 - Comments explain why, not what. Describe the code as it is: no change history, and nothing
   that refers to this conversation or to a review.
 - A user-visible change gets an entry under `Unreleased` in `CHANGELOG.md`, in
   [Keep a Changelog](https://keepachangelog.com/) form (Added, Changed, Deprecated, Removed,
-  Fixed, Security) and written for users. Internal changes get none.
+  Fixed, Security) and written for users. Internal changes get none. An entry is one sentence,
+  with a phrase on how to migrate where needed; the cause and history go in the commit body.
 
 ## CI and process
 
@@ -128,6 +141,7 @@ are the source of truth: where they say something more specific than this file, 
 ## Git and pull requests
 
 - Follow the commit message convention of the repository's history and CONTRIBUTING guide.
+- A commit body states the demand or symptom that the change answers.
 - Use the pull request template, link the issue it fixes, keep the description short and
   factual, and flag breaking changes.
 - Leave changes in the working tree that are not yours as they are.
