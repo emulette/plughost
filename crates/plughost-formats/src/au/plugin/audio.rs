@@ -586,7 +586,11 @@ fn take_scratch_format(
         // SAFETY: the bus and format are live, and `setFormat:error:` returns its error through
         // objc2's out-parameter.
         unsafe { msg_send![bus, setFormat: &*format, error: _] };
-    set.map_err(|_| AuError::AudioConfiguration)?;
+    // Without a layout of its own, the format is the output's own at the new rate.
+    set.map_err(|error| match output.layout {
+        Some(layout) => AuError::LayoutRefused(layout, describe(&error)),
+        None => AuError::RateRefused(describe(&error)),
+    })?;
     if let Some(layout) = output.layout.filter(|layout| layout.channels() > 2)
         && let Some(bridge) = unit.downcast_ref::<AUAudioUnitV2Bridge>()
     {
