@@ -1,8 +1,7 @@
 use std::cell::RefCell;
 use std::ffi::c_void;
 mod audio;
-mod capabilities;
-mod events;
+mod hosted;
 mod parameters;
 mod programs;
 use std::rc::Rc;
@@ -15,7 +14,7 @@ use plughost_core::{
 };
 use vst3::Steinberg::Vst::ParameterInfo_::ParameterFlags_;
 use vst3::Steinberg::Vst::{
-    IComponentHandlerTrait, IComponentTrait, IEditController, IEditControllerTrait, ParamID,
+    IComponentTrait, IEditController, IEditControllerTrait, ParamID,
     ParameterInfo as Vst3ParameterInfo,
 };
 use vst3::Steinberg::{kNotImplemented, kResultOk};
@@ -115,20 +114,6 @@ impl Plugin {
         })
     }
 
-    pub(crate) fn info(&self) -> &PluginInfo {
-        &self.info
-    }
-
-    /// Negotiates the main bus layouts, sets up processing, and activates the plugin.
-    /// Reserves native audio storage for the maximum block size. Larger maxima increase
-    /// memory requirements; native plugin code and control callbacks may still allocate while processing.
-    pub(crate) fn prepare(&mut self, config: &ProcessConfig) -> Result<(), Vst3Error> {
-        let parameters = self.parameter_cache();
-        lock(&self.engine).prepare(config, &parameters)?;
-        self.seed_held_values();
-        Ok(())
-    }
-
     /// Hands the controller's current values to the prepared processing side; see
     /// [`super::engine::Prepared::seed_held_values`].
     pub(super) fn seed_held_values(&self) {
@@ -169,11 +154,6 @@ impl Plugin {
     /// A handle that processes this plugin from another thread.
     pub(crate) fn processor(&self) -> Processor {
         Processor::new(&self.engine)
-    }
-
-    /// Delivers edits to a prepared processor on `thread`, the thread that processes it.
-    pub fn set_audio_thread(&mut self, thread: Arc<dyn AudioThread>) {
-        self.audio = AudioCalls::new(thread);
     }
 
     /// Delivers edits that have not reached the processor yet, with a process call that carries
@@ -302,73 +282,11 @@ impl Plugin {
         .then_some(id)
     }
 
-    /// Tells the controller the track it plays on with `IInfoListener`, when it implements it:
-    /// the channel's name and color, or neither for no track.
-    pub(crate) fn set_track_info(&self, track: Option<&plughost_core::TrackInfo>) {
-        use vst3::Steinberg::Vst::ChannelContext::{
-            IInfoListener, IInfoListenerTrait, kChannelColorKey, kChannelNameKey,
-            kChannelNameLengthKey,
-        };
-        use vst3::Steinberg::Vst::{IAttributeList, IAttributeListTrait};
-        let Some(listener) = self.controller.cast::<IInfoListener>() else {
-            return;
-        };
-        let list = ComWrapper::new(AttributeList::default());
-        if let Some(name) = track.and_then(|track| track.name.as_deref()) {
-            let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
-            // SAFETY: the keys are the SDK's NUL-terminated constants, and `wide` is a
-            // NUL-terminated string the list copies.
-            unsafe {
-                list.setString(kChannelNameKey, wide.as_ptr());
-                list.setInt(kChannelNameLengthKey, (wide.len() - 1) as i64);
-            }
-        }
-        if let Some(color) = track.and_then(|track| track.color) {
-            // VST3's ColorSpec packs alpha, red, green and blue from the high byte down.
-            let argb = u32::from_be_bytes([color.alpha, color.red, color.green, color.blue]);
-            // SAFETY: the key is the SDK's NUL-terminated constant.
-            unsafe { list.setInt(kChannelColorKey, i64::from(argb)) };
-        }
-        let Some(list) = list.to_com_ptr::<IAttributeList>() else {
-            return;
-        };
-        // SAFETY: a ComPtr keeps the listener alive, and the list outlives the call; a plugin
-        // that keeps it adds its own reference.
-        unsafe { listener.setChannelContextInfos(list.as_ptr()) };
-    }
-
     /// The controller's value of `id`, clamped, or `None` when it has no normalized form.
     fn controller_value(&self, id: ParamID) -> Option<f64> {
         // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         let value = unsafe { self.controller.getParamNormalized(id) };
         crate::parameter_values::normalized(value, 0.0, 1.0)
-    }
-
-    /// Changes a parameter the way an edit in the plugin's editor does: the controller takes the
-    /// value, and the processor receives it with the next process call or flush.
-    /// Unknown/read-only IDs and non-finite or unnormalized values are rejected before editing.
-    pub(crate) fn set_parameter(&mut self, id: u64, value: f64) -> Result<(), Vst3Error> {
-        let parameters = self.parameter_cache();
-        let index = parameters.index(id).ok_or(Vst3Error::Input(
-            plughost_core::InputError::UnknownParameter { id },
-        ))?;
-        parameters
-            .info(index)
-            .validate_edit(value)
-            .map_err(Vst3Error::Input)?;
-        let id = parameters.native_id(index);
-        if !self.handler.can_edit(id) {
-            return Err(Vst3Error::Input(plughost_core::InputError::EventCapacity));
-        }
-        // SAFETY: a ComPtr keeps the controller alive, the handler is this host's own, and both
-        // calls take plain values.
-        unsafe {
-            self.controller.setParamNormalized(id, value);
-            if self.handler.performEdit(id, value) != kResultOk {
-                return Err(Vst3Error::Input(plughost_core::InputError::EventCapacity));
-            }
-        }
-        Ok(())
     }
 
     /// The cached parameter list, read again after the controller reported a change. A new list
@@ -400,55 +318,6 @@ impl Plugin {
                 });
             }
         });
-    }
-
-    /// Saves the component and controller state, after delivering pending edits to the processor.
-    pub(crate) fn save_state(
-        &mut self,
-        purpose: plughost_core::StatePurpose,
-    ) -> Result<PluginState, Vst3Error> {
-        let kind = state_kind(purpose)?;
-        let component = MemoryStream::from_bytes(&[], kind);
-        self.deliver_edits()?;
-        let instance = lock(&self.engine).handle()?;
-        // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
-        // across the call.
-        let result = unsafe { instance.component.getState(stream_ptr(&component)) };
-        if component.exceeded() {
-            return Err(Vst3Error::StateTooLarge);
-        }
-        if result != kResultOk {
-            return Err(Vst3Error::GetState(result));
-        }
-        self.sync_controller();
-        let component = component.take_bytes();
-        let controller =
-            MemoryStream::bounded(kind, plughost_core::MAX_STATE_BYTES - component.len());
-        // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
-        // across the call.
-        let result = unsafe { self.controller.getState(stream_ptr(&controller)) };
-        if controller.exceeded() {
-            return Err(Vst3Error::StateTooLarge);
-        }
-        // As on restore, a controller without state of its own may not implement it; it then
-        // has none, which differs from an empty state.
-        let controller = if result == kResultOk {
-            Some(controller.take_bytes())
-        } else if result == kNotImplemented {
-            None
-        } else {
-            return Err(Vst3Error::GetState(result));
-        };
-        Ok(PluginState::new(&self.info, component, controller))
-    }
-
-    /// Restores a state saved from this plugin class. Edits not yet delivered are discarded.
-    pub(crate) fn restore_state(
-        &mut self,
-        state: &PluginState,
-        purpose: plughost_core::StatePurpose,
-    ) -> Result<(), Vst3Error> {
-        self.restore(state, state_kind(purpose)?)
     }
 
     fn restore(&mut self, state: &PluginState, kind: StateKind) -> Result<(), Vst3Error> {
@@ -519,16 +388,6 @@ impl Plugin {
         Ok(self.restore(&state, StateKind::Preset)?)
     }
 
-    /// Clears the plugin's internal audio state (reverb tails, delay lines, envelopes) by
-    /// deactivating and reactivating it, keeping its configuration, parameters, and editor.
-    pub(crate) fn reset(&mut self) -> Result<(), Vst3Error> {
-        lock(&self.engine).reset()?;
-        // A plugin may change its note expressions as it activates again; the next block takes
-        // them without waiting for `idle`.
-        self.refresh_note_expressions();
-        Ok(())
-    }
-
     /// Opens the plugin's editor in `parent`, a native view the caller owns (`NSView` on macOS,
     /// `HWND` on Windows), and returns its size. `resize` is called when the editor asks for a new
     /// size.
@@ -551,61 +410,6 @@ impl Plugin {
 
     pub(crate) fn close_editor(&mut self) {
         self.editor = None;
-    }
-
-    pub(crate) fn take_editor_request(&self) -> Option<crate::EditorRequest> {
-        self.handler
-            .take_editor_requested()
-            .then_some(crate::EditorRequest::Open)
-    }
-
-    pub(crate) fn editor_can_resize(&self) -> bool {
-        self.editor.as_ref().is_some_and(Editor::can_resize)
-    }
-
-    /// Applies the monitor scale when the Windows view supports it and returns its pixel size.
-    #[cfg(target_os = "windows")]
-    pub(crate) fn set_editor_scale(&mut self, scale: f64) -> Option<(u32, u32)> {
-        self.editor.as_ref()?.set_scale(scale)
-    }
-
-    /// The size the open view reports now.
-    pub(crate) fn editor_size(&self) -> Option<(u32, u32)> {
-        self.editor.as_ref().map(Editor::size)
-    }
-
-    /// Offers the size the user dragged the editor window to; returns the size the view accepted.
-    pub(crate) fn resize_editor(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
-        self.editor
-            .as_ref()
-            .map(|editor| editor.resize(width, height))
-    }
-
-    /// Serves what the controller needs from the owning thread: values the processing thread
-    /// handed back, the controllers queued for its MIDI learn, and new MIDI controller
-    /// assignments and note expressions after it reports them. Call it regularly from that
-    /// thread.
-    pub(crate) fn idle(&mut self) {
-        self.sync_controller();
-        if let Some(learn) = &self.midi_learn {
-            learn.deliver();
-        }
-        if self.handler.take_midi_mapping_changed() {
-            let parameters = self.parameter_cache();
-            let inputs = lock(&self.engine)
-                .prepared
-                .as_ref()
-                .map(|prepared| prepared.event_inputs.clone());
-            if let Some(inputs) = inputs {
-                let assignments = midi_assignments(&self.controller, &parameters, &inputs);
-                let midi2 = midi2_assignments(&self.controller, &inputs);
-                if let Some(prepared) = &mut lock(&self.engine).prepared {
-                    prepared.midi_assignments = assignments;
-                    prepared.midi2_assignments = midi2;
-                }
-            }
-        }
-        self.refresh_note_expressions();
     }
 
     /// Reads the ranges of the plugin's own note expressions and the gestures it maps again,

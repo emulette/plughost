@@ -51,6 +51,8 @@ use super::instance::{
 use super::midi_learn::LiveControllers;
 use super::note_expression;
 use super::parameter_cache::ParameterCache;
+use crate::errors::Error;
+use crate::hosted::{BlockProcessor, MpeZones};
 use crate::mpe::{CarriedZone, MAX_EXPANSION, MpeInput};
 
 const RESTART_REQUIRED: i32 = RestartFlags_::kIoChanged | RestartFlags_::kReloadComponent;
@@ -817,32 +819,6 @@ impl Processor {
         lock(&self.engine).process(context, input, output, changes, events, produced)
     }
 
-    pub(crate) fn stage_ramps(
-        &self,
-        ramps: &[plughost_core::render::AutomationRamp],
-    ) -> Result<(), Vst3Error> {
-        lock(&self.engine).stage_ramps(ramps)
-    }
-
-    pub(crate) fn timing(&self) -> Result<PluginTiming, Vst3Error> {
-        lock(&self.engine).timing()
-    }
-
-    pub(crate) fn take_refused_events(&self) -> u64 {
-        lock(&self.engine)
-            .prepared
-            .as_ref()
-            .map_or(0, |prepared| prepared.output_events.take_refused())
-    }
-
-    pub(crate) fn defer_restart(&self, deferred: bool) {
-        lock(&self.engine).restart_deferred = deferred;
-    }
-
-    pub(crate) fn set_mpe(&self, enabled: bool) {
-        lock(&self.engine).set_mpe(enabled);
-    }
-
     pub(crate) fn mpe_zones(&self) -> Vec<[CarriedZone; 2]> {
         let engine = lock(&self.engine);
         match engine
@@ -865,19 +841,6 @@ impl Processor {
         {
             mpe.set_zones(zones);
         }
-    }
-
-    pub(crate) fn set_midi_learn(&self, enabled: bool) {
-        if let Some(learn) = &lock(&self.engine).midi_learn {
-            learn.set_enabled(enabled);
-        }
-    }
-
-    /// The plugin asked to be prepared again (changed buses or a reload request).
-    pub(crate) fn restart_required(&self) -> bool {
-        lock(&self.engine)
-            .instance()
-            .is_ok_and(|instance| instance.handler.restart_flags() & RESTART_REQUIRED != 0)
     }
 }
 
@@ -1666,4 +1629,83 @@ fn call_process(
     // SAFETY: a ComPtr keeps the processor alive; `data` points to the prepared buffers, lists and
     // the local context, which outlive the call, and its counts match the arrays.
     unsafe { instance.processor.process(&mut data) }
+}
+
+impl BlockProcessor for Processor {
+    fn take_refused_events(&self) -> u64 {
+        lock(&self.engine)
+            .prepared
+            .as_ref()
+            .map_or(0, |prepared| prepared.output_events.take_refused())
+    }
+
+    fn process_audio_f32(
+        &self,
+        context: &plughost_core::BlockContext,
+        input: &[&[f32]],
+        output: &mut [&mut [f32]],
+        automation: &[plughost_core::ParameterChange],
+        events: &plughost_core::Events,
+        produced: &mut plughost_core::Events,
+    ) -> Result<(), Error> {
+        Ok(Processor::process(
+            self, context, input, output, automation, events, produced,
+        )?)
+    }
+
+    fn process_audio_f64(
+        &self,
+        context: &plughost_core::BlockContext,
+        input: &[&[f64]],
+        output: &mut [&mut [f64]],
+        automation: &[plughost_core::ParameterChange],
+        events: &plughost_core::Events,
+        produced: &mut plughost_core::Events,
+    ) -> Result<(), Error> {
+        Ok(Processor::process(
+            self, context, input, output, automation, events, produced,
+        )?)
+    }
+
+    fn timing(&self) -> Result<PluginTiming, Error> {
+        Ok(lock(&self.engine).timing()?)
+    }
+
+    /// The plugin asked to be prepared again (changed buses or a reload request).
+    fn restart_required(&self) -> bool {
+        lock(&self.engine)
+            .instance()
+            .is_ok_and(|instance| instance.handler.restart_flags() & RESTART_REQUIRED != 0)
+    }
+
+    fn defer_restart(&self, deferred: bool) {
+        lock(&self.engine).restart_deferred = deferred;
+    }
+
+    /// VST3 plugins interpolate between the points of a parameter's queue.
+    fn takes_ramps(&self) -> bool {
+        true
+    }
+
+    fn stage_ramps(&self, ramps: &[plughost_core::render::AutomationRamp]) -> Result<(), Error> {
+        Ok(lock(&self.engine).stage_ramps(ramps)?)
+    }
+
+    fn set_midi_learn(&self, enabled: bool) {
+        if let Some(learn) = &lock(&self.engine).midi_learn {
+            learn.set_enabled(enabled);
+        }
+    }
+
+    fn set_mpe(&self, enabled: bool) {
+        lock(&self.engine).set_mpe(enabled);
+    }
+
+    fn mpe_zones(&self) -> MpeZones {
+        MpeZones(Processor::mpe_zones(self))
+    }
+
+    fn set_mpe_zones(&self, zones: &MpeZones) {
+        Processor::set_mpe_zones(self, &zones.0);
+    }
 }
