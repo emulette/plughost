@@ -32,7 +32,7 @@ impl Scanner {
             &stopped,
         )? {
             Some(helper) => helper,
-            None => return Ok(work.stopped().unwrap()),
+            None => return Ok(work.stop_seen()),
         };
         if let Some(outcome) = work.stage(ScanStage::Loading) {
             helper.kill(plughost_core::FailureKind::Cancelled);
@@ -40,7 +40,7 @@ impl Scanner {
         }
         match helper.send_controlled(request, timeout, &stopped)? {
             Some(()) => {}
-            None => return Ok(work.stopped().unwrap()),
+            None => return Ok(work.stop_seen()),
         }
         let mut classes = Vec::new();
         let mut compatibility = None;
@@ -74,7 +74,7 @@ impl Scanner {
                 Ok(Some(Response::Failed { failure, .. })) => {
                     return Ok(ScanOutcome::Failed(failure));
                 }
-                Ok(None) => return Ok(work.stopped().unwrap()),
+                Ok(None) => return Ok(work.stop_seen()),
                 Ok(Some(_)) => return Ok(outcome_of(Error::Protocol)),
                 Err(error) => return Ok(outcome_of(error)),
             };

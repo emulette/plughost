@@ -185,7 +185,9 @@ impl FrameDecoder {
     /// The next frame, once all of its bytes arrived. Following frames stay buffered, and large
     /// payload storage is released after decoding. Partial large payloads consume received bytes.
     pub fn message<T: DeserializeOwned>(&mut self) -> Option<io::Result<T>> {
-        if self.large.is_none() {
+        let payload = if let Some(payload) = self.large.as_mut() {
+            payload
+        } else {
             let length = self.length()?;
             if length > MAX_MESSAGE_BYTES {
                 return None;
@@ -201,12 +203,11 @@ impl FrameDecoder {
                 return Some(message);
             }
             self.consumed = begin;
-            self.large = Some(LargePayload {
+            self.large.insert(LargePayload {
                 length,
                 bytes: Vec::with_capacity(length),
-            });
-        }
-        let payload = self.large.as_mut().unwrap();
+            })
+        };
         let take = (payload.length - payload.bytes.len()).min(self.filled - self.consumed);
         payload
             .bytes
@@ -222,11 +223,9 @@ impl FrameDecoder {
 
     fn length(&self) -> Option<usize> {
         (self.filled - self.consumed >= PREFIX_BYTES).then(|| {
-            u32::from_le_bytes(
-                self.bytes[self.consumed..self.consumed + PREFIX_BYTES]
-                    .try_into()
-                    .unwrap(),
-            ) as usize
+            let mut prefix = [0; PREFIX_BYTES];
+            prefix.copy_from_slice(&self.bytes[self.consumed..self.consumed + PREFIX_BYTES]);
+            u32::from_le_bytes(prefix) as usize
         })
     }
 }

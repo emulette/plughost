@@ -656,6 +656,10 @@ mod frames {
             ) {
                 Ok(capture) => return Ok(capture),
                 Err(CaptureError::NoWindow) if Instant::now() < listed => {
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "the window server lists a new window when it does; nothing signals it"
+                    )]
                     std::thread::sleep(Duration::from_millis(50));
                 }
                 Err(error) => return Err(failed(describe(&error))),

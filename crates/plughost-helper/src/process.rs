@@ -22,6 +22,7 @@ use std::io;
 use std::mem::swap;
 #[cfg(windows)]
 use std::os::windows::io::OwnedHandle;
+use std::sync::PoisonError;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
@@ -172,7 +173,11 @@ impl Pipeline {
                     &mut pipeline.changes.observations,
                 );
                 swap(self, pipeline);
-                self.changes.observations.lock().unwrap().clear();
+                self.changes
+                    .observations
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clear();
             }
             Command::Processors(processors) => swap(&mut self.processors, processors),
             Command::Slots(processors) => {
@@ -353,7 +358,7 @@ impl Processing {
     /// Runs `command` between blocks and returns it with the state it replaced. A helper whose
     /// processing thread is gone cannot go on.
     pub fn request(&self, command: Command) -> Command {
-        let returned = self.returned.lock().unwrap();
+        let returned = self.returned.lock().unwrap_or_else(PoisonError::into_inner);
         if self.work.send(Work::Command(command)).is_err() {
             crate::lifetime::disconnected();
         }
@@ -386,13 +391,13 @@ impl Processing {
 
     /// Sets the doorbell that commands ring, which a realtime worker waits on.
     pub fn set_bell(&self, bell: Option<Arc<Control>>) {
-        *self.bell.lock().unwrap() = bell;
+        *self.bell.lock().unwrap_or_else(PoisonError::into_inner) = bell;
     }
 
     /// Wakes a realtime worker to read the queue, which otherwise it reads only when a callback
     /// submits a quantum.
     fn ring(&self) {
-        if let Some(bell) = &*self.bell.lock().unwrap() {
+        if let Some(bell) = &*self.bell.lock().unwrap_or_else(PoisonError::into_inner) {
             bell.ring();
         }
     }

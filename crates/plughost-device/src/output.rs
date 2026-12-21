@@ -113,6 +113,10 @@ impl MidiOutput {
     /// [`Error::NoPort`] when no output port has the name, [`Error::Connect`] when the port
     /// refuses the connection, and [`Error::Thread`] when the sending or the watching thread
     /// cannot start.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "a new ring always gives its first writer"
+    )]
     pub fn open(port: &str) -> Result<(MidiOutput, MidiSender), Error> {
         let watcher = client::output()?;
         let found = find(&watcher, port).ok_or_else(|| Error::NoPort {
@@ -246,6 +250,10 @@ impl Sending {
                 .reader
                 .peek()
                 .map_or(now + POLL, |message| message.time.min(now + POLL));
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the thread sleeps until the next message is due, or the next poll"
+            )]
             std::thread::sleep(wake.saturating_duration_since(Instant::now()));
         }
     }

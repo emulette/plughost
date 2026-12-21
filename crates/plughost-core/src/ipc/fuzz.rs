@@ -1,4 +1,8 @@
 //! IPC corpus and fragmentation oracle, using the real framed reader and response decoder.
+#![expect(
+    clippy::unwrap_used,
+    reason = "a fuzz oracle panics on a broken invariant, which the fuzzer reports"
+)]
 use super::{MessageReader, Response, encode_message};
 use std::io::{self, Read};
 

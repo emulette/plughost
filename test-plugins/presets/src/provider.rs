@@ -74,6 +74,10 @@ impl ProviderImpl<'_> for Presets {
             }
             if path.ends_with("hang.phcp") {
                 loop {
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "the fault is a call that never returns"
+                    )]
                     std::thread::sleep(std::time::Duration::from_secs(1));
                 }
             }

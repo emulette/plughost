@@ -11,6 +11,10 @@ fn main() -> std::process::ExitCode {
     use objc2_foundation::{NSDate, NSRunLoop};
     use plughost_remote_sender::VirtualDisplay;
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the example logs to standard error"
+    )]
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_ansi(std::io::stderr().is_terminal())

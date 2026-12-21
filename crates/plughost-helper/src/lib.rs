@@ -38,6 +38,7 @@ mod scan;
 
 use std::io;
 use std::process::ExitCode;
+use std::sync::PoisonError;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -172,6 +173,10 @@ fn serve(mode: Mode, name: &std::ffi::OsStr, token: u64) -> io::Result<()> {
         let responder = responder.clone();
         thread::spawn(move || {
             loop {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the keep-alive is sent on a period, with nothing else to wait for"
+                )]
                 thread::sleep(KEEP_ALIVE / 4);
                 if responder.keep_alive().is_err() {
                     break;
@@ -409,11 +414,11 @@ impl Responder {
     }
 
     fn writer(&self) -> std::sync::MutexGuard<'_, MessageWriter<Connection>> {
-        self.send.lock().unwrap()
+        self.send.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn waiting(&self) -> std::sync::MutexGuard<'_, Waiting> {
-        self.waiting.lock().unwrap()
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Records that the main thread has a request to answer.

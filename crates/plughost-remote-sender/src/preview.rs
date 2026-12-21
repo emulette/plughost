@@ -590,6 +590,10 @@ impl Player {
             next += period;
             let now = Instant::now();
             if next > now {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the preview is paced at the audio rate"
+                )]
                 thread::sleep(next - now);
             } else if now - next > period * MOST_QUANTA_BEHIND {
                 // The Mac stalled: the pace starts again from now.

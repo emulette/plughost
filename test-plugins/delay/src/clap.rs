@@ -133,6 +133,7 @@ impl DefaultPluginFactory for TestPlugin {
 
     fn new_shared(host: HostSharedHandle<'_>) -> Result<Shared, PluginError> {
         if variant() == Variant::SlowLoad {
+            #[expect(clippy::disallowed_methods, reason = "the fault is a slow load")]
             std::thread::sleep(crate::LOAD);
         }
         if let Some(log) = host.get_extension::<HostLog>() {
@@ -1186,6 +1187,10 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 if CALLS.fetch_add(1, Ordering::Relaxed) % crate::SLOW_EVERY
                     == crate::SLOW_EVERY - 1
                 {
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "the fault is a slow process call"
+                    )]
                     std::thread::sleep(crate::SLOW_FOR);
                 }
             }
@@ -1477,6 +1482,10 @@ fn hang_while_logging(log: Option<HostLog>, host: HostSharedHandle<'_>) {
         if let Some(log) = log {
             log.log(&host, LogSeverity::Warning, c"fixture hangs while logging");
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the fault is a call that never returns"
+        )]
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
 }
@@ -1501,6 +1510,7 @@ impl Entry for TestEntry {
 impl Drop for TestEntry {
     fn drop(&mut self) {
         if variant() == Variant::SlowUnload {
+            #[expect(clippy::disallowed_methods, reason = "the fault is a slow unload")]
             std::thread::sleep(crate::UNLOAD);
         }
     }

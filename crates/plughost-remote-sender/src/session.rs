@@ -331,6 +331,10 @@ fn start_capture(
         match capture {
             Ok(capture) => return Ok(capture),
             Err(CaptureError::NoHelper) if started.elapsed() < LISTING => {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the window server lists the helper when it does; nothing signals it"
+                )]
                 thread::sleep(LISTING_RETRY);
             }
             Err(CaptureError::NoHelper) => return Err(SessionError::NotListed),

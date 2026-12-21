@@ -732,6 +732,10 @@ impl Drop for Plugin {
         self.close_editor();
         self.observation = None;
         if let Some(notified) = self.notified {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "waiting out NOTIFY_SETTLE is the behavior: there is no condition to wait for"
+            )]
             std::thread::sleep(NOTIFY_SETTLE.saturating_sub(notified.elapsed()));
         }
         let mut engine = lock(&self.engine);
@@ -1340,7 +1344,6 @@ impl Engine {
             }
         }
 
-        let prepared = self.prepared.as_mut().unwrap();
         // The timeline moves on whether or not the unit rendered, as VST3's does: a unit asked
         // for the same time again can hand back the output it made for it.
         let rendered = render_audio::render(prepared, input, output, frames, position);

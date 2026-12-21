@@ -79,6 +79,10 @@ pub fn run_loop_for(duration: Duration) {
         let result =
             unsafe { CFRunLoop::run_in_mode(kCFRunLoopDefaultMode, slice.as_secs_f64(), true) };
         if result == CFRunLoopRunResult::Finished {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "a run loop with no sources returns at once; the caller asked for this long"
+            )]
             std::thread::sleep(slice.saturating_sub(started.elapsed()));
         }
     }

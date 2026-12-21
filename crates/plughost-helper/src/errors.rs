@@ -59,6 +59,10 @@ pub fn sample_format() -> plughost_core::Failure {
 
 /// Reports a startup failure. The helper has no connection to report it over, and standard error
 /// is the one place a developer running it by hand will look.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "before the helper connects, standard error is its only output"
+)]
 pub fn report(message: &str) {
     let _ = writeln!(std::io::stderr(), "plughost helper: {message}");
 }

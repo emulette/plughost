@@ -20,9 +20,7 @@ pub struct Scope(rustix::process::Pid);
 #[cfg(target_os = "macos")]
 impl Scope {
     pub fn attach(child: &Child) -> io::Result<Self> {
-        Ok(Self(
-            rustix::process::Pid::from_raw(child.id() as i32).unwrap(),
-        ))
+        Ok(Self(rustix::process::Pid::from_child(child)))
     }
     pub fn exited(&self, _: &Child) -> io::Result<bool> {
         use rustix::process::{WaitId, WaitIdOptions, waitid};
@@ -45,7 +43,7 @@ pub struct Exit(rustix::process::Pid);
 #[cfg(target_os = "macos")]
 impl Exit {
     pub fn of(child: &Child) -> Self {
-        Self(rustix::process::Pid::from_raw(child.id() as i32).unwrap())
+        Self(rustix::process::Pid::from_child(child))
     }
     pub fn wait(&self) -> io::Result<()> {
         use rustix::process::{WaitId, WaitIdOptions, waitid};

@@ -47,6 +47,10 @@ fn management_key() -> Result<String, ExampleError> {
 }
 
 pub fn main() -> ExitCode {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the example logs to standard error"
+    )]
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_ansi(std::io::stderr().is_terminal())

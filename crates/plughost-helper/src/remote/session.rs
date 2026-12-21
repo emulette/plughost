@@ -7,6 +7,7 @@
 use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::sync::Mutex;
+use std::sync::PoisonError;
 use std::sync::mpsc;
 use std::thread;
 
@@ -26,7 +27,7 @@ static CURRENT: Mutex<Option<Current>> = Mutex::new(None);
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn current() -> std::sync::MutexGuard<'static, Option<Current>> {
-    CURRENT.lock().unwrap()
+    CURRENT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Starts the session whose pipes the application transferred as `commands` and `notices`,

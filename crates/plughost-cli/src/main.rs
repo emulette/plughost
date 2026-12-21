@@ -176,6 +176,10 @@ fn execute(helper: &Path, command: &Command, out: &mut dyn Write) -> Result<Exit
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the command prints its output and errors on standard output and error"
+)]
 fn main() -> ExitCode {
     if plughost_helper::started_as_helper() {
         return plughost_helper::run();

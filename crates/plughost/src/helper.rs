@@ -544,7 +544,10 @@ impl Helper {
 
     /// The connection closed: the helper exited, or is about to.
     fn ended(&mut self) -> Error {
-        self.ended_controlled(&|| false).unwrap()
+        let Some(error) = self.ended_controlled(&|| false) else {
+            unreachable!("only a canceller ends the wait without an error")
+        };
+        error
     }
 
     fn ended_controlled(&mut self, cancelled: &dyn Fn() -> bool) -> Option<Error> {

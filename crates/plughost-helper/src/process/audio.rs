@@ -219,15 +219,20 @@ pub(super) fn process(
             Failed::Host(FailureKind::NotPrepared, CHAIN_NOT_PREPARED),
         );
     };
-    match (input, &mut pipeline.prepared) {
-        (AudioSamples::F32(input), Some(prepared::Prepared::F32(storage))) => run(
+    match (
+        input,
+        &mut pipeline.prepared,
+        &mut alignment.delays32,
+        &mut alignment.delays64,
+    ) {
+        (AudioSamples::F32(input), Some(prepared::Prepared::F32(storage)), Some(delays), _) => run(
             AudioState {
                 plan: &alignment.timing,
                 processors: &pipeline.processors,
                 calls: &pipeline.calls,
                 changes: &mut pipeline.changes,
                 storage,
-                delays: alignment.delays32.as_mut().unwrap(),
+                delays,
                 lines: &mut alignment.events,
                 events_plan,
                 event_buffers,
@@ -242,14 +247,14 @@ pub(super) fn process(
             events,
             sink,
         ),
-        (AudioSamples::F64(input), Some(prepared::Prepared::F64(storage))) => run(
+        (AudioSamples::F64(input), Some(prepared::Prepared::F64(storage)), _, Some(delays)) => run(
             AudioState {
                 plan: &alignment.timing,
                 processors: &pipeline.processors,
                 calls: &pipeline.calls,
                 changes: &mut pipeline.changes,
                 storage,
-                delays: alignment.delays64.as_mut().unwrap(),
+                delays,
                 lines: &mut alignment.events,
                 events_plan,
                 event_buffers,
@@ -438,21 +443,23 @@ fn run<S: WireSample>(
         .events_plan
         .output(state.event_buffers, state.lines, context.frames);
     state.event_buffers.complete();
-    state
-        .storage
-        .slots
-        .last_mut()
-        .unwrap()
-        .with_output(|output| {
-            S::respond(
-                output,
-                &state.event_buffers.output,
-                &state.event_buffers.slot_outputs,
-                timing,
-                &state.event_buffers.refused,
-                sink,
-            )
-        })
+    // A prepared chain has a slot: its configuration was validated as it was prepared.
+    let Some(last) = state.storage.slots.last_mut() else {
+        return sink.fail(
+            None,
+            Failed::Host(FailureKind::NotPrepared, CHAIN_NOT_PREPARED),
+        );
+    };
+    last.with_output(|output| {
+        S::respond(
+            output,
+            &state.event_buffers.output,
+            &state.event_buffers.slot_outputs,
+            timing,
+            &state.event_buffers.refused,
+            sink,
+        )
+    })
 }
 
 #[cfg(test)]

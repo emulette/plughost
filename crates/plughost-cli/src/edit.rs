@@ -88,6 +88,10 @@ fn chain_error(error: &plughost::Error) -> ToolError {
     ToolError::new(CHAIN, error)
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "with --json, the lines for people go to standard error"
+)]
 pub fn edit(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
     if arguments.json {
         let mut lines = io::stderr();
@@ -230,7 +234,13 @@ fn wait(chain: &mut Chain, seconds: Option<u32>) -> Result<Ended, ToolError> {
         match entered.recv_timeout(wait) {
             Ok(()) => return Ok(Ended::Enter),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(wait),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "with stdin closed, the wait goes on as the timeout would have"
+                )]
+                std::thread::sleep(wait);
+            }
         }
         if end.is_some_and(|end| Instant::now() >= end) {
             return Ok(Ended::Seconds);

@@ -586,6 +586,10 @@ fn watch(watched: &Arc<Watched>) {
     STARTED.call_once(|| {
         std::thread::spawn(|| {
             loop {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the windows are refreshed on a period; no event says when they move"
+                )]
                 std::thread::sleep(REFRESH);
                 refresh();
             }

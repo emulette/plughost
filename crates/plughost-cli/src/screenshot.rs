@@ -92,6 +92,10 @@ fn capture(window: u64) -> Result<Picture, ToolError> {
     let shot = loop {
         match plughost_capture::screenshot_window(window) {
             Err(CaptureError::NoWindow) if std::time::Instant::now() < listed => {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the window server lists a new window when it does; nothing signals it"
+                )]
                 std::thread::sleep(Duration::from_millis(50));
             }
             shot => break shot.map_err(|error| ToolError::new(SCREENSHOT, &error))?,
@@ -370,6 +374,10 @@ pub fn on_chain(
         chain
             .open_editor_without_focus(slot)
             .map_err(|error| ToolError::new(EDITOR, &error))?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the editor is given the time asked for to draw; nothing signals that it has"
+        )]
         std::thread::sleep(wait);
         let picture = picture(chain, slot);
         // The picture stands without it: an editor that does not close here closes with the chain.

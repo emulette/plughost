@@ -764,6 +764,10 @@ unsafe fn process(
         Variant::HangInRender => {
             drop(guard);
             loop {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the fault is a render that never returns"
+                )]
                 std::thread::sleep(Duration::from_secs(1));
             }
         }

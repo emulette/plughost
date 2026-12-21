@@ -17,6 +17,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::sync::PoisonError;
 use std::sync::{Mutex, OnceLock};
 
 use objc2::rc::Retained;
@@ -233,7 +234,7 @@ pub fn install(mtm: MainThreadMarker) {
 }
 
 fn queue() -> std::sync::MutexGuard<'static, VecDeque<Queued>> {
-    QUEUE.lock().unwrap()
+    QUEUE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn wake() {

@@ -276,6 +276,10 @@ fn chain_error(error: &plughost::Error) -> ToolError {
     ToolError::new(CHAIN, error)
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "with --json, the lines for people go to standard error"
+)]
 pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
     // With `--json`, `out` holds the JSON alone.
     let mut stderr = std::io::stderr();
@@ -799,6 +803,10 @@ fn play(
             // A helper still processing what was submitted may be held up in a plugin, which would
             // hold up the resynchronization until the control timeout: the check sees to that one.
             Some(Wake::Resync) => {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the endpoint is given DRAIN to play out what it holds; nothing signals that"
+                )]
                 std::thread::sleep(DRAIN);
                 if chain
                     .realtime_status()
@@ -898,6 +906,10 @@ fn wait(wakes: &mpsc::Receiver<Wake>, until: Instant) -> Option<Wake> {
         Err(mpsc::RecvTimeoutError::Timeout) => None,
         // The callback keeps a sender while the stream plays.
         Err(mpsc::RecvTimeoutError::Disconnected) => {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "with the senders gone, the wait goes on as the timeout would have"
+            )]
             std::thread::sleep(wait);
             None
         }

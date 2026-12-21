@@ -1,4 +1,8 @@
 //! Fuzzes bytes written by a helper before the real shared-output validation/copy boundary.
+#![expect(
+    clippy::unwrap_used,
+    reason = "a fuzz oracle panics on a broken invariant, which the fuzzer reports"
+)]
 use super::*;
 
 const FRAMES: usize = 8;

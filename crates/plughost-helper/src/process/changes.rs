@@ -1,4 +1,5 @@
 //! The worker's notifications and the latest observation admitted to its queue.
+use std::sync::PoisonError;
 use std::sync::{Arc, Mutex};
 
 use plughost_core::internal::ChangeBuffer;
@@ -70,7 +71,10 @@ impl Changes {
         }
         publish(&mut self.current, slot, timing);
         self.buffer.observe(slot, timing);
-        let mut observations = self.observations.lock().unwrap();
+        let mut observations = self
+            .observations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         publish(&mut observations, slot, timing);
     }
 
@@ -80,7 +84,10 @@ impl Changes {
         self.buffer.reserve(&mut room.snapshot);
         adopt(&mut self.current, &mut room.current);
         adopt(
-            &mut self.observations.lock().unwrap(),
+            &mut self
+                .observations
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
             &mut room.observations,
         );
     }
@@ -94,7 +101,10 @@ impl Changes {
     pub fn clear(&mut self) {
         self.buffer.clear();
         self.current.clear();
-        self.observations.lock().unwrap().clear();
+        self.observations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
     }
 }
 
@@ -193,7 +203,10 @@ mod tests {
         assert!(!processing.observe(0, timing(3)));
         receive(&queue, &mut changes, timing(2));
         assert!(queue.try_recv().is_err());
-        let guard = processing.observations.lock().unwrap();
+        let guard = processing
+            .observations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         assert!(!processing.observe(0, timing(3)));
         drop(guard);
         assert!(processing.observe(0, timing(3)));
@@ -311,7 +324,11 @@ mod tests {
             [Some(timing(1)), Some(timing(1)), Some(timing(2))]
         );
         assert_eq!(
-            *pipeline.changes.observations.lock().unwrap(),
+            *pipeline
+                .changes
+                .observations
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
             batch.snapshot
         );
     }

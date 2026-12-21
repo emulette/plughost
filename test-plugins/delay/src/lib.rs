@@ -213,6 +213,10 @@ fn fail() {
             .expect(errors::DESCENDANT)
     });
     loop {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the fault is a call that never returns"
+        )]
         std::thread::sleep(std::time::Duration::from_secs(1));
     }
 }
@@ -286,6 +290,10 @@ impl<L: Learn> Delay<L> {
             return;
         }
         let before = self.processing.load(Ordering::SeqCst);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a query takes long enough for processing on another thread to begin in it"
+        )]
         std::thread::sleep(std::time::Duration::from_micros(50));
         if before || self.processing.load(Ordering::SeqCst) {
             self.queries_while_processing.fetch_add(1, Ordering::SeqCst);
@@ -744,7 +752,10 @@ impl<L: Learn> IAudioProcessorTrait for Delay<L> {
             return unsafe { self.process_block(data) };
         }
         self.processing.store(true, Ordering::SeqCst);
-        // Long enough for a query from another thread to land in it.
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "processing takes long enough for a query from another thread to land in it"
+        )]
         std::thread::sleep(std::time::Duration::from_micros(200));
         // SAFETY: the host passes valid process data for the duration of the call.
         let result = unsafe { self.process_block(data) };
@@ -1152,6 +1163,7 @@ impl IPluginFactoryTrait for Factory {
             return kInvalidArgument;
         }
         if variant() == Variant::SlowLoad {
+            #[expect(clippy::disallowed_methods, reason = "the fault is a slow load")]
             std::thread::sleep(LOAD);
         }
         let instance = if variant() == Variant::MidiLearn {
@@ -1235,6 +1247,7 @@ pub const LOAD: std::time::Duration = std::time::Duration::from_millis(400);
 /// exits the module; `slow-unload` takes [`UNLOAD`] to exit.
 fn mark_exit() {
     if variant() == Variant::SlowUnload {
+        #[expect(clippy::disallowed_methods, reason = "the fault is a slow unload")]
         std::thread::sleep(UNLOAD);
     }
     if variant() == Variant::NoFactory

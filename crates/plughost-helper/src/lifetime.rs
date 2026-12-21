@@ -12,6 +12,10 @@ pub fn watch_parent(parent: u32) -> io::Result<()> {
             if getppid().map(|pid| pid.as_raw_pid() as u32) != Some(parent) {
                 disconnected();
             }
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "a parent's exit is polled: the child gets no event for it"
+            )]
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     });

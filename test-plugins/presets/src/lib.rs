@@ -74,6 +74,10 @@ impl PluginPresetLoadImpl for MainThread<'_> {
         }
         if key == c"hang" {
             loop {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the fault is a call that never returns"
+                )]
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }
         }

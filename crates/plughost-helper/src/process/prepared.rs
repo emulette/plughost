@@ -182,7 +182,9 @@ impl<S: Sample> Routed<S> {
                             let channels = outputs
                                 .iter()
                                 .find(|b| b.active && b.id == bus)
-                                .unwrap()
+                                .expect(
+                                    "validated: the slot before has the active bus a route takes",
+                                )
                                 .layout
                                 .channels();
                             Source::Previous(start..start + channels)
@@ -210,7 +212,7 @@ impl<S: Sample> Routed<S> {
                     route: routes
                         .iter()
                         .position(|route| route.index == path.input)
-                        .unwrap(),
+                        .expect("validated: a dry path's input is an active route"),
                     output: path.output.clone(),
                     adaptation: path.adaptation,
                     scratch: channels(path.output.len(), config.max_block_size),

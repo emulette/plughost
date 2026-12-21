@@ -129,6 +129,13 @@ impl<'a> Work<'a> {
             None
         }
     }
+    /// The outcome of the stop a controlled helper call saw through [`Self::stopped`]. The flags
+    /// it reads are only ever set, so the stop is still there.
+    pub fn stop_seen(&self) -> ScanOutcome {
+        let outcome = self.stopped();
+        debug_assert!(outcome.is_some(), "a stop seen is still there");
+        outcome.unwrap_or(ScanOutcome::Cancelled)
+    }
     pub fn stage(&self, stage: ScanStage) -> Option<ScanOutcome> {
         if let Some(outcome) = self.stopped() {
             return Some(outcome);

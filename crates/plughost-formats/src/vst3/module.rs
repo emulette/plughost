@@ -85,8 +85,11 @@ impl Module {
         let host = ComWrapper::new(HostApplication {
             name: identity.name.clone(),
         });
-        if let Some(factory3) = factory.cast::<IPluginFactory3>() {
-            let context = host.as_com_ref::<FUnknown>().unwrap();
+        // The host application is an `FUnknown`, so the context is always there.
+        if let (Some(factory3), Some(context)) = (
+            factory.cast::<IPluginFactory3>(),
+            host.as_com_ref::<FUnknown>(),
+        ) {
             // SAFETY: the wrapper owns the context for the module lifetime. Factories may ignore
             // the optional context, so a non-success result does not invalidate the factory.
             unsafe { factory3.setHostContext(context.as_ptr()) };
