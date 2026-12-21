@@ -72,14 +72,6 @@ Heavier checks run locally when a change touches what they cover:
 - **Helper audit**, for a change to the helper's processing thread: the
   [realtime audit](crates/plughost/benches/README.md#realtime-audit) with the audit helper, whose
   report names none of the paths changed. CI's `realtime_audit` covers the application side only.
-- **Remote sender's preview**, for a change to the remote sender's preview or worker or to the
-  realtime path: on macOS, after building the test plugins and the helper, with nothing else
-  building or testing:
-
-  ```sh
-  cargo test -p plughost-remote-sender --lib --locked -- --include-ignored real_chain::playing::
-  ```
-
 - **MIDI devices on Windows**, for a change to `plughost-device`'s or `plughost run`'s MIDI path:
   Windows has no virtual MIDI port, so CI tests devices on macOS alone. With a USB MIDI device that
   has an input and an output, and a silent WAV so that no test tone goes in:
