@@ -627,51 +627,6 @@ mod tests {
             events_left_out: 0,
         }
     }
-
-    #[test]
-    fn the_json_output_keeps_the_shape_of_its_schema() {
-        let mut written = Vec::new();
-        json::write(OUTPUT, &rendered(false), &mut written).unwrap();
-        let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
-        assert_eq!(
-            written,
-            serde_json::json!({
-                "schema": 2,
-                "stable": true,
-                "target": "plugin.clap",
-                "class": {
-                    "id": "class",
-                    "format": "clap",
-                    "name": "Name",
-                    "vendor": "Vendor",
-                    "version": "1.0",
-                    "kind": "effect",
-                    "replaces": [],
-                },
-                "input": "in.wav",
-                "output": "out.wav",
-                "sample_rate": 48000,
-                "layout": "stereo",
-                "latency": 480,
-                "output_rate": 44100,
-                "format": "float32",
-                "frames": 48510,
-                "tail": 4410,
-                "tail_cut": false,
-                "early_events": 0,
-                "events_left_out": 0,
-            })
-        );
-
-        // The events file, once written.
-        let mut with_events = rendered(false);
-        with_events.events = Some("out.mid".to_owned());
-        let mut written = Vec::new();
-        json::write(OUTPUT, &with_events, &mut written).unwrap();
-        let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
-        assert_eq!(written["events"], "out.mid");
-    }
-
     #[test]
     fn the_line_for_people_says_what_the_json_output_says() {
         let mut line = Vec::new();

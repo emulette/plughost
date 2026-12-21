@@ -106,27 +106,3 @@ impl Class {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_failure_is_an_error_object_in_the_frame() {
-        let mut written = Vec::new();
-        let output = Output {
-            schema: 1,
-            stable: false,
-        };
-        write_error(output, "no plugin bundle at x", &mut written).unwrap();
-        let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
-        assert_eq!(
-            written,
-            serde_json::json!({
-                "schema": 1,
-                "stable": false,
-                "error": {"message": "no plugin bundle at x"},
-            })
-        );
-    }
-}

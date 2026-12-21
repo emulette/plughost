@@ -488,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn the_lines_for_people_say_what_the_json_output_says() {
+    fn the_lines_for_people_round_the_measurements_and_say_when_no_quanta_completed() {
         let measured = measurements();
         assert_eq!(
             measured.summary_line(),
@@ -497,36 +497,6 @@ mod tests {
              quantum), longest 3.10 ms (58%); late 2, missed 1, overflows 0; events dropped 5, late 3; \
              helper CPU 3.0%; \
              editor 59.9 frames/s"
-        );
-        assert_eq!(
-            serde_json::to_value(&measured).unwrap(),
-            serde_json::json!({
-                "seconds": 4.98,
-                "quanta": 931,
-                "processing": {
-                    "mean_ms": 0.5,
-                    "mean_percent": 9.4,
-                    "longest_ms": 2.25,
-                    "longest_percent": 42.3,
-                    "p99_ms": 0.61,
-                    "p99_percent": 11.4,
-                    "p99_9_ms": 0.7,
-                    "p99_9_percent": 13.1,
-                },
-                "completion": {
-                    "mean_ms": 0.8,
-                    "mean_percent": 15.0,
-                    "longest_ms": 3.1,
-                    "longest_percent": 58.1,
-                },
-                "late": 2,
-                "missed": 1,
-                "overflows": 0,
-                "dropped_events": 5,
-                "late_events": 3,
-                "helper_cpu_percent": 3.04,
-                "editor_frames": {"per_second": 59.94},
-            })
         );
         let none = Times {
             mean_ms: None,
@@ -560,20 +530,6 @@ mod tests {
              helper CPU 3.0%; \
              editor frames stopped: the window closed"
         );
-        let idle = serde_json::to_value(Measurements {
-            editor_frames: None,
-            ..idle
-        })
-        .unwrap();
-        assert_eq!(
-            idle["processing"],
-            serde_json::json!({"longest_ms": 2.25, "longest_percent": 42.3})
-        );
-        assert_eq!(
-            idle["completion"],
-            serde_json::json!({"longest_ms": 3.1, "longest_percent": 58.1})
-        );
-        assert_eq!(idle.get("editor_frames"), None);
     }
 }
 

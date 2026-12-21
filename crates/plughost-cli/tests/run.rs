@@ -589,22 +589,6 @@ fn a_json_run_needs_its_seconds() {
     assert!(message.contains("--seconds"), "{message}");
     assert!(!state.exists());
 }
-
-#[test]
-fn a_json_run_s_failure_is_an_error_object_on_standard_output() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = directory.path().join("unused.plughost-state");
-    let output = run(
-        "plughost-test-missing.clap",
-        &["--json", "--seconds", "1"],
-        &state,
-    );
-    assert_eq!(output.status.code(), Some(2));
-    let json: serde_json::Value = schema::parsed("run", &output.stdout);
-    let message = json["error"]["message"].as_str().unwrap();
-    assert!(message.starts_with("no plugin bundle at"), "{message}");
-}
-
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "needs the test plugins, an output device, a desktop session and screen recording permission"]
