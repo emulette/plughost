@@ -3,6 +3,7 @@
     "Error": {
       "properties": {
         "message": {
+          "description": "The text standard error shows too, for people: any release may word it differently.",
           "type": "string"
         }
       },
@@ -27,7 +28,8 @@
           "type": "boolean"
         },
         "schema": {
-          "const": 1
+          "const": 1,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
         },
         "slot": {
           "description": "The slot whose editor opened or closed",
@@ -36,7 +38,8 @@
           "type": "integer"
         },
         "stable": {
-          "const": false
+          "const": false,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
         }
       },
       "required": [
@@ -52,13 +55,16 @@
     {
       "properties": {
         "error": {
-          "$ref": "#/$defs/Error"
+          "$ref": "#/$defs/Error",
+          "description": "What kept the command from running."
         },
         "schema": {
-          "const": 1
+          "const": 1,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
         },
         "stable": {
-          "const": false
+          "const": false,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
         }
       },
       "required": [

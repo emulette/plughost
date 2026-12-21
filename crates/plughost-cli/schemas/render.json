@@ -4,19 +4,22 @@
       "description": "A class a command ran, as each command's JSON output names it.",
       "properties": {
         "format": {
+          "description": "`\"vst3\"`, `\"clap\"` or `\"audio-unit\"`.",
           "type": "string"
         },
         "id": {
+          "description": "The class ID.",
           "type": "string"
         },
         "kind": {
+          "description": "`\"effect\"`, `\"instrument\"`, `\"midi-effect\"` (a CLAP `note-effect` without `audio-effect`,\nor an Audio Unit MIDI processor, `aumi`) or `\"music-effect\"` (a CLAP `audio-effect` that\nis also a `note-effect`, or an Audio Unit music effect, `aumf`); a VST3 MIDI effect is an\n`\"effect\"`.",
           "type": "string"
         },
         "name": {
           "type": "string"
         },
         "replaces": {
-          "description": "The VST3 class IDs of the classes this one replaces.",
+          "description": "The class IDs of the classes this one replaces, which a VST3 class lists in its module\ninfo or its factory's compatibility class (`Compatibility`), naming earlier VST3 classes\nand VST2 plugins by their VST3 class IDs; empty for other classes.",
           "items": {
             "type": "string"
           },
@@ -43,6 +46,7 @@
     "Error": {
       "properties": {
         "message": {
+          "description": "The text standard error shows too, for people: any release may word it differently.",
           "type": "string"
         }
       },
@@ -58,7 +62,8 @@
       "description": "What a render wrote, as the line for people and the JSON object say it. Frames are at the\noutput's rate but `latency`, which is at the plugin's.",
       "properties": {
         "class": {
-          "$ref": "#/$defs/Class"
+          "$ref": "#/$defs/Class",
+          "description": "The class rendered with."
         },
         "early_events": {
           "description": "The plugin's output events the latency put before the output's start, which are at its\nfirst frame instead.",
@@ -67,24 +72,27 @@
           "type": "integer"
         },
         "events": {
-          "description": "The Standard MIDI File the plugin's output events were written to, if any.",
+          "description": "The `--events` file as given, once written; absent without `--events`.",
           "type": "string"
         },
         "events_left_out": {
-          "description": "The plugin's output events the events file left out, having no MIDI 1.0 form.",
+          "description": "The plugin's output events the events file left out, having no form a Standard MIDI File\nholds: note expressions other than pressure, system messages other than song position,\nclock, start, continue and stop, and Universal MIDI Packets of groups other than 0, of\nsystem exclusive data split over several packets, or of MIDI 2.0 messages MIDI 1.0 lacks;\n0 without `--events`.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "format": {
+          "description": "The output's sample format, named as `--format` names it, or `\"other\"` for a format a\nlater plughost library writes that this command has no name for.",
           "type": "string"
         },
         "frames": {
+          "description": "Frames in the output, at `output_rate`.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
         "input": {
+          "description": "The input file as given.",
           "type": "string"
         },
         "latency": {
@@ -94,9 +102,11 @@
           "type": "integer"
         },
         "layout": {
+          "description": "The plugin's main bus layout, named as `--layout` names it.",
           "type": "string"
         },
         "output": {
+          "description": "The output file as given.",
           "type": "string"
         },
         "output_rate": {
@@ -112,10 +122,12 @@
           "type": "integer"
         },
         "schema": {
-          "const": 2
+          "const": 2,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
         },
         "stable": {
-          "const": true
+          "const": true,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
         },
         "tail": {
           "description": "The frames of `frames` after the input or the song.",
@@ -128,6 +140,7 @@
           "type": "boolean"
         },
         "target": {
+          "description": "The target as given.",
           "type": "string"
         }
       },
@@ -162,23 +175,27 @@
           "type": "integer"
         },
         "events": {
+          "description": "The events file the job names, from the job file's folder, once written; absent when it\nnames none.",
           "type": "string"
         },
         "events_left_out": {
-          "description": "The chain's output events the events file left out, having no MIDI 1.0 form.",
+          "description": "The chain's output events the events file left out, having no form a Standard MIDI File\nholds, as a render's `events_left_out` counts them.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "format": {
+          "description": "The output's sample format, as a render's `format` names it.",
           "type": "string"
         },
         "frames": {
+          "description": "Frames in the output, at `output_rate`.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
         "job": {
+          "description": "The job file as given.",
           "type": "string"
         },
         "latency": {
@@ -188,9 +205,11 @@
           "type": "integer"
         },
         "output": {
+          "description": "The output file the job names, from the job file's folder.",
           "type": "string"
         },
         "output_rate": {
+          "description": "The output's rate, in Hz.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -202,7 +221,8 @@
           "type": "integer"
         },
         "schema": {
-          "const": 2
+          "const": 2,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
         },
         "slots": {
           "description": "The chain's slots, in order.",
@@ -212,14 +232,17 @@
           "type": "array"
         },
         "stable": {
-          "const": true
+          "const": true,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
         },
         "tail": {
+          "description": "The frames of `frames` after the song.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
         "tail_cut": {
+          "description": "The tail was cut at its maximum length before the output fell silent.",
           "type": "boolean"
         }
       },
@@ -245,13 +268,16 @@
     {
       "properties": {
         "error": {
-          "$ref": "#/$defs/Error"
+          "$ref": "#/$defs/Error",
+          "description": "What kept the command from running."
         },
         "schema": {
-          "const": 2
+          "const": 2,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
         },
         "stable": {
-          "const": true
+          "const": true,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
         }
       },
       "required": [

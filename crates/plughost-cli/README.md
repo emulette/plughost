@@ -115,28 +115,8 @@ as the `scan` item does for a bundle that exists but fails to scan, or, with `--
 when the command could not run (no such bundle or class, a `--state` file that cannot be read, or
 no helper), which prints no report.
 
-`--json` prints the report as one JSON object:
-
-| Field | Value |
-|---|---|
-| `schema` | 2 |
-| `stable` | `true`: the report keeps to the rule above |
-| `target` | The target as given |
-| `scan` | An item for finding the target's classes, named `scan` |
-| `classes` | One object for each class checked, empty when the scan failed |
-| `passed` | `true` when no item failed (or, with `--strict`, warned), as exit code 0 says |
-
-Each class has `id` (its class ID), `format` (`"vst3"`, `"clap"` or `"audio-unit"`), `name`,
-`vendor`, `version`, `kind`, `replaces` and `items`, in the order they ran. `kind` is `"effect"`,
-`"instrument"`, `"midi-effect"` (a CLAP `note-effect` without `audio-effect`, or an Audio Unit MIDI
-processor, `aumi`) or `"music-effect"` (a CLAP `audio-effect` that is also a `note-effect`, or an
-Audio Unit music effect, `aumf`); a VST3 MIDI effect is an `"effect"`. `replaces` holds the
-class IDs of the classes the class replaces, which a VST3 class lists in its module info or its
-factory's compatibility class (`Compatibility`), naming earlier VST3 classes and VST2 plugins by
-their VST3 class IDs; it is empty for other classes. Each
-item has `name` (as in the table above), `sample_rate` (in Hz, on `process` items only), `status`
-(`"passed"`, `"warning"`, `"failed"` or `"skipped"`) and `detail`, a text for people that any
-release may word differently.
+`--json` prints the report as one JSON object, whose fields
+[`schemas/check.json`](schemas/check.json) describes.
 
 The report keeps to schema 2 as the stable output above does. Its item names are values: a
 release may add, remove or rename an item, and says so in the changelog.
@@ -266,48 +246,8 @@ means and the longest times count missed quanta too.
 
 `--json` prints one JSON object on stdout when the run ends, and sends the lines above to stderr.
 It does not read stdin, so `--seconds` alone ends the run, and a run without `--seconds` is a
-usage error. The object has these fields:
-
-| Field | Value |
-|---|---|
-| `schema` | 2, counted apart from `check`'s and `render`'s schemas |
-| `stable` | `true`: the object keeps to the rule above |
-| `target` | The target as given, or the `--chain` file |
-| `class` | The class played, with the fields of a class in `check`'s report but `items` |
-| `classes` | How many classes the target has, of which the run plays the first; 1 with `--class` or `--chain` |
-| `state` | `path` (the state file), `restored` (`true` when the run started from it) and `saved` (`true` when the run saved the plugin's state to it) |
-| `sample_rate` | The device's rate, which the plugin runs at, in Hz |
-| `quantum` | Frames per callback of the device |
-| `layout` | `--layout`, the plugin's main output layout and an effect's input layout |
-| `device_channels` | The device's channels, which play the layout's first channels and silence on any past them |
-| `latency` | The whole latency from the device's input to its output, in frames at `sample_rate`: the plugin's latency and the quanta the realtime endpoint holds before playing, so a plugin without latency has one quantum's |
-| `tempo` | `--tempo` |
-| `time_signature` | `--time-signature`, as `"<beats>/<note value>"` |
-| `seconds` | `--seconds` |
-| `editor` | `open` (`true` when the editor opened) and, when it did not, `detail`, a text for people; absent with `--no-editor` |
-| `measurements` | What the run measured over its whole length, as below; absent when the chain was no longer playing |
-| `recoveries` | Helpers replaced by new ones from the last snapshot |
-| `xruns` | The device's underruns and overruns |
-| `device_errors` | The device's errors after which it played on, as texts for people |
-| `device_stopped` | The device's error that stopped it, or that it stopped calling for audio, as a text for people; absent when the device played to the end |
-| `recovery_failed` | Why no new helper could replace one that crashed or stalled, which ended the run, as a text for people; absent when no replacement failed |
-| `notes` | Other things the run told people, such as `--frames` counting that could not start |
-| `passed` | `true` unless the device stopped or a helper could not be replaced, as exit code 0 says |
-
-`measurements` has `seconds` (how long it measured), `quanta` (quanta the helper completed),
-`processing` and `completion` (the times above), `late`, `missed` and `overflows` (quanta
-completed late, outputs the device missed and times the helper fell a whole ring behind),
-`dropped_events` (events dropped for want of room: the plugin's output, or the events on their
-way to it or to the application) and `late_events` (output events
-of missed outputs that a later callback delivered, a quantum or more late),
-`helper_cpu_percent` (the helpers' CPU time in percent of one core) and, with `--frames` on
-macOS, `editor_frames`: `per_second`, the changes of the editor's window a second, or `stopped`,
-why their counting stopped. `processing` and `completion` each have `mean_ms` and `mean_percent`
-(the mean time, in milliseconds and in percent of the quantum's duration; absent when no quantum
-completed) and `longest_ms` and `longest_percent` (the longest, alike); `processing` also has
-`p99_ms`, `p99_percent`, `p99_9_ms` and `p99_9_percent` (the 99th and 99.9th percentiles, alike;
-absent when the device played no output). The lines for people round these numbers; the JSON does
-not.
+usage error. [`schemas/run.json`](schemas/run.json) describes its fields. The lines
+for people round the measurements; the JSON does not.
 
 A failure that keeps the command from running, exit code 2, prints an object of `schema`,
 `stable` and `error`, whose `message` is the text stderr shows too. A usage error, such as a
@@ -360,8 +300,8 @@ name another file than the output; a WAV input with it is an error.
 **MPE.** With `--mpe`, the MIDI file's MPE reaches the instrument as per-note expression where it
 has it, as
 [`Process::set_mpe`](https://docs.rs/plughost/0.5.2/plughost/trait.Process.html#method.set_mpe)
-describes. Other instruments play as without it. `--mpe` takes a MIDI input only, and a render job, which
-plays its MIDI files as they are, refuses it.
+describes. Other instruments play as without it. `--mpe` takes a MIDI input only, and a render
+job, which plays its MIDI files as they are, refuses it.
 
 | Option | Meaning | Default |
 |---|---|---|
@@ -384,26 +324,8 @@ a WAV file through, and a MIDI input plays through an instrument alone: any othe
 effect included, refuses it. The exit code is 0 when the file was written and 2 when the command
 could not run.
 
-`--json` prints one JSON object on stdout in place of the lines for people:
-
-| Field | Value |
-|---|---|
-| `schema` | 2, counted apart from `check`'s and `run`'s schemas |
-| `stable` | `true`: the object keeps to the rule above |
-| `target` | The target as given |
-| `class` | The class rendered with, with the fields of a class in `check`'s report but `items` |
-| `input`, `output` | The input and output files as given |
-| `sample_rate` | The rate the plugin ran at, in Hz |
-| `layout` | The plugin's main bus layout, named as `--layout` names it |
-| `latency` | The plugin's latency removed from the output, in frames at `sample_rate` |
-| `output_rate` | The output file's rate, in Hz |
-| `format` | The output file's sample format, named as `--format` names it, or `"other"` for a format a later plughost library writes that this command has no name for |
-| `frames` | Frames in the output file, at `output_rate` |
-| `tail` | The frames of `frames` after the input or the song, at `output_rate` |
-| `tail_cut` | `true` when the tail reached its maximum length before the output fell silent |
-| `events` | The `--events` file as given, once written; absent without `--events` |
-| `early_events` | The instrument's output events the latency put before the start of the output, which are at its first frame instead |
-| `events_left_out` | The output events the `--events` file left out, having no form a Standard MIDI File holds: note expressions other than pressure, system messages other than song position, clock, start, continue and stop, and Universal MIDI Packets of groups other than 0, of system exclusive data split over several packets, or of MIDI 2.0 messages MIDI 1.0 lacks; 0 without `--events` |
+`--json` prints one JSON object on stdout in place of the lines for people, whose fields
+[`schemas/render.json`](schemas/render.json) describes.
 
 A failure, exit code 2, prints an object of `schema`, `stable` and `error`, whose `message` is the
 text stderr shows too; a usage error prints only its text on stderr. Whitespace and the order of
@@ -461,11 +383,8 @@ kind:
 | `ump` | `words`: a Universal MIDI Packet of one to four 32-bit words |
 | `note_parameter` | `id`, `key`, one of `value` (0 to 1) and `modulation` (-1 to 1), and optional `channel` and `note_id` |
 
-A job of schema 1 is read as before. With
-`--json` the object has `job`, `slots`, the classes of the chain's slots in order, `output`,
-`sample_rate`, `latency`, `output_rate`, `format`, `frames`, `tail`, `tail_cut`, `events`,
-`early_events` and `events_left_out`, as above; `output` and `events` are the paths the job names,
-from the job file's folder.
+A job of schema 1 is read as before. With `--json` the object is the job's, in
+[`schemas/render.json`](schemas/render.json) too.
 
 ## scan and list
 

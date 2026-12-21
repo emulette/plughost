@@ -43,8 +43,20 @@ fn framed<T: JsonSchema>(output: Output, definitions: &mut Map<String, Value>) -
     let properties = schema["properties"]
         .as_object_mut()
         .expect("an output's schema has properties");
-    properties.insert("schema".to_owned(), json!({ "const": output.schema }));
-    properties.insert("stable".to_owned(), json!({ "const": output.stable }));
+    properties.insert(
+        "schema".to_owned(),
+        json!({
+            "const": output.schema,
+            "description": "The schema the output keeps to, counted apart from the other commands' schemas.",
+        }),
+    );
+    properties.insert(
+        "stable".to_owned(),
+        json!({
+            "const": output.stable,
+            "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema.",
+        }),
+    );
     let required = schema["required"]
         .as_array_mut()
         .expect("an output's schema has required properties");

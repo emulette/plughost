@@ -4,19 +4,22 @@
       "description": "A class a command ran, as each command's JSON output names it.",
       "properties": {
         "format": {
+          "description": "`\"vst3\"`, `\"clap\"` or `\"audio-unit\"`.",
           "type": "string"
         },
         "id": {
+          "description": "The class ID.",
           "type": "string"
         },
         "kind": {
+          "description": "`\"effect\"`, `\"instrument\"`, `\"midi-effect\"` (a CLAP `note-effect` without `audio-effect`,\nor an Audio Unit MIDI processor, `aumi`) or `\"music-effect\"` (a CLAP `audio-effect` that\nis also a `note-effect`, or an Audio Unit music effect, `aumf`); a VST3 MIDI effect is an\n`\"effect\"`.",
           "type": "string"
         },
         "name": {
           "type": "string"
         },
         "replaces": {
-          "description": "The VST3 class IDs of the classes this one replaces.",
+          "description": "The class IDs of the classes this one replaces, which a VST3 class lists in its module\ninfo or its factory's compatibility class (`Compatibility`), naming earlier VST3 classes\nand VST2 plugins by their VST3 class IDs; empty for other classes.",
           "items": {
             "type": "string"
           },
@@ -47,6 +50,7 @@
           "type": "string"
         },
         "open": {
+          "description": "Whether the editor opened.",
           "type": "boolean"
         }
       },
@@ -59,10 +63,12 @@
       "description": "The changes of the editor's window a second, or why their counting stopped: one of the two.",
       "properties": {
         "per_second": {
+          "description": "The changes of the editor's window a second.",
           "format": "double",
           "type": "number"
         },
         "stopped": {
+          "description": "Why their counting stopped, as a text for people.",
           "type": "string"
         }
       },
@@ -71,6 +77,7 @@
     "Error": {
       "properties": {
         "message": {
+          "description": "The text standard error shows too, for people: any release may word it differently.",
           "type": "string"
         }
       },
@@ -94,7 +101,7 @@
         },
         "editor_frames": {
           "$ref": "#/$defs/EditorFrames",
-          "description": "How often the editor's window changed, when counted."
+          "description": "How often the editor's window changed, when `--frames` counted it on macOS."
         },
         "helper_cpu_percent": {
           "description": "The helpers' CPU time as a share of one core.",
@@ -159,34 +166,42 @@
       "description": "The processing times, with the 99th and 99.9th percentiles of the quanta the device played,\nwhen it played one.",
       "properties": {
         "longest_ms": {
+          "description": "The longest time in milliseconds.",
           "format": "double",
           "type": "number"
         },
         "longest_percent": {
+          "description": "The longest time in percent of the quantum's duration.",
           "format": "double",
           "type": "number"
         },
         "mean_ms": {
+          "description": "The mean time in milliseconds; absent when no quantum completed.",
           "format": "double",
           "type": "number"
         },
         "mean_percent": {
+          "description": "The mean time in percent of the quantum's duration; absent when no quantum completed.",
           "format": "double",
           "type": "number"
         },
         "p99_9_ms": {
+          "description": "The 99.9th percentile in milliseconds; absent when the device played no output.",
           "format": "double",
           "type": "number"
         },
         "p99_9_percent": {
+          "description": "The 99.9th percentile in percent of the quantum's duration; absent when the device played\nno output.",
           "format": "double",
           "type": "number"
         },
         "p99_ms": {
+          "description": "The 99th percentile in milliseconds; absent when the device played no output.",
           "format": "double",
           "type": "number"
         },
         "p99_percent": {
+          "description": "The 99th percentile in percent of the quantum's duration; absent when the device played\nno output.",
           "format": "double",
           "type": "number"
         }
@@ -200,12 +215,15 @@
     "StateFile": {
       "properties": {
         "path": {
+          "description": "The state file.",
           "type": "string"
         },
         "restored": {
+          "description": "Whether the run started from it.",
           "type": "boolean"
         },
         "saved": {
+          "description": "Whether the run saved the plugin's state to it.",
           "type": "boolean"
         }
       },
@@ -220,18 +238,22 @@
       "description": "Times of the quanta, in milliseconds and in percent of a quantum's duration: the mean, when\nthe helper completed a quantum, and the longest.",
       "properties": {
         "longest_ms": {
+          "description": "The longest time in milliseconds.",
           "format": "double",
           "type": "number"
         },
         "longest_percent": {
+          "description": "The longest time in percent of the quantum's duration.",
           "format": "double",
           "type": "number"
         },
         "mean_ms": {
+          "description": "The mean time in milliseconds; absent when no quantum completed.",
           "format": "double",
           "type": "number"
         },
         "mean_percent": {
+          "description": "The mean time in percent of the quantum's duration; absent when no quantum completed.",
           "format": "double",
           "type": "number"
         }
@@ -249,10 +271,11 @@
       "description": "What a run did, as its JSON output says it; its lines for people say the same as it plays.",
       "properties": {
         "class": {
-          "$ref": "#/$defs/Class"
+          "$ref": "#/$defs/Class",
+          "description": "The class played."
         },
         "classes": {
-          "description": "The classes the target has, of which the run played the first; 1 with `--class`.",
+          "description": "The classes the target has, of which the run played the first; 1 with `--class` or\n`--chain`.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -264,27 +287,28 @@
           "type": "integer"
         },
         "device_errors": {
-          "description": "The device's errors after which it played on.",
+          "description": "The device's errors after which it played on, as texts for people.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "device_stopped": {
-          "description": "The device's error that stopped it, or that it stopped calling back, and the run with it.",
+          "description": "The device's error that stopped it, or that it stopped calling back, and the run with it,\nas a text for people.",
           "type": "string"
         },
         "editor": {
-          "$ref": "#/$defs/Editor"
+          "$ref": "#/$defs/Editor",
+          "description": "Whether the editor opened; absent with `--no-editor`."
         },
         "latency": {
-          "description": "The whole latency from the device's input to its output, in frames at `sample_rate`: the\nplugin's latency and the quanta the realtime endpoint holds before playing.",
+          "description": "The whole latency from the device's input to its output, in frames at `sample_rate`: the\nplugin's latency and the quanta the realtime endpoint holds before playing, so a plugin\nwithout latency has one quantum's.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "layout": {
-          "description": "The plugin's main output layout, and an effect's input layout.",
+          "description": "`--layout`: the plugin's main output layout, and an effect's input layout.",
           "type": "string"
         },
         "measurements": {
@@ -299,6 +323,7 @@
           "type": "array"
         },
         "passed": {
+          "description": "Whether the device played to the end and every helper that failed was replaced, as exit\ncode 0 says.",
           "type": "boolean"
         },
         "quantum": {
@@ -314,7 +339,7 @@
           "type": "integer"
         },
         "recovery_failed": {
-          "description": "Why no new helper could replace one that crashed or stalled, which ended the run.",
+          "description": "Why no new helper could replace one that crashed or stalled, which ended the run, as a\ntext for people.",
           "type": "string"
         },
         "sample_rate": {
@@ -324,27 +349,33 @@
           "type": "integer"
         },
         "schema": {
-          "const": 2
+          "const": 2,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
         },
         "seconds": {
+          "description": "`--seconds`.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "stable": {
-          "const": true
+          "const": true,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
         },
         "state": {
           "$ref": "#/$defs/StateFile"
         },
         "target": {
+          "description": "The target as given, or the `--chain` file.",
           "type": "string"
         },
         "tempo": {
+          "description": "`--tempo`.",
           "format": "double",
           "type": "number"
         },
         "time_signature": {
+          "description": "`--time-signature`, as `\"<beats>/<note value>\"`.",
           "type": "string"
         },
         "xruns": {
@@ -380,13 +411,16 @@
     {
       "properties": {
         "error": {
-          "$ref": "#/$defs/Error"
+          "$ref": "#/$defs/Error",
+          "description": "What kept the command from running."
         },
         "schema": {
-          "const": 2
+          "const": 2,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
         },
         "stable": {
-          "const": true
+          "const": true,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
         }
       },
       "required": [

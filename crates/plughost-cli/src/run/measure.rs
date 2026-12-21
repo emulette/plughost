@@ -269,7 +269,7 @@ pub(super) struct Measurements {
     pub late_events: u64,
     /// The helpers' CPU time as a share of one core.
     pub helper_cpu_percent: f64,
-    /// How often the editor's window changed, when counted.
+    /// How often the editor's window changed, when `--frames` counted it on macOS.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub editor_frames: Option<EditorFrames>,
@@ -280,13 +280,17 @@ pub(super) struct Measurements {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(super) struct Times {
+    /// The mean time in milliseconds; absent when no quantum completed.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub mean_ms: Option<f64>,
+    /// The mean time in percent of the quantum's duration; absent when no quantum completed.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub mean_percent: Option<f64>,
+    /// The longest time in milliseconds.
     pub longest_ms: f64,
+    /// The longest time in percent of the quantum's duration.
     pub longest_percent: f64,
 }
 
@@ -311,15 +315,21 @@ impl Times {
 pub(super) struct Processing {
     #[serde(flatten)]
     pub times: Times,
+    /// The 99th percentile in milliseconds; absent when the device played no output.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub p99_ms: Option<f64>,
+    /// The 99th percentile in percent of the quantum's duration; absent when the device played
+    /// no output.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub p99_percent: Option<f64>,
+    /// The 99.9th percentile in milliseconds; absent when the device played no output.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub p99_9_ms: Option<f64>,
+    /// The 99.9th percentile in percent of the quantum's duration; absent when the device played
+    /// no output.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub p99_9_percent: Option<f64>,
@@ -349,9 +359,11 @@ impl Time {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(super) struct EditorFrames {
+    /// The changes of the editor's window a second.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub per_second: Option<f64>,
+    /// Why their counting stopped, as a text for people.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub stopped: Option<String>,

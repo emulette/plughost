@@ -4,19 +4,22 @@
       "description": "A class a command ran, as each command's JSON output names it.",
       "properties": {
         "format": {
+          "description": "`\"vst3\"`, `\"clap\"` or `\"audio-unit\"`.",
           "type": "string"
         },
         "id": {
+          "description": "The class ID.",
           "type": "string"
         },
         "kind": {
+          "description": "`\"effect\"`, `\"instrument\"`, `\"midi-effect\"` (a CLAP `note-effect` without `audio-effect`,\nor an Audio Unit MIDI processor, `aumi`) or `\"music-effect\"` (a CLAP `audio-effect` that\nis also a `note-effect`, or an Audio Unit music effect, `aumf`); a VST3 MIDI effect is an\n`\"effect\"`.",
           "type": "string"
         },
         "name": {
           "type": "string"
         },
         "replaces": {
-          "description": "The VST3 class IDs of the classes this one replaces.",
+          "description": "The class IDs of the classes this one replaces, which a VST3 class lists in its module\ninfo or its factory's compatibility class (`Compatibility`), naming earlier VST3 classes\nand VST2 plugins by their VST3 class IDs; empty for other classes.",
           "items": {
             "type": "string"
           },
@@ -43,6 +46,7 @@
     "Error": {
       "properties": {
         "message": {
+          "description": "The text standard error shows too, for people: any release may word it differently.",
           "type": "string"
         }
       },
@@ -63,7 +67,8 @@
           "type": "integer"
         },
         "schema": {
-          "const": 1
+          "const": 1,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
         },
         "slots": {
           "description": "The class of each slot of the chain",
@@ -73,7 +78,8 @@
           "type": "array"
         },
         "stable": {
-          "const": false
+          "const": false,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
         }
       },
       "required": [
@@ -88,13 +94,16 @@
     {
       "properties": {
         "error": {
-          "$ref": "#/$defs/Error"
+          "$ref": "#/$defs/Error",
+          "description": "What kept the command from running."
         },
         "schema": {
-          "const": 1
+          "const": 1,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
         },
         "stable": {
-          "const": false
+          "const": false,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
         }
       },
       "required": [

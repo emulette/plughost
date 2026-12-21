@@ -166,27 +166,35 @@ enum Start {
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(crate) struct Ran {
+    /// The target as given, or the `--chain` file.
     target: String,
+    /// The class played.
     class: Class,
-    /// The classes the target has, of which the run played the first; 1 with `--class`.
+    /// The classes the target has, of which the run played the first; 1 with `--class` or
+    /// `--chain`.
     classes: usize,
     state: StateFile,
     /// The device's rate, which the plugin runs at, in Hz.
     sample_rate: u32,
     /// Frames per callback of the device.
     quantum: usize,
-    /// The plugin's main output layout, and an effect's input layout.
+    /// `--layout`: the plugin's main output layout, and an effect's input layout.
     layout: &'static str,
     /// The device's channels, which play the layout's first channels and silence on any more.
     device_channels: usize,
     /// The whole latency from the device's input to its output, in frames at `sample_rate`: the
-    /// plugin's latency and the quanta the realtime endpoint holds before playing.
+    /// plugin's latency and the quanta the realtime endpoint holds before playing, so a plugin
+    /// without latency has one quantum's.
     latency: u32,
+    /// `--tempo`.
     tempo: f64,
+    /// `--time-signature`, as `"<beats>/<note value>"`.
     time_signature: String,
+    /// `--seconds`.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     seconds: Option<u32>,
+    /// Whether the editor opened; absent with `--no-editor`.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     editor: Option<Editor>,
@@ -198,32 +206,40 @@ pub(crate) struct Ran {
     recoveries: u32,
     /// The device's underruns and overruns.
     xruns: u64,
-    /// The device's errors after which it played on.
+    /// The device's errors after which it played on, as texts for people.
     device_errors: Vec<String>,
-    /// The device's error that stopped it, or that it stopped calling back, and the run with it.
+    /// The device's error that stopped it, or that it stopped calling back, and the run with it,
+    /// as a text for people.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     device_stopped: Option<String>,
-    /// Why no new helper could replace one that crashed or stalled, which ended the run.
+    /// Why no new helper could replace one that crashed or stalled, which ended the run, as a
+    /// text for people.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     recovery_failed: Option<String>,
     /// Other things the run told people, such as an editor it could not keep in front.
     notes: Vec<String>,
+    /// Whether the device played to the end and every helper that failed was replaced, as exit
+    /// code 0 says.
     passed: bool,
 }
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 struct StateFile {
+    /// The state file.
     path: String,
+    /// Whether the run started from it.
     restored: bool,
+    /// Whether the run saved the plugin's state to it.
     saved: bool,
 }
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 struct Editor {
+    /// Whether the editor opened.
     open: bool,
     /// Why it is not open.
     #[serde(skip_serializing_if = "Option::is_none")]

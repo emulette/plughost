@@ -4,25 +4,29 @@
       "description": "A class checked, with its items.",
       "properties": {
         "format": {
+          "description": "`\"vst3\"`, `\"clap\"` or `\"audio-unit\"`.",
           "type": "string"
         },
         "id": {
+          "description": "The class ID.",
           "type": "string"
         },
         "items": {
+          "description": "The items checked, in the order they ran.",
           "items": {
             "$ref": "#/$defs/Item"
           },
           "type": "array"
         },
         "kind": {
+          "description": "`\"effect\"`, `\"instrument\"`, `\"midi-effect\"` (a CLAP `note-effect` without `audio-effect`,\nor an Audio Unit MIDI processor, `aumi`) or `\"music-effect\"` (a CLAP `audio-effect` that\nis also a `note-effect`, or an Audio Unit music effect, `aumf`); a VST3 MIDI effect is an\n`\"effect\"`.",
           "type": "string"
         },
         "name": {
           "type": "string"
         },
         "replaces": {
-          "description": "The VST3 class IDs of the classes this one replaces.",
+          "description": "The class IDs of the classes this one replaces, which a VST3 class lists in its module\ninfo or its factory's compatibility class (`Compatibility`), naming earlier VST3 classes\nand VST2 plugins by their VST3 class IDs; empty for other classes.",
           "items": {
             "type": "string"
           },
@@ -51,12 +55,15 @@
       "description": "One checked behavior: what it is, how it went, and what it saw.",
       "properties": {
         "detail": {
+          "description": "What the item saw, as a text for people that any release may word differently.",
           "type": "string"
         },
         "name": {
+          "description": "The item's name, as the check's table of items names it. Names are values: a release\nthat adds, removes or renames one says so in the changelog.",
           "type": "string"
         },
         "sample_rate": {
+          "description": "The rate it processed at, in Hz, on `process` items.",
           "format": "double",
           "type": "number"
         },
@@ -74,16 +81,23 @@
     "Status": {
       "oneOf": [
         {
-          "enum": [
-            "passed",
-            "failed",
-            "skipped"
-          ],
+          "const": "passed",
+          "description": "Behaved as the item checks.",
           "type": "string"
         },
         {
           "const": "warning",
           "description": "Past a limit some correct plugins pass too; it fails the check only with `--strict`.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "Did not behave as the item checks: it fails the check.",
+          "type": "string"
+        },
+        {
+          "const": "skipped",
+          "description": "Not checked, as for a plugin without the behavior.",
           "type": "string"
         }
       ]
@@ -92,24 +106,30 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "classes": {
+      "description": "One for each class checked; empty when the scan failed.",
       "items": {
         "$ref": "#/$defs/ClassReport"
       },
       "type": "array"
     },
     "passed": {
+      "description": "Whether no item failed (or, with `--strict`, warned), as exit code 0 says.",
       "type": "boolean"
     },
     "scan": {
-      "$ref": "#/$defs/Item"
+      "$ref": "#/$defs/Item",
+      "description": "The item for finding the target's classes, named `scan`."
     },
     "schema": {
-      "const": 2
+      "const": 2,
+      "description": "The schema the output keeps to, counted apart from the other commands' schemas."
     },
     "stable": {
-      "const": true
+      "const": true,
+      "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
     },
     "target": {
+      "description": "The target as given.",
       "type": "string"
     }
   },

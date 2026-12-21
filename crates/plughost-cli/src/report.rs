@@ -23,10 +23,13 @@ pub(crate) const OUTPUT: Output = Output {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Status {
+    /// Behaved as the item checks.
     Passed,
     /// Past a limit some correct plugins pass too; it fails the check only with `--strict`.
     Warning,
+    /// Did not behave as the item checks: it fails the check.
     Failed,
+    /// Not checked, as for a plugin without the behavior.
     Skipped,
 }
 
@@ -45,11 +48,15 @@ impl Status {
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(crate) struct Item {
+    /// The item's name, as the check's table of items names it. Names are values: a release
+    /// that adds, removes or renames one says so in the changelog.
     pub name: &'static str,
+    /// The rate it processed at, in Hz, on `process` items.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub sample_rate: Option<f64>,
     pub status: Status,
+    /// What the item saw, as a text for people that any release may word differently.
     pub detail: String,
 }
 
@@ -59,6 +66,7 @@ pub(crate) struct Item {
 pub(crate) struct ClassReport {
     #[serde(flatten)]
     pub class: Class,
+    /// The items checked, in the order they ran.
     pub items: Vec<Item>,
 }
 
@@ -67,9 +75,13 @@ pub(crate) struct ClassReport {
 pub(crate) struct Report {
     pub schema: u32,
     pub stable: bool,
+    /// The target as given.
     pub target: String,
+    /// The item for finding the target's classes, named `scan`.
     pub scan: Item,
+    /// One for each class checked; empty when the scan failed.
     pub classes: Vec<ClassReport>,
+    /// Whether no item failed (or, with `--strict`, warned), as exit code 0 says.
     pub passed: bool,
 }
 

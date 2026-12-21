@@ -126,31 +126,43 @@ impl Arguments {
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(crate) struct Rendered {
+    /// The target as given.
     target: String,
+    /// The class rendered with.
     class: Class,
+    /// The input file as given.
     input: String,
+    /// The output file as given.
     output: String,
     /// The rate the plugin ran at, in Hz.
     sample_rate: u32,
+    /// The plugin's main bus layout, named as `--layout` names it.
     layout: &'static str,
     /// The plugin's latency removed from the output, in frames at `sample_rate`.
     latency: u32,
     /// The output's rate, in Hz.
     output_rate: u32,
+    /// The output's sample format, named as `--format` names it, or `"other"` for a format a
+    /// later plughost library writes that this command has no name for.
     format: &'static str,
+    /// Frames in the output, at `output_rate`.
     frames: u64,
     /// The frames of `frames` after the input or the song.
     tail: u64,
     /// The tail was cut at its maximum length before the output fell silent.
     tail_cut: bool,
-    /// The Standard MIDI File the plugin's output events were written to, if any.
+    /// The `--events` file as given, once written; absent without `--events`.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     events: Option<String>,
     /// The plugin's output events the latency put before the output's start, which are at its
     /// first frame instead.
     early_events: usize,
-    /// The plugin's output events the events file left out, having no MIDI 1.0 form.
+    /// The plugin's output events the events file left out, having no form a Standard MIDI File
+    /// holds: note expressions other than pressure, system messages other than song position,
+    /// clock, start, continue and stop, and Universal MIDI Packets of groups other than 0, of
+    /// system exclusive data split over several packets, or of MIDI 2.0 messages MIDI 1.0 lacks;
+    /// 0 without `--events`.
     events_left_out: usize,
 }
 
@@ -298,26 +310,36 @@ fn adaptation(channels: usize, layout: Layout) -> Option<ChannelAdaptation> {
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(crate) struct JobRendered {
+    /// The job file as given.
     job: String,
     /// The chain's slots, in order.
     slots: Vec<Class>,
+    /// The output file the job names, from the job file's folder.
     output: String,
     /// The rate the chain ran at, in Hz.
     sample_rate: u32,
     /// The chain's latency removed from the output, in frames at `sample_rate`.
     latency: u32,
+    /// The output's rate, in Hz.
     output_rate: u32,
+    /// The output's sample format, as a render's `format` names it.
     format: &'static str,
+    /// Frames in the output, at `output_rate`.
     frames: u64,
+    /// The frames of `frames` after the song.
     tail: u64,
+    /// The tail was cut at its maximum length before the output fell silent.
     tail_cut: bool,
+    /// The events file the job names, from the job file's folder, once written; absent when it
+    /// names none.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     events: Option<String>,
     /// The chain's output events the latency put before the output's start, which are at its
     /// first frame instead.
     early_events: usize,
-    /// The chain's output events the events file left out, having no MIDI 1.0 form.
+    /// The chain's output events the events file left out, having no form a Standard MIDI File
+    /// holds, as a render's `events_left_out` counts them.
     events_left_out: usize,
 }
 

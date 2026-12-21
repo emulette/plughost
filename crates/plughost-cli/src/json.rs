@@ -41,12 +41,14 @@ pub(crate) fn write<T: Serialize>(output: Output, body: &T, out: &mut dyn Write)
 #[derive(Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(crate) struct Failure<'a> {
+    /// What kept the command from running.
     error: Error<'a>,
 }
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 struct Error<'a> {
+    /// The text standard error shows too, for people: any release may word it differently.
     message: &'a str,
 }
 
@@ -74,13 +76,21 @@ pub(crate) fn format_name(format: PluginFormat) -> &'static str {
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(crate) struct Class {
+    /// The class ID.
     pub id: String,
+    /// `"vst3"`, `"clap"` or `"audio-unit"`.
     pub format: &'static str,
     pub name: String,
     pub vendor: String,
     pub version: String,
+    /// `"effect"`, `"instrument"`, `"midi-effect"` (a CLAP `note-effect` without `audio-effect`,
+    /// or an Audio Unit MIDI processor, `aumi`) or `"music-effect"` (a CLAP `audio-effect` that
+    /// is also a `note-effect`, or an Audio Unit music effect, `aumf`); a VST3 MIDI effect is an
+    /// `"effect"`.
     pub kind: &'static str,
-    /// The VST3 class IDs of the classes this one replaces.
+    /// The class IDs of the classes this one replaces, which a VST3 class lists in its module
+    /// info or its factory's compatibility class (`Compatibility`), naming earlier VST3 classes
+    /// and VST2 plugins by their VST3 class IDs; empty for other classes.
     pub replaces: Vec<String>,
 }
 
