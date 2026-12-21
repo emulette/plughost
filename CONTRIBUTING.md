@@ -18,7 +18,7 @@ and agree on the design before writing the code.
   Debian or Ubuntu:
 
   ```sh
-  sudo apt install build-essential cmake ninja-build unzip pkg-config libasound2-dev \
+  sudo apt install build-essential cmake ninja-build curl unzip perl pkg-config libasound2-dev \
       libcairo2-dev libfontconfig1-dev libfreetype-dev libglib2.0-dev libpango1.0-dev \
       libx11-xcb-dev libxcb-cursor-dev libxcb-keysyms1-dev libxcb-util-dev libxcb-xkb-dev \
       libxkbcommon-dev libxkbcommon-x11-dev
