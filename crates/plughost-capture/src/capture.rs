@@ -30,10 +30,6 @@ use objc2_screen_capture_kit::{
 };
 use plughost_core::remote::{Rect, Region};
 
-use crate::errors::{
-    NO_ANSWER, NO_DISPLAY, NO_HELPER, NO_WINDOW, PERMISSION, REGION, START, STOPPED, UNREADABLE,
-};
-
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGMainDisplayID() -> u32;
@@ -203,7 +199,7 @@ pub fn screenshot_window(window: u32) -> Result<Screenshot, CaptureError> {
 fn picture(buffer: &CMSampleBuffer, scale: f64) -> Result<Screenshot, CaptureError> {
     let unreadable = |code: i32| CaptureError::Failed {
         code: code as isize,
-        message: UNREADABLE.to_owned(),
+        message: "the picture's pixels could not be read".to_owned(),
     };
     let frame = frame_of(buffer, scale).ok_or_else(|| unreadable(0))?;
     let pixels = &frame.buffer;
@@ -277,13 +273,13 @@ pub enum CaptureError {
 impl fmt::Display for CaptureError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CaptureError::PermissionDenied => f.write_str(PERMISSION),
-            CaptureError::NoDisplay => f.write_str(NO_DISPLAY),
-            CaptureError::NoHelper => f.write_str(NO_HELPER),
-            CaptureError::Region => f.write_str(REGION),
-            CaptureError::NoWindow => f.write_str(NO_WINDOW),
-            CaptureError::Failed { code, message } => write!(f, "{START}: {message} ({code})"),
-            CaptureError::NoAnswer => f.write_str(NO_ANSWER),
+            CaptureError::PermissionDenied => f.write_str("the application has no screen recording permission (System Settings, Privacy & Security)"),
+            CaptureError::NoDisplay => f.write_str("no display has the region's display identifier"),
+            CaptureError::NoHelper => f.write_str("the helper process has no window to capture yet; open its remote editor first"),
+            CaptureError::Region => f.write_str("the region needs a finite position and a positive size within its display, and a capture cannot move to another display"),
+            CaptureError::NoWindow => f.write_str("no window on screen has the window ID, or the window is on no display"),
+            CaptureError::Failed { code, message } => write!(f, "ScreenCaptureKit could not start the capture: {message} ({code})"),
+            CaptureError::NoAnswer => f.write_str("ScreenCaptureKit did not answer in time"),
         }
     }
 }
@@ -308,8 +304,8 @@ pub enum StopReason {
 impl fmt::Display for StopReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StopReason::PermissionDenied => f.write_str(PERMISSION),
-            StopReason::Failed { code, message } => write!(f, "{STOPPED}: {message} ({code})"),
+            StopReason::PermissionDenied => f.write_str("the application has no screen recording permission (System Settings, Privacy & Security)"),
+            StopReason::Failed { code, message } => write!(f, "ScreenCaptureKit stopped the capture: {message} ({code})"),
         }
     }
 }

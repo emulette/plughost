@@ -17,8 +17,6 @@
 #[cfg(target_os = "macos")]
 mod capture;
 #[cfg(target_os = "macos")]
-mod errors;
-
 #[cfg(target_os = "macos")]
 pub use capture::{
     Capture, CaptureError, CaptureOptions, Frame, PixelFormat, Screenshot, StopReason,
