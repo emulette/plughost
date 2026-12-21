@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 
 use super::*;
-use crate::{BlockContext, Tail, TailPolicy};
+use crate::{BlockContext, Events, Tail, TailPolicy};
 
 /// A processor that delays each channel by its latency and reports a fixed tail.
 struct Delay {

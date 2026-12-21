@@ -35,8 +35,8 @@ pub use job::{
 };
 
 use crate::{
-    AutomationEvent, Chain, ChannelAdaptation, Delivery, Error, Event, Events, Layout, Process,
-    RenderInput, RenderOptions, RenderProgress, RenderSession, RenderStatus,
+    AutomationEvent, Chain, ChannelAdaptation, Delivery, Error, Event, Layout, Process,
+    RenderOptions, RenderProgress, RenderSession, RenderStatus,
 };
 use resample::Resample;
 
@@ -301,7 +301,8 @@ pub fn wav_info(path: &Path) -> Result<WavInfo, FileError> {
 /// The chain must be prepared for `f32` audio at a whole-number sample rate, and is not reset
 /// first: reset it before rendering independent files with one chain. The input is converted to
 /// the chain's rate and its channels fed to the chain's input as `options.channels` says. The
-/// output, the chain's output channels, is converted to `options.sample_rate` and written in
+/// transport plays throughout at 120 quarter notes a minute in 4/4, as [`render_files`] plays it
+/// without a MIDI file. The output, the chain's output channels, is converted to `options.sample_rate` and written in
 /// `options.format`. It is written to a temporary file next to `output` that replaces `output`
 /// once complete, so a failed render leaves `output` as it was, and `output` may be `input`.
 ///
@@ -593,88 +594,28 @@ fn output_layout(layout: Option<Layout>, outputs: usize) -> Result<(), FileError
 }
 
 /// [`render_wav`] for any processor with plughost's error, which the tests render through
-/// without a helper.
+/// without a helper: [`render_files`] with the audio file alone.
 fn render_with<P: Process<f32, Error = Error>>(
     processor: &mut P,
     input: &Path,
     output: &Path,
     options: &WavOptions,
 ) -> Result<WavRendered, FileError> {
-    // An unprepared chain has no rate or channels to check the file against.
-    processor.begin_render().map_err(FileError::Render)?;
-    processor
-        .set_mpe(options.render.mpe)
-        .map_err(FileError::Render)?;
-    let mut reader = wav::Reader::open(input)?;
-    let file_channels = reader.channels();
-    let inputs = processor.input_channels();
-    fits_channels(options.channels, file_channels, inputs)?;
-    let outputs = processor.output_channels();
-    if outputs == 0 {
-        return Err(FileError::NoOutput);
-    }
-    output_layout(options.layout, outputs)?;
-    let chain_rate = whole_rate(processor.sample_rate())?;
-    let sample_rate = options.sample_rate.unwrap_or(reader.sample_rate());
-    let format = options.format.unwrap_or(reader.format());
-    let mut to_chain = Resample::new(reader.sample_rate(), chain_rate, inputs)?;
-    let from_chain = Resample::new(chain_rate, sample_rate, outputs)?;
-
-    let temporary = temporary_beside(output)?;
-    let sink = RefCell::new(Sink {
-        resample: from_chain,
-        writer: wav::Writer::new(
-            temporary.as_file(),
-            outputs,
-            options.layout,
-            sample_rate,
-            format,
-        )?,
-        failure: None,
-    });
-
-    let mut session = RenderSession::new(processor).map_err(FileError::Render)?;
-    let events = Events::new();
-    let mut feed = |piece: &[&[f32]]| {
-        let frames = piece.first().map_or(0, |channel| channel.len());
-        session
-            .push(
-                RenderInput::new(piece, frames, &events),
-                |delivery| sink.borrow_mut().accept(delivery.audio),
-                || sink.borrow().failure.is_some(),
-            )
-            .map_err(FileError::Render)?;
-        sink.borrow_mut().check()
+    let inputs = FileInputs {
+        audio: Some(input),
+        midi: None,
+        automation: &[],
+        events: &[],
     };
-    let mut block = vec![Vec::new(); file_channels];
-    let mut adapted = vec![Vec::new(); inputs];
-    loop {
-        let frames = reader.read(BLOCK, &mut block)?;
-        if frames == 0 {
-            break;
-        }
-        adapt(options.channels, &block, &mut adapted);
-        let slices: Vec<&[f32]> = adapted.iter().map(Vec::as_slice).collect();
-        to_chain.push(&slices, &mut feed)?;
-    }
-    to_chain.finish(&mut feed)?;
-    // Windows replaces no file another handle has open, and `output` may be `input`.
-    drop(reader);
-    let (frames, tail, progress) = complete(session, sink, &options.render, |_| {})?;
-    temporary
-        .persist(output)
-        .map_err(|error| FileError::Write(Box::new(error.error)))?;
-    Ok(WavRendered {
-        frames,
-        tail,
-        sample_rate,
-        format,
-        latency: progress.latency,
-        chain_rate,
-        status: progress.status,
-        early_events: 0,
-        events_left_out: 0,
-    })
+    let options = FileOptions {
+        channels: options.channels,
+        sample_rate: options.sample_rate,
+        format: options.format,
+        render: options.render,
+        layout: options.layout,
+        ..FileOptions::default()
+    };
+    combined::render(processor, &inputs, output, None, &options, None)
 }
 
 /// A chain's rate as a whole number of hertz, which the resampler converts.

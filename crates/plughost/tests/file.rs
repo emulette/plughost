@@ -8,8 +8,8 @@ use midly::num::u4;
 use midly::{MidiMessage, Smf, TrackEventKind};
 use plughost::file::{
     AutomationPoint, AutomationTime, FileError, FileInputs, FileOptions, InputEvent, JobError,
-    JobEvents, MidiOptions, MidiPorts, OutputEvents, RenderJob, WavFormat,
-    render_files_with_events, render_midi, render_midi_with_events,
+    JobEvents, MidiOptions, MidiPorts, OutputEvents, RenderJob, WavFormat, WavOptions,
+    render_files_with_events, render_midi, render_midi_with_events, render_wav,
 };
 use plughost::{
     AudioBusConfig, AudioDirection, AudioInputRoute, AudioSource, AutomationEvent, BlockContext,
@@ -156,7 +156,7 @@ fn a_midi_file_plays_each_note_of_every_track_and_channel_at_the_sample_of_its_t
 
 #[test]
 #[ignore = "needs helper and the delay fixture's transport variant (.ps1 or .sh build scripts)"]
-fn a_midi_file_s_tempo_and_time_signature_reach_the_plugin_through_the_tail() {
+fn the_transport_reaches_the_plugin_by_a_midi_file_s_tempo_map_or_at_120_with_audio_alone() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("conductor.mid");
     let output = directory.path().join("conductor.wav");
@@ -191,6 +191,31 @@ fn a_midi_file_s_tempo_and_time_signature_reach_the_plugin_through_the_tail() {
     // 2 quarter notes at 120 and 3 at 80 take 3.25 seconds; then 200 a minute.
     let beats = 5.0 + (seconds - 3.25) * 200.0 / 60.0;
     assert!((f64_at(24) - beats).abs() < 1e-6, "{} beats", f64_at(24));
+
+    // An audio file alone plays at 120 quarter notes a minute in 4/4.
+    let audio = directory.path().join("silence.wav");
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: 48_000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(&audio, spec).unwrap();
+    for _ in 0..2 * 4_800 {
+        writer.write_sample(0.0f32).unwrap();
+    }
+    writer.finalize().unwrap();
+    let mut options = WavOptions::default();
+    options.render = RenderOptions::new(TailPolicy::Reported, 0.0);
+    render_wav(&mut chain, &audio, &output, &options).unwrap();
+    let state = chain
+        .save_state(0, plughost::StatePurpose::Project)
+        .unwrap();
+    let bytes = &state.component()[8..];
+    let f64_at = |at: usize| f64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+    let u16_at = |at: usize| u16::from_le_bytes(bytes[at..at + 2].try_into().unwrap());
+    assert_eq!(f64_at(4), 120.0);
+    assert_eq!((u16_at(12), u16_at(14)), (4, 4));
 }
 
 /// The first event port of `slot` in `direction`.
