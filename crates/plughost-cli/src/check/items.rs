@@ -6,7 +6,6 @@ use plughost::{Events, FailureKind, ParameterInfo, PluginState, StatePurpose, Ta
 use super::session::{
     ItemError, Session, peak, prepare, render_events, render_input, render_output, stream, tones,
 };
-use crate::errors::{NO_EDIT_RESTORED, STATE_CHANGED, STATE_NOT_RESTORED};
 use crate::report::Status;
 
 pub const RATES: [f64; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
@@ -245,7 +244,9 @@ pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, It
             )));
         }
     }
-    Ok(Outcome::failed(NO_EDIT_RESTORED.to_owned()))
+    Ok(Outcome::failed(
+        "no edited parameter was restored".to_owned(),
+    ))
 }
 
 /// Restores `state`, which an earlier build of the plugin saved, into a new instance, saves that
@@ -256,7 +257,7 @@ pub fn state_file(session: &mut Session, state: &PluginState) -> Result<Outcome,
     let mut restored = session.spawn()?;
     if let Err(error) = restored.restore_state(0, state, StatePurpose::Project) {
         return Ok(Outcome::failed(format!(
-            "{STATE_NOT_RESTORED}: {}",
+            "the plugin could not restore the state file: {}",
             crate::describe(&error)
         )));
     }
@@ -295,7 +296,9 @@ pub fn state_file(session: &mut Session, state: &PluginState) -> Result<Outcome,
             "restored; {differing} differ after saving and restoring again, the output does not"
         ))
     } else {
-        Outcome::failed(format!("{STATE_CHANGED}: {differing}"))
+        Outcome::failed(format!(
+            "the restored state changed when saved and restored again, in its parameters and its output: {differing}"
+        ))
     })
 }
 

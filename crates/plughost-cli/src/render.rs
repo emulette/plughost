@@ -17,11 +17,7 @@ use plughost::{
 use serde::Serialize;
 
 use crate::catalog::{Folders, slot_classes};
-use crate::errors::{
-    ARGUMENTS, CHAIN, EFFECT_MIDI, FOLDERS_WITHOUT_JOB, INPUT_CHANNELS, INPUT_FILE,
-    INSTRUMENT_RENDER, JOB, LAYOUT_CHANNELS, NO_CLASS, NO_STATE_FILE, RENDER, SCAN_FAILED,
-    TRACK_COLOR, UNKNOWN_LAYOUT, WAV_EVENTS, WAV_MPE, WRITE,
-};
+use crate::errors::{CHAIN, INPUT_FILE, NO_CLASS, RENDER, SCAN_FAILED, WRITE};
 use crate::json::{self, Class, Output};
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, state};
@@ -273,7 +269,7 @@ fn track_color(text: &str) -> Result<TrackColor, String> {
             alpha,
             ..TrackColor::rgb(red, green, blue)
         }),
-        _ => Err(TRACK_COLOR.to_owned()),
+        _ => Err("not a color: RRGGBB or RRGGBBAA in hexadecimal".to_owned()),
     }
 }
 
@@ -287,7 +283,7 @@ pub fn layout(name: &str) -> Result<Layout, String> {
                 .filter(|layout| **layout != Layout::None)
                 .map(|layout| layout.name())
                 .collect();
-            format!("{UNKNOWN_LAYOUT} {}", names.join(", "))
+            format!("not a layout; one of {}", names.join(", "))
         })
 }
 
@@ -364,7 +360,8 @@ fn render_job(
     arguments: &Arguments,
     out: &mut dyn Write,
 ) -> Result<Exit, ToolError> {
-    let job = RenderJob::read(path).map_err(|error| ToolError::new(JOB, &error))?;
+    let job = RenderJob::read(path)
+        .map_err(|error| ToolError::new("could not read the render job", &error))?;
     let catalog = arguments.folders.catalog(helper)?;
     let slots = slot_classes(&catalog, &job.chain)?;
     let mut chain = job
@@ -410,12 +407,16 @@ pub fn render(
     if let Some(job) = &arguments.job {
         return render_job(helper, job, arguments, out);
     }
-    arguments.folders.unused(FOLDERS_WITHOUT_JOB)?;
+    arguments
+        .folders
+        .unused("--folder and --cache find a render job's plugins: give --job")?;
     // Clap requires the three without `--job`.
     let (Some(target), Some(input), Some(output)) =
         (&arguments.target, &arguments.input, &arguments.output)
     else {
-        return Err(ToolError::message(ARGUMENTS.to_owned()));
+        return Err(ToolError::message(
+            "give a target, an input and an output, or --job".to_owned(),
+        ));
     };
     let midi = input
         .extension()
@@ -424,10 +425,12 @@ pub fn render(
             extension.eq_ignore_ascii_case("mid") || extension.eq_ignore_ascii_case("midi")
         });
     if arguments.events.is_some() && !midi {
-        return Err(ToolError::message(WAV_EVENTS.to_owned()));
+        return Err(ToolError::message("--events writes the events a plugin outputs while it plays a .mid or .midi file, not a WAV file".to_owned()));
     }
     if arguments.mpe && !midi {
-        return Err(ToolError::message(WAV_MPE.to_owned()));
+        return Err(ToolError::message(
+            "--mpe takes the MPE of a .mid or .midi file, not of a WAV file".to_owned(),
+        ));
     }
     // A WAV input's rate and channels; a MIDI file has neither, and is read once the plugin is
     // ready, so one that cannot be opened is reported before the plugin loads.
@@ -443,11 +446,13 @@ pub fn render(
             other => info.layout.or(Layout::for_channels(other)),
         });
         let Some(layout) = layout else {
-            return Err(ToolError::message(format!("{INPUT_CHANNELS} {channels}")));
+            return Err(ToolError::message(format!(
+                "no layout has the input file's channels: {channels}"
+            )));
         };
         let Some(adaptation) = adaptation(channels, layout) else {
             return Err(ToolError::message(format!(
-                "{LAYOUT_CHANNELS} {layout} has {}, the file {channels}",
+                "the layout does not take the input file's channels: {layout} has {}, the file {channels}",
                 layout.channels()
             )));
         };
@@ -476,10 +481,12 @@ pub fn render(
         .ok_or_else(|| ToolError::message(NO_CLASS.to_owned()))?;
     match (midi, plugin_info.kind) {
         (false, PluginKind::Instrument) => {
-            return Err(ToolError::message(INSTRUMENT_RENDER.to_owned()));
+            return Err(ToolError::message("an instrument has no audio input to render a WAV file through; give it a .mid or .midi file".to_owned()));
         }
         (true, kind) if kind != PluginKind::Instrument => {
-            return Err(ToolError::message(EFFECT_MIDI.to_owned()));
+            return Err(ToolError::message(
+                "a MIDI file plays through an instrument, not an effect".to_owned(),
+            ));
         }
         _ => {}
     }
@@ -488,7 +495,7 @@ pub fn render(
             (slot, true) => slot,
             (_, false) => {
                 return Err(ToolError::message(format!(
-                    "{NO_STATE_FILE} {}",
+                    "no state file at {}",
                     path.display()
                 )));
             }

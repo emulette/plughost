@@ -10,7 +10,7 @@ use plughost::{
 };
 use serde::Serialize;
 
-use crate::errors::{NO_CACHE_DIRECTORY, NOT_IN_CATALOG, SCAN, WRITE};
+use crate::errors::WRITE;
 use crate::json::{self, Class, Output};
 use crate::{Exit, ToolError};
 
@@ -57,9 +57,12 @@ impl Folders {
     fn cache(&self) -> Result<PathBuf, ToolError> {
         match &self.cache {
             Some(cache) => Ok(cache.clone()),
-            None => {
-                default_cache().ok_or_else(|| ToolError::message(NO_CACHE_DIRECTORY.to_owned()))
-            }
+            None => default_cache().ok_or_else(|| {
+                ToolError::message(
+                    "the platform's cache folder is not known from the environment; give --cache"
+                        .to_owned(),
+                )
+            }),
         }
     }
 
@@ -117,7 +120,7 @@ pub fn slot_classes(
 /// The message for a plugin a chain names that the catalog does not have.
 pub fn not_found(id: &PluginId) -> String {
     format!(
-        "{NOT_IN_CATALOG} {} {}",
+        "no plugin in the scanned folders has this ID; `plughost scan` finds newly installed ones: {} {}",
         json::format_name(id.format()),
         id.class_id()
     )
@@ -256,7 +259,7 @@ pub fn scan(
     let (scanner, cache) = arguments.folders.scanner(helper)?;
     let catalog = scanner
         .scan(&|_| {})
-        .map_err(|error| ToolError::new(SCAN, &error))?;
+        .map_err(|error| ToolError::new("scanning the plugin folders failed", &error))?;
     let scanned = Scanned {
         cache: cache.display().to_string(),
         bundles: catalog.bundles.iter().map(bundle).collect(),

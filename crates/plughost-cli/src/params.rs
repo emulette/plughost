@@ -12,10 +12,7 @@ use plughost::{
 };
 use serde::Serialize;
 
-use crate::errors::{
-    CHAIN, CHAIN_WRITE, COMPATIBLE, ID_AMONG_INFOS, PARAMETER, PARAMETER_NAME, PARAMETER_SETTING,
-    WRITE,
-};
+use crate::errors::{CHAIN, COMPATIBLE, PARAMETER, PARAMETER_SETTING, WRITE};
 use crate::json::{self, Class, Output};
 use crate::open::{Definition, Plugin};
 use crate::{Exit, ToolError, state};
@@ -70,7 +67,7 @@ impl FromStr for Address {
     fn from_str(text: &str) -> Result<Address, String> {
         let text = text.trim();
         if text.is_empty() {
-            return Err(PARAMETER_NAME.to_owned());
+            return Err("name a parameter by its ID or its title".to_owned());
         }
         Ok(Address(match text.parse::<u64>() {
             Ok(id) if text.bytes().all(|byte| byte.is_ascii_digit()) => ParameterAddress::Id(id),
@@ -278,7 +275,7 @@ pub fn read(
             let index = infos
                 .iter()
                 .position(|info| info.id == id)
-                .expect(ID_AMONG_INFOS);
+                .expect("`id` finds IDs among `infos`");
             if !chosen.contains(&index) {
                 chosen.push(index);
             }
@@ -408,7 +405,7 @@ pub fn keep_in_definition(
     definition
         .chain
         .write(&definition.path)
-        .map_err(|error| ToolError::new(CHAIN_WRITE, &error))?;
+        .map_err(|error| ToolError::new("could not write the chain definition", &error))?;
     Ok(Kept::Chain(definition.path.display().to_string()))
 }
 

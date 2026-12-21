@@ -6,7 +6,6 @@ use plughost::{Chain, ParameterInfo, PluginInfo, PluginRef, PluginState, StatePu
 
 use super::items::{Outcome, RATE};
 use super::session::{ItemError, Session, difference, peak, prepare, render_input, tones};
-use crate::errors::{LATENCIES_DIFFER, NO_AUDIO, OUTPUTS_DIFFER, SHAPES_DIFFER};
 
 /// The largest difference between the outputs, relative to their peak, that float rounding alone
 /// makes. A 32-bit float rounds to 2^-24 of a level, and a recursive path amplifies a rounding by
@@ -31,7 +30,9 @@ pub fn compare(
         info.id.class_id()
     );
     if session.events_only {
-        return Ok(Outcome::skipped(NO_AUDIO.to_owned()));
+        return Ok(Outcome::skipped(
+            "the plugin makes no audio to check; it is checked by its output events".to_owned(),
+        ));
     }
     let mut other = session.of(plugin, info.kind);
     other.load().map_err(compared)?;
@@ -46,7 +47,7 @@ pub fn compare(
     );
     if ours != theirs {
         return Ok(Outcome::warning(format!(
-            "{SHAPES_DIFFER}: {with}: {ours} against {theirs}"
+            "the classes take and give different audio: {with}: {ours} against {theirs}"
         )));
     }
     let (buses, instrument) = (session.buses, session.instrument);
@@ -101,10 +102,12 @@ pub fn compare(
     );
     let mut differences = Vec::new();
     if latencies.0 != latencies.1 {
-        differences.push(LATENCIES_DIFFER);
+        differences.push("the classes report different latencies");
     }
     if largest > ROUNDING * loudest {
-        differences.push(OUTPUTS_DIFFER);
+        differences.push(
+            "the outputs differ by more than float rounding amplified by a recursive path can make",
+        );
     }
     Ok(if differences.is_empty() {
         Outcome::passed(detail)

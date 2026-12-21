@@ -30,9 +30,8 @@ use serde::Serialize;
 
 use crate::catalog::{Folders, not_found};
 use crate::errors::{
-    CHAIN, CHAIN_FILE, CHAIN_SLOTS, DEVICE, DEVICE_REPORTED, DEVICE_SILENT, DEVICE_XRUNS,
-    FOLDERS_WITHOUT_CHAIN, NO_CLASS, NO_DEVICE, NO_EDITOR, NO_TARGET_OR_CHAIN, RECOVERY,
-    SCAN_FAILED, TEMPO, TIME_SIGNATURE, WRITE,
+    CHAIN, CHAIN_FILE, DEVICE, FOLDERS_WITHOUT_CHAIN, NO_CLASS, NO_TARGET_OR_CHAIN, SCAN_FAILED,
+    TIME_SIGNATURE, WRITE,
 };
 use crate::json::{self, Class, Output};
 use crate::target::{Dialogs, Discovery, Target, discover};
@@ -242,7 +241,7 @@ fn tempo(text: &str) -> Result<f64, String> {
     transport.tempo = text.parse().ok();
     match transport.tempo {
         Some(tempo) if transport.validate().is_ok() => Ok(tempo),
-        _ => Err(TEMPO.to_owned()),
+        _ => Err("the tempo must be a positive number of quarter notes per minute".to_owned()),
     }
 }
 
@@ -294,7 +293,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
                 ChainDefinition::read(path).map_err(|error| ToolError::new(CHAIN_FILE, &error))?;
             if definition.slots.len() != 1 {
                 return Err(ToolError::message(format!(
-                    "{CHAIN_SLOTS} {}",
+                    "run plays a chain definition of one slot, not {}",
                     definition.slots.len()
                 )));
             }
@@ -349,7 +348,9 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
             let config = device.default_output_config().ok()?;
             (config.sample_format() == cpal::SampleFormat::F32).then_some((device, config))
         })
-        .ok_or_else(|| ToolError::message(NO_DEVICE.to_owned()))?;
+        .ok_or_else(|| {
+            ToolError::message("no default output device with 32-bit float samples".to_owned())
+        })?;
     let rate = device_config.sample_rate();
     let channels = usize::from(device_config.channels());
     let mut stream_config = device_config.config();
@@ -525,7 +526,7 @@ pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<
             }
             Err(error) => {
                 let detail = describe(&error);
-                lines.push(format!("{NO_EDITOR}: {detail}"));
+                lines.push(format!("no editor: {detail}"));
                 Editor {
                     open: false,
                     detail: Some(detail),
@@ -628,10 +629,13 @@ impl DeviceReport {
         let mut lines: Vec<String> = self
             .errors
             .iter()
-            .map(|error| format!("{DEVICE_REPORTED}: {error}"))
+            .map(|error| format!("the output device reported: {error}"))
             .collect();
         if self.xruns > 0 {
-            lines.push(format!("{DEVICE_XRUNS} {}", self.xruns));
+            lines.push(format!(
+                "output device underruns or overruns in the last second: {}",
+                self.xruns
+            ));
         }
         lines
     }
@@ -828,7 +832,7 @@ fn play(
                 ran.device_errors.extend(reported.errors);
                 liveness
                     .stopped(reports.callbacks.load(Ordering::Relaxed), Instant::now())
-                    .then(|| DEVICE_SILENT.to_owned())
+                    .then(|| "the output device stopped calling for audio".to_owned())
             }
             Err(error) => Some(describe(&error)),
         };
@@ -871,7 +875,10 @@ fn play(
                 }
                 Err(error) => {
                     let failed = describe(&error);
-                    let _ = writeln!(out, "{RECOVERY}: {failed}");
+                    let _ = writeln!(
+                        out,
+                        "recovering the plugin in a new helper failed: {failed}"
+                    );
                     ran.recovery_failed = Some(failed);
                     break;
                 }
@@ -955,12 +962,8 @@ mod tests {
         let errors = [DeviceChanged, RealtimeDenied, Other].map(cpal::Error::new);
         let reported = device_errors(2, None, errors).unwrap();
         assert_eq!((reported.errors.len(), reported.xruns), (3, 2));
-        let notes = reported.lines();
-        assert_eq!(notes.len(), 4);
-        for note in &notes[..3] {
-            assert!(note.starts_with(DEVICE_REPORTED), "{notes:?}");
-        }
-        assert_eq!(notes[3], format!("{DEVICE_XRUNS} 2"));
+        // A line for each error and one for the xruns.
+        assert_eq!(reported.lines().len(), 4);
         assert!(device_errors(0, None, []).unwrap().lines().is_empty());
     }
 

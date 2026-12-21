@@ -13,8 +13,7 @@ use plughost::{
 use crate::ToolError;
 use crate::catalog::{Folders, not_found, slot_classes};
 use crate::errors::{
-    CHAIN, CHAIN_FILE, FOLDERS_WITHOUT_CHAIN, NO_CLASS, NO_SLOT, NO_TARGET_OR_CHAIN, SCAN_FAILED,
-    SLOTS_IT_HAS,
+    CHAIN, CHAIN_FILE, FOLDERS_WITHOUT_CHAIN, NO_CLASS, NO_TARGET_OR_CHAIN, SCAN_FAILED,
 };
 use crate::json::Class;
 use crate::target::{Dialogs, Discovery, Target, discover};
@@ -218,7 +217,7 @@ impl Selection {
                 let slot = slot.unwrap_or(0);
                 if slot >= chain.slots.len() {
                     return Err(ToolError::message(format!(
-                        "{NO_SLOT} {slot} {SLOTS_IT_HAS} {}",
+                        "the chain definition has no slot {slot} of its {}",
                         chain.slots.len()
                     )));
                 }

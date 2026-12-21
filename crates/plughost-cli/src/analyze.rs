@@ -13,11 +13,7 @@ use plughost::{Layout, SpawnOptions};
 use serde::Serialize;
 
 use crate::check::{MAX_LATENCY_SECONDS, peak, process_blocks};
-use crate::errors::{
-    ANALYZE_NOTHING, FOLDERS_WITHOUT_PLUGIN, INPUT_FILE, LATENCY_TOO_LONG, LOUDNESS,
-    MEASURE_WITHOUT_PLUGIN, NON_FINITE, NOT_FINITE_FILE, NULL_AND, NULL_CHANNELS, NULL_MISMATCH,
-    WRITE,
-};
+use crate::errors::{FOLDERS_WITHOUT_PLUGIN, INPUT_FILE, LATENCY_TOO_LONG, WRITE};
 use crate::json::{self, Class, Output};
 use crate::open::{BLOCK, Opened, Plugin};
 use crate::{Exit, ToolError};
@@ -193,7 +189,7 @@ fn read(path: &Path) -> Result<Audio, ToolError> {
         read_wav(path, info.sample_rate).map_err(|error| ToolError::new(INPUT_FILE, &error))?;
     if channels.iter().flatten().any(|sample| !sample.is_finite()) {
         return Err(ToolError::message(format!(
-            "{NOT_FINITE_FILE}: {}",
+            "the file has NaN or infinite samples: {}",
             path.display()
         )));
     }
@@ -208,7 +204,9 @@ fn read(path: &Path) -> Result<Audio, ToolError> {
 /// Measures `audio`. Channels past the sixth, which EBU R 128 does not place, count as surround
 /// channels, as the back and side channels of 7.1 are.
 fn measure(audio: &Audio) -> Result<Measured, ToolError> {
-    let loudness_error = |error: ebur128::Error| ToolError::new(LOUDNESS, &error);
+    let loudness_error = |error: ebur128::Error| {
+        ToolError::new("could not measure the loudness or the true peak", &error)
+    };
     let count = audio.channels.len() as u32;
     let mut meter = EbuR128::new(count, audio.sample_rate, Mode::I | Mode::TRUE_PEAK)
         .map_err(loudness_error)?;
@@ -246,7 +244,7 @@ fn measure(audio: &Audio) -> Result<Measured, ToolError> {
 fn compare(audio: &Audio, mut against: Audio) -> Result<Compared, ToolError> {
     if audio.sample_rate != against.sample_rate || audio.channels.len() != against.channels.len() {
         return Err(ToolError::message(format!(
-            "{NULL_MISMATCH}: {} {NULL_CHANNELS} {} {NULL_AND} {} {NULL_CHANNELS} {} Hz",
+            "the files differ in channels or rate: {} channels at {} Hz and {} channels at {} Hz",
             audio.channels.len(),
             audio.sample_rate,
             against.channels.len(),
@@ -420,7 +418,9 @@ fn most_folded(windows: &[&[f32]]) -> Result<Option<Folded>, ToolError> {
         .flat_map(|window| window.iter())
         .any(|sample| !sample.is_finite())
     {
-        return Err(ToolError::message(NON_FINITE.to_owned()));
+        return Err(ToolError::message(
+            "the plugin output NaN or infinite samples".to_owned(),
+        ));
     }
     let (genuine, folded) = products();
     let mut most = None::<Folded>;
@@ -595,10 +595,14 @@ pub fn analyze(
     let named = selection.target.is_some() || selection.chain.is_some();
     if !named {
         if arguments.aliasing || arguments.silence {
-            return Err(ToolError::message(MEASURE_WITHOUT_PLUGIN.to_owned()));
+            return Err(ToolError::message(
+                "--aliasing and --silence measure a plugin: give a target or --chain".to_owned(),
+            ));
         }
         if arguments.file.is_none() {
-            return Err(ToolError::message(ANALYZE_NOTHING.to_owned()));
+            return Err(ToolError::message(
+                "give --file, a target or --chain".to_owned(),
+            ));
         }
         if selection.class.is_some() {
             return Err(ToolError::message(FOLDERS_WITHOUT_PLUGIN.to_owned()));

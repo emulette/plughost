@@ -12,9 +12,7 @@ use plughost::{
 };
 use serde::Serialize;
 
-use crate::errors::{
-    NO_STATE_FILE, STATE_OTHER_PLUGIN, STATE_READ, STATE_SAVE, STATE_WRITE, WRITE,
-};
+use crate::errors::{STATE_OTHER_PLUGIN, STATE_READ, WRITE};
 use crate::json::{self, Class, Output};
 use crate::open::Plugin;
 use crate::{Exit, ToolError};
@@ -95,7 +93,7 @@ pub fn load(plugin: &PluginRef, path: &Path) -> Result<PluginState, ToolError> {
     match (exists, slot.state) {
         (true, Some(state)) => Ok(state),
         _ => Err(ToolError::message(format!(
-            "{NO_STATE_FILE} {}",
+            "no state file at {}",
             path.display()
         ))),
     }
@@ -127,7 +125,10 @@ pub fn save_state(
     match chain.save_state(slot, purpose) {
         Ok(state) => Ok(Some(state)),
         Err(error) if error.kind() == FailureKind::Unsupported => Ok(None),
-        Err(error) => Err(ToolError::new(STATE_SAVE, &error)),
+        Err(error) => Err(ToolError::new(
+            "the plugin could not save its state",
+            &error,
+        )),
     }
 }
 
@@ -137,7 +138,8 @@ pub fn write(state: Option<&PluginState>, path: &Path) -> Result<bool, ToolError
     let Some(state) = state else {
         return Ok(false);
     };
-    fs::write(path, state.to_bytes()).map_err(|error| ToolError::new(STATE_WRITE, &error))?;
+    fs::write(path, state.to_bytes())
+        .map_err(|error| ToolError::new("could not write the state file", &error))?;
     Ok(true)
 }
 

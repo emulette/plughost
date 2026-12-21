@@ -22,11 +22,7 @@ use rmcp::{ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router}
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::errors::{
-    CHAIN, EDITOR, MCP_ARGUMENTS, MCP_ARGUMENTS_WITH_HANDLE, MCP_FIELDS_WITHOUT_HANDLE, MCP_NO_OUT,
-    MCP_NO_PROGRAM, MCP_NO_SLOT, MCP_SERVE, MCP_SESSIONS, MCP_TASK, NO_HANDLE, SLOTS_IT_HAS,
-    STATE_RESTORE,
-};
+use crate::errors::{CHAIN, EDITOR, MCP_SERVE};
 use crate::json::{self, Class, Output};
 use crate::open::Selection;
 use crate::params::{self, Address, Setting};
@@ -85,7 +81,7 @@ impl Session {
     fn slot(&self, slot: usize) -> Result<Class, ToolError> {
         self.classes.get(slot).cloned().ok_or_else(|| {
             ToolError::message(format!(
-                "{MCP_NO_SLOT} {slot} {SLOTS_IT_HAS} {}",
+                "the handle's chain has no slot {slot} of its {}",
                 self.classes.len()
             ))
         })
@@ -285,8 +281,12 @@ fn handle_of(
         ))
     };
     match handle {
-        Some(_) if !arguments.is_empty() => refused(MCP_ARGUMENTS_WITH_HANDLE),
-        None if request.handle_fields() => refused(MCP_FIELDS_WITHOUT_HANDLE),
+        Some(_) if !arguments.is_empty() => refused(
+            "a call on a handle takes the tool's own fields; `arguments` are for a call without one",
+        ),
+        None if request.handle_fields() => refused(
+            "a call without a handle takes the command's options in `arguments`; the tool's other fields need a `handle`",
+        ),
         _ => Ok(handle),
     }
 }
@@ -403,7 +403,7 @@ impl Server {
 }
 
 fn no_handle(handle: u64) -> ToolError {
-    ToolError::message(format!("{NO_HANDLE} {handle}"))
+    ToolError::message(format!("no open chain has the handle {handle}"))
 }
 
 /// Why the arguments are not the command's, as the command line says it.
@@ -413,14 +413,19 @@ fn arguments_error(error: &clap::Error) -> ToolError {
         .strip_prefix("error: ")
         .unwrap_or(&rendered)
         .trim_end();
-    ToolError::message(format!("{MCP_ARGUMENTS}: {why}"))
+    ToolError::message(format!("the arguments are not the command's: {why}"))
 }
 
 /// Runs `work` on a thread that may block, and its result.
 async fn blocking(work: impl FnOnce() -> CallToolResult + Send + 'static) -> CallToolResult {
     tokio::task::spawn_blocking(work)
         .await
-        .unwrap_or_else(|error| failure(None, &ToolError::new(MCP_TASK, &error)))
+        .unwrap_or_else(|error| {
+            failure(
+                None,
+                &ToolError::new("the tool's work ended without a result", &error),
+            )
+        })
 }
 
 #[tool_router]
@@ -579,7 +584,9 @@ impl Server {
                 session
                     .chain
                     .restore_state(slot, &loaded, purpose.into())
-                    .map_err(|error| ToolError::new(STATE_RESTORE, &error))?;
+                    .map_err(|error| {
+                        ToolError::new("could not restore the plugin's state", &error)
+                    })?;
                 session.keep()?;
             }
             state::stated(
@@ -609,7 +616,10 @@ impl Server {
             if request.program.is_none()
                 && (request.load_program.is_some() || request.save_program.is_some())
             {
-                return Err(ToolError::message(MCP_NO_PROGRAM.to_owned()));
+                return Err(ToolError::message(
+                    "loading or saving a handle's program data needs `program`, the program's name"
+                        .to_owned(),
+                ));
             }
             let changes = request.factory.is_some()
                 || request.user.is_some()
@@ -661,9 +671,11 @@ impl Server {
         let slot = request.slot.unwrap_or_default();
         self.on(screenshot::OUTPUT, handle, move |session| {
             let class = session.slot(slot)?;
-            let out = request
-                .out
-                .ok_or_else(|| ToolError::message(MCP_NO_OUT.to_owned()))?;
+            let out = request.out.ok_or_else(|| {
+                ToolError::message(
+                    "a picture of a handle's editor needs `out`, the PNG file to write".to_owned(),
+                )
+            })?;
             let png = screenshot::create(&out)?;
             screenshot::on_chain(
                 &mut session.chain,
@@ -694,7 +706,9 @@ fn open(
     {
         let mut sessions = lock(sessions);
         if sessions.open.len() + sessions.pending >= SESSIONS {
-            return Err(ToolError::message(format!("{MCP_SESSIONS} {SESSIONS}")));
+            return Err(ToolError::message(format!(
+                "no more chains may be open at once than {SESSIONS}"
+            )));
         }
         sessions.pending += 1;
     }

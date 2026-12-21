@@ -154,7 +154,7 @@ fn comparison(
         return Ok((Vec::new(), Vec::new()));
     }
     if classes.len() > 1 {
-        return Err(ToolError::message(errors::COMPARE_ONE_CLASS.to_owned()));
+        return Err(ToolError::message("--compare compares one class with others, and the target has several: choose one with --class".to_owned()));
     }
     let compared = arguments
         .compare
@@ -171,10 +171,10 @@ fn comparison(
             .chain(&compared)
             .any(|(plugin, _)| plugin.id() == state.id())
         {
-            return refused(errors::COMPARE_STATE_OTHER_PLUGIN);
+            return refused("the state file belongs to none of the classes checked and compared");
         }
         if states.iter().any(|earlier| earlier.id() == state.id()) {
-            return refused(errors::COMPARE_STATE_TWICE);
+            return refused("another --compare-state file already belongs to the same class");
         }
         states.push(state);
     }
@@ -191,11 +191,11 @@ fn compared_class(
         Discovery::Found(mut classes) if classes.len() == 1 => Ok(classes.remove(0)),
         Discovery::Found(_) => Err(ToolError::message(format!(
             "{}: {target}",
-            errors::COMPARE_CLASSES
+            "a target to compare with must hold one class"
         ))),
         Discovery::Failed(detail) => Err(ToolError::message(format!(
             "{}: {target}: {detail}",
-            errors::COMPARE_SCAN
+            "the target to compare with could not be scanned"
         ))),
     }
 }

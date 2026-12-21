@@ -7,10 +7,7 @@ use std::path::{Path, PathBuf};
 use plughost::{Chain, FactoryPreset, MAX_PRESET_BYTES, MAX_STATE_BYTES, StatePurpose, UserPreset};
 use serde::Serialize;
 
-use crate::errors::{
-    CHAIN, FACTORY_PRESET, PRESET_EXPORT, PRESET_IMPORT, PRESET_READ, PRESET_WRITE, PROGRAM_LOAD,
-    PROGRAM_READ, PROGRAM_SAVE, PROGRAM_WRITE, USER_PRESET, WRITE,
-};
+use crate::errors::{CHAIN, FACTORY_PRESET, WRITE};
 use crate::json::{self, Class, Output};
 use crate::open::Plugin;
 use crate::{Exit, ToolError, state};
@@ -153,7 +150,9 @@ fn select_user(
 ) -> Result<(), ToolError> {
     let mut named = presets.iter().filter(|preset| preset.name == name);
     let (Some(preset), None) = (named.next(), named.next()) else {
-        return Err(ToolError::message(format!("{USER_PRESET} \"{name}\"")));
+        return Err(ToolError::message(format!(
+            "the plugin has no single user preset named \"{name}\""
+        )));
     };
     chain
         .select_user_preset(slot, preset.number)
@@ -200,23 +199,28 @@ pub fn on_chain(
     }
     if let Some(path) = request.import {
         let bytes = state::read_within(path, MAX_PRESET_BYTES)
-            .map_err(|error| ToolError::new(PRESET_READ, &error))?;
+            .map_err(|error| ToolError::new("could not read the preset file", &error))?;
         chain
             .import_preset(slot, &bytes)
-            .map_err(|error| ToolError::new(PRESET_IMPORT, &error))?;
+            .map_err(|error| ToolError::new("the plugin could not load the preset file", &error))?;
     }
     if let (Some(name), Some(path)) = (request.program, request.load_program) {
         let bytes = state::read_within(path, MAX_STATE_BYTES)
-            .map_err(|error| ToolError::new(PROGRAM_READ, &error))?;
+            .map_err(|error| ToolError::new("could not read the program data file", &error))?;
         chain
             .set_program_data(slot, &program(&presets, name)?.id, &bytes)
-            .map_err(|error| ToolError::new(PROGRAM_LOAD, &error))?;
+            .map_err(|error| {
+                ToolError::new("the plugin could not take the program's data", &error)
+            })?;
     }
     if let (Some(name), Some(path)) = (request.program, request.save_program) {
         let bytes = chain
             .program_data(slot, &program(&presets, name)?.id)
-            .map_err(|error| ToolError::new(PROGRAM_SAVE, &error))?;
-        std::fs::write(path, bytes).map_err(|error| ToolError::new(PROGRAM_WRITE, &error))?;
+            .map_err(|error| {
+                ToolError::new("the plugin could not save the program's data", &error)
+            })?;
+        std::fs::write(path, bytes)
+            .map_err(|error| ToolError::new("could not write the program data file", &error))?;
     }
     // Both are taken from the plugin before either file is written, so a plugin that refuses
     // one, as a CLAP plugin refuses an export, leaves no file.
@@ -224,20 +228,20 @@ pub fn on_chain(
         Some(_) => state::save_state(chain, slot, StatePurpose::Project)?,
         None => None,
     };
-    let exported = match request.export {
-        Some(_) => Some(
-            chain
-                .export_preset(slot)
-                .map_err(|error| ToolError::new(PRESET_EXPORT, &error))?,
-        ),
-        None => None,
-    };
+    let exported =
+        match request.export {
+            Some(_) => Some(chain.export_preset(slot).map_err(|error| {
+                ToolError::new("the plugin could not save a preset file", &error)
+            })?),
+            None => None,
+        };
     let state = match request.state {
         Some(path) => state::write(saved.as_ref(), path)?.then(|| path.display().to_string()),
         None => None,
     };
     if let (Some(path), Some(bytes)) = (request.export, exported) {
-        std::fs::write(path, bytes).map_err(|error| ToolError::new(PRESET_WRITE, &error))?;
+        std::fs::write(path, bytes)
+            .map_err(|error| ToolError::new("could not write the preset file", &error))?;
     }
     let shown = |path: Option<&Path>| path.map(|path| path.display().to_string());
     Ok(Presets {

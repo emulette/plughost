@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::errors::{COMPARED, LATENCY_TOO_LONG};
+use crate::errors::LATENCY_TOO_LONG;
 
 use plughost::{
     AudioBusRole, AudioDirection, AutomationEvent, BlockContext, Chain, Error, Event, Events,
@@ -34,7 +34,7 @@ impl ItemError {
         match self {
             ItemError::Chain(error) => crate::describe(error),
             ItemError::Latency(samples) => format!("{LATENCY_TOO_LONG} ({samples} samples)"),
-            ItemError::Compared(error) => format!("{COMPARED}: {}", error.describe()),
+            ItemError::Compared(error) => format!("the class compared with: {}", error.describe()),
         }
     }
 }

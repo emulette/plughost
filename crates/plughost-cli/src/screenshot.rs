@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::errors::{CHAIN, EDITOR, NO_EDITOR_WINDOW, PNG_PATH, PNG_WRITE, SCREENSHOT, WRITE};
+use crate::errors::{CHAIN, EDITOR, NO_EDITOR_WINDOW, PNG_WRITE, SCREENSHOT, WRITE};
 use crate::json::{self, Class, Output};
 use crate::open::Plugin;
 use crate::{Exit, ToolError, state};
@@ -250,9 +250,12 @@ pub struct Png {
 /// cannot be written fails at once.
 pub fn create(path: &Path) -> Result<Png, ToolError> {
     static CREATED: AtomicU64 = AtomicU64::new(0);
-    let name = path
-        .file_name()
-        .ok_or_else(|| ToolError::message(format!("{PNG_PATH} {}", path.display())))?;
+    let name = path.file_name().ok_or_else(|| {
+        ToolError::message(format!(
+            "the PNG file's path names no file: {}",
+            path.display()
+        ))
+    })?;
     // A run that was interrupted leaves its file, which a later process of the same ID passes.
     loop {
         let count = CREATED.fetch_add(1, Ordering::Relaxed);

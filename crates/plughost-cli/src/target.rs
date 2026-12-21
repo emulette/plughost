@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use plughost::{PluginFormat, PluginId, PluginInfo, PluginRef, ScanOutcome, Scanner};
 
-use crate::errors::{NO_AUDIO_UNIT, NO_CLASS, NO_SUCH_CLASS, NO_TARGET, SCAN_CRASHED};
+use crate::errors::NO_CLASS;
 use crate::{ToolError, describe};
 
 const AUDIO_UNIT_PREFIX: &str = "au:";
@@ -73,7 +73,7 @@ pub fn discover(
         Target::Bundle(path) => {
             if !path.exists() {
                 return Err(ToolError::message(format!(
-                    "{NO_TARGET} {}",
+                    "no plugin bundle at {}",
                     path.display()
                 )));
             }
@@ -104,7 +104,9 @@ pub fn discover(
                 .map(|(plugin, info)| (plugin, info.clone()))
                 .collect();
             if found.is_empty() {
-                return Err(ToolError::message(format!("{NO_AUDIO_UNIT} {class_id}")));
+                return Err(ToolError::message(format!(
+                    "no registered Audio Unit has class ID {class_id}"
+                )));
             }
             found
         }
@@ -120,7 +122,9 @@ pub fn discover(
         .filter(|(plugin, _)| plugin.id() == &PluginId::new(plugin.id().format(), class_id))
         .collect();
     if chosen.is_empty() {
-        return Err(ToolError::message(format!("{NO_SUCH_CLASS} {class_id}")));
+        return Err(ToolError::message(format!(
+            "the target has no class with ID {class_id}"
+        )));
     }
     Ok(Discovery::Found(chosen))
 }
@@ -128,7 +132,7 @@ pub fn discover(
 fn outcome(outcome: &ScanOutcome) -> String {
     match outcome {
         ScanOutcome::Failed(failure) => failure.to_string(),
-        ScanOutcome::Crashed(status) => format!("{SCAN_CRASHED} ({status})"),
+        ScanOutcome::Crashed(status) => format!("the scan helper crashed ({status})"),
         other => format!("{other:?}"),
     }
 }

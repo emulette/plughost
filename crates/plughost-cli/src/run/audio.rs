@@ -15,7 +15,7 @@ use super::Wake;
 use super::histogram::Histogram;
 use super::midi::Midi;
 use crate::ToolError;
-use crate::errors::{INPUT_EMPTY, INPUT_FILE};
+use crate::errors::INPUT_FILE;
 
 /// The tone effects hear without a file, and the instruments' note.
 const PITCH: f64 = 220.0;
@@ -53,7 +53,7 @@ pub fn read_wav(
         .map_err(|error| ToolError::new(INPUT_FILE, &error))?;
     if audio.first().is_none_or(Vec::is_empty) {
         return Err(ToolError::message(format!(
-            "{INPUT_EMPTY}: {}",
+            "the input file has no audio to play: {}",
             path.display()
         )));
     }

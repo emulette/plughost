@@ -11,7 +11,6 @@ use plughost_device::{
 };
 
 use crate::ToolError;
-use crate::errors::{MIDI_INPUT, MIDI_OUTPUT};
 
 /// The ports the run opened, on the control thread's side.
 pub struct Ports {
@@ -32,16 +31,18 @@ impl Ports {
     pub fn open(input: Option<&str>, output: Option<&str>) -> Result<(Ports, Midi), ToolError> {
         let (input, receiver) = match input {
             Some(name) => {
-                let (input, receiver) =
-                    MidiInput::open(name).map_err(|error| ToolError::new(MIDI_INPUT, &error))?;
+                let (input, receiver) = MidiInput::open(name).map_err(|error| {
+                    ToolError::new("could not open the MIDI input port", &error)
+                })?;
                 (Some(input), Some(receiver))
             }
             None => (None, None),
         };
         let (output, sender) = match output {
             Some(name) => {
-                let (output, sender) =
-                    MidiOutput::open(name).map_err(|error| ToolError::new(MIDI_OUTPUT, &error))?;
+                let (output, sender) = MidiOutput::open(name).map_err(|error| {
+                    ToolError::new("could not open the MIDI output port", &error)
+                })?;
                 (Some(output), Some(sender))
             }
             None => (None, None),

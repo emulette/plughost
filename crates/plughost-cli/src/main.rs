@@ -186,7 +186,12 @@ fn main() -> ExitCode {
     }
     let cli = Cli::parse();
     let result = std::env::current_exe()
-        .map_err(|error| ToolError::new(errors::NO_EXECUTABLE, &error))
+        .map_err(|error| {
+            ToolError::new(
+                "could not find this executable to start helpers with",
+                &error,
+            )
+        })
         .and_then(|helper| execute(&helper, &cli.command, &mut io::stdout()));
     match result {
         Ok(Exit::Passed) => ExitCode::SUCCESS,

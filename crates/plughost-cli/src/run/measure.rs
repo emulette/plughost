@@ -103,7 +103,10 @@ impl Measure {
         self.cpu.replacing(chain);
         #[cfg(target_os = "macos")]
         if self.frames.take().is_some() {
-            notes.push(crate::errors::FRAMES_RECOVERY.to_owned());
+            notes.push(
+                "the editor's frames are no longer counted: the recovery closed the editor"
+                    .to_owned(),
+            );
         }
         #[cfg(not(target_os = "macos"))]
         let _ = notes;
@@ -546,7 +549,7 @@ mod frames {
     use plughost_capture::{Capture, CaptureError, CaptureOptions};
 
     use crate::describe;
-    use crate::errors::{FRAMES_NOT_COUNTED, NO_EDITOR_WINDOW};
+    use crate::errors::NO_EDITOR_WINDOW;
     use crate::screenshot::LISTED;
 
     /// More frames a second than any display shows, so the display's own rate limits them.
@@ -588,7 +591,7 @@ mod frames {
         count: &Arc<AtomicU64>,
         stopped: &Arc<Mutex<Option<String>>>,
     ) -> Result<Capture, String> {
-        let failed = |detail: String| format!("{FRAMES_NOT_COUNTED}: {detail}");
+        let failed = |detail: String| format!("the editor's frames are not counted: {detail}");
         let window = chain
             .editor_window(0)
             .map_err(|error| failed(describe(&error)))?
