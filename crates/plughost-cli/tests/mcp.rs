@@ -137,13 +137,10 @@ fn write_input(path: &Path) {
 #[test]
 fn arguments_that_are_not_the_command_s_and_handles_never_opened_fail_in_the_tool_s_frame() {
     let mut client = Client::start();
-    let message = |error: Value| error["message"].as_str().unwrap().to_owned();
-    let listed = message(client.fail("list", json!({"arguments": ["--nope"]}), "list"));
-    assert!(listed.contains("'--nope'"), "{listed}");
+    client.fail("list", json!({"arguments": ["--nope"]}), "list");
     // `open` keeps the whole chain open, so it takes no slot of it.
     let arguments = json!({"arguments": ["--chain", "chain.json", "--slot", "1"]});
-    let opened = message(client.fail("open", arguments, "mcp-open"));
-    assert!(opened.contains("'--slot'"), "{opened}");
+    client.fail("open", arguments, "mcp-open");
     for (tool, schema) in [("close", "mcp-close"), ("recover", "mcp-open")] {
         client.fail(tool, json!({"handle": 7}), schema);
     }

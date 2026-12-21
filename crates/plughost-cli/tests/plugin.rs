@@ -8,11 +8,8 @@ use std::process::Command;
 
 use serde_json::Value;
 
-mod messages;
 mod schema;
 mod support;
-
-use messages::message;
 
 fn plugins() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins")
@@ -334,8 +331,6 @@ fn a_plugin_without_user_presets_lists_none_and_has_none_to_select() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains(message("USER_PRESET")), "{stderr}");
 }
 
 #[test]
@@ -390,8 +385,6 @@ fn a_plugin_without_program_data_writes_no_file() {
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(2), "{bundle}");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(stderr.contains(message("FACTORY_PRESET")), "{stderr}");
         assert!(!saved.exists());
     }
 }

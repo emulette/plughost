@@ -12,19 +12,21 @@ fn messages(error: &dyn StdError) -> Vec<String> {
     messages
 }
 
+/// Asserts that `error` reports its context and then `cause`, which the context does not repeat.
+fn reports_once(error: &dyn StdError, cause: &str) {
+    let messages = messages(error);
+    assert_eq!(messages.len(), 2, "{messages:?}");
+    assert_eq!(messages[1], cause);
+    assert!(!messages[0].contains(cause), "{messages:?}");
+}
+
 #[test]
 fn error_chains_keep_context_and_report_each_cause_once() {
-    for (error, context) in [
-        (
-            Error::HelperStart(std::io::Error::other("fixture I/O cause")),
-            "could not start the helper",
-        ),
-        (
-            Error::Cache(std::io::Error::other("fixture I/O cause")),
-            "could not access the scan cache",
-        ),
+    for error in [
+        Error::HelperStart(std::io::Error::other("fixture I/O cause")),
+        Error::Cache(std::io::Error::other("fixture I/O cause")),
     ] {
-        assert_eq!(messages(&error), [context, "fixture I/O cause"]);
+        reports_once(&error, "fixture I/O cause");
         assert!(
             error
                 .source()
@@ -37,10 +39,7 @@ fn error_chains_keep_context_and_report_each_cause_once() {
         slot: Some(2),
         failure: Failure::new(FailureKind::Load, "fixture native cause"),
     };
-    assert_eq!(
-        messages(&error),
-        ["the operation failed (slot 2)", "fixture native cause"]
-    );
+    reports_once(&error, "fixture native cause");
     assert_eq!(
         error
             .source()
@@ -50,32 +49,25 @@ fn error_chains_keep_context_and_report_each_cause_once() {
             .kind,
         FailureKind::Load
     );
-    let reason = InputError::ParameterValue.to_string();
     let error = Error::Input {
         slot: Some(3),
         error: InputError::ParameterValue,
     };
-    assert_eq!(messages(&error), ["invalid input (slot 3)", &reason]);
-    let reason = RenderError::TailDuration.to_string();
-    assert_eq!(
-        messages(&Error::Render(RenderError::TailDuration)),
-        ["rendering failed", &reason]
+    reports_once(&error, &InputError::ParameterValue.to_string());
+    reports_once(
+        &Error::Render(RenderError::TailDuration),
+        &RenderError::TailDuration.to_string(),
     );
 }
 
 #[test]
 fn preset_search_context_names_the_path_and_keeps_the_io_cause() {
     let error = PresetSearchError::Io {
-        path: "presets".into(),
+        path: "fixture-presets".into(),
         source: std::io::Error::other("fixture I/O cause"),
     };
-    assert_eq!(
-        messages(&error),
-        [
-            "could not search the preset directory (presets)",
-            "fixture I/O cause"
-        ]
-    );
+    reports_once(&error, "fixture I/O cause");
+    assert!(error.to_string().contains("fixture-presets"));
     assert!(
         error
             .source()

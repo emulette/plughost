@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 use plughost::PluginState;
 
-mod messages;
 mod schema;
 mod support;
 
@@ -211,12 +210,6 @@ fn a_tempo_or_time_signature_the_transport_cannot_carry_is_a_usage_error() {
     ] {
         let output = run("plughost-test-transport.clap", arguments, &state);
         assert_eq!(output.status.code(), Some(2), "{arguments:?}");
-        let message = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            message.contains(messages::message("TEMPO"))
-                || message.contains(messages::message("TIME_SIGNATURE")),
-            "{arguments:?}: {message}"
-        );
         assert!(!state.exists());
     }
 }

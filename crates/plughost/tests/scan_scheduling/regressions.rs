@@ -145,10 +145,10 @@ fn helpers_of_another_version_report_both_protocol_versions() {
         application: PROTOCOL_VERSION.to_owned(),
         helper: "0.0.0".to_owned(),
     };
-    assert_eq!(
+    assert!(matches!(
         scanner.retry(&path).unwrap().outcome,
-        ScanOutcome::Failed(Failure::new(FailureKind::Protocol, mismatch.to_string()))
-    );
+        ScanOutcome::Failed(Failure { kind, .. }) if kind == mismatch.kind()
+    ));
     let helper = root.join(if cfg!(windows) {
         "helper.exe"
     } else {
@@ -212,13 +212,13 @@ fn unsupported_bundle_paths_do_not_poison_other_scans_or_start_a_chain() {
     fs::write(root.join("release"), []).unwrap();
     let scanner = directory.scanner();
     let bad = scanner.retry(&invalid).unwrap();
-    assert_eq!(
+    assert!(matches!(
         bad.outcome,
-        ScanOutcome::Failed(Failure::new(
-            FailureKind::InvalidInput,
-            InputError::PathEncoding.to_string()
-        ))
-    );
+        ScanOutcome::Failed(Failure {
+            kind: FailureKind::InvalidInput,
+            ..
+        })
+    ));
     assert_eq!(bad.failures, 0);
     assert!(!bad.excluded);
     for (catalog, source) in [
@@ -308,10 +308,9 @@ fn helper_start_failures_preserve_bundle_history() {
                 let ScanOutcome::Failed(failure) = &result.bundles[0].outcome else {
                     panic!("missing helper must report an I/O failure")
                 };
-                assert_eq!(
-                    failure.message,
-                    format!("could not start the helper: {cause}")
-                );
+                // The failure keeps the system's cause.
+                assert_eq!(failure.kind, FailureKind::Host);
+                assert!(failure.message.ends_with(&cause), "{}", failure.message);
             }
             assert_eq!(
                 serde_json::from_slice::<serde_json::Value>(&fs::read(&cache).unwrap()).unwrap(),

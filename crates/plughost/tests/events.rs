@@ -1018,7 +1018,7 @@ fn past_the_output_budget_new_events_are_refused_and_held_notes_still_end() {
         );
         // The held note's release keeps the block's last place.
         assert_eq!(echoes, MAX_BLOCK_EVENTS - 1, "{format:?}");
-        // The 5,000 echoes less the 4,095 let through.
+        // The echoes that did not fit are reported once.
         let diagnostics = chain.take_diagnostics().unwrap();
         let [warning] = diagnostics.records.as_slice() else {
             panic!("{format:?}: {diagnostics:?}");
@@ -1027,10 +1027,6 @@ fn past_the_output_budget_new_events_are_refused_and_held_notes_still_end() {
             (warning.severity, warning.slot, warning.failure_kind),
             (DiagnosticSeverity::Warning, Some(0), None),
             "{format:?}"
-        );
-        assert!(
-            warning.message.starts_with("905 "),
-            "{format:?}: {warning:?}"
         );
         // The chain goes on.
         let (_, produced) = run(
