@@ -28,13 +28,6 @@ use plughost::{
     Timeouts,
 };
 
-/// Says why a test returns without judging, on the standard error itself, which the test harness
-/// does not capture, so that every run shows it.
-pub(crate) fn skipped(why: &str) {
-    use std::io::Write;
-    let _ = writeln!(std::io::stderr(), "skipped: {why}");
-}
-
 pub(crate) fn target() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")
 }

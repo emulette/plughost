@@ -397,13 +397,14 @@ fn a_session_starts_with_the_current_state_and_a_later_one_ends_it() {
 }
 
 #[test]
-#[ignore = "needs helper and delay fixtures and a desktop session; judges only where PLUGHOST_TEST_DISPLAY names another display than the main one"]
+#[ignore = "needs helper and delay fixtures, a desktop session and PLUGHOST_TEST_DISPLAY naming another display than the main one"]
 fn a_dialog_opened_on_another_display_moves_into_the_region() {
-    // SAFETY: CGMainDisplayID takes no argument.
-    if test_display() == unsafe { CGMainDisplayID() } {
-        support::skipped("PLUGHOST_TEST_DISPLAY names no display besides the main one");
-        return;
-    }
+    assert_ne!(
+        test_display(),
+        // SAFETY: CGMainDisplayID takes no argument.
+        unsafe { CGMainDisplayID() },
+        "PLUGHOST_TEST_DISPLAY names no display besides the main one"
+    );
     let _serial = support::editor_test();
     // The editor's dialog opens at the main display's corner, where the application does not
     // read; the helper moves it into the region: to the editor's right where the region has

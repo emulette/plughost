@@ -28,13 +28,15 @@ scripts/verify-macos.sh                              # macOS
 pwsh -NoProfile -File scripts/verify-windows.ps1     # Windows
 ```
 
-Some tests return without judging where what they need is not there, and print `skipped:` and
-why:
+Some tests need what a machine may not have. The verify scripts leave them out where it is
+missing, and print `skipped:` and why:
 
-- On macOS, the test that moves a dialog in from another display needs `PLUGHOST_TEST_DISPLAY` to
-  name a display besides the main one, and the remote sender's session test needs a session
-  display, an active display that is neither built in nor the main one.
-- The `plughost run` tests that play need a default audio output device.
+- On macOS, the test that moves a dialog in from another display runs where
+  `PLUGHOST_TEST_DISPLAY` names a display besides the main one, and the remote sender's session
+  test where `PLUGHOST_TEST_SESSION_DISPLAY=1` says the Mac has a session display, an active
+  display that is neither built in nor the main one.
+- On Windows, the `plughost run` tests that play (`output_device::`) run where there is an active
+  audio output device.
 
 CI runs the verify scripts and the further checks in
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml); run those that a change touches, such as
