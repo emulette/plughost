@@ -42,10 +42,9 @@ for variant in delay crash-in-process hang-in-process crash-on-scan hang-on-scan
     latency-overflow large-state stall-main-thread arrangement-false editor restart-on-activate \
     timers latency-change thread-check start-failure flush-request mpe-ports context-required mapping-probe \
     crash-on-destroy no-factory slow-unload stall-in-process stall-in-state float-mode slow-load reset-failure \
-    meters transport slow-process repaint lying-size block-steps hot dc endless \
-    crash-on-truncated-state resizable refuse-writes unrecoverable block-start-automation \
-    unseeded-noise midi-learn busy-process support-folder square subnormal-cost sleepwalk \
-    slotted-choice faint-steps ringing lfo semantics track-info modulation thread-pool sticky-latency compatibility late-state; do
+    meters transport slow-process repaint hot resizable refuse-writes unrecoverable midi-learn \
+    busy-process support-folder square subnormal-cost sleepwalk lfo semantics track-info modulation \
+    thread-pool compatibility late-state; do
     for extension in vst3 clap; do
         package "$root/target/release/libplughost_test_delay.dylib" "plughost-test-$variant" "$extension"
     done
@@ -99,7 +98,6 @@ cargo build --release --locked -p plughost-test-au --manifest-path "$root/Cargo.
 component plughost-test-au aufx ptau "plughost: test AU"
 component plughost-test-au-crash aufx ptcr "plughost: test AU crash"
 component plughost-test-au-hang aufx pthg "plughost: test AU hang"
-component plughost-test-au-keep aufx ptkp "plughost: test AU keep"
 component plughost-test-au-midi aumi ptmi "plughost: test AU MIDI"
 component plughost-test-au-music aumf ptmf "plughost: test AU music"
 component plughost-test-au-instrument aumu ptin "plughost: test AU instrument"
@@ -132,7 +130,6 @@ package "$root/target/release/libplughost_test_routing.dylib" plughost-test-rout
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-mpe clap
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-strict vst3
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-no-controller vst3
-package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-forgets-bypass vst3
 package "$root/target/release/libplughost_test_routing.dylib" plughost-test-routing-ramps vst3
 
 if [ "${1:-}" = --no-sdk-samples ]; then

@@ -54,12 +54,6 @@ fn strict() -> bool {
     module_stem() == "plughost-test-routing-strict"
 }
 
-/// Whether this copy of the fixture is the `routing-forgets-bypass` bundle, whose states hold its
-/// bypass as off whatever it is.
-pub(super) fn forgets_bypass() -> bool {
-    module_stem() == "plughost-test-routing-forgets-bypass"
-}
-
 /// Whether this copy of the fixture is the `routing-no-controller` bundle, whose component names
 /// no controller class and activates without a connection.
 pub(super) fn no_controller() -> bool {

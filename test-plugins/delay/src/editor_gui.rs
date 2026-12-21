@@ -1,8 +1,7 @@
 //! The CLAP GUI of the `editor` variant's editor, on every platform it has one: an embedded
 //! editor of the platform's API (`editor::API`) and `editor::SIZE`. It claims to be resizable
-//! but accepts only its own size, counting the sizes it accepted and refused; the `lying-size`
-//! variant takes any size and goes on reporting its own, and the `resizable` variant takes any
-//! size and reports it. The platform's file opens the editor's window in the host's.
+//! but accepts only its own size, counting the sizes it accepted and refused; the `resizable`
+//! variant takes any size and reports it. The platform's file opens the editor's window in the host's.
 
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
@@ -69,7 +68,7 @@ impl PluginGuiImpl for MainThread<'_> {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = Some((size.width, size.height));
         }
-        if size == SIZE || matches!(variant, Variant::LyingSize | Variant::Resizable) {
+        if size == SIZE || variant == Variant::Resizable {
             self.shared.accepted_sizes.fetch_add(1, Ordering::Relaxed);
             Ok(())
         } else {

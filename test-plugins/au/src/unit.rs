@@ -753,7 +753,6 @@ unsafe fn process(
     }
     match guard.variant {
         Variant::Working
-        | Variant::KeepsOutOfRange
         | Variant::Midi
         | Variant::Instrument
         | Variant::InstrumentWithoutBypass

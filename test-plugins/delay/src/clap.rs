@@ -67,23 +67,12 @@ const EDITOR_FRAMES: ClapId = ClapId::new(42);
 /// host's parameter value reads.
 const METERS: u32 = 200;
 const VALUE_READS: ClapId = ClapId::new(15);
-/// The `slotted-choice` variant's choice of [`CHOICES`] in eight slots.
-const MODE: ClapId = ClapId::new(15);
-/// The `slotted-choice` variant's choice that ignores writes and stays on its last.
-const IGNORED: ClapId = ClapId::new(16 + crate::SLOTTED_LEVELS);
-/// The highest slot of the `slotted-choice` variant's choices.
-const LAST_SLOT: f64 = 7.0;
 const CHOICES: [&str; 4] = ["A", "B", "C", "D"];
 /// The `late-state` variant's first level its state leaves out; the others follow.
 const UNKEPT: ClapId = ClapId::new(15);
 /// The `late-state` variant's choice, of [`CHOICES`], that its state keeps, after its levels.
 const KEPT: ClapId = ClapId::new(15 + UNKEPT_LEVELS);
 const UNKEPT_LEVELS: u32 = 6;
-
-/// The choice a slot reads as: one past the last reads as the last.
-fn choice(slot: f64) -> f64 {
-    slot.round().clamp(0.0, (CHOICES.len() - 1) as f64)
-}
 static VALUE_READS_SEEN: AtomicU64 = AtomicU64::new(0);
 
 /// The `timers` variant's report of calls for a removed timer.
@@ -130,7 +119,7 @@ impl Plugin for TestPlugin {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         if matches!(
             variant(),
-            Variant::Editor | Variant::Repaint | Variant::LyingSize | Variant::Resizable
+            Variant::Editor | Variant::Repaint | Variant::Resizable
         ) {
             builder.register::<clack_extensions::gui::PluginGui>();
         }
@@ -186,21 +175,13 @@ impl DefaultPluginFactory for TestPlugin {
                 .map(|s| s.map(|s| s.to_bytes().to_vec()).unwrap_or_default()),
             saved_context: AtomicU32::new(0),
             loaded_context: AtomicU32::new(0),
-            tail: AtomicU32::new(if variant() == Variant::Ringing {
-                LATENCY as u32 + crate::RING_SAMPLES
-            } else {
-                0
-            }),
+            tail: AtomicU32::new(0),
             restart_mode: AtomicU32::new(0),
             restart_later: AtomicBool::new(false),
             activated: AtomicBool::new(false),
             probe: AtomicU32::new(0),
             clock: AtomicU64::new(0),
             gain: AtomicU64::new(1.0f64.to_bits()),
-            slotted: std::iter::once(3.0f64)
-                .chain(std::iter::repeat_n(0.5, crate::SLOTTED_LEVELS as usize))
-                .map(|value| AtomicU64::new(value.to_bits()))
-                .collect(),
             late: std::array::from_fn(|_| AtomicU64::new(0)),
             held: Mutex::default(),
             gain_max: AtomicU64::new(1.0f64.to_bits()),
@@ -222,7 +203,6 @@ impl DefaultPluginFactory for TestPlugin {
             preset_pages: AtomicBool::new(false),
             track: Mutex::new(crate::track_info::UNTOLD.to_owned()),
             tasks: crate::thread_pool::Tasks::default(),
-            first_rate: std::sync::OnceLock::new(),
         })
     }
 
@@ -303,10 +283,6 @@ pub struct Shared {
     pub(crate) track: Mutex<String>,
     /// The `thread-pool` variant's tasks.
     pub(crate) tasks: crate::thread_pool::Tasks,
-    /// The sample rate of the instance's first activation, as bits.
-    first_rate: std::sync::OnceLock<u64>,
-    /// The `slotted-choice` variant's mode, as the choice it reads as, and its levels.
-    slotted: Vec<AtomicU64>,
     /// The `late-state` variant's levels, then its kept choice.
     late: [AtomicU64; UNKEPT_LEVELS as usize + 1],
     /// The audio the `noop-reset` variant held as it deactivated.
@@ -379,19 +355,6 @@ impl Shared {
             {
                 self.late[(id.get() - UNKEPT.get()) as usize]
                     .store(change.value().to_bits(), Ordering::Relaxed);
-            }
-            if let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event()
-                && variant() == Variant::SlottedChoice
-                && let Some(id) = change.param_id()
-                && (MODE.get()..IGNORED.get()).contains(&id.get())
-            {
-                let value = if id == MODE {
-                    choice(change.value())
-                } else {
-                    change.value()
-                };
-                self.slotted[(id.get() - MODE.get()) as usize]
-                    .store(value.to_bits(), Ordering::Relaxed);
             }
         }
     }
@@ -516,7 +479,6 @@ impl PluginMainThreadParams for MainThread<'_> {
             + 3 * u32::from(variant() == Variant::Timers)
             + 5 * u32::from(variant() == Variant::ThreadCheck)
             + (1 + METERS) * u32::from(variant() == Variant::Meters)
-            + (2 + crate::SLOTTED_LEVELS) * u32::from(variant() == Variant::SlottedChoice)
             + (UNKEPT_LEVELS + 1) * u32::from(variant() == Variant::LateState)
     }
 
@@ -543,40 +505,6 @@ impl PluginMainThreadParams for MainThread<'_> {
                 max_value: (CHOICES.len() - 1) as f64,
                 default_value: 0.0,
             }),
-            15 if variant() == Variant::SlottedChoice => info.set(&ParamInfo {
-                id: MODE,
-                flags: ParamInfoFlags::IS_STEPPED | ParamInfoFlags::IS_AUTOMATABLE,
-                cookie: Cookie::empty(),
-                name: b"Mode",
-                module: b"",
-                min_value: 0.0,
-                max_value: LAST_SLOT,
-                default_value: 3.0,
-            }),
-            16.. if variant() == Variant::SlottedChoice && index < IGNORED.get() => {
-                info.set(&ParamInfo {
-                    id: ClapId::new(index),
-                    flags: ParamInfoFlags::IS_AUTOMATABLE,
-                    cookie: Cookie::empty(),
-                    name: b"Level",
-                    module: b"",
-                    min_value: 0.0,
-                    max_value: 1.0,
-                    default_value: 0.5,
-                });
-            }
-            _ if variant() == Variant::SlottedChoice && index == IGNORED.get() => {
-                info.set(&ParamInfo {
-                    id: IGNORED,
-                    flags: ParamInfoFlags::IS_STEPPED | ParamInfoFlags::IS_AUTOMATABLE,
-                    cookie: Cookie::empty(),
-                    name: b"Ignored",
-                    module: b"",
-                    min_value: 0.0,
-                    max_value: LAST_SLOT,
-                    default_value: 3.0,
-                });
-            }
             15 if variant() == Variant::Meters => info.set(&ParamInfo {
                 id: VALUE_READS,
                 flags: ParamInfoFlags::IS_READONLY | ParamInfoFlags::IS_STEPPED,
@@ -858,15 +786,6 @@ impl PluginMainThreadParams for MainThread<'_> {
                 self.shared.late[(id.get() - UNKEPT.get()) as usize].load(Ordering::Relaxed),
             ));
         }
-        if variant() == Variant::SlottedChoice && (MODE.get()..=IGNORED.get()).contains(&id.get()) {
-            return Some(if id == IGNORED {
-                3.0
-            } else {
-                f64::from_bits(
-                    self.shared.slotted[(id.get() - MODE.get()) as usize].load(Ordering::Relaxed),
-                )
-            });
-        }
         if variant() == Variant::Meters {
             let reads = VALUE_READS_SEEN.fetch_add(1, Ordering::Relaxed) + 1;
             if id == VALUE_READS {
@@ -1009,9 +928,6 @@ impl PluginMainThreadParams for MainThread<'_> {
         if variant() == Variant::ThreadPool {
             return writer.write_str(self.shared.tasks.runner());
         }
-        if variant() == Variant::SlottedChoice && (id == MODE || id == IGNORED) {
-            return writer.write_str(CHOICES[choice(value) as usize]);
-        }
         if id.get() == 14 {
             return write!(writer, "Item {}", value as i64);
         }
@@ -1129,11 +1045,7 @@ impl PluginStateImpl for MainThread<'_> {
             return Err(PluginError::Message(crate::errors::UNRECOVERABLE_STATE));
         }
         let mut bytes = [0; 8];
-        let read = input.read_exact(&mut bytes);
-        if read.is_err() && variant() == Variant::CrashOnTruncatedState {
-            crate::fail();
-        }
-        read?;
+        input.read_exact(&mut bytes)?;
         if variant() == Variant::LateState {
             let mut kept = [0; 8];
             input.read_exact(&mut kept)?;
@@ -1182,8 +1094,6 @@ pub struct Processor<'a> {
     start_attempted: bool,
     /// The `subnormal-cost` variant's decaying level of its input.
     level: f32,
-    /// The `ringing` variant's last output of each channel.
-    rings: [f32; 2],
     /// The frames the `lfo` variant processed, which set its LFO's phase.
     lfo_frames: u64,
     /// The `modulation` variant's modulation of its gain, which lasts until the next one.
@@ -1205,15 +1115,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
             return Err(PluginError::Message(crate::errors::REACTIVATE_STATE));
         }
         let restart_mode = shared.restart_mode.load(Ordering::Relaxed);
-        // The `sticky-latency` variant keeps the rate it first activated at for its latency.
-        let first_rate = shared
-            .first_rate
-            .get_or_init(|| config.sample_rate.to_bits());
-        let rate = if variant() == Variant::StickyLatency {
-            f64::from_bits(*first_rate)
-        } else {
-            config.sample_rate
-        };
+        let rate = config.sample_rate;
         let latency = if variant() == Variant::Lfo {
             0
         } else {
@@ -1239,7 +1141,6 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
         }
         Ok(Processor {
             level: 0.0,
-            rings: [0.0; 2],
             lfo_frames: 0,
             modulation: 0.0,
             start_attempted: false,
@@ -1329,12 +1230,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
             if let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event()
                 && change.param_id() == Some(GAIN)
             {
-                // The `block-start-automation` variant takes a change from the start of its block.
-                let from = if variant() == Variant::BlockStartAutomation {
-                    0
-                } else {
-                    change.header().time() as usize
-                };
+                let from = change.header().time() as usize;
                 gain = change.value();
                 gains[from..].fill((gain + self.modulation) as f32);
             }
@@ -1366,19 +1262,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 );
             }
         }
-        // The `block-steps` and `faint-steps` variants' gain steps at every block boundary.
-        static BLOCKS: AtomicU32 = AtomicU32::new(0);
-        let step = match variant() {
-            Variant::BlockSteps | Variant::FaintSteps
-                if !BLOCKS.fetch_add(1, Ordering::Relaxed).is_multiple_of(2) =>
-            {
-                1.0
-            }
-            Variant::BlockSteps => crate::BLOCK_STEP,
-            Variant::FaintSteps => crate::FAINT_STEP,
-            _ => 1.0,
-        };
-        // The `endless` and `sleepwalk` variants' hum, counted in samples from their first block.
+        // The `sleepwalk` variant's hum, counted in samples from its first block.
         static HUMMED: AtomicU64 = AtomicU64::new(0);
         let hummed = HUMMED.fetch_add(count, Ordering::Relaxed);
         // The blocks the `sleepwalk` variant processed, whose parity picks its process status.
@@ -1389,11 +1273,8 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
             let Some(channels) = port.channels()?.into_f32() else {
                 continue;
             };
-            for (channel, ((pair, line), ring)) in channels
-                .into_iter()
-                .zip(self.lines.iter_mut())
-                .zip(self.rings.iter_mut())
-                .enumerate()
+            for (channel, (pair, line)) in
+                channels.into_iter().zip(self.lines.iter_mut()).enumerate()
             {
                 let mut index = 0;
                 let probe = self.shared.probe.load(Ordering::Relaxed) != 0;
@@ -1448,22 +1329,15 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                     line.push_back(sample);
                     let out = line.pop_front().unwrap_or_default() * gain;
                     match variant() {
-                        Variant::BlockSteps | Variant::FaintSteps => out * step,
                         Variant::Hot => out * crate::HOT_GAIN,
-                        Variant::Dc => out + crate::DC_OFFSET,
-                        Variant::Endless | Variant::Sleepwalk => {
+                        Variant::Sleepwalk => {
                             out + crate::HUM_LEVEL * (hum * std::f64::consts::TAU).sin() as f32
                         }
-                        Variant::UnseededNoise => out + crate::NOISE_LEVEL * noise(),
                         Variant::Square => out * out,
                         Variant::Lfo => {
                             let phase =
                                 (lfo_frames + index as u64 - 1) as f64 * crate::LFO_RATE / rate;
                             out * (1.0 + 0.5 * (phase * std::f64::consts::TAU).sin() as f32)
-                        }
-                        Variant::Ringing => {
-                            *ring = out + crate::RING_FEEDBACK * *ring;
-                            *ring
                         }
                         _ => out,
                     }
@@ -1529,28 +1403,8 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 line.iter_mut().for_each(|sample| *sample = 0.0);
             }
             self.level = 0.0;
-            self.rings = [0.0; 2];
         }
     }
-}
-
-/// The `unseeded-noise` variant's noise, uniform in -1 to 1, from one generator for the process,
-/// which reset leaves running.
-fn noise() -> f32 {
-    use std::hash::{BuildHasher, Hasher};
-    static STATE: AtomicU64 = AtomicU64::new(0);
-    let mut state = STATE.load(Ordering::Relaxed);
-    if state == 0 {
-        state = std::collections::hash_map::RandomState::new()
-            .build_hasher()
-            .finish()
-            | 1;
-    }
-    state ^= state << 13;
-    state ^= state >> 7;
-    state ^= state << 17;
-    STATE.store(state, Ordering::Relaxed);
-    (state >> 40) as f32 / (1u32 << 23) as f32 - 1.0
 }
 
 impl Processor<'_> {

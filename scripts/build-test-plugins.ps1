@@ -13,7 +13,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 
 # One binary; the plugin picks its variant from the name of the module the host loads.
 Invoke-Cargo build --release --locked -p plughost-test-delay --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
-foreach ($variant in @('delay', 'crash-in-process', 'hang-in-process', 'crash-on-scan', 'hang-on-scan', 'noop-reset', 'latency-overflow', 'large-state', 'stall-main-thread', 'arrangement-false', 'editor', 'restart-on-activate', 'timers', 'latency-change', 'thread-check', 'start-failure', 'flush-request', 'mpe-ports', 'context-required', 'mapping-probe', 'crash-on-destroy', 'no-factory', 'slow-unload', 'stall-in-process', 'stall-in-state', 'float-mode', 'slow-load', 'reset-failure', 'meters', 'transport', 'slow-process', 'repaint', 'lying-size', 'block-steps', 'hot', 'dc', 'endless', 'crash-on-truncated-state', 'resizable', 'refuse-writes', 'unrecoverable', 'block-start-automation', 'unseeded-noise', 'midi-learn', 'busy-process', 'support-folder', 'square', 'subnormal-cost', 'sleepwalk', 'slotted-choice', 'faint-steps', 'ringing', 'lfo', 'semantics', 'track-info', 'modulation', 'thread-pool', 'sticky-latency', 'compatibility', 'late-state')) {
+foreach ($variant in @('delay', 'crash-in-process', 'hang-in-process', 'crash-on-scan', 'hang-on-scan', 'noop-reset', 'latency-overflow', 'large-state', 'stall-main-thread', 'arrangement-false', 'editor', 'restart-on-activate', 'timers', 'latency-change', 'thread-check', 'start-failure', 'flush-request', 'mpe-ports', 'context-required', 'mapping-probe', 'crash-on-destroy', 'no-factory', 'slow-unload', 'stall-in-process', 'stall-in-state', 'float-mode', 'slow-load', 'reset-failure', 'meters', 'transport', 'slow-process', 'repaint', 'hot', 'resizable', 'refuse-writes', 'unrecoverable', 'midi-learn', 'busy-process', 'support-folder', 'square', 'subnormal-cost', 'sleepwalk', 'lfo', 'semantics', 'track-info', 'modulation', 'thread-pool', 'compatibility', 'late-state')) {
     foreach ($extension in @('vst3', 'clap')) {
         Copy-Item -LiteralPath "$root/target/release/plughost_test_delay.dll" -Destination "$out/plughost-test-$variant.$extension"
     }
@@ -40,7 +40,6 @@ Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destina
 Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destination "$out/plughost-test-routing-mpe.clap"
 Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destination "$out/plughost-test-routing-strict.vst3"
 Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destination "$out/plughost-test-routing-no-controller.vst3"
-Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destination "$out/plughost-test-routing-forgets-bypass.vst3"
 Copy-Item -LiteralPath "$root/target/release/plughost_test_routing.dll" -Destination "$out/plughost-test-routing-ramps.vst3"
 
 $vst3sdk = "$root/.vst3sdk"

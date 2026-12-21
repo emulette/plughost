@@ -40,38 +40,27 @@ pub enum Variant {
     Transport,
     SlowProcess,
     Repaint,
-    LyingSize,
-    BlockSteps,
     Hot,
-    Dc,
-    Endless,
-    CrashOnTruncatedState,
     Resizable,
     RefuseWrites,
     Unrecoverable,
-    BlockStartAutomation,
-    UnseededNoise,
     MidiLearn,
     BusyProcess,
     SupportFolder,
     Square,
     SubnormalCost,
     Sleepwalk,
-    SlottedChoice,
-    FaintSteps,
-    Ringing,
     Lfo,
     Semantics,
     TrackInfo,
     Modulation,
     ThreadPool,
-    StickyLatency,
     Compatibility,
     LateState,
 }
 
 /// Module file name (without extension), class ID suffix, and plugin name of each variant.
-const VARIANTS: [(Variant, &str, u32, &str); 60] = [
+const VARIANTS: [(Variant, &str, u32, &str); 49] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -265,40 +254,10 @@ const VARIANTS: [(Variant, &str, u32, &str); 60] = [
         "plughost test repaint",
     ),
     (
-        Variant::LyingSize,
-        "plughost-test-lying-size",
-        0x79000021,
-        "plughost test lying size",
-    ),
-    (
-        Variant::BlockSteps,
-        "plughost-test-block-steps",
-        0x79000022,
-        "plughost test block steps",
-    ),
-    (
         Variant::Hot,
         "plughost-test-hot",
         0x79000023,
         "plughost test hot",
-    ),
-    (
-        Variant::Dc,
-        "plughost-test-dc",
-        0x79000024,
-        "plughost test dc",
-    ),
-    (
-        Variant::Endless,
-        "plughost-test-endless",
-        0x79000025,
-        "plughost test endless",
-    ),
-    (
-        Variant::CrashOnTruncatedState,
-        "plughost-test-crash-on-truncated-state",
-        0x79000026,
-        "plughost test crash on truncated state",
     ),
     (
         Variant::Resizable,
@@ -317,18 +276,6 @@ const VARIANTS: [(Variant, &str, u32, &str); 60] = [
         "plughost-test-unrecoverable",
         0x79000029,
         "plughost test unrecoverable",
-    ),
-    (
-        Variant::BlockStartAutomation,
-        "plughost-test-block-start-automation",
-        0x7900002A,
-        "plughost test block start automation",
-    ),
-    (
-        Variant::UnseededNoise,
-        "plughost-test-unseeded-noise",
-        0x7900002B,
-        "plughost test unseeded noise",
     ),
     (
         Variant::MidiLearn,
@@ -367,24 +314,6 @@ const VARIANTS: [(Variant, &str, u32, &str); 60] = [
         "plughost test sleepwalk",
     ),
     (
-        Variant::SlottedChoice,
-        "plughost-test-slotted-choice",
-        0x79000032,
-        "plughost test slotted choice",
-    ),
-    (
-        Variant::FaintSteps,
-        "plughost-test-faint-steps",
-        0x79000033,
-        "plughost test faint steps",
-    ),
-    (
-        Variant::Ringing,
-        "plughost-test-ringing",
-        0x79000034,
-        "plughost test ringing",
-    ),
-    (
         Variant::Lfo,
         "plughost-test-lfo",
         0x79000035,
@@ -413,12 +342,6 @@ const VARIANTS: [(Variant, &str, u32, &str); 60] = [
         "plughost-test-thread-pool",
         0x79000039,
         "plughost test thread pool",
-    ),
-    (
-        Variant::StickyLatency,
-        "plughost-test-sticky-latency",
-        0x7900003A,
-        "plughost test sticky latency",
     ),
     (
         Variant::Compatibility,

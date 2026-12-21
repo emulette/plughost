@@ -12,8 +12,7 @@ use objc2_core_foundation::{
     CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType, ConcreteType,
 };
 
-use crate::Variant;
-use crate::unit::{GAIN, LATENCY, MAX_LATENCY, OsStatus, State, notify};
+use crate::unit::{GAIN, LATENCY, OsStatus, State, notify};
 
 const VERSION: i32 = 0;
 
@@ -88,14 +87,6 @@ pub(crate) fn restore(mut state: MutexGuard<'_, State>, plist: *const c_void) ->
     let Some(name) = value::<CFString>(dictionary, "name").map(CFString::to_string) else {
         return kAudioUnitErr_InvalidPropertyValue;
     };
-    if state.variant == Variant::KeepsOutOfRange
-        && !((0.0..=2.0).contains(&gain) && (0.0..=MAX_LATENCY as f32).contains(&latency))
-    {
-        // Taken as it is, without a refusal; the delay stays within its range as it processes.
-        state.gain = gain;
-        state.latency = latency;
-        return 0;
-    }
     let changed = match (state.set(GAIN, gain), state.set(LATENCY, latency)) {
         (Ok(_), Ok(changed)) => changed,
         (Err(status), _) | (_, Err(status)) => return status,

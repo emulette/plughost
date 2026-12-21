@@ -36,21 +36,13 @@
 //! longer than a realtime quantum. On macOS, `repaint` gives the CLAP side the `editor` variant's
 //! editor, which presents a frame through a Metal layer at every frame of the display while a
 //! drawable is free, and saves after the gain how many frames were due, the seconds since the
-//! first, and how many it presented. `lying-size` gives the CLAP side the same editor, which takes
-//! any size the host sets and goes on reporting its own; `resizable` gives it the same editor,
-//! which takes any size and reports it. The CLAP side of `block-steps` lowers its gain by
-//! [`BLOCK_STEP`] in every other block, so its output depends on the block sizes; `hot` raises its
-//! gain by [`HOT_GAIN`]; `dc` adds [`DC_OFFSET`]; `endless` adds a hum of [`HUM_LEVEL`] whether or
-//! not there is input; and `crash-on-truncated-state` crashes on a state too short to hold the
-//! gain. `refuse-writes` makes the VST3 controller answer `kResultFalse` to every
+//! first, and how many it presented. `resizable` gives the CLAP side the same editor, which takes
+//! any size and reports it. The CLAP side of `hot` raises its gain by [`HOT_GAIN`].
+//! `refuse-writes` makes the VST3 controller answer `kResultFalse` to every
 //! `setParamNormalized`, as some commercial plugins do, and take changes only through the
 //! processor. `unrecoverable` makes the CLAP side crash in every state save after its first and
 //! refuse every state it is given to restore, so a helper that saved it once dies at the next
-//! save and none can take its place from that state. The CLAP side of `block-start-automation`
-//! takes each gain change from the start of the block that holds it, so its output depends on the
-//! block sizes only while the gain changes within blocks. The CLAP side of `unseeded-noise` adds
-//! noise of [`NOISE_LEVEL`] from a generator seeded from the process's random hasher keys and
-//! never seeded again, so no two renders are the same, reset or not. The VST3 side of
+//! save and none can take its place from that state. The VST3 side of
 //! `midi-learn` also implements `IMidiLearn` and saves the live MIDI controllers it was given as
 //! its controller state. `busy-process` makes the CLAP side spin for
 //! [`BUSY_FOR`] in every process call, without sleeping, so that each block takes that long to
@@ -59,14 +51,8 @@
 //! keeps a level of its input that decays by [`SUBNORMAL_DECAY`] a sample, which after the input
 //! ends stays at a subnormal number unless those are flushed to zero, and spins for
 //! [`SUBNORMAL_COST`] in each process call while it does. The CLAP side of `sleepwalk` has no tail
-//! extension and adds the `endless` hum, returning `CLAP_PROCESS_SLEEP` and `CLAP_PROCESS_TAIL` in
-//! turn. The CLAP side of `slotted-choice` adds a choice of four in eight slots, which reads a slot
-//! past the last choice as the last, [`SLOTTED_LEVELS`] levels, and then a choice that ignores
-//! writes and stays on its last. `faint-steps` lowers the gain as `block-steps` does, by
-//! [`FAINT_STEP`], within what float rounding amplified by a recursive path can make. The CLAP
-//! side of `ringing` feeds its output back at [`RING_FEEDBACK`], as a reverb rings on, and reports
-//! a tail of its latency and the [`RING_SAMPLES`] in which the ringing falls 60 dB. The CLAP side
-//! of `lfo` has no latency and moves its gain with an LFO at [`LFO_RATE`], whose phase reset leaves
+//! extension and adds a hum of [`HUM_LEVEL`] whether or not there is input, returning
+//! `CLAP_PROCESS_SLEEP` and `CLAP_PROCESS_TAIL` in turn. The CLAP side of `lfo` has no latency and moves its gain with an LFO at [`LFO_RATE`], whose phase reset leaves
 //! running. `compatibility` lists the classes it replaces and remaps a parameter of one, as the
 //! `compatibility` module says. The CLAP side of `late-state` restores no gain from its state, and
 //! adds six levels its state leaves out and then a choice its state keeps, so that the one parameter
@@ -147,25 +133,13 @@ pub const BUSY_FOR: std::time::Duration = std::time::Duration::from_millis(1);
 /// call while its level is subnormal.
 pub const SUBNORMAL_DECAY: f32 = 0.999;
 pub const SUBNORMAL_COST: std::time::Duration = std::time::Duration::from_millis(2);
-/// The gain the `block-steps` variant's CLAP side applies in every other block.
-pub const BLOCK_STEP: f32 = 0.99;
-pub const FAINT_STEP: f32 = 1.0 - 1.0 / 65_536.0;
-pub const RING_FEEDBACK: f32 = 0.999;
-/// The fewest samples in which [`RING_FEEDBACK`] falls 60 dB: 0.999^6905 < 1e-3.
-pub const RING_SAMPLES: u32 = 6_905;
 /// The `lfo` variant's LFO, in Hz, which moves its gain between 0.5 and 1.5.
 pub const LFO_RATE: f64 = 1.0;
-/// The gain the `hot` variant's CLAP side adds, which takes the test tones above +24 dBFS.
+/// The gain the `hot` variant's CLAP side adds, which makes it sound unlike the delay.
 pub const HOT_GAIN: f32 = 100.0;
-/// The offset the `dc` variant's CLAP side adds to every sample.
-pub const DC_OFFSET: f32 = 0.05;
-/// The pitch and level of the hum the `endless` variant's CLAP side adds, input or not.
+/// The pitch and level of the hum the `sleepwalk` variant's CLAP side adds, input or not.
 pub const HUM_PITCH: f64 = 50.0;
 pub const HUM_LEVEL: f32 = 1e-3;
-/// The peak of the noise the `unseeded-noise` variant's CLAP side adds, input or not.
-pub const NOISE_LEVEL: f32 = 1e-3;
-/// The continuous parameters of the `slotted-choice` variant, between its two choices.
-pub const SLOTTED_LEVELS: u32 = 40;
 
 /// VST3 parameters: the output gain, the state type the last restored state was marked with
 /// (read-only; see [`STATE_TYPES`]), and the MIDI controller mapped to the gain (0: volume, 1:
@@ -221,10 +195,7 @@ fn class_id() -> TUID {
 fn fail() {
     if matches!(
         variant(),
-        Variant::CrashInProcess
-            | Variant::CrashOnScan
-            | Variant::CrashOnTruncatedState
-            | Variant::Unrecoverable
+        Variant::CrashInProcess | Variant::CrashOnScan | Variant::Unrecoverable
     ) {
         std::process::abort();
     }
