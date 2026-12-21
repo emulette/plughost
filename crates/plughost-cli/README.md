@@ -670,7 +670,7 @@ The session tools keep plugins open between calls:
 
 | Tool | Does |
 | --- | --- |
-| `open` | Opens a plugin, prepared at 48 kHz, from the arguments that pick it: the target, `--class`, `--chain` for a chain definition, `--folder` and `--cache`; it also takes `--slot`, which has no effect but that a slot the definition lacks is an error. Returns its `handle` and the class of each slot. At most 8 are open or being opened at once |
+| `open` | Opens a plugin, prepared at 48 kHz, from the arguments that pick it: the target, `--class`, `--chain` for a chain definition, `--folder` and `--cache`. Returns its `handle` and the class of each slot. At most 8 are open or being opened at once |
 | `close` | Closes a handle's chain once the calls on it that started before have ended |
 | `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`), write values (`set`) and find the parameters that take the place of a replaced class's (`compatible`); restore (`load`) and save (`save`) state files, both of the `purpose` state, `project` by default, or `preset`; select a factory preset (`factory`) or a user preset (`user`), import and export native preset files, and load and save the data of the factory program `program` (`load_program`, `save_program`); save a picture of the editor (`out`, and `wait`, which applies only when the editor is closed and opens for the picture). Without `handle`, they run the command with its `arguments` and take no other field; a call that mixes the two is refused |
 | `edit` | Opens (`open: true`) or closes a slot's editor, for someone to look at and operate |

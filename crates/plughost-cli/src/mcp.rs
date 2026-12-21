@@ -28,7 +28,7 @@ use crate::errors::{
     STATE_RESTORE,
 };
 use crate::json::{self, Class, Output};
-use crate::open::Plugin;
+use crate::open::Selection;
 use crate::params::{self, Address, Setting};
 use crate::state::Purpose;
 use crate::{Cli, Exit, ToolError, execute, preset, screenshot, state};
@@ -322,7 +322,7 @@ pub struct Edited {
 #[command(no_binary_name = true)]
 struct OpenArguments {
     #[command(flatten)]
-    plugin: Plugin,
+    plugin: Selection,
 }
 
 /// The tool result of a body or a failure, in the frame of `output`.
@@ -714,7 +714,7 @@ fn open(
 fn session(helper: &Path, arguments: Vec<String>) -> Result<Session, ToolError> {
     let arguments =
         OpenArguments::try_parse_from(arguments).map_err(|error| arguments_error(&error))?;
-    let found = arguments.plugin.find(helper)?;
+    let found = arguments.plugin.find(helper, None)?;
     let classes = found.classes().to_vec();
     let mut opened = found.open(helper, None, &[])?;
     opened.prepare(RATE)?;

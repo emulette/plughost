@@ -591,7 +591,8 @@ pub fn analyze(
     out: &mut dyn Write,
 ) -> Result<Exit, ToolError> {
     let plugin = &arguments.plugin;
-    let named = plugin.target.is_some() || plugin.chain.is_some();
+    let selection = &plugin.selection;
+    let named = selection.target.is_some() || selection.chain.is_some();
     if !named {
         if arguments.aliasing || arguments.silence {
             return Err(ToolError::message(MEASURE_WITHOUT_PLUGIN.to_owned()));
@@ -599,10 +600,10 @@ pub fn analyze(
         if arguments.file.is_none() {
             return Err(ToolError::message(ANALYZE_NOTHING.to_owned()));
         }
-        if plugin.class.is_some() {
+        if selection.class.is_some() {
             return Err(ToolError::message(FOLDERS_WITHOUT_PLUGIN.to_owned()));
         }
-        plugin.folders.unused(FOLDERS_WITHOUT_PLUGIN)?;
+        selection.folders.unused(FOLDERS_WITHOUT_PLUGIN)?;
     }
     let analysis = analysis(
         helper,

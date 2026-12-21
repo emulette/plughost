@@ -22,9 +22,9 @@ use crate::target::{Dialogs, Discovery, Target, discover};
 /// The largest block a chain is prepared for.
 pub const BLOCK: usize = 1024;
 
-/// A class of a target, or a slot of a chain definition.
+/// A class of a target, or a chain definition.
 #[derive(clap::Args, Clone, Debug)]
-pub struct Plugin {
+pub struct Selection {
     /// A `.vst3`, `.clap`, or `.component` bundle, or `au:<class ID>` for a registered Audio Unit
     pub target: Option<Target>,
     /// Open the class with this ID; the first class otherwise
@@ -33,6 +33,15 @@ pub struct Plugin {
     /// Open this chain definition instead of a target, its plugins found in the scan cache
     #[arg(long, value_name = "FILE", conflicts_with = "target")]
     pub chain: Option<PathBuf>,
+    #[command(flatten)]
+    pub folders: Folders,
+}
+
+/// A class of a target, or a slot of a chain definition.
+#[derive(clap::Args, Clone, Debug)]
+pub struct Plugin {
+    #[command(flatten)]
+    pub selection: Selection,
     /// The slot of the chain definition to work on, counting from 0; 0 by default
     #[arg(
         long,
@@ -41,8 +50,6 @@ pub struct Plugin {
         conflicts_with = "target"
     )]
     pub slot: Option<usize>,
-    #[command(flatten)]
-    pub folders: Folders,
 }
 
 /// A chain definition read from a file.
@@ -197,11 +204,18 @@ impl Plugin {
     /// Finds the plugin: scans the target, or reads the chain definition and finds its plugins
     /// in the scan cache.
     pub fn find(&self, helper: &Path) -> Result<Found, ToolError> {
+        self.selection.find(helper, self.slot)
+    }
+}
+
+impl Selection {
+    /// As [`Plugin::find`], with the chain definition's `slot`, 0 when `None`.
+    pub fn find(&self, helper: &Path, slot: Option<usize>) -> Result<Found, ToolError> {
         match (&self.chain, &self.target) {
             (Some(path), _) => {
                 let chain = ChainDefinition::read(path)
                     .map_err(|error| ToolError::new(CHAIN_FILE, &error))?;
-                let slot = self.slot.unwrap_or(0);
+                let slot = slot.unwrap_or(0);
                 if slot >= chain.slots.len() {
                     return Err(ToolError::message(format!(
                         "{NO_SLOT} {slot} {SLOTS_IT_HAS} {}",
