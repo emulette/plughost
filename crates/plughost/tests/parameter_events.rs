@@ -165,11 +165,7 @@ fn a_flood_of_meter_values_does_not_make_the_helper_read_the_parameters_again() 
     // 200 meters report their values every block; small blocks come many times between two
     // helper ticks. The fixture counts the parameter value reads it serves.
     const VALUE_READS: u64 = 15;
-    let mut chain = support::spawn(&[support::fixture(
-        PluginFormat::Clap,
-        "plughost-test-meters",
-        "com.studio.plughost.test-delay.7900001d",
-    )]);
+    let mut chain = support::spawn(&[support::delay_variant(PluginFormat::Clap, "meters")]);
     support::prepare(&mut chain);
     let reads = |chain: &mut Chain| {
         let (_, value) = chain

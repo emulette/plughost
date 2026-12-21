@@ -89,7 +89,7 @@ fn flushing_host_edits_to_an_active_plugin_allocates_nothing_on_its_audio_thread
     let path = support::test_plugin("plughost-test-delay.clap");
     let mut plugin = Plugin::new(
         &support::clap_entry(&path),
-        "com.studio.plughost.test-delay.79000001",
+        &support::delay_variant("delay").clap_id(),
         &HostIdentity::default(),
     )
     .unwrap();

@@ -79,7 +79,7 @@ static VALUE_READS_SEEN: AtomicU64 = AtomicU64::new(0);
 const REMOVED_TIMER_CALLS: ClapId = ClapId::new(15);
 
 fn id() -> String {
-    format!("com.studio.plughost.test-delay.{:x}", variant().id())
+    variant().clap_id()
 }
 
 pub struct TestPlugin;

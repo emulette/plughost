@@ -34,7 +34,7 @@ fn clap_flush_reports_native_gestures_dirty_and_parameter_rescans() {
     let _serial = support::serial();
     let mut plugin = plughost_formats::clap::Plugin::new(
         &support::clap_entry(&bundle("clap")),
-        "com.studio.plughost.test-delay.79000001",
+        &support::delay_variant("delay").clap_id(),
         &HostIdentity::default(),
     )
     .unwrap();
@@ -86,7 +86,7 @@ fn clap_native_edits_come_as_a_gesture_in_order() {
     let _serial = support::serial();
     let mut plugin = plughost_formats::clap::Plugin::new(
         &support::clap_entry(&bundle("clap")),
-        "com.studio.plughost.test-delay.79000001",
+        &support::delay_variant("delay").clap_id(),
         &HostIdentity::default(),
     )
     .unwrap();
@@ -128,7 +128,7 @@ fn clap_latency_announcements_are_recorded() {
     let _serial = support::serial();
     let mut plugin = plughost_formats::clap::Plugin::new(
         &support::clap_entry(&bundle("clap")),
-        "com.studio.plughost.test-delay.79000001",
+        &support::delay_variant("delay").clap_id(),
         &HostIdentity::default(),
     )
     .unwrap();

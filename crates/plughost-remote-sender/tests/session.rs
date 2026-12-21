@@ -29,9 +29,15 @@ use webrtc::peer_connection::{
     PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCIceGatheringState,
 };
 
+mod delay {
+    #![allow(
+        dead_code,
+        reason = "this test loads one of the delay fixture's variants"
+    )]
+    include!("../../../test-plugins/delay/variants.rs");
+}
+
 const KEY: &str = "management key";
-/// The delay fixture's editor variant, a CLAP plugin with a 240 by 120 editor.
-const EDITOR_CLAP: &str = "com.studio.plughost.test-delay.7900000b";
 const LOOPBACK: [u8; 4] = [127, 0, 0, 1];
 /// How long the test waits for anything the session sends.
 const WAIT: Duration = Duration::from_secs(20);
@@ -277,11 +283,13 @@ fn skipped(why: &str) {
 #[ignore = "opens a session on a session display, where there is one, and needs screen recording, the helper and the \
             test plugins"]
 async fn a_viewer_sees_hears_and_works_a_session_the_application_opened_and_stores() {
+    // The delay fixture's editor variant, a CLAP plugin with a 240 by 120 editor.
+    let editor_clap = delay::Variant::Editor.clap_id();
     let editor = PluginRef::clap(
         target().join("test-plugins/plughost-test-editor.clap"),
-        EDITOR_CLAP,
+        &editor_clap,
     );
-    let plugin = PluginId::new(PluginFormat::Clap, EDITOR_CLAP);
+    let plugin = PluginId::new(PluginFormat::Clap, &editor_clap);
     let panels = tempfile::tempdir().expect("a panel folder");
     let mut config = SenderConfig::new(
         target().join("helper/PlughostHelper.app/Contents/MacOS/plughost-helper"),

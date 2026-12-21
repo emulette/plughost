@@ -72,16 +72,19 @@ pub fn fixture(format: PluginFormat, name: &str, class_id: &str) -> PluginRef {
     }
 }
 
-include!("../../../../test-plugins/delay/class.rs");
+mod delay {
+    include!("../../../../test-plugins/delay/variants.rs");
+}
 
 /// A variant of the delay fixture: the bundle `plughost-test-<name>`, with the class ID the
 /// fixture's variant list gives that module name.
 pub fn delay_variant(format: PluginFormat, name: &str) -> PluginRef {
     let module = format!("plughost-test-{name}");
-    let class = delay_class(name);
+    let variant =
+        delay::Variant::of_module(&module).unwrap_or_else(|| panic!("no delay variant {name}"));
     let class_id = match format {
-        PluginFormat::Vst3 => format!("706C7567686F737444656C61{class:08X}"),
-        _ => format!("com.studio.plughost.test-delay.{class:x}"),
+        PluginFormat::Vst3 => format!("706C7567686F737444656C61{:08X}", variant.id()),
+        _ => variant.clap_id(),
     };
     fixture(format, &module, &class_id)
 }

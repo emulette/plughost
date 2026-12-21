@@ -12,7 +12,13 @@ mod events;
 mod faults;
 mod usage;
 
-include!("../../../../test-plugins/delay/class.rs");
+mod delay {
+    #![allow(
+        dead_code,
+        reason = "the benchmark loads one of the delay fixture's variants"
+    )]
+    include!("../../../../test-plugins/delay/variants.rs");
+}
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -264,10 +270,7 @@ fn stall_fixture(assets: &Path, address: String) -> (PluginRef, HostIdentity) {
     };
     let plugin = PluginRef::clap(
         assets.join("plughost-test-stall-in-process.clap"),
-        format!(
-            "com.studio.plughost.test-delay.{:x}",
-            delay_class("stall-in-process")
-        ),
+        delay::Variant::StallInProcess.clap_id(),
     );
     (plugin, identity)
 }

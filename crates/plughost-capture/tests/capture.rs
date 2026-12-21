@@ -30,6 +30,14 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+mod delay {
+    #![allow(
+        dead_code,
+        reason = "this test loads one of the delay fixture's variants"
+    )]
+    include!("../../../test-plugins/delay/variants.rs");
+}
+
 fn target() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")
 }
@@ -50,7 +58,7 @@ fn region(x: f64, y: f64, width: f64, height: f64) -> Region {
 fn editor(region: Region) -> Chain {
     let plugin = PluginRef::clap(
         target().join("test-plugins/plughost-test-editor.clap"),
-        "com.studio.plughost.test-delay.7900000b",
+        delay::Variant::Editor.clap_id(),
     );
     let mut options = SpawnOptions::default();
     options.remote = true;
@@ -385,7 +393,7 @@ fn a_capture_dropped_in_its_own_callback_ends() {
 fn local_editor() -> Chain {
     let plugin = PluginRef::clap(
         target().join("test-plugins/plughost-test-editor.clap"),
-        "com.studio.plughost.test-delay.7900000b",
+        delay::Variant::Editor.clap_id(),
     );
     let helper = target().join("helper/PlughostHelper.app/Contents/MacOS/plughost-helper");
     let mut chain = Chain::spawn(

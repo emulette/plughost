@@ -17,7 +17,6 @@ use plughost_core::{
 use plughost_formats::clap::Plugin;
 use plughost_formats::{BlockProcessor, HostedPlugin};
 
-const CLASS: &str = "com.studio.plughost.test-delay.79000001";
 const SYNTH: &str = "com.studio.plughost.test-synth";
 const GAIN: u64 = 0;
 /// Set while inactive, the test delay doubles its gain range.
@@ -42,7 +41,7 @@ fn test_plugin(name: &str) -> PathBuf {
 fn plugin() -> Plugin {
     Plugin::new(
         &support::clap_entry(&bundle()),
-        CLASS,
+        &support::delay_variant("delay").clap_id(),
         &plughost_core::HostIdentity::default(),
     )
     .unwrap_or_else(|error| panic!("{}: {error}", bundle().display()))
@@ -118,7 +117,7 @@ fn native_logs_can_be_drained_without_an_application_callback() {
             && record
                 .plugin
                 .as_ref()
-                .is_some_and(|p| p.class_id().as_str() == CLASS)
+                .is_some_and(|p| p.class_id().as_str() == support::delay_variant("delay").clap_id())
     }));
     plugin.prepare(&config(48_000.0)).unwrap();
     let input = [0.0f32; BLOCK];
@@ -338,7 +337,10 @@ fn classes_are_listed_with_their_plugin_ids() {
     let _serial = support::serial();
     let classes = support::clap_entry(&bundle()).classes().unwrap();
     assert_eq!(classes.len(), 1);
-    assert_eq!(classes[0].id.class_id().as_str(), CLASS);
+    assert_eq!(
+        classes[0].id.class_id().as_str(),
+        support::delay_variant("delay").clap_id()
+    );
     assert_eq!(classes[0].name, "plughost test delay");
     assert_eq!(classes[0].kind, PluginKind::Effect);
 }
@@ -459,7 +461,7 @@ fn a_plugin_without_state_contexts_saves_project_state_and_refuses_the_others() 
     let _serial = support::serial();
     let mut plugin = Plugin::new(
         &support::clap_entry(&test_plugin("plughost-test-noop-reset")),
-        "com.studio.plughost.test-delay.79000006",
+        &support::delay_variant("noop-reset").clap_id(),
         &plughost_core::HostIdentity::default(),
     )
     .unwrap();
@@ -676,7 +678,7 @@ fn a_timer_removed_by_another_timer_is_not_called() {
     let bundle = test_plugin("plughost-test-timers");
     let mut plugin = Plugin::new(
         &support::clap_entry(&bundle),
-        "com.studio.plughost.test-delay.7900000d",
+        &support::delay_variant("timers").clap_id(),
         &plughost_core::HostIdentity::default(),
     )
     .unwrap();
@@ -704,7 +706,7 @@ fn timer_calls_off_the_main_thread_are_refused_and_reported() {
     const FIXTURE_LOG: &str = "fixture initialized";
     let mut plugin = Plugin::new(
         &support::clap_entry(&test_plugin("plughost-test-timers")),
-        "com.studio.plughost.test-delay.7900000d",
+        &support::delay_variant("timers").clap_id(),
         &plughost_core::HostIdentity::default(),
     )
     .unwrap();
@@ -728,7 +730,7 @@ fn blocks_that_break_their_process_status_are_reported_as_misbehaving() {
     let bundle = test_plugin("plughost-test-sleepwalk");
     let mut plugin = Plugin::new(
         &support::clap_entry(&bundle),
-        "com.studio.plughost.test-delay.79000031",
+        &support::delay_variant("sleepwalk").clap_id(),
         &plughost_core::HostIdentity::default(),
     )
     .unwrap();
@@ -756,7 +758,7 @@ fn a_sleeping_plugin_woken_by_a_flush_between_blocks_may_sound_again() {
     let bundle = test_plugin("plughost-test-sleepwalk");
     let mut plugin = Plugin::new(
         &support::clap_entry(&bundle),
-        "com.studio.plughost.test-delay.79000031",
+        &support::delay_variant("sleepwalk").clap_id(),
         &plughost_core::HostIdentity::default(),
     )
     .unwrap();

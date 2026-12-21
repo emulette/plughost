@@ -10,13 +10,11 @@ use plughost_core::{
 use plughost_formats::clap::Plugin;
 use plughost_formats::{Error, HostedPlugin};
 
-include!("../../../test-plugins/delay/class.rs");
-
 fn plugin(variant: &str) -> Plugin {
     let bundle = support::test_plugin(&format!("plughost-test-{variant}.clap"));
     Plugin::new(
         &support::clap_entry(&bundle),
-        &format!("com.studio.plughost.test-delay.{:x}", delay_class(variant)),
+        &support::delay_variant(variant).clap_id(),
         &HostIdentity::default(),
     )
     .unwrap()

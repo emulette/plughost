@@ -31,6 +31,23 @@ pub fn test_plugin(file: &str) -> PathBuf {
     .collect()
 }
 
+mod delay {
+    include!("../../../../test-plugins/delay/variants.rs");
+}
+
+pub use delay::Variant as DelayVariant;
+
+/// The delay fixture's variant whose bundle is `plughost-test-{name}`.
+pub fn delay_variant(name: &str) -> DelayVariant {
+    DelayVariant::of_module(&format!("plughost-test-{name}"))
+        .unwrap_or_else(|| panic!("no delay variant {name}"))
+}
+
+/// The VST3 class ID of the delay fixture's `variant`, as hexadecimal text.
+pub fn delay_vst3_class(variant: DelayVariant) -> String {
+    format!("706C7567686F737444656C61{:08X}", variant.id())
+}
+
 /// Holds the binary's native tests to one at a time, as one host thread would load and call the
 /// plug-ins. A failed test does not fail the ones after it.
 pub fn serial() -> MutexGuard<'static, ()> {

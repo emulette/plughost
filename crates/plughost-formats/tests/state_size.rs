@@ -8,17 +8,14 @@ use plughost_core::{
 #[test]
 #[ignore = "needs scripts/build-test-plugins (.ps1 or .sh)"]
 fn oversized_direct_restore_is_rejected_before_discarding_pending_edits() {
+    let variant = support::delay_variant("large-state");
     for (format, extension, class_id) in [
         (
             PluginFormat::Vst3,
             "vst3",
-            "706C7567686F737444656C6179000008",
+            support::delay_vst3_class(variant),
         ),
-        (
-            PluginFormat::Clap,
-            "clap",
-            "com.studio.plughost.test-delay.79000008",
-        ),
+        (PluginFormat::Clap, "clap", variant.clap_id()),
     ] {
         let bundle = support::test_plugin(&format!("plughost-test-large-state.{extension}"));
         let reference = match format {
