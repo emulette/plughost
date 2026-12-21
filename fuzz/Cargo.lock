@@ -778,6 +778,7 @@ name = "plughost-formats"
 version = "0.6.1"
 dependencies = [
  "block2",
+ "libc",
  "libloading",
  "objc2",
  "objc2-app-kit",
