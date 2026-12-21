@@ -4,6 +4,7 @@ mod audio;
 mod bypass;
 mod editor;
 mod events;
+mod hosted;
 mod invalidation;
 mod midi2;
 mod midi_output;
@@ -38,9 +39,9 @@ use objc2_audio_toolbox::{
 use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp};
 use objc2_core_foundation::CFString;
 use objc2_foundation::{NSError, NSInteger, NSPropertyListFormat, NSString};
+use plughost_core::Capabilities;
 use plughost_core::internal::{Midi1, ToMidi2, to_midi1, ump_words};
 use plughost_core::render::Tail;
-use plughost_core::{Capabilities, Support};
 use plughost_core::{
     Event, EventData, ParameterInfo, PluginFormat, PluginInfo, PluginState, PluginTiming,
     ProcessConfig, ProcessMode, SampleFormat,
@@ -370,56 +371,12 @@ impl Plugin {
         Ok(plugin)
     }
 
-    pub(crate) fn info(&self) -> &PluginInfo {
-        &self.info
-    }
-
-    /// Reports MIDI output messages that have no MIDI 1.0 event form and output packets that are
-    /// not whole or valid, which are not delivered, and the Universal MIDI Packets that reached a
-    /// unit in no form.
-    pub(crate) fn take_diagnostics(&self) -> plughost_core::DiagnosticBatch {
-        plughost_core::DiagnosticBatch::new(self.undelivered.take(None).collect(), 0)
-    }
-
     /// The unit, for the calls an Audio Unit answers on the owning thread while it renders, such
     /// as its full state, bypass, factory presets, buses, capabilities, parameters, parameter
     /// edits and editor views. They run without the engine lock, which the processing thread
     /// takes for each block, so that native work on the main thread does not hold up a block.
     fn shared_unit(&self) -> Result<Retained<AUAudioUnit>, AuError> {
         lock(&self.engine).unit().map(|unit| unit.retain())
-    }
-
-    /// Queries native metadata without requesting a view controller or saving state.
-    pub(crate) fn capabilities(&self) -> Result<Capabilities, AuError> {
-        let unit = self.shared_unit()?;
-        let prepared = lock(&self.engine).prepared.is_some();
-        Ok({
-            let mut capabilities = Capabilities::default();
-            capabilities.embedded_editor = if self.editor.is_some() {
-                Support::Supported
-            } else {
-                Support::Unknown
-            };
-            capabilities.bus_discovery = Support::Supported;
-            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-            capabilities.note_input = (!unsafe { unit.scheduleMIDIEventBlock() }.is_null()).into();
-            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-            capabilities.note_output = (!unsafe { unit.MIDIOutputNames() }.is_empty()).into();
-            capabilities.sample_accurate_automation =
-                // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-                (!unsafe { unit.scheduleParameterBlock() }.is_null()).into();
-            // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-            capabilities.factory_presets = unsafe { unit.factoryPresets() }
-                .is_some_and(|presets| !presets.is_empty())
-                .into();
-            capabilities.f32 = if prepared {
-                Support::Supported
-            } else {
-                Support::Unknown
-            };
-            capabilities.f64 = Support::Unsupported;
-            capabilities
-        })
     }
 
     /// Reserves host audio storage for the maximum block size. Larger maxima increase memory
@@ -475,67 +432,10 @@ impl Plugin {
         Some(timing)
     }
 
-    /// Whether a v2 unit announced its latency or tail since the timing was last read. AUv3
-    /// units announce neither; their changes, and those a v2 unit does not announce, are seen
-    /// when the timing is read, as when the unit is prepared, reset or given a state.
-    pub(crate) fn timing_announced(&self) -> bool {
-        self.properties
-            .as_ref()
-            .is_some_and(events::Properties::timing)
-    }
-
     fn take_timing_announced(&self) {
         if let Some(properties) = &self.properties {
             properties.take_timing();
         }
-    }
-
-    /// Each parameter with its current value, normalized over its range and clamped to it, or
-    /// `None` when a v2 unit refuses it or it or its range is not finite.
-    pub(crate) fn parameters(&self) -> Vec<(ParameterInfo, Option<f64>)> {
-        self.shared_unit()
-            .ok()
-            .map(|unit| {
-                all_parameters(&unit)
-                    .iter()
-                    .map(|p| {
-                        let value = plain_value(&unit, p).and_then(|plain| normalized(p, plain));
-                        (parameter_info(p), value)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// One parameter's current value as [`Self::parameters`] gives it.
-    pub(crate) fn parameter_value(&self, id: u64) -> Result<Option<f64>, AuError> {
-        let unit = self.shared_unit()?;
-        let parameter = parameter_at(&unit, id)?;
-        Ok(plain_value(&unit, &parameter).and_then(|plain| normalized(&parameter, plain)))
-    }
-
-    /// Gives the unit the track's name as its context name, which the system passes to a version
-    /// 2 unit as `kAudioUnitProperty_ContextName`, or none for no track or a track without a
-    /// name.
-    pub(crate) fn set_track_info(&self, track: Option<&plughost_core::TrackInfo>) {
-        let Ok(unit) = self.shared_unit() else {
-            return;
-        };
-        let name = track
-            .and_then(|track| track.name.as_deref())
-            .map(objc2_foundation::NSString::from_str);
-        // SAFETY: a Retained keeps the unit alive, and the name is a valid NSString or nil.
-        unsafe { unit.setContextName(name.as_deref()) };
-    }
-
-    /// Gives the unit `quality` as its render quality, which the system passes to a version 2
-    /// unit as `kAudioUnitProperty_RenderQuality`.
-    pub(crate) fn set_render_quality(&self, quality: u8) {
-        let Ok(unit) = self.shared_unit() else {
-            return;
-        };
-        // SAFETY: a Retained keeps the unit alive, and the setter takes a plain value.
-        unsafe { unit.setRenderQuality(quality.into()) };
     }
 
     /// Sets a parameter's normalized value; the Audio Unit passes it to its render thread.
@@ -622,41 +522,6 @@ impl Plugin {
             return Err(AuError::StateTooLarge);
         }
         Ok(PluginState::new(&self.info, component, None))
-    }
-
-    pub(crate) fn restore_state(
-        &mut self,
-        state: &PluginState,
-        purpose: plughost_core::StatePurpose,
-    ) -> Result<(), AuError> {
-        state.validate().map_err(AuError::Input)?;
-        supported(purpose)?;
-        if state.id() != &self.info.id {
-            return Err(AuError::StateMismatch);
-        }
-        let dictionary = plist::decode(state.component())?;
-        let engine = lock(&self.engine);
-        let unit = engine.unit()?;
-        let before = engine.prepared.is_none().then(|| snapshot(unit, purpose));
-        // A unit that takes a state only once initialized is given it again after allocation,
-        // and a refusal then fails the preparation.
-        let deferred = match apply_state(unit, &dictionary, purpose) {
-            Err(AuError::StateRefused(status))
-                if status == kAudioUnitErr_Uninitialized && before.is_some() =>
-            {
-                true
-            }
-            result => {
-                result?;
-                false
-            }
-        };
-        self.restored_unprepared = before.map(|before| {
-            let mut restored = Restored::new(unit, before, dictionary, purpose);
-            restored.taken &= !deferred;
-            restored
-        });
-        Ok(())
     }
 
     /// Clears the unit's internal audio state with its native `reset`, keeping its settings. A
@@ -1346,10 +1211,6 @@ impl std::fmt::Debug for Processor {
 }
 
 impl Processor {
-    /// Sticky after the system reports loss of this extension connection. A new instance is needed.
-    pub(crate) fn restart_required(&self) -> bool {
-        self.invalidated.load(Ordering::Acquire)
-    }
     /// Processes one block; `events` go to the unit's MIDI input on port 0. `produced` receives
     /// the MIDI the unit sent on the prepared outputs.
     pub(crate) fn process(
@@ -1373,21 +1234,6 @@ impl Processor {
     /// outside `0..=1`, or an offset not within the prepared maximum block size.
     pub fn schedule(&self, id: u64, offset: usize, value: f64) -> Result<(), crate::Error> {
         Ok(lock(&self.engine).schedule(id, offset, value)?)
-    }
-
-    /// The timing the owning thread last read; no call into the unit.
-    pub(crate) fn timing(&self) -> Result<PluginTiming, AuError> {
-        let mut engine = lock(&self.engine);
-        engine.take_announced();
-        engine.timing()
-    }
-
-    pub(crate) fn take_refused_events(&self) -> u64 {
-        lock(&self.engine)
-            .prepared
-            .as_ref()
-            .and_then(|prepared| prepared.midi_output.as_ref())
-            .map_or(0, midi_output::Output::take_refused)
     }
 }
 

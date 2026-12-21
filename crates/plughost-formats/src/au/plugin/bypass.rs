@@ -2,16 +2,16 @@ use objc2_audio_toolbox::{
     AUAudioUnit, AUAudioUnitV2Bridge, AudioUnitGetPropertyInfo, kAudioUnitProperty_BypassEffect,
     kAudioUnitScope_Global,
 };
-use plughost_core::{BypassState, PluginKind, Support};
+use plughost_core::{PluginKind, Support};
 
-use super::{AuError, Plugin};
+use super::Plugin;
 
 /// Whether the unit has a native bypass. A version 2 unit of any kind has one when
 /// `kAudioUnitProperty_BypassEffect` is a writable `UInt32`, as instruments and MIDI processors
 /// may have too, though `AUBase`'s music device does not. A version 3 unit has no such property
 /// to ask: `AUAudioUnit` stores `shouldBypassEffect` whether the unit heeds it or not, so only an
 /// effect's bypass is taken as possible.
-fn support(unit: &AUAudioUnit, kind: PluginKind) -> Support {
+pub(super) fn support(unit: &AUAudioUnit, kind: PluginKind) -> Support {
     let Some(bridge) = unit.downcast_ref::<AUAudioUnitV2Bridge>() else {
         return if matches!(
             kind,
@@ -38,29 +38,4 @@ fn support(unit: &AUAudioUnit, kind: PluginKind) -> Support {
     (status == 0 && writable != 0 && bytes == size_of::<u32>() as u32).into()
 }
 
-impl Plugin {
-    pub(crate) fn bypass(&self) -> Result<BypassState, AuError> {
-        let unit = self.shared_unit()?;
-        let support = support(&unit, self.info.kind);
-        Ok(BypassState::new(
-            support,
-            // SAFETY: a Retained keeps the unit alive, and the call takes plain values.
-            (support != Support::Unsupported).then(|| unsafe { unit.shouldBypassEffect() }),
-        ))
-    }
-
-    /// Sets native bypass without replacing state or overriding native latency/tail reports.
-    pub(crate) fn set_bypass(&mut self, enabled: bool) -> Result<(), AuError> {
-        let unit = self.shared_unit()?;
-        if support(&unit, self.info.kind) == Support::Unsupported {
-            return Err(AuError::BypassUnsupported);
-        }
-        // SAFETY: a Retained keeps the unit alive, and the call takes plain values.
-        unsafe { unit.setShouldBypassEffect(enabled) };
-        // SAFETY: a Retained keeps the unit alive, and the call takes plain values.
-        if unsafe { unit.shouldBypassEffect() } != enabled {
-            return Err(AuError::BypassUnsupported);
-        }
-        Ok(())
-    }
-}
+impl Plugin {}

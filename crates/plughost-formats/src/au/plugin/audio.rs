@@ -29,8 +29,8 @@ use objc2_core_audio_types::{
 };
 use objc2_foundation::{NSError, NSOSStatusErrorDomain};
 use plughost_core::{
-    AudioBusConfig, AudioBusInfo, AudioBusRole, AudioConfig, AudioConfiguration, AudioDirection,
-    Layout, ProcessConfig, Support,
+    AudioBusConfig, AudioBusInfo, AudioBusRole, AudioConfig, AudioDirection, Layout, ProcessConfig,
+    Support,
 };
 
 use super::{AuError, Plugin, describe, lock};
@@ -51,60 +51,6 @@ impl BusBuffer {
 }
 
 impl Plugin {
-    pub(crate) fn audio_buses(&self) -> Result<Vec<AudioBusInfo>, AuError> {
-        let unit = self.shared_unit()?;
-        let config = lock(&self.engine)
-            .prepared
-            .as_ref()
-            .map(|prepared| prepared.config.clone());
-        buses(&unit, config.as_ref())
-    }
-
-    /// AU reports channel-count constraints, not enumerated configuration identities.
-    pub(crate) fn audio_configurations(&self) -> Result<Vec<AudioConfiguration>, AuError> {
-        let engine = lock(&self.engine);
-        engine.unit()?;
-        Ok(Vec::new())
-    }
-
-    /// The unit's MIDI input, which a unit that schedules MIDI events has, and its MIDI outputs,
-    /// one per cable, whose IDs are cable numbers. A unit that takes MIDI 2.0 takes and sends
-    /// Universal MIDI Packets of every group, and its input takes every event in its MIDI 2.0
-    /// form. Other units take MIDI 1.0 alone, system messages included, so expressions other than
-    /// pressure do not reach them. A unit declares whether it takes MPE.
-    pub(crate) fn event_ports(&self) -> Result<Vec<plughost_core::EventPortInfo>, AuError> {
-        let unit = self.shared_unit()?;
-        // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-        let mpe = Support::from(unsafe { unit.supportsMPE() });
-        let ump = Support::from(self.midi_2_0);
-        let port = |index: u32, name: String, direction| {
-            let mut event_port_info =
-                plughost_core::EventPortInfo::new(u64::from(index), index, name, direction);
-            event_port_info.midi = Support::Supported;
-            event_port_info.sysex = Support::Supported;
-            event_port_info.system = Support::Supported;
-            event_port_info.note_expression = Support::Unsupported;
-            event_port_info.ump = ump;
-            event_port_info.mpe = match direction {
-                AudioDirection::Input => mpe,
-                _ => Support::Unknown,
-            };
-            event_port_info
-        };
-        let outputs = midi_output_names(&unit);
-        Ok(self
-            .midi_input()?
-            .then(|| port(0, String::new(), AudioDirection::Input))
-            .into_iter()
-            .chain(
-                outputs
-                    .into_iter()
-                    .zip(0..)
-                    .map(|(name, index)| port(index, name, AudioDirection::Output)),
-            )
-            .collect())
-    }
-
     /// Whether the unit takes MIDI: it gives the block that schedules MIDI events, as
     /// `Capabilities::note_input` tells. Events for a unit without it would have nowhere to go.
     pub(super) fn midi_input(&self) -> Result<bool, AuError> {
