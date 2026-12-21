@@ -51,11 +51,6 @@ pub struct Args {
     #[arg(long)]
     pub rescan: bool,
 
-    /// Makes a virtual display to show sessions on, for a Mac without an HDMI dummy plug
-    /// (experimental). To keep one across restarts, run plughost-remote-example-display instead.
-    #[arg(long)]
-    pub virtual_display: bool,
-
     /// A session display to use, by its CoreGraphics identifier; by default every one.
     #[arg(long = "display")]
     pub displays: Vec<u32>,

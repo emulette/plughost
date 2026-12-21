@@ -52,7 +52,6 @@ pub enum ExampleError {
     ServerEnded(io::Error),
     ServerPanicked,
     Random,
-    Display(plughost_remote_sender::DisplayError),
     Sender(plughost_remote_sender::SenderError),
     Scan(plughost::Error),
     ScanCache(PathBuf, io::Error),
@@ -73,7 +72,6 @@ impl fmt::Display for ExampleError {
             Self::ServerEnded(error) => write!(f, "{SERVER_ENDED}: {error}"),
             Self::ServerPanicked => f.write_str(SERVER_PANICKED),
             Self::Random => f.write_str(RANDOM),
-            Self::Display(error) => error.fmt(f),
             Self::Sender(error) => error.fmt(f),
             Self::Scan(error) => error.fmt(f),
             Self::ScanCache(path, error) => {

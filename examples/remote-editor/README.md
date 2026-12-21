@@ -38,12 +38,11 @@ Privacy & Security:
 - **Accessibility**, to keep the Mac's own mouse and keyboard away from the editors.
 
 Sessions show on a session display: an active display that is neither built in nor the main one,
-such as an HDMI dummy plug. On a Mac without one:
-
-- `--virtual-display` makes a virtual display while the example runs (experimental);
-- `cargo run -p plughost-remote-example --bin plughost-remote-example-display` holds one until it
-  is stopped. Run it once per login, and keep it running across the example's restarts: each
-  virtual display made and removed leaves load in macOS's ColorSync that only a restart clears.
+such as an HDMI dummy plug. On a Mac without one,
+`cargo run -p plughost-remote-example --bin plughost-remote-example-display` holds a virtual display
+(experimental) until it is stopped. Run it once per login, and keep it running across the example's
+restarts: each virtual display made and removed leaves load in macOS's ColorSync that only a
+restart clears.
 
 The first start scans the installed plugins, loading each one, and a plugin without a license may
 show a window to answer. Later starts load only the plugins that are new or have changed since;

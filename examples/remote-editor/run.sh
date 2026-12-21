@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds what the remote editor example needs (the helper, the test plugins and the receiver
-# package's page) and starts it with the arguments given, such as --virtual-display or --listen.
+# package's page) and starts it with the arguments given, such as --listen.
 # For macOS.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)

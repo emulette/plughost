@@ -13,7 +13,7 @@ use std::time::Duration;
 use axum::Router;
 use clap::Parser;
 use plughost::HostIdentity;
-use plughost_remote_sender::{RemoteSender, SenderConfig, VirtualDisplay};
+use plughost_remote_sender::{RemoteSender, SenderConfig};
 
 use crate::app::FolderApp;
 use crate::args::Args;
@@ -80,12 +80,6 @@ fn run(args: &Args) -> Result<(), ExampleError> {
     let helper = args.helper.clone().unwrap_or_else(|| {
         repository.join("target/helper/PlughostHelper.app/Contents/MacOS/plughost-helper")
     });
-    // Made first, on the main thread, and kept until the end: the sender takes it for a session display.
-    let virtual_display = if args.virtual_display {
-        Some(VirtualDisplay::new().map_err(ExampleError::Display)?)
-    } else {
-        None
-    };
     // The certificate and the address fail before the plugin scan, which may take minutes.
     let tls = match (&args.cert, &args.key) {
         (Some(cert), Some(key)) => Some(tls::acceptor(cert, key)?),
@@ -124,9 +118,6 @@ fn run(args: &Args) -> Result<(), ExampleError> {
     config.ice = args.ice();
     config.bind = args.bind;
     config.displays.clone_from(&args.displays);
-    if let Some(display) = &virtual_display {
-        config.displays.push(display.id());
-    }
     let sender = RemoteSender::new(
         config,
         Arc::new(FolderApp {
@@ -174,7 +165,6 @@ fn run(args: &Args) -> Result<(), ExampleError> {
     sender
         .watch_displays(|| stopped.load(Ordering::Relaxed))
         .map_err(ExampleError::Sender)?;
-    drop(virtual_display);
     match server.join() {
         Ok(served) => served.map_err(ExampleError::ServerEnded),
         Err(_) => Err(ExampleError::ServerPanicked),
