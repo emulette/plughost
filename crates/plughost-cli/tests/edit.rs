@@ -87,7 +87,7 @@ fn a_plugin_without_an_editor_cannot_be_edited() {
     let directory = tempfile::tempdir().unwrap();
     // The test plugins' VST3 builds have no editor.
     let output = edit(
-        "plughost-test-editor.vst3",
+        "plughost-test-delay.vst3",
         &["--seconds", "1", "--json"],
         directory.path(),
     );

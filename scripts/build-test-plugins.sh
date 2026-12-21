@@ -38,12 +38,16 @@ PLIST
 }
 
 cargo build --release --locked -p plughost-test-delay --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
-# The variants are the module names of the table in the fixture's variants.rs.
-for variant in $(sed -n 's/^ *"plughost-test-\([a-z0-9-]*\)",$/\1/p' "$root/test-plugins/delay/variants.rs"); do
-    for extension in vst3 clap; do
-        package "$root/target/release/libplughost_test_delay.dylib" "plughost-test-$variant" "$extension"
+# The variants are the module names of the table in the fixture's variants.rs, each in the
+# formats its row names.
+awk '/^ *"plughost-test-[a-z0-9-]*",$/ { module = $1; gsub(/[",]/, "", module) }
+    /^ *Bundles::Vst3AndClap,$/ { print module, "vst3 clap" }
+    /^ *Bundles::Clap,$/ { print module, "clap" }' "$root/test-plugins/delay/variants.rs" |
+    while read -r module extensions; do
+        for extension in $extensions; do
+            package "$root/target/release/libplughost_test_delay.dylib" "$module" "$extension"
+        done
     done
-done
 # component <name> <type> <subtype> <unit name>: wraps the AU test unit as a signed
 # <name>.component bundle whose Info.plist registers it as a <type> unit under <subtype>
 component() {

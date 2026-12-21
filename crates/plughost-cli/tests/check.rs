@@ -272,7 +272,7 @@ fn the_editor_opens_and_closes_and_a_plugin_without_one_skips_it() {
     assert_eq!(code, 0, "{with:#}");
     assert_eq!(statuses(&with, "editor"), ["passed"]);
     // The test plugins' VST3 builds have no editor.
-    let (code, without) = report("plughost-test-editor.vst3");
+    let (code, without) = report("plughost-test-delay.vst3");
     assert_eq!(code, 0, "{without:#}");
     assert_eq!(statuses(&without, "editor"), ["skipped"]);
 }

@@ -13,11 +13,17 @@ New-Item -ItemType Directory -Force $out | Out-Null
 
 # One binary; the plugin picks its variant from the name of the module the host loads.
 Invoke-Cargo build --release --locked -p plughost-test-delay --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
-# The variants are the module names of the table in the fixture's variants.rs.
-$variants = Select-String -LiteralPath "$root/test-plugins/delay/variants.rs" -Pattern '^\s*"plughost-test-([a-z0-9-]+)",$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
-foreach ($variant in $variants) {
-    foreach ($extension in @('vst3', 'clap')) {
-        Copy-Item -LiteralPath "$root/target/release/plughost_test_delay.dll" -Destination "$out/plughost-test-$variant.$extension"
+# The variants are the module names of the table in the fixture's variants.rs, each in the
+# formats its row names.
+$module = $null
+foreach ($line in Get-Content -LiteralPath "$root/test-plugins/delay/variants.rs") {
+    if ($line -match '^\s*"(plughost-test-[a-z0-9-]+)",$') {
+        $module = $Matches[1]
+    } elseif ($line -match '^\s*Bundles::(Vst3AndClap|Clap),$') {
+        $extensions = if ($Matches[1] -eq 'Clap') { @('clap') } else { @('vst3', 'clap') }
+        foreach ($extension in $extensions) {
+            Copy-Item -LiteralPath "$root/target/release/plughost_test_delay.dll" -Destination "$out/$module.$extension"
+        }
     }
 }
 Invoke-Cargo build --release --locked -p plughost-test-synth --manifest-path "$root/Cargo.toml" --target-dir "$root/target"

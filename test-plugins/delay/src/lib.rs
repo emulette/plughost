@@ -8,55 +8,9 @@
 //! of 5.1. The CLAP side scales the delay with
 //! the sample rate and adds a gain parameter kept in its state.
 //!
-//! The binary also plays faulty variants, each with its own class ID, selected at run time by the
-//! name of the module the host loaded, to test crash and hang isolation:
-//! `crash-in-process`, `hang-in-process`, `crash-on-scan` (in `GetPluginFactory`), `hang-on-scan`,
-//! and `crash-on-destroy` (as the VST3 component terminates or the CLAP plugin is destroyed).
-//! `no-factory` returns no VST3 factory after its module entry succeeded, and `slow-unload` takes
-//! [`UNLOAD`] to exit its VST3 module or deinitialize its CLAP entry. `noop-reset` reproduces a
-//! CLAP plugin whose reset leaves audio behind, as does deactivating it.
-//! `stall-main-thread` makes the CLAP side hold up the
-//! host's main thread once, connecting to the test barrier address in the host name and waiting for
-//! release; `stall-in-process` holds up its process call [`STALL_AT`] the same way, and
-//! `stall-in-state` the VST3 side's first component state save after it processed audio. On macOS
-//! and Windows, `editor` gives the CLAP side an editor inside the host's window.
-//! `restart-on-activate` makes the VST3 side report changed buses each time it activates. `timers`
-//! gives the CLAP side two timers, the first of which removes the second.
-//! `latency-change` makes the VST3 side announce a doubled latency with `kLatencyChanged` from the
-//! process call that reaches [`LATENCY_CHANGE_AFTER`] frames, and take it, as VST3 has it, the next
-//! time it activates; its latency and tail getters, which VST3 lets only the thread that created
-//! the plugin call, answer 0 and an infinite tail on any other thread. `thread-check` makes the
-//! CLAP side ask the host's thread check in each function CLAP assigns to the main or the audio
-//! thread, and log a host misbehaving whenever the host calls it on another thread; it also counts
-//! the port scans it sees while active, which CLAP forbids. `float-mode` makes the VST3 side count
-//! the activation, processing and flush calls it sees with subnormal numbers not flushed, in the
-//! parameter that reports concurrent mapping for `mapping-probe`. `transport` makes the CLAP side
-//! keep the last transport it processed with and save it after the gain in its state.
-//! `slow-process` makes the CLAP side sleep [`SLOW_FOR`] in every [`SLOW_EVERY`]th process call,
-//! longer than a realtime quantum. On macOS, `repaint` gives the CLAP side the `editor` variant's
-//! editor, which presents a frame through a Metal layer at every frame of the display while a
-//! drawable is free, and saves after the gain how many frames were due, the seconds since the
-//! first, and how many it presented. `resizable` gives the CLAP side the same editor, which takes
-//! any size and reports it. The CLAP side of `hot` raises its gain by [`HOT_GAIN`].
-//! `refuse-writes` makes the VST3 controller answer `kResultFalse` to every
-//! `setParamNormalized`, as some commercial plugins do, and take changes only through the
-//! processor. `unrecoverable` makes the CLAP side crash in every state save after its first and
-//! refuse every state it is given to restore, so a helper that saved it once dies at the next
-//! save and none can take its place from that state. The VST3 side of
-//! `midi-learn` also implements `IMidiLearn` and saves the live MIDI controllers it was given as
-//! its controller state. `busy-process` makes the CLAP side spin for
-//! [`BUSY_FOR`] in every process call, without sleeping, so that each block takes that long to
-//! process. The CLAP side of `square` outputs the square of its delayed output, which folds the
-//! harmonics of high tones back below the Nyquist frequency. The CLAP side of `subnormal-cost`
-//! keeps a level of its input that decays by [`SUBNORMAL_DECAY`] a sample, which after the input
-//! ends stays at a subnormal number unless those are flushed to zero, and spins for
-//! [`SUBNORMAL_COST`] in each process call while it does. The CLAP side of `sleepwalk` has no tail
-//! extension and adds a hum of [`HUM_LEVEL`] whether or not there is input, returning
-//! `CLAP_PROCESS_SLEEP` and `CLAP_PROCESS_TAIL` in turn. The CLAP side of `lfo` has no latency and moves its gain with an LFO at [`LFO_RATE`], whose phase reset leaves
-//! running. `compatibility` lists the classes it replaces and remaps a parameter of one, as the
-//! `compatibility` module says. The CLAP side of `late-state` restores no gain from its state, and
-//! adds six levels its state leaves out and then a choice its state keeps, so that the one parameter
-//! its state keeps comes late among those a host edits.
+//! The binary also plays variants, faulty or with a feature more, each with its own class ID,
+//! selected at run time by the name of the module the host loaded. `variants.rs` lists them with
+//! what each does.
 
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_void};
