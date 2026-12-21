@@ -219,7 +219,7 @@ fn direct_render(
                 })
                 .join()
         })
-        .map_err(|_| errors::fail(errors::THREAD))?;
+        .map_err(|_| errors::fail("the native processing thread panicked"))?;
         rendered?;
         // The first render warms caches and is not counted.
         if trial > 0 {
@@ -312,7 +312,7 @@ fn run(options: &Options) -> Result<()> {
 
 fn main() -> std::process::ExitCode {
     if cfg!(debug_assertions) {
-        out!("{}", errors::RELEASE);
+        out!("the comparison requires an optimized release build");
         return std::process::ExitCode::FAILURE;
     }
     let result = options().and_then(|options| match options {

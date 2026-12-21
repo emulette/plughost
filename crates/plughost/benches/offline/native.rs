@@ -117,7 +117,9 @@ impl Process<f32> for Direct {
             .iter()
             .any(|e| e.slot + 1 != self.case.plugins || e.change.id != 0)
         {
-            return Err(errors::fail(errors::AUTOMATION));
+            return Err(errors::fail(
+                "the benchmark schedule contains an unsupported automation target",
+            ));
         }
         Ok(())
     }

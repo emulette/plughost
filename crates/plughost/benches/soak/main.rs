@@ -34,7 +34,7 @@ struct Options {
 }
 
 fn invalid<E>(_: E) -> errors::BenchError {
-    errors::fail(errors::ARGUMENTS)
+    errors::fail("invalid arguments; use --help for soak options")
 }
 
 fn options() -> Result<Option<Options>> {
@@ -222,7 +222,7 @@ fn run(options: &Options) -> Result<()> {
 
 fn main() -> std::process::ExitCode {
     if cfg!(debug_assertions) {
-        out!("{}", errors::RELEASE);
+        out!("the soak run requires an optimized release build");
         return std::process::ExitCode::FAILURE;
     }
     let result = options().and_then(|options| match options {

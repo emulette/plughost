@@ -50,8 +50,12 @@ fn invalid(message: &str) -> Problem {
 impl FolderApp {
     /// The file a state reference names.
     fn state_path(&self, reference: &Value) -> Result<PathBuf, Problem> {
-        let reference = StateReference::deserialize(reference)
-            .map_err(|error| invalid(&told(errors::STATE_REFERENCE, &error)))?;
+        let reference = StateReference::deserialize(reference).map_err(|error| {
+            invalid(&told(
+                "a state is named as {\"chain\": <name>, \"slot\": <number>}",
+                &error,
+            ))
+        })?;
         if !folder::is_name(&reference.chain) {
             return Err(invalid(errors::NOT_A_NAME));
         }
@@ -74,10 +78,10 @@ pub fn preview_audio(path: &Path, id: String) -> Result<PreviewAudio, String> {
     let spec = reader.spec();
     let channels = usize::from(spec.channels);
     if !(1..=2).contains(&channels) {
-        return Err(errors::PREVIEW_CHANNELS.to_owned());
+        return Err("the preview plays files of one or two channels".to_owned());
     }
     if !PREVIEW_RATES.contains(&spec.sample_rate) {
-        return Err(errors::PREVIEW_RATE.to_owned());
+        return Err("the preview plays files at 8 to 384 kHz".to_owned());
     }
     let samples: Vec<f32> = match spec.sample_format {
         hound::SampleFormat::Float => reader.samples::<f32>().collect::<Result<_, _>>(),
@@ -159,8 +163,13 @@ impl App for FolderApp {
     }
 
     async fn open_preview(&self, request: &Map<String, Value>) -> Result<OpenedPreview, Problem> {
-        let request = PreviewRequest::deserialize(Value::Object(request.clone()))
-            .map_err(|error| invalid(&told(errors::PREVIEW_REQUEST, &error)))?;
+        let request =
+            PreviewRequest::deserialize(Value::Object(request.clone())).map_err(|error| {
+                invalid(&told(
+                    "a preview names its first file as {\"file\": <name>}",
+                    &error,
+                ))
+            })?;
         let files_folder = self.folder.files();
         let (audio, files) =
             tokio::task::spawn_blocking(move || open_files(&files_folder, request.file))

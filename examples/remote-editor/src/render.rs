@@ -52,7 +52,8 @@ pub struct Renderer<'a> {
 impl Renderer<'_> {
     /// The chain saved in `chain`, its slots in their saved states.
     fn slots(&self, chain: &Path) -> Result<(Vec<ChainSlot>, Option<usize>), String> {
-        let text = fs::read(chain.join("chain.json")).map_err(|_| errors::NO_CHAIN.to_owned())?;
+        let text = fs::read(chain.join("chain.json"))
+            .map_err(|_| "no chain is saved under that name".to_owned())?;
         let saved: SavedChain =
             serde_json::from_slice(&text).map_err(|error| told(errors::BAD_CHAIN, &error))?;
         let mut slots = Vec::with_capacity(saved.states.len());
@@ -61,7 +62,12 @@ impl Renderer<'_> {
                 .plugins
                 .iter()
                 .find(|listed| listed.plugin == slot.plugin)
-                .ok_or_else(|| format!("{}: {:?}", errors::UNLISTED_PLUGIN, slot.plugin))?;
+                .ok_or_else(|| {
+                    format!(
+                        "{}: {:?}",
+                        "a plugin of the saved chain is not listed", slot.plugin
+                    )
+                })?;
             let bytes =
                 fs::read(state_file(chain, index)).map_err(|_| errors::NO_STATE.to_owned())?;
             let state =
@@ -87,7 +93,7 @@ impl Renderer<'_> {
         let layout = match info.channels {
             1 => Layout::Mono,
             2 => Layout::Stereo,
-            _ => return Err(errors::RENDER_CHANNELS.to_owned()),
+            _ => return Err("files of one or two channels are rendered".to_owned()),
         };
         let options = SpawnOptions::new(self.host.clone(), Timeouts::default());
         let mut chain =

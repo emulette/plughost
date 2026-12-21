@@ -176,7 +176,9 @@ fn isolated(
 
 fn run(options: Options) -> Result<()> {
     if cfg!(debug_assertions) {
-        return Err(errors::fail(errors::RELEASE));
+        return Err(errors::fail(
+            "the benchmark requires an optimized release build",
+        ));
     }
     let bundle = options
         .assets
@@ -215,7 +217,7 @@ fn run(options: Options) -> Result<()> {
                     measure::run(processor, case, trials, lifecycle, pcm.as_deref())
                 })
                 .join()
-                .map_err(|_| errors::fail(errors::THREAD))?;
+                .map_err(|_| errors::fail("the native processing thread panicked"))?;
                 drop(owners);
                 result?
             }

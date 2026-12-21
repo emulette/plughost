@@ -62,7 +62,10 @@ pub async fn named_locally(request: Request, next: Next) -> Response {
     if local {
         next.run(request).await
     } else {
-        refused(StatusCode::MISDIRECTED_REQUEST, errors::NOT_LOCAL_NAME)
+        refused(
+            StatusCode::MISDIRECTED_REQUEST,
+            "over HTTP the example answers only to localhost and IP addresses; give it a certificate for another name",
+        )
     }
 }
 
@@ -205,7 +208,7 @@ async fn upload(
         return not_a_name();
     }
     if !folder::is_wav(&name) || hound::WavReader::new(std::io::Cursor::new(&body[..])).is_err() {
-        return refused(StatusCode::UNPROCESSABLE_ENTITY, errors::NOT_WAV);
+        return refused(StatusCode::UNPROCESSABLE_ENTITY, "only WAV files are taken");
     }
     match tokio::fs::write(example.folder.files().join(&name), &body).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -268,7 +271,7 @@ async fn render(State(example): State<Shared>, UrlPath(name): UrlPath<String>) -
         Ok(Err(error)) => refused(StatusCode::UNPROCESSABLE_ENTITY, error),
         Err(error) => refused(
             StatusCode::INTERNAL_SERVER_ERROR,
-            told(errors::RENDER_STOPPED, &error),
+            told("the render stopped", &error),
         ),
     }
 }

@@ -87,7 +87,7 @@ struct Options {
 }
 
 fn invalid<E>(_: E) -> errors::BenchError {
-    errors::fail(errors::ARGUMENTS)
+    errors::fail("invalid arguments; use --help for realtime benchmark options")
 }
 
 fn options() -> Result<Option<Options>> {
@@ -571,23 +571,29 @@ fn run(options: &Options) -> Result<()> {
     if let Some(stalled) = stalled
         && !(stalled.is_finished() && stalled.join().unwrap_or(false))
     {
-        return Err(errors::fail(errors::STALL));
+        return Err(errors::fail(
+            "the stall fixture did not hold up its process call",
+        ));
     }
     if options.events.is_some()
         && shared.processed() > 0
         && measured.produced.iter().all(|&n| n == 0)
     {
-        return Err(errors::fail(errors::NO_EVENTS));
+        return Err(errors::fail("fail: no slot produced output events"));
     }
     if let Some(report) = &report {
         if report.failure.is_some() || report.recoveries.len() as u64 != report.injected {
-            return Err(errors::fail(errors::RECOVERY));
+            return Err(errors::fail("fail: a fault was not recovered from"));
         }
         if report.injected == 0 {
-            return Err(errors::fail(errors::NO_FAULTS));
+            return Err(errors::fail(
+                "fail: no fault was injected; run longer or lower --fault-interval",
+            ));
         }
     } else if options.reconfigure && replacements == 0 {
-        return Err(errors::fail(errors::NO_REPLACEMENTS));
+        return Err(errors::fail(
+            "fail: no plugin was replaced; run longer or lower --fault-interval",
+        ));
     }
     out!("pass");
     Ok(())
@@ -595,7 +601,7 @@ fn run(options: &Options) -> Result<()> {
 
 fn main() -> std::process::ExitCode {
     if cfg!(debug_assertions) {
-        out!("{}", errors::RELEASE);
+        out!("the realtime benchmark requires an optimized release build");
         return std::process::ExitCode::FAILURE;
     }
     let result = options().and_then(|options| match options {

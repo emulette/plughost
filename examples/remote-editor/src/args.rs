@@ -100,7 +100,9 @@ fn stun_url(url: &str) -> Result<String, &'static str> {
     if url.starts_with("stun:") || url.starts_with("stuns:") {
         Ok(url.to_owned())
     } else {
-        Err(crate::errors::STUN_ONLY)
+        Err(
+            "--ice-server takes a STUN URL (stun: or stuns:); give a TURN server with --turn-url or --cloudflare-key-id",
+        )
     }
 }
 

@@ -267,7 +267,7 @@ impl Faults<'_> {
         let snapshot = self
             .snapshot
             .as_ref()
-            .ok_or_else(|| errors::fail(errors::SNAPSHOT))?;
+            .ok_or_else(|| errors::fail("the run took no snapshot to recover from"))?;
         let recovered = chain.recover_realtime(&snapshot.slots)?;
         let old = std::mem::replace(chain, recovered);
         let processed = self.shared.processed();
@@ -343,7 +343,9 @@ impl Faults<'_> {
         let start = Instant::now();
         while self.shared.processed() <= processed {
             if start.elapsed() > COME_BACK {
-                return Err(errors::fail(errors::COME_BACK));
+                return Err(errors::fail(
+                    "the endpoint played no processed output after the fault in time",
+                ));
             }
             // This also releases the ring the endpoint left after a recovery.
             chain.realtime_status();
@@ -357,7 +359,8 @@ impl Faults<'_> {
 fn terminate(pid: u32) -> Result<()> {
     #[cfg(target_os = "macos")]
     rustix::process::kill_process(
-        rustix::process::Pid::from_raw(pid as i32).ok_or_else(|| errors::fail(errors::PROCESS))?,
+        rustix::process::Pid::from_raw(pid as i32)
+            .ok_or_else(|| errors::fail("the helper's process id is not valid"))?,
         rustix::process::Signal::KILL,
     )
     .map_err(std::io::Error::from)?;
