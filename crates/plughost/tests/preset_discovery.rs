@@ -89,9 +89,9 @@ fn provider_queries_are_isolated_and_failure_does_not_affect_live_chain() {
     )
     .unwrap();
     assert_eq!(presets.presets.len(), 2);
+    // Which provider results are refused is the formats tests'; one of them is here.
     for (suffix, kind) in [
         ("fail", FailureKind::State),
-        ("duplicate", FailureKind::State),
         ("crash", FailureKind::Crashed),
         ("hang", FailureKind::TimedOut),
     ] {
@@ -223,24 +223,15 @@ fn crawled_presets_load_through_the_file_they_were_found_in() {
 #[ignore = "needs helper and test plugins"]
 fn failed_preset_loads_keep_prepared_output() {
     let mut chain = make_chain();
-    for key in ["fail", "callback-error"] {
-        assert_eq!(
-            chain
-                .load_discovered_preset(0, &PresetLocation::Plugin, Some(key))
-                .unwrap_err()
-                .kind(),
-            FailureKind::State
-        );
-        assert_eq!(output(&mut chain), vec![1.0; 32]);
-    }
-    assert!(
+    // Which loads fail, and what the plugin reports of them, is the formats tests'.
+    assert_eq!(
         chain
-            .take_diagnostics()
-            .unwrap()
-            .records
-            .iter()
-            .any(|r| r.message.contains("fixture preset callback failure"))
+            .load_discovered_preset(0, &PresetLocation::Plugin, Some("fail"))
+            .unwrap_err()
+            .kind(),
+        FailureKind::State
     );
+    assert_eq!(output(&mut chain), vec![1.0; 32]);
     chain
         .load_discovered_preset(0, &PresetLocation::Plugin, Some("quarter"))
         .unwrap();
