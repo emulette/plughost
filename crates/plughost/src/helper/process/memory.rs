@@ -75,13 +75,25 @@ mod tests {
     use super::{footprint, private_bytes};
 
     #[test]
-    fn a_process_footprint_leaves_out_the_file_pages_it_maps() {
+    fn a_process_footprint_counts_the_memory_it_touches_and_not_the_file_pages_it_maps() {
         use std::io::Write;
         use std::os::fd::AsRawFd;
+        // Both measure this whole process, so they run one after the other in one test rather than
+        // in two tests whose 64 MiB could land in each other's measurement.
         const LENGTH: usize = 64 << 20;
+        let pid = std::process::id();
+
+        let before = footprint(pid).unwrap();
+        let block = std::hint::black_box(vec![1u8; LENGTH]);
+        let during = footprint(pid).unwrap();
+        drop(block);
+        assert!(
+            during >= before + (LENGTH as u64) * 3 / 4,
+            "touched: {before} then {during}"
+        );
+
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(&vec![1u8; LENGTH]).unwrap();
-        let pid = std::process::id();
         let before = footprint(pid).unwrap();
         // SAFETY: maps the open file read-only and shared, unmapped below before the file closes.
         let mapping = unsafe {
@@ -107,10 +119,9 @@ mod tests {
         // SAFETY: the mapping above, not used again.
         unsafe { libc::munmap(mapping, LENGTH) };
         assert_eq!(sum, (LENGTH / 4096) as u64);
-        // Other threads of the test binary may allocate meanwhile, far less than the mapping.
         assert!(
             during < before + (LENGTH as u64) / 4,
-            "{before} then {during}"
+            "mapped: {before} then {during}"
         );
     }
 
@@ -122,16 +133,6 @@ mod tests {
         assert_eq!(private_bytes(status), Some(16 * 1024));
         assert_eq!(private_bytes("RssFile:\t 10 kB\n"), None);
         assert_eq!(private_bytes("RssAnon:\t many kB\n"), None);
-    }
-
-    #[test]
-    fn a_process_footprint_grows_with_the_memory_it_touches() {
-        let pid = std::process::id();
-        let before = footprint(pid).unwrap();
-        let block = std::hint::black_box(vec![1u8; 64 << 20]);
-        let during = footprint(pid).unwrap();
-        drop(block);
-        assert!(during >= before + (48 << 20), "{before} then {during}");
     }
 
     #[test]
