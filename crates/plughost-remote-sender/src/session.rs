@@ -702,6 +702,12 @@ impl RemoteSession {
         *locks::lock(&self.last_input) = Instant::now();
     }
 
+    /// How long of the idle limit is left now.
+    fn idle_left(&self) -> Duration {
+        let idle = Instant::now().saturating_duration_since(*locks::lock(&self.last_input));
+        self.idle_limit.saturating_sub(idle)
+    }
+
     /// The chain as it stands.
     pub fn view(&self) -> View {
         locks::lock(&self.view).clone()
@@ -897,7 +903,6 @@ impl RemoteSession {
                 .map_or(1.0, |encoder| encoder.width() as f64 / region.width);
             (scale, video.warning())
         };
-        let idle = Instant::now().saturating_duration_since(*locks::lock(&self.last_input));
         let mut messages = vec![
             hello(
                 self.id,
@@ -905,7 +910,7 @@ impl RemoteSession {
                 region,
                 scale,
                 self.idle_limit,
-                self.idle_limit.saturating_sub(idle),
+                self.idle_left(),
             ),
             locks::lock(&self.playback).message(),
         ];
@@ -936,7 +941,10 @@ impl RemoteSession {
     pub(crate) fn apply(self: &Arc<Self>, text: &str) -> Option<String> {
         let message: FromViewer = serde_json::from_str(text).ok()?;
         match message {
-            FromViewer::Ping { c } => return Some(ToViewer::Pong { c }.to_text()),
+            FromViewer::Ping { c } => {
+                let idle_left_ms = millis(self.idle_left());
+                return Some(ToViewer::Pong { c, idle_left_ms }.to_text());
+            }
             FromViewer::KeyFrame => self.key_frame(),
             FromViewer::File { index } => {
                 self.touch();
@@ -999,7 +1007,6 @@ fn hello(
     idle_limit: Duration,
     idle_left: Duration,
 ) -> ToViewer {
-    let millis = |duration: Duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
     ToViewer::Hello {
         protocol: crate::wire::PROTOCOL,
         session,
@@ -1010,6 +1017,11 @@ fn hello(
         idle_limit_ms: millis(idle_limit),
         idle_left_ms: millis(idle_left),
     }
+}
+
+/// `duration` in whole milliseconds, as the messages to viewers tell durations.
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// The `stats` message: the encoder's totals and how long the session has run.

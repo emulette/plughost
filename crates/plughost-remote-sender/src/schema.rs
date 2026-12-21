@@ -311,7 +311,10 @@ fn every_server_message() -> Vec<ToViewer> {
             code: WarningCode::FileNotLoaded,
             detail: "no such file".to_owned(),
         },
-        ToViewer::Pong { c: 1.5 },
+        ToViewer::Pong {
+            c: 1.5,
+            idle_left_ms: 240_000,
+        },
         ToViewer::Frame {
             ts: 90_000,
             input: 12,

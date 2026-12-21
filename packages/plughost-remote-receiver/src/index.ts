@@ -40,7 +40,6 @@ export {
   PROTOCOL_VERSION,
   ServerMessageSchema,
   ViewerMessageSchema,
-  countsAsAction,
   parseServerText,
   type CursorMessage,
   type PanelMessage,

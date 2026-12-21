@@ -132,11 +132,9 @@ The session's state holds what the page draws over or beside the picture:
 - `nested` and `chainChangeable`: while the plugin shows its own dialog, menu or panel, the
   application should not change the chain. `chainChangeable` is also false until the open
   connection's `hello` came.
-- `idleEndsAt`: when this viewer expects the server to end the session, from the time the server
-  gave in its `hello`, this viewer's own input and transport since, and the idle limit. The
-  viewer's own input moves it at most once a second. The server's clock also restarts on other viewers' input and on
-  the management API's changes, such as the application's own controls make; call `acted()` for
-  those so `idleEndsAt` follows. `acted()` sends nothing.
+- `idleEndsAt`: when the server ends the session unless a person acts first, as it last told in
+  its `hello` or the answer to a ping, every two seconds. Any viewer's input and the management
+  API's changes, such as the application's own controls make, move it on.
 - `note`: the latest thing a person should see, such as an editor closing, the display going
   away, or the plugin asking to open a URL. Each kind is an enum value, so the application picks
   its own wording.

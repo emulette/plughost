@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { createRemoteSession } from "../dist/index.js";
+import { PROTOCOL_VERSION, createRemoteSession } from "../dist/index.js";
 
 /** The browser the session runs in: its peer connections and the signaling server answering them. */
 function browser() {
@@ -151,7 +151,7 @@ function browser() {
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 const hello = {
   t: "hello",
-  protocol: 1,
+  protocol: PROTOCOL_VERSION,
   session: 3,
   editor: 7,
   plugins: ["Vendor Plugin"],
@@ -440,7 +440,7 @@ test("reconnecting takes a fresh token and drops what the earlier connection sti
   assert.equal(session.getState().chainChangeable, false);
 });
 
-test("a hello replaces the state the viewer held and tells how long the session has before it idles out", async () => {
+test("a hello replaces the state the viewer held, and it and each pong tell how long the session has before it idles out", async () => {
   const page = browser();
   const session = open(page);
   await settled();
@@ -475,6 +475,11 @@ test("a hello replaces the state the viewer held and tells how long the session 
   assert.equal(state.panel, null);
   assert.equal(state.chainChangeable, true);
   assert.ok(state.idleEndsAt >= before + 60000 && state.idleEndsAt <= after + 60000);
+
+  const ponged = Date.now();
+  peer.tell({ t: "pong", c: performance.now(), idleLeftMs: 30000 });
+  const idleEndsAt = session.getState().idleEndsAt;
+  assert.ok(idleEndsAt >= ponged + 30000 && idleEndsAt <= Date.now() + 30000);
 });
 
 test("closing the viewer ends the offer still waiting for its answer", async () => {

@@ -11,7 +11,7 @@ use crate::errors;
 /// tells: a viewer of another version leaves. It changes with any change either side of the version before could not
 /// read. Every version keeps `hello` the first message, with its `t` and a top-level `protocol`, which a viewer reads
 /// before the rest. A change to signaling fails before `hello` and is not told by it.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// A message to a viewer.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -104,8 +104,10 @@ pub enum ToViewer {
         /// What went wrong, in English for logs.
         detail: String,
     },
-    /// The answer to a viewer's `ping`, with its `c`.
-    Pong { c: f64 },
+    /// The answer to a viewer's `ping`, with its `c`, and how long, in milliseconds, of the idle limit is left now, as
+    /// in `hello`.
+    #[serde(rename_all = "camelCase")]
+    Pong { c: f64, idle_left_ms: u64 },
     /// Sent before each video frame: its RTP timestamp, the last input it shows and how long it took to encode.
     #[serde(rename_all = "camelCase")]
     Frame {

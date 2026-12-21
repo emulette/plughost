@@ -1,5 +1,5 @@
 {
-  "protocol": 1,
+  "protocol": 2,
   "schemas": {
     "serverMessage": {
       "$defs": {
@@ -796,11 +796,16 @@
           "type": "object"
         },
         {
-          "description": "The answer to a viewer's `ping`, with its `c`.",
+          "description": "The answer to a viewer's `ping`, with its `c`, and how long, in milliseconds, of the idle limit is left now, as\nin `hello`.",
           "properties": {
             "c": {
               "format": "double",
               "type": "number"
+            },
+            "idleLeftMs": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
             },
             "t": {
               "const": "pong",
@@ -809,7 +814,8 @@
           },
           "required": [
             "t",
-            "c"
+            "c",
+            "idleLeftMs"
           ],
           "type": "object"
         },

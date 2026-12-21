@@ -3,7 +3,7 @@
 import type { z } from "zod";
 
 /** The version of the messages this receiver reads and sends, which the sender's `hello` tells. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** The JSON Schema of what the sender sends a viewer. */
 export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
@@ -801,11 +801,16 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "object"
     },
     {
-      "description": "The answer to a viewer's `ping`, with its `c`.",
+      "description": "The answer to a viewer's `ping`, with its `c`, and how long, in milliseconds, of the idle limit is left now, as\nin `hello`.",
       "properties": {
         "c": {
           "format": "double",
           "type": "number"
+        },
+        "idleLeftMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         },
         "t": {
           "const": "pong",
@@ -814,7 +819,8 @@ export const serverMessageJsonSchema: z.core.JSONSchema.JSONSchema = {
       },
       "required": [
         "t",
-        "c"
+        "c",
+        "idleLeftMs"
       ],
       "type": "object"
     },

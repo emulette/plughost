@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 - A helper must be built from the same plughost version as the application, patch releases included, and `Error::ProtocolVersion`'s `application` and `helper` are those versions as strings rather than protocol numbers; a helper of 0.5 or earlier fails the handshake with `Error::Protocol`.
 - `render_wav`, and with it `plughost render` of an audio file, plays the transport at 120 quarter notes a minute in 4/4, as `render_files` does without a MIDI file, where the plugin got no transport.
+- `plughost-remote-receiver`'s `idleEndsAt` is the time the sender last told, in `hello` and now in each `pong` (wire protocol 2), so other viewers' input and the management API's changes move it; update the sender and the receiver together.
 
 ### Removed
 
@@ -20,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `plughost check` is a smoke test of `load`, `process`, `latency`, `state`, `state file`, `editor` (opened and closed) and `compare`: the `rate changes`, `corrupt state`, `reset`, `determinism`, `host bypass`, `bypass persistence`, `block sizes`, `block automation`, `process status`, `output` and `parameters` items and the editor's size steps are gone, so a reader of the report that looks for them finds none, and `--strict` fails only on `compare` warnings.
 - The MCP `open` tool no longer takes `--slot`, which it ignored, since it keeps the whole chain open: leave it out.
 - `plughost_remote_sender::SenderError::Random`: a sender no longer makes a key when it is made, so it never fails for want of random bytes there.
+- `plughost-remote-receiver`'s `RemoteSession.acted()` and `countsAsAction`, which kept `idleEndsAt` from the viewer's own count: drop the calls.
 
 ## [0.5.2] - 2026-12-21
 

@@ -30,11 +30,6 @@ export type PanelMessage = Extract<ServerMessage, { t: "panel" }>;
 export type CursorMessage = Extract<ServerMessage, { t: "cursor" }>;
 export type TransportMessage = Extract<ServerMessage, { t: "transport" }>;
 
-/** Whether the server counts `message` as a person's action: every message but `ping` and `key-frame`. */
-export function countsAsAction(message: ViewerMessage): boolean {
-  return message.t !== "ping" && message.t !== "key-frame";
-}
-
 /** The first byte of a preview block on the `audio` channel. */
 export const AUDIO_BLOCK = 2;
 

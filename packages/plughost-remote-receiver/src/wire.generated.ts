@@ -266,6 +266,7 @@ export type ServerMessage =
     }
   | {
       c: number;
+      idleLeftMs: number;
       t: "pong";
     }
   | {

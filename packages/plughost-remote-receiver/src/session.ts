@@ -13,7 +13,6 @@ import type {
 } from "./geometry.js";
 import { attachInput, type RemoteInput } from "./input.js";
 import {
-  countsAsAction,
   type CursorMessage,
   type EndReason,
   type MenuItem,
@@ -29,9 +28,6 @@ const PING_MS = 2000;
 
 /** How often a lost connection checks whether the server still has the session. */
 const LOST_CHECK_MS = 10_000;
-
-/** How seldom the viewer's own actions alone move `idleEndsAt` and tell listeners. */
-const ACTION_NOTICE_MS = 1000;
 
 /** A menu the plugin opened, drawn by the viewer. */
 export interface RemoteMenu {
@@ -80,7 +76,11 @@ export interface RemoteState {
   nested: number;
   /** Whether the chain may change: once the open connection's `hello` came, and not while the plugin is nested. */
   chainChangeable: boolean;
-  /** When the server ends the session unless a person acts first (ms since the epoch); unknown before `hello`. */
+  /**
+   * When the server ends the session unless a person acts first (ms since the
+   * epoch), as the server last told in `hello` or a `pong`; unknown before
+   * `hello`.
+   */
   idleEndsAt: number | null;
   menu: RemoteMenu | null;
   menuWindows: RemoteMenuWindow[];
@@ -124,8 +124,6 @@ export interface RemoteSession {
   bypass(on: boolean): void;
   /** Plays the file `index` of the preview from its start. */
   file(index: number): void;
-  /** Counts something a person did through the application, which the server counts too. */
-  acted(): void;
   /** Connects again with a fresh token. */
   reconnect(): void;
   close(): void;
@@ -170,9 +168,6 @@ export function createRemoteSession(
   };
   let panels: PanelMessage[] = [];
   let cursorHidden = false;
-  let idleLimitMs: number | null = null;
-  let lastActionAt = Date.now();
-  let actionNoticedAt = 0;
   // The open connection's server said hello: the state it sends since is the whole of it.
   let welcomed = false;
   let tokenFailed = false;
@@ -190,7 +185,6 @@ export function createRemoteSession(
     next.chainChangeable =
       welcomed && next.nested === 0 && next.connection === "open";
     next.panel = panels[0] ?? null;
-    next.idleEndsAt = idleLimitMs === null ? null : lastActionAt + idleLimitMs;
     next.lost =
       next.ended === null &&
       next.otherProtocol === null &&
@@ -225,16 +219,8 @@ export function createRemoteSession(
     check();
   }
 
-  const noteAction = (): void => {
-    lastActionAt = Date.now();
-    if (lastActionAt - actionNoticedAt < ACTION_NOTICE_MS) return;
-    actionNoticedAt = lastActionAt;
-    update({});
-  };
-
   const send = (message: ViewerMessage): void => {
-    const sent = connection?.send(message) ?? false;
-    if (sent && countsAsAction(message)) noteAction();
+    connection?.send(message);
   };
 
   const tell = (note: RemoteNote): void =>
@@ -258,8 +244,6 @@ export function createRemoteSession(
       case "hello":
         // A hello starts the server's whole state again: what follows replaces what was held.
         welcomed = true;
-        idleLimitMs = message.idleLimitMs;
-        lastActionAt = Date.now() + message.idleLeftMs - message.idleLimitMs;
         panels = [];
         cursorHidden = false;
         update({
@@ -269,6 +253,7 @@ export function createRemoteSession(
           menuWindows: [],
           windows: [],
           cursor: "default",
+          idleEndsAt: Date.now() + message.idleLeftMs,
         });
         input?.updateLock();
         break;
@@ -344,7 +329,10 @@ export function createRemoteSession(
         update({ transport: message });
         break;
       case "pong":
-        update({ rttMs: Math.max(0, performance.now() - message.c) });
+        update({
+          rttMs: Math.max(0, performance.now() - message.c),
+          idleEndsAt: Date.now() + message.idleLeftMs,
+        });
         break;
       case "ended":
         update({ ended: { reason: message.reason } });
@@ -523,7 +511,6 @@ export function createRemoteSession(
     loop: (on) => send({ t: "loop", on }),
     bypass: (on) => send({ t: "bypass", on }),
     file: (index) => send({ t: "file", index }),
-    acted: noteAction,
     reconnect: connect,
     close() {
       closed = true;

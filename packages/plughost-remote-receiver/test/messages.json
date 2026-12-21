@@ -12,7 +12,7 @@
       "plugins": [
         "Vendor Plugin"
       ],
-      "protocol": 1,
+      "protocol": 2,
       "scale": 2.0,
       "session": 3,
       "shown": 0,
@@ -157,6 +157,7 @@
     },
     {
       "c": 1.5,
+      "idleLeftMs": 240000,
       "t": "pong"
     },
     {
