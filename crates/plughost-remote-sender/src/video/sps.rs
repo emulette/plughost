@@ -5,14 +5,17 @@
 
 use std::sync::Once;
 
-use crate::video::errors;
-
 /// The `avcC` record with each SPS saying that no frame is reordered. A record or an SPS this cannot read stays as it
 /// is, and is logged once, since the viewers' decoders then hold frames back.
 pub(crate) fn without_reordering(record: &[u8]) -> Vec<u8> {
     rewritten(record).unwrap_or_else(|| {
         static LOGGED: Once = Once::new();
-        LOGGED.call_once(|| tracing::warn!("{}", errors::SPS_NOT_REWRITTEN));
+        LOGGED.call_once(|| {
+            tracing::warn!(
+                "an SPS of the stream was not read, so it does not say that no frame is \
+     reordered: viewers' decoders may hold frames back"
+            )
+        });
         record.to_vec()
     })
 }
@@ -260,7 +263,10 @@ impl BitWriter {
                 self.out.push(0);
             }
             let bit = u8::from((value >> shift) & 1 == 1);
-            *self.out.last_mut().expect(errors::BYTE_PUSHED) |= bit << (7 - self.bits % 8);
+            *self
+                .out
+                .last_mut()
+                .expect("a byte is pushed before a bit is set in it") |= bit << (7 - self.bits % 8);
             self.bits += 1;
         }
     }

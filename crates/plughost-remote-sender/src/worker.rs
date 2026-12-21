@@ -262,7 +262,7 @@ pub fn start_preview(
             // The endpoint went with the preview that did not start; the chain stops running it, so changes can
             // prepare it again.
             if let Err(stopped) = chain.stop_realtime() {
-                tracing::warn!(error = %stopped, "{}", errors::REALTIME_NOT_STOPPED);
+                tracing::warn!(error = %stopped, "the chain did not stop its realtime endpoint");
             }
             return Err(ChangeError::Thread(error));
         }
@@ -361,7 +361,7 @@ pub fn first_editor(
         match open(slot) {
             Ok(opened) => return Ok(Some((slot, opened))),
             Err(error) if error.kind() == FailureKind::Unsupported => {
-                tracing::info!(slot, %error, "{}", errors::NO_REMOTE_EDITOR);
+                tracing::info!(slot, %error, "the plugin has no editor that opens remotely, so the session passes over its slot");
             }
             Err(error) => return Err(error),
         }
@@ -433,7 +433,7 @@ fn show_or_first(
         }
         Ok(None) => Err(error),
         Err(other) => {
-            tracing::warn!(%other, "{}", errors::NO_EDITOR_IN_PLACE);
+            tracing::warn!(%other, "no other slot's editor was shown in place of the one that closed");
             Err(error)
         }
     }
@@ -476,7 +476,7 @@ impl Worker {
     /// Resets the plugins as [`resync_chain`] does, logging a reset that failed.
     fn resync_when_wanted(&mut self) {
         if let Err(error) = resync_chain(&mut self.chain, &self.timing, &mut self.reset_failed) {
-            tracing::warn!(session = self.session, %error, "{}", errors::NOT_RESET);
+            tracing::warn!(session = self.session, %error, "the plugins were not reset under the preview");
         }
     }
 
@@ -486,7 +486,7 @@ impl Worker {
         let batch = match self.chain.take_diagnostics() {
             Ok(batch) => batch,
             Err(error) => {
-                tracing::warn!(session = self.session, %error, "{}", errors::DIAGNOSTICS_UNREAD);
+                tracing::warn!(session = self.session, %error, "the plugin host's reports could not be read");
                 return;
             }
         };
@@ -502,16 +502,14 @@ impl Worker {
                 severity = ?diagnostic.severity,
                 slot = ?diagnostic.slot,
                 message = %diagnostic.message,
-                "{}",
-                errors::HELPER_REPORTED
+                "the plugin host reported"
             );
         }
         if batch.dropped > 0 {
             tracing::warn!(
                 session = self.session,
                 dropped = batch.dropped,
-                "{}",
-                errors::DIAGNOSTICS_DROPPED
+                "the plugin host dropped reports it had no room for"
             );
         }
     }
@@ -635,7 +633,7 @@ impl Worker {
         match self.start() {
             Ok(()) => Ok(()),
             Err(refused @ ChangeError::Layout(..)) => {
-                tracing::info!(session = self.session, error = %refused, "{}", errors::CHANGE_REFUSED);
+                tracing::info!(session = self.session, error = %refused, "a change was refused");
                 let before = undone(before, &undo);
                 // A change not undone stays in the chain, and the view and references keep telling it as it is.
                 match self.undo(undo) {
@@ -649,7 +647,7 @@ impl Worker {
                     Err(error) => session::warn(
                         &self.out,
                         WarningCode::NotUndone,
-                        &format!("{}: {error}", errors::NOT_UNDONE),
+                        &format!("{}: {error}", "a refused change was not undone"),
                     ),
                 }
                 self.start_again();
@@ -711,7 +709,7 @@ impl Worker {
         match self.chain.save_state(slot, StatePurpose::Project) {
             Ok(state) => Ok(loaded.with_state(state)),
             Err(error) => {
-                tracing::info!(session = self.session, slot, %error, "{}", errors::NO_UNDO_STATE);
+                tracing::info!(session = self.session, slot, %error, "the plugin's state was not saved, so undoing the change loads it as it loads");
                 Ok(loaded)
             }
         }

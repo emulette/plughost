@@ -14,7 +14,7 @@ use objc2_core_graphics::CGDisplayCopyDisplayMode;
 use objc2_foundation::{NSArray, NSDate, NSRunLoop, NSString};
 
 use crate::video::displays;
-use crate::video::errors::{self, DisplayError};
+use crate::video::errors::DisplayError;
 
 /// A 24-inch 16:9 display: one sized to its pixels reads as a television, and macOS asks how to use it before
 /// bringing it up.
@@ -124,7 +124,7 @@ fn class(
         .and_then(|name| AnyClass::get(&name))
         .ok_or(unsupported)?;
     check(class).map_err(|error| {
-        tracing::warn!(class = name, %error, "{}", errors::CLASS_CHANGED);
+        tracing::warn!(class = name, %error, "a private CoreGraphics class changed");
         unsupported
     })?;
     Ok(class)

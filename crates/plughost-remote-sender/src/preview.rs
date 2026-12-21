@@ -26,7 +26,7 @@ use plughost::{BlockContext, Events, RealtimeEndpoint};
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
 use rubato::{Fft, FixedSync, Indexing, Resampler};
 
-use crate::errors::{self, ChangeError};
+use crate::errors::ChangeError;
 use crate::locks;
 use crate::wire::{ToViewer, TransportTold};
 
@@ -468,7 +468,7 @@ impl Drop for Preview {
         if let Some(thread) = self.thread.take()
             && thread.join().is_err()
         {
-            tracing::error!("{}", errors::PREVIEW_PANICKED);
+            tracing::error!("the preview thread panicked");
         }
     }
 }
@@ -584,7 +584,7 @@ impl Player {
                 match self.browser.pcm(&mixed) {
                     Ok(pcm) if !pcm.is_empty() => (self.sinks.audio)(pcm),
                     Ok(_) => {}
-                    Err(error) => tracing::warn!(%error, "{}", errors::NOT_RESAMPLED),
+                    Err(error) => tracing::warn!(%error, "the preview's sound was not resampled"),
                 }
             }
             next += period;

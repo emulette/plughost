@@ -27,7 +27,7 @@ use tokio::sync::broadcast;
 use tokio::sync::oneshot;
 
 use crate::app::{App, OpenedPreview, PanelAsk};
-use crate::errors::{self, ChangeError, Refusal, SessionError};
+use crate::errors::{ChangeError, Refusal, SessionError};
 use crate::locks;
 use crate::preview::{Playback, PreviewAudio, SharedPlayback, Timing};
 use crate::protocol::{self, Ending, FromViewer, Passed};
@@ -290,7 +290,7 @@ fn pass_notices(
                     }
                     Some(Passed::Answered(command)) => {
                         if let Err(error) = sender.send(command) {
-                            tracing::warn!(%error, "{}", errors::NOT_ANSWERED);
+                            tracing::warn!(%error, "the plugin was not answered");
                         }
                     }
                     None => {}
@@ -503,20 +503,19 @@ impl RemoteSession {
         let playback: SharedPlayback =
             Arc::new(Mutex::new(Playback::new(Arc::new(audio), 0, files)));
         let timing = Arc::new(Timing::default());
-        let (preview, prepared) = match worker::start_preview(
-            &mut chain, &view, &playback, &timing, &out,
-        ) {
-            Ok((preview, prepared)) => (Some(preview), Some(prepared)),
-            Err(error) => {
-                // The session opens without the preview, so the chain can be changed until a plugin takes it.
-                tracing::warn!(session = setup.id, %error, "{}", errors::SESSION_WITHOUT_PREVIEW);
-                let mut view = locks::lock(&view);
-                if let ChangeError::Layout(refusal, _) = &error {
-                    view.refused = Some(*refusal);
+        let (preview, prepared) =
+            match worker::start_preview(&mut chain, &view, &playback, &timing, &out) {
+                Ok((preview, prepared)) => (Some(preview), Some(prepared)),
+                Err(error) => {
+                    // The session opens without the preview, so the chain can be changed until a plugin takes it.
+                    tracing::warn!(session = setup.id, %error, "the session has no preview");
+                    let mut view = locks::lock(&view);
+                    if let ChangeError::Layout(refusal, _) = &error {
+                        view.refused = Some(*refusal);
+                    }
+                    (None, None)
                 }
-                (None, None)
-            }
-        };
+            };
         {
             let mut view = locks::lock(&view);
             view.audio = preview.is_some();
@@ -656,7 +655,10 @@ impl RemoteSession {
                     .name(format!("chain-{id}-end"))
                     .spawn(move || {
                         if helper.wait_for_exit(END_GRACE).is_none() {
-                            tracing::warn!(session = id, "{}", errors::HELPER_NOT_EXITED);
+                            tracing::warn!(
+                                session = id,
+                                "the ended session's plugin host did not exit in time and is ended"
+                            );
                             canceller.cancel();
                         }
                         if let Some(exited) = locks::lock(&watching).take() {
@@ -664,7 +666,7 @@ impl RemoteSession {
                         }
                     });
                 if let Err(error) = watched {
-                    tracing::warn!(session = id, %error, "{}", errors::NO_END_THREAD);
+                    tracing::warn!(session = id, %error, "the thread that sees the session's plugin host exit did not start");
                     if let Some(exited) = locks::lock(&exited).take() {
                         exited();
                     }
@@ -971,7 +973,7 @@ impl RemoteSession {
                     self.input.store(seq, Ordering::Relaxed);
                 }
                 if let Err(error) = self.sender.send(command) {
-                    tracing::debug!(session = self.id, %error, "{}", errors::INPUT_NOT_TAKEN);
+                    tracing::debug!(session = self.id, %error, "a viewer's input was not taken");
                 }
             }
         }

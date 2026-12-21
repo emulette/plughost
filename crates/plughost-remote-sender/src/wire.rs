@@ -5,8 +5,6 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::errors;
-
 /// The version of what the sender and a viewer send each other on the `control` and `audio` channels, which `hello`
 /// tells: a viewer of another version leaves. It changes with any change either side of the version before could not
 /// read. Every version keeps `hello` the first message, with its `t` and a top-level `protocol`, which a viewer reads
@@ -143,7 +141,7 @@ impl ToViewer {
     /// The message as the text the `control` channel carries.
     pub fn to_text(&self) -> String {
         // Every field is a string, a number, a bool or a list or struct of them, which always serialize.
-        serde_json::to_string(self).expect(errors::WIRE_SERIALIZE)
+        serde_json::to_string(self).expect("a message to a viewer always serializes")
     }
 }
 

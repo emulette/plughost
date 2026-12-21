@@ -120,7 +120,10 @@ async fn authorize(State(sender): Shared, request: Request, next: Next) -> Respo
     if admitted {
         next.run(request).await
     } else {
-        problem(StatusCode::UNAUTHORIZED, errors::UNAUTHORIZED)
+        problem(
+            StatusCode::UNAUTHORIZED,
+            "the management key is missing or wrong",
+        )
     }
 }
 
@@ -273,7 +276,7 @@ pub fn chain(view: &View) -> ChainBody {
 /// The answer to a chain that was not changed or saved. A refused layout names the slot, counted from 0, and the
 /// main input and output it refused.
 pub fn change_problem(session: u64, error: &ChangeError) -> Response {
-    tracing::warn!(session, %error, "{}", errors::CHAIN_NOT_CHANGED);
+    tracing::warn!(session, %error, "the chain was not changed");
     let status = match error {
         ChangeError::Ended => StatusCode::NOT_FOUND,
         ChangeError::Full => StatusCode::CONFLICT,
@@ -339,7 +342,7 @@ enum SlotError {
 /// The answer to a plugin not made ready for a slot; what is not there answers `absent`.
 fn not_ready(error: &SlotError, absent: StatusCode) -> Response {
     match error {
-        SlotError::NotListed => problem(absent, errors::NO_PLUGIN),
+        SlotError::NotListed => problem(absent, "a plugin of the chain is not installed"),
         SlotError::State(failed) => app_problem(failed, absent),
     }
 }
@@ -560,12 +563,15 @@ async fn confirm(
         Err(error) => return change_problem(id, &error),
     };
     if saved.states.len() != confirm.states.len() {
-        return problem(StatusCode::BAD_REQUEST, errors::STATES_COUNT);
+        return problem(
+            StatusCode::BAD_REQUEST,
+            "a confirmation names one place for each plugin of the chain",
+        );
     }
     let mut stored = Vec::with_capacity(saved.states.len());
     for (state, reference) in saved.states.iter().zip(&confirm.states) {
         if let Err(failed) = sender.app().store_state(reference, &state.state).await {
-            tracing::warn!(session = id, error = %failed, "{}", errors::STATE_NOT_STORED);
+            tracing::warn!(session = id, error = %failed, "a state was not stored");
             return app_problem(&failed, ABSENT_IN_SESSION);
         }
         stored.push(StoredBody {

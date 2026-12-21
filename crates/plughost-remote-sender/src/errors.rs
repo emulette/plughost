@@ -8,77 +8,11 @@ use plughost_capture::CaptureError;
 
 use crate::video::DisplayError;
 
-pub(crate) const LOCK_POISONED: &str =
-    "a sender lock was poisoned by a panic; the state it guards is used as the panic left it";
-pub(crate) const WIRE_SERIALIZE: &str = "a message to a viewer always serializes";
-pub(crate) const HELPER_REPORTED: &str = "the plugin host reported";
-pub(crate) const DIAGNOSTICS_UNREAD: &str = "the plugin host's reports could not be read";
-pub(crate) const DIAGNOSTICS_DROPPED: &str = "the plugin host dropped reports it had no room for";
-pub(crate) const NOT_RESET: &str = "the plugins were not reset under the preview";
-pub(crate) const NOT_ANSWERED: &str = "the plugin was not answered";
-pub(crate) const HELPER_NOT_EXITED: &str =
-    "the ended session's plugin host did not exit in time and is ended";
-pub(crate) const NO_END_THREAD: &str =
-    "the thread that sees the session's plugin host exit did not start";
-pub(crate) const NOT_UNDONE: &str = "a refused change was not undone";
-pub(crate) const NO_UNDO_STATE: &str =
-    "the plugin's state was not saved, so undoing the change loads it as it loads";
 pub(crate) const PREVIEW_NOT_STARTED: &str = "the preview did not start again";
-pub(crate) const NO_REMOTE_EDITOR: &str =
-    "the plugin has no editor that opens remotely, so the session passes over its slot";
-pub(crate) const NO_EDITOR_IN_PLACE: &str =
-    "no other slot's editor was shown in place of the one that closed";
-pub(crate) const RTP_NOT_WRITTEN: &str = "an RTP packet was not written";
-pub(crate) const VIEWER_NOT_CLOSED: &str = "a viewer's connection did not close cleanly";
 pub(crate) const VIEWER_NOT_CONNECTED: &str = "a viewer was not connected";
-pub(crate) const INPUT_NOT_TAKEN: &str = "a viewer's input was not taken";
-pub(crate) const PREVIEW_PANICKED: &str = "the preview thread panicked";
-pub(crate) const NOT_RESAMPLED: &str = "the preview's sound was not resampled";
-pub(crate) const SESSION_NOT_STARTED: &str = "the session did not start";
-pub(crate) const SESSION_WITHOUT_PREVIEW: &str = "the session has no preview";
-pub(crate) const CHAIN_NOT_CHANGED: &str = "the chain was not changed";
-pub(crate) const CHANGE_REFUSED: &str = "a change was refused";
-pub(crate) const STATE_NOT_STORED: &str = "a state was not stored";
-pub(crate) const REALTIME_NOT_STOPPED: &str = "the chain did not stop its realtime endpoint";
 
-pub(crate) const UNAUTHORIZED: &str = "the management key is missing or wrong";
-pub(crate) const NO_PLUGIN: &str = "a plugin of the chain is not installed";
-pub(crate) const CHAIN_SIZE: &str =
-    "a chain holds at least one plugin and no more than the sender allows";
 pub(crate) const NO_SESSION: &str = "no such session";
-pub(crate) const NO_ROOM: &str = "every session display is in use";
-pub(crate) const BAD_TOKEN: &str =
-    "the session token is missing, expired, used or from another sender";
-pub(crate) const STATES_COUNT: &str = "a confirmation names one place for each plugin of the chain";
-pub(crate) const NO_SLOT: &str = "the chain has no such slot";
 pub(crate) const START_STOPPED: &str = "the session's start ended before it finished";
-pub(crate) const BAD_OFFER: &str = "the offer is not a session description of an offer";
-
-pub(crate) const NO_DISPLAYS: &str =
-    "no display for plugin editor sessions: connect one besides the built-in and the main display";
-const NO_MANAGEMENT_KEY: &str = "the management key is empty";
-const VIEWER_ORIGIN: &str = "a viewer origin is `*` or not a header value";
-const RANDOM: &str = "the system gave no random bytes";
-const HTTP_CLIENT: &str = "the HTTP client for Cloudflare's TURN service could not be made";
-
-const CAPTURE_NOT_LISTED: &str =
-    "the helper's editor window was not listed for capture within 5 seconds";
-const PANEL_FOLDER: &str = "the folder file panels answer from could not be made";
-const NO_EDITOR: &str = "no plugin of the chain has an editor that opens remotely";
-const THREAD: &str = "a thread of the session could not start";
-
-const TURN_UNREACHABLE: &str = "Cloudflare could not be reached for TURN credentials";
-const TURN_REFUSED: &str = "Cloudflare did not give TURN credentials";
-const TURN_ANSWER: &str = "Cloudflare's TURN credentials could not be read";
-
-const RTC: &str = "the WebRTC answer could not be made";
-const RTC_NO_ANSWER: &str = "the WebRTC stack has no local description after answering";
-
-const SESSION_ENDED: &str = "the session has ended";
-const CHAIN_FULL: &str = "the chain already holds as many plugins as the sender allows";
-const LAYOUT_REFUSED: &str = "a plugin refused the channels it was to be prepared with";
-const CHANNELS: &str = "plugins take one or two channels, and the preview is in";
-const PREVIEW_AUDIO: &str = "the preview's audio has no channel, channels of different lengths, no sample rate or an end past its samples";
 
 /// Why a sender was not made, or did not watch its displays.
 #[derive(Debug)]
@@ -99,11 +33,11 @@ pub enum SenderError {
 impl fmt::Display for SenderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoManagementKey => f.write_str(NO_MANAGEMENT_KEY),
+            Self::NoManagementKey => f.write_str("the management key is empty"),
             Self::Displays(error) => error.fmt(f),
-            Self::NoDisplays => f.write_str(NO_DISPLAYS),
-            Self::ViewerOrigin(origin) => write!(f, "{VIEWER_ORIGIN}: {origin}"),
-            Self::HttpClient(error) => write!(f, "{HTTP_CLIENT}: {error}"),
+            Self::NoDisplays => f.write_str("no display for plugin editor sessions: connect one besides the built-in and the main display"),
+            Self::ViewerOrigin(origin) => write!(f, "a viewer origin is `*` or not a header value: {origin}"),
+            Self::HttpClient(error) => write!(f, "the HTTP client for Cloudflare's TURN service could not be made: {error}"),
         }
     }
 }
@@ -137,10 +71,17 @@ impl fmt::Display for SessionError {
         match self {
             Self::Plugin(error) => error.fmt(f),
             Self::Capture(error) => error.fmt(f),
-            Self::NotListed => f.write_str(CAPTURE_NOT_LISTED),
-            Self::NoEditor => f.write_str(NO_EDITOR),
-            Self::PanelFolder(error) => write!(f, "{PANEL_FOLDER}: {error}"),
-            Self::Thread(error) => write!(f, "{THREAD}: {error}"),
+            Self::NotListed => f.write_str(
+                "the helper's editor window was not listed for capture within 5 seconds",
+            ),
+            Self::NoEditor => {
+                f.write_str("no plugin of the chain has an editor that opens remotely")
+            }
+            Self::PanelFolder(error) => write!(
+                f,
+                "the folder file panels answer from could not be made: {error}"
+            ),
+            Self::Thread(error) => write!(f, "a thread of the session could not start: {error}"),
         }
     }
 }
@@ -172,10 +113,10 @@ pub(crate) enum OpenError {
 impl fmt::Display for OpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ChainSize => f.write_str(CHAIN_SIZE),
-            Self::NoSlot => f.write_str(NO_SLOT),
-            Self::NoDisplays => f.write_str(NO_DISPLAYS),
-            Self::NoRoom => f.write_str(NO_ROOM),
+            Self::ChainSize => f.write_str("a chain holds at least one plugin and no more than the sender allows"),
+            Self::NoSlot => f.write_str("the chain has no such slot"),
+            Self::NoDisplays => f.write_str("no display for plugin editor sessions: connect one besides the built-in and the main display"),
+            Self::NoRoom => f.write_str("every session display is in use"),
             Self::Start(error) => error.fmt(f),
             Self::Stopped => f.write_str(START_STOPPED),
         }
@@ -222,17 +163,17 @@ pub struct Refusal {
 impl fmt::Display for ChangeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Ended => f.write_str(SESSION_ENDED),
-            Self::Full => f.write_str(CHAIN_FULL),
+            Self::Ended => f.write_str("the session has ended"),
+            Self::Full => f.write_str("the chain already holds as many plugins as the sender allows"),
             Self::Layout(refusal, error) => write!(
                 f,
-                "{LAYOUT_REFUSED}: slot {}, {} in, {} out: {error}",
+                "a plugin refused the channels it was to be prepared with: slot {}, {} in, {} out: {error}",
                 refusal.slot, refusal.input, refusal.output
             ),
-            Self::Channels(channels) => write!(f, "{CHANNELS} {channels}"),
-            Self::NoSlot => f.write_str(NO_SLOT),
-            Self::Thread(error) => write!(f, "{THREAD}: {error}"),
-            Self::Audio => f.write_str(PREVIEW_AUDIO),
+            Self::Channels(channels) => write!(f, "plugins take one or two channels, and the preview is in {channels}"),
+            Self::NoSlot => f.write_str("the chain has no such slot"),
+            Self::Thread(error) => write!(f, "a thread of the session could not start: {error}"),
+            Self::Audio => f.write_str("the preview's audio has no channel, channels of different lengths, no sample rate or an end past its samples"),
             Self::Plugin(error) => error.fmt(f),
         }
     }
@@ -265,9 +206,17 @@ pub(crate) enum TurnError {
 impl fmt::Display for TurnError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unreachable(error) => write!(f, "{TURN_UNREACHABLE}: {error}"),
-            Self::Refused(status) => write!(f, "{TURN_REFUSED}: HTTP {status}"),
-            Self::Answer(error) => write!(f, "{TURN_ANSWER}: {error}"),
+            Self::Unreachable(error) => write!(
+                f,
+                "Cloudflare could not be reached for TURN credentials: {error}"
+            ),
+            Self::Refused(status) => {
+                write!(f, "Cloudflare did not give TURN credentials: HTTP {status}")
+            }
+            Self::Answer(error) => write!(
+                f,
+                "Cloudflare's TURN credentials could not be read: {error}"
+            ),
         }
     }
 }
@@ -291,10 +240,12 @@ pub(crate) enum SignalError {
 impl fmt::Display for SignalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::BadToken => f.write_str(BAD_TOKEN),
+            Self::BadToken => {
+                f.write_str("the session token is missing, expired, used or from another sender")
+            }
             Self::NoSession => f.write_str(NO_SESSION),
-            Self::NotOffer => f.write_str(BAD_OFFER),
-            Self::Random => f.write_str(RANDOM),
+            Self::NotOffer => f.write_str("the offer is not a session description of an offer"),
+            Self::Random => f.write_str("the system gave no random bytes"),
             Self::Ice(error) => error.fmt(f),
             Self::Rtc(error) => error.fmt(f),
         }
@@ -314,9 +265,15 @@ pub(crate) enum RtcError {
 impl fmt::Display for RtcError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Stack(error) => write!(f, "{RTC}: {error}"),
-            Self::Random => write!(f, "{RTC}: {RANDOM}"),
-            Self::NoAnswer => write!(f, "{RTC}: {RTC_NO_ANSWER}"),
+            Self::Stack(error) => write!(f, "the WebRTC answer could not be made: {error}"),
+            Self::Random => write!(
+                f,
+                "the WebRTC answer could not be made: the system gave no random bytes"
+            ),
+            Self::NoAnswer => write!(
+                f,
+                "the WebRTC answer could not be made: the WebRTC stack has no local description after answering"
+            ),
         }
     }
 }
