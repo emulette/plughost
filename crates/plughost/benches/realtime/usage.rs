@@ -38,7 +38,7 @@ pub(crate) fn usage(pid: u32) -> Option<Usage> {
     };
     let kib = kib("RssAnon:")? + kib("VmSwap:").unwrap_or(0.0);
     Some(Usage {
-        cpu: Duration::from_secs_f64((user + system) as f64 / ticks as f64),
+        cpu: Duration::from_secs_f64(user.saturating_add(system) as f64 / ticks as f64),
         memory_mib: kib / 1024.0,
     })
 }

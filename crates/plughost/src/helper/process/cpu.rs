@@ -55,7 +55,8 @@ pub(super) fn time(pid: u32) -> io::Result<Duration> {
         .filter(|&ticks| ticks > 0)
         .ok_or_else(invalid)?;
     Ok(Duration::from_nanos(
-        (user + system).saturating_mul(1_000_000_000 / ticks),
+        user.saturating_add(system)
+            .saturating_mul(1_000_000_000 / ticks),
     ))
 }
 
