@@ -1,6 +1,4 @@
 //! Actual subprocess mapping/handle transfer; the child touches the shared PCM and event slots.
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 use std::io;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -19,50 +17,11 @@ const CHILD_SOCKET: &str = "PLUGHOST_SHARED_TEST_SOCKET";
 /// The token the child reads first, before the handles that follow it on the same channel.
 const TOKEN: u64 = 0x5eed;
 
-thread_local! {
-    static HEAP_REQUESTS: Cell<u64> = const { Cell::new(0) };
-}
-
-/// Counts the current thread's heap requests so `measured` can assert that a call does not
-/// allocate.
-struct Counting;
-
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
-
-fn count() {
-    HEAP_REQUESTS.with(|requests| requests.set(requests.get() + 1));
-}
-
-// SAFETY: every call is delegated unchanged to the system allocator.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count();
-        // SAFETY: the caller's promise for the allocator call, forwarded unchanged.
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        count();
-        // SAFETY: the caller's promise for the allocator call, forwarded unchanged.
-        unsafe { System.alloc_zeroed(layout) }
-    }
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        count();
-        // SAFETY: the caller's promise for the allocator call, forwarded unchanged.
-        unsafe { System.dealloc(pointer, layout) }
-    }
-    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        count();
-        // SAFETY: the caller's promise for the allocator call, forwarded unchanged.
-        unsafe { System.realloc(pointer, layout, size) }
-    }
-}
-
+/// Runs `operation`, asserting that it makes no heap request.
 fn measured<T>(operation: impl FnOnce() -> T) -> T {
-    let before = HEAP_REQUESTS.with(Cell::get);
-    let result = operation();
-    assert_eq!(HEAP_REQUESTS.with(Cell::get) - before, 0);
-    result
+    let mut result = None;
+    assert_eq!(super::requests(|| result = Some(operation())), 0);
+    result.unwrap()
 }
 
 struct Running(Child);
@@ -145,7 +104,7 @@ fn anonymous_slots_survive_the_child_process() {
             Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "anonymous_slots_survive_the_child_process",
+                    "shared_audio::anonymous_slots_survive_the_child_process",
                     "--nocapture",
                 ])
                 .env(CHILD_SOCKET, &name)
