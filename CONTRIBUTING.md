@@ -28,9 +28,6 @@ scripts/verify-macos.sh                              # macOS
 pwsh -NoProfile -File scripts/verify-windows.ps1     # Windows
 ```
 
-On macOS the script leaves out the remote sender's preview tests that play at the audio rate, which
-fail when the machine stalls the helper; they run locally, as below.
-
 Some tests return without judging where what they need is not there, and print `skipped:` and
 why:
 
