@@ -3,20 +3,21 @@
 
 #![cfg(target_os = "macos")]
 
+mod au_unit;
+
 use std::cell::OnceCell;
 use std::sync::Once;
 
 use objc2::rc::{Allocated, Retained};
-use objc2::{AnyThread, ClassType, DefinedClass, define_class, msg_send};
+use objc2::{DefinedClass, define_class, msg_send};
 use objc2_audio_toolbox::{
-    AUAudioUnit, AUAudioUnitBus, AUAudioUnitBusArray, AUAudioUnitBusType, AUScheduleMIDIEventBlock,
-    AudioComponentDescription, AudioComponentInstantiationOptions, kAudioUnitType_MusicDevice,
+    AUAudioUnit, AUAudioUnitBusArray, AUScheduleMIDIEventBlock, AudioComponentDescription,
+    AudioComponentInstantiationOptions, kAudioUnitType_MusicDevice,
 };
-use objc2_avf_audio::AVAudioFormat;
-use objc2_foundation::{NSArray, NSError, NSString};
+use objc2_foundation::NSError;
 use plughost_core::{AudioDirection, Support};
 use plughost_formats::HostedPlugin;
-use plughost_formats::au::{self, Plugin};
+use plughost_formats::au::Plugin;
 
 #[derive(Default)]
 struct Ivars {
@@ -70,35 +71,9 @@ impl DeafUnit {
             msg_send![super(this), initWithComponentDescription: description, options: options, error: error]
         };
         let this = this?;
-        // SAFETY: the allocation is fresh.
-        let format = unsafe {
-            AVAudioFormat::initStandardFormatWithSampleRate_channels(
-                AVAudioFormat::alloc(),
-                48_000.0,
-                2,
-            )
-        }?;
-        let bus: Result<Retained<AUAudioUnitBus>, Retained<NSError>> =
-            // SAFETY: the allocation is fresh, `format` is live, and the error returns through
-            // objc2's out-parameter.
-            unsafe { msg_send![AUAudioUnitBus::alloc(), initWithFormat: &*format, error: _] };
-        // SAFETY: the allocation is fresh, `this` is the initialized unit, and the buses are live.
-        let array = |kind, buses: &[Retained<AUAudioUnitBus>]| unsafe {
-            AUAudioUnitBusArray::initWithAudioUnit_busType_busses(
-                AUAudioUnitBusArray::alloc(),
-                &this,
-                kind,
-                &NSArray::from_retained_slice(buses),
-            )
-        };
-        let _ = this
-            .ivars()
-            .inputs
-            .set(array(AUAudioUnitBusType::Input, &[]));
-        let _ = this
-            .ivars()
-            .outputs
-            .set(array(AUAudioUnitBusType::Output, &[bus.ok()?]));
+        let (inputs, outputs) = au_unit::bus_arrays(&this, 0, 1)?;
+        let _ = this.ivars().inputs.set(inputs);
+        let _ = this.ivars().outputs.set(outputs);
         Some(this)
     }
 }
@@ -106,28 +81,10 @@ impl DeafUnit {
 /// Registers the unit once and returns its class ID.
 fn class_id() -> String {
     static REGISTER: Once = Once::new();
-    // SAFETY: the class is an AUAudioUnit subclass, and the description and name are values.
-    REGISTER.call_once(|| unsafe {
-        AUAudioUnit::registerSubclass_asComponentDescription_name_version(
-            DeafUnit::class(),
-            AudioComponentDescription {
-                componentType: kAudioUnitType_MusicDevice,
-                componentSubType: u32::from_be_bytes(*b"deaf"),
-                componentManufacturer: u32::from_be_bytes(*b"Plgh"),
-                componentFlags: 0,
-                componentFlagsMask: 0,
-            },
-            &NSString::from_str("plughost: deaf instrument"),
-            1,
-        );
+    REGISTER.call_once(|| {
+        au_unit::register::<DeafUnit>(kAudioUnitType_MusicDevice, *b"deaf", "deaf instrument");
     });
-    au::components()
-        .into_iter()
-        .find(|component| component.name == "deaf instrument")
-        .unwrap()
-        .id
-        .class_id()
-        .to_string()
+    au_unit::class_id(kAudioUnitType_MusicDevice, "deaf instrument")
 }
 
 #[test]

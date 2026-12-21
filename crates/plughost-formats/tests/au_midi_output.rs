@@ -5,6 +5,8 @@
 
 #![cfg(target_os = "macos")]
 
+mod au_unit;
+
 use std::cell::OnceCell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -13,12 +15,11 @@ use std::sync::{Arc, Mutex, Once};
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::Bool;
-use objc2::{AnyThread, ClassType, DefinedClass, define_class, msg_send};
+use objc2::{DefinedClass, define_class, msg_send};
 use objc2_audio_toolbox::{
-    AUAudioUnit, AUAudioUnitBus, AUAudioUnitBusArray, AUAudioUnitBusType, AUEventSampleTime,
-    AudioComponentDescription, AudioComponentInstantiationOptions, kAudioUnitType_MIDIProcessor,
+    AUAudioUnit, AUAudioUnitBusArray, AUEventSampleTime, AudioComponentDescription,
+    AudioComponentInstantiationOptions, kAudioUnitType_MIDIProcessor,
 };
-use objc2_avf_audio::AVAudioFormat;
 use objc2_core_audio_types::AudioBufferList;
 use objc2_foundation::{NSArray, NSError, NSInteger, NSString};
 use plughost_core::{
@@ -29,15 +30,6 @@ use plughost_formats::au::{self, Plugin};
 use plughost_formats::{Error, HostedPlugin};
 
 type OutputEvent = dyn Fn(AUEventSampleTime, u8, NSInteger, NonNull<u8>) -> i32;
-type InternalRender = dyn Fn(
-    *mut c_void,
-    *const c_void,
-    u32,
-    NSInteger,
-    *mut AudioBufferList,
-    *const c_void,
-    *mut c_void,
-) -> i32;
 
 /// AUMIDIEvent, which begins like every AURenderEvent. System exclusive bytes continue past
 /// `data`.
@@ -68,7 +60,7 @@ struct Ivars {
     inputs: OnceCell<Retained<AUAudioUnitBusArray>>,
     outputs: OnceCell<Retained<AUAudioUnitBusArray>>,
     send: Arc<Mutex<Option<RcBlock<OutputEvent>>>>,
-    render: OnceCell<RcBlock<InternalRender>>,
+    render: OnceCell<RcBlock<au_unit::InternalRender>>,
 }
 
 /// Answers one received message.
@@ -155,7 +147,7 @@ define_class!(
         }
 
         #[unsafe(method(internalRenderBlock))]
-        fn internal_render_block(&self) -> *mut DynBlock<InternalRender> {
+        fn internal_render_block(&self) -> *mut DynBlock<au_unit::InternalRender> {
             let send = Arc::clone(&self.ivars().send);
             let silent = self.ivars().silent;
             let render = self.ivars().render.get_or_init(|| {
@@ -235,51 +227,11 @@ impl EchoUnit {
             msg_send![super(this), initWithComponentDescription: description, options: options, error: error]
         };
         let this = this?;
-        // SAFETY: the allocation is fresh.
-        let format = unsafe {
-            AVAudioFormat::initStandardFormatWithSampleRate_channels(
-                AVAudioFormat::alloc(),
-                48_000.0,
-                2,
-            )
-        }?;
-        let bus: Result<Retained<AUAudioUnitBus>, Retained<NSError>> =
-            // SAFETY: the allocation is fresh, `format` is live, and the error returns through
-            // objc2's out-parameter.
-            unsafe { msg_send![AUAudioUnitBus::alloc(), initWithFormat: &*format, error: _] };
-        // SAFETY: the allocation is fresh, `this` is the initialized unit, and the buses are live.
-        let array = |kind, buses: &[Retained<AUAudioUnitBus>]| unsafe {
-            AUAudioUnitBusArray::initWithAudioUnit_busType_busses(
-                AUAudioUnitBusArray::alloc(),
-                &this,
-                kind,
-                &NSArray::from_retained_slice(buses),
-            )
-        };
-        let _ = this
-            .ivars()
-            .inputs
-            .set(array(AUAudioUnitBusType::Input, &[]));
-        let outputs = if this.ivars().silent {
-            Vec::new()
-        } else {
-            vec![bus.ok()?]
-        };
-        let _ = this
-            .ivars()
-            .outputs
-            .set(array(AUAudioUnitBusType::Output, &outputs));
+        let outputs = if this.ivars().silent { 0 } else { 1 };
+        let (inputs, outputs) = au_unit::bus_arrays(&this, 0, outputs)?;
+        let _ = this.ivars().inputs.set(inputs);
+        let _ = this.ivars().outputs.set(outputs);
         Some(this)
-    }
-}
-
-fn description(subtype: [u8; 4]) -> AudioComponentDescription {
-    AudioComponentDescription {
-        componentType: kAudioUnitType_MIDIProcessor,
-        componentSubType: u32::from_be_bytes(subtype),
-        componentManufacturer: u32::from_be_bytes(*b"Plgh"),
-        componentFlags: 0,
-        componentFlagsMask: 0,
     }
 }
 
@@ -287,21 +239,12 @@ fn description(subtype: [u8; 4]) -> AudioComponentDescription {
 fn registered(subtype: [u8; 4]) -> String {
     static REGISTER: Once = Once::new();
     REGISTER.call_once(|| {
-        for (subtype, name) in [
-            (ECHO, "plughost: MIDI echo"),
-            (SILENT, "plughost: MIDI echo without audio"),
-        ] {
-            // SAFETY: the class is an AUAudioUnit subclass, and the description and name are
-            // values.
-            unsafe {
-                AUAudioUnit::registerSubclass_asComponentDescription_name_version(
-                    EchoUnit::class(),
-                    description(subtype),
-                    &NSString::from_str(name),
-                    1,
-                );
-            }
-        }
+        au_unit::register::<EchoUnit>(kAudioUnitType_MIDIProcessor, ECHO, "MIDI echo");
+        au_unit::register::<EchoUnit>(
+            kAudioUnitType_MIDIProcessor,
+            SILENT,
+            "MIDI echo without audio",
+        );
     });
     let id = format!(
         "{:08X}{:08X}{:08X}",

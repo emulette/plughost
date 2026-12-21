@@ -1,10 +1,11 @@
 //! Native AU state restoration across allocation, including edits made after restore.
 #![cfg(target_os = "macos")]
 
+mod au_unit;
+
 mod support;
 
 use std::cell::{Cell, OnceCell};
-use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once};
@@ -12,33 +13,22 @@ use std::sync::{Arc, Mutex, Once};
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, Bool};
-use objc2::{AnyThread, ClassType, DefinedClass, define_class, msg_send};
+use objc2::{DefinedClass, define_class, msg_send};
 use objc2_audio_toolbox::{
-    AUAudioUnit, AUAudioUnitBus, AUAudioUnitBusArray, AUAudioUnitBusType, AUAudioUnitPreset,
-    AUParameter, AUParameterTree, AudioComponentDescription, AudioComponentInstantiationOptions,
-    AudioUnitParameterOptions, AudioUnitParameterUnit, kAudioUnitType_Effect,
+    AUAudioUnit, AUAudioUnitBusArray, AUAudioUnitPreset, AUParameter, AUParameterTree,
+    AudioComponentDescription, AudioComponentInstantiationOptions, AudioUnitParameterOptions,
+    AudioUnitParameterUnit, kAudioUnitType_Effect,
 };
-use objc2_avf_audio::AVAudioFormat;
-use objc2_core_audio_types::AudioBufferList;
-use objc2_foundation::{NSArray, NSDictionary, NSError, NSInteger, NSNumber, NSString};
+use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSString};
 use plughost_core::render::Tail;
 use plughost_core::{
     FactoryPresetId, Layout, ProcessConfig, SampleFormat, StatePurpose, UserPreset,
 };
 use plughost_formats::HostedPlugin;
-use plughost_formats::au::{self, Plugin};
+use plughost_formats::au::Plugin;
 
 type State = NSDictionary<NSString, AnyObject>;
 type Values = Arc<Mutex<[f32; 2]>>;
-type InternalRender = dyn Fn(
-    *mut c_void,
-    *const c_void,
-    u32,
-    NSInteger,
-    *mut AudioBufferList,
-    *const c_void,
-    *mut c_void,
-) -> i32;
 static EDITOR: Mutex<Option<Values>> = Mutex::new(None);
 /// Instances created while set ignore a state restored before render resources are allocated.
 static IGNORE_UNALLOCATED: AtomicBool = AtomicBool::new(false);
@@ -53,7 +43,7 @@ struct Ivars {
     inputs: OnceCell<Retained<AUAudioUnitBusArray>>,
     outputs: OnceCell<Retained<AUAudioUnitBusArray>>,
     tree: OnceCell<Retained<AUParameterTree>>,
-    render: OnceCell<RcBlock<InternalRender>>,
+    render: OnceCell<RcBlock<au_unit::InternalRender>>,
     values: Values,
     bypass: Cell<bool>,
     ignore_unallocated: Cell<bool>,
@@ -127,10 +117,8 @@ define_class!(
             unsafe { msg_send![super(self), allocateRenderResourcesAndReturnError: error] }
         }
         #[unsafe(method(internalRenderBlock))]
-        fn render(&self) -> *mut DynBlock<InternalRender> {
-            RcBlock::as_ptr(self.ivars().render.get_or_init(|| RcBlock::new(
-                |_: *mut c_void, _: *const c_void, _: u32, _: NSInteger, _: *mut AudioBufferList, _: *const c_void, _: *mut c_void| 0
-            )))
+        fn render(&self) -> *mut DynBlock<au_unit::InternalRender> {
+            RcBlock::as_ptr(self.ivars().render.get_or_init(au_unit::silent_render))
         }
     }
 );
@@ -198,35 +186,9 @@ impl RestoredUnit {
             msg_send![super(this), initWithComponentDescription: description, options: options, error: error]
         };
         let this = this?;
-        // SAFETY: the allocation is fresh.
-        let format = unsafe {
-            AVAudioFormat::initStandardFormatWithSampleRate_channels(
-                AVAudioFormat::alloc(),
-                48_000.0,
-                2,
-            )
-        }?;
-        for (kind, target) in [
-            (AUAudioUnitBusType::Input, &this.ivars().inputs),
-            (AUAudioUnitBusType::Output, &this.ivars().outputs),
-        ] {
-            let bus: Result<Retained<AUAudioUnitBus>, Retained<NSError>> =
-                // SAFETY: the allocation is fresh, `format` is live, and the error returns through
-                // objc2's out-parameter.
-                unsafe { msg_send![AUAudioUnitBus::alloc(), initWithFormat: &*format, error: _] };
-            target
-                // SAFETY: the allocation is fresh, `this` is the initialized unit, and the buses
-                // are live.
-                .set(unsafe {
-                    AUAudioUnitBusArray::initWithAudioUnit_busType_busses(
-                        AUAudioUnitBusArray::alloc(),
-                        &this,
-                        kind,
-                        &NSArray::from_retained_slice(&[bus.ok()?]),
-                    )
-                })
-                .unwrap();
-        }
+        let (inputs, outputs) = au_unit::bus_arrays(&this, 1, 1)?;
+        this.ivars().inputs.set(inputs).unwrap();
+        this.ivars().outputs.set(outputs).unwrap();
         // SAFETY: the arguments are live strings and plain values, with no value strings or
         // dependents.
         let parameters = ["Host", "Editor"].into_iter().enumerate().map(|(id, name)| unsafe {
@@ -263,28 +225,10 @@ impl RestoredUnit {
 
 fn plugin() -> Plugin {
     static REGISTER: Once = Once::new();
-    // SAFETY: the class is an AUAudioUnit subclass, and the description and name are values.
-    REGISTER.call_once(|| unsafe {
-        AUAudioUnit::registerSubclass_asComponentDescription_name_version(
-            RestoredUnit::class(),
-            AudioComponentDescription {
-                componentType: kAudioUnitType_Effect,
-                componentSubType: u32::from_be_bytes(*b"rstr"),
-                componentManufacturer: u32::from_be_bytes(*b"Plgh"),
-                componentFlags: 0,
-                componentFlagsMask: 0,
-            },
-            &NSString::from_str("plughost: restore edits"),
-            1,
-        );
+    REGISTER.call_once(|| {
+        au_unit::register::<RestoredUnit>(kAudioUnitType_Effect, *b"rstr", "restore edits");
     });
-    let id = au::components()
-        .into_iter()
-        .find(|info| info.name == "restore edits")
-        .unwrap()
-        .id
-        .class_id()
-        .to_string();
+    let id = au_unit::class_id(kAudioUnitType_Effect, "restore edits");
     // SAFETY: the tests load only the repository's fixtures and Apple's own units.
     unsafe { Plugin::new(&id) }.unwrap()
 }

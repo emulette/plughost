@@ -2,35 +2,28 @@
 //! process. Editors are opened on the main thread, so this test has no harness.
 
 #[cfg(target_os = "macos")]
+mod au_unit;
+
+#[cfg(target_os = "macos")]
 mod unit {
+    use super::au_unit;
     use std::cell::{OnceCell, RefCell};
-    use std::ffi::c_void;
+
     use std::rc::Rc;
     use std::sync::Once;
 
     use block2::{DynBlock, RcBlock};
     use objc2::rc::{Allocated, Retained};
-    use objc2::{AnyThread, ClassType, DefinedClass, MainThreadMarker, define_class, msg_send};
+    use objc2::{DefinedClass, MainThreadMarker, define_class, msg_send};
     use objc2_app_kit::{NSView, NSViewController};
     use objc2_audio_toolbox::{
-        AUAudioUnit, AUAudioUnitBus, AUAudioUnitBusArray, AUAudioUnitBusType,
-        AudioComponentDescription, AudioComponentInstantiationOptions, kAudioUnitType_Effect,
+        AUAudioUnit, AUAudioUnitBusArray, AudioComponentDescription,
+        AudioComponentInstantiationOptions, kAudioUnitType_Effect,
     };
-    use objc2_avf_audio::AVAudioFormat;
-    use objc2_core_audio_types::AudioBufferList;
-    use objc2_foundation::{NSArray, NSError, NSInteger, NSSize, NSString};
-    use plughost_formats::au::{self, Plugin};
-    use plughost_formats::{EditorView, HostedPlugin};
 
-    type InternalRender = dyn Fn(
-        *mut c_void,
-        *const c_void,
-        u32,
-        NSInteger,
-        *mut AudioBufferList,
-        *const c_void,
-        *mut c_void,
-    ) -> i32;
+    use objc2_foundation::{NSError, NSSize};
+    use plughost_formats::au::Plugin;
+    use plughost_formats::{EditorView, HostedPlugin};
 
     thread_local! {
         /// The view controller the unit gave out last.
@@ -41,7 +34,7 @@ mod unit {
     struct Ivars {
         inputs: OnceCell<Retained<AUAudioUnitBusArray>>,
         outputs: OnceCell<Retained<AUAudioUnitBusArray>>,
-        render: OnceCell<RcBlock<InternalRender>>,
+        render: OnceCell<RcBlock<au_unit::InternalRender>>,
     }
 
     define_class!(
@@ -72,18 +65,8 @@ mod unit {
             }
 
             #[unsafe(method(internalRenderBlock))]
-            fn internal_render_block(&self) -> *mut DynBlock<InternalRender> {
-                let render = self.ivars().render.get_or_init(|| {
-                    RcBlock::new(
-                        |_: *mut c_void,
-                         _: *const c_void,
-                         _: u32,
-                         _: NSInteger,
-                         _: *mut AudioBufferList,
-                         _: *const c_void,
-                         _: *mut c_void| 0,
-                    )
-                });
+            fn internal_render_block(&self) -> *mut DynBlock<au_unit::InternalRender> {
+                let render = self.ivars().render.get_or_init(au_unit::silent_render);
                 RcBlock::as_ptr(render)
             }
 
@@ -114,40 +97,9 @@ mod unit {
                 msg_send![super(this), initWithComponentDescription: description, options: options, error: error]
             };
             let this = this?;
-            // SAFETY: the allocation is fresh.
-            let format = unsafe {
-                AVAudioFormat::initStandardFormatWithSampleRate_channels(
-                    AVAudioFormat::alloc(),
-                    48_000.0,
-                    2,
-                )
-            }?;
-            let bus = || -> Option<Retained<AUAudioUnitBus>> {
-                // SAFETY: the allocation is fresh, `format` is live, and the error returns through
-                // objc2's out-parameter.
-                let bus: Result<Retained<AUAudioUnitBus>, Retained<NSError>> = unsafe {
-                    msg_send![AUAudioUnitBus::alloc(), initWithFormat: &*format, error: _]
-                };
-                bus.ok()
-            };
-            // SAFETY: the allocation is fresh, `this` is the initialized unit, and the buses are
-            // live.
-            let array = |kind, bus: Retained<AUAudioUnitBus>| unsafe {
-                AUAudioUnitBusArray::initWithAudioUnit_busType_busses(
-                    AUAudioUnitBusArray::alloc(),
-                    &this,
-                    kind,
-                    &NSArray::from_retained_slice(&[bus]),
-                )
-            };
-            let _ = this
-                .ivars()
-                .inputs
-                .set(array(AUAudioUnitBusType::Input, bus()?));
-            let _ = this
-                .ivars()
-                .outputs
-                .set(array(AUAudioUnitBusType::Output, bus()?));
+            let (inputs, outputs) = au_unit::bus_arrays(&this, 1, 1)?;
+            let _ = this.ivars().inputs.set(inputs);
+            let _ = this.ivars().outputs.set(outputs);
             Some(this)
         }
     }
@@ -155,28 +107,9 @@ mod unit {
     /// Registers the unit once and returns its class ID.
     fn class_id() -> String {
         static REGISTER: Once = Once::new();
-        // SAFETY: the class is an AUAudioUnit subclass, and the description and name are values.
-        REGISTER.call_once(|| unsafe {
-            AUAudioUnit::registerSubclass_asComponentDescription_name_version(
-                ViewUnit::class(),
-                AudioComponentDescription {
-                    componentType: kAudioUnitType_Effect,
-                    componentSubType: u32::from_be_bytes(*b"view"),
-                    componentManufacturer: u32::from_be_bytes(*b"Plgh"),
-                    componentFlags: 0,
-                    componentFlagsMask: 0,
-                },
-                &NSString::from_str("plughost: view"),
-                1,
-            );
-        });
-        au::components()
-            .into_iter()
-            .find(|component| component.name == "view")
-            .unwrap()
-            .id
-            .class_id()
-            .to_string()
+        REGISTER
+            .call_once(|| au_unit::register::<ViewUnit>(kAudioUnitType_Effect, *b"view", "view"));
+        au_unit::class_id(kAudioUnitType_Effect, "view")
     }
 
     fn controller() -> Retained<NSViewController> {

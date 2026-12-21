@@ -4,40 +4,28 @@
 
 #![cfg(target_os = "macos")]
 
+mod au_unit;
+
 use std::cell::OnceCell;
-use std::ffi::c_void;
 use std::sync::Once;
 
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Allocated, Retained};
-use objc2::{AnyThread, ClassType, DefinedClass, define_class, msg_send};
+use objc2::{DefinedClass, define_class, msg_send};
 use objc2_audio_toolbox::{
-    AUAudioUnit, AUAudioUnitBus, AUAudioUnitBusArray, AUAudioUnitBusType,
-    AudioComponentDescription, AudioComponentInstantiationOptions, kAudioUnitType_Effect,
-    kAudioUnitType_MusicDevice,
+    AUAudioUnit, AUAudioUnitBusArray, AudioComponentDescription,
+    AudioComponentInstantiationOptions, kAudioUnitType_Effect, kAudioUnitType_MusicDevice,
 };
-use objc2_avf_audio::AVAudioFormat;
-use objc2_core_audio_types::AudioBufferList;
-use objc2_foundation::{NSArray, NSError, NSInteger, NSNumber, NSString};
+use objc2_foundation::{NSArray, NSError, NSNumber};
 use plughost_core::{Layout, ProcessConfig, SampleFormat};
 use plughost_formats::HostedPlugin;
-use plughost_formats::au::{self, Plugin};
-
-type InternalRender = dyn Fn(
-    *mut c_void,
-    *const c_void,
-    u32,
-    NSInteger,
-    *mut AudioBufferList,
-    *const c_void,
-    *mut c_void,
-) -> i32;
+use plughost_formats::au::Plugin;
 
 #[derive(Default)]
 struct Ivars {
     inputs: OnceCell<Retained<AUAudioUnitBusArray>>,
     outputs: OnceCell<Retained<AUAudioUnitBusArray>>,
-    render: OnceCell<RcBlock<InternalRender>>,
+    render: OnceCell<RcBlock<au_unit::InternalRender>>,
 }
 
 define_class!(
@@ -72,18 +60,8 @@ define_class!(
         }
 
         #[unsafe(method(internalRenderBlock))]
-        fn internal_render_block(&self) -> *mut DynBlock<InternalRender> {
-            let render = self.ivars().render.get_or_init(|| {
-                RcBlock::new(
-                    |_: *mut c_void,
-                     _: *const c_void,
-                     _: u32,
-                     _: NSInteger,
-                     _: *mut AudioBufferList,
-                     _: *const c_void,
-                     _: *mut c_void| 0,
-                )
-            });
+        fn internal_render_block(&self) -> *mut DynBlock<au_unit::InternalRender> {
+            let render = self.ivars().render.get_or_init(au_unit::silent_render);
             RcBlock::as_ptr(render)
         }
     }
@@ -102,32 +80,9 @@ impl PairedUnit {
             msg_send![super(this), initWithComponentDescription: description, options: options, error: error]
         };
         let this = this?;
-        // SAFETY: the allocation is fresh.
-        let format = unsafe {
-            AVAudioFormat::initStandardFormatWithSampleRate_channels(
-                AVAudioFormat::alloc(),
-                48_000.0,
-                2,
-            )
-        }?;
-        let array = |kind| -> Option<Retained<AUAudioUnitBusArray>> {
-            let bus: Result<Retained<AUAudioUnitBus>, Retained<NSError>> =
-                // SAFETY: the allocation is fresh, `format` is live, and the error returns through
-                // objc2's out-parameter.
-                unsafe { msg_send![AUAudioUnitBus::alloc(), initWithFormat: &*format, error: _] };
-            // SAFETY: the allocation is fresh, `this` is the initialized unit, and the buses are
-            // live.
-            Some(unsafe {
-                AUAudioUnitBusArray::initWithAudioUnit_busType_busses(
-                    AUAudioUnitBusArray::alloc(),
-                    &this,
-                    kind,
-                    &NSArray::from_retained_slice(&[bus.ok()?]),
-                )
-            })
-        };
-        let _ = this.ivars().inputs.set(array(AUAudioUnitBusType::Input)?);
-        let _ = this.ivars().outputs.set(array(AUAudioUnitBusType::Output)?);
+        let (inputs, outputs) = au_unit::bus_arrays(&this, 1, 1)?;
+        let _ = this.ivars().inputs.set(inputs);
+        let _ = this.ivars().outputs.set(outputs);
         Some(this)
     }
 }
@@ -135,43 +90,12 @@ impl PairedUnit {
 /// Registers the class once under both types and returns the class ID of `kind`.
 fn class_id(kind: u32) -> String {
     static REGISTER: Once = Once::new();
-    let description = |kind| AudioComponentDescription {
-        componentType: kind,
-        componentSubType: u32::from_be_bytes(*b"pair"),
-        componentManufacturer: u32::from_be_bytes(*b"Plgh"),
-        componentFlags: 0,
-        componentFlagsMask: 0,
-    };
     REGISTER.call_once(|| {
         for kind in [kAudioUnitType_MusicDevice, kAudioUnitType_Effect] {
-            // SAFETY: the class is an AUAudioUnit subclass, and the description and name are
-            // values.
-            unsafe {
-                AUAudioUnit::registerSubclass_asComponentDescription_name_version(
-                    PairedUnit::class(),
-                    description(kind),
-                    &NSString::from_str("plughost: paired"),
-                    1,
-                )
-            };
+            au_unit::register::<PairedUnit>(kind, *b"pair", "paired");
         }
     });
-    let kind = u32::to_be_bytes(kind);
-    au::components()
-        .into_iter()
-        .find(|component| {
-            component.name == "paired"
-                && component.id.class_id().as_str().starts_with(
-                    &kind
-                        .iter()
-                        .map(|byte| format!("{byte:02X}"))
-                        .collect::<String>(),
-                )
-        })
-        .unwrap()
-        .id
-        .class_id()
-        .to_string()
+    au_unit::class_id(kind, "paired")
 }
 
 fn prepare(kind: u32, input: Layout) -> Result<(), plughost_formats::Error> {
