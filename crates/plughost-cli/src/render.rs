@@ -391,11 +391,12 @@ fn render_job(
         early_events: rendered.early_events,
         events_left_out: rendered.events_left_out,
     };
-    if arguments.json {
-        json::write(OUTPUT, &rendered, out).map_err(|error| ToolError::new(WRITE, &error))?;
+    let written = if arguments.json {
+        json::write(OUTPUT, &rendered, out)
     } else {
-        let _ = rendered.write_line(out);
-    }
+        rendered.write_line(out)
+    };
+    written.map_err(|error| ToolError::new(WRITE, &error))?;
     Ok(Exit::Passed)
 }
 
@@ -578,11 +579,12 @@ pub fn render(
         early_events: rendered.early_events,
         events_left_out: rendered.events_left_out,
     };
-    if arguments.json {
-        json::write(OUTPUT, &rendered, out).map_err(|error| ToolError::new(WRITE, &error))?;
+    let written = if arguments.json {
+        json::write(OUTPUT, &rendered, out)
     } else {
-        let _ = rendered.write_line(out);
-    }
+        rendered.write_line(out)
+    };
+    written.map_err(|error| ToolError::new(WRITE, &error))?;
     Ok(Exit::Passed)
 }
 

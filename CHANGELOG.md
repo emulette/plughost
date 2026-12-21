@@ -20,6 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `plughost_formats::au::bundle_classes` is an `unsafe fn` with a `# Safety` section, as `vst3::Module::load` and `clap::Entry::load` are, since it loads the bundle's code: call it in an `unsafe` block that states why the bundle may run in the process.
 - `ScanAction` is `#[non_exhaustive]`, as plughost's other public enums are: a `match` on it outside plughost needs a `_` arm.
 
+### Fixed
+
+- `plughost render` without `--json` fails with exit code 2 when it cannot write its report, as it does with `--json`, rather than ending as if it had passed.
+
 ### Removed
 
 - `plughost_formats::{vst3, clap, au}::Plugin::process` and `vst3::Plugin::parameter_value`, which did what `HostedPlugin::processor` with `BlockProcessor::process_audio_f32` or `process_audio_f64`, and `HostedPlugin::parameter_value`, do.

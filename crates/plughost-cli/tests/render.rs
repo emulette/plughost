@@ -162,6 +162,31 @@ fn a_failure_with_json_is_an_error_object_on_standard_output() {
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_render_whose_report_cannot_be_written_fails() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("song.mid");
+    note_file(&input);
+    // Every write to a pipe with no reader fails.
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let result = Command::new(env!("CARGO_BIN_EXE_plughost"))
+        .arg("render")
+        .arg(plugins().join("plughost-test-synth.clap"))
+        .arg(&input)
+        .arg(directory.path().join("song.wav"))
+        .stdout(writer)
+        .output()
+        .unwrap();
+    assert_eq!(
+        result.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_midi_file_plays_through_an_instrument_at_44_1_khz_in_24_bits() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("song.mid");
