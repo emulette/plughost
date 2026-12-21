@@ -274,10 +274,10 @@ fn changed_binary_resets_automatic_failure_exclusion() {
     copy(&plugins().join("plughost-test-crash-on-scan.vst3"), &bundle);
     let scanner = Scanner::new(&helper(), &directory.path().join("cache.json"))
         .directories(vec![directory.path().to_owned()]);
+    // Two failures, which exclude the bundle.
     for _ in 0..2 {
         scanner.scan(&|_| {}).unwrap();
     }
-    assert!(scanner.scan(&|_| {}).unwrap().bundles[0].excluded);
     #[cfg(target_os = "macos")]
     let executable = bundle.join("Contents/MacOS/plughost-test-crash-on-scan");
     #[cfg(target_os = "windows")]

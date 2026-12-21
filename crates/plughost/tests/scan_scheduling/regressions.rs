@@ -271,20 +271,6 @@ fn compatible_cache_survives_library_upgrades() {
     assert!(discovered.bundles[0].excluded);
     let scanned = scanner.scan(&|_| {}).unwrap();
     assert_eq!(scanned.bundles[0], discovered.bundles[0]);
-
-    for field in ["schema", "architecture"] {
-        let mut incompatible = snapshot.clone();
-        incompatible[field] = if field == "schema" {
-            999.into()
-        } else {
-            "other-architecture".into()
-        };
-        fs::write(&cache, serde_json::to_vec(&incompatible).unwrap()).unwrap();
-        let discovered = scanner.discover();
-        assert_eq!(discovered.bundles[0].source, Source::Inspected);
-        assert_eq!(discovered.bundles[0].outcome, ScanOutcome::NotInspected);
-        assert_eq!(discovered.bundles[0].failures, 0);
-    }
 }
 
 fn helper_start_failures_preserve_bundle_history() {

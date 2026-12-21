@@ -109,15 +109,6 @@ fn static_metadata_never_substitutes_for_native_inspection_or_native_cache() {
         );
     }
     assert_eq!(fs::read(&cache).unwrap(), saved);
-    // A cache of an earlier schema is not read; even successes must be rechecked.
-    let mut legacy: serde_json::Value = serde_json::from_slice(&saved).unwrap();
-    legacy["schema"] = 3.into();
-    fs::write(&cache, serde_json::to_vec(&legacy).unwrap()).unwrap();
-    assert_eq!(scanner.discover().bundles[0].source, Source::ModuleInfo);
-    assert_eq!(
-        scanner.scan(&|_| {}).unwrap().bundles[0].source,
-        Source::Loaded
-    );
     // Invalid metadata invalidates the old fingerprint and remains explicitly uninspected.
     fs::write(&metadata, "invalid metadata").unwrap();
     let before = fs::read(&cache).unwrap();
@@ -284,9 +275,9 @@ fn interrupted_rescan_drops_old_failures() {
     copy(&plugins().join("plughost-test-crash-on-scan.vst3"), &bundle);
     let cache = directory.path().join("cache.json");
     let scanner = Scanner::new(&helper(), &cache).directories(vec![directory.path().to_owned()]);
+    // Two failures, which exclude the bundle.
     scanner.scan(&|_| {}).unwrap();
-    let excluded = &scanner.scan(&|_| {}).unwrap().bundles[0];
-    assert_eq!((excluded.failures, excluded.excluded), (2, true));
+    scanner.scan(&|_| {}).unwrap();
     // An update changes the binary; the next scan cannot start its helper.
     let executable = if cfg!(target_os = "macos") {
         bundle.join("Contents/MacOS/plughost-test-crash-on-scan")

@@ -192,3 +192,28 @@ fn a_cache_longer_than_any_read_is_rebuilt() {
     writer.finish().unwrap();
     assert_eq!(load(&path).bundles.len(), 1);
 }
+
+#[test]
+fn a_cache_of_another_schema_or_architecture_is_read_as_empty() {
+    let cache = Cache {
+        schema: SCHEMA,
+        architecture: std::env::consts::ARCH.to_owned(),
+        bundles: BTreeMap::from([(PathBuf::from("a.vst3"), entry("a"))]),
+    };
+    let current = serde_json::to_value(&cache).unwrap();
+    assert_eq!(decode(current.to_string().as_bytes()).bundles.len(), 1);
+    let mut missing = current.clone();
+    missing.as_object_mut().unwrap().remove("schema");
+    let mut earlier = current.clone();
+    earlier["schema"] = (SCHEMA - 1).into();
+    let mut later = current.clone();
+    later["schema"] = (SCHEMA + 1).into();
+    let mut other = current;
+    other["architecture"] = "other-architecture".into();
+    for outdated in [missing, earlier, later, other] {
+        assert!(
+            decode(outdated.to_string().as_bytes()).bundles.is_empty(),
+            "{outdated}"
+        );
+    }
+}

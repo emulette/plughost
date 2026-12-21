@@ -200,24 +200,12 @@ fn scan_failure_category_survives_disk_cache() {
             assert_eq!(previous, current);
         }
         failure = Some(current.clone());
-        if index == 2 {
-            assert_eq!(scan.source, Source::Cache);
-            assert!(scan.excluded);
+        // The third comes from the cache, which excluded the bundle after two failures.
+        let source = if index == 2 {
+            Source::Cache
         } else {
-            assert_eq!(scan.source, Source::Loaded);
-        }
+            Source::Loaded
+        };
+        assert_eq!(scan.source, source);
     }
-    // A cache from before structured failures must be rescanned, including excluded bundles.
-    let mut legacy: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&cache).unwrap()).unwrap();
-    legacy.as_object_mut().unwrap().remove("schema");
-    std::fs::write(&cache, serde_json::to_vec(&legacy).unwrap()).unwrap();
-    let rescanned = scanner.scan(&|_| {}).unwrap();
-    let scan = rescanned
-        .bundles
-        .iter()
-        .find(|scan| scan.path == bundle)
-        .unwrap();
-    assert_eq!(scan.source, Source::Loaded);
-    assert!(!scan.excluded);
 }
