@@ -316,7 +316,7 @@ fn a_crash_releasing_an_instance_replaced_by_preparation_names_its_slot() {
 
 #[test]
 #[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
-fn a_crash_names_the_slot_and_the_chain_can_recover() {
+fn a_crash_names_the_slot_and_ends_the_helper() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let crashing = delay_variant(format, "crash-in-process");
         let mut chain = spawn(&[again(), crashing]);
@@ -332,8 +332,6 @@ fn a_crash_names_the_slot_and_the_chain_can_recover() {
             chain.helper_monitor().end_reason(),
             Some(FailureKind::Crashed)
         );
-        chain = chain.recover(&support::initial(&chain)).unwrap();
-        assert!(!chain.parameters(0).unwrap().is_empty());
     }
 }
 

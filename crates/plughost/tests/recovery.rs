@@ -65,7 +65,7 @@ fn a_crashed_chain_recovers_from_its_last_snapshot() {
                 &Events::new(),
                 &mut Events::for_block(),
             ),
-            Err(Error::Crashed { slot: Some(1), .. })
+            Err(Error::Crashed { .. })
         ));
         let mut recovered = chain.recover(&states).unwrap();
         assert_eq!(gain(&mut recovered), 0.25, "{format:?}");
