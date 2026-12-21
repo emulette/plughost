@@ -74,68 +74,10 @@ impl fmt::Display for Failure {
 
 impl std::error::Error for Failure {}
 
-const EVENT_CAPACITY: &str =
-    "the block or pending edit queue exceeds MAX_BLOCK_EVENTS or MAX_BLOCK_SYSEX_BYTES";
-const EVENT_PORT_COUNT: &str = "the event routing exceeds the maximum ports per slot or chain";
-const DUPLICATE_EVENT_PORT: &str = "event output port ID occurs more than once in one slot";
-const EVENT_ROUTE: &str = "the event route does not name an available source";
-const EVENT_OUTPUT_SLOT: &str =
-    "event output slots must come before the last slot, in increasing order";
-const EVENT_PORT: &str = "the event names an event port the chain does not have";
-const AUDIO_SLOT_COUNT: &str = "the audio configuration needs one routing entry per plugin";
-const AUDIO_BUS_COUNT: &str = "the audio configuration exceeds the maximum buses per direction";
-const AUDIO_CHANNEL_COUNT: &str =
-    "the audio configuration exceeds the maximum active channels per direction";
-const DUPLICATE_AUDIO_BUS: &str = "audio bus ID occurs more than once in one direction";
-const AUDIO_BUS_LAYOUT: &str = "an active audio bus must have a nonempty layout";
-const AUDIO_ROUTE: &str = "the audio route does not name an available source";
-const CHANNEL_ADAPTATION: &str =
-    "the explicit channel adaptation does not match the source and target layouts";
-const BLOCK_EVENTS: &str = "events must be notes, expressions in their ranges, MIDI 1.0 channel messages, song \
-     position, clock, start, continue or stop messages with unused bytes 0, or complete system \
-     exclusive messages, in offset order and inside the block or render input";
-const AUDIO_BUFFERS: &str = "audio buffers must match the bus channel count and contain equal frame \
-     counts, at most the prepared maximum block size";
-const AUDIO_SAMPLE_FORMAT: &str =
-    "audio sample precision does not match the prepared configuration";
-const STATE_SIZE: &str = "plugin component and controller state together exceed the maximum size";
-const STATE_BYTES: &str = "the bytes are not a plugin state this plughost version can read";
-const PARAMETER_CHOICE_PAGE: &str =
-    "parameter choice pages need a valid start index and a nonzero entry count within the maximum";
-const PRESET_SIZE: &str = "the preset file exceeds the maximum size";
-const AUTOMATION: &str =
-    "automation must be ordered, normalized, inside the block and address a loaded slot";
-const NOT_AUTOMATABLE: &str = "parameter cannot be automated";
-const NOT_MODULATABLE: &str = "parameter cannot be modulated";
-const NOT_PER_NOTE: &str = "parameter cannot be changed for single notes addressed this way";
-const TRANSPORT: &str =
-    "transport values must be finite, representable, and describe a valid tempo, meter and loop";
-const SAMPLE_RATE: &str = "sample rate must be finite and greater than zero";
-const BLOCK_SIZE: &str = "maximum block size must be between 1 and i32::MAX";
-const OUTPUT_COUNT: &str = "the configuration needs one output layout per plugin";
-const EMPTY_CHAIN: &str = "a chain must contain at least one plugin";
-const INVALID_SLOT: &str = "the slot does not contain a loaded plugin";
-const PARAMETER_VALUE: &str = "parameter value must be finite and normalized to 0..=1";
-const PARAMETER_TEXT: &str =
-    "parameter text must be accepted by the plugin, NUL-free and within the maximum UTF-8 bytes";
-const PLAIN_PARAMETER_VALUE: &str =
-    "plain parameter value must be finite and within the native parameter range";
-const UNKNOWN_PARAMETER: &str = "the parameter does not exist";
-const READ_ONLY_PARAMETER: &str = "the parameter is read-only";
-const RENDER_QUALITY: &str = "a render quality must be at most 127";
-const TRACK_NAME: &str = "a track name must be NUL-free and at most 255 UTF-8 bytes";
-const HOST_IDENTITY: &str =
-    "host identity must be NUL-free, with a non-empty name of at most 127 UTF-16 code units";
-const PRESET_DISCOVERY_TARGET: &str = "a preset discovery target needs a non-empty, NUL-free provider \
-     ID and, for a file location, an absolute, NUL-free Unicode path, each within the text limit";
-
-/// Messages shared by several plughost crates.
+/// A plugin with no main audio bus for the requested layout.
 pub const MAIN_BUS: &str = "the plugin has no main audio bus for the requested layout";
 /// Diagnostic for a missing native event port.
 pub const UNKNOWN_EVENT_PORT: &str = "the plugin has no event port with this ID";
-/// Prefix identifying processing-path audit diagnostics.
-#[cfg(feature = "realtime-audit")]
-const AUDIT: &str = "real-time audit:";
 
 /// The audit's report of the allocations and frees in the host's processing code and in its
 /// callbacks, and of the plugin queries made while processing.
@@ -144,7 +86,7 @@ pub(crate) fn audit_report(processing: [u64; 2], callbacks: [u64; 2], queries: u
     let [host, host_freed] = processing;
     let [callback, callback_freed] = callbacks;
     format!(
-        "{AUDIT} {host} allocations and {host_freed} frees in processing, {callback} allocations \
+        "real-time audit: {host} allocations and {host_freed} frees in processing, {callback} allocations \
          and {callback_freed} frees in host callbacks, {queries} plugin queries"
     )
 }
@@ -330,96 +272,79 @@ pub enum InputError {
 impl fmt::Display for InputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::EventCapacity => f.write_str(EVENT_CAPACITY),
+            Self::EventCapacity => f.write_str("the block or pending edit queue exceeds MAX_BLOCK_EVENTS or MAX_BLOCK_SYSEX_BYTES"),
             Self::EventPortCount => {
-                write!(f, "{EVENT_PORT_COUNT} ({})", crate::MAX_EVENT_PORTS)
+                write!(f, "the event routing exceeds the maximum ports per slot or chain ({})", crate::MAX_EVENT_PORTS)
             }
-            Self::DuplicateEventPort { id } => write!(f, "{DUPLICATE_EVENT_PORT} ({id})"),
+            Self::DuplicateEventPort { id } => write!(f, "event output port ID occurs more than once in one slot ({id})"),
             Self::EventRoute { slot, port } => {
-                write!(f, "{EVENT_ROUTE} (slot {slot}, input port {port})")
+                write!(f, "the event route does not name an available source (slot {slot}, input port {port})")
             }
-            Self::EventOutputSlot { slot } => write!(f, "{EVENT_OUTPUT_SLOT} ({slot})"),
-            Self::EventPort { port } => write!(f, "{EVENT_PORT} ({port})"),
-            Self::Events => f.write_str(BLOCK_EVENTS),
-            Self::AudioSlotCount => f.write_str(AUDIO_SLOT_COUNT),
-            Self::AudioBusCount => write!(f, "{AUDIO_BUS_COUNT} ({})", crate::MAX_AUDIO_BUSES),
+            Self::EventOutputSlot { slot } => write!(f, "event output slots must come before the last slot, in increasing order ({slot})"),
+            Self::EventPort { port } => write!(f, "the event names an event port the chain does not have ({port})"),
+            Self::Events => f.write_str("events must be notes, expressions in their ranges, MIDI 1.0 channel messages, song \
+     position, clock, start, continue or stop messages with unused bytes 0, or complete system \
+     exclusive messages, in offset order and inside the block or render input"),
+            Self::AudioSlotCount => f.write_str("the audio configuration needs one routing entry per plugin"),
+            Self::AudioBusCount => write!(f, "the audio configuration exceeds the maximum buses per direction ({})", crate::MAX_AUDIO_BUSES),
             Self::AudioChannelCount => {
-                write!(f, "{AUDIO_CHANNEL_COUNT} ({})", crate::MAX_AUDIO_CHANNELS)
+                write!(f, "the audio configuration exceeds the maximum active channels per direction ({})", crate::MAX_AUDIO_CHANNELS)
             }
-            Self::DuplicateAudioBus { id } => write!(f, "{DUPLICATE_AUDIO_BUS} ({id})"),
-            Self::AudioBusLayout { id } => write!(f, "{AUDIO_BUS_LAYOUT} ({id})"),
+            Self::DuplicateAudioBus { id } => write!(f, "audio bus ID occurs more than once in one direction ({id})"),
+            Self::AudioBusLayout { id } => write!(f, "an active audio bus must have a nonempty layout ({id})"),
             Self::AudioRoute { slot, bus } => {
-                write!(f, "{AUDIO_ROUTE} (slot {slot}, input bus {bus})")
+                write!(f, "the audio route does not name an available source (slot {slot}, input bus {bus})")
             }
             Self::ChannelAdaptation { source, target } => {
-                write!(f, "{CHANNEL_ADAPTATION} ({source:?} to {target:?})")
+                write!(f, "the explicit channel adaptation does not match the source and target layouts ({source:?} to {target:?})")
             }
-            Self::AudioBuffers => f.write_str(AUDIO_BUFFERS),
-            Self::AudioSampleFormat => f.write_str(AUDIO_SAMPLE_FORMAT),
-            Self::StateSize => write!(f, "{STATE_SIZE} ({} MiB)", crate::MAX_STATE_BYTES >> 20),
-            Self::StateBytes => f.write_str(STATE_BYTES),
+            Self::AudioBuffers => f.write_str("audio buffers must match the bus channel count and contain equal frame \
+     counts, at most the prepared maximum block size"),
+            Self::AudioSampleFormat => f.write_str("audio sample precision does not match the prepared configuration"),
+            Self::StateSize => write!(f, "plugin component and controller state together exceed the maximum size ({} MiB)", crate::MAX_STATE_BYTES >> 20),
+            Self::StateBytes => f.write_str("the bytes are not a plugin state this plughost version can read"),
             Self::ParameterChoicePage => write!(
                 f,
-                "{PARAMETER_CHOICE_PAGE} ({})",
+                "parameter choice pages need a valid start index and a nonzero entry count within the maximum ({})",
                 crate::PARAMETER_CHOICE_PAGE_SIZE
             ),
-            Self::PresetSize => write!(f, "{PRESET_SIZE} ({} MiB)", crate::MAX_PRESET_BYTES >> 20),
-            Self::Automation => f.write_str(AUTOMATION),
-            Self::NotAutomatable { id } => write!(f, "{NOT_AUTOMATABLE} ({id})"),
-            Self::NotModulatable { id } => write!(f, "{NOT_MODULATABLE} ({id})"),
-            Self::NotPerNote { id } => write!(f, "{NOT_PER_NOTE} ({id})"),
-            Self::Transport => f.write_str(TRANSPORT),
-            Self::HostIdentity => f.write_str(HOST_IDENTITY),
-            Self::TrackName => f.write_str(TRACK_NAME),
-            Self::RenderQuality => f.write_str(RENDER_QUALITY),
-            Self::PresetDiscoveryTarget => f.write_str(PRESET_DISCOVERY_TARGET),
-            Self::EmptyChain => f.write_str(EMPTY_CHAIN),
-            Self::SampleRate => f.write_str(SAMPLE_RATE),
-            Self::BlockSize => f.write_str(BLOCK_SIZE),
-            Self::OutputCount => f.write_str(OUTPUT_COUNT),
+            Self::PresetSize => write!(f, "the preset file exceeds the maximum size ({} MiB)", crate::MAX_PRESET_BYTES >> 20),
+            Self::Automation => f.write_str("automation must be ordered, normalized, inside the block and address a loaded slot"),
+            Self::NotAutomatable { id } => write!(f, "parameter cannot be automated ({id})"),
+            Self::NotModulatable { id } => write!(f, "parameter cannot be modulated ({id})"),
+            Self::NotPerNote { id } => write!(f, "parameter cannot be changed for single notes addressed this way ({id})"),
+            Self::Transport => f.write_str("transport values must be finite, representable, and describe a valid tempo, meter and loop"),
+            Self::HostIdentity => f.write_str("host identity must be NUL-free, with a non-empty name of at most 127 UTF-16 code units"),
+            Self::TrackName => f.write_str("a track name must be NUL-free and at most 255 UTF-8 bytes"),
+            Self::RenderQuality => f.write_str("a render quality must be at most 127"),
+            Self::PresetDiscoveryTarget => f.write_str("a preset discovery target needs a non-empty, NUL-free provider \
+     ID and, for a file location, an absolute, NUL-free Unicode path, each within the text limit"),
+            Self::EmptyChain => f.write_str("a chain must contain at least one plugin"),
+            Self::SampleRate => f.write_str("sample rate must be finite and greater than zero"),
+            Self::BlockSize => f.write_str("maximum block size must be between 1 and i32::MAX"),
+            Self::OutputCount => f.write_str("the configuration needs one output layout per plugin"),
             Self::MainBus => f.write_str(MAIN_BUS),
-            Self::Slot => f.write_str(INVALID_SLOT),
-            Self::ParameterText => write!(f, "{PARAMETER_TEXT} ({})", crate::PARAMETER_TEXT_BYTES),
-            Self::PlainParameterValue => f.write_str(PLAIN_PARAMETER_VALUE),
-            Self::ParameterValue => f.write_str(PARAMETER_VALUE),
-            Self::UnknownParameter { id } => write!(f, "{UNKNOWN_PARAMETER} ({id})"),
-            Self::ReadOnlyParameter { id } => write!(f, "{READ_ONLY_PARAMETER} ({id})"),
-            Self::PathEncoding => f.write_str(PATH_ENCODING),
-            Self::RealtimeQuantum => f.write_str(REALTIME_QUANTUM),
-            Self::RealtimeLatency => f.write_str(REALTIME_LATENCY),
-            Self::RealtimeDry => f.write_str(REALTIME_DRY),
-            Self::RemoteRegion => f.write_str(REMOTE_REGION),
-            Self::RemoteEditor => f.write_str(REMOTE_EDITOR),
-            Self::EditorSize => f.write_str(EDITOR_SIZE),
+            Self::Slot => f.write_str("the slot does not contain a loaded plugin"),
+            Self::ParameterText => write!(f, "parameter text must be accepted by the plugin, NUL-free and within the maximum UTF-8 bytes ({})", crate::PARAMETER_TEXT_BYTES),
+            Self::PlainParameterValue => f.write_str("plain parameter value must be finite and within the native parameter range"),
+            Self::ParameterValue => f.write_str("parameter value must be finite and normalized to 0..=1"),
+            Self::UnknownParameter { id } => write!(f, "the parameter does not exist ({id})"),
+            Self::ReadOnlyParameter { id } => write!(f, "the parameter is read-only ({id})"),
+            Self::PathEncoding => f.write_str("plugin bundle and preset paths must be valid Unicode"),
+            Self::RealtimeQuantum => f.write_str("a realtime quantum must be at least one frame and at most the prepared maximum block size"),
+            Self::RealtimeLatency => f.write_str("a realtime latency must be one, two or three quanta"),
+            Self::RealtimeDry => f.write_str("a dry fallback needs as many output channels as input channels and a delay within MAX_ALIGNMENT_BYTES"),
+            Self::RemoteRegion => f.write_str("a remote editor needs a region set, with a finite position and a positive size within an existing display"),
+            Self::RemoteEditor => f.write_str("the slot has no open remote editor"),
+            Self::EditorSize => f.write_str("an editor size must be between 1 and i32::MAX in each dimension"),
         }
     }
 }
 
 impl std::error::Error for InputError {}
 
-const PATH_ENCODING: &str = "plugin bundle and preset paths must be valid Unicode";
-const REALTIME_QUANTUM: &str =
-    "a realtime quantum must be at least one frame and at most the prepared maximum block size";
-const REALTIME_LATENCY: &str = "a realtime latency must be one, two or three quanta";
-const REALTIME_DRY: &str = "a dry fallback needs as many output channels as input channels and a delay within MAX_ALIGNMENT_BYTES";
-const REMOTE_EDITOR: &str = "the slot has no open remote editor";
-const EDITOR_SIZE: &str = "an editor size must be between 1 and i32::MAX in each dimension";
-const REMOTE_REGION: &str = "a remote editor needs a region set, with a finite position and a positive size within an existing display";
-
-const INPUT: &str = "invalid render input";
-const LATENCY_CHANGED: &str = "the processor's latency changed during rendering";
-const LATENCY_NOT_APPLIED: &str = "a plugin announced a new latency that is not applied yet; reset \
-     or prepare the chain again before rendering";
-const TAIL_DURATION: &str = "maximum tail seconds must be finite and non-negative";
-const SILENCE_THRESHOLD: &str = "silence threshold must be finite and non-negative";
-const SILENCE_HOLD: &str = "silence hold seconds must be finite and non-negative";
-const RENDER_LENGTH: &str =
-    "render duration or sample buffer length exceeds the representable range";
-const SESSION_CLOSED: &str = "the render session is no longer active";
-const NON_FINITE_OUTPUT: &str = "the processor output a NaN or infinite sample";
 pub(crate) const MESSAGE_TOO_LARGE: &str = "the message exceeds the maximum size";
 pub(crate) const MALFORMED_MESSAGE: &str = "the message could not be decoded";
-pub(crate) const MALFORMED_MENU: &str = "a menu's items do not form a tree within the depth limit";
 
 /// Errors from the offline render rules.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -481,18 +406,35 @@ impl RenderError {
 impl fmt::Display for RenderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            RenderError::SessionClosed => f.write_str(SESSION_CLOSED),
-            RenderError::Input(_) => f.write_str(INPUT),
-            RenderError::TailDuration => f.write_str(TAIL_DURATION),
-            RenderError::SilenceThreshold => f.write_str(SILENCE_THRESHOLD),
-            RenderError::SilenceHold => f.write_str(SILENCE_HOLD),
-            RenderError::LengthOverflow => f.write_str(RENDER_LENGTH),
-            RenderError::LatencyChanged { before, after } => {
-                write!(f, "{LATENCY_CHANGED} ({before} to {after} samples)")
+            RenderError::SessionClosed => f.write_str("the render session is no longer active"),
+            RenderError::Input(_) => f.write_str("invalid render input"),
+            RenderError::TailDuration => {
+                f.write_str("maximum tail seconds must be finite and non-negative")
             }
-            RenderError::LatencyNotApplied => f.write_str(LATENCY_NOT_APPLIED),
+            RenderError::SilenceThreshold => {
+                f.write_str("silence threshold must be finite and non-negative")
+            }
+            RenderError::SilenceHold => {
+                f.write_str("silence hold seconds must be finite and non-negative")
+            }
+            RenderError::LengthOverflow => f.write_str(
+                "render duration or sample buffer length exceeds the representable range",
+            ),
+            RenderError::LatencyChanged { before, after } => {
+                write!(
+                    f,
+                    "the processor's latency changed during rendering ({before} to {after} samples)"
+                )
+            }
+            RenderError::LatencyNotApplied => f.write_str(
+                "a plugin announced a new latency that is not applied yet; reset \
+     or prepare the chain again before rendering",
+            ),
             RenderError::NonFiniteOutput { frame } => {
-                write!(f, "{NON_FINITE_OUTPUT} (at output frame {frame})")
+                write!(
+                    f,
+                    "the processor output a NaN or infinite sample (at output frame {frame})"
+                )
             }
         }
     }
@@ -506,9 +448,6 @@ impl std::error::Error for RenderError {
         }
     }
 }
-
-const PARAMETER_TITLE_NOT_FOUND: &str = "no parameter has this title";
-const PARAMETER_TITLE_AMBIGUOUS: &str = "more than one parameter has this title; their IDs:";
 
 /// Why [`ParameterInfo::find_by_title`](crate::ParameterInfo::find_by_title) found no single
 /// parameter.
@@ -527,9 +466,9 @@ pub enum ParameterTitleError {
 impl fmt::Display for ParameterTitleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotFound => f.write_str(PARAMETER_TITLE_NOT_FOUND),
+            Self::NotFound => f.write_str("no parameter has this title"),
             Self::Ambiguous { ids } => {
-                f.write_str(PARAMETER_TITLE_AMBIGUOUS)?;
+                f.write_str("more than one parameter has this title; their IDs:")?;
                 for (index, id) in ids.iter().enumerate() {
                     write!(f, "{}{id}", if index == 0 { " " } else { ", " })?;
                 }

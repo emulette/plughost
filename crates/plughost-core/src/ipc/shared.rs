@@ -127,7 +127,7 @@ impl SlotConfig {
                     let mut samples = Vec::new();
                     samples
                         .try_reserve_exact(frames)
-                        .map_err(|_| invalid(errors::STORAGE))?;
+                        .map_err(|_| invalid("could not reserve local shared audio storage"))?;
                     Ok(samples)
                 })
                 .collect()

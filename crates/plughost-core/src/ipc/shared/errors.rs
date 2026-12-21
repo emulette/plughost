@@ -8,7 +8,6 @@ pub(super) const GENERATION: &str = "the shared audio generation is invalid";
 pub(super) const EVENTS: &str = "the shared audio events are invalid";
 #[cfg(unix)]
 pub(super) const MEMORY: &str = "the shared memory is smaller than its mapping";
-pub(super) const STORAGE: &str = "could not reserve local shared audio storage";
 
 pub(super) fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)

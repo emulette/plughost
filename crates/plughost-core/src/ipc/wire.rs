@@ -431,7 +431,9 @@ impl<'de> DeserializeAs<'de, Vec<remote::MenuItem>> for MenuTreeDef {
             let opens =
                 item.depth == levels.len() && levels.last().is_some_and(|level| !level.is_empty());
             if item.depth > super::MAX_MENU_DEPTH || (item.depth >= levels.len() && !opens) {
-                return Err(serde::de::Error::custom(crate::errors::MALFORMED_MENU));
+                return Err(serde::de::Error::custom(
+                    "a menu's items do not form a tree within the depth limit",
+                ));
             }
             while levels.len() > item.depth + 1 {
                 close(&mut levels);
