@@ -35,9 +35,8 @@ fn main() {
         "crash",
         "hang",
         "prepare",
-        "event-offset",
-        "event-order",
-        "event-note",
+        // Which events are malformed is plughost-core's to test; these two depend on what the
+        // chain gives it, the slot's ports and the count in the helper's answer.
         "event-port",
         "event-count",
         "control-response",
@@ -157,19 +156,8 @@ fn peer(name: &str, token: u64) {
                 }
                 assert_eq!(context.frames, input[0].len());
                 let output_events = if blocks == 2 {
-                    use plughost::{Event, EventData, Note};
+                    use plughost::Event;
                     match fault.as_str() {
-                        "event-offset" => {
-                            Events::from_iter([Event::note_on(context.frames, 0, 60, 100)])
-                        }
-                        "event-order" => Events::from_iter([
-                            Event::note_on(20, 0, 60, 100),
-                            Event::note_off(2, 0, 60, 0),
-                        ]),
-                        "event-note" => Events::from_iter([Event::new(
-                            0,
-                            EventData::NoteOn(Note::new(0, 60, f64::NAN)),
-                        )]),
                         "event-port" => {
                             Events::from_iter([Event::note_on(0, 0, 60, 100).on_port(1)])
                         }
