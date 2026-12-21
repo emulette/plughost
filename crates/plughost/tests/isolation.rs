@@ -715,15 +715,13 @@ fn invalid_controls_are_rejected_without_changing_the_plugin() {
                 }
             ));
         }
-        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1, 1.1] {
-            assert!(matches!(
-                chain.set_parameter(0, 0, value),
-                Err(Error::Input {
-                    slot: Some(0),
-                    error: InputError::ParameterValue,
-                })
-            ));
-        }
+        assert!(matches!(
+            chain.set_parameter(0, 0, f64::NAN),
+            Err(Error::Input {
+                slot: Some(0),
+                error: InputError::ParameterValue,
+            })
+        ));
         assert!(matches!(
             chain.set_parameter(0, u64::MAX, 0.5),
             Err(Error::Input {
@@ -754,34 +752,18 @@ fn invalid_controls_are_rejected_without_changing_the_plugin() {
 fn invalid_prepares_preserve_the_prepared_chain() {
     let mut chain = spawn(&[again()]);
     prepare(&mut chain);
-    for sample_rate in [f64::NAN, f64::INFINITY, 0.0, -48_000.0] {
-        let invalid = {
-            let mut value = support::stereo_config(&mut chain);
-            value.sample_rate = sample_rate;
-            value
-        };
+    // Which values are invalid is plughost-core's to test; one of each kind is refused here.
+    let mut no_rate = support::stereo_config(&mut chain);
+    no_rate.sample_rate = f64::NAN;
+    let mut no_frames = support::stereo_config(&mut chain);
+    no_frames.max_block_size = 0;
+    for (invalid, refused) in [
+        (no_rate, InputError::SampleRate),
+        (no_frames, InputError::BlockSize),
+    ] {
         assert!(matches!(
             chain.prepare_audio(&invalid),
-            Err(Error::Input {
-                slot: None,
-                error: InputError::SampleRate,
-            })
-        ));
-        let input = signal(512);
-        assert!(max_difference(&process_block(&mut chain, &input), &input, 1.0) < 1e-6);
-    }
-    for max_block_size in [0, i32::MAX as usize + 1] {
-        let invalid = {
-            let mut value = support::stereo_config(&mut chain);
-            value.max_block_size = max_block_size;
-            value
-        };
-        assert!(matches!(
-            chain.prepare_audio(&invalid),
-            Err(Error::Input {
-                slot: None,
-                error: InputError::BlockSize,
-            })
+            Err(Error::Input { slot: None, error }) if error == refused
         ));
         let input = signal(512);
         assert!(max_difference(&process_block(&mut chain, &input), &input, 1.0) < 1e-6);

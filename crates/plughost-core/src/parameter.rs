@@ -576,3 +576,39 @@ impl RemoteControlPage {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_normalized_value_is_a_finite_number_from_zero_to_one() {
+        for value in [0.0, 0.5, 1.0] {
+            assert_eq!(validate_normalized(value), Ok(()));
+        }
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1, 1.1] {
+            assert_eq!(
+                validate_normalized(value),
+                Err(crate::InputError::ParameterValue)
+            );
+        }
+    }
+
+    #[test]
+    fn changes_fit_a_block_in_offset_order_with_values_in_range() {
+        let change = |offset, value| ParameterChange::new(0, offset, value);
+        assert!(changes_fit(&[change(0, 0.0), change(63, 1.0)], 64));
+        assert!(changes_fit(&[ParameterChange::modulation(0, 0, -1.0)], 64));
+        for changes in [
+            vec![change(0, f64::NAN)],
+            vec![change(0, f64::INFINITY)],
+            vec![change(0, -0.1)],
+            vec![change(0, 1.1)],
+            vec![ParameterChange::modulation(0, 0, -1.1)],
+            vec![change(64, 0.5)],
+            vec![change(32, 0.2), change(0, 0.3)],
+        ] {
+            assert!(!changes_fit(&changes, 64), "{changes:?}");
+        }
+    }
+}

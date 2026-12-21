@@ -185,27 +185,18 @@ fn invalid_prepare_keeps_the_existing_processor_usable() {
     let state = plugin
         .save_state(plughost_core::StatePurpose::Project)
         .unwrap();
-    for size in [0, i32::MAX as usize + 1, usize::MAX] {
-        let invalid = {
-            let mut value = valid;
-            value.max_block_size = size;
-            value
-        };
+    // Which values are invalid is plughost-core's to test; one of each kind is refused here.
+    let mut no_frames = valid;
+    no_frames.max_block_size = 0;
+    let mut no_rate = valid;
+    no_rate.sample_rate = f64::NAN;
+    for (invalid, error) in [
+        (no_frames, InputError::BlockSize),
+        (no_rate, InputError::SampleRate),
+    ] {
         assert_eq!(
             plugin.prepare(&invalid).unwrap_err().input_error(),
-            Some(InputError::BlockSize)
-        );
-        assert_eq!(plugin.config(), Some(valid));
-    }
-    for rate in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        let invalid = {
-            let mut value = valid;
-            value.sample_rate = rate;
-            value
-        };
-        assert_eq!(
-            plugin.prepare(&invalid).unwrap_err().input_error(),
-            Some(InputError::SampleRate)
+            Some(error)
         );
         assert_eq!(plugin.config(), Some(valid));
     }
@@ -241,15 +232,13 @@ fn invalid_parameter_edits_preserve_pending_value_and_state() {
         .prepare(&config(48_000.0, SampleFormat::F32))
         .unwrap();
     plugin.set_parameter(AGAIN_GAIN, 0.25).unwrap();
-    for value in [f64::NAN, f64::INFINITY, -0.1, 1.1] {
-        assert_eq!(
-            plugin
-                .set_parameter(AGAIN_GAIN, value)
-                .unwrap_err()
-                .input_error(),
-            Some(InputError::ParameterValue)
-        );
-    }
+    assert_eq!(
+        plugin
+            .set_parameter(AGAIN_GAIN, f64::NAN)
+            .unwrap_err()
+            .input_error(),
+        Some(InputError::ParameterValue)
+    );
     for id in [u64::MAX, 0xFFFF] {
         assert!(matches!(
             plugin.set_parameter(id, 0.5).unwrap_err().input_error(),
@@ -307,9 +296,6 @@ fn malformed_parameter_changes_do_not_touch_audio_or_pending_edits() {
     let change = |offset, value| ParameterChange::new(AGAIN_GAIN, offset, value);
     for changes in [
         vec![change(0, f64::NAN)],
-        vec![change(0, f64::INFINITY)],
-        vec![change(0, -0.1)],
-        vec![change(0, 1.1)],
         vec![change(32, 0.2), change(0, 0.3)],
     ] {
         assert_eq!(

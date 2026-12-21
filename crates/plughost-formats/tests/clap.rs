@@ -208,12 +208,13 @@ fn invalid_parameter_edits_preserve_pending_value_and_state() {
     let mut plugin = plugin();
     plugin.prepare(&config(48_000.0)).unwrap();
     plugin.set_parameter(GAIN, 0.25).unwrap();
-    for value in [f64::NAN, f64::INFINITY, -0.1, 1.1] {
-        assert_eq!(
-            plugin.set_parameter(GAIN, value).unwrap_err().input_error(),
-            Some(InputError::ParameterValue)
-        );
-    }
+    assert_eq!(
+        plugin
+            .set_parameter(GAIN, f64::NAN)
+            .unwrap_err()
+            .input_error(),
+        Some(InputError::ParameterValue)
+    );
     assert!(matches!(
         plugin
             .set_parameter(u64::MAX, 0.5)

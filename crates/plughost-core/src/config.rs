@@ -287,3 +287,23 @@ pub(crate) fn validate_processing(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn processing_takes_a_finite_positive_rate_and_a_block_every_format_can_count() {
+        assert_eq!(validate_processing(44_100.0, 1), Ok(()));
+        assert_eq!(validate_processing(48_000.0, i32::MAX as usize), Ok(()));
+        for rate in [0.0, -48_000.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(validate_processing(rate, 512), Err(InputError::SampleRate));
+        }
+        for size in [0, i32::MAX as usize + 1, usize::MAX] {
+            assert_eq!(
+                validate_processing(48_000.0, size),
+                Err(InputError::BlockSize)
+            );
+        }
+    }
+}
