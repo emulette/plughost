@@ -468,7 +468,7 @@ impl Ring {
     }
 
     /// The last quantum the worker completed, which also frees every earlier lane.
-    pub fn completed(&self) -> u64 {
+    pub(crate) fn completed(&self) -> u64 {
         self.control.word(COMPLETED).load(Ordering::Acquire)
     }
 

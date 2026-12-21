@@ -48,9 +48,9 @@ pub use errors::{Failure, FailureKind, InputError, ParameterTitleError, RenderEr
 #[doc(hidden)]
 pub mod messages {
     pub use crate::errors::{
-        AUDIT, CHAIN_NOT_PREPARED, MAIN_BUS, SOUND_AFTER_SLEEP, STATE_MISMATCH,
-        TAIL_WITHOUT_EXTENSION, UNCONVERTIBLE_OUTPUT_EVENTS, UNDELIVERED_SYSTEM_MESSAGES,
-        UNDELIVERED_UMP, UNKNOWN_EVENT_PORT,
+        CHAIN_NOT_PREPARED, MAIN_BUS, SOUND_AFTER_SLEEP, STATE_MISMATCH, TAIL_WITHOUT_EXTENSION,
+        UNCONVERTIBLE_OUTPUT_EVENTS, UNDELIVERED_SYSTEM_MESSAGES, UNDELIVERED_UMP,
+        UNKNOWN_EVENT_PORT,
     };
 }
 /// The processing path's real-time audit. Internal to plughost-formats and plughost-helper;
@@ -66,8 +66,7 @@ pub mod internal {
     pub use crate::channel_views::ChannelViews;
     pub use crate::diagnostics::DiagnosticBuffer;
     pub use crate::event::ump::{
-        Midi1, PER_NOTE_BEND_SEMITONES, SYSEX_PACKET_BYTES, ToMidi2, scale_up, to_midi1,
-        to_note_event, ump_group, ump_words,
+        Midi1, SYSEX_PACKET_BYTES, ToMidi2, to_midi1, to_note_event, ump_group, ump_words,
     };
     pub use crate::event::{NoteLedger, midi_length, sent_events, validate_event_budget};
     pub use crate::parameter::{

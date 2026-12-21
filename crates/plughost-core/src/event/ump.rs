@@ -57,7 +57,7 @@ const NULL_SELECTION: u8 = 127;
 /// The semitones a MIDI 2.0 per-note pitch bend spans each way. MIDI 2.0 sets it with a
 /// registered controller this translation does not follow; MPE gives member channels 48, which
 /// hosts and synthesizers that take per-note bends use as the default.
-pub const PER_NOTE_BEND_SEMITONES: f64 = 48.0;
+const PER_NOTE_BEND_SEMITONES: f64 = 48.0;
 
 /// The registered per-note controllers that are note expressions, by their numbers, which are
 /// those of the MIDI 1.0 controllers: pan, expression, and sound controller 5, brightness.
@@ -150,7 +150,7 @@ pub(super) fn is_valid(words: &[u32; 4]) -> bool {
 /// Where `from` is 0, `to` is less than `from`, or `to - from` is 32 or more: the widths of
 /// MIDI's values are constants, from 7 to 32 bits.
 #[must_use]
-pub fn scale_up(value: u32, from: u32, to: u32) -> u32 {
+pub(crate) fn scale_up(value: u32, from: u32, to: u32) -> u32 {
     let shift = to - from;
     let shifted = value << shift;
     let center = 1 << (from - 1);

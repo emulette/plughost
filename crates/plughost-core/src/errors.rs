@@ -134,7 +134,8 @@ pub const MAIN_BUS: &str = "the plugin has no main audio bus for the requested l
 /// Diagnostic for a missing native event port.
 pub const UNKNOWN_EVENT_PORT: &str = "the plugin has no event port with this ID";
 /// Prefix identifying processing-path audit diagnostics.
-pub const AUDIT: &str = "real-time audit:";
+#[cfg(feature = "realtime-audit")]
+const AUDIT: &str = "real-time audit:";
 
 /// The audit's report of the allocations and frees in the host's processing code and in its
 /// callbacks, and of the plugin queries made while processing.
