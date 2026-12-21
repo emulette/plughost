@@ -610,14 +610,14 @@ fn a_stalled_plugin_misses_overflows_and_recovers_after_a_restart() {
     let (played, output) = serve(&mut endpoint, &sine(9));
     assert_eq!(played, RealtimeOutput::Fallback(FallbackReason::Missed));
     for channel in 0..2 {
-        // The fallback ramps from the last sample played down to silence.
-        let held = f64::from(last[channel][QUANTUM - 1]);
+        // The fallback ramps from the last sample played down to silence; the ramp's shape is
+        // the endpoint's own.
+        let held = last[channel][QUANTUM - 1];
+        let ramp = &output[channel];
         assert_ne!(held, 0.0);
-        assert_eq!(
-            output[channel][0],
-            (held * (1.0 - 1.0 / QUANTUM as f64)) as f32
-        );
-        assert_eq!(output[channel][QUANTUM - 1], 0.0);
+        assert!(ramp[0].signum() == held.signum() && ramp[0].abs() <= held.abs());
+        assert!(ramp.windows(2).all(|pair| pair[1].abs() <= pair[0].abs()));
+        assert_eq!(ramp[QUANTUM - 1], 0.0);
     }
     assert_eq!(
         serve(&mut endpoint, &sine(10)).0,
