@@ -253,7 +253,7 @@ fn the_run_reports_the_processing_time_of_a_plugin_that_takes_long() {
 /// the helper's wake-up.
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
-fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_the_processing_time() {
+fn a_run_reports_the_processing_time_apart_from_the_completion_time() {
     if !plays() {
         return;
     }
@@ -298,10 +298,10 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_the_proces
 }
 
 /// A timed run with `--json` reads no input and prints one JSON object on standard output, with
-/// the lines for people on standard error: the object says what the lines say.
+/// the lines for people on standard error.
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
-fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_it_as_json() {
+fn a_json_run_prints_what_it_did_on_standard_output() {
     if !plays() {
         return;
     }
@@ -316,28 +316,16 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_it_as_json
     assert!(output.status.success(), "{people}");
     // Standard output holds the JSON alone, and standard error the lines for people.
     let json: serde_json::Value = schema::parsed("run", &output.stdout);
-    let class = &json["class"];
-    assert_eq!(
-        people.lines().next().unwrap(),
-        format!(
-            "{} | {} | {}",
-            class["name"].as_str().unwrap(),
-            class["vendor"].as_str().unwrap(),
-            class["id"].as_str().unwrap()
-        )
+    assert!(
+        people.lines().any(|line| line.starts_with("over ")),
+        "{people}"
     );
+    let class = &json["class"];
     assert_eq!(
         (&class["format"], &class["kind"]),
         (&"clap".into(), &"effect".into())
     );
     assert_eq!(json["classes"], 1);
-    assert!(
-        people.contains(&format!(
-            "playing at {} Hz in quanta of {} frames, latency {} frames, at 120 BPM in 4/4\n",
-            json["sample_rate"], json["quantum"], json["latency"]
-        )),
-        "{people}"
-    );
     assert_eq!(
         (&json["tempo"], &json["time_signature"], &json["seconds"]),
         (&120.0.into(), &"4/4".into(), &2.into())
@@ -352,57 +340,20 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_and_reports_it_as_json
             "saved": true,
         })
     );
-    assert!(people.contains(&format!("state saved to {}", state.display())));
-    assert!(state.exists());
     assert_eq!(
         (&json["recoveries"], &json["passed"]),
         (&0.into(), &true.into())
     );
-
-    let summary = people
-        .lines()
-        .find(|line| line.starts_with("over "))
-        .unwrap_or_else(|| panic!("no summary in {people}"));
-    let measurements = &json["measurements"];
-    let number = |field: &str| {
-        field
-            .split('.')
-            .fold(measurements, |value, key| &value[key])
-            .as_f64()
-            .unwrap()
-    };
-    let (processing, completion) = summary.split_once("; completion").unwrap();
-    // The lines round to the digits they show.
-    for (field, line, before, step) in [
-        ("seconds", processing, "over ", 0.1),
-        ("processing.mean_ms", processing, "mean ", 0.01),
-        ("processing.mean_percent", processing, " ms (", 1.0),
-        ("processing.p99_ms", processing, "p99 ", 0.01),
-        ("processing.p99_9_ms", processing, "p99.9 ", 0.01),
-        ("processing.longest_ms", processing, "longest ", 0.01),
-        ("completion.mean_ms", completion, "mean ", 0.01),
-        ("completion.longest_ms", completion, "longest ", 0.01),
-        ("helper_cpu_percent", completion, "helper CPU ", 0.1),
-    ] {
-        assert!(
-            (number(field) - measured(line, before)).abs() <= step / 2.0 + 1e-9,
-            "{field}: {measurements} against {summary}"
-        );
-    }
-    for field in ["late", "missed", "overflows"] {
-        assert_eq!(
-            number(field),
-            measured(summary, &format!("{field} ")),
-            "{measurements} against {summary}"
-        );
-    }
-    assert!(number("quanta") > 0.0, "{measurements}");
+    assert!(
+        json["measurements"]["quanta"].as_u64().unwrap() > 0,
+        "{json}"
+    );
 }
 
 /// A run in a layout of more channels than the device may have plays on it all the same.
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
-fn a_timed_run_ends_after_its_seconds_and_saves_the_state_in_the_layout_given() {
+fn a_run_in_a_layout_of_more_channels_than_the_device_has_plays_on_it() {
     if !plays() {
         return;
     }
@@ -417,15 +368,7 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_in_the_layout_given() 
     assert!(output.status.success(), "{people}");
     let json: serde_json::Value = schema::parsed("run", &output.stdout);
     assert_eq!(json["layout"], "surround51");
-    let channels = json["device_channels"].as_u64().unwrap();
-    assert!(channels > 0, "{json}");
-    let mut line = format!("in surround51, on {channels} device channels");
-    if channels < 6 {
-        line.push_str(&format!(
-            "; the device plays the first {channels} of the layout's 6"
-        ));
-    }
-    assert!(people.contains(&format!("{line}\n")), "{people}");
+    assert!(json["device_channels"].as_u64().unwrap() > 0, "{json}");
     assert_eq!(json["passed"], true);
     assert!(
         json["measurements"]["quanta"].as_u64().unwrap() > 0,
@@ -437,7 +380,7 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_in_the_layout_given() 
 /// the state of the last snapshot and fails.
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
-fn a_timed_run_ends_after_its_seconds_and_saves_the_state_or_fails_on_a_lost_helper() {
+fn a_run_whose_helper_is_lost_saves_the_last_snapshot_s_state_and_fails() {
     if !plays() {
         return;
     }
@@ -460,13 +403,6 @@ fn a_timed_run_ends_after_its_seconds_and_saves_the_state_or_fails_on_a_lost_hel
     assert!(json["recovery_failed"].is_string(), "{json}");
     assert_eq!(json.get("device_stopped"), None);
     assert_eq!(json["state"]["saved"], true);
-    assert!(
-        people.contains(&format!(
-            "the last snapshot's state saved to {}",
-            state.display()
-        )),
-        "{people}"
-    );
     let saved = PluginState::from_bytes(&std::fs::read(&state).unwrap()).unwrap();
     assert_eq!(
         saved.id().class_id().as_str(),

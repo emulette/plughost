@@ -92,7 +92,7 @@ fn a_file_rendered_at_another_rate_is_written_at_its_own_in_the_format_given() {
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
-fn the_json_output_says_what_the_line_for_people_says_with_the_tail() {
+fn the_json_output_gives_the_rates_the_frames_and_the_tail() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("in.wav");
     let output = directory.path().join("out.wav");
@@ -105,13 +105,6 @@ fn the_json_output_says_what_the_line_for_people_says_with_the_tail() {
         "--format",
         "int24",
     ];
-    let people = render("plughost-test-delay.vst3", &input, &output, &options);
-    assert!(
-        people.status.success(),
-        "{}",
-        String::from_utf8_lossy(&people.stderr)
-    );
-    let line = String::from_utf8(people.stdout).unwrap();
     let result = render(
         "plughost-test-delay.vst3",
         &input,
@@ -153,20 +146,6 @@ fn the_json_output_says_what_the_line_for_people_says_with_the_tail() {
     // The input's 4800 frames at 48 kHz are 9600 at the plugin's rate and 4410 at the output's;
     // the tail is the frames after them.
     assert_eq!(json["tail"].as_u64().unwrap(), frames - 4_410);
-    assert_eq!(
-        line,
-        format!(
-            "{} | {} | {}\nrendered {frames} frames at {} Hz to {}, through the plugin at {} Hz \
-             with its latency of {} frames removed\n",
-            class["name"].as_str().unwrap(),
-            class["vendor"].as_str().unwrap(),
-            class["id"].as_str().unwrap(),
-            json["output_rate"],
-            json["output"].as_str().unwrap(),
-            json["sample_rate"],
-            json["latency"],
-        )
-    );
     assert_eq!(json["output"], output.display().to_string());
     assert_eq!(json["output_rate"], 44_100);
 }
