@@ -196,6 +196,34 @@ fn a_mono_file_feeds_both_channels_and_can_be_rendered_over_itself_in_its_format
     assert_eq!(samples, expected);
 }
 
+#[test]
+fn a_rate_and_layout_given_are_the_output_file_s() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("in.wav");
+    let output = directory.path().join("out.wav");
+    let spec = hound::WavSpec {
+        channels: 8,
+        sample_rate: 48_000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    write(&input, spec, &vec![burst(48_000); 8]);
+    // 7.1, the first layout of eight channels, which the output would have without one, names
+    // its speakers; 5.1.2, whose top middle channels are not WAV speakers, names none.
+    assert_eq!(Layout::for_channels(8), Some(Layout::Surround71));
+    let mut delay = Delay::new(48_000.0, 8, 0, 0);
+    let options = WavOptions {
+        sample_rate: Some(44_100),
+        layout: Some(Layout::Surround512),
+        render: RenderOptions::new(TailPolicy::Reported, 0.0),
+        ..WavOptions::default()
+    };
+    render_with(&mut delay, &input, &output, &options).unwrap();
+
+    let info = wav_info(&output).unwrap();
+    assert_eq!((info.sample_rate, info.layout), (44_100, None));
+}
+
 /// The bytes `render_with` writes for 101 frames of a ramp through a chain of `channels` channels
 /// that passes them through, in `format` and `layout`.
 fn rendered_bytes(channels: usize, layout: Option<Layout>, format: WavFormat) -> Vec<u8> {
