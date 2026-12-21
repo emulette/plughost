@@ -139,8 +139,7 @@ impl RemoteSender {
     ///
     /// Fails when the management key is empty, when the displays cannot be read, when no session display is
     /// there or none of those the configuration names, when a viewer origin is `*` or not a header value,
-    /// when the HTTP client for Cloudflare's TURN service cannot be made, or when the system gives no random key
-    /// for the tokens.
+    /// or when the HTTP client for Cloudflare's TURN service cannot be made.
     pub fn new(config: SenderConfig, app: Arc<dyn App>) -> Result<Self, SenderError> {
         if config.management_key.is_empty() {
             return Err(SenderError::NoManagementKey);
@@ -156,7 +155,7 @@ impl RemoteSender {
             inner: Arc::new(Inner {
                 management_key: Sha256::digest(config.management_key.as_bytes()).into(),
                 origins,
-                tokens: Tokens::try_new()?,
+                tokens: Tokens::default(),
                 ice,
                 sessions: Mutex::new(Sessions::new(displays)),
                 next_session: AtomicU64::new(1),
@@ -432,16 +431,17 @@ impl RemoteSender {
     ///
     /// # Errors
     ///
-    /// Fails when no session has the ID, or when the TURN service does not give ICE servers.
+    /// Fails when no session has the ID, when the TURN service does not give ICE servers, or when the system gives no
+    /// random bytes for the token.
     pub(crate) async fn issue_token(&self, id: u64) -> Result<Admission, SignalError> {
         if self.session(id).is_none() {
             return Err(SignalError::NoSession);
         }
         let ice_servers = self.ice_servers().await?;
-        let token = self
-            .inner
-            .tokens
-            .issue(id, self.inner.config.token_valid, ice_servers.clone());
+        let token =
+            self.inner
+                .tokens
+                .issue(id, self.inner.config.token_valid, ice_servers.clone())?;
         Ok(Admission { token, ice_servers })
     }
 

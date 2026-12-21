@@ -10,7 +10,6 @@ use crate::video::DisplayError;
 
 pub(crate) const LOCK_POISONED: &str =
     "a sender lock was poisoned by a panic; the state it guards is used as the panic left it";
-pub(crate) const HMAC_KEY: &str = "HMAC takes a key of any length";
 pub(crate) const WIRE_SERIALIZE: &str = "a message to a viewer always serializes";
 pub(crate) const HELPER_REPORTED: &str = "the plugin host reported";
 pub(crate) const DIAGNOSTICS_UNREAD: &str = "the plugin host's reports could not be read";
@@ -93,8 +92,6 @@ pub enum SenderError {
     NoDisplays,
     /// A viewer origin is `*` or not a header value.
     ViewerOrigin(String),
-    /// The system gave no random bytes for the tokens' key.
-    Random,
     /// The HTTP client for Cloudflare's TURN service could not be made.
     HttpClient(reqwest::Error),
 }
@@ -106,7 +103,6 @@ impl fmt::Display for SenderError {
             Self::Displays(error) => error.fmt(f),
             Self::NoDisplays => f.write_str(NO_DISPLAYS),
             Self::ViewerOrigin(origin) => write!(f, "{VIEWER_ORIGIN}: {origin}"),
-            Self::Random => f.write_str(RANDOM),
             Self::HttpClient(error) => write!(f, "{HTTP_CLIENT}: {error}"),
         }
     }
@@ -286,6 +282,8 @@ pub(crate) enum SignalError {
     NoSession,
     /// What the viewer sent is not an offer.
     NotOffer,
+    /// The system gave no random bytes for a token.
+    Random,
     Ice(TurnError),
     Rtc(RtcError),
 }
@@ -296,6 +294,7 @@ impl fmt::Display for SignalError {
             Self::BadToken => f.write_str(BAD_TOKEN),
             Self::NoSession => f.write_str(NO_SESSION),
             Self::NotOffer => f.write_str(BAD_OFFER),
+            Self::Random => f.write_str(RANDOM),
             Self::Ice(error) => error.fmt(f),
             Self::Rtc(error) => error.fmt(f),
         }

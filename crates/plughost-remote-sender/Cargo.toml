@@ -25,7 +25,6 @@ bytes.workspace = true
 dispatch2.workspace = true
 getrandom.workspace = true
 hex.workspace = true
-hmac.workspace = true
 objc2.workspace = true
 objc2-app-kit = { workspace = true, features = ["NSApplication", "NSResponder"] }
 objc2-core-foundation.workspace = true

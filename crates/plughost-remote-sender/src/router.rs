@@ -322,6 +322,10 @@ fn not_signaled(error: &SignalError) -> Response {
             tracing::warn!(%error, "{}", errors::VIEWER_NOT_CONNECTED);
             StatusCode::BAD_GATEWAY
         }
+        SignalError::Random => {
+            tracing::warn!(%error, "{}", errors::VIEWER_NOT_CONNECTED);
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
     };
     problem(status, &error.to_string())
 }
