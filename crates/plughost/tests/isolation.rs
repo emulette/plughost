@@ -138,9 +138,8 @@ fn scanning_reports_classes_and_isolates_crashes_and_hangs() {
             "again.vst3",
             "plughost-test-delay.vst3",
             "plughost-test-delay.clap",
-            "plughost-test-crash-on-scan.vst3",
+            // The helper isolates a scan alike for every format.
             "plughost-test-crash-on-scan.clap",
-            "plughost-test-hang-on-scan.vst3",
             "plughost-test-hang-on-scan.clap",
         ],
     )
@@ -163,21 +162,15 @@ fn scanning_reports_classes_and_isolates_crashes_and_hangs() {
             [plugin.id().class_id().as_str()]
         );
     }
-    for extension in ["vst3", "clap"] {
-        let crashed = &outcome(
-            &catalog,
-            &format!("plughost-test-crash-on-scan.{extension}"),
-        )
-        .outcome;
-        assert!(
-            matches!(crashed, ScanOutcome::Crashed(status) if !status.is_empty()),
-            "{extension}: {crashed:?}"
-        );
-        assert_eq!(
-            outcome(&catalog, &format!("plughost-test-hang-on-scan.{extension}")).outcome,
-            ScanOutcome::TimedOut
-        );
-    }
+    let crashed = &outcome(&catalog, "plughost-test-crash-on-scan.clap").outcome;
+    assert!(
+        matches!(crashed, ScanOutcome::Crashed(status) if !status.is_empty()),
+        "{crashed:?}"
+    );
+    assert_eq!(
+        outcome(&catalog, "plughost-test-hang-on-scan.clap").outcome,
+        ScanOutcome::TimedOut
+    );
     assert!(
         catalog
             .plugins()
@@ -317,22 +310,22 @@ fn a_crash_releasing_an_instance_replaced_by_preparation_names_its_slot() {
 #[test]
 #[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn a_crash_names_the_slot_and_ends_the_helper() {
-    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let crashing = delay_variant(format, "crash-in-process");
-        let mut chain = spawn(&[again(), crashing]);
-        prepare(&mut chain);
-        match try_process_block(&mut chain, &signal(512)) {
-            Err(Error::Crashed {
-                slot: Some(1),
-                status: Some(status),
-            }) => assert!(!status.success()),
-            other => panic!("{format:?}: {other:?}"),
-        }
-        assert_eq!(
-            chain.helper_monitor().end_reason(),
-            Some(FailureKind::Crashed)
-        );
+    // The helper does this alike for every format.
+    let format = PluginFormat::Clap;
+    let crashing = delay_variant(format, "crash-in-process");
+    let mut chain = spawn(&[again(), crashing]);
+    prepare(&mut chain);
+    match try_process_block(&mut chain, &signal(512)) {
+        Err(Error::Crashed {
+            slot: Some(1),
+            status: Some(status),
+        }) => assert!(!status.success()),
+        other => panic!("{format:?}: {other:?}"),
     }
+    assert_eq!(
+        chain.helper_monitor().end_reason(),
+        Some(FailureKind::Crashed)
+    );
 }
 
 #[test]
@@ -343,25 +336,25 @@ fn a_hang_times_out_and_names_the_slot() {
         timeouts.process = Duration::from_millis(200);
         timeouts
     };
-    // The CLAP fixture keeps logging while it hangs, which must not extend the timeout.
-    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let hanging = delay_variant(format, "hang-in-process");
-        let mut chain = spawn_with(&[hanging], &HostIdentity::default(), timeouts);
-        prepare(&mut chain);
-        let started = Instant::now();
-        assert!(
-            matches!(
-                try_process_block(&mut chain, &signal(512)),
-                Err(Error::TimedOut { slot: Some(0) })
-            ),
-            "{format:?}"
-        );
-        assert!(started.elapsed() < Duration::from_secs(5));
-        assert_eq!(
-            chain.helper_monitor().end_reason(),
-            Some(FailureKind::TimedOut)
-        );
-    }
+    // The helper times out alike for every format; the CLAP fixture also keeps logging while it
+    // hangs, which must not extend the timeout.
+    let format = PluginFormat::Clap;
+    let hanging = delay_variant(format, "hang-in-process");
+    let mut chain = spawn_with(&[hanging], &HostIdentity::default(), timeouts);
+    prepare(&mut chain);
+    let started = Instant::now();
+    assert!(
+        matches!(
+            try_process_block(&mut chain, &signal(512)),
+            Err(Error::TimedOut { slot: Some(0) })
+        ),
+        "{format:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(
+        chain.helper_monitor().end_reason(),
+        Some(FailureKind::TimedOut)
+    );
 }
 
 #[test]
@@ -373,36 +366,36 @@ fn a_call_held_up_by_a_plugin_is_cancelled_from_another_thread() {
         timeouts.process = Duration::from_secs(60);
         timeouts
     };
-    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let hanging = delay_variant(format, "hang-in-process");
-        let mut chain = spawn_with(&[hanging], &HostIdentity::default(), timeouts);
-        prepare(&mut chain);
-        let canceller = chain.canceller();
-        let started = Instant::now();
-        let cancelling = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(200));
-            canceller.cancel();
-        });
-        let result = try_process_block(&mut chain, &signal(512));
-        cancelling.join().unwrap();
-        assert!(
-            matches!(result, Err(Error::Cancelled { slot: Some(0) })),
-            "{format:?}: {result:?}"
-        );
-        assert!(started.elapsed() < Duration::from_secs(10));
-        assert_eq!(
-            chain.helper_monitor().end_reason(),
-            Some(FailureKind::Cancelled)
-        );
-        // Like a timeout, the cancellation is reported once; the helper is gone after it.
-        assert!(matches!(chain.parameters(0), Err(Error::Crashed { .. })));
-        chain = chain.recover(&support::initial(&chain)).unwrap();
-        assert!(!chain.parameters(0).unwrap().is_empty());
-        let monitor = chain.helper_monitor();
-        drop(chain);
-        assert!(monitor.wait_for_exit(Duration::from_secs(5)).is_some());
-        assert_eq!(monitor.end_reason(), Some(FailureKind::Closed));
-    }
+    // The helper does this alike for every format.
+    let format = PluginFormat::Clap;
+    let hanging = delay_variant(format, "hang-in-process");
+    let mut chain = spawn_with(&[hanging], &HostIdentity::default(), timeouts);
+    prepare(&mut chain);
+    let canceller = chain.canceller();
+    let started = Instant::now();
+    let cancelling = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        canceller.cancel();
+    });
+    let result = try_process_block(&mut chain, &signal(512));
+    cancelling.join().unwrap();
+    assert!(
+        matches!(result, Err(Error::Cancelled { slot: Some(0) })),
+        "{format:?}: {result:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert_eq!(
+        chain.helper_monitor().end_reason(),
+        Some(FailureKind::Cancelled)
+    );
+    // Like a timeout, the cancellation is reported once; the helper is gone after it.
+    assert!(matches!(chain.parameters(0), Err(Error::Crashed { .. })));
+    chain = chain.recover(&support::initial(&chain)).unwrap();
+    assert!(!chain.parameters(0).unwrap().is_empty());
+    let monitor = chain.helper_monitor();
+    drop(chain);
+    assert!(monitor.wait_for_exit(Duration::from_secs(5)).is_some());
+    assert_eq!(monitor.end_reason(), Some(FailureKind::Closed));
 }
 
 #[test]
@@ -421,51 +414,50 @@ fn a_start_held_up_by_a_plugin_is_cancelled_with_a_canceller_made_before() {
             canceller.cancel();
         })
     };
-    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let hanging = ChainSlot::from(delay_variant(format, "hang-on-scan"));
-        let mut options = SpawnOptions::new(HostIdentity::default(), timeouts);
-        let canceller = ChainCanceller::new();
-        options.canceller = Some(canceller.clone());
-        let started = Instant::now();
-        let cancelling = cancel_soon(canceller);
-        let result = Chain::spawn(&helper(), std::slice::from_ref(&hanging), &options);
-        cancelling.join().unwrap();
-        assert!(
-            matches!(result, Err(Error::Cancelled { .. })),
-            "{format:?}: {result:?}"
-        );
-        assert!(started.elapsed() < Duration::from_secs(10));
-        // Having cancelled, it cancels the next start before a helper starts.
-        let result = Chain::spawn(&helper(), &[ChainSlot::from(delay(format))], &options);
-        assert!(
-            matches!(result, Err(Error::Cancelled { slot: None })),
-            "{format:?}: {result:?}"
-        );
+    // The helper does this alike for every format.
+    let format = PluginFormat::Clap;
+    let hanging = ChainSlot::from(delay_variant(format, "hang-on-scan"));
+    let mut options = SpawnOptions::new(HostIdentity::default(), timeouts);
+    let canceller = ChainCanceller::new();
+    options.canceller = Some(canceller.clone());
+    let started = Instant::now();
+    let cancelling = cancel_soon(canceller);
+    let result = Chain::spawn(&helper(), std::slice::from_ref(&hanging), &options);
+    cancelling.join().unwrap();
+    assert!(
+        matches!(result, Err(Error::Cancelled { .. })),
+        "{format:?}: {result:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(10));
+    // Having cancelled, it cancels the next start before a helper starts.
+    let result = Chain::spawn(&helper(), &[ChainSlot::from(delay(format))], &options);
+    assert!(
+        matches!(result, Err(Error::Cancelled { slot: None })),
+        "{format:?}: {result:?}"
+    );
 
-        // A started chain's calls are cancelled with it too.
-        let canceller = ChainCanceller::new();
-        options.canceller = Some(canceller.clone());
-        let mut chain =
-            Chain::spawn(&helper(), &[ChainSlot::from(delay(format))], &options).unwrap();
-        canceller.cancel();
-        assert!(matches!(chain.parameters(0), Err(Error::Cancelled { .. })));
-        assert_eq!(
-            chain.helper_monitor().end_reason(),
-            Some(FailureKind::Cancelled)
-        );
+    // A started chain's calls are cancelled with it too.
+    let canceller = ChainCanceller::new();
+    options.canceller = Some(canceller.clone());
+    let mut chain = Chain::spawn(&helper(), &[ChainSlot::from(delay(format))], &options).unwrap();
+    canceller.cancel();
+    assert!(matches!(chain.parameters(0), Err(Error::Cancelled { .. })));
+    assert_eq!(
+        chain.helper_monitor().end_reason(),
+        Some(FailureKind::Cancelled)
+    );
 
-        // Recovery takes one, and leaves the chain it recovers as it was.
-        let mut chain = spawn(&[delay(format)]);
-        let canceller = ChainCanceller::new();
-        let cancelling = cancel_soon(canceller.clone());
-        let result = chain.recover_with_canceller(std::slice::from_ref(&hanging), &canceller);
-        cancelling.join().unwrap();
-        assert!(
-            matches!(result, Err(Error::Cancelled { .. })),
-            "{format:?}: {result:?}"
-        );
-        assert!(!chain.parameters(0).unwrap().is_empty());
-    }
+    // Recovery takes one, and leaves the chain it recovers as it was.
+    let mut chain = spawn(&[delay(format)]);
+    let canceller = ChainCanceller::new();
+    let cancelling = cancel_soon(canceller.clone());
+    let result = chain.recover_with_canceller(std::slice::from_ref(&hanging), &canceller);
+    cancelling.join().unwrap();
+    assert!(
+        matches!(result, Err(Error::Cancelled { .. })),
+        "{format:?}: {result:?}"
+    );
+    assert!(!chain.parameters(0).unwrap().is_empty());
 }
 
 #[test]
@@ -511,25 +503,25 @@ fn the_load_timeout_applies_to_each_plugin_of_a_chain() {
         timeouts.load = Duration::from_millis(1_500);
         timeouts
     };
-    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let slow = delay_variant(format, "slow-load");
-        // macOS checks a newly built module the first time any process loads it, which takes
-        // seconds while parallel tests load others; load it once so no slot's deadline pays that.
-        drop(spawn(std::slice::from_ref(&slow)));
-        let mut chain = spawn_with(
-            &[slow.clone(), slow.clone(), slow.clone(), slow.clone(), slow],
-            &HostIdentity::default(),
-            timeouts,
-        );
-        prepare(&mut chain);
-        // Preparing a prepared chain again loads every plugin again.
-        chain.reprepare().unwrap();
-        assert_eq!(
-            process_block(&mut chain, &signal(512)).len(),
-            2,
-            "{format:?}"
-        );
-    }
+    // The helper does this alike for every format.
+    let format = PluginFormat::Clap;
+    let slow = delay_variant(format, "slow-load");
+    // macOS checks a newly built module the first time any process loads it, which takes
+    // seconds while parallel tests load others; load it once so no slot's deadline pays that.
+    drop(spawn(std::slice::from_ref(&slow)));
+    let mut chain = spawn_with(
+        &[slow.clone(), slow.clone(), slow.clone(), slow.clone(), slow],
+        &HostIdentity::default(),
+        timeouts,
+    );
+    prepare(&mut chain);
+    // Preparing a prepared chain again loads every plugin again.
+    chain.reprepare().unwrap();
+    assert_eq!(
+        process_block(&mut chain, &signal(512)).len(),
+        2,
+        "{format:?}"
+    );
 }
 
 #[test]

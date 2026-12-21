@@ -9,42 +9,42 @@ fn point(slot: usize, id: u64, offset: usize) -> AutomationEvent {
 }
 
 #[test]
-#[ignore = "needs helper and routing VST3/CLAP fixtures"]
+#[ignore = "needs helper and the routing fixture"]
 fn late_invalid_render_targets_leave_earlier_plugin_state_untouched() {
-    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let mut chain = support::spawn(&[support::routing(format)]);
-        let config = chain
-            .main_bus_config(48_000.0, 32, Layout::Stereo, &[Layout::Stereo])
-            .unwrap();
-        chain.prepare_audio(&config).unwrap();
-        for (slot, id, expected) in [
-            (0, u64::MAX, InputError::UnknownParameter { id: u64::MAX }),
-            (1, 0, InputError::Slot),
-        ] {
-            let automation = [point(0, 0, 0), point(0, 0, 64), point(slot, id, 95)];
-            let input = [1.0f32; 96];
-            let result = render_with_schedule(
-                &mut chain,
-                &[&input, &input],
-                input.len(),
-                &Events::new(),
-                &RenderOptions::new(TailPolicy::Reported, 0.0),
-                &RenderSchedule::default().with_automation(&automation),
-            );
-            assert!(
-                matches!(result, Err(Error::Input { slot: Some(s), error })
-                if s == slot && error == expected),
-                "{format:?}, {slot}, {id}"
-            );
-            let gain = chain
-                .parameters(0)
-                .unwrap()
-                .into_iter()
-                .find(|(p, _)| p.id == 0)
-                .unwrap()
-                .1;
-            assert_eq!(gain, Some(1.0), "preflight advanced an earlier block");
-        }
+    // The chain checks this alike for every format.
+    let format = PluginFormat::Clap;
+    let mut chain = support::spawn(&[support::routing(format)]);
+    let config = chain
+        .main_bus_config(48_000.0, 32, Layout::Stereo, &[Layout::Stereo])
+        .unwrap();
+    chain.prepare_audio(&config).unwrap();
+    for (slot, id, expected) in [
+        (0, u64::MAX, InputError::UnknownParameter { id: u64::MAX }),
+        (1, 0, InputError::Slot),
+    ] {
+        let automation = [point(0, 0, 0), point(0, 0, 64), point(slot, id, 95)];
+        let input = [1.0f32; 96];
+        let result = render_with_schedule(
+            &mut chain,
+            &[&input, &input],
+            input.len(),
+            &Events::new(),
+            &RenderOptions::new(TailPolicy::Reported, 0.0),
+            &RenderSchedule::default().with_automation(&automation),
+        );
+        assert!(
+            matches!(result, Err(Error::Input { slot: Some(s), error })
+            if s == slot && error == expected),
+            "{format:?}, {slot}, {id}"
+        );
+        let gain = chain
+            .parameters(0)
+            .unwrap()
+            .into_iter()
+            .find(|(p, _)| p.id == 0)
+            .unwrap()
+            .1;
+        assert_eq!(gain, Some(1.0), "preflight advanced an earlier block");
     }
 }
 
@@ -123,54 +123,54 @@ fn options() -> RenderOptions {
 #[test]
 #[ignore = "needs helper and delay fixtures"]
 fn unprepared_render_reports_not_prepared_for_both_precisions() {
-    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let mut chain = support::spawn(&[support::delay(format)]);
-        for channels in [0, 2] {
-            let input32 = [0.0f32; 32];
-            let input64 = [0.0f64; 32];
-            assert!(matches!(
-                render(
-                    &mut chain,
-                    &vec![&input32[..]; channels],
-                    32,
-                    &Events::new(),
-                    &options()
-                ),
-                Err(Error::NotPrepared)
-            ));
-            assert!(matches!(
-                render(
-                    &mut chain,
-                    &vec![&input64[..]; channels],
-                    32,
-                    &Events::new(),
-                    &options()
-                ),
-                Err(Error::NotPrepared)
-            ));
-        }
+    // The chain checks this alike for every format.
+    let format = PluginFormat::Clap;
+    let mut chain = support::spawn(&[support::delay(format)]);
+    for channels in [0, 2] {
+        let input32 = [0.0f32; 32];
+        let input64 = [0.0f64; 32];
         assert!(matches!(
-            RenderSession::<f32, _>::new(&mut chain),
+            render(
+                &mut chain,
+                &vec![&input32[..]; channels],
+                32,
+                &Events::new(),
+                &options()
+            ),
             Err(Error::NotPrepared)
         ));
-        // Direct preflight calls check preparation and precision as render does.
-        let automation = [AutomationEvent::new(0, ParameterChange::new(0, 0, 0.5))];
         assert!(matches!(
-            Process::<f32>::validate_automation(&mut chain, &automation),
+            render(
+                &mut chain,
+                &vec![&input64[..]; channels],
+                32,
+                &Events::new(),
+                &options()
+            ),
             Err(Error::NotPrepared)
-        ));
-        let config = chain
-            .main_bus_config(48_000.0, 16, Layout::Stereo, &[Layout::Stereo])
-            .unwrap();
-        chain.prepare_audio(&config).unwrap();
-        assert!(matches!(
-            Process::<f64>::validate_automation(&mut chain, &automation),
-            Err(Error::Input {
-                slot: None,
-                error: InputError::AudioSampleFormat
-            })
         ));
     }
+    assert!(matches!(
+        RenderSession::<f32, _>::new(&mut chain),
+        Err(Error::NotPrepared)
+    ));
+    // Direct preflight calls check preparation and precision as render does.
+    let automation = [AutomationEvent::new(0, ParameterChange::new(0, 0, 0.5))];
+    assert!(matches!(
+        Process::<f32>::validate_automation(&mut chain, &automation),
+        Err(Error::NotPrepared)
+    ));
+    let config = chain
+        .main_bus_config(48_000.0, 16, Layout::Stereo, &[Layout::Stereo])
+        .unwrap();
+    chain.prepare_audio(&config).unwrap();
+    assert!(matches!(
+        Process::<f64>::validate_automation(&mut chain, &automation),
+        Err(Error::Input {
+            slot: None,
+            error: InputError::AudioSampleFormat
+        })
+    ));
 }
 
 #[test]

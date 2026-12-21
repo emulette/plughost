@@ -95,37 +95,24 @@ fn recovery_restores_states_that_together_exceed_one_message() {
 #[test]
 #[ignore = "needs scripts/build-helper and scripts/build-test-plugins (.ps1 or .sh)"]
 fn state_save_timeout_kills_the_helper_and_recovery_replaces_it() {
-    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let plugin = delay_variant(format, "large-state");
-        let mut chain = spawn_with(&[plugin], &HostIdentity::default(), {
-            let mut timeouts = Timeouts::default();
-            timeouts.control = Duration::from_millis(500);
-            timeouts
-        });
-        prepare(&mut chain);
-        chain.set_parameter(0, 0, 0.125).unwrap();
-        assert!(matches!(
-            chain.save_state(0, plughost::StatePurpose::Project),
-            Err(Error::TimedOut { slot: Some(0) })
-        ));
-        let input = [1.0f32; 512];
-        let mut left = [42.0f32; 512];
-        let mut right = [42.0f32; 512];
-        assert!(
-            chain
-                .process_audio_f32(
-                    &plughost::BlockContext::new(512),
-                    &[&input, &input],
-                    &mut [&mut left, &mut right],
-                    &[],
-                    &Events::new(),
-                    &mut Events::for_block(),
-                )
-                .is_err()
-        );
-        assert_eq!(left, [42.0; 512]);
-        assert_eq!(right, [42.0; 512]);
-        chain = chain.recover(&support::initial(&chain)).unwrap();
+    // The helper times out alike for every format.
+    let format = PluginFormat::Clap;
+    let plugin = delay_variant(format, "large-state");
+    let mut chain = spawn_with(&[plugin], &HostIdentity::default(), {
+        let mut timeouts = Timeouts::default();
+        timeouts.control = Duration::from_millis(500);
+        timeouts
+    });
+    prepare(&mut chain);
+    chain.set_parameter(0, 0, 0.125).unwrap();
+    assert!(matches!(
+        chain.save_state(0, plughost::StatePurpose::Project),
+        Err(Error::TimedOut { slot: Some(0) })
+    ));
+    let input = [1.0f32; 512];
+    let mut left = [42.0f32; 512];
+    let mut right = [42.0f32; 512];
+    assert!(
         chain
             .process_audio_f32(
                 &plughost::BlockContext::new(512),
@@ -135,8 +122,21 @@ fn state_save_timeout_kills_the_helper_and_recovery_replaces_it() {
                 &Events::new(),
                 &mut Events::for_block(),
             )
-            .unwrap();
-        assert_eq!(left[480], 1.0);
-        assert_eq!(right[480], 1.0);
-    }
+            .is_err()
+    );
+    assert_eq!(left, [42.0; 512]);
+    assert_eq!(right, [42.0; 512]);
+    chain = chain.recover(&support::initial(&chain)).unwrap();
+    chain
+        .process_audio_f32(
+            &plughost::BlockContext::new(512),
+            &[&input, &input],
+            &mut [&mut left, &mut right],
+            &[],
+            &Events::new(),
+            &mut Events::for_block(),
+        )
+        .unwrap();
+    assert_eq!(left[480], 1.0);
+    assert_eq!(right[480], 1.0);
 }

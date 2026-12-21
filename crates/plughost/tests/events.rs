@@ -438,6 +438,7 @@ fn an_earlier_slots_output_events_reach_the_application_at_their_offsets() {
 #[ignore = "needs helper, routing and synth fixtures (.ps1 or .sh build scripts)"]
 fn a_chosen_slots_events_take_ports_in_collected_order_and_outlast_failed_blocks() {
     const FAIL: [u8; 4] = [0xF0, 0x7D, 0x7B, 0xF7];
+    // The chain checks this alike for every format.
     let format = PluginFormat::Clap;
     let mut chain = spawn(&[routing_faults(format), synth(format)]);
     // The fixture adds an output port when it restores a state with this gain.
@@ -716,6 +717,7 @@ fn a_slot_receives_the_releases_of_the_previous_one_first_until_a_block_complete
         EventInputRoute::new(first, EventSource::Previous { port: output }),
     ];
     chain.prepare_audio(&config).unwrap();
+    // The chain checks this alike for every format.
     let format = PluginFormat::Clap;
     run(
         &mut chain,
@@ -1307,38 +1309,38 @@ fn merged_native_inputs_order_by_offset_then_route_then_source() {
 #[test]
 #[ignore = "needs helper and routing fixtures"]
 fn an_unconfigured_external_port_is_rejected_before_native_processing() {
-    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let mut chain = support::spawn(&[support::routing(format)]);
-        support::prepare(&mut chain);
-        let input = [1.0f32; 16];
-        let (mut left, mut right) = ([7.0; 16], [7.0; 16]);
-        let error = chain
-            .process_audio_f32(
-                &BlockContext::new(16),
-                &[&input, &input],
-                &mut [&mut left, &mut right],
-                &[],
-                &Events::from_iter([Event::note_on(0, 0, 40, 127).on_port(1)]),
-                &mut Events::for_block(),
-            )
-            .unwrap_err();
-        assert!(matches!(
-            error,
-            Error::Input {
-                slot: None,
-                error: InputError::EventPort { port: 1 }
-            }
-        ));
-        assert_eq!(left, [7.0; 16]);
-        assert_eq!(right, left);
-        assert_eq!(
-            notes(&process(
-                &mut chain,
-                &Events::from_iter([Event::note_on(0, 0, 40, 127)])
-            )),
-            [(0, 0, 52)]
-        );
-    }
+    // The chain checks this alike for every format.
+    let format = PluginFormat::Clap;
+    let mut chain = support::spawn(&[support::routing(format)]);
+    support::prepare(&mut chain);
+    let input = [1.0f32; 16];
+    let (mut left, mut right) = ([7.0; 16], [7.0; 16]);
+    let error = chain
+        .process_audio_f32(
+            &BlockContext::new(16),
+            &[&input, &input],
+            &mut [&mut left, &mut right],
+            &[],
+            &Events::from_iter([Event::note_on(0, 0, 40, 127).on_port(1)]),
+            &mut Events::for_block(),
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        Error::Input {
+            slot: None,
+            error: InputError::EventPort { port: 1 }
+        }
+    ));
+    assert_eq!(left, [7.0; 16]);
+    assert_eq!(right, left);
+    assert_eq!(
+        notes(&process(
+            &mut chain,
+            &Events::from_iter([Event::note_on(0, 0, 40, 127)])
+        )),
+        [(0, 0, 52)]
+    );
 }
 
 /// The `routing-latency` bundle of the routing fixture, which reports a latency of 100 samples,

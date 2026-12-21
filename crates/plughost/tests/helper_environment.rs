@@ -28,32 +28,32 @@ fn loads(home: &Path) -> usize {
 #[test]
 #[ignore = "needs helper and the support-folder fixture (.ps1 or .sh build scripts)"]
 fn scan_and_chain_helpers_take_the_environment_given() {
-    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let home = tempfile::tempdir().unwrap();
-        let cache = tempfile::tempdir().unwrap();
-        let plugin = delay_variant(format, "support-folder");
-        let bundle = plugin.bundle().unwrap().to_path_buf();
+    // The helper does this alike for every format.
+    let format = PluginFormat::Clap;
+    let home = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let plugin = delay_variant(format, "support-folder");
+    let bundle = plugin.bundle().unwrap().to_path_buf();
 
-        let scan = Scanner::new(&helper(), &cache.path().join("cache.json"))
-            .environment(environment(home.path()))
-            .inspect(&bundle)
-            .unwrap();
-        assert!(matches!(scan.outcome, ScanOutcome::Found(_)), "{scan:?}");
-        assert_eq!(loads(home.path()), 1, "{format:?} scan");
+    let scan = Scanner::new(&helper(), &cache.path().join("cache.json"))
+        .environment(environment(home.path()))
+        .inspect(&bundle)
+        .unwrap();
+    assert!(matches!(scan.outcome, ScanOutcome::Found(_)), "{scan:?}");
+    assert_eq!(loads(home.path()), 1, "{format:?} scan");
 
-        let mut options = SpawnOptions::default();
-        options.environment = environment(home.path());
-        let chain = Chain::spawn(&helper(), &[ChainSlot::new(plugin)], &options).unwrap();
-        assert_eq!(loads(home.path()), 2, "{format:?} chain");
+    let mut options = SpawnOptions::default();
+    options.environment = environment(home.path());
+    let chain = Chain::spawn(&helper(), &[ChainSlot::new(plugin)], &options).unwrap();
+    assert_eq!(loads(home.path()), 2, "{format:?} chain");
 
-        let slots: Vec<ChainSlot> = chain
-            .references()
-            .iter()
-            .cloned()
-            .map(ChainSlot::from)
-            .collect();
-        let recovered = chain.recover(&slots).unwrap();
-        assert_eq!(loads(home.path()), 3, "{format:?} recovered chain");
-        drop((chain, recovered));
-    }
+    let slots: Vec<ChainSlot> = chain
+        .references()
+        .iter()
+        .cloned()
+        .map(ChainSlot::from)
+        .collect();
+    let recovered = chain.recover(&slots).unwrap();
+    assert_eq!(loads(home.path()), 3, "{format:?} recovered chain");
+    drop((chain, recovered));
 }

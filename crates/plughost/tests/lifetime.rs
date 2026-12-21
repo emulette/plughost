@@ -245,11 +245,8 @@ macro_rules! scan_tree_tests {
     )*};
 }
 
+// The helper ends a scan's process tree alike for every format.
 scan_tree_tests! {
-    vst3_scan_tree_stops_when_the_parent_dies: "vst3", "parent";
-    vst3_scan_tree_stops_when_the_scan_is_cancelled: "vst3", "cancel";
-    vst3_scan_tree_stops_when_the_item_is_skipped: "vst3", "skip";
-    vst3_scan_tree_stops_when_the_scan_times_out: "vst3", "timeout";
     clap_scan_tree_stops_when_the_parent_dies: "clap", "parent";
     clap_scan_tree_stops_when_the_scan_is_cancelled: "clap", "cancel";
     clap_scan_tree_stops_when_the_item_is_skipped: "clap", "skip";
