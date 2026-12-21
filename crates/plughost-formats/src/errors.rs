@@ -163,17 +163,6 @@ impl Error {
         }
     }
 
-    /// Always `false`: output events past a block's room are refused rather than failing it;
-    /// [`BlockProcessor::take_refused_events`](crate::BlockProcessor::take_refused_events) counts
-    /// them.
-    #[deprecated(
-        since = "0.4.0",
-        note = "output events past a block's room are refused, not failed: count them with `BlockProcessor::take_refused_events`"
-    )]
-    pub fn is_output_event_overflow(&self) -> bool {
-        false
-    }
-
     /// Copies the failure category and the diagnostic of the whole source chain into a
     /// transportable report.
     pub fn failure(&self) -> Failure {
