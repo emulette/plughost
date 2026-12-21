@@ -6,9 +6,8 @@ use plughost_core::{Failure, FailureKind, InputError, RenderError};
 
 const HELPER_START: &str = "could not start the helper";
 const HANDSHAKE: &str = "the helper did not identify itself with the expected token";
-const PROTOCOL_VERSION: &str =
-    "the helper was built with another plughost version: its protocol is";
-const APPLICATION_PROTOCOL: &str = "the application's is";
+const PROTOCOL_VERSION: &str = "the helper was built with another plughost version:";
+const APPLICATION_PROTOCOL: &str = "the application with";
 const CRASHED: &str = "the helper exited";
 const TIMED_OUT: &str = "the helper stopped responding and was terminated";
 const CANCELLED: &str = "the call was cancelled and the helper was terminated";
@@ -37,13 +36,13 @@ pub enum Error {
     HelperStart(std::io::Error),
     /// The helper did not present the expected token.
     Handshake,
-    /// The helper presented the expected token with another internal protocol version: it was
-    /// built with another plughost version than the application. Build both with the same one.
+    /// The helper presented the expected token but was built with another plughost version than
+    /// the application, patch releases included. Build both with the same one.
     ProtocolVersion {
-        /// The application's internal protocol version.
-        application: u32,
-        /// The helper's internal protocol version.
-        helper: u32,
+        /// The plughost version the application was built with.
+        application: String,
+        /// The plughost version the helper was built with.
+        helper: String,
     },
     /// The helper process ended. `slot` is the plugin the helper was calling, as far as the helper
     /// had recorded it, preferring the thread serving the failed request; a plugin-owned thread,

@@ -213,12 +213,12 @@ fn a_helper_that_greets_and_exits_before_its_connection_is_seen_reports_its_hell
     let timeout = Duration::from_secs(5);
     let listener = || listener::Listener::new().unwrap();
     // The helper connected, wrote its hello and closed its end as it exited.
-    let greeted = |protocol, token_sent| {
+    let greeted = |protocol: &str, token_sent| {
         let listener = listener();
         let client = listener::connect(listener.name()).unwrap();
         MessageWriter::new(&client)
             .write(&Hello {
-                protocol,
+                protocol: protocol.to_owned(),
                 token: token_sent,
             })
             .unwrap();
@@ -233,12 +233,12 @@ fn a_helper_that_greets_and_exits_before_its_connection_is_seen_reports_its_hell
         _ => false,
     };
 
-    let error = greeted(PROTOCOL_VERSION + 1, token);
+    let error = greeted("0.0.0", token);
     assert!(
         matches!(
-            error,
+            &error,
             Error::ProtocolVersion { application, helper }
-                if application == PROTOCOL_VERSION && helper == PROTOCOL_VERSION + 1
+                if application == PROTOCOL_VERSION && helper == "0.0.0"
         ),
         "{error:?}"
     );

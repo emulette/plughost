@@ -77,7 +77,7 @@ fn peer(name: &str, token: u64) {
     let mut write = MessageWriter::new(&stream);
     write
         .write(&Hello {
-            protocol: PROTOCOL_VERSION,
+            protocol: PROTOCOL_VERSION.to_owned(),
             token,
         })
         .unwrap();

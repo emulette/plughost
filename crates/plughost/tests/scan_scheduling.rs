@@ -94,9 +94,9 @@ fn peer(name: &str, token: u64) {
     write
         .write(&Hello {
             protocol: if fault == "protocol" {
-                PROTOCOL_VERSION + 1
+                "0.0.0".to_owned()
             } else {
-                PROTOCOL_VERSION
+                PROTOCOL_VERSION.to_owned()
             },
             token: if fault == "wrong-hello" {
                 token ^ 1

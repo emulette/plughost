@@ -33,7 +33,7 @@ fn a_peer_closed_before_accept_keeps_its_queued_hello_readable() {
     write_message(
         &mut peer,
         &Hello {
-            protocol: PROTOCOL_VERSION,
+            protocol: PROTOCOL_VERSION.to_owned(),
             token: 42,
         },
     )
@@ -55,7 +55,7 @@ fn identify(transport: &mut Transport, peer: &mut Stream) {
     write_message(
         peer,
         &Hello {
-            protocol: PROTOCOL_VERSION,
+            protocol: PROTOCOL_VERSION.to_owned(),
             token: 42,
         },
     )

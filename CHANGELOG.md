@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Changed
 
+- A helper must be built from the same plughost version as the application, patch releases included, and `Error::ProtocolVersion`'s `application` and `helper` are those versions as strings rather than protocol numbers; a helper of 0.5 or earlier fails the handshake with `Error::Protocol`.
 - `render_wav`, and with it `plughost render` of an audio file, plays the transport at 120 quarter notes a minute in 4/4, as `render_files` does without a MIDI file, where the plugin got no transport.
 
 ### Removed

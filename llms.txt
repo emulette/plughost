@@ -68,8 +68,8 @@ its arguments, starting with the helper executable.
 
 ## Deployment
 
-- Application and helper versions must match. A protocol mismatch fails the handshake with
-  `Error::ProtocolVersion`.
+- Application and helper versions must match, patch releases included. A helper of another
+  version fails the handshake with `Error::ProtocolVersion`.
 - Targets: `aarch64-apple-darwin` (macOS 15+) and `x86_64-pc-windows-msvc`. Audio Units are
   macOS-only. Helper and plugin share one architecture; there is no bridging.
 - A signed macOS app ships a separate helper executable whose `main` returns

@@ -71,7 +71,7 @@ fn greeting(message: Incoming, token: u64) -> Result<(), Error> {
                 Ok(())
             } else {
                 Err(Error::ProtocolVersion {
-                    application: PROTOCOL_VERSION,
+                    application: PROTOCOL_VERSION.to_owned(),
                     helper: hello.protocol,
                 })
             }

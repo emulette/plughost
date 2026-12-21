@@ -100,8 +100,8 @@ Heavier checks run locally when a change touches what they cover:
   test that fails without it.
 - plughost follows [Semantic Versioning](https://semver.org/); while it is 0.x, a breaking change
   raises the minor version. Changed defaults, errors and output count. The helper protocol is
-  internal and exempt: a change to it raises `PROTOCOL_VERSION`, and an application rebuilds its
-  helper with the release it uses.
+  internal and exempt: an application talks only to a helper of its own plughost version, patch
+  releases included, so it rebuilds its helper with every release it uses.
 - Public items have rustdoc that states the contract. Update the README, `llms.txt`, crate READMEs
   and examples that describe what you changed.
 - A user-visible change gets one line under `## [Unreleased]` in `CHANGELOG.md`, written for users.
@@ -122,8 +122,7 @@ passed is not run again unless the code changes after it.
    this is checked by what it touches.
 2. On `main`, `scripts/bump-version.sh X.Y.Z`, which moves the workspace and receiver versions and
    the links and install lines that name the version, and opens the dated changelog section. The
-   changelog section names a new helper `PROTOCOL_VERSION`, scan cache `SCHEMA` or `--json`
-   `schema`. The bump changes no code, so the checks are not run again.
+   changelog section names a new scan cache `SCHEMA` or `--json` `schema`. The bump changes no code, so the checks are not run again.
 3. Push `main` alone, without the tag and without pushing the same commit to another branch, and
    wait for that commit's CI. If it fails, there is no tag: fix it and push again.
 

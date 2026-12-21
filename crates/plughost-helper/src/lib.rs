@@ -157,7 +157,7 @@ fn serve(mode: Mode, name: &std::ffi::OsStr, token: u64) -> io::Result<()> {
     let receive = Connection(Arc::clone(&stream));
     let mut send = MessageWriter::new(Connection(stream));
     send.write(&Hello {
-        protocol: PROTOCOL_VERSION,
+        protocol: PROTOCOL_VERSION.to_owned(),
         token,
     })?;
     let responder = Responder {

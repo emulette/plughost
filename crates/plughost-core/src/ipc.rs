@@ -18,7 +18,10 @@ use crate::render::Tail;
 use crate::state::{PluginState, PresetInfo, StatePurpose};
 use crate::{CapabilityReport, DiagnosticBatch, Failure, HostIdentity};
 
-pub const PROTOCOL_VERSION: u32 = 62;
+/// The plughost version the application and the helper were built with. The messages may change
+/// in any release, patch releases included, so an application talks only to a helper of its own
+/// version.
+pub const PROTOCOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The environment variable the application sets in each helper it starts, and in no other
 /// process, so an executable that is also the helper can tell how it was started.
 pub const HELPER_VARIABLE: &str = "PLUGHOST_HELPER";
@@ -35,7 +38,7 @@ pub const MAX_MENU_DEPTH: usize = 16;
 /// version, so an application can report the version of a helper built with another one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
-    pub protocol: u32,
+    pub protocol: String,
     /// The token the application passed on the command line, proving the connection comes from
     /// the helper it started.
     pub token: u64,

@@ -142,8 +142,8 @@ fn helpers_of_another_version_report_both_protocol_versions() {
     let plugin = PluginRef::clap(path.clone(), "fixture");
     let scanner = directory.fault("protocol");
     let mismatch = Error::ProtocolVersion {
-        application: PROTOCOL_VERSION,
-        helper: PROTOCOL_VERSION + 1,
+        application: PROTOCOL_VERSION.to_owned(),
+        helper: "0.0.0".to_owned(),
     };
     assert_eq!(
         scanner.retry(&path).unwrap().outcome,
@@ -161,9 +161,9 @@ fn helpers_of_another_version_report_both_protocol_versions() {
     );
     assert!(
         matches!(
-            result,
+            &result,
             Err(Error::ProtocolVersion { application, helper })
-                if application == PROTOCOL_VERSION && helper == PROTOCOL_VERSION + 1
+                if application == PROTOCOL_VERSION && helper == "0.0.0"
         ),
         "{result:?}"
     );
