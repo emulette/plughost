@@ -18,28 +18,11 @@ docs.rs; this file covers behaviour that spans several types.
   whose path is known) -> `inspect`, `retry` or `scan` -> `plugins()` ->
   `Chain::spawn` -> `main_bus_config` -> `prepare_audio` -> `render` or `file::render_wav`, or
   `realtime_endpoint` + `start_realtime` for realtime.
-- Command line: `cargo install --locked plughost-cli`, then `plughost
-  check|edit|run|render|params|state|preset|analyze|screenshot <target>`, where the target is a
-  `.vst3`, `.clap` or `.component` bundle or `au:<class ID>`. Apple's AUDelay is
-  `au:6175667864656C796170706C` on every Mac. To open a plugin for someone to look at and operate,
-  use `edit`: it opens the editor with nothing playing and no audio device, and ends when its window
-  closes, even with stdin closed. `run` plays the plugin through the default output device, to hear
-  it, and with `--midi-input <port>` and `--midi-output <port>` from and to MIDI ports. `--json`
-  prints one JSON object on stdout in its command's own schema: `check`'s report, or what each
-  other command did, such as what `render` wrote and what `run --seconds <n>` measured. The output
-  of `check`, `render`, `run`, `scan`, `list` and `params` is `stable: true`: within its schema a
-  release only adds fields and values, which a reader ignores when it does not know them, but may
-  also remove or rename one of `check`'s items; the
-  other commands' is `stable: false`, so any release may change it. With `--json`, the commands but
-  `check` also print a failure as an `error` object. `scan` then `list` find installed plugins;
-  `params`, `state` and `preset` read and write parameters, state files and presets; `analyze`
-  measures loudness, peaks, latency, aliasing, the time to process silence and whether two
-  renders null; `screenshot` saves a PNG of the
-  editor. `plughost mcp` serves these commands as the tools of an MCP server on stdio, each result
-  the command's `--json` output, and keeps plugins open as handles between calls. Exit codes: 0 when
-  the command passed, 1 when a `check` item failed (or warned, with `check --strict`) or, in `run`,
-  the output device stopped or no new helper could replace a crashed or stalled one, and 2 when the
-  command could not run.
+- Command line: `cargo install --locked plughost-cli`, then `plughost <command> <target>`, where
+  the target is a `.vst3`, `.clap` or `.component` bundle or `au:<class ID>`. The
+  [command's README](https://github.com/emulette/plughost/blob/v0.5.2/crates/plughost-cli/README.md)
+  lists the commands, their options, exit codes, the `--json` output and which of it is stable,
+  and the MCP server.
 
 ## Docs
 
@@ -86,22 +69,10 @@ its arguments, starting with the helper executable.
   crash, timeout, protocol error or cancellation ends the helper; later calls return
   `Error::Crashed` until the application recovers the chain with `recover` or
   `recover_realtime` from a `snapshot()`. `HelperMonitor` observes the process without IPC.
-- **Realtime latency.** The realtime endpoint keeps its alignment when a plugin changes its
-  latency. `RealtimeStatus::latency_changed` (VST3, AU: apply with `Chain::resync_realtime`) and
-  `RealtimeStatus::restart_required` (a restart, as CLAP asks for a new latency: apply with
-  `Chain::reprepare_slot` on the slot `Chain::take_changes` names) say so.
 - **Timeouts.** `Timeouts` bounds loading, control and block processing separately (300, 60 and
   10 seconds by default), and how long a menu that a remote editor's plugin opens stays open without
   a choice (60 seconds). A timeout bounds how long the helper goes without answering, so loading
   a chain renews it per plugin. Scan stall timeouts are set on `Scanner`.
-- **Chain definitions.** `ChainDefinition::read` reads a serial chain from a JSON5 file (plugins
-  by `PluginId`, states, parameter values by ID or title, host bypass, layout) and `open` starts
-  it with a resolver such as `|id| catalog.resolve(id)`; `write` saves it.
-- **Helper environment.** `SpawnOptions::environment`, `Scanner::environment` and
-  `PresetQueryOptions::environment` set variables in the helper's environment on top of the
-  application's, such as `HOME` or `APPDATA`, to move a plugin's support folders and logs without
-  changing the application's own environment. `SpawnOptions::keep_subnormals` alone decides
-  whether the chain's helper flushes subnormal numbers, whatever the environment holds.
 - **Threads.** Chain methods block until the helper answers; call them from control code.
   `RealtimeEndpoint::process_audio_*` is the only call meant for an audio callback: it never
   waits, locks or allocates. Scan callbacks run on scanner workers and must return promptly.
@@ -116,131 +87,25 @@ its arguments, starting with the helper executable.
 - **Errors.** Match `Error` variants or `Error::kind()`; do not parse display text. Rejected
   caller input is always `Error::Input` with an `InputError`. `Error::source()` exposes the cause
   chain.
-- **Discovery.** `Scanner::discover` reads metadata and the cache without loading code;
-  `scan`, `retry` and `inspect` load bundles in helpers. Two consecutive failures of an
-  unchanged bundle exclude it until `retry`; one scan that stops responding holds it
-  (`BundleScan::held`), as a plugin waiting on a license dialog does, until it changes, `retry`
-  scans it with a day's timeout or `inspect` scans it again. Persist a `PluginId`, not a path, and resolve it
-  with `Catalog::resolve`. A session of a class no longer installed, as of a VST2 plugin whose
-  VST3 build replaces it, loads into the class `Catalog::replacement` finds by the old `PluginId`
-  in `PluginInfo::replaces`; `Chain::compatible_parameter` maps each old parameter ID to the new
-  one, or `None`. `PluginInfo::kind` comes from metadata: `Instrument`, `Effect`,
-  `MidiEffect` (CLAP `note-effect` without `audio-effect`, Audio Unit `aumi`) or `MusicEffect`
-  (CLAP `audio-effect` with `note-effect`, Audio Unit `aumf`); a CLAP `instrument` is always an
-  `Instrument`. VST3 names no MIDI effects, so a VST3 MIDI effect is an `Effect`. Match it with a
-  wildcard arm.
-- **Audio.** `Chain::prepare_audio` takes a `RoutedChainConfig`; `Chain::main_bus_config`
-  builds the common serial stereo case. Process blocks with `Chain::process_audio_*`, render
-  offline with `render`, or play in realtime through `Chain::realtime_endpoint`. A slot may have
-  no active audio output, as a MIDI effect before an instrument does: an Audio Unit prepared so,
-  or one without outputs, still renders every block, into host storage, and sends its MIDI. A
-  unit that refuses that render, as a version 2 unit with no output element may, still prepares
-  and then fails every block.
-- **Events.** An event is a MIDI 1.0 channel message, a song position, clock, start, continue or
-  stop message, a system exclusive message, a note on, note off, choke or note expression, with
-  an optional note ID, a Universal MIDI Packet of 32 to 128 bits on any group (`EventData::Ump`),
-  or a note parameter (`EventData::NoteParameter`): a parameter's value or modulation for the
-  notes a note ID or a channel and key address, which CLAP plugins take where
-  `ParameterFlags::note_automation` or `note_modulation` allows it and VST3 plugins and Audio
-  Units refuse (`InputError::NotPerNote`). A port that takes packets (`EventPortInfo::ump`: a
-  CLAP port with the MIDI 2.0 dialect, an Audio Unit that takes MIDI 2.0) gets them as they are
-  and other events translated to MIDI 2.0; elsewhere a packet of group 0 becomes the note events,
-  note expressions and MIDI 1.0 messages it translates to, a VST3 plugin's mapped controllers
-  taking all 32 bits, and other packets are counted in a warning diagnostic. `EventPortInfo` tells
-  what a port takes (`midi`, `sysex`, `system`, `note_expression`, `mpe`, `ump`): system messages reach CLAP note ports with a MIDI dialect and Audio
-  Units that take MIDI events, and come back from them; VST3 has no event for them. A VST3 plugin
-  takes a control change, channel pressure, pitch bend or program change as a change of the
-  parameter its MIDI mapping (`IMidiMapping`) assigns to it; one without an assignment is dropped,
-  unless a realtime endpoint made with `RealtimeConfig::with_midi_learn(true)` passes it, as live
-  input, to the plugin's MIDI learn (`IMidiLearn`); program changes never reach it, nor does
-  offline processing. MPE (`RenderOptions::with_mpe`, `RealtimeConfig::with_mpe`,
-  `Process::set_mpe`), off by default, turns an MPE zone's notes into notes with IDs and their
-  channels' pitch bend, CC74 and pressure into the note expressions a VST3 plugin maps them to,
-  its own (`ExpressionKind::Custom`, across the range it gives them) included, and gives a CLAP port
-  that takes MIDI with MPE the notes that came as MIDI as MIDI, and a CLAP port that takes CLAP
-  notes and not MIDI with MPE the gestures as tuning, brightness and pressure expressions. A
-  version 2 Audio Unit takes system exclusive data at the start of the block, whatever its
-  offset. Each slot's routes take events from the chain's event inputs or the previous slot's
-  collected outputs (`SlotEventConfig`). The chain's event outputs, in `produced`, are the last slot's.
-  `RoutedChainConfig::with_event_output_slots` chooses earlier slots, such as a MIDI effect before
-  an instrument, whose outputs the application receives too, each slot with a block's budget of its
-  own: `Chain::slot_events` after each block, `Rendered::slot_events` and `Delivery::slot_events`
-  when rendering, and `RealtimeEndpoint::slot_events` after each callback. `take_parameter_events`
-  returns the plugins' notifications apart from events, among them
-  `ParameterEvent::LatencyChanged`, recorded when a VST3 plugin, a CLAP plugin or a version 2 Audio
-  Unit announces a new latency, and `ParameterEvent::TailChanged`, when a CLAP plugin or a version 2
-  Audio Unit announces a new tail. The latency a CLAP plugin announces as it activates within a
-  successful preparation is in the chain's timing instead, without this event. A version 2 Audio
-  Unit that announces its present preset, as `AUBase` does when its state is restored, records
-  `ParameterEvent::ValuesChanged`.
-- **Parameters.** `Chain::parameters` lists a slot's parameters with their values, and
-  `ParameterInfo::find_by_title` finds one by its title. `Chain::parameter_for_function` finds the
-  one a VST3 plugin names for a function, such as `ParameterFunction::LowLatencyMode`, and answers
-  `None` for other formats. `Chain::remote_control_pages` reads a CLAP plugin's remote controls
-  pages, eight parameters a page; read them again after `ParameterEvent::RemoteControlsChanged`.
-  `ParameterChange::modulation` sends a CLAP parameter whose `ParameterFlags::modulatable` is set
-  a modulation from a sample offset, an amount from -1 to 1 of its range that leaves its value
-  as it is; a parameter that does not take it, as none of a VST3 plugin or an Audio Unit does,
-  refuses it as `InputError::NotModulatable`.
-- **Track.** `Chain::set_track_info` tells the chain's plugins the track they play on
-  (`TrackInfo`: a name, a `TrackColor` and a `TrackKind`): CLAP plugins through `track-info`,
-  VST3 plugins the name and color through `IInfoListener`, Audio Units the name as their context
-  name. Plugins loaded later, by a slot change or `Chain::recover`, are told it too; a chain never
-  told one tells nothing. `plughost render` and `run` take `--track`, `--track-color` and
-  `--track-kind`.
-- **CLAP thread pool.** A CLAP plugin's `thread-pool` tasks run on worker threads offline; in
-  realtime (`ProcessMode::Realtime`) the host refuses them and the plugin runs them itself.
-- **Render quality.** `Chain::set_render_quality` gives the chain's Audio Units a render quality
-  from 0 to `MAX_RENDER_QUALITY` (127), as `kAudioUnitProperty_RenderQuality`; units loaded later
-  get it too, and a chain never given one leaves each unit its default. VST3 and CLAP plugins
-  have none.
-- **MIDI devices.** `plughost-device` opens MIDI ports (midir: CoreMIDI, WinMM) and does not
-  depend on plughost; the application converts between its message bytes and `Event`s. In the
-  audio callback, read `Instant::now()` once a quantum, take `MidiReceiver::pop_before(start)` and
-  place each message at `quantum_offset(arrival, previous_start, quantum, rate)`, one quantum
-  late; give output events to `MidiSender::send(message_time(start, offset, quantum, rate), bytes)`,
-  which a thread sends when due. Both allocate nothing; full queues drop and count. `next_change`
-  reports a port leaving and coming back, which the port follows on its own. On macOS, an
-  application that made its own CoreMIDI client first must run a run loop on that thread, or new
-  ports go unseen.
-- **Files.** The `file` feature adds `plughost::file`: `render_wav` renders a WAV file through a
-  chain prepared for `f32` into another WAV file a block at a time, converting it to the chain's
-  rate and back with an aligned FFT resampler, removing the latency and rendering the tail by
-  `RenderSession::finish`'s rules. `WavOptions` sets the channel adaptation into the chain's
-  input, the output's rate and sample format, and the tail. The output replaces its path only once
-  complete. `render_midi` plays a type 0 or 1 Standard MIDI File through a chain, such as an
-  instrument, into a WAV file: every track's channel messages and complete system exclusive
-  messages go to event input port 0 at the samples of the file's tempo map (system exclusive at
-  the start of each block for a version 2 Audio Unit), with a playing
-  transport carrying its tempo, time signature and position; `MidiOptions` sets the output's rate
-  and format (24-bit by default) and the tail. `render_midi_with_events` also writes output events
-  to a type 1 Standard MIDI File of the input's division and tempo map, a track for each port:
-  the chain's (`OutputEvents::Chain`) or a slot's in `event_output_slots`
-  (`OutputEvents::Slot`), such as a MIDI effect's before an instrument. They stand beside
-  the audio, the latency removed from them with it, each at the tick nearest its sample; one the
-  removal would put before the start is at the first, counted in `WavRendered::early_events`. `render_files` plays a WAV file, a Standard MIDI File and
-  automation together, each optional in `FileInputs` (automation points at samples of the
-  chain's rate from the start), for as long as the longer of the audio and the song; the
-  transport follows the MIDI file's tempo map, which runs at `FileOptions::tempo` (120 by
-  default) before its first tempo or throughout without one; with `FileOptions::midi_ports` set
-  to `MidiPorts::Tracks` each track goes to the event input port of its index, not all to port
-  0. `render_files_with_events` also
-  writes output events as `render_midi_with_events` does, with that tempo map. All return
-  `WavRendered`: the frames written and the tail's among them at the output's rate, the
-  latency removed at the chain's rate, and the output events the events file left out for
-  having no MIDI 1.0 form. `FileInputs::events` plays events with the MIDI file, in order of
-  their offsets, after its messages at the same sample.
-  `RenderJob::read` reads a render job, a JSON5 file holding a chain definition or its path, the
-  audio and MIDI files, automation and (schema 2) input events at samples or beats, the output
-  and an events slot; open
-  `job.chain` and call `job.render(&mut chain)`.
-  `read_wav` reads a file at a rate; `wav_info` reads its header. Files are RIFF WAV files or,
-  past 4 GiB of data, RF64 files, which are read alike; an output is written as RF64 only when
-  its data passes what RIFF's 32-bit sizes count.
 - **Compatibility.** Types marked `#[non_exhaustive]` need a wildcard arm or their
   constructors; output-only structs are read, not built.
-- **In-process formats.** `plughost-formats` loads native code into the calling process, so its
-  loaders are `unsafe fn`. Use `plughost` to run plugins in a helper process.
+
+Each type's documentation holds the rest:
+
+- Discovery, the scan cache and replaced classes: [`Scanner`](https://docs.rs/plughost/0.5.2/plughost/struct.Scanner.html),
+  [`Catalog`](https://docs.rs/plughost/0.5.2/plughost/struct.Catalog.html), [`PluginKind`](https://docs.rs/plughost/0.5.2/plughost/enum.PluginKind.html).
+- Chains, audio and realtime: [`Chain`](https://docs.rs/plughost/0.5.2/plughost/struct.Chain.html),
+  [`RoutedChainConfig`](https://docs.rs/plughost/0.5.2/plughost/struct.RoutedChainConfig.html),
+  [`RealtimeStatus`](https://docs.rs/plughost/0.5.2/plughost/struct.RealtimeStatus.html), [`SpawnOptions`](https://docs.rs/plughost/0.5.2/plughost/struct.SpawnOptions.html).
+- Chain definitions: [`ChainDefinition`](https://docs.rs/plughost/0.5.2/plughost/struct.ChainDefinition.html).
+- Events, MPE and event ports: [`EventData`](https://docs.rs/plughost/0.5.2/plughost/enum.EventData.html),
+  [`EventPortInfo`](https://docs.rs/plughost/0.5.2/plughost/struct.EventPortInfo.html), [`ParameterEvent`](https://docs.rs/plughost/0.5.2/plughost/enum.ParameterEvent.html).
+- Parameters: [`ParameterInfo`](https://docs.rs/plughost/0.5.2/plughost/struct.ParameterInfo.html),
+  [`ParameterChange`](https://docs.rs/plughost/0.5.2/plughost/struct.ParameterChange.html).
+- Files: [`plughost::file`](https://docs.rs/plughost/0.5.2/plughost/file/index.html).
+- MIDI devices: [`plughost-device`](https://docs.rs/plughost-device/0.5.2/plughost_device/).
+- In-process formats, which load plugin code into the calling process:
+  [`plughost-formats`](https://docs.rs/plughost-formats/0.5.2/plughost_formats/).
 
 ## Not supported
 

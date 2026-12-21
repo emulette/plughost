@@ -36,11 +36,9 @@ why:
   display, an active display that is neither built in nor the main one.
 - The `plughost run` tests that play need a default audio output device.
 
-CI's verify job runs the scripts and then, with the commands in `.github/workflows/ci.yml`: Clippy
-on `plughost-formats` with each native format alone (the AU one on macOS) and with none, the
-`realtime_audit` test, under RealtimeSanitizer on macOS, and on macOS cargo-deny's advisories
-check, which reports without failing. Run those when a change touches format features or the
-processing path. CI's receiver job checks the `plughost-remote-receiver` npm package.
+CI runs the verify scripts and the further checks in
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml); run those that a change touches, such as
+the format features or the processing path.
 
 The tests open native editor windows and crash and hang helpers on purpose, so they need a desktop
 session. They use only the fixtures in `test-plugins/`, the Steinberg VST3 SDK's sample plugins
@@ -91,8 +89,9 @@ Heavier checks run locally when a change touches what they cover:
   raises the minor version. Changed defaults, errors and output count. The helper protocol is
   internal and exempt: an application talks only to a helper of its own plughost version, patch
   releases included, so it rebuilds its helper with every release it uses.
-- Public items have rustdoc that states the contract. Update the README, `llms.txt`, crate READMEs
-  and examples that describe what you changed.
+- Public items have rustdoc that states the contract. Update the README, crate READMEs and
+  examples that describe what you changed, and `llms.txt` when the change is to its index or to
+  behavior that spans several types.
 - A user-visible change gets one line under `## [Unreleased]` in `CHANGELOG.md`, written for users.
 - A new dependency needs an issue first and a license that `deny.toml` allows.
 - Every `unsafe` block has a `// SAFETY:` comment and every `unsafe fn` a `# Safety` section.
