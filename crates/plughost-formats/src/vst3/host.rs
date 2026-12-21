@@ -7,6 +7,7 @@ use std::ffi::{CStr, CString, c_void};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
+use crate::undelivered::Undelivered;
 use plughost_core::ParameterEvent;
 use plughost_core::internal::ParameterEventBuffer;
 use vst3::Steinberg::Vst::IAttributeList_::AttrID;
@@ -577,12 +578,8 @@ pub(crate) struct ComponentHandler {
     /// Counts the times the owning thread took the pending edits, which a block that copied them
     /// before must not forget again.
     taken: AtomicU64,
-    /// Output events the processor produced that have no MIDI 1.0 form.
-    unconvertible_output_events: AtomicU64,
-    /// MIDI system messages sent to the processor, which VST3 has no event for.
-    undelivered_system_messages: AtomicU64,
-    /// Universal MIDI Packets sent to the processor that reached it in no form.
-    undelivered_ump: AtomicU64,
+    /// Events the processor could not take or give; VST3 has no event for MIDI system messages.
+    pub(crate) undelivered: Undelivered,
 }
 
 impl Default for ComponentHandler {
@@ -597,9 +594,7 @@ impl Default for ComponentHandler {
             parameters_changed: AtomicBool::new(false),
             values_generation: AtomicU32::new(0),
             taken: AtomicU64::new(0),
-            unconvertible_output_events: AtomicU64::new(0),
-            undelivered_system_messages: AtomicU64::new(0),
-            undelivered_ump: AtomicU64::new(0),
+            undelivered: Undelivered::default(),
         }
     }
 }
@@ -684,38 +679,6 @@ impl ComponentHandler {
 
     pub fn values_generation(&self) -> u32 {
         self.values_generation.load(Ordering::Relaxed)
-    }
-
-    pub fn add_unconvertible_output_events(&self, count: u64) {
-        if count != 0 {
-            self.unconvertible_output_events
-                .fetch_add(count, Ordering::Relaxed);
-        }
-    }
-
-    pub fn take_unconvertible_output_events(&self) -> u64 {
-        self.unconvertible_output_events.swap(0, Ordering::Relaxed)
-    }
-
-    pub fn add_undelivered_system_messages(&self, count: u64) {
-        if count != 0 {
-            self.undelivered_system_messages
-                .fetch_add(count, Ordering::Relaxed);
-        }
-    }
-
-    pub fn take_undelivered_system_messages(&self) -> u64 {
-        self.undelivered_system_messages.swap(0, Ordering::Relaxed)
-    }
-
-    pub fn add_undelivered_ump(&self, count: u64) {
-        if count != 0 {
-            self.undelivered_ump.fetch_add(count, Ordering::Relaxed);
-        }
-    }
-
-    pub fn take_undelivered_ump(&self) -> u64 {
-        self.undelivered_ump.swap(0, Ordering::Relaxed)
     }
 }
 

@@ -34,6 +34,7 @@ use clack_extensions::remote_controls::{
 };
 use clack_extensions::render::PluginRender;
 mod presets;
+use crate::undelivered::Undelivered;
 use clack_extensions::state::{HostState, HostStateImpl, PluginState};
 use clack_extensions::state_context::PluginStateContext;
 use clack_extensions::surround::{HostSurround, HostSurroundImpl, PluginSurround};
@@ -156,14 +157,9 @@ pub struct Shared {
     pub track: Mutex<Option<plughost_core::TrackInfo>>,
     /// How often a load dropped the pending edits; changed and read only under `pending`'s lock.
     pending_dropped: AtomicU64,
-    /// MIDI system messages sent to note ports without a MIDI dialect, not reported yet. The
-    /// processing thread counts them without allocating, and the main thread reports them.
-    undelivered_system: AtomicU64,
-    /// Output events with no MIDI 1.0 form, not reported yet, counted as the undelivered system
-    /// messages are.
-    unconvertible: AtomicU64,
-    /// Universal MIDI Packets with no form their port takes, not reported yet.
-    undelivered_ump: AtomicU64,
+    /// Events the plugin's ports could not take or give; system messages go only to note ports
+    /// with a MIDI dialect.
+    pub undelivered: Undelivered,
     /// Blocks that broke the process status of the block before (`CLAP_PROCESS_SLEEP`) and
     /// blocks that returned `CLAP_PROCESS_TAIL` without the tail extension, not reported yet.
     status_broken: [AtomicU64; 2],
@@ -197,9 +193,7 @@ impl Shared {
             pending: Mutex::new(Vec::with_capacity(plughost_core::MAX_BLOCK_EVENTS)),
             track: Mutex::new(None),
             pending_dropped: AtomicU64::new(0),
-            undelivered_system: AtomicU64::new(0),
-            unconvertible: AtomicU64::new(0),
-            undelivered_ump: AtomicU64::new(0),
+            undelivered: Undelivered::default(),
             status_broken: [AtomicU64::new(0), AtomicU64::new(0)],
         }
     }
@@ -311,67 +305,6 @@ impl<'a> SharedHandler<'a> for Shared {
 }
 
 impl Shared {
-    /// Counts, on the processing thread, MIDI system messages the plugin's note ports dropped.
-    pub fn add_undelivered_system_messages(&self, count: u64) {
-        self.undelivered_system.fetch_add(count, Ordering::Relaxed);
-    }
-
-    /// Counts packets dropped because their port takes them in no form.
-    pub fn add_undelivered_ump(&self, count: u64) {
-        self.undelivered_ump.fetch_add(count, Ordering::Relaxed);
-    }
-
-    /// The diagnostic for the packets counted since the last report, if any.
-    pub fn take_undelivered_ump(&self) -> Option<Diagnostic> {
-        let count = self.undelivered_ump.swap(0, Ordering::Relaxed);
-        (count > 0).then(|| {
-            Diagnostic::new(
-                DiagnosticSeverity::Warning,
-                super::errors::undelivered_ump(count),
-                Some(self.plugin.clone()),
-                None,
-                None,
-                false,
-            )
-        })
-    }
-
-    /// The diagnostic for the MIDI system messages counted since the last report, if any.
-    pub fn take_undelivered_system_messages(&self) -> Option<Diagnostic> {
-        let count = self.undelivered_system.swap(0, Ordering::Relaxed);
-        (count > 0).then(|| {
-            Diagnostic::new(
-                DiagnosticSeverity::Warning,
-                super::errors::undelivered_system_messages(count),
-                Some(self.plugin.clone()),
-                None,
-                None,
-                false,
-            )
-        })
-    }
-
-    /// Counts, on the processing thread, output events that have no MIDI 1.0 form.
-    pub fn add_unconvertible_output_events(&self, count: u64) {
-        self.unconvertible.fetch_add(count, Ordering::Relaxed);
-    }
-
-    /// The diagnostic for the output events with no MIDI 1.0 form counted since the last report,
-    /// if any.
-    pub fn take_unconvertible_output_events(&self) -> Option<Diagnostic> {
-        let count = self.unconvertible.swap(0, Ordering::Relaxed);
-        (count > 0).then(|| {
-            Diagnostic::new(
-                DiagnosticSeverity::Warning,
-                super::errors::unconvertible_output_events(count),
-                Some(self.plugin.clone()),
-                None,
-                None,
-                false,
-            )
-        })
-    }
-
     /// Counts, on the processing thread, a block that broke the process status the plugin
     /// returned for the block before (`tail` false), or that returned `CLAP_PROCESS_TAIL` without
     /// the tail extension.

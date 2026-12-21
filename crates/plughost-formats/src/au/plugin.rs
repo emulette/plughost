@@ -51,6 +51,7 @@ use super::components::{component, parse_class_id};
 use super::errors::{AuError, NativeError};
 use super::plist::{self, State};
 use super::wait::{Slot, run_loop_for};
+use crate::undelivered::Undelivered;
 
 type PullInput = dyn Fn(
     NonNull<AudioUnitRenderActionFlags>,
@@ -102,10 +103,9 @@ struct Engine {
     prepared: Option<Prepared>,
     invalidated: Arc<AtomicBool>,
     announced: Arc<AnnouncedTiming>,
-    /// MIDI output messages with no MIDI 1.0 event form, since diagnostics last took them.
-    unconvertible: Arc<AtomicU64>,
-    /// Universal MIDI Packets that reached the unit in no form, since diagnostics last took them.
-    undelivered_ump: Arc<AtomicU64>,
+    /// MIDI output messages with no MIDI 1.0 event form, and Universal MIDI Packets that reached
+    /// the unit in no form, since diagnostics last took them.
+    undelivered: Arc<Undelivered>,
     /// Whether the unit takes MIDI 2.0, as it said when it was made.
     midi_2_0: bool,
 }
@@ -267,8 +267,7 @@ pub struct Plugin {
     host_edits: HashMap<u64, std::collections::VecDeque<u64>>,
     /// When this host last notified a v2 unit's parameter listeners; see [`NOTIFY_SETTLE`].
     notified: Option<std::time::Instant>,
-    unconvertible: Arc<AtomicU64>,
-    undelivered_ump: Arc<AtomicU64>,
+    undelivered: Arc<Undelivered>,
     /// Whether the unit takes MIDI 2.0, as it said when it was made.
     midi_2_0: bool,
 }
@@ -341,8 +340,7 @@ impl Plugin {
         let announced = Arc::new(AnnouncedTiming::default());
         let invalidation = invalidation::Observation::new(&unit, invalidated.clone());
         let properties = events::Properties::new(&unit);
-        let unconvertible = Arc::new(AtomicU64::new(0));
-        let undelivered_ump = Arc::new(AtomicU64::new(0));
+        let undelivered = Arc::new(Undelivered::default());
         let mut plugin = Plugin {
             info,
             engine: Arc::new(Mutex::new(Engine {
@@ -351,8 +349,7 @@ impl Plugin {
                 prepared: None,
                 invalidated: Arc::clone(&invalidated),
                 announced: Arc::clone(&announced),
-                unconvertible: Arc::clone(&unconvertible),
-                undelivered_ump: Arc::clone(&undelivered_ump),
+                undelivered: Arc::clone(&undelivered),
             })),
             invalidated,
             announced,
@@ -365,8 +362,7 @@ impl Plugin {
             parameter_metadata_changed: false,
             host_edits: HashMap::new(),
             notified: None,
-            unconvertible,
-            undelivered_ump,
+            undelivered,
             midi_2_0,
         };
         plugin.refresh_parameter_observer();
@@ -382,30 +378,7 @@ impl Plugin {
     /// not whole or valid, which are not delivered, and the Universal MIDI Packets that reached a
     /// unit in no form.
     pub(crate) fn take_diagnostics(&self) -> plughost_core::DiagnosticBatch {
-        let unconvertible = self.unconvertible.swap(0, Ordering::Relaxed);
-        let undelivered_ump = self.undelivered_ump.swap(0, Ordering::Relaxed);
-        let warning = |message| {
-            plughost_core::Diagnostic::new(
-                plughost_core::DiagnosticSeverity::Warning,
-                message,
-                None,
-                None,
-                None,
-                false,
-            )
-        };
-        plughost_core::DiagnosticBatch::new(
-            [
-                (unconvertible > 0)
-                    .then(|| warning(super::errors::unconvertible_output_events(unconvertible))),
-                (undelivered_ump > 0)
-                    .then(|| warning(super::errors::undelivered_ump(undelivered_ump))),
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
-            0,
-        )
+        plughost_core::DiagnosticBatch::new(self.undelivered.take(None).collect(), 0)
     }
 
     /// The unit, for the calls an Audio Unit answers on the owning thread while it renders, such
@@ -1025,7 +998,7 @@ impl Engine {
             Some(midi_output::Output::install(
                 unit,
                 audio_config.events.outputs.clone(),
-                Arc::clone(&self.unconvertible),
+                Arc::clone(&self.undelivered),
                 lists,
             )?)
         };
@@ -1318,10 +1291,7 @@ impl Engine {
                 };
                 send(event.offset, bytes);
             }
-            if undelivered > 0 {
-                self.undelivered_ump
-                    .fetch_add(undelivered, Ordering::Relaxed);
-            }
+            self.undelivered.add_ump(undelivered);
         }
 
         // The timeline moves on whether or not the unit rendered, as VST3's does: a unit asked

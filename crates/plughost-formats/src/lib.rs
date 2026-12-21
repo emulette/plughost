@@ -58,6 +58,12 @@ pub mod preset;
 mod state_stream;
 #[cfg(all(test, any(feature = "clap", all(feature = "au", target_os = "macos"))))]
 mod timing_tests;
+#[cfg(any(
+    feature = "vst3",
+    feature = "clap",
+    all(feature = "au", target_os = "macos")
+))]
+mod undelivered;
 #[cfg(feature = "vst3")]
 pub mod vst3;
 

@@ -6,10 +6,7 @@ use crate::errors::{
     ACTIVATE, CLOSED, INPUT, NO_EDITOR, NOT_PREPARED, PARAMETER_CONVERSION, PARAMETER_RESULT,
     PROCESS, STATE_PURPOSE_UNSUPPORTED, state_too_large,
 };
-use plughost_core::messages::{
-    MAIN_BUS, STATE_MISMATCH, UNCONVERTIBLE_OUTPUT_EVENTS, UNDELIVERED_SYSTEM_MESSAGES,
-    UNDELIVERED_UMP, UNKNOWN_EVENT_PORT,
-};
+use plughost_core::messages::{MAIN_BUS, STATE_MISMATCH, UNKNOWN_EVENT_PORT};
 
 const AUDIO_BUS_METADATA: &str = "the plugin returned invalid audio bus metadata";
 const AUDIO_CONFIGURATIONS_UNSUPPORTED: &str = "VST3 does not enumerate named audio configurations";
@@ -53,22 +50,6 @@ const PRESET: &str = "not a valid .vstpreset file";
 const EDITOR_ATTACH: &str = "the plugin's editor failed to attach";
 const PARAMETER_GROUPS: &str = "the plugin returned an invalid parameter group hierarchy";
 const MIDI_LEARN_DROPPED: &str = "live MIDI controllers beyond what the plugin's MIDI learn takes between idle calls were not delivered:";
-
-/// The diagnostic for output events with no MIDI form since the last report.
-pub(crate) fn unconvertible_output_events(count: u64) -> String {
-    format!("{UNCONVERTIBLE_OUTPUT_EVENTS} {count}")
-}
-
-/// The diagnostic for MIDI system messages, which VST3 has no event for, since the last report.
-pub(crate) fn undelivered_system_messages(count: u64) -> String {
-    format!("{UNDELIVERED_SYSTEM_MESSAGES} {count}")
-}
-
-/// The diagnostic for Universal MIDI Packets that reached the plugin in no form since the last
-/// report.
-pub(crate) fn undelivered_ump(count: u64) -> String {
-    format!("{UNDELIVERED_UMP} {count}")
-}
 
 /// The diagnostic for live MIDI controllers dropped before they reached the plugin's MIDI learn,
 /// since the last report.

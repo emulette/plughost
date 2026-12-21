@@ -305,16 +305,14 @@ impl Plugin {
     pub(crate) fn take_diagnostics(&self) -> DiagnosticBatch {
         let shared = self.shared();
         let [slept, tail] = shared.take_broken_status();
-        let counted = [
-            shared.take_unconvertible_output_events(),
-            shared.take_undelivered_system_messages(),
-            shared.take_undelivered_ump(),
-            slept,
-            tail,
-        ];
+        let counted = shared
+            .undelivered
+            .take(Some(&self.info.id))
+            .chain(slept)
+            .chain(tail);
         // The host's own counts come first, so that a plugin logging past the batch's capacity
         // does not crowd them out.
-        let mut batch = DiagnosticBatch::new(counted.into_iter().flatten().collect(), 0);
+        let mut batch = DiagnosticBatch::new(counted.collect(), 0);
         batch.append(self.diagnostics.take());
         batch
     }

@@ -20,42 +20,26 @@ impl Plugin {
     /// in no form, and the live MIDI controllers its MIDI learn had no room for; none is
     /// delivered.
     pub(crate) fn take_diagnostics(&self) -> DiagnosticBatch {
-        let warning = |message| {
+        let unlearned = self
+            .midi_learn
+            .as_ref()
+            .map_or(0, |learn| learn.queue.take_dropped());
+        let learn = (unlearned > 0).then(|| {
             Diagnostic::new(
                 DiagnosticSeverity::Warning,
-                message,
+                super::super::errors::midi_learn_dropped(unlearned),
                 Some(self.info.id.clone()),
                 None,
                 None,
                 false,
             )
-        };
-        let unconvertible = self.handler.take_unconvertible_output_events();
-        let undelivered = self.handler.take_undelivered_system_messages();
-        let packets = self.handler.take_undelivered_ump();
-        let unlearned = self
-            .midi_learn
-            .as_ref()
-            .map_or(0, |learn| learn.queue.take_dropped());
+        });
         DiagnosticBatch::new(
-            [
-                (unconvertible > 0).then(|| {
-                    warning(super::super::errors::unconvertible_output_events(
-                        unconvertible,
-                    ))
-                }),
-                (undelivered > 0).then(|| {
-                    warning(super::super::errors::undelivered_system_messages(
-                        undelivered,
-                    ))
-                }),
-                (packets > 0).then(|| warning(super::super::errors::undelivered_ump(packets))),
-                (unlearned > 0)
-                    .then(|| warning(super::super::errors::midi_learn_dropped(unlearned))),
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            self.handler
+                .undelivered
+                .take(Some(&self.info.id))
+                .chain(learn)
+                .collect(),
             0,
         )
     }

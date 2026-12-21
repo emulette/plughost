@@ -253,8 +253,8 @@ impl Processor {
         // The block goes to the plugin now; its dropped system messages do not.
         if undelivered_system > 0 || undelivered_ump > 0 {
             started.access_shared_handler(|shared| {
-                shared.add_undelivered_system_messages(undelivered_system);
-                shared.add_undelivered_ump(undelivered_ump);
+                shared.undelivered.add_system(undelivered_system);
+                shared.undelivered.add_ump(undelivered_ump);
             });
         }
         // Whether the plugin gets nothing new but its input: no events and no edits.
@@ -295,7 +295,7 @@ impl Processor {
         prepared.refused += refused;
         if unconvertible > 0 {
             processor.access_shared_handler(|shared| {
-                shared.add_unconvertible_output_events(unconvertible)
+                shared.undelivered.add_unconvertible(unconvertible)
             });
         }
         let status = result?;

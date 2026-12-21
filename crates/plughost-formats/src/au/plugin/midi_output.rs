@@ -13,7 +13,6 @@
 //! render, is dropped and answered with `kAudioUnitErr_CannotDoInCurrentContext`.
 use std::ptr::NonNull;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use block2::RcBlock;
 use objc2_audio_toolbox::{AUAudioUnit, AUEventSampleTime, kAudioUnitErr_CannotDoInCurrentContext};
@@ -24,6 +23,7 @@ use plughost_core::{Event, EventData, Events, MAX_BLOCK_EVENTS, MAX_BLOCK_SYSEX_
 use super::super::errors::AuError;
 use super::midi2::{self, EventList};
 use crate::exclusive::Exclusive;
+use crate::undelivered::Undelivered;
 
 type OutputEvent = dyn Fn(AUEventSampleTime, u8, NSInteger, NonNull<u8>) -> i32;
 
@@ -129,11 +129,11 @@ impl Output {
     /// as its MIDI output event list block too, before render resources are allocated, so that
     /// what such a unit sends through either reaches the host. Messages
     /// with no MIDI 1.0 event form, and packets that are not whole or valid, are counted in
-    /// `unconvertible`.
+    /// `undelivered`.
     pub fn install(
         unit: &AUAudioUnit,
         cables: Vec<u64>,
-        unconvertible: Arc<AtomicU64>,
+        undelivered: Arc<Undelivered>,
         lists: bool,
     ) -> Result<Output, AuError> {
         let events = Events::try_for_block().map_err(|_| AuError::ProcessingStorage)?;
@@ -152,7 +152,7 @@ impl Output {
         }));
         let list_block = lists.then(|| {
             let sink = Arc::clone(&collected);
-            let unconvertible = Arc::clone(&unconvertible);
+            let undelivered = Arc::clone(&undelivered);
             RcBlock::new(
                 move |time: AUEventSampleTime,
                       cable: u8,
@@ -179,9 +179,7 @@ impl Output {
                         })
                     };
                     let skipped = truncated + invalid;
-                    if skipped > 0 {
-                        unconvertible.fetch_add(skipped, Ordering::Relaxed);
-                    }
+                    undelivered.add_unconvertible(skipped);
                     0
                 },
             )
@@ -211,9 +209,7 @@ impl Output {
                     collected.push(Event::new(offset, data).on_port(usize::from(cable)))
                 });
                 collected.partial[index] = partial;
-                if result.unconvertible > 0 {
-                    unconvertible.fetch_add(result.unconvertible, Ordering::Relaxed);
-                }
+                undelivered.add_unconvertible(result.unconvertible);
                 collected.refused += result.oversized;
                 0
             },

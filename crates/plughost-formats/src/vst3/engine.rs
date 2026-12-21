@@ -593,12 +593,9 @@ impl Engine {
         prepared.stage_automation(changes)?;
         prepared.buffers.bind(input, output, 0..frames)?;
         // The block goes to the processor now; its system messages do not.
-        instance
-            .handler
-            .add_undelivered_system_messages(prepared.undelivered_system);
-        instance
-            .handler
-            .add_undelivered_ump(prepared.undelivered_ump);
+        let undelivered = &instance.handler.undelivered;
+        undelivered.add_system(prepared.undelivered_system);
+        undelivered.add_ump(prepared.undelivered_ump);
         {
             // The cloned COM owner lets the writer borrow the queues while Prepared updates
             // held values and notes. Its locks are released before any plugin callback.
@@ -1383,7 +1380,9 @@ impl Prepared {
                 parameters.hand_to_controller(index, value, true);
             }
         });
-        handler.add_unconvertible_output_events(self.output_events.take_unconvertible());
+        handler
+            .undelivered
+            .add_unconvertible(self.output_events.take_unconvertible());
     }
 
     /// The native form of a validated event on an active port. A controller-only port passes
