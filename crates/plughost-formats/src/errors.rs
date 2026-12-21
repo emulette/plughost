@@ -7,15 +7,7 @@ use crate::vst3::Vst3Error;
 use plughost_core::{Failure, FailureKind, InputError, PluginFormat, RenderError};
 use std::fmt;
 
-const UNSUPPORTED_FORMAT: &str = "this build does not support the plugin's format";
-const CONTINUOUS_PARAMETER: &str = "continuous parameters do not expose a discrete choice list";
-const PRESET_UNSUPPORTED: &str = "this format has no supported preset file codec";
-const FACTORY_PRESETS_UNSUPPORTED: &str = "this format has no supported factory program interface";
-const PRESET_DISCOVERY_UNSUPPORTED: &str = "this format has no supported discovery preset loader";
-const PROGRAM_DATA_UNSUPPORTED: &str = "this format has no program data interface";
-const USER_PRESETS_UNSUPPORTED: &str = "this format has no user presets a plugin keeps itself";
 pub(crate) const INPUT: &str = "invalid input";
-pub(crate) const RENDER: &str = "rendering failed";
 
 // Messages shared by the format-specific errors.
 #[cfg(any(
@@ -37,7 +29,6 @@ pub(crate) const NO_EDITOR: &str = "the plugin has no editor for this platform";
     feature = "clap",
     all(feature = "au", target_os = "macos")
 ))]
-pub(crate) const STATE_TOO_LARGE: &str = "the plugin's saved state exceeds the maximum size";
 #[cfg(any(
     feature = "vst3",
     feature = "clap",
@@ -69,7 +60,7 @@ pub(crate) const PARAMETER_RESULT: &str =
 pub(crate) fn state_too_large(f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(
         f,
-        "{STATE_TOO_LARGE} ({} MiB)",
+        "the plugin's saved state exceeds the maximum size ({} MiB)",
         plughost_core::MAX_STATE_BYTES >> 20
     )
 }
@@ -198,12 +189,24 @@ impl fmt::Debug for Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0 {
-            Repr::ContinuousParameter => f.write_str(CONTINUOUS_PARAMETER),
-            Repr::PresetUnsupported => f.write_str(PRESET_UNSUPPORTED),
-            Repr::FactoryPresetsUnsupported => f.write_str(FACTORY_PRESETS_UNSUPPORTED),
-            Repr::PresetDiscoveryUnsupported => f.write_str(PRESET_DISCOVERY_UNSUPPORTED),
-            Repr::ProgramDataUnsupported => f.write_str(PROGRAM_DATA_UNSUPPORTED),
-            Repr::UserPresetsUnsupported => f.write_str(USER_PRESETS_UNSUPPORTED),
+            Repr::ContinuousParameter => {
+                f.write_str("continuous parameters do not expose a discrete choice list")
+            }
+            Repr::PresetUnsupported => {
+                f.write_str("this format has no supported preset file codec")
+            }
+            Repr::FactoryPresetsUnsupported => {
+                f.write_str("this format has no supported factory program interface")
+            }
+            Repr::PresetDiscoveryUnsupported => {
+                f.write_str("this format has no supported discovery preset loader")
+            }
+            Repr::ProgramDataUnsupported => {
+                f.write_str("this format has no program data interface")
+            }
+            Repr::UserPresetsUnsupported => {
+                f.write_str("this format has no user presets a plugin keeps itself")
+            }
             Repr::Input(_) => f.write_str(INPUT),
             #[cfg(feature = "vst3")]
             Repr::Vst3(error) => error.fmt(f),
@@ -211,8 +214,11 @@ impl fmt::Display for Error {
             Repr::Au(error) => error.fmt(f),
             #[cfg(feature = "clap")]
             Repr::Clap(error) => error.fmt(f),
-            Repr::UnsupportedFormat(format) => write!(f, "{UNSUPPORTED_FORMAT} ({format:?})"),
-            Repr::Render(_) => f.write_str(RENDER),
+            Repr::UnsupportedFormat(format) => write!(
+                f,
+                "this build does not support the plugin's format ({format:?})"
+            ),
+            Repr::Render(_) => f.write_str("rendering failed"),
         }
     }
 }

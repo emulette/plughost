@@ -13,36 +13,6 @@ use plughost_core::messages::{
     SOUND_AFTER_SLEEP, STATE_MISMATCH, TAIL_WITHOUT_EXTENSION, UNKNOWN_EVENT_PORT,
 };
 
-const AUDIO_METADATA: &str = "the CLAP plugin returned invalid audio bus metadata";
-const AUDIO_UNSUPPORTED: &str = "the CLAP plugin does not support this audio bus operation";
-const AUDIO_CONFIGURATION: &str = "the CLAP plugin refused the requested audio bus configuration";
-const BYPASS_UNSUPPORTED: &str = "the CLAP plugin does not provide a writable bypass parameter";
-const PRESET_UNSUPPORTED: &str = "the CLAP module does not support the requested preset operation";
-const PRESET_DISCOVERY: &str = "the CLAP provider failed to discover presets";
-const PRESET_METADATA: &str = "the CLAP provider returned malformed preset metadata";
-const PRESET_LOAD: &str = "the CLAP plugin failed to load the preset";
-const PRESET_INPUT: &str = "the CLAP preset location, provider ID, or load key is invalid";
-const NOTE_PORT_METADATA: &str = "the CLAP plugin returned invalid note port metadata";
-const PRESET_LOCATION: &str = "the CLAP preset location could not be read";
-const BAR_POSITION_REQUIRED: &str = "CLAP beat transport requires an explicit bar position because it has no separate bar-valid flag";
-const RESTART_REQUIRED: &str = "the plugin requested explicit re-preparation";
-const RESTART_LOOP: &str = "the CLAP plugin asked for a restart each time it was activated";
-const EVENT_STORAGE: &str = "could not reserve the prepared CLAP input events";
-const LOAD: &str = "the CLAP module could not be loaded";
-const NO_FACTORY: &str = "the CLAP module has no plugin factory";
-const CLASS_NOT_FOUND: &str = "the CLAP module has no plugin with ID";
-const INSTANTIATE: &str = "the CLAP plugin could not be created";
-const SAMPLE_FORMAT_UNSUPPORTED: &str =
-    "the CLAP audio ports do not support the requested sample format";
-const LAYOUT_REFUSED: &str = "the plugin's main audio port does not have the requested layout";
-const REALTIME_ONLY: &str = "the plugin cannot render offline (hard real-time requirement)";
-const PROCESSING_STORAGE: &str = "could not reserve the prepared CLAP audio buffers";
-const STATE: &str = "the plugin failed to save or load its state";
-const STATE_UNSUPPORTED: &str = "the plugin does not provide the CLAP state extension";
-const EDITOR: &str = "the plugin's editor failed to open";
-
-const TOO_MANY_PARAMETERS: &str = "the CLAP plugin reported more parameters than are read";
-
 /// The diagnostic for blocks whose process status the plugin did not keep to since the last
 /// report.
 pub(crate) fn process_status(count: u64, tail: bool) -> String {
@@ -57,12 +27,17 @@ pub(crate) fn process_status(count: u64, tail: bool) -> String {
 /// The diagnostic for a preset the plugin failed to load: the plugin's message, or a generic one
 /// without it, and the OS error code it reported.
 pub(crate) fn preset_load_failed(message: Option<&str>, os_error: i32) -> String {
-    format!("{} (OS {os_error})", message.unwrap_or(PRESET_LOAD))
+    format!(
+        "{} (OS {os_error})",
+        message.unwrap_or("the CLAP plugin failed to load the preset")
+    )
 }
 
 /// The diagnostic for a parameter count past the `read` the host lists.
 pub(crate) fn too_many_parameters(count: u32, read: u32) -> String {
-    format!("{TOO_MANY_PARAMETERS} ({count}; the first {read} are listed)")
+    format!(
+        "the CLAP plugin reported more parameters than are read ({count}; the first {read} are listed)"
+    )
 }
 
 /// CLAP loading, extensions, processing, state, and editor failures.
@@ -119,51 +94,51 @@ pub(crate) enum ClapError {
 impl fmt::Display for ClapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::AudioMetadata => f.write_str(AUDIO_METADATA),
-            Self::AudioUnsupported => f.write_str(AUDIO_UNSUPPORTED),
-            Self::AudioConfiguration => f.write_str(AUDIO_CONFIGURATION),
-            Self::BypassUnsupported => f.write_str(BYPASS_UNSUPPORTED),
-            Self::PresetUnsupported => f.write_str(PRESET_UNSUPPORTED),
-            Self::PresetDiscovery => f.write_str(PRESET_DISCOVERY),
-            Self::PresetMetadata => f.write_str(PRESET_METADATA),
-            Self::PresetLoad => f.write_str(PRESET_LOAD),
-            Self::PresetInput => f.write_str(PRESET_INPUT),
-            Self::NotePortMetadata => f.write_str(NOTE_PORT_METADATA),
+            Self::AudioMetadata => f.write_str("the CLAP plugin returned invalid audio bus metadata"),
+            Self::AudioUnsupported => f.write_str("the CLAP plugin does not support this audio bus operation"),
+            Self::AudioConfiguration => f.write_str("the CLAP plugin refused the requested audio bus configuration"),
+            Self::BypassUnsupported => f.write_str("the CLAP plugin does not provide a writable bypass parameter"),
+            Self::PresetUnsupported => f.write_str("the CLAP module does not support the requested preset operation"),
+            Self::PresetDiscovery => f.write_str("the CLAP provider failed to discover presets"),
+            Self::PresetMetadata => f.write_str("the CLAP provider returned malformed preset metadata"),
+            Self::PresetLoad => f.write_str("the CLAP plugin failed to load the preset"),
+            Self::PresetInput => f.write_str("the CLAP preset location, provider ID, or load key is invalid"),
+            Self::NotePortMetadata => f.write_str("the CLAP plugin returned invalid note port metadata"),
             Self::UnknownEventPort { id } => write!(f, "{UNKNOWN_EVENT_PORT} ({id})"),
-            Self::PresetLocation(_) => f.write_str(PRESET_LOCATION),
+            Self::PresetLocation(_) => f.write_str("the CLAP preset location could not be read"),
             ClapError::ParameterConversion => f.write_str(PARAMETER_CONVERSION),
             ClapError::ParameterResult => f.write_str(PARAMETER_RESULT),
             ClapError::StatePurposeUnsupported => f.write_str(STATE_PURPOSE_UNSUPPORTED),
             ClapError::Input(_) => f.write_str(INPUT),
-            ClapError::Load(_) => f.write_str(LOAD),
-            ClapError::NoFactory => f.write_str(NO_FACTORY),
-            ClapError::ClassNotFound(id) => write!(f, "{CLASS_NOT_FOUND} {id}"),
-            ClapError::Instantiate(_) => f.write_str(INSTANTIATE),
+            ClapError::Load(_) => f.write_str("the CLAP module could not be loaded"),
+            ClapError::NoFactory => f.write_str("the CLAP module has no plugin factory"),
+            ClapError::ClassNotFound(id) => write!(f, "the CLAP module has no plugin with ID {id}"),
+            ClapError::Instantiate(_) => f.write_str("the CLAP plugin could not be created"),
             ClapError::SampleFormatUnsupported(format) => {
-                write!(f, "{SAMPLE_FORMAT_UNSUPPORTED} ({format:?})")
+                write!(f, "the CLAP audio ports do not support the requested sample format ({format:?})")
             }
             ClapError::LayoutRefused {
                 requested,
                 plugin_channels,
             } => write!(
                 f,
-                "{LAYOUT_REFUSED} ({requested:?}; the port has {plugin_channels} channels)"
+                "the plugin's main audio port does not have the requested layout ({requested:?}; the port has {plugin_channels} channels)"
             ),
-            ClapError::RealtimeOnly => f.write_str(REALTIME_ONLY),
+            ClapError::RealtimeOnly => f.write_str("the plugin cannot render offline (hard real-time requirement)"),
             ClapError::Activate(_) => f.write_str(ACTIVATE),
-            ClapError::BarPositionRequired => f.write_str(BAR_POSITION_REQUIRED),
-            ClapError::RestartRequired => f.write_str(RESTART_REQUIRED),
-            ClapError::RestartLoop => f.write_str(RESTART_LOOP),
+            ClapError::BarPositionRequired => f.write_str("CLAP beat transport requires an explicit bar position because it has no separate bar-valid flag"),
+            ClapError::RestartRequired => f.write_str("the plugin requested explicit re-preparation"),
+            ClapError::RestartLoop => f.write_str("the CLAP plugin asked for a restart each time it was activated"),
             ClapError::NotPrepared => f.write_str(NOT_PREPARED),
-            ClapError::EventStorage => f.write_str(EVENT_STORAGE),
-            ClapError::ProcessingStorage => f.write_str(PROCESSING_STORAGE),
+            ClapError::EventStorage => f.write_str("could not reserve the prepared CLAP input events"),
+            ClapError::ProcessingStorage => f.write_str("could not reserve the prepared CLAP audio buffers"),
             ClapError::Process(_) => f.write_str(PROCESS),
-            ClapError::State => f.write_str(STATE),
+            ClapError::State => f.write_str("the plugin failed to save or load its state"),
             ClapError::StateTooLarge => state_too_large(f),
-            ClapError::StateUnsupported => f.write_str(STATE_UNSUPPORTED),
+            ClapError::StateUnsupported => f.write_str("the plugin does not provide the CLAP state extension"),
             ClapError::StateMismatch => f.write_str(STATE_MISMATCH),
             ClapError::NoEditor => f.write_str(NO_EDITOR),
-            ClapError::Editor(_) => f.write_str(EDITOR),
+            ClapError::Editor(_) => f.write_str("the plugin's editor failed to open"),
         }
     }
 }
@@ -225,15 +200,6 @@ impl ClapError {
 }
 
 pub(super) const PRESET_DISCOVERY_FAILED: &str = "preset discovery failed";
-pub(super) const GUI_REQUEST_WITHOUT_EDITOR: &str =
-    "the plugin asked to show or hide an editor that is not open";
-pub(super) const GUI_RESIZE_WITHOUT_EMBEDDED_EDITOR: &str =
-    "the plugin asked to resize an editor that is not open in the host's window";
 
-pub(super) const PORT_KEPT_ACTIVE: &str = "the CLAP plugin kept active an audio port the host \
-    left out, which gets silence and whose output is discarded";
-pub(super) const PRESET_LOADED: &str = "the CLAP plugin reported a loaded preset";
 pub(super) const TIMER_OFF_MAIN_THREAD: &str =
     "the CLAP plugin registered or unregistered a timer off the main thread, which was refused";
-pub(super) const TIMER_IDS_EXHAUSTED: &str =
-    "the CLAP plugin registered more timers than there are timer IDs";

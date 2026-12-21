@@ -275,7 +275,10 @@ impl Plugin {
                         // CLAP lets a plugin refuse to deactivate a port, which then stays active
                         // as without port activation: it gets host silence and its output is
                         // discarded, so the bus is still left out.
-                        self.shared().info(super::super::errors::PORT_KEPT_ACTIVE);
+                        self.shared().info(
+                            "the CLAP plugin kept active an audio port the host \
+    left out, which gets silence and whose output is discarded",
+                        );
                     }
                 }
                 self.audio_active

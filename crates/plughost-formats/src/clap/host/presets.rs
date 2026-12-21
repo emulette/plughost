@@ -25,7 +25,7 @@ impl HostPresetLoadImpl for MainThread<'_> {
     fn loaded(&self, _location: Location, _key: Option<&CStr>) {
         self.shared.diagnostics.record(
             DiagnosticSeverity::Info,
-            super::super::errors::PRESET_LOADED,
+            "the CLAP plugin reported a loaded preset",
             None,
             None,
         );

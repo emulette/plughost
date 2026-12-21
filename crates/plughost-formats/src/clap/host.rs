@@ -382,7 +382,7 @@ impl Shared {
     fn request_visibility(&self, request: crate::EditorRequest) -> Result<(), HostError> {
         if !self.editor_open.load(Ordering::Relaxed) {
             return Err(HostError::Message(
-                super::errors::GUI_REQUEST_WITHOUT_EDITOR,
+                "the plugin asked to show or hide an editor that is not open",
             ));
         }
         self.request_editor(request);
@@ -405,7 +405,7 @@ impl HostGuiImpl for Shared {
     fn request_resize(&self, size: GuiSize) -> Result<(), HostError> {
         if !self.editor_embedded.load(Ordering::Relaxed) {
             return Err(HostError::Message(
-                super::errors::GUI_RESIZE_WITHOUT_EMBEDDED_EDITOR,
+                "the plugin asked to resize an editor that is not open in the host's window",
             ));
         }
         *self
@@ -482,7 +482,9 @@ impl HostTimerImpl for MainThread<'_> {
         let id = self.next_timer.get();
         // IDs are not reused, and CLAP reserves `u32::MAX` as the invalid ID.
         if id == u32::MAX {
-            return Err(HostError::Message(super::errors::TIMER_IDS_EXHAUSTED));
+            return Err(HostError::Message(
+                "the CLAP plugin registered more timers than there are timer IDs",
+            ));
         }
         self.next_timer.set(id + 1);
         let id = TimerId(id);

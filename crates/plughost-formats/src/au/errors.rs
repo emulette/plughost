@@ -8,41 +8,6 @@ use crate::errors::{
 };
 use plughost_core::messages::{STATE_MISMATCH, UNKNOWN_EVENT_PORT};
 
-const AUDIO_BUS_METADATA: &str = "the Audio Unit returned invalid audio bus metadata";
-const AUDIO_CONFIGURATION: &str = "the Audio Unit does not support the requested bus configuration";
-const BYPASS_UNSUPPORTED: &str = "the Audio Unit does not support the requested bypass state";
-const FACTORY_PRESET: &str = "the Audio Unit factory preset is unavailable";
-const FACTORY_PRESET_METADATA: &str =
-    "the Audio Unit returned invalid or excessive factory preset metadata";
-const FACTORY_PRESET_SELECTION: &str = "the Audio Unit did not select the requested factory preset";
-const USER_PRESETS_UNSUPPORTED: &str = "the Audio Unit does not support user presets";
-const USER_PRESET: &str = "the Audio Unit has no such user preset";
-const USER_PRESET_SELECTION: &str = "the Audio Unit did not select the requested user preset";
-const USER_PRESET_METADATA: &str =
-    "the Audio Unit returned invalid or excessive user preset metadata";
-const CLASS_ID: &str = "not an Audio Unit class ID (24 hexadecimal digits)";
-const CLASS_NOT_FOUND: &str = "no registered Audio Unit has class ID";
-const BUNDLE: &str = "the Audio Unit bundle could not be read or loaded";
-const BUNDLE_CLASS: &str = "the Audio Unit bundle lists no unit with class ID";
-const FACTORY: &str = "the Audio Unit bundle does not have the factory function it names";
-const INSTANTIATE: &str = "the Audio Unit could not be instantiated";
-const SET_PARAMETER: &str = "the Audio Unit rejected the parameter change";
-const SAMPLE_FORMAT_UNSUPPORTED: &str = "Audio Units process 32-bit float samples only";
-const NO_BUS: &str = "the Audio Unit has no bus for the requested layout";
-const LAYOUT_REFUSED: &str = "the Audio Unit refused the requested layout";
-const RATE_REFUSED: &str = "the Audio Unit refused the sample rate on an inactive bus";
-const ALLOCATE: &str = "the Audio Unit could not allocate render resources";
-const MAXIMUM_FRAMES: &str = "the Audio Unit lowered the maximum block size";
-const PROCESSING_STORAGE: &str = "could not reserve the prepared Audio Unit audio buffers";
-const RENDER: &str = "the Audio Unit's render call failed";
-const RENDER_OUTPUT: &str = "the Audio Unit returned render buffers that do not match the request";
-const RENDER_BLOCKS: &str = "the Audio Unit returned no render or parameter scheduling block";
-const STATE: &str = "the Audio Unit state could not be encoded or decoded";
-const STATE_REFUSED: &str = "the Audio Unit refused the state";
-const INVALIDATED: &str =
-    "the Audio Unit extension connection was invalidated; create a new instance";
-const NO_EDITOR: &str = "the Audio Unit has no editor view";
-
 /// The code and localized description of an `NSError` returned by an Audio Unit call. The code
 /// is an `OSStatus` for Audio Unit errors.
 #[derive(Debug)]
@@ -116,51 +81,110 @@ pub(crate) enum AuError {
 impl fmt::Display for AuError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            AuError::AudioBusMetadata => f.write_str(AUDIO_BUS_METADATA),
-            AuError::AudioConfiguration => f.write_str(AUDIO_CONFIGURATION),
-            AuError::BypassUnsupported => f.write_str(BYPASS_UNSUPPORTED),
+            AuError::AudioBusMetadata => {
+                f.write_str("the Audio Unit returned invalid audio bus metadata")
+            }
+            AuError::AudioConfiguration => {
+                f.write_str("the Audio Unit does not support the requested bus configuration")
+            }
+            AuError::BypassUnsupported => {
+                f.write_str("the Audio Unit does not support the requested bypass state")
+            }
             AuError::StateTooLarge => state_too_large(f),
-            AuError::FactoryPreset => f.write_str(FACTORY_PRESET),
-            AuError::FactoryPresetMetadata => f.write_str(FACTORY_PRESET_METADATA),
-            AuError::FactoryPresetSelection => f.write_str(FACTORY_PRESET_SELECTION),
-            AuError::UserPresetsUnsupported => f.write_str(USER_PRESETS_UNSUPPORTED),
-            AuError::UserPreset => f.write_str(USER_PRESET),
-            AuError::UserPresetSelection => f.write_str(USER_PRESET_SELECTION),
-            AuError::UserPresetMetadata => f.write_str(USER_PRESET_METADATA),
+            AuError::FactoryPreset => f.write_str("the Audio Unit factory preset is unavailable"),
+            AuError::FactoryPresetMetadata => {
+                f.write_str("the Audio Unit returned invalid or excessive factory preset metadata")
+            }
+            AuError::FactoryPresetSelection => {
+                f.write_str("the Audio Unit did not select the requested factory preset")
+            }
+            AuError::UserPresetsUnsupported => {
+                f.write_str("the Audio Unit does not support user presets")
+            }
+            AuError::UserPreset => f.write_str("the Audio Unit has no such user preset"),
+            AuError::UserPresetSelection => {
+                f.write_str("the Audio Unit did not select the requested user preset")
+            }
+            AuError::UserPresetMetadata => {
+                f.write_str("the Audio Unit returned invalid or excessive user preset metadata")
+            }
             AuError::ParameterConversion => f.write_str(PARAMETER_CONVERSION),
             AuError::ParameterResult => f.write_str(PARAMETER_RESULT),
             AuError::StatePurposeUnsupported => f.write_str(STATE_PURPOSE_UNSUPPORTED),
             AuError::Input(_) => f.write_str(INPUT),
-            AuError::ClassId(id) => write!(f, "{CLASS_ID}: {id}"),
-            AuError::ClassNotFound(id) => write!(f, "{CLASS_NOT_FOUND} {id}"),
-            AuError::Bundle(path) => write!(f, "{BUNDLE}: {}", path.display()),
-            AuError::BundleClass(id) => write!(f, "{BUNDLE_CLASS} {id}"),
-            AuError::Factory(name) => write!(f, "{FACTORY}: {name}"),
-            AuError::Instantiate(_) => f.write_str(INSTANTIATE),
-            AuError::SetParameter(status) => write!(f, "{SET_PARAMETER} (OSStatus {status})"),
-            AuError::SampleFormatUnsupported(format) => {
-                write!(f, "{SAMPLE_FORMAT_UNSUPPORTED} ({format:?})")
+            AuError::ClassId(id) => write!(
+                f,
+                "not an Audio Unit class ID (24 hexadecimal digits): {id}"
+            ),
+            AuError::ClassNotFound(id) => write!(f, "no registered Audio Unit has class ID {id}"),
+            AuError::Bundle(path) => write!(
+                f,
+                "the Audio Unit bundle could not be read or loaded: {}",
+                path.display()
+            ),
+            AuError::BundleClass(id) => {
+                write!(f, "the Audio Unit bundle lists no unit with class ID {id}")
             }
-            AuError::NoBus(layout) => write!(f, "{NO_BUS} ({layout:?})"),
-            AuError::LayoutRefused(layout, _) => write!(f, "{LAYOUT_REFUSED} ({layout:?})"),
-            AuError::RateRefused(_) => f.write_str(RATE_REFUSED),
-            AuError::Allocate(_) => f.write_str(ALLOCATE),
+            AuError::Factory(name) => write!(
+                f,
+                "the Audio Unit bundle does not have the factory function it names: {name}"
+            ),
+            AuError::Instantiate(_) => f.write_str("the Audio Unit could not be instantiated"),
+            AuError::SetParameter(status) => write!(
+                f,
+                "the Audio Unit rejected the parameter change (OSStatus {status})"
+            ),
+            AuError::SampleFormatUnsupported(format) => {
+                write!(
+                    f,
+                    "Audio Units process 32-bit float samples only ({format:?})"
+                )
+            }
+            AuError::NoBus(layout) => write!(
+                f,
+                "the Audio Unit has no bus for the requested layout ({layout:?})"
+            ),
+            AuError::LayoutRefused(layout, _) => write!(
+                f,
+                "the Audio Unit refused the requested layout ({layout:?})"
+            ),
+            AuError::RateRefused(_) => {
+                f.write_str("the Audio Unit refused the sample rate on an inactive bus")
+            }
+            AuError::Allocate(_) => {
+                f.write_str("the Audio Unit could not allocate render resources")
+            }
             AuError::MaximumFrames {
                 requested,
                 accepted,
-            } => write!(f, "{MAXIMUM_FRAMES} from {requested} to {accepted} frames"),
+            } => write!(
+                f,
+                "the Audio Unit lowered the maximum block size from {requested} to {accepted} frames"
+            ),
             AuError::NotPrepared => f.write_str(NOT_PREPARED),
-            AuError::Invalidated => f.write_str(INVALIDATED),
-            AuError::ProcessingStorage => f.write_str(PROCESSING_STORAGE),
+            AuError::Invalidated => f.write_str(
+                "the Audio Unit extension connection was invalidated; create a new instance",
+            ),
+            AuError::ProcessingStorage => {
+                f.write_str("could not reserve the prepared Audio Unit audio buffers")
+            }
             AuError::UnknownEventPort { id } => write!(f, "{UNKNOWN_EVENT_PORT} ({id})"),
-            AuError::Render(status) => write!(f, "{RENDER} (OSStatus {status})"),
-            AuError::RenderOutput => f.write_str(RENDER_OUTPUT),
-            AuError::RenderBlocks => f.write_str(RENDER_BLOCKS),
-            AuError::State => f.write_str(STATE),
-            AuError::StateRefused(status) => write!(f, "{STATE_REFUSED} (OSStatus {status})"),
+            AuError::Render(status) => {
+                write!(f, "the Audio Unit's render call failed (OSStatus {status})")
+            }
+            AuError::RenderOutput => {
+                f.write_str("the Audio Unit returned render buffers that do not match the request")
+            }
+            AuError::RenderBlocks => {
+                f.write_str("the Audio Unit returned no render or parameter scheduling block")
+            }
+            AuError::State => f.write_str("the Audio Unit state could not be encoded or decoded"),
+            AuError::StateRefused(status) => {
+                write!(f, "the Audio Unit refused the state (OSStatus {status})")
+            }
             AuError::StateMismatch => f.write_str(STATE_MISMATCH),
             AuError::Closed => f.write_str(CLOSED),
-            AuError::NoEditor => f.write_str(NO_EDITOR),
+            AuError::NoEditor => f.write_str("the Audio Unit has no editor view"),
         }
     }
 }
