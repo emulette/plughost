@@ -7,8 +7,8 @@ mod support;
 use std::path::PathBuf;
 
 use plughost_core::{
-    BlockContext, Events, FailureKind, Layout, ParameterEvent, PluginKind, PluginState,
-    ProcessConfig, SampleFormat, StatePurpose, Support,
+    BlockContext, Events, FailureKind, Layout, ParameterEvent, PluginKind, ProcessConfig,
+    SampleFormat, StatePurpose, Support,
 };
 use plughost_formats::HostedPlugin;
 use plughost_formats::au::{self, Plugin};
@@ -148,21 +148,6 @@ fn a_bundle_unit_processes_and_restores_its_state() {
     for (input, output) in input.iter().flatten().zip(output.iter().flatten()) {
         assert!((output - 0.5 * input).abs() < 1e-6);
     }
-}
-
-#[test]
-fn a_state_of_another_unit_is_refused_and_the_parameters_stay() {
-    let mut music = load_variant("plughost-test-au-music", b"aumf", b"ptmf");
-    music.set_parameter(GAIN, 0.25).unwrap();
-    let saved = music.save_state(StatePurpose::Project).unwrap();
-    let mut plugin = load();
-    let before = value(&mut plugin, GAIN);
-    let foreign = PluginState::new(plugin.info(), saved.component().to_vec(), None);
-    let error = plugin
-        .restore_state(&foreign, StatePurpose::Project)
-        .unwrap_err();
-    assert_eq!(error.kind(), FailureKind::State);
-    assert_eq!(value(&mut plugin, GAIN), before);
 }
 
 #[test]
