@@ -214,7 +214,7 @@ pub(crate) fn lock(engine: &Shared) -> MutexGuard<'_, Engine> {
 
 impl Engine {
     /// Turns MPE on or off, unless it already is (see `BlockProcessor::set_mpe`).
-    pub fn set_mpe(&mut self, enabled: bool) {
+    pub(crate) fn set_mpe(&mut self, enabled: bool) {
         if self.mpe == enabled {
             return;
         }
@@ -229,19 +229,19 @@ impl Engine {
         }
     }
 
-    pub fn instance(&self) -> Result<&Instance, Vst3Error> {
+    pub(crate) fn instance(&self) -> Result<&Instance, Vst3Error> {
         self.instance.as_deref().ok_or(Vst3Error::Closed)
     }
 
     /// The instance, for the owning thread's calls without the engine lock, which the processing
     /// thread takes for each block: `getState`, which VST3 allows while the processor processes,
     /// and the queries while the plugin is not prepared and nothing processes.
-    pub fn handle(&self) -> Result<Arc<Instance>, Vst3Error> {
+    pub(crate) fn handle(&self) -> Result<Arc<Instance>, Vst3Error> {
         self.instance.clone().ok_or(Vst3Error::Closed)
     }
 
     /// Negotiates the main bus layouts, sets up processing, and activates the plugin.
-    pub fn prepare(
+    pub(crate) fn prepare(
         &mut self,
         config: &ProcessConfig,
         parameters: &Arc<ParameterCache>,
@@ -254,7 +254,7 @@ impl Engine {
         Ok(())
     }
 
-    pub fn prepare_audio(
+    pub(crate) fn prepare_audio(
         &mut self,
         config: &AudioConfig,
         parameters: &Arc<ParameterCache>,
@@ -383,7 +383,7 @@ impl Engine {
     }
 
     /// Stops processing and deactivates the plugin.
-    pub fn unprepare(&mut self) {
+    pub(crate) fn unprepare(&mut self) {
         if let Some(mpe) = self
             .prepared
             .as_ref()
@@ -402,7 +402,7 @@ impl Engine {
 
     /// Clears the processor's internal audio state the way VST3 defines it: deactivating and
     /// reactivating keeps the configuration and parameters. Does nothing unless prepared.
-    pub fn reset(&mut self) -> Result<(), Vst3Error> {
+    pub(crate) fn reset(&mut self) -> Result<(), Vst3Error> {
         let instance = self.instance()?;
         if self.prepared.is_none() {
             return Ok(());
@@ -451,7 +451,7 @@ impl Engine {
 
     /// Processes one block, with the segments staged for it; `produced` receives the plugin's
     /// output events in offset order, on their event bus indices.
-    pub fn process<S: Sample>(
+    pub(crate) fn process<S: Sample>(
         &mut self,
         context: &plughost_core::BlockContext,
         input: &[&[S]],
@@ -469,7 +469,7 @@ impl Engine {
 
     /// Stages ramp segments for the next block (see `BlockProcessor::stage_ramps`), validated
     /// as its points are.
-    pub fn stage_ramps(
+    pub(crate) fn stage_ramps(
         &mut self,
         ramps: &[plughost_core::render::AutomationRamp],
     ) -> Result<(), Vst3Error> {
@@ -621,7 +621,7 @@ impl Engine {
 
     /// Delivers edits that have not reached the processor yet, with a process call that carries
     /// no audio (`numSamples = 0`). Events the plugin outputs meanwhile go with the next block.
-    pub fn flush(&mut self, parameters: &ParameterCache) -> Result<(), Vst3Error> {
+    pub(crate) fn flush(&mut self, parameters: &ParameterCache) -> Result<(), Vst3Error> {
         let instance = self.instance.as_ref().ok_or(Vst3Error::Closed)?;
         if !instance.handler.has_pending() {
             return Ok(());
@@ -646,7 +646,7 @@ impl Engine {
     /// The timing read on the owning thread; no native call. A latency the plugin announced with
     /// `kLatencyChanged` is valid once it activates again (VST3 asks the host to deactivate and
     /// activate it), so it is pending until then.
-    pub fn timing(&self) -> Result<PluginTiming, Vst3Error> {
+    pub(crate) fn timing(&self) -> Result<PluginTiming, Vst3Error> {
         let flags = self.instance()?.handler.restart_flags();
         let prepared = self.prepared.as_ref().ok_or(Vst3Error::NotPrepared)?;
         let mut timing = PluginTiming::new(prepared.latency, prepared.tail);
@@ -657,7 +657,7 @@ impl Engine {
 
     /// Reads the prepared plugin's tail again, under the engine lock so not while it processes
     /// a block: VST3 has no notification for it.
-    pub fn read_tail(&mut self) {
+    pub(crate) fn read_tail(&mut self) {
         if let (Some(prepared), Some(instance)) = (&mut self.prepared, &self.instance) {
             prepared.tail = tail(&instance.processor);
         }
@@ -868,14 +868,14 @@ fn scratch<T>(limit: usize) -> Result<Vec<T>, Vst3Error> {
 
 impl Prepared {
     /// Switches to a list the owning thread read again after the controller changed it.
-    pub fn set_parameters(&mut self, parameters: &Arc<ParameterCache>) {
+    pub(crate) fn set_parameters(&mut self, parameters: &Arc<ParameterCache>) {
         self.held = vec![UNKNOWN; parameters.len()];
         self.queued.clear();
         self.parameters = Arc::clone(parameters);
     }
 
     /// The processor's values changed in a way the host did not send (restored state).
-    pub fn forget_held_values(&mut self) {
+    pub(crate) fn forget_held_values(&mut self) {
         self.held.fill(UNKNOWN);
     }
 
@@ -884,7 +884,7 @@ impl Prepared {
     /// plugin is. `values` follow the cached parameter list and were read after the controller
     /// took the values handed to it: a parameter with a value handed since then, by a block that
     /// ran while they were read, keeps the newer value that block left.
-    pub fn seed_held_values(&mut self, values: &[f64], generation: u32) {
+    pub(crate) fn seed_held_values(&mut self, values: &[f64], generation: u32) {
         if values.len() != self.held.len() {
             return;
         }

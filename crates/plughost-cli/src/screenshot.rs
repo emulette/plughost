@@ -17,7 +17,7 @@ use crate::{Exit, ToolError, state};
 
 /// The schema of `screenshot --json`'s output, counted apart from the other commands'
 /// schemas, and whether it keeps to it.
-pub const OUTPUT: Output = Output {
+pub(crate) const OUTPUT: Output = Output {
     schema: 1,
     stable: false,
 };
@@ -26,7 +26,7 @@ pub const OUTPUT: Output = Output {
 const RATE: f64 = 48_000.0;
 
 #[derive(clap::Args)]
-pub struct Arguments {
+pub(crate) struct Arguments {
     #[command(flatten)]
     plugin: Plugin,
     /// The PNG file to write
@@ -44,13 +44,13 @@ pub struct Arguments {
 }
 
 impl Arguments {
-    pub fn json(&self) -> bool {
+    pub(crate) fn json(&self) -> bool {
         self.json
     }
 }
 
 /// One picture of a window.
-pub struct Picture {
+pub(crate) struct Picture {
     pub width: usize,
     pub height: usize,
     /// Red, green, blue and alpha bytes of each pixel, row by row from the top.
@@ -59,7 +59,7 @@ pub struct Picture {
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Taken {
+pub(crate) struct Taken {
     pub class: Class,
     pub slot: usize,
     pub path: String,
@@ -70,10 +70,10 @@ pub struct Taken {
 
 /// How long the window server may take to list a window that just opened, on macOS.
 #[cfg(target_os = "macos")]
-pub const LISTED: Duration = Duration::from_secs(2);
+pub(crate) const LISTED: Duration = Duration::from_secs(2);
 
 /// One picture of the editor of `slot`, which is open.
-pub fn picture(chain: &mut plughost::Chain, slot: usize) -> Result<Picture, ToolError> {
+pub(crate) fn picture(chain: &mut plughost::Chain, slot: usize) -> Result<Picture, ToolError> {
     let window = chain
         .editor_window(slot)
         .map_err(|error| ToolError::new(CHAIN, &error))?
@@ -240,7 +240,7 @@ fn print(
 
 /// A PNG file being written: a new file beside its path, which takes the path once the picture is
 /// in it. A file already at the path stays as it was until then; the new file goes when this does.
-pub struct Png {
+pub(crate) struct Png {
     file: Option<File>,
     partial: PathBuf,
     path: PathBuf,
@@ -248,7 +248,7 @@ pub struct Png {
 
 /// Creates the new file for a PNG file at `path`, before the plugin opens, so that a folder that
 /// cannot be written fails at once.
-pub fn create(path: &Path) -> Result<Png, ToolError> {
+pub(crate) fn create(path: &Path) -> Result<Png, ToolError> {
     static CREATED: AtomicU64 = AtomicU64::new(0);
     let name = path.file_name().ok_or_else(|| {
         ToolError::message(format!(
@@ -313,7 +313,7 @@ fn encode(picture: &Picture, file: File) -> Result<(), ToolError> {
     writer.finish().map_err(|error| png_error(&error))
 }
 
-pub fn screenshot(
+pub(crate) fn screenshot(
     helper: &Path,
     arguments: &Arguments,
     out: &mut dyn Write,
@@ -360,7 +360,7 @@ fn opened(helper: &Path, arguments: &Arguments) -> Result<crate::open::Opened, T
 /// Takes a picture of the editor of `slot` of `chain` and writes it to `png`. A closed editor
 /// opens without taking the focus, draws for `wait`, and closes after the picture; an open one is
 /// taken as it is.
-pub fn on_chain(
+pub(crate) fn on_chain(
     chain: &mut plughost::Chain,
     slot: usize,
     class: Class,

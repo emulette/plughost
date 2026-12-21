@@ -13,29 +13,29 @@ const STEP_BITS: u32 = STEPS.trailing_zeros();
 const BUCKETS: usize = ((u64::BITS - STEP_BITS - 1) as usize + 2) * STEPS as usize;
 
 /// The counts of the times in each bucket.
-pub struct Histogram {
+pub(super) struct Histogram {
     counts: Box<[AtomicU64]>,
 }
 
 /// The counts of a [`Histogram`] at one moment.
 #[derive(Clone)]
-pub struct Counts(Vec<u64>);
+pub(super) struct Counts(Vec<u64>);
 
 impl Histogram {
-    pub fn new() -> Histogram {
+    pub(super) fn new() -> Histogram {
         Histogram {
             counts: (0..BUCKETS).map(|_| AtomicU64::new(0)).collect(),
         }
     }
 
     /// Counts `time`, without allocating or waiting.
-    pub fn record(&self, time: Duration) {
+    pub(super) fn record(&self, time: Duration) {
         let nanoseconds = u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
         self.counts[bucket(nanoseconds)].fetch_add(1, Ordering::Relaxed);
     }
 
     /// The counts so far.
-    pub fn counts(&self) -> Counts {
+    pub(super) fn counts(&self) -> Counts {
         Counts(
             self.counts
                 .iter()
@@ -47,13 +47,13 @@ impl Histogram {
 
 impl Counts {
     /// No times counted.
-    pub fn zero() -> Counts {
+    pub(super) fn zero() -> Counts {
         Counts(vec![0; BUCKETS])
     }
 
     /// The time `quantile` (0 to 1) of the times counted since `earlier` are at most, as the
     /// middle of its bucket; `None` when none were counted.
-    pub fn quantile_since(&self, earlier: &Counts, quantile: f64) -> Option<Duration> {
+    pub(super) fn quantile_since(&self, earlier: &Counts, quantile: f64) -> Option<Duration> {
         let counts = || {
             self.0
                 .iter()

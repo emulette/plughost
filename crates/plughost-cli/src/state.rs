@@ -20,7 +20,7 @@ use crate::{Exit, ToolError};
 const EXTENSION: &str = "plughost-state";
 
 /// The state in the state file at `path`.
-pub fn read(path: &Path) -> Result<PluginState, ToolError> {
+pub(crate) fn read(path: &Path) -> Result<PluginState, ToolError> {
     let bytes = read_within(path, MAX_STATE_FILE_BYTES)
         .map_err(|error| ToolError::new(STATE_READ, &error))?;
     PluginState::from_bytes(&bytes).map_err(|error| ToolError::new(STATE_READ, &error))
@@ -28,7 +28,7 @@ pub fn read(path: &Path) -> Result<PluginState, ToolError> {
 
 /// `<class ID>.plughost-state` in the current directory, with characters a file name may not
 /// have replaced.
-pub fn default_path(info: &PluginInfo) -> PathBuf {
+pub(crate) fn default_path(info: &PluginInfo) -> PathBuf {
     let name: String = info
         .id
         .class_id()
@@ -46,7 +46,7 @@ pub fn default_path(info: &PluginInfo) -> PathBuf {
 }
 
 /// The slot to start: with the state in `path` when the file exists, and whether it does.
-pub fn slot(plugin: &PluginRef, path: &Path) -> Result<(ChainSlot, bool), ToolError> {
+pub(crate) fn slot(plugin: &PluginRef, path: &Path) -> Result<(ChainSlot, bool), ToolError> {
     let bytes = match read_within(path, MAX_STATE_FILE_BYTES) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -66,7 +66,7 @@ pub fn slot(plugin: &PluginRef, path: &Path) -> Result<(ChainSlot, bool), ToolEr
 }
 
 /// The state in the state file `path`, which must exist and be the plugin's.
-pub fn load(plugin: &PluginRef, path: &Path) -> Result<PluginState, ToolError> {
+pub(crate) fn load(plugin: &PluginRef, path: &Path) -> Result<PluginState, ToolError> {
     let (slot, exists) = slot(plugin, path)?;
     match (exists, slot.state) {
         (true, Some(state)) => Ok(state),
@@ -79,13 +79,13 @@ pub fn load(plugin: &PluginRef, path: &Path) -> Result<PluginState, ToolError> {
 
 /// Saves the plugin's project state to `path`, and says whether it did: a plugin that saves no
 /// state leaves no file.
-pub fn save(chain: &mut Chain, path: &Path) -> Result<bool, ToolError> {
+pub(crate) fn save(chain: &mut Chain, path: &Path) -> Result<bool, ToolError> {
     save_slot(chain, 0, StatePurpose::Project, path)
 }
 
 /// Saves the state for `purpose` of the plugin in `slot` to `path`, and says whether it did: a
 /// plugin that saves no state for it leaves no file.
-pub fn save_slot(
+pub(crate) fn save_slot(
     chain: &mut Chain,
     slot: usize,
     purpose: StatePurpose,
@@ -95,7 +95,7 @@ pub fn save_slot(
 }
 
 /// The state for `purpose` of the plugin in `slot`; `None` when the plugin saves none for it.
-pub fn save_state(
+pub(crate) fn save_state(
     chain: &mut Chain,
     slot: usize,
     purpose: StatePurpose,
@@ -112,7 +112,7 @@ pub fn save_state(
 
 /// Writes `state`, as a snapshot holds it, to `path`, and says whether it did: no state, as of a
 /// plugin that saves none, leaves no file.
-pub fn write(state: Option<&PluginState>, path: &Path) -> Result<bool, ToolError> {
+pub(crate) fn write(state: Option<&PluginState>, path: &Path) -> Result<bool, ToolError> {
     let Some(state) = state else {
         return Ok(false);
     };
@@ -123,7 +123,7 @@ pub fn write(state: Option<&PluginState>, path: &Path) -> Result<bool, ToolError
 
 /// The schema of `state --json`'s output, counted apart from the other commands'
 /// schemas, and whether it keeps to it.
-pub const OUTPUT: Output = Output {
+pub(crate) const OUTPUT: Output = Output {
     schema: 1,
     stable: false,
 };
@@ -152,7 +152,7 @@ impl From<Purpose> for StatePurpose {
 }
 
 #[derive(clap::Args)]
-pub struct Arguments {
+pub(crate) struct Arguments {
     #[command(flatten)]
     plugin: Plugin,
     /// Restore the plugin from this state file first
@@ -170,14 +170,14 @@ pub struct Arguments {
 }
 
 impl Arguments {
-    pub fn json(&self) -> bool {
+    pub(crate) fn json(&self) -> bool {
         self.json
     }
 }
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Stated {
+pub(crate) struct Stated {
     class: Class,
     slot: usize,
     /// The state file restored.
@@ -191,7 +191,7 @@ pub struct Stated {
 
 /// The state for `purpose` of the plugin in `slot` of `chain`, restored from `loaded` before,
 /// saved to `save` when given.
-pub fn stated(
+pub(crate) fn stated(
     chain: &mut Chain,
     slot: usize,
     class: Class,
@@ -214,7 +214,11 @@ pub fn stated(
 }
 
 /// `plughost state`: restores the plugin from a state file, saves its state to one, or both.
-pub fn state(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
+pub(crate) fn state(
+    helper: &Path,
+    arguments: &Arguments,
+    out: &mut dyn Write,
+) -> Result<Exit, ToolError> {
     let found = arguments.plugin.find(helper)?;
     let loaded = match &arguments.load {
         Some(path) => Some(load(found.plugin(), path)?),

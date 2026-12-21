@@ -5,14 +5,14 @@ use std::mem::size_of;
 
 use objc2_core_audio_types::{AudioBuffer, AudioBufferList};
 
-pub struct BufferList {
+pub(super) struct BufferList {
     /// u64 storage keeps the list aligned for its pointer fields.
     storage: Vec<u64>,
     count: usize,
 }
 
 impl BufferList {
-    pub fn new(count: usize) -> BufferList {
+    pub(super) fn new(count: usize) -> BufferList {
         let bytes =
             size_of::<AudioBufferList>() + count.saturating_sub(1) * size_of::<AudioBuffer>();
         let mut list = BufferList {
@@ -24,11 +24,11 @@ impl BufferList {
         list
     }
 
-    pub fn as_mut_ptr(&mut self) -> *mut AudioBufferList {
+    pub(super) fn as_mut_ptr(&mut self) -> *mut AudioBufferList {
         self.storage.as_mut_ptr().cast()
     }
 
-    pub fn buffers(&mut self) -> &mut [AudioBuffer] {
+    pub(super) fn buffers(&mut self) -> &mut [AudioBuffer] {
         // SAFETY: the storage holds `count` buffers after the header.
         unsafe {
             std::slice::from_raw_parts_mut((*self.as_mut_ptr()).mBuffers.as_mut_ptr(), self.count)
@@ -36,7 +36,7 @@ impl BufferList {
     }
 
     /// Releases sample pointers and restores the owned list header after a native call.
-    pub fn clear(&mut self) {
+    pub(super) fn clear(&mut self) {
         // SAFETY: the storage is aligned and large enough for the header and `count` buffers.
         unsafe { (*self.as_mut_ptr()).mNumberBuffers = self.count as u32 };
         for buffer in self.buffers() {
@@ -50,7 +50,7 @@ impl BufferList {
 
     /// Points buffer `i` at channel `order[i]`, or at channel `i` without an order, and restores
     /// the native-writable header.
-    pub fn point_at(&mut self, channels: &mut [&mut [f32]], order: Option<&[usize]>) {
+    pub(super) fn point_at(&mut self, channels: &mut [&mut [f32]], order: Option<&[usize]>) {
         // SAFETY: the storage is aligned and large enough for the header and `count` buffers.
         unsafe { (*self.as_mut_ptr()).mNumberBuffers = self.count as u32 };
         for (index, buffer) in self.buffers().iter_mut().enumerate() {
@@ -69,7 +69,7 @@ impl BufferList {
 /// # Safety
 ///
 /// `list` must point to a valid `AudioBufferList`.
-pub unsafe fn buffers_of<'a>(list: *mut AudioBufferList) -> &'a mut [AudioBuffer] {
+pub(super) unsafe fn buffers_of<'a>(list: *mut AudioBufferList) -> &'a mut [AudioBuffer] {
     // SAFETY: the caller passes a valid AudioBufferList, which holds `mNumberBuffers` buffers.
     unsafe {
         let count = (*list).mNumberBuffers as usize;

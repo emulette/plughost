@@ -16,13 +16,13 @@ use crate::{Exit, ToolError};
 
 /// The schema of `scan --json`'s output, counted apart from the other commands' schemas, and
 /// whether it keeps to it.
-pub const SCAN_OUTPUT: Output = Output {
+pub(crate) const SCAN_OUTPUT: Output = Output {
     schema: 1,
     stable: true,
 };
 /// The schema of `list --json`'s output, counted apart from the other commands' schemas, and
 /// whether it keeps to it.
-pub const LIST_OUTPUT: Output = Output {
+pub(crate) const LIST_OUTPUT: Output = Output {
     schema: 1,
     stable: true,
 };
@@ -32,7 +32,7 @@ const CACHE_FILE: &str = "scan-cache.json";
 
 /// Where the scan cache is and which folders are scanned.
 #[derive(clap::Args, Clone, Debug, Default)]
-pub struct Folders {
+pub(crate) struct Folders {
     /// The scan cache file; `plughost/scan-cache.json` in the platform's cache folder by default
     #[arg(long, value_name = "FILE")]
     pub cache: Option<PathBuf>,
@@ -45,7 +45,7 @@ pub struct Folders {
 impl Folders {
     /// Fails with `message` when a folder or the cache is given to a command that reads
     /// neither.
-    pub fn unused(&self, message: &str) -> Result<(), ToolError> {
+    pub(crate) fn unused(&self, message: &str) -> Result<(), ToolError> {
         if self.cache.is_none() && self.folders.is_empty() {
             Ok(())
         } else {
@@ -67,7 +67,7 @@ impl Folders {
     }
 
     /// A scanner of the folders that keeps its results in the cache.
-    pub fn scanner(&self, helper: &Path) -> Result<(Scanner, PathBuf), ToolError> {
+    pub(crate) fn scanner(&self, helper: &Path) -> Result<(Scanner, PathBuf), ToolError> {
         let cache = self.cache()?;
         let mut scanner = Scanner::new(helper, &cache);
         if !self.folders.is_empty() {
@@ -78,7 +78,7 @@ impl Folders {
 
     /// The classes the cache and the bundles' metadata name, found without loading plugin
     /// code.
-    pub fn catalog(&self, helper: &Path) -> Result<Catalog, ToolError> {
+    pub(crate) fn catalog(&self, helper: &Path) -> Result<Catalog, ToolError> {
         Ok(self.scanner(helper)?.0.discover())
     }
 }
@@ -99,7 +99,7 @@ fn default_cache() -> Option<PathBuf> {
 }
 
 /// The classes of `definition`'s slots in `catalog`, or a failure naming the first it lacks.
-pub fn slot_classes(
+pub(crate) fn slot_classes(
     catalog: &Catalog,
     definition: &plughost::ChainDefinition,
 ) -> Result<Vec<Class>, ToolError> {
@@ -118,7 +118,7 @@ pub fn slot_classes(
 }
 
 /// The message for a plugin a chain names that the catalog does not have.
-pub fn not_found(id: &PluginId) -> String {
+pub(crate) fn not_found(id: &PluginId) -> String {
     format!(
         "no plugin in the scanned folders has this ID; `plughost scan` finds newly installed ones: {} {}",
         json::format_name(id.format()),
@@ -127,7 +127,7 @@ pub fn not_found(id: &PluginId) -> String {
 }
 
 #[derive(clap::Args)]
-pub struct ScanArguments {
+pub(crate) struct ScanArguments {
     #[command(flatten)]
     folders: Folders,
     /// Print the result, or the failure, as JSON
@@ -136,7 +136,7 @@ pub struct ScanArguments {
 }
 
 #[derive(clap::Args)]
-pub struct ListArguments {
+pub(crate) struct ListArguments {
     #[command(flatten)]
     folders: Folders,
     /// Print the result, or the failure, as JSON
@@ -172,7 +172,7 @@ struct Bundle {
 /// What `scan` found.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Scanned {
+pub(crate) struct Scanned {
     cache: String,
     bundles: Vec<Bundle>,
     /// The Audio Units in the system registry; on macOS alone.
@@ -192,7 +192,7 @@ struct Listed {
 /// What `list` found.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Listing {
+pub(crate) struct Listing {
     cache: String,
     plugins: Vec<Listed>,
     /// Bundles whose classes are known only once `scan` loads them.
@@ -251,7 +251,7 @@ fn audio_units(catalog: &Catalog) -> Vec<Class> {
 
 /// Scans the folders' bundles, loading each changed one in a helper, and keeps the results in
 /// the cache.
-pub fn scan(
+pub(crate) fn scan(
     helper: &Path,
     arguments: &ScanArguments,
     out: &mut dyn Write,
@@ -298,7 +298,7 @@ fn class_line(class: &Class) -> String {
 }
 
 /// Lists the classes the cache and the bundles' metadata name, without loading plugin code.
-pub fn list(
+pub(crate) fn list(
     helper: &Path,
     arguments: &ListArguments,
     out: &mut dyn Write,

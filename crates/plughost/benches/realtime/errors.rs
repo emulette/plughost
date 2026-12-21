@@ -1,17 +1,18 @@
 use std::error::Error;
 
-pub type BenchError = Box<dyn Error + Send + Sync>;
-pub type Result<T> = std::result::Result<T, BenchError>;
+pub(crate) type BenchError = Box<dyn Error + Send + Sync>;
+pub(crate) type Result<T> = std::result::Result<T, BenchError>;
 
-pub const THREAD: &str = "the callback thread panicked";
-pub const EVENT_PORTS: &str = "an event chain plugin lacks the event port or main bus it needs";
+pub(crate) const THREAD: &str = "the callback thread panicked";
+pub(crate) const EVENT_PORTS: &str =
+    "an event chain plugin lacks the event port or main bus it needs";
 
-pub fn fail(message: &'static str) -> BenchError {
+pub(crate) fn fail(message: &'static str) -> BenchError {
     std::io::Error::other(message).into()
 }
 
 /// The error followed by each cause; plughost errors keep the native reason in `source()`.
-pub fn describe(error: &dyn std::error::Error) -> String {
+pub(crate) fn describe(error: &dyn std::error::Error) -> String {
     let mut text = error.to_string();
     let mut cause = error.source();
     while let Some(error) = cause {

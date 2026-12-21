@@ -15,7 +15,7 @@ pub(crate) struct HostBypass {
 
 impl HostBypass {
     /// The slots' host bypass `enabled`, already in effect.
-    pub fn new(enabled: Vec<bool>) -> HostBypass {
+    pub(crate) fn new(enabled: Vec<bool>) -> HostBypass {
         let mix = enabled
             .iter()
             .map(|&on| if on { 1.0 } else { 0.0 })
@@ -24,7 +24,7 @@ impl HostBypass {
     }
 
     /// Turns the slot's host bypass on or off, crossfading when `ramp` is set.
-    pub fn set(&mut self, slot: usize, enabled: bool, ramp: bool) {
+    pub(crate) fn set(&mut self, slot: usize, enabled: bool, ramp: bool) {
         self.enabled[slot] = enabled;
         if !ramp {
             self.mix[slot] = if enabled { 1.0 } else { 0.0 };
@@ -32,18 +32,18 @@ impl HostBypass {
     }
 
     /// Ends the crossfades under way, as when the realtime worker stops or the chain is reset.
-    pub fn settle(&mut self) {
+    pub(crate) fn settle(&mut self) {
         for (mix, &enabled) in self.mix.iter_mut().zip(&self.enabled) {
             *mix = if enabled { 1.0 } else { 0.0 };
         }
     }
 
-    pub fn enabled(&self) -> &[bool] {
+    pub(crate) fn enabled(&self) -> &[bool] {
         &self.enabled
     }
 
     /// The slot's host bypass for a block, whose crossfade moves by `step` per frame.
-    pub fn slot(&mut self, slot: usize, step: f32) -> Fade<'_> {
+    pub(crate) fn slot(&mut self, slot: usize, step: f32) -> Fade<'_> {
         Fade {
             enabled: self.enabled[slot],
             mix: &mut self.mix[slot],

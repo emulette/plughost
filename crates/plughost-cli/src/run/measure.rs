@@ -29,7 +29,7 @@ struct Sample {
 }
 
 /// The measurements of a run, which go on across recoveries.
-pub struct Measure {
+pub(super) struct Measure {
     quantum: Duration,
     /// The processing times of the quanta the device played, which the audio callback counts.
     processed: Arc<Histogram>,
@@ -45,7 +45,7 @@ impl Measure {
     /// Starts measuring the chain, which starts playing now, with quanta of `quantum` whose
     /// processing times the audio callback counts in `processed`. With `frames`, it counts the
     /// changes of the window of the editor open in slot 0, or notes why it cannot.
-    pub fn start(
+    pub(super) fn start(
         chain: &mut Chain,
         quantum: Duration,
         processed: Arc<Histogram>,
@@ -99,7 +99,7 @@ impl Measure {
     /// Takes the last measurements of the chain's helper before a recovery replaces it: its CPU
     /// time adds to the next helper's, and the editor the recovery closes ends the counting of
     /// its frames.
-    pub fn replacing(&mut self, chain: &Chain, notes: &mut Vec<String>) {
+    pub(super) fn replacing(&mut self, chain: &Chain, notes: &mut Vec<String>) {
         self.cpu.replacing(chain);
         #[cfg(target_os = "macos")]
         if self.frames.take().is_some() {
@@ -113,7 +113,7 @@ impl Measure {
     }
 
     /// What the run measured since the last report.
-    pub fn report(&mut self, chain: &Chain, status: &RealtimeStatus) -> Measurements {
+    pub(super) fn report(&mut self, chain: &Chain, status: &RealtimeStatus) -> Measurements {
         let now = self.sample(chain, status);
         let measurements = self.between(&self.last, &now, status);
         self.last = now;
@@ -121,7 +121,7 @@ impl Measure {
     }
 
     /// What the run measured from the start of playing.
-    pub fn summary(&mut self, chain: &Chain, status: &RealtimeStatus) -> Measurements {
+    pub(super) fn summary(&mut self, chain: &Chain, status: &RealtimeStatus) -> Measurements {
         let now = self.sample(chain, status);
         self.between(&self.first, &now, status)
     }
@@ -246,7 +246,7 @@ impl HelperCpu {
 /// helpers' CPU time cover the span; the longest times and the counts cover the run so far.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Measurements {
+pub(super) struct Measurements {
     /// How long the span lasted.
     pub seconds: f64,
     /// The quanta the helper completed in the span.
@@ -279,7 +279,7 @@ pub struct Measurements {
 /// the helper completed a quantum, and the longest.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Times {
+pub(super) struct Times {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub mean_ms: Option<f64>,
@@ -308,7 +308,7 @@ impl Times {
 /// when it played one.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Processing {
+pub(super) struct Processing {
     #[serde(flatten)]
     pub times: Times,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -348,7 +348,7 @@ impl Time {
 /// The changes of the editor's window a second, or why their counting stopped: one of the two.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct EditorFrames {
+pub(super) struct EditorFrames {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub per_second: Option<f64>,
@@ -359,7 +359,7 @@ pub struct EditorFrames {
 
 impl Measurements {
     /// The line for people that sums up the whole run.
-    pub fn summary_line(&self) -> String {
+    pub(super) fn summary_line(&self) -> String {
         format!("over {:.1} s: {self}", self.seconds)
     }
 }
@@ -555,14 +555,14 @@ mod frames {
     /// More frames a second than any display shows, so the display's own rate limits them.
     const MAX_FPS: f64 = 1000.0;
 
-    pub struct Frames {
+    pub(super) struct Frames {
         count: Arc<AtomicU64>,
         stopped: Arc<Mutex<Option<String>>>,
         _capture: Capture,
     }
 
     impl Frames {
-        pub fn start(chain: &mut Chain) -> Result<Frames, String> {
+        pub(super) fn start(chain: &mut Chain) -> Result<Frames, String> {
             let count = Arc::new(AtomicU64::new(0));
             let stopped = Arc::new(Mutex::new(None));
             let capture = capture(chain, &count, &stopped)?;
@@ -573,12 +573,12 @@ mod frames {
             })
         }
 
-        pub fn count(&self) -> u64 {
+        pub(super) fn count(&self) -> u64 {
             self.count.load(Ordering::Relaxed)
         }
 
         /// Why the capture stopped, when it did.
-        pub fn stopped(&self) -> Option<String> {
+        pub(super) fn stopped(&self) -> Option<String> {
             self.stopped
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)

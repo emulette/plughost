@@ -29,7 +29,7 @@ pub(crate) struct Exclusive<T> {
 unsafe impl<T: Send> Sync for Exclusive<T> {}
 
 impl<T> Exclusive<T> {
-    pub fn new(value: T) -> Exclusive<T> {
+    pub(crate) fn new(value: T) -> Exclusive<T> {
         Exclusive {
             state: AtomicU8::new(FREE),
             value: UnsafeCell::new(value),
@@ -53,7 +53,7 @@ impl<T> Exclusive<T> {
 
     /// The value for a plugin's callback, waiting while another callback holds it; `None` while
     /// the host holds it.
-    pub fn claim_as_callback(&self) -> Option<Claim<'_, T>> {
+    pub(crate) fn claim_as_callback(&self) -> Option<Claim<'_, T>> {
         loop {
             match self.take(CALLBACK) {
                 Ok(claim) => return Some(claim),
@@ -65,7 +65,7 @@ impl<T> Exclusive<T> {
 
     /// The value for the host, waiting while a callback holds it. The calling thread must not
     /// hold a claim on this value already, or it never returns.
-    pub fn claim_as_host(&self) -> Claim<'_, T> {
+    pub(crate) fn claim_as_host(&self) -> Claim<'_, T> {
         loop {
             match self.take(HOST) {
                 Ok(claim) => return claim,

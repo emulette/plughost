@@ -41,14 +41,14 @@ pub(crate) struct Slots(usize);
 
 impl Slots {
     /// Room for a chain of `slots` slots.
-    pub fn room(&mut self, slots: usize) -> Room {
+    pub(crate) fn room(&mut self, slots: usize) -> Room {
         self.0 = self.0.max(slots);
         Room::new(slots)
     }
 
     /// A batch with room for every change and the snapshot, which the processing thread fills
     /// without allocating.
-    pub fn batch(&self) -> ChangeBatch {
+    pub(crate) fn batch(&self) -> ChangeBatch {
         let mut batch = ChangeBatch::default();
         batch.changes.reserve_exact(CHANGE_CAPACITY);
         batch.snapshot.reserve_exact(self.0);
@@ -65,7 +65,7 @@ impl Changes {
         }
     }
 
-    pub fn observe(&mut self, slot: usize, timing: PluginTiming) {
+    pub(crate) fn observe(&mut self, slot: usize, timing: PluginTiming) {
         if self.current.get(slot) == Some(&Some(timing)) {
             return;
         }
@@ -80,7 +80,7 @@ impl Changes {
 
     /// Takes the room `room` has where it holds more slots, so that observing them allocates
     /// nothing.
-    pub fn reserve(&mut self, room: &mut Room) {
+    pub(crate) fn reserve(&mut self, room: &mut Room) {
         self.buffer.reserve(&mut room.snapshot);
         adopt(&mut self.current, &mut room.current);
         adopt(
@@ -92,13 +92,13 @@ impl Changes {
         );
     }
 
-    pub fn take_into(&mut self, batch: &mut ChangeBatch) {
+    pub(crate) fn take_into(&mut self, batch: &mut ChangeBatch) {
         self.buffer.take_into(batch);
     }
 
     /// Forgets every slot's timing and pending change, here and in the sender's cache, so the
     /// next observation of each slot is told again.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.buffer.clear();
         self.current.clear();
         self.observations

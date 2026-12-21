@@ -28,7 +28,10 @@ struct Incoming {
     controller: Option<Vec<u8>>,
 }
 
-pub fn serialize<S: Serializer>(state: &PluginState, serializer: S) -> Result<S::Ok, S::Error> {
+pub(super) fn serialize<S: Serializer>(
+    state: &PluginState,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
     Outgoing {
         id: &state.id,
         name: &state.name,
@@ -40,7 +43,9 @@ pub fn serialize<S: Serializer>(state: &PluginState, serializer: S) -> Result<S:
     .serialize(serializer)
 }
 
-pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PluginState, D::Error> {
+pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<PluginState, D::Error> {
     let state = Incoming::deserialize(deserializer)?;
     Ok(PluginState {
         id: state.id,
@@ -53,7 +58,7 @@ pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PluginS
 }
 
 /// A state a request may carry, borrowed from the caller until it is sent.
-pub fn serialize_option<S: Serializer>(
+pub(super) fn serialize_option<S: Serializer>(
     state: &Option<Cow<'_, PluginState>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
@@ -67,7 +72,7 @@ pub fn serialize_option<S: Serializer>(
 }
 
 /// A state a request may carry; received, it is owned.
-pub fn deserialize_option_cow<'de, 'a, D: Deserializer<'de>>(
+pub(super) fn deserialize_option_cow<'de, 'a, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Cow<'a, PluginState>>, D::Error> {
     struct Owned(PluginState);
@@ -80,7 +85,7 @@ pub fn deserialize_option_cow<'de, 'a, D: Deserializer<'de>>(
 }
 
 /// A state a request borrows from the caller until it is sent; received, it is owned.
-pub fn deserialize_cow<'de, 'a, D: Deserializer<'de>>(
+pub(super) fn deserialize_cow<'de, 'a, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Cow<'a, PluginState>, D::Error> {
     deserialize(deserializer).map(Cow::Owned)

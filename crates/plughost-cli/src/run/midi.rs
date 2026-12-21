@@ -13,13 +13,13 @@ use plughost_device::{
 use crate::ToolError;
 
 /// The ports the run opened, on the control thread's side.
-pub struct Ports {
+pub(super) struct Ports {
     input: Option<MidiInput>,
     output: Option<MidiOutput>,
 }
 
 /// The audio callback's side of the ports.
-pub struct Midi {
+pub(super) struct Midi {
     receiver: Option<MidiReceiver>,
     sender: Option<MidiSender>,
     /// When the previous quantum started, which places the messages the next one takes.
@@ -28,7 +28,10 @@ pub struct Midi {
 
 impl Ports {
     /// Opens the input and output ports named, if any.
-    pub fn open(input: Option<&str>, output: Option<&str>) -> Result<(Ports, Midi), ToolError> {
+    pub(super) fn open(
+        input: Option<&str>,
+        output: Option<&str>,
+    ) -> Result<(Ports, Midi), ToolError> {
         let (input, receiver) = match input {
             Some(name) => {
                 let (input, receiver) = MidiInput::open(name).map_err(|error| {
@@ -56,12 +59,12 @@ impl Ports {
     }
 
     /// Whether an input port plays the chain.
-    pub fn plays(&self) -> bool {
+    pub(super) fn plays(&self) -> bool {
         self.input.is_some()
     }
 
     /// Lines for people that say what the ports do.
-    pub fn lines(&self) -> Vec<String> {
+    pub(super) fn lines(&self) -> Vec<String> {
         let input = self.input.iter().map(|input| {
             format!(
                 "playing MIDI from {:?}, a quantum after it arrives",
@@ -78,7 +81,7 @@ impl Ports {
     }
 
     /// The ports' changes since the last look, as lines for people.
-    pub fn changes(&self) -> Vec<String> {
+    pub(super) fn changes(&self) -> Vec<String> {
         let mut lines = Vec::new();
         if let Some(input) = &self.input {
             while let Some(change) = input.next_change(Duration::ZERO) {
@@ -94,7 +97,7 @@ impl Ports {
     }
 
     /// The messages the ports dropped over the run, as lines for people; none when none were.
-    pub fn dropped(&self) -> Vec<String> {
+    pub(super) fn dropped(&self) -> Vec<String> {
         let input = self
             .input
             .iter()
@@ -135,7 +138,13 @@ impl Midi {
     /// Adds the messages that arrived before the quantum that starts at `start` to `events`, at
     /// their offsets in it. Messages the chain cannot take, such as active sensing, are left out,
     /// as are those beyond the room `events` has.
-    pub fn take(&mut self, start: Instant, quantum: usize, sample_rate: f64, events: &mut Events) {
+    pub(super) fn take(
+        &mut self,
+        start: Instant,
+        quantum: usize,
+        sample_rate: f64,
+        events: &mut Events,
+    ) {
         let previous = self.previous.replace(start);
         let Some(receiver) = &mut self.receiver else {
             return;
@@ -157,7 +166,13 @@ impl Midi {
     /// port, each due one quantum later at its offset. Events without a MIDI 1.0 form of three
     /// bytes or fewer, system exclusive messages, expressions other than pressure and packets
     /// that translate to no single message, are left out.
-    pub fn give(&mut self, start: Instant, quantum: usize, sample_rate: f64, events: &Events) {
+    pub(super) fn give(
+        &mut self,
+        start: Instant,
+        quantum: usize,
+        sample_rate: f64,
+        events: &Events,
+    ) {
         let Some(sender) = &mut self.sender else {
             return;
         };

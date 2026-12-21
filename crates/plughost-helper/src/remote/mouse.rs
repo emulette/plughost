@@ -88,7 +88,11 @@ unsafe extern "C-unwind" fn next_event(
 /// its queue, for the rest of the process's life. `dequeued` is called with each one as it is
 /// taken, and `handed` with each mouse, key and wheel event the application hands out before it
 /// goes to its window, which tells whether it took the event, which then goes no further.
-pub fn install(_mtm: MainThreadMarker, handed: fn(&NSEvent) -> bool, dequeued: fn(&NSEvent)) {
+pub(super) fn install(
+    _mtm: MainThreadMarker,
+    handed: fn(&NSEvent) -> bool,
+    dequeued: fn(&NSEvent),
+) {
     static INSTALLED: Once = Once::new();
     INSTALLED.call_once(|| {
         let Some(class) = AnyClass::get(c"NSEvent") else {
@@ -234,13 +238,13 @@ fn follow(event: &NSEvent) {
 }
 
 /// Moves the mouse to an AppKit screen point.
-pub fn move_to(point: NSPoint) {
+pub(super) fn move_to(point: NSPoint) {
     X.store(point.x.to_bits(), Ordering::Relaxed);
     Y.store(point.y.to_bits(), Ordering::Relaxed);
 }
 
 /// Where the mouse is, in AppKit screen points.
-pub fn location() -> NSPoint {
+pub(super) fn location() -> NSPoint {
     NSPoint::new(
         f64::from_bits(X.load(Ordering::Relaxed)),
         f64::from_bits(Y.load(Ordering::Relaxed)),
@@ -248,6 +252,6 @@ pub fn location() -> NSPoint {
 }
 
 /// The modifiers held from now on.
-pub fn set_modifiers(flags: NSEventModifierFlags) {
+pub(super) fn set_modifiers(flags: NSEventModifierFlags) {
     FLAGS.store(flags.0, Ordering::Relaxed);
 }

@@ -19,14 +19,14 @@ pub(crate) enum Failed {
 }
 
 impl Failed {
-    pub fn kind(&self) -> FailureKind {
+    pub(crate) fn kind(&self) -> FailureKind {
         match self {
             Failed::Host(kind, _) => *kind,
             Failed::Plugin(error) => error.kind(),
         }
     }
 
-    pub fn failure(self) -> Failure {
+    pub(crate) fn failure(self) -> Failure {
         match self {
             Failed::Host(kind, text) => Failure::new(kind, text),
             Failed::Plugin(error) => error.failure(),

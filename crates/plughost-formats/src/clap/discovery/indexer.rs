@@ -7,7 +7,7 @@ pub(super) struct Indexer {
     soundpacks: Vec<PresetSoundpack>,
 }
 impl Indexer {
-    pub fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             error: None,
             file_types: Vec::new(),
@@ -15,7 +15,7 @@ impl Indexer {
             soundpacks: Vec::new(),
         }
     }
-    pub fn take(&mut self) -> Result<Declarations, ClapError> {
+    pub(super) fn take(&mut self) -> Result<Declarations, ClapError> {
         if let Some(error) = self.error.take() {
             return Err(error);
         }

@@ -11,7 +11,7 @@ mod platform {
 
     /// Takes the time-constraint policy for quanta of `quantum` ticks, of which the callback may
     /// take a quarter within half of the quantum.
-    pub fn schedule(quantum: u64) {
+    pub(crate) fn schedule(quantum: u64) {
         let quantum = u32::try_from(quantum).unwrap_or(u32::MAX);
         let mut policy = libc::thread_time_constraint_policy {
             period: quantum,
@@ -30,7 +30,7 @@ mod platform {
         };
     }
 
-    pub fn wait_until(deadline: u64) {
+    pub(crate) fn wait_until(deadline: u64) {
         // SAFETY: waits on the mach clock.
         unsafe { mach_wait_until(deadline) };
     }
@@ -51,7 +51,7 @@ mod platform {
         static TIMER: Cell<HANDLE> = const { Cell::new(std::ptr::null_mut()) };
     }
 
-    pub fn schedule(_quantum: u64) {
+    pub(crate) fn schedule(_quantum: u64) {
         // `--rate-change` calls this again for each profile; the thread stays in its task.
         if !TIMER.get().is_null() {
             return;
@@ -72,7 +72,7 @@ mod platform {
         TIMER.set(timer);
     }
 
-    pub fn wait_until(deadline: u64) {
+    pub(crate) fn wait_until(deadline: u64) {
         let remaining = clock::duration(deadline.saturating_sub(clock::now()));
         if remaining.is_zero() {
             return;
@@ -88,4 +88,4 @@ mod platform {
     }
 }
 
-pub use platform::{schedule, wait_until};
+pub(crate) use platform::{schedule, wait_until};

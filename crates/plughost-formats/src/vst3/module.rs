@@ -302,12 +302,12 @@ mod platform {
     type BundleExit = unsafe extern "C" fn() -> bool;
     type GetPluginFactory = unsafe extern "C" fn() -> *mut IPluginFactory;
 
-    pub struct Binary {
+    pub(super) struct Binary {
         bundle: CFRetained<CFBundle>,
     }
 
     impl Binary {
-        pub fn open(path: &Path) -> Result<(Binary, *mut IPluginFactory), Vst3Error> {
+        pub(super) fn open(path: &Path) -> Result<(Binary, *mut IPluginFactory), Vst3Error> {
             let path = CFString::from_str(&path.to_string_lossy());
             let url = CFURL::with_file_system_path(
                 None,
@@ -347,7 +347,7 @@ mod platform {
             Ok((binary, factory))
         }
 
-        pub fn exit(&self) {
+        pub(super) fn exit(&self) {
             if let Some(exit) = self.function(&["bundleExit", "BundleExit"]) {
                 // SAFETY: bundleExit has this signature in the VST3 module ABI.
                 let exit: BundleExit = unsafe { std::mem::transmute(exit) };
@@ -383,7 +383,7 @@ mod platform {
     #[cfg(target_arch = "x86_64")]
     const ARCHITECTURE_FOLDER: &str = "x86_64-win";
 
-    pub struct Binary {
+    pub(super) struct Binary {
         library: Library,
     }
 
@@ -399,7 +399,7 @@ mod platform {
     }
 
     impl Binary {
-        pub fn open(path: &Path) -> Result<(Binary, *mut IPluginFactory), Vst3Error> {
+        pub(super) fn open(path: &Path) -> Result<(Binary, *mut IPluginFactory), Vst3Error> {
             // SAFETY: running the module's code is the purpose of loading it.
             let library = unsafe { Library::new(binary_path(path)) }
                 .map_err(|error| Vst3Error::BundleLoad(Some(Box::new(error))))?;
@@ -422,7 +422,7 @@ mod platform {
             }
         }
 
-        pub fn exit(&self) {
+        pub(super) fn exit(&self) {
             // SAFETY: ExitDll has this signature in the VST3 module ABI.
             unsafe {
                 if let Ok(exit) = self.library.get::<ModuleEntry>(c"ExitDll") {

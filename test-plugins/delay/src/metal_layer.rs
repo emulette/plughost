@@ -55,11 +55,11 @@ unsafe impl Encode for ClearColor {
 /// Frames the layers presented, reported in the `repaint` variant's state.
 static PRESENTED: AtomicU64 = AtomicU64::new(0);
 
-pub fn presented() -> u64 {
+pub(crate) fn presented() -> u64 {
     PRESENTED.load(Ordering::Relaxed)
 }
 
-pub struct MetalLayer {
+pub(crate) struct MetalLayer {
     layer: Retained<AnyObject>,
     queue: Retained<AnyObject>,
     /// The frames presented and not yet shown.
@@ -71,7 +71,7 @@ pub struct MetalLayer {
 impl MetalLayer {
     /// Puts a Metal layer of `view`'s size over the view's own layer, or gives `None` without a
     /// Metal device.
-    pub fn attach(view: &NSView) -> Option<MetalLayer> {
+    pub(crate) fn attach(view: &NSView) -> Option<MetalLayer> {
         // SAFETY: MTLCreateSystemDefaultDevice takes no argument and returns a retained device
         // or null.
         let device: Retained<AnyObject> =
@@ -113,7 +113,7 @@ impl MetalLayer {
 
     /// Presents a frame of the other colour, red or green, unless the frames presented and not
     /// yet shown hold every drawable but the one on screen.
-    pub fn present(&self) {
+    pub(crate) fn present(&self) {
         // SAFETY: `maximumDrawableCount` is a CAMetalLayer getter with no argument.
         let drawables: usize = unsafe { msg_send![&self.layer, maximumDrawableCount] };
         if self.in_flight.load(Ordering::Acquire) + 1 >= drawables {

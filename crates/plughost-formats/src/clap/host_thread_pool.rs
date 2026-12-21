@@ -28,7 +28,7 @@ thread_local! {
 
 /// Runs `process`, the plugin's `process` call, as the call from which it may hand the host
 /// tasks.
-pub fn processing<R>(process: impl FnOnce() -> R) -> R {
+pub(super) fn processing<R>(process: impl FnOnce() -> R) -> R {
     /// Clears the flag also when `process` unwinds, so that no later call takes tasks.
     struct Processing;
     impl Drop for Processing {
@@ -43,7 +43,7 @@ pub fn processing<R>(process: impl FnOnce() -> R) -> R {
 
 /// Registers the host's thread pool extension; never made from a plugin's.
 #[derive(Clone, Copy)]
-pub struct HostThreadPool;
+pub(super) struct HostThreadPool;
 
 // SAFETY: the identifier names the extension `IMPLEMENTATION` implements, on the host's side.
 unsafe impl Extension for HostThreadPool {
@@ -67,7 +67,7 @@ unsafe impl ExtensionImplementation<Host> for HostThreadPool {
 /// A plugin's `exec`, which CLAP lets the host call from any thread while the plugin waits in
 /// `request_exec`, with the plugin it belongs to.
 #[derive(Clone, Copy, Debug)]
-pub struct PluginThreadPool {
+pub(super) struct PluginThreadPool {
     plugin: *const clap_plugin,
     exec: unsafe extern "C" fn(*const clap_plugin, u32),
 }
@@ -85,7 +85,7 @@ impl PluginThreadPool {
     ///
     /// `plugin` is a plugin that is initializing or initialized, which lives as long as the
     /// returned value is used.
-    pub unsafe fn read(plugin: &clap_plugin) -> Option<PluginThreadPool> {
+    pub(super) unsafe fn read(plugin: &clap_plugin) -> Option<PluginThreadPool> {
         let get = plugin.get_extension?;
         // SAFETY: the caller's promise for `plugin`; CLAP lets a host query its extensions then.
         let extension =

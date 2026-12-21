@@ -200,7 +200,7 @@ fn replacement(name: &[u8]) -> Option<*mut c_void> {
 }
 
 /// Rebinds the images loaded now and each one loaded later, for the rest of the process's life.
-pub fn install() {
+pub(crate) fn install() {
     static INSTALLED: Once = Once::new();
     // SAFETY: the callback reads only the images dyld hands it.
     INSTALLED.call_once(|| unsafe { _dyld_register_func_for_add_image(added) });
@@ -311,7 +311,7 @@ fn name(raw: &[c_char; 16]) -> &[u8] {
 static UNBOUND: AtomicBool = AtomicBool::new(false);
 
 /// Whether an image loaded since the last call kept pointers to the real functions.
-pub fn take_unbound() -> bool {
+pub(crate) fn take_unbound() -> bool {
     UNBOUND.swap(false, Ordering::Relaxed)
 }
 

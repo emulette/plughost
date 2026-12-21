@@ -39,7 +39,7 @@ impl MainThread<'_> {
 }
 
 /// The open editor's window, destroyed when dropped.
-pub struct Editor(HWND);
+pub(crate) struct Editor(HWND);
 
 impl Drop for Editor {
     fn drop(&mut self) {
@@ -80,4 +80,4 @@ impl MainThread<'_> {
 }
 
 /// Where the main thread keeps the open editor.
-pub type Slot = RefCell<Option<Editor>>;
+pub(crate) type Slot = RefCell<Option<Editor>>;

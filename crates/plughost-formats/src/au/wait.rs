@@ -10,7 +10,7 @@ use objc2_core_foundation::{CFRunLoop, CFRunLoopRunResult, kCFRunLoopDefaultMode
 const SLICE: Duration = Duration::from_millis(10);
 
 /// A value a completion handler fills in on some other thread or queue.
-pub struct Slot<T> {
+pub(super) struct Slot<T> {
     value: Arc<(Mutex<Option<T>>, Condvar)>,
 }
 
@@ -23,13 +23,13 @@ impl<T> Clone for Slot<T> {
 }
 
 impl<T> Slot<T> {
-    pub fn new() -> Slot<T> {
+    pub(super) fn new() -> Slot<T> {
         Slot {
             value: Arc::new((Mutex::new(None), Condvar::new())),
         }
     }
 
-    pub fn fill(&self, value: T) {
+    pub(super) fn fill(&self, value: T) {
         let (slot, ready) = &*self.value;
         *slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(value);
         ready.notify_one();
@@ -37,7 +37,7 @@ impl<T> Slot<T> {
 
     /// Runs the current thread's run loop until the value arrives. The helper's supervision
     /// bounds how long a plugin may take.
-    pub fn wait(&self) -> T {
+    pub(super) fn wait(&self) -> T {
         let (slot, ready) = &*self.value;
         loop {
             if let Some(value) = slot
@@ -70,7 +70,7 @@ impl<T> Slot<T> {
 }
 
 /// Runs the current thread's run loop for `duration`, delivering notifications and timers.
-pub fn run_loop_for(duration: Duration) {
+pub(super) fn run_loop_for(duration: Duration) {
     let until = Instant::now() + duration;
     while let Some(remaining) = until.checked_duration_since(Instant::now()) {
         let slice = SLICE.min(remaining);

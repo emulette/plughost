@@ -31,7 +31,7 @@ use crate::locks;
 use crate::wire::{ToViewer, TransportTold};
 
 /// The rate the viewer plays at.
-pub const BROWSER_RATE: u32 = 48_000;
+pub(crate) const BROWSER_RATE: u32 = 48_000;
 /// The first byte of a preview block on the `audio` channel.
 const AUDIO_BLOCK: u8 = 2;
 /// Quanta a second.
@@ -42,7 +42,7 @@ const MOST_QUANTA_BEHIND: u32 = 10;
 const TELL_EVERY: u32 = 25;
 
 /// The frames of a quantum at `rate`: 10 ms, rounded.
-pub fn quantum(rate: u32) -> usize {
+pub(crate) fn quantum(rate: u32) -> usize {
     (rate as usize).div_ceil(QUANTA_PER_SECOND as usize)
 }
 
@@ -103,7 +103,7 @@ impl PreviewAudio {
 
 /// What the preview plays and how; the session's, shared with the preview thread.
 #[derive(Debug)]
-pub struct Playback {
+pub(crate) struct Playback {
     pub audio: Arc<PreviewAudio>,
     /// Which file of the target it is, and how many files the target holds.
     pub index: usize,
@@ -123,7 +123,7 @@ pub struct Playback {
 
 impl Playback {
     /// `audio` stopped at its start, without loop or bypass.
-    pub fn new(audio: Arc<PreviewAudio>, index: usize, files: usize) -> Self {
+    pub(crate) fn new(audio: Arc<PreviewAudio>, index: usize, files: usize) -> Self {
         Self {
             audio,
             index,
@@ -139,7 +139,7 @@ impl Playback {
     }
 
     /// Plays from the position; from the file's start, after a reset.
-    pub fn play(&mut self) {
+    pub(crate) fn play(&mut self) {
         if !self.playing {
             self.playing = true;
             self.reset = self.position == 0;
@@ -147,7 +147,7 @@ impl Playback {
     }
 
     /// Stops where it is heard, which playing goes on from.
-    pub fn stop(&mut self) {
+    pub(crate) fn stop(&mut self) {
         self.playing = false;
         self.draining = None;
         self.reset = false;
@@ -155,7 +155,7 @@ impl Playback {
     }
 
     /// Moves to `seconds` into the file, its start or the end of what plays at most.
-    pub fn seek(&mut self, seconds: f64) {
+    pub(crate) fn seek(&mut self, seconds: f64) {
         let frame = (seconds.max(0.0) * f64::from(self.audio.rate)) as usize;
         self.position = frame.min(self.audio.length());
         self.heard = self.position;
@@ -163,16 +163,16 @@ impl Playback {
         self.reset = self.playing && self.position == 0;
     }
 
-    pub fn set_loop(&mut self, looping: bool) {
+    pub(crate) fn set_loop(&mut self, looping: bool) {
         self.looping = looping;
     }
 
-    pub fn set_bypass(&mut self, bypass: bool) {
+    pub(crate) fn set_bypass(&mut self, bypass: bool) {
         self.bypass = bypass;
     }
 
     /// Plays `audio` from its start from now on, playing or stopped as before.
-    pub fn replace(&mut self, audio: Arc<PreviewAudio>, index: usize, files: usize) {
+    pub(crate) fn replace(&mut self, audio: Arc<PreviewAudio>, index: usize, files: usize) {
         self.audio = audio;
         self.index = index;
         self.files = files;
@@ -183,13 +183,13 @@ impl Playback {
     }
 
     /// Notes that the file is now the file `index` of a target of `files`.
-    pub fn moved(&mut self, index: usize, files: usize) {
+    pub(crate) fn moved(&mut self, index: usize, files: usize) {
         self.index = index;
         self.files = files;
     }
 
     /// The `transport` message that tells viewers where the preview stands, in seconds of the file.
-    pub fn message(&self) -> ToViewer {
+    pub(crate) fn message(&self) -> ToViewer {
         let rate = f64::from(self.audio.rate);
         ToViewer::Transport {
             transport: TransportTold {
@@ -251,20 +251,20 @@ impl Playback {
     }
 }
 
-pub type SharedPlayback = Arc<Mutex<Playback>>;
+pub(crate) type SharedPlayback = Arc<Mutex<Playback>>;
 
 /// What the preview thread and the chain's thread share about the endpoint: its whole latency in frames, which the
 /// chain's thread sets on each start and reset, and the preview thread's ask for a reset, which the chain's thread
 /// clears once the plugins are reset.
 #[derive(Debug, Default)]
-pub struct Timing {
+pub(crate) struct Timing {
     pub latency: AtomicUsize,
     pub reset_wanted: AtomicBool,
 }
 
 /// The chain as prepared for the preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Prepared {
+pub(crate) struct Prepared {
     pub rate: u32,
     pub inputs: usize,
     pub outputs: usize,
@@ -278,7 +278,7 @@ struct ToBrowser {
 
 /// Why the preview's sound could not be resampled for the viewer.
 #[derive(Debug)]
-pub struct ResampleError(String);
+pub(crate) struct ResampleError(String);
 
 impl fmt::Display for ResampleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -341,7 +341,7 @@ impl ToBrowser {
 /// A message on the `audio` channel: its kind, then the preview's sound as `pcm` holds it, 16-bit little-endian
 /// interleaved stereo at 48 kHz. The channel is unordered and never retransmits, and blocks carry no sequence
 /// number: a viewer plays them as they come.
-pub fn audio_block(pcm: &[u8]) -> Vec<u8> {
+pub(crate) fn audio_block(pcm: &[u8]) -> Vec<u8> {
     let mut block = Vec::with_capacity(pcm.len() + 1);
     block.push(AUDIO_BLOCK);
     block.extend_from_slice(pcm);
@@ -414,13 +414,13 @@ impl Delay {
 }
 
 /// The preview thread; dropping it stops and joins the thread.
-pub struct Preview {
+pub(crate) struct Preview {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 /// Where the preview thread sends what it makes.
-pub struct Sinks {
+pub(crate) struct Sinks {
     /// Each stretch of 16-bit interleaved stereo at 48 kHz.
     pub audio: Box<dyn Fn(Vec<u8>) + Send>,
     /// The `transport` message, when the preview stopped or looped by itself and every so often while it plays.
@@ -429,7 +429,7 @@ pub struct Sinks {
 
 impl Preview {
     /// Plays the session's playback through `endpoint`, whose chain is `prepared`.
-    pub fn start(
+    pub(crate) fn start(
         endpoint: RealtimeEndpoint,
         prepared: Prepared,
         playback: SharedPlayback,

@@ -14,7 +14,7 @@ use plughost_core::ipc::shared::clock;
 use crate::{GAIN, POINTS, driver, events};
 
 /// What the callback thread measured.
-pub struct Measured {
+pub(crate) struct Measured {
     /// How late the driver woke for each callback, in clock ticks.
     pub delays: Vec<u64>,
     /// How long each callback took, in clock ticks.
@@ -34,26 +34,26 @@ pub struct Measured {
 
 /// The rate and quantum of a callback profile.
 #[derive(Clone, Copy)]
-pub struct Profile {
+pub(crate) struct Profile {
     pub rate: f64,
     pub quantum: usize,
 }
 
 impl Profile {
-    pub fn duration(self) -> Duration {
+    pub(crate) fn duration(self) -> Duration {
         Duration::from_secs_f64(self.quantum as f64 / self.rate)
     }
 }
 
 /// An endpoint for the callback thread to take over, with the profile it was created for.
-pub struct Handover {
+pub(crate) struct Handover {
     pub endpoint: RealtimeEndpoint,
     pub profile: Profile,
 }
 
 /// What the callback gives the endpoint besides the audio.
 #[derive(Clone, Copy)]
-pub struct Inputs {
+pub(crate) struct Inputs {
     /// Eight gain points per quantum.
     pub automation: bool,
     /// The slot whose gain the points move.
@@ -67,7 +67,7 @@ pub struct Inputs {
 /// What the control thread shares with the callback thread. The callback thread publishes its
 /// counts after each callback, outside the time it measures.
 #[derive(Default)]
-pub struct Shared {
+pub(crate) struct Shared {
     /// Ends the callbacks.
     pub stop: AtomicBool,
     /// Makes the next callback submit more events than a block may hold; the callback clears it.
@@ -78,12 +78,12 @@ pub struct Shared {
 
 impl Shared {
     /// Callbacks that played the fallback so far.
-    pub fn fallbacks(&self) -> u64 {
+    pub(crate) fn fallbacks(&self) -> u64 {
         self.fallbacks.load(Ordering::Relaxed)
     }
 
     /// Callbacks that played the chain's output so far.
-    pub fn processed(&self) -> u64 {
+    pub(crate) fn processed(&self) -> u64 {
         self.processed.load(Ordering::Relaxed)
     }
 }
@@ -91,7 +91,7 @@ impl Shared {
 /// How `--rate-change` replaces the callback thread's endpoint: the driver takes the next one
 /// from `next` between two callbacks, on its own thread outside the time it measures, and sends
 /// the one it leaves to `retired`, so that the control thread frees it.
-pub struct Feed {
+pub(crate) struct Feed {
     pub next: Receiver<Handover>,
     pub retired: Sender<RealtimeEndpoint>,
 }
@@ -180,7 +180,7 @@ impl Lane {
 
 /// Calls the endpoint on the grid of quanta from a realtime thread, `callbacks` times at most,
 /// or until `shared.stop`; and takes each endpoint `feed` hands it.
-pub fn drive(
+pub(crate) fn drive(
     first: Handover,
     callbacks: usize,
     inputs: Inputs,

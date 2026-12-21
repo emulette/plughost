@@ -9,7 +9,7 @@ use crate::remote_sender::DisplayUse;
 /// What went wrong, in English for logs; the application words what it shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct ProblemBody {
+pub(crate) struct ProblemBody {
     pub error: String,
     /// Set when a session did not start.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -28,7 +28,7 @@ pub struct ProblemBody {
 }
 
 impl ProblemBody {
-    pub fn new(error: &str) -> Self {
+    pub(crate) fn new(error: &str) -> Self {
         Self {
             error: error.to_owned(),
             code: None,
@@ -42,7 +42,7 @@ impl ProblemBody {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum ProblemCode {
+pub(crate) enum ProblemCode {
     /// The session did not start: the helper, a plugin, the capture or the start itself failed.
     StartFailed,
 }
@@ -112,7 +112,7 @@ pub struct RefusedBody {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
-pub struct OpenedBody {
+pub(crate) struct OpenedBody {
     #[serde(flatten)]
     pub chain: ChainBody,
     pub session: u64,
@@ -124,7 +124,7 @@ pub struct OpenedBody {
 /// The sessions running.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct SessionsBody {
+pub(crate) struct SessionsBody {
     pub sessions: Vec<SessionBody>,
 }
 
@@ -132,7 +132,7 @@ pub struct SessionsBody {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[cfg_attr(test, schemars(rename = "SessionInfo"))]
-pub struct SessionBody {
+pub(crate) struct SessionBody {
     #[serde(flatten)]
     pub chain: ChainBody,
     pub session: u64,
@@ -142,14 +142,14 @@ pub struct SessionBody {
 /// The plugins sessions may load.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct PluginsBody<'a> {
+pub(crate) struct PluginsBody<'a> {
     pub plugins: &'a [ListedPlugin],
 }
 
 /// The session displays and the sessions on them.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct DisplaysBody {
+pub(crate) struct DisplaysBody {
     pub displays: Vec<DisplayUse>,
 }
 
@@ -157,7 +157,7 @@ pub struct DisplaysBody {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
-pub struct ConfirmedBody {
+pub(crate) struct ConfirmedBody {
     pub states: Vec<StoredBody>,
     pub stereo_from: Option<usize>,
 }
@@ -166,7 +166,7 @@ pub struct ConfirmedBody {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[cfg_attr(test, schemars(rename = "StoredState"))]
-pub struct StoredBody {
+pub(crate) struct StoredBody {
     #[cfg_attr(test, schemars(schema_with = "crate::schema::plugin_id"))]
     pub plugin: PluginId,
     pub bytes: usize,

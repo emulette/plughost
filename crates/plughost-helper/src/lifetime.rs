@@ -2,7 +2,7 @@
 use std::io;
 
 #[cfg(target_os = "macos")]
-pub fn watch_parent(parent: u32) -> io::Result<()> {
+pub(crate) fn watch_parent(parent: u32) -> io::Result<()> {
     use rustix::process::{getpgrp, getpid, getppid};
     if getpgrp() != getpid() || getppid().map(|pid| pid.as_raw_pid() as u32) != Some(parent) {
         return Err(io::Error::other(
@@ -25,7 +25,7 @@ pub fn watch_parent(parent: u32) -> io::Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn disconnected() -> ! {
+pub(crate) fn disconnected() -> ! {
     use rustix::process::{Signal, getpid, kill_process_group};
     // Startup checked ownership. Never inspect/terminate unrelated licensing services.
     let _ = kill_process_group(getpid(), Signal::KILL);
@@ -33,7 +33,7 @@ pub fn disconnected() -> ! {
 }
 
 #[cfg(target_os = "windows")]
-pub fn watch_parent(parent: u32) -> io::Result<()> {
+pub(crate) fn watch_parent(parent: u32) -> io::Result<()> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::System::Threading::{
         INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
@@ -56,7 +56,7 @@ pub fn watch_parent(parent: u32) -> io::Result<()> {
 /// Terminates at once, without running exit handlers or plugin DLL detach code, which could wait
 /// on locks a hung main thread holds. The application's kill-on-close job ends the rest.
 #[cfg(target_os = "windows")]
-pub fn disconnected() -> ! {
+pub(crate) fn disconnected() -> ! {
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
     // SAFETY: the pseudo handle always refers to this process.
     unsafe { TerminateProcess(GetCurrentProcess(), 1) };

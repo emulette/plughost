@@ -373,7 +373,7 @@ pub(crate) struct Responder {
 
 impl Responder {
     /// Writes one response. A failure is also kept for the application's diagnostics drain.
-    pub fn send(&self, response: &Response) -> io::Result<()> {
+    pub(crate) fn send(&self, response: &Response) -> io::Result<()> {
         if let Response::Failed { slot, failure } = response {
             record_failure(&self.diagnostics, *slot, failure);
         }
@@ -428,12 +428,12 @@ impl Responder {
         Ok(())
     }
 
-    pub fn fail(&self, slot: Option<usize>, failure: Failure) -> io::Result<()> {
+    pub(crate) fn fail(&self, slot: Option<usize>, failure: Failure) -> io::Result<()> {
         self.send(&Response::Failed { slot, failure })
     }
 
     /// Keeps a warning about the helper itself for the application's diagnostics drain.
-    pub fn warn(&self, message: &str) {
+    pub(crate) fn warn(&self, message: &str) {
         self.diagnostics.record(
             plughost_core::DiagnosticSeverity::Warning,
             message,

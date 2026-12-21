@@ -27,7 +27,7 @@ pub(crate) struct InputNotes {
 }
 
 impl InputNotes {
-    pub fn new() -> Result<InputNotes, Vst3Error> {
+    pub(super) fn new() -> Result<InputNotes, Vst3Error> {
         let mut started = Vec::new();
         started
             .try_reserve_exact(MAX_BLOCK_EVENTS)
@@ -36,17 +36,17 @@ impl InputNotes {
     }
 
     /// The plugin ended every note.
-    pub fn clear(&mut self) {
+    pub(super) fn clear(&mut self) {
         self.started.clear();
     }
 
     /// Takes the notes `other` follows, within the storage reserved for them.
-    pub fn copy_from(&mut self, other: &InputNotes) {
+    pub(super) fn copy_from(&mut self, other: &InputNotes) {
         self.started.clear();
         self.started.extend_from_slice(&other.started);
     }
 
-    pub fn note_on(&mut self, bus: i32, channel: i16, pitch: i16, id: i32) {
+    pub(super) fn note_on(&mut self, bus: i32, channel: i16, pitch: i16, id: i32) {
         if self.started.len() < MAX_BLOCK_EVENTS {
             self.started.push(Started {
                 bus,
@@ -60,7 +60,7 @@ impl InputNotes {
     /// Ends the notes a note off addresses and passes each ID the plugin needs a note off with:
     /// the note off's own ID, or without one the ID of each note on its key, and -1 for the notes
     /// there without an ID or when none is known to sound.
-    pub fn note_off(
+    pub(super) fn note_off(
         &mut self,
         bus: i32,
         channel: i16,
@@ -92,7 +92,7 @@ impl InputNotes {
     }
 
     /// The IDs of the notes on a key that have one, which an expression without an ID reaches.
-    pub fn ids(&self, bus: i32, channel: i16, pitch: i16) -> impl Iterator<Item = i32> {
+    pub(super) fn ids(&self, bus: i32, channel: i16, pitch: i16) -> impl Iterator<Item = i32> {
         self.started
             .iter()
             .filter(move |note| note.on_key(bus, channel, pitch) && note.id != -1)

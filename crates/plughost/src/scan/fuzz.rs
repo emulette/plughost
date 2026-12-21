@@ -2,17 +2,17 @@
 use super::{bundle, cache, moduleinfo};
 
 /// Parses the real discovery JSON5 boundary without filesystem I/O.
-pub fn moduleinfo(bytes: &[u8]) -> Option<Vec<plughost_core::PluginInfo>> {
+pub(crate) fn moduleinfo(bytes: &[u8]) -> Option<Vec<plughost_core::PluginInfo>> {
     moduleinfo::parse(std::str::from_utf8(bytes).ok()?)
 }
 
 /// Decodes a native scan snapshot, including schema and architecture filtering.
-pub fn cache(bytes: &[u8]) -> usize {
+pub(crate) fn cache(bytes: &[u8]) -> usize {
     cache::decode(bytes).bundles.len()
 }
 
 /// Reads the production Mach-O/PE header parser.
-pub fn binary_header(bytes: &[u8]) -> bool {
+pub(crate) fn binary_header(bytes: &[u8]) -> bool {
     bundle::architectures(bytes).is_some()
 }
 

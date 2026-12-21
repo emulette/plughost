@@ -12,7 +12,7 @@ use crate::cases::Case;
 use crate::errors::Result;
 
 #[derive(Serialize)]
-pub struct Trial {
+pub(crate) struct Trial {
     pub seconds: f64,
     pub audio_seconds_per_second: f64,
     pub process_calls: usize,
@@ -22,7 +22,7 @@ pub struct Trial {
 }
 
 #[derive(Serialize)]
-pub struct Measurement {
+pub(crate) struct Measurement {
     pub case: Case,
     pub lifecycle: crate::lifecycle::Lifecycle,
     pub trials: Vec<Trial>,
@@ -81,7 +81,7 @@ impl<P: Process<f32>> Process<f32> for Counted<P> {
     }
 }
 
-pub fn run<P: Process<f32>>(
+pub(crate) fn run<P: Process<f32>>(
     processor: P,
     case: Case,
     repetitions: usize,

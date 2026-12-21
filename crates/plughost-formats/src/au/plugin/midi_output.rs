@@ -130,7 +130,7 @@ impl Output {
     /// what such a unit sends through either reaches the host. Messages
     /// with no MIDI 1.0 event form, and packets that are not whole or valid, are counted in
     /// `undelivered`.
-    pub fn install(
+    pub(super) fn install(
         unit: &AUAudioUnit,
         cables: Vec<u64>,
         undelivered: Arc<Undelivered>,
@@ -229,7 +229,7 @@ impl Output {
     }
 
     /// Starts collecting the block rendered at `start` for `frames` samples.
-    pub fn begin(&self, start: f64, frames: usize) {
+    pub(super) fn begin(&self, start: f64, frames: usize) {
         let mut collected = self.collected.claim_as_host();
         collected.start = start as AUEventSampleTime;
         collected.frames = frames;
@@ -238,7 +238,7 @@ impl Output {
 
     /// Forgets the system exclusive messages the unit started before it was reset, and the notes
     /// and pedals it held.
-    pub fn reset(&self) {
+    pub(super) fn reset(&self) {
         let mut collected = self.collected.claim_as_host();
         collected.partial.iter_mut().for_each(Partial::close);
         collected.ledger.clear();
@@ -246,7 +246,7 @@ impl Output {
 
     /// Moves the block's events into `into` in offset order, keeping the unit's order at equal
     /// offsets.
-    pub fn take(&self, into: &mut Events) {
+    pub(super) fn take(&self, into: &mut Events) {
         let mut collected = self.collected.claim_as_host();
         for event in &collected.events {
             // The events fit one block's budget, which `into` has room for.
@@ -257,7 +257,7 @@ impl Output {
     }
 
     /// Messages the blocks' room could not take, since the last call.
-    pub fn take_refused(&self) -> u64 {
+    pub(super) fn take_refused(&self) -> u64 {
         std::mem::take(&mut self.collected.claim_as_host().refused)
     }
 }

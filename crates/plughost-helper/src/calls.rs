@@ -11,13 +11,13 @@ use plughost_core::ipc::shared::{Activity, Caller};
 pub(crate) struct Calls(Option<Arc<Activity>>);
 
 impl Calls {
-    pub fn new(activity: Activity) -> Self {
+    pub(crate) fn new(activity: Activity) -> Self {
         Self(Some(Arc::new(activity)))
     }
 
     /// Marks `caller` as calling into the plugin in `slot` until the returned guard drops, which
     /// restores the enclosing call's slot.
-    pub fn enter(&self, caller: Caller, slot: usize) -> Call<'_> {
+    pub(crate) fn enter(&self, caller: Caller, slot: usize) -> Call<'_> {
         let activity = self.0.as_deref();
         let enclosing = activity.and_then(|activity| {
             let enclosing = activity.slot(caller);

@@ -62,7 +62,7 @@ impl Class for OutputEventList {
     type Interfaces = (IEventList,);
 }
 impl OutputEventList {
-    pub fn new() -> Result<Self, Vst3Error> {
+    pub(crate) fn new() -> Result<Self, Vst3Error> {
         // Room for twice the notes it follows, so that it does not grow on the processing thread
         // after notes come and go.
         let mut sounding = HashMap::new();
@@ -82,7 +82,7 @@ impl OutputEventList {
     /// Moves the events added since the last call into `into` in offset order, keeping the
     /// plugin's order at equal offsets; events at or after the end of the block of `frames` land
     /// on its last frame.
-    pub fn take(&self, into: &mut Events, frames: usize) {
+    pub(crate) fn take(&self, into: &mut Events, frames: usize) {
         let mut output = self.output.claim_as_host();
         let last = frames.saturating_sub(1);
         for event in &output.events {
@@ -93,24 +93,24 @@ impl OutputEventList {
         into.sort_by_offset();
     }
     /// Drops the events of a block that failed.
-    pub fn discard(&self) {
+    pub(crate) fn discard(&self) {
         self.output.claim_as_host().events.clear();
     }
     /// Forgets the plugin's notes and pedals, which a reset ended.
-    pub fn forget_notes(&self) {
+    pub(crate) fn forget_notes(&self) {
         let mut output = self.output.claim_as_host();
         output.sounding.clear();
         output.ledger.clear();
     }
     /// Events the blocks' room could not take, since the last call.
-    pub fn take_refused(&self) -> u64 {
+    pub(crate) fn take_refused(&self) -> u64 {
         std::mem::take(&mut self.output.claim_as_host().refused)
     }
     /// Events that had no portable form, since the last call.
-    pub fn take_unconvertible(&self) -> u64 {
+    pub(crate) fn take_unconvertible(&self) -> u64 {
         std::mem::take(&mut self.output.claim_as_host().unconvertible)
     }
-    pub fn ptr(list: &ComWrapper<Self>) -> *mut IEventList {
+    pub(crate) fn ptr(list: &ComWrapper<Self>) -> *mut IEventList {
         list.as_com_ref::<IEventList>()
             .map_or(std::ptr::null_mut(), |l| l.as_ptr())
     }

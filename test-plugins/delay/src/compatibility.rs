@@ -7,15 +7,15 @@ use vst3::Steinberg::{IPluginCompatibility, IPluginCompatibilityTrait};
 
 /// The classes the variant replaces, by the words of their class IDs: as a VST2 plugin's ID reads
 /// as a VST3 class ID, and an earlier VST3 class.
-pub const OLD_CLASSES: [[u32; 4]; 2] = [
+pub(crate) const OLD_CLASSES: [[u32; 4]; 2] = [
     [0x56535432, 0x706C6768, 0x64656C61, 0x79000000],
     [0x706C7567, 0x686F7374, 0x44656C61, 0x790000FF],
 ];
 /// The parameter of the first replaced class whose place the gain takes.
-pub const OLD_GAIN: ParamID = 7;
+pub(crate) const OLD_GAIN: ParamID = 7;
 
 /// The compatibility class's ID.
-pub fn class_id() -> TUID {
+pub(crate) fn class_id() -> TUID {
     uid(0x706C7567, 0x686F7374, 0x436F6D70, variant().id())
 }
 
@@ -25,7 +25,7 @@ fn text([a, b, c, d]: [u32; 4]) -> String {
 }
 
 /// The variant's compatibility class: it lists the classes the audio class replaces.
-pub struct Compatibility;
+pub(crate) struct Compatibility;
 
 impl Class for Compatibility {
     type Interfaces = (IPluginCompatibility,);

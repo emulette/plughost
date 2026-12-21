@@ -18,32 +18,32 @@ use crate::folder::{self, described, told};
 /// A saved chain's `chain.json`: what the management API's confirmation answered when its states were stored.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SavedChain {
+pub(crate) struct SavedChain {
     pub states: Vec<SavedSlot>,
     pub stereo_from: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct SavedSlot {
+pub(crate) struct SavedSlot {
     pub plugin: PluginId,
     pub bypass: bool,
 }
 
 /// What a render wrote, and the files it did not.
 #[derive(Debug, Default, Serialize)]
-pub struct Rendered {
+pub(crate) struct Rendered {
     pub rendered: Vec<String>,
     pub failed: Vec<Failed>,
 }
 
 #[derive(Debug, Serialize)]
-pub struct Failed {
+pub(crate) struct Failed {
     pub file: String,
     pub error: String,
 }
 
 /// What renders a saved chain.
-pub struct Renderer<'a> {
+pub(crate) struct Renderer<'a> {
     pub helper: &'a Path,
     pub host: &'a HostIdentity,
     pub plugins: &'a [ListedPlugin],
@@ -122,7 +122,12 @@ impl Renderer<'_> {
     }
 
     /// Renders every WAV file in `files` through the chain saved in `chain` into `into`.
-    pub fn render(&self, chain: &Path, files: &Path, into: &Path) -> Result<Rendered, String> {
+    pub(crate) fn render(
+        &self,
+        chain: &Path,
+        files: &Path,
+        into: &Path,
+    ) -> Result<Rendered, String> {
         let (slots, stereo_from) = self.slots(chain)?;
         fs::create_dir_all(into).map_err(|error| told(errors::NOT_WRITTEN, &error))?;
         let names = folder::wav_names(files).map_err(|error| told(errors::NOT_LISTED, &error))?;

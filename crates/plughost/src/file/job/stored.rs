@@ -274,7 +274,7 @@ fn syntax(error: &dyn std::fmt::Display) -> JobError {
     JobError::Syntax(error.to_string())
 }
 
-pub fn parse(text: &str, directory: &Path) -> Result<RenderJob, JobError> {
+pub(super) fn parse(text: &str, directory: &Path) -> Result<RenderJob, JobError> {
     let crate::document::Document(value) = json5::from_str(text).map_err(|error| syntax(&error))?;
     // A later schema is reported as such, before its new fields are refused as unknown.
     let schema = value

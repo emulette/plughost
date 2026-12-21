@@ -16,7 +16,7 @@ const AUDIO_UNIT_PREFIX: &str = "au:";
 
 /// A `.vst3`, `.clap`, or `.component` bundle, or `au:<class ID>`.
 #[derive(Clone, Debug)]
-pub enum Target {
+pub(crate) enum Target {
     Bundle(PathBuf),
     AudioUnit(String),
 }
@@ -42,14 +42,14 @@ impl fmt::Display for Target {
 }
 
 /// The classes found, or why scanning the bundle failed.
-pub enum Discovery {
+pub(crate) enum Discovery {
     Found(Vec<(PluginRef, PluginInfo)>),
     Failed(String),
 }
 
 /// How a bundle's scan meets a dialog its plugin shows.
 #[derive(Clone, Copy)]
-pub enum Dialogs {
+pub(crate) enum Dialogs {
     /// The helper comes to the front and waits for someone to answer it.
     Answered,
     /// The helper stays in the background, and the scan fails when it stalls.
@@ -58,7 +58,7 @@ pub enum Dialogs {
 
 /// Scans the target in a helper, without a scan cache, and keeps the class `class_id` alone when
 /// one is given.
-pub fn discover(
+pub(crate) fn discover(
     helper: &Path,
     target: &Target,
     class_id: Option<&str>,

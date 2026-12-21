@@ -93,7 +93,7 @@ pub(crate) struct Mpe {
 }
 
 impl Mpe {
-    pub fn new() -> Mpe {
+    pub(crate) fn new() -> Mpe {
         Mpe {
             lower: Zone::new(15),
             upper: Zone::new(0),
@@ -142,7 +142,7 @@ impl Mpe {
 
     /// Adds to `out` what `event` becomes, and returns whether it became that; an event it does
     /// not take goes on as it is. `gestures` are each channel's on the event's bus.
-    pub fn convert(
+    pub(crate) fn convert(
         &mut self,
         event: &Event<'_>,
         gestures: &[Gestures; CHANNELS],
@@ -391,7 +391,7 @@ pub(crate) const MAX_EXPANSION: usize = CHANNELS * KEYS;
 
 impl MpeInput {
     /// MPE for event buses with `gestures`, on or off.
-    pub fn new(gestures: Vec<[Gestures; CHANNELS]>, on: bool) -> MpeInput {
+    pub(crate) fn new(gestures: Vec<[Gestures; CHANNELS]>, on: bool) -> MpeInput {
         let state = vec![Mpe::new(); gestures.len()];
         MpeInput {
             on,
@@ -405,20 +405,20 @@ impl MpeInput {
     /// Maps the gestures anew, as a plugin that changed its note expressions asks; MPE goes on
     /// from where it is.
     #[cfg(feature = "vst3")]
-    pub fn set_gestures(&mut self, gestures: Vec<[Gestures; CHANNELS]>) {
+    pub(crate) fn set_gestures(&mut self, gestures: Vec<[Gestures; CHANNELS]>) {
         if gestures.len() == self.gestures.len() {
             self.gestures = gestures;
         }
     }
 
     /// Turns MPE on or off, from the state before any message.
-    pub fn set(&mut self, on: bool) {
+    pub(crate) fn set(&mut self, on: bool) {
         self.on = on;
         self.state.fill(Mpe::new());
     }
 
     /// Starts staging a block.
-    pub fn begin(&mut self) {
+    pub(crate) fn begin(&mut self) {
         self.ready = self.on;
         if self.on {
             self.staged.clone_from_slice(&self.state);
@@ -426,7 +426,7 @@ impl MpeInput {
     }
 
     /// As [`Mpe::convert`] for the staged block, for an event on a bus the plugin has.
-    pub fn convert(&mut self, event: &Event<'_>, out: &mut Vec<Event<'static>>) -> bool {
+    pub(crate) fn convert(&mut self, event: &Event<'_>, out: &mut Vec<Event<'static>>) -> bool {
         if !self.on {
             return false;
         }
@@ -437,26 +437,26 @@ impl MpeInput {
     }
 
     /// The staged block went to the plugin.
-    pub fn commit(&mut self) {
+    pub(crate) fn commit(&mut self) {
         if std::mem::take(&mut self.ready) {
             std::mem::swap(&mut self.state, &mut self.staged);
         }
     }
 
     /// The zones of each bus.
-    pub fn zones(&self) -> Vec<[CarriedZone; 2]> {
+    pub(crate) fn zones(&self) -> Vec<[CarriedZone; 2]> {
         self.state.iter().map(Mpe::zones).collect()
     }
 
     /// Sets the zones of the buses `zones` has, as another instance's [`MpeInput::zones`].
-    pub fn set_zones(&mut self, zones: &[[CarriedZone; 2]]) {
+    pub(crate) fn set_zones(&mut self, zones: &[[CarriedZone; 2]]) {
         for (mpe, &zones) in self.state.iter_mut().zip(zones) {
             mpe.set_zones(zones);
         }
     }
 
     /// The plugin was reset: its notes ended.
-    pub fn end_notes(&mut self) {
+    pub(crate) fn end_notes(&mut self) {
         for mpe in &mut self.state {
             mpe.ids = [[0; KEYS]; CHANNELS];
         }

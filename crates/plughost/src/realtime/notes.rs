@@ -39,7 +39,7 @@ pub(crate) struct Notes {
 }
 
 impl Notes {
-    pub fn new() -> Notes {
+    pub(super) fn new() -> Notes {
         Notes {
             held: Vec::with_capacity(CAPACITY),
             keys: vec![0; CHANNELS * KEYS],
@@ -50,7 +50,7 @@ impl Notes {
     /// Follows the note ons and offs among the `events` that `slot` sent. A note off or choke with
     /// an ID ends the note with that ID; one without, as a MIDI note off, ends every note on its
     /// slot, port, channel and key.
-    pub fn record(&mut self, slot: usize, events: &Events) {
+    pub(super) fn record(&mut self, slot: usize, events: &Events) {
         for event in events {
             let at = (slot, event.port);
             match event.data {
@@ -77,7 +77,7 @@ impl Notes {
     /// Appends a note off at offset 0 for each note `slot` holds to `events` while the room they
     /// have reserved lasts, and forgets them. Returns how many note offs could not be sent for
     /// want of that room.
-    pub fn end(&mut self, slot: usize, events: &mut Events) -> u64 {
+    pub(super) fn end(&mut self, slot: usize, events: &mut Events) -> u64 {
         let mut dropped = 0;
         let keys = &mut self.keys;
         self.held.retain(|held| {
@@ -102,7 +102,7 @@ impl Notes {
 
     /// Forgets every note left and returns one for each note on the table had no room for, whose
     /// note off cannot be sent.
-    pub fn forget(&mut self) -> u64 {
+    pub(super) fn forget(&mut self) -> u64 {
         self.held.clear();
         self.keys.fill(0);
         std::mem::take(&mut self.unrecorded)

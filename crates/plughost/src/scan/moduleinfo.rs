@@ -10,7 +10,7 @@ const AUDIO_MODULE_CLASS: &str = "Audio Module Class";
 /// The longest module info read: SDK-generated files take a few kilobytes.
 const MAX_MODULE_INFO_BYTES: usize = 16 << 20;
 
-pub fn read(bundle: &Path) -> Option<Vec<PluginInfo>> {
+pub(super) fn read(bundle: &Path) -> Option<Vec<PluginInfo>> {
     parse(&text(bundle)?)
 }
 

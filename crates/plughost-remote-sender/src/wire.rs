@@ -9,13 +9,13 @@ use serde::Serialize;
 /// tells: a viewer of another version leaves. It changes with any change either side of the version before could not
 /// read. Every version keeps `hello` the first message, with its `t` and a top-level `protocol`, which a viewer reads
 /// before the rest. A change to signaling fails before `hello` and is not told by it.
-pub const PROTOCOL: u32 = 2;
+pub(crate) const PROTOCOL: u32 = 2;
 
 /// A message to a viewer.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "t", rename_all = "kebab-case")]
-pub enum ToViewer {
+pub(crate) enum ToViewer {
     /// What a joining viewer gets first, and one that fell behind gets again: the session, its chain, its region, how
     /// many encoded pixels a region point takes, and how long the session lives without anything a person did. The
     /// state that follows it replaces what the viewer held.
@@ -139,7 +139,7 @@ pub enum ToViewer {
 
 impl ToViewer {
     /// The message as the text the `control` channel carries.
-    pub fn to_text(&self) -> String {
+    pub(crate) fn to_text(&self) -> String {
         // Every field is a string, a number, a bool or a list or struct of them, which always serialize.
         serde_json::to_string(self).expect("a message to a viewer always serializes")
     }
@@ -150,7 +150,7 @@ impl ToViewer {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, schemars(rename = "ChainInfo"))]
-pub struct ChainTold {
+pub(crate) struct ChainTold {
     /// Each slot's plugin title, in slot order.
     pub plugins: Vec<String>,
     /// Whether each slot is off.
@@ -174,7 +174,7 @@ pub struct ChainTold {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[cfg_attr(test, schemars(rename = "WindowInfo"))]
-pub struct WindowTold {
+pub(crate) struct WindowTold {
     /// The window's number, which stays the same while the window exists.
     pub id: u64,
     pub kind: WindowKindTold,
@@ -196,7 +196,7 @@ pub struct WindowTold {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(test, schemars(rename = "WindowKind"))]
-pub enum WindowKindTold {
+pub(crate) enum WindowKindTold {
     /// The editor's own window.
     Editor,
     /// An AppKit menu.
@@ -214,7 +214,7 @@ pub enum WindowKindTold {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(untagged)]
 #[cfg_attr(test, schemars(rename = "Cursor"))]
-pub enum CursorTold {
+pub(crate) enum CursorTold {
     Named(&'static str),
     Image {
         /// The PNG, in base64.
@@ -232,7 +232,7 @@ pub enum CursorTold {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[cfg_attr(test, schemars(rename = "MenuItem"))]
-pub struct MenuItemTold {
+pub(crate) struct MenuItemTold {
     /// Its place among all its menu's items, hidden ones included: `menu-choose` names items by it, as titles may be
     /// empty or repeat.
     pub index: usize,
@@ -250,7 +250,7 @@ pub struct MenuItemTold {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(test, schemars(rename = "MenuItemState"))]
-pub enum MenuItemStateTold {
+pub(crate) enum MenuItemStateTold {
     /// No mark.
     Off,
     /// A check mark.
@@ -263,7 +263,7 @@ pub enum MenuItemStateTold {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[cfg_attr(test, schemars(rename = "PanelInfo"))]
-pub struct PanelTold {
+pub(crate) struct PanelTold {
     /// The panel's number, which `panel-answer` names it by.
     pub panel: u64,
     pub kind: PanelKindTold,
@@ -290,7 +290,7 @@ pub struct PanelTold {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(test, schemars(rename = "PanelKind"))]
-pub enum PanelKindTold {
+pub(crate) enum PanelKindTold {
     /// It opens files or folders.
     Open,
     /// It saves a file.
@@ -301,7 +301,7 @@ pub enum PanelKindTold {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum EndReason {
+pub(crate) enum EndReason {
     /// No one did anything in the session for its idle limit.
     Idle,
     /// The application closed it.
@@ -316,7 +316,7 @@ pub enum EndReason {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum WarningCode {
+pub(crate) enum WarningCode {
     /// A change a plugin refused was not undone.
     NotUndone,
     /// The preview did not start again.
@@ -335,7 +335,7 @@ pub enum WarningCode {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[cfg_attr(test, schemars(rename = "TransportInfo"))]
-pub struct TransportTold {
+pub(crate) struct TransportTold {
     /// The file playing, of the `files` the preview may play.
     pub file: usize,
     /// The application's ID of the file.

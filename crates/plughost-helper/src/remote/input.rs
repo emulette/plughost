@@ -206,7 +206,7 @@ fn dequeued(event: &NSEvent) {
 
 /// Installs the source on the main run loop and the helper's mouse. Call it on the main thread
 /// before a session starts.
-pub fn install(mtm: MainThreadMarker) {
+pub(crate) fn install(mtm: MainThreadMarker) {
     mouse::install(mtm, handed, dequeued);
     menu::install(mtm);
     panel::install(mtm);
@@ -247,7 +247,7 @@ fn wake() {
 /// Queues `command` from the reader thread. A move without a button change replaces a move
 /// still waiting before it, and a relative move adds to one waiting before it. A full queue drops
 /// its oldest move or wheel command, or else its oldest command, never a session's start or end.
-pub fn receive(mut command: Command) {
+pub(crate) fn receive(mut command: Command) {
     {
         let mut queue = queue();
         let replaces = match (&command, queue.back()) {
@@ -308,19 +308,19 @@ pub fn receive(mut command: Command) {
 }
 
 /// Queues the end of the session from the reader thread: what it holds is released.
-pub fn ended() {
+pub(crate) fn ended() {
     queue().push_back(Queued::Ended);
     wake();
 }
 
 /// Queues the replacement of the session by a new one from the reader thread.
-pub fn replaced() {
+pub(crate) fn replaced() {
     queue().push_back(Queued::Replaced);
     wake();
 }
 
 /// Queues the start of a session: it is told the current state.
-pub fn started(menu_timeout: std::time::Duration) {
+pub(crate) fn started(menu_timeout: std::time::Duration) {
     queue().push_back(Queued::Started(menu_timeout));
     wake();
 }

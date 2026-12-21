@@ -4,7 +4,7 @@
 
 /// Which variant a copy of the binary plays.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Variant {
+pub(crate) enum Variant {
     /// The working plugin.
     Delay,
     /// Crashes as it processes.
@@ -116,7 +116,7 @@ pub enum Variant {
 
 /// The formats in which the build scripts make a variant's bundles.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Bundles {
+pub(crate) enum Bundles {
     Vst3AndClap,
     /// The variant changes only the CLAP side, so a VST3 bundle would be the working plugin again.
     Clap,
@@ -126,7 +126,7 @@ pub enum Bundles {
 /// variant. The build scripts copy the binary under each module name in its formats, read from this
 /// table: keep each name a string literal on a line of its own, and its formats on the line after
 /// its plugin name.
-pub const VARIANTS: [(Variant, &str, u32, &str, Bundles); 49] = [
+pub(crate) const VARIANTS: [(Variant, &str, u32, &str, Bundles); 49] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -474,7 +474,7 @@ pub const VARIANTS: [(Variant, &str, u32, &str, Bundles); 49] = [
 
 impl Variant {
     /// The variant whose module is named `module`, without its extension.
-    pub fn of_module(module: &str) -> Option<Variant> {
+    pub(crate) fn of_module(module: &str) -> Option<Variant> {
         VARIANTS
             .iter()
             .find(|entry| entry.1 == module)
@@ -487,16 +487,16 @@ impl Variant {
 
     /// The class number, the last 32 bits of the VST3 class ID and the hexadecimal end of the
     /// CLAP plugin ID.
-    pub fn id(self) -> u32 {
+    pub(crate) fn id(self) -> u32 {
         self.entry().2
     }
 
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         self.entry().3
     }
 
     /// The CLAP plugin ID.
-    pub fn clap_id(self) -> String {
+    pub(crate) fn clap_id(self) -> String {
         format!("com.studio.plughost.test-delay.{:x}", self.id())
     }
 }

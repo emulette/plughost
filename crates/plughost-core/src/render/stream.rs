@@ -18,7 +18,7 @@ pub(super) struct Output<S> {
 
 impl<S: Sample> Output<S> {
     /// Starts a render with `channels` empty channels, keeping their storage.
-    pub fn start(&mut self, channels: usize, silence: Option<(f64, usize)>) {
+    pub(super) fn start(&mut self, channels: usize, silence: Option<(f64, usize)>) {
         for buffers in [&mut self.quiet, &mut self.ready] {
             buffers.resize_with(channels, Vec::new);
             buffers.iter_mut().for_each(Vec::clear);
@@ -31,7 +31,7 @@ impl<S: Sample> Output<S> {
 
     /// Returns the frame of `block` at which the silence hold elapsed, after which the render
     /// ends. `start` is the raw processing offset; frames before `skip` are dropped.
-    pub fn accept(
+    pub(super) fn accept(
         &mut self,
         block: &[Vec<S>],
         count: usize,
@@ -94,7 +94,7 @@ impl<S: Sample> Output<S> {
 
     /// Delivers the ready audio with `events` and `slot_events`, when any has something, and
     /// clears them.
-    pub fn deliver(
+    pub(super) fn deliver(
         &mut self,
         events: &mut Events,
         slot_events: &mut [Events],

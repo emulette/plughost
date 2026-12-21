@@ -105,7 +105,7 @@ impl Instance {
     }
 
     /// The audio buses. Call it while the processor does not process.
-    pub fn audio_buses(&self) -> Result<Vec<AudioBusInfo>, Vst3Error> {
+    pub(crate) fn audio_buses(&self) -> Result<Vec<AudioBusInfo>, Vst3Error> {
         let f32 = self.precision(int32(SymbolicSampleSizes_::kSample32));
         let f64 = self.precision(int32(SymbolicSampleSizes_::kSample64));
         let mut buses = Vec::new();
@@ -169,7 +169,10 @@ impl Instance {
         Ok(buses)
     }
 
-    pub fn main_audio_config(&self, config: &ProcessConfig) -> Result<AudioConfig, Vst3Error> {
+    pub(crate) fn main_audio_config(
+        &self,
+        config: &ProcessConfig,
+    ) -> Result<AudioConfig, Vst3Error> {
         config.validate().map_err(Vst3Error::Input)?;
         let buses = self.audio_buses()?;
         let main = |dir, requested| -> Result<Vec<AudioBusConfig>, Vst3Error> {
@@ -200,7 +203,10 @@ impl Instance {
         .with_events(self.main_event_config()))
     }
 
-    pub fn negotiate_audio(&self, config: &AudioConfig) -> Result<Vec<AudioBusInfo>, Vst3Error> {
+    pub(crate) fn negotiate_audio(
+        &self,
+        config: &AudioConfig,
+    ) -> Result<Vec<AudioBusInfo>, Vst3Error> {
         let before = self.audio_buses()?;
         let requested = |dir| {
             if dir == AudioDirection::Input {

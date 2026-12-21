@@ -43,7 +43,7 @@ use midi::Ports;
 
 /// The schema of `run --json`'s output, counted apart from the other commands'
 /// schemas, and whether it keeps to it.
-pub const OUTPUT: Output = Output {
+pub(crate) const OUTPUT: Output = Output {
     schema: 2,
     stable: true,
 };
@@ -75,7 +75,7 @@ enum Wake {
 }
 
 #[derive(clap::Args)]
-pub struct Arguments {
+pub(crate) struct Arguments {
     /// A `.vst3`, `.clap`, or `.component` bundle, or `au:<class ID>` for a registered Audio Unit
     #[arg(required_unless_present = "chain")]
     target: Option<Target>,
@@ -169,7 +169,7 @@ enum Start {
 /// What a run did, as its JSON output says it; its lines for people say the same as it plays.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Ran {
+pub(crate) struct Ran {
     target: String,
     class: Class,
     /// The classes the target has, of which the run played the first; 1 with `--class`.
@@ -279,7 +279,11 @@ fn chain_error(error: &plughost::Error) -> ToolError {
     clippy::disallowed_methods,
     reason = "with --json, the lines for people go to standard error"
 )]
-pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
+pub(crate) fn run(
+    helper: &Path,
+    arguments: &Arguments,
+    out: &mut dyn Write,
+) -> Result<Exit, ToolError> {
     // With `--json`, `out` holds the JSON alone.
     let mut stderr = std::io::stderr();
     let people: &mut dyn Write = if arguments.json {

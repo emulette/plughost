@@ -22,12 +22,12 @@ pub(crate) struct AudioCalls(Option<Arc<dyn AudioThread>>);
 
 #[cfg(any(feature = "vst3", feature = "clap"))]
 impl AudioCalls {
-    pub fn new(thread: Arc<dyn AudioThread>) -> AudioCalls {
+    pub(crate) fn new(thread: Arc<dyn AudioThread>) -> AudioCalls {
         AudioCalls(Some(thread))
     }
 
     /// Runs `call` on the audio thread and returns its result.
-    pub fn run<R: Send>(&self, call: impl FnOnce() -> R + Send) -> R {
+    pub(crate) fn run<R: Send>(&self, call: impl FnOnce() -> R + Send) -> R {
         let Some(thread) = &self.0 else {
             return call();
         };

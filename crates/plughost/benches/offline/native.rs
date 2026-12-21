@@ -8,21 +8,21 @@ use crate::cases::Case;
 use crate::errors::{self, BenchError, Result};
 use crate::lifecycle::{self, Lifecycle, StateCost};
 
-pub struct Direct {
+pub(crate) struct Direct {
     case: Case,
     processors: Vec<Box<dyn BlockProcessor>>,
     buffers: [Vec<Vec<f32>>; 2],
     changes: Vec<ParameterChange>,
 }
 
-pub struct Prepared {
+pub(crate) struct Prepared {
     pub owners: Vec<Box<dyn HostedPlugin>>,
     pub processor: Direct,
     pub lifecycle: Lifecycle,
 }
 
 /// Keep the owners on the loading thread until the worker has returned and dropped its handles.
-pub fn prepare(case: Case, plugin: &PluginRef) -> Result<Prepared> {
+pub(crate) fn prepare(case: Case, plugin: &PluginRef) -> Result<Prepared> {
     let (mut owners, load) = lifecycle::timed(|| {
         (0..case.plugins)
             // SAFETY: the benchmark loads only the repository's fixture plugins.

@@ -112,11 +112,11 @@ pub(super) struct Work<'a> {
     aborted: Option<&'a AtomicBool>,
 }
 impl<'a> Work<'a> {
-    pub fn abort_on(mut self, aborted: &'a AtomicBool) -> Self {
+    pub(super) fn abort_on(mut self, aborted: &'a AtomicBool) -> Self {
         self.aborted = Some(aborted);
         self
     }
-    pub fn stopped(&self) -> Option<ScanOutcome> {
+    pub(super) fn stopped(&self) -> Option<ScanOutcome> {
         if self.control.is_cancelled()
             || self
                 .aborted
@@ -131,12 +131,12 @@ impl<'a> Work<'a> {
     }
     /// The outcome of the stop a controlled helper call saw through [`Self::stopped`]. The flags
     /// it reads are only ever set, so the stop is still there.
-    pub fn stop_seen(&self) -> ScanOutcome {
+    pub(super) fn stop_seen(&self) -> ScanOutcome {
         let outcome = self.stopped();
         debug_assert!(outcome.is_some(), "a stop seen is still there");
         outcome.unwrap_or(ScanOutcome::Cancelled)
     }
-    pub fn stage(&self, stage: ScanStage) -> Option<ScanOutcome> {
+    pub(super) fn stage(&self, stage: ScanStage) -> Option<ScanOutcome> {
         if let Some(outcome) = self.stopped() {
             return Some(outcome);
         }

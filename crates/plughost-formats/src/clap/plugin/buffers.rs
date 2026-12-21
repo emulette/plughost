@@ -11,7 +11,7 @@ pub(super) enum AudioBuffers {
     F64(Buffers<f64>),
 }
 impl AudioBuffers {
-    pub fn new(
+    pub(super) fn new(
         buses: &[AudioBusInfo],
         format: SampleFormat,
         frames: usize,
@@ -26,7 +26,7 @@ impl AudioBuffers {
             }
         })
     }
-    pub fn typed<S: Sample>(&mut self) -> Result<&mut Buffers<S>, ClapError> {
+    pub(super) fn typed<S: Sample>(&mut self) -> Result<&mut Buffers<S>, ClapError> {
         let storage: &mut dyn Any = match self {
             Self::F32(storage) => storage,
             Self::F64(storage) => storage,
@@ -35,7 +35,7 @@ impl AudioBuffers {
             plughost_core::InputError::AudioSampleFormat,
         ))
     }
-    pub fn active_channels(&self) -> (usize, usize) {
+    pub(super) fn active_channels(&self) -> (usize, usize) {
         match self {
             Self::F32(storage) => (
                 storage.inputs.active_channels,
@@ -132,7 +132,7 @@ impl<S: Sample> NativeBuffers<S> {
         })
     }
     /// Reset the current block, including native-writable metadata and inactive f32 storage.
-    pub fn begin(&mut self, frames: usize) {
+    pub(super) fn begin(&mut self, frames: usize) {
         for (port, raw) in self.ports.iter_mut().zip(&mut self.raw) {
             for (samples, pointer) in port.samples.iter_mut().zip(&mut port.pointers) {
                 samples.resize(frames, S::default());
@@ -166,7 +166,7 @@ impl<S: Sample> NativeBuffers<S> {
             };
         }
     }
-    pub fn copy_input(&mut self, input: &[&[S]], main: Option<usize>, all: bool) {
+    pub(super) fn copy_input(&mut self, input: &[&[S]], main: Option<usize>, all: bool) {
         let mut offset = 0;
         for (index, port) in self.ports.iter_mut().enumerate() {
             if (all && port.active) || (!all && main == Some(index)) {
@@ -179,7 +179,7 @@ impl<S: Sample> NativeBuffers<S> {
             }
         }
     }
-    pub fn copy_output(&self, output: &mut [&mut [S]], main: Option<usize>, all: bool) {
+    pub(super) fn copy_output(&self, output: &mut [&mut [S]], main: Option<usize>, all: bool) {
         let mut offset = 0;
         for (index, port) in self.ports.iter().enumerate() {
             if (all && port.active) || (!all && main == Some(index)) {

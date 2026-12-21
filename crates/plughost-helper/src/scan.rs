@@ -11,7 +11,7 @@ use plughost_formats::vst3::Module;
 
 use crate::Responder;
 
-pub fn scan(bundle: &Path, host: &HostIdentity, responder: &Responder) -> io::Result<()> {
+pub(crate) fn scan(bundle: &Path, host: &HostIdentity, responder: &Responder) -> io::Result<()> {
     let has_extension = |name: &str| {
         bundle
             .extension()
@@ -92,7 +92,7 @@ fn scan_audio_units(_: &Path, responder: &Responder) -> io::Result<()> {
 }
 
 /// Reports the Audio Units in the system registry. Reading the registry loads no plugin code.
-pub fn list_audio_units(responder: &Responder) -> io::Result<()> {
+pub(crate) fn list_audio_units(responder: &Responder) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     for class in plughost_formats::au::components() {
         responder.send(&Response::Class(class))?;

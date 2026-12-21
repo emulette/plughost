@@ -56,7 +56,7 @@ impl IceServer {
 }
 
 /// The configured provider, ready to give ICE servers.
-pub enum Ice {
+pub(crate) enum Ice {
     None,
     Static(Vec<IceServer>),
     SharedSecret {
@@ -69,7 +69,7 @@ pub enum Ice {
 
 impl Ice {
     /// The provider `provider` names.
-    pub fn new(provider: &IceProvider) -> Result<Self, SenderError> {
+    pub(crate) fn new(provider: &IceProvider) -> Result<Self, SenderError> {
         Ok(match provider {
             IceProvider::None => Self::None,
             IceProvider::Static(servers) => Self::Static(servers.clone()),
@@ -87,7 +87,7 @@ impl Ice {
     }
 
     /// ICE servers for one connection.
-    pub async fn ice_servers(&self) -> Result<Vec<IceServer>, TurnError> {
+    pub(crate) async fn ice_servers(&self) -> Result<Vec<IceServer>, TurnError> {
         match self {
             Self::None => Ok(Vec::new()),
             Self::Static(servers) => Ok(servers.clone()),
@@ -113,7 +113,7 @@ fn shared_secret(urls: &[String], key: &hmac::Key, expiry: u64) -> IceServer {
 }
 
 /// Cloudflare Realtime TURN, which gives short-lived STUN and TURN credentials for a TURN key that stays here.
-pub struct Cloudflare {
+pub(crate) struct Cloudflare {
     key_id: String,
     api_token: String,
     client: reqwest::Client,

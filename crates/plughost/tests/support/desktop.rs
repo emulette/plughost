@@ -12,7 +12,7 @@ use plughost::Chain;
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> *const CFArray;
-    pub fn CGMainDisplayID() -> u32;
+    pub(crate) fn CGMainDisplayID() -> u32;
     fn CGDisplayBounds(display: u32) -> objc2_core_foundation::CGRect;
     fn CGEventCreate(source: *const std::ffi::c_void) -> *mut std::ffi::c_void;
     fn CGEventGetLocation(event: *mut std::ffi::c_void) -> objc2_core_foundation::CGPoint;
@@ -31,7 +31,7 @@ unsafe extern "C" {
 }
 
 /// Where the machine's cursor is, in the window server's global points.
-pub fn cursor() -> (f64, f64) {
+pub(crate) fn cursor() -> (f64, f64) {
     // SAFETY: an event made from no source is released once read.
     unsafe {
         let event = CGEventCreate(std::ptr::null());
@@ -43,7 +43,7 @@ pub fn cursor() -> (f64, f64) {
 
 /// Moves the machine's cursor to `(x, y)` global points as its mouse would, through the HID
 /// level, and waits until it is there. Posting there needs accessibility access.
-pub fn move_machine_cursor(x: f64, y: f64) {
+pub(crate) fn move_machine_cursor(x: f64, y: f64) {
     const MOUSE_MOVED: u32 = 5;
     const HID_EVENT_TAP: u32 = 0;
     // SAFETY: the event is released once posted.
@@ -73,7 +73,7 @@ pub fn move_machine_cursor(x: f64, y: f64) {
 
 /// The display remote editor tests use: `PLUGHOST_TEST_DISPLAY`, a virtual display's identifier
 /// for instance, or the main display.
-pub fn test_display() -> u32 {
+pub(crate) fn test_display() -> u32 {
     std::env::var("PLUGHOST_TEST_DISPLAY")
         .ok()
         .and_then(|display| display.parse().ok())
@@ -82,14 +82,14 @@ pub fn test_display() -> u32 {
 }
 
 /// The display's top-left corner in the window server's global points.
-pub fn display_origin(display: u32) -> (f64, f64) {
+pub(crate) fn display_origin(display: u32) -> (f64, f64) {
     // SAFETY: CGDisplayBounds takes a display ID by value.
     let bounds = unsafe { CGDisplayBounds(display) };
     (bounds.origin.x, bounds.origin.y)
 }
 
 /// The display's size in points.
-pub fn display_size(display: u32) -> (f64, f64) {
+pub(crate) fn display_size(display: u32) -> (f64, f64) {
     // SAFETY: CGDisplayBounds takes a display ID by value.
     let bounds = unsafe { CGDisplayBounds(display) };
     (bounds.size.width, bounds.size.height)
@@ -99,7 +99,7 @@ type Info = CFDictionary<CFString, CFType>;
 
 /// A window of the helper: its number, place, size and whether it is on screen.
 #[derive(Debug, PartialEq)]
-pub struct Window {
+pub(crate) struct Window {
     pub number: f64,
     pub x: f64,
     pub y: f64,
@@ -116,7 +116,7 @@ fn number(info: &Info, key: &'static str) -> Option<f64> {
 }
 
 /// The windows the window server lists for process `pid`, including hidden ones.
-pub fn windows(pid: u32) -> Vec<Window> {
+pub(crate) fn windows(pid: u32) -> Vec<Window> {
     // kCGWindowListOptionAll, relative to no window.
     // SAFETY: the window list is a new array the caller owns, released below.
     let Some(list) = NonNull::new(unsafe { CGWindowListCopyWindowInfo(0, 0) }.cast_mut()) else {
@@ -150,7 +150,7 @@ pub fn windows(pid: u32) -> Vec<Window> {
 }
 
 /// The processes of the windows on screen, front to back, keeping those of `pids` only.
-pub fn on_screen_owners(pids: &[u32]) -> Vec<u32> {
+pub(crate) fn on_screen_owners(pids: &[u32]) -> Vec<u32> {
     on_screen()
         .into_iter()
         .map(|(pid, _)| pid)
@@ -159,7 +159,7 @@ pub fn on_screen_owners(pids: &[u32]) -> Vec<u32> {
 }
 
 /// The numbers of the windows of `pid` on screen, front to back.
-pub fn on_screen_numbers(pid: u32) -> Vec<f64> {
+pub(crate) fn on_screen_numbers(pid: u32) -> Vec<f64> {
     on_screen()
         .into_iter()
         .filter(|(owner, _)| *owner == pid)
@@ -188,10 +188,10 @@ fn on_screen() -> Vec<(u32, f64)> {
 /// How long a check that something did not happen waits before it looks: the window server,
 /// Launch Services and the helper's event loop each act on a change a while after it, and none
 /// of them tells when nothing more is pending.
-pub const QUIET: Duration = Duration::from_millis(300);
+pub(crate) const QUIET: Duration = Duration::from_millis(300);
 
 /// Waits until `check` holds, with the chain's editor state polled so the helper serves requests.
-pub fn wait(chain: &mut Chain, mut check: impl FnMut(&mut Chain) -> bool, what: &str) {
+pub(crate) fn wait(chain: &mut Chain, mut check: impl FnMut(&mut Chain) -> bool, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !check(chain) {
         let pid = chain.helper_monitor().process_id();
@@ -213,7 +213,7 @@ pub fn wait(chain: &mut Chain, mut check: impl FnMut(&mut Chain) -> bool, what: 
 /// 5 opens a popup 250 points right of and 100 below the editor's top-left corner, 6 runs a
 /// dialog for eight seconds, 7 paints the window red, then green. Reading the parameters
 /// delivers the edit to an active plugin that gets no blocks.
-pub fn act(chain: &mut Chain, action: u8) {
+pub(crate) fn act(chain: &mut Chain, action: u8) {
     const EDITOR_WINDOW: u64 = 17;
     chain
         .set_parameter_text(0, EDITOR_WINDOW, &action.to_string())
@@ -222,7 +222,7 @@ pub fn act(chain: &mut Chain, action: u8) {
 }
 
 /// The editor variant's parameter value, plain.
-pub fn value(chain: &mut Chain, id: u64) -> f64 {
+pub(crate) fn value(chain: &mut Chain, id: u64) -> f64 {
     let (_, value) = chain
         .parameters(0)
         .unwrap()
@@ -235,7 +235,7 @@ pub fn value(chain: &mut Chain, id: u64) -> f64 {
 /// The frontmost application's process, as Launch Services has it now. `NSWorkspace` follows
 /// it through notifications on the main run loop, which a test's thread does not run, so it
 /// keeps telling the application that was in front first.
-pub fn frontmost() -> Option<i32> {
+pub(crate) fn frontmost() -> Option<i32> {
     let lsappinfo = |arguments: &[&str]| {
         std::process::Command::new("lsappinfo")
             .args(arguments)

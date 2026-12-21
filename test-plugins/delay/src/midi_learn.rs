@@ -16,14 +16,14 @@ use vst3::Steinberg::{int16, int32, kResultOk, tresult};
 use crate::{Delay, lock};
 
 /// A plugin's MIDI learn, or none.
-pub trait Learn: Default + Send + Sync + 'static {
+pub(crate) trait Learn: Default + Send + Sync + 'static {
     /// The controller state.
     fn saved(&self) -> Vec<u8>;
 }
 
 /// No MIDI learn.
 #[derive(Default)]
-pub struct NoLearn;
+pub(crate) struct NoLearn;
 
 impl Learn for NoLearn {
     fn saved(&self) -> Vec<u8> {
@@ -33,7 +33,7 @@ impl Learn for NoLearn {
 
 /// The controllers the host passed, as saved.
 #[derive(Default)]
-pub struct Learned(Mutex<Vec<u8>>);
+pub(crate) struct Learned(Mutex<Vec<u8>>);
 
 impl Learn for Learned {
     fn saved(&self) -> Vec<u8> {

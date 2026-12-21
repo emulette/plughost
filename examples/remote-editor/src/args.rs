@@ -13,7 +13,7 @@ const TURN_CREDENTIAL_VALID: Duration = Duration::from_secs(3600);
 /// it where others can reach it.
 #[derive(Debug, Parser)]
 #[command(version, group(ArgGroup::new("turn").args(["turn_url", "cloudflare_key_id"])))]
-pub struct Args {
+pub(crate) struct Args {
     /// The folder of the example's WAV files, saved chains, renders and plugin scan cache; by
     /// default target/remote-example in this repository.
     #[arg(long)]
@@ -108,7 +108,7 @@ fn stun_url(url: &str) -> Result<String, &'static str> {
 
 impl Args {
     /// Where the connections' peers get their ICE servers.
-    pub fn ice(&self) -> IceProvider {
+    pub(crate) fn ice(&self) -> IceProvider {
         if let (Some(key_id), Some(api_token)) = (&self.cloudflare_key_id, &self.cloudflare_token) {
             return IceProvider::Cloudflare(TurnKey {
                 key_id: key_id.clone(),

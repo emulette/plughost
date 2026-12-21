@@ -10,12 +10,12 @@ unsafe extern "C" {
 }
 
 /// Whether this process may record the screen.
-pub fn screen_recording() -> bool {
+pub(crate) fn screen_recording() -> bool {
     CGPreflightScreenCaptureAccess()
 }
 
 /// Whether this process is trusted for accessibility.
-pub fn accessibility() -> bool {
+pub(crate) fn accessibility() -> bool {
     // SAFETY: AXIsProcessTrusted takes no argument and only reads this process's trust.
     unsafe { AXIsProcessTrusted() }
 }

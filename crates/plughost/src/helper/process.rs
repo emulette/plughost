@@ -253,7 +253,7 @@ pub(super) struct Process {
 }
 
 impl Process {
-    pub fn spawn(command: &mut Command) -> io::Result<Self> {
+    pub(super) fn spawn(command: &mut Command) -> io::Result<Self> {
         scope::configure(command);
         let mut child = command.spawn()?;
         let scope = match scope::Scope::attach(&child) {
@@ -296,14 +296,14 @@ impl Process {
         })
     }
 
-    pub fn monitor(&self) -> HelperMonitor {
+    pub(super) fn monitor(&self) -> HelperMonitor {
         self.monitor.clone()
     }
-    pub fn canceller(&self) -> ChainCanceller {
+    pub(super) fn canceller(&self) -> ChainCanceller {
         ChainCanceller::with_helpers(vec![Arc::downgrade(&self.state)])
     }
     /// Has `canceller` end this helper when it cancels, at once if it already has.
-    pub fn cancel_with(&self, canceller: &ChainCanceller) {
+    pub(super) fn cancel_with(&self, canceller: &ChainCanceller) {
         let mut cancellation = canceller.shared.lock().unwrap_or_else(|e| e.into_inner());
         if cancellation.cancelled {
             drop(cancellation);
@@ -316,14 +316,14 @@ impl Process {
         }
     }
     #[cfg(target_os = "windows")]
-    pub fn id(&self) -> u32 {
+    pub(super) fn id(&self) -> u32 {
         self.monitor.pid
     }
-    pub fn try_wait(&self) -> io::Result<Option<ExitStatus>> {
+    pub(super) fn try_wait(&self) -> io::Result<Option<ExitStatus>> {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).poll()
     }
     /// Terminates the helper for `reason`, unless it already ended.
-    pub fn kill(&self, reason: FailureKind) -> io::Result<()> {
+    pub(super) fn kill(&self, reason: FailureKind) -> io::Result<()> {
         self.state
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -331,13 +331,13 @@ impl Process {
             .map(|_| ())
     }
     /// Records `reason` for an exit plughost asked the helper for, as by `Shutdown`.
-    pub fn expect_exit(&self, reason: FailureKind) {
+    pub(super) fn expect_exit(&self, reason: FailureKind) {
         self.state
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .expect(reason);
     }
-    pub fn with_child<T>(&self, f: impl FnOnce(&Child) -> T) -> T {
+    pub(super) fn with_child<T>(&self, f: impl FnOnce(&Child) -> T) -> T {
         f(&self.state.lock().unwrap_or_else(|e| e.into_inner()).child)
     }
 }

@@ -14,7 +14,7 @@ use crate::locks;
 
 /// The admissions not taken yet, by their token's SHA-256, so finding one compares digests, not what the viewer sent.
 #[derive(Default)]
-pub struct Tokens {
+pub(crate) struct Tokens {
     admissions: Mutex<HashMap<[u8; 32], Admission>>,
 }
 
@@ -37,7 +37,7 @@ impl Admission {
 
 /// What a token admits to: a session, through the ICE servers its viewer was given, which the sender's peer takes too.
 #[derive(Debug, PartialEq)]
-pub struct Admitted {
+pub(crate) struct Admitted {
     pub session: u64,
     pub ice_servers: Vec<IceServer>,
 }
@@ -45,7 +45,7 @@ pub struct Admitted {
 impl Tokens {
     /// A token that admits one offer to `session`, through `ice_servers`, for `valid` from now; none when the system
     /// gives no random bytes.
-    pub fn issue(
+    pub(crate) fn issue(
         &self,
         session: u64,
         valid: Duration,
@@ -72,7 +72,7 @@ impl Tokens {
     }
 
     /// What the token admits to, if this sender issued it, it has not expired and it was not taken before.
-    pub fn take(&self, token: &str) -> Option<Admitted> {
+    pub(crate) fn take(&self, token: &str) -> Option<Admitted> {
         let admission = locks::lock(&self.admissions).remove(&digest(token))?;
         admission
             .holds(Instant::now())

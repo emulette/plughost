@@ -13,7 +13,7 @@ use clack_plugin::prelude::*;
 
 use crate::clap::MainThread;
 
-pub struct Timers {
+pub(crate) struct Timers {
     first: TimerId,
     /// The second timer, until the first one removes it.
     second: Cell<Option<TimerId>>,
@@ -22,7 +22,7 @@ pub struct Timers {
 }
 
 impl Timers {
-    pub fn register(host: &HostMainThreadHandle) -> Option<Timers> {
+    pub(crate) fn register(host: &HostMainThreadHandle) -> Option<Timers> {
         let timer = host.get_extension::<HostTimer>()?;
         let first = timer.register_timer(host, 1).ok()?;
         let second = timer.register_timer(host, 1).ok()?;

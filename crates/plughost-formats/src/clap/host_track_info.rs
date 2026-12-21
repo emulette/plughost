@@ -21,7 +21,7 @@ use super::host::Host;
 
 /// Registers the host's track info extension; never made from a plugin's.
 #[derive(Clone, Copy)]
-pub struct HostTrackInfo;
+pub(super) struct HostTrackInfo;
 
 // SAFETY: the identifiers name the extension `IMPLEMENTATION` implements, on the host's side.
 unsafe impl Extension for HostTrackInfo {

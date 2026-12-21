@@ -8,37 +8,37 @@ use super::session::{
 };
 use crate::report::Status;
 
-pub const RATES: [f64; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
-pub const RATE: f64 = 48_000.0;
+pub(super) const RATES: [f64; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
+pub(super) const RATE: f64 = 48_000.0;
 
-pub struct Outcome {
+pub(super) struct Outcome {
     pub status: Status,
     pub detail: String,
 }
 
 impl Outcome {
-    pub fn passed(detail: String) -> Outcome {
+    pub(super) fn passed(detail: String) -> Outcome {
         Outcome {
             status: Status::Passed,
             detail,
         }
     }
 
-    pub fn warning(detail: String) -> Outcome {
+    pub(super) fn warning(detail: String) -> Outcome {
         Outcome {
             status: Status::Warning,
             detail,
         }
     }
 
-    pub fn failed(detail: String) -> Outcome {
+    pub(super) fn failed(detail: String) -> Outcome {
         Outcome {
             status: Status::Failed,
             detail,
         }
     }
 
-    pub fn skipped(detail: String) -> Outcome {
+    pub(super) fn skipped(detail: String) -> Outcome {
         Outcome {
             status: Status::Skipped,
             detail,
@@ -46,7 +46,7 @@ impl Outcome {
     }
 }
 
-pub fn tail(tail: Tail) -> String {
+pub(super) fn tail(tail: Tail) -> String {
     match tail {
         Tail::Samples(samples) => format!("{samples} samples"),
         Tail::Infinite => "infinite".to_owned(),
@@ -54,14 +54,14 @@ pub fn tail(tail: Tail) -> String {
     }
 }
 
-pub fn load(session: &mut Session) -> Result<Outcome, ItemError> {
+pub(super) fn load(session: &mut Session) -> Result<Outcome, ItemError> {
     let (input, output) = session.load()?;
     Ok(Outcome::passed(format!(
         "main buses {input:?} in, {output:?} out"
     )))
 }
 
-pub fn process(session: &mut Session, sample_rate: f64) -> Result<Outcome, ItemError> {
+pub(super) fn process(session: &mut Session, sample_rate: f64) -> Result<Outcome, ItemError> {
     let buses = session.buses;
     let instrument = session.instrument;
     let events_only = session.events_only;
@@ -111,7 +111,7 @@ fn first_events(events: &Events) -> String {
 
 /// The reported latency and tail, and a latency change the plugin reports while it processes,
 /// which takes effect when the chain is prepared again.
-pub fn latency(session: &mut Session) -> Result<Outcome, ItemError> {
+pub(super) fn latency(session: &mut Session) -> Result<Outcome, ItemError> {
     let (buses, instrument) = (session.buses, session.instrument);
     let chain = session.prepare(RATE)?;
     let reported = chain.latency();
@@ -160,7 +160,7 @@ fn holds(read: f64, written: f64) -> bool {
 }
 
 /// A value away from `before`, on the parameter's steps.
-pub fn edited_value(parameter: &ParameterInfo, before: Option<f64>) -> f64 {
+pub(super) fn edited_value(parameter: &ParameterInfo, before: Option<f64>) -> f64 {
     let requested = if before.is_some_and(|before| before > 0.5) {
         0.25
     } else {
@@ -173,7 +173,7 @@ pub fn edited_value(parameter: &ParameterInfo, before: Option<f64>) -> f64 {
 }
 
 /// Parameters a user could edit, continuous ones first.
-pub fn editable(
+pub(super) fn editable(
     parameters: Vec<(ParameterInfo, Option<f64>)>,
 ) -> Vec<(ParameterInfo, Option<f64>)> {
     let mut editable: Vec<_> = parameters
@@ -196,7 +196,7 @@ pub fn editable(
 /// keep any of its parameters in its state and not others, so it edits each parameter a user could
 /// edit in turn until one is restored, and fails only a plugin that restores none. It edits one at
 /// a time because an edit can move other parameters, as a macro or a linked control does.
-pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, ItemError> {
+pub(super) fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, ItemError> {
     let (buses, shape) = (session.buses, session.shape());
     let chain = session.prepare(RATE)?;
     let unedited = match chain.save_state(0, purpose) {
@@ -252,7 +252,7 @@ pub fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, It
 /// Restores `state`, which an earlier build of the plugin saved, into a new instance, saves that
 /// instance's state, and restores it into another, which must be the same: its parameters, or
 /// where they differ by more than [`SAVE_ROUNDING`], its output.
-pub fn state_file(session: &mut Session, state: &PluginState) -> Result<Outcome, ItemError> {
+pub(super) fn state_file(session: &mut Session, state: &PluginState) -> Result<Outcome, ItemError> {
     let (buses, shape) = (session.buses, session.shape());
     let mut restored = session.spawn()?;
     if let Err(error) = restored.restore_state(0, state, StatePurpose::Project) {

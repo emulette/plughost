@@ -2,9 +2,9 @@ use clack_extensions::preset_discovery::prelude::*;
 use clack_plugin::prelude::PluginError;
 use std::ffi::{CStr, CString};
 use std::path::PathBuf;
-pub struct Factory(ProviderDescriptor);
+pub(crate) struct Factory(ProviderDescriptor);
 impl Factory {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(
             ProviderDescriptor::new("com.studio.plughost.presets", "Fixture presets")
                 .with_vendor("plughost"),

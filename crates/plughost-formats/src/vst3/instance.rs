@@ -110,7 +110,7 @@ unsafe impl Send for Instance {}
 unsafe impl Sync for Instance {}
 
 impl Instance {
-    pub fn create(
+    pub(crate) fn create(
         module: &Module,
         cid: &TUID,
         host: &ComWrapper<HostApplication>,

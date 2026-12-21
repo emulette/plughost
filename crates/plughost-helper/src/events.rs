@@ -30,7 +30,7 @@ mod platform {
 
     /// Plugins create windows, timers, and dialogs, which need an application object. The helper
     /// is a background (`LSUIElement`) application.
-    pub struct Runtime;
+    pub(crate) struct Runtime;
 
     fn application(mtm: MainThreadMarker) -> Retained<NSApplication> {
         let app = NSApplication::sharedApplication(mtm);
@@ -41,7 +41,7 @@ mod platform {
         app
     }
 
-    pub fn init(host: bool) -> std::io::Result<Runtime> {
+    pub(crate) fn init(host: bool) -> std::io::Result<Runtime> {
         if let Some(mtm) = MainThreadMarker::new() {
             WAKER.get_or_init(|| Waker::new(mtm));
             if host {
@@ -109,7 +109,7 @@ mod platform {
     }
 
     /// Handles a request: runs of the run loop in it in the default mode are waits.
-    pub fn handling<R>(handle: impl FnOnce() -> R) -> R {
+    pub(crate) fn handling<R>(handle: impl FnOnce() -> R) -> R {
         let previous = REQUEST.replace(true);
         let result = handle();
         REQUEST.set(previous);
@@ -117,7 +117,7 @@ mod platform {
     }
 
     /// Runs a loop the helper runs for a plugin in the default mode, which counts as nested.
-    pub fn interactive<R>(run: impl FnOnce() -> R) -> R {
+    pub(crate) fn interactive<R>(run: impl FnOnce() -> R) -> R {
         INTERACTIVE.set(INTERACTIVE.get() + 1);
         let result = run();
         INTERACTIVE.set(INTERACTIVE.get() - 1);
@@ -126,13 +126,13 @@ mod platform {
 
     /// Whether the innermost run of the main run loop is a wait, in which nothing a plugin does
     /// for someone acting should run.
-    pub fn in_wait() -> bool {
+    pub(crate) fn in_wait() -> bool {
         RUNS.with_borrow(|runs| runs.last() == Some(&true))
     }
 
     /// How many loops are nested in the helper's own on the main thread: a dialog's, a menu's,
     /// a panel's. Call it on the main thread, from inside such a loop or between requests.
-    pub fn nested_depth() -> u32 {
+    pub(crate) fn nested_depth() -> u32 {
         DEPTH.get().saturating_sub(u32::from(OUTER.get()))
     }
 
@@ -186,7 +186,7 @@ mod platform {
 
     /// Brings the helper to the front, so editors and the dialogs plugins show can be used. The
     /// application that was frontmost gets the activation back once the helper shows no windows.
-    pub fn activate() {
+    pub(crate) fn activate() {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
@@ -201,7 +201,7 @@ mod platform {
 
     /// Remembers the frontmost application, which gets the activation back once the helper shows
     /// no windows, should a click in a window it shows without activating make it active.
-    pub fn remember_front() {
+    pub(crate) fn remember_front() {
         let previous = NSWorkspace::sharedWorkspace().frontmostApplication();
         if let Some(previous) =
             previous.filter(|app| *app != NSRunningApplication::currentApplication())
@@ -229,14 +229,14 @@ mod platform {
     /// Runs `work` in an autorelease pool. The helper's threads never return to a run loop that
     /// drains one, so objects AppKit, Audio Units and plugins autorelease there, closed editor
     /// windows among them, would otherwise live until the thread exits.
-    pub fn with_pool<R>(work: impl FnOnce() -> R) -> R {
+    pub(crate) fn with_pool<R>(work: impl FnOnce() -> R) -> R {
         objc2::rc::autoreleasepool(|_| work())
     }
 
     /// Waits up to `timeout` on the main run loop until a run loop source, an event or [`wake`]
     /// comes, then handles the events that are ready. Run loop sources, timers and the main
     /// queue run while the helper waits for requests, not only when it pumps.
-    pub fn wait(timeout: std::time::Duration) {
+    pub(crate) fn wait(timeout: std::time::Duration) {
         // SAFETY: runs the main run loop on the main thread in a constant mode.
         outer(|| unsafe {
             CFRunLoop::run_in_mode(kCFRunLoopDefaultMode, timeout.as_secs_f64(), true)
@@ -245,7 +245,7 @@ mod platform {
     }
 
     /// Wakes the main thread from [`wait`], from any thread: a request is waiting for it.
-    pub fn wake() {
+    pub(crate) fn wake() {
         if let Some(waker) = WAKER.get() {
             waker.source.signal();
             waker.run_loop.wake_up();
@@ -254,7 +254,7 @@ mod platform {
 
     /// Handles the events and run loop sources that are ready, without waiting, then returns the
     /// activation if the last window closed.
-    pub fn pump() {
+    pub(crate) fn pump() {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
@@ -299,7 +299,7 @@ mod platform {
         PM_QS_SENDMESSAGE, PM_REMOVE, PeekMessageW, QS_SENDMESSAGE, TranslateMessage, WM_PAINT,
     };
 
-    pub struct Runtime;
+    pub(crate) struct Runtime;
 
     impl Drop for Runtime {
         fn drop(&mut self) {
@@ -308,7 +308,7 @@ mod platform {
         }
     }
 
-    pub fn init(_host: bool) -> std::io::Result<Runtime> {
+    pub(crate) fn init(_host: bool) -> std::io::Result<Runtime> {
         use windows_sys::Win32::System::Diagnostics::Debug::{
             SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode,
         };
@@ -329,13 +329,13 @@ mod platform {
     }
 
     /// Foreground permission is granted by the application before an interactive request.
-    pub fn activate() {}
+    pub(crate) fn activate() {}
 
     /// The Windows helper waits for requests on its channel, which wakes it.
-    pub fn wake() {}
+    pub(crate) fn wake() {}
 
     /// Runs `work`; Windows has no autorelease pools.
-    pub fn with_pool<R>(work: impl FnOnce() -> R) -> R {
+    pub(crate) fn with_pool<R>(work: impl FnOnce() -> R) -> R {
         work()
     }
 
@@ -343,7 +343,7 @@ mod platform {
     /// `WM_PAINT` only once no other message waits, and again for as long as a window has a part
     /// to paint; one dispatched ends the pump, so a window that is made to paint again as it paints
     /// cannot keep the thread from its requests. It paints again at the next pump.
-    pub fn pump() {
+    pub(crate) fn pump() {
         // SAFETY: MSG is plain C data PeekMessageW fills in.
         let mut message: MSG = unsafe { std::mem::zeroed() };
         // SAFETY: `message` is a local MSG the calls fill and read on this thread.
@@ -360,7 +360,7 @@ mod platform {
 
     /// An unnamed auto-reset event, initially unsignaled, that another thread sets to end
     /// [`wait_sent`].
-    pub fn signal() -> std::io::Result<OwnedHandle> {
+    pub(crate) fn signal() -> std::io::Result<OwnedHandle> {
         // SAFETY: creates a new event with default security.
         let handle = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
         if handle.is_null() {
@@ -370,7 +370,7 @@ mod platform {
         Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
     }
 
-    pub fn raise(signal: &OwnedHandle) {
+    pub(crate) fn raise(signal: &OwnedHandle) {
         // SAFETY: the event is live.
         unsafe { SetEvent(signal.as_raw_handle()) };
     }
@@ -378,7 +378,7 @@ mod platform {
     /// Returns once `signal` is set, or once another thread sent this one messages, which it
     /// handles first: a plugin that sends the main thread a message from its processing waits
     /// for them. Posted messages stay queued for the event loop.
-    pub fn wait_sent(signal: &OwnedHandle) {
+    pub(crate) fn wait_sent(signal: &OwnedHandle) {
         let handle = signal.as_raw_handle();
         // SAFETY: one live event handle; MSG is plain C data PeekMessageW fills in, and a peek
         // limited to sent messages removes nothing from the queue.
@@ -396,11 +396,11 @@ mod platform {
     }
 }
 
-pub use platform::{activate, init, pump, wake, with_pool};
+pub(crate) use platform::{activate, init, pump, wake, with_pool};
 #[cfg(target_os = "macos")]
-pub use platform::{handling, in_wait, interactive, nested_depth, remember_front, wait};
+pub(crate) use platform::{handling, in_wait, interactive, nested_depth, remember_front, wait};
 #[cfg(target_os = "windows")]
-pub use platform::{raise, signal, wait_sent};
+pub(crate) use platform::{raise, signal, wait_sent};
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {

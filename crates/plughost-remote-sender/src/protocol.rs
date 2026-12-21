@@ -22,7 +22,7 @@ use crate::wire::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
-pub enum PointerAction {
+pub(crate) enum PointerAction {
     /// A button went down.
     Down,
     /// The button that went down came up.
@@ -34,7 +34,7 @@ pub enum PointerAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
-pub enum PointerButton {
+pub(crate) enum PointerButton {
     /// The primary button.
     Left,
     /// The secondary button.
@@ -46,7 +46,7 @@ pub enum PointerButton {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
-pub enum WheelStep {
+pub(crate) enum WheelStep {
     /// Lines, as a mouse wheel's notches turn.
     Line,
     /// Region points, as a trackpad scrolls.
@@ -59,7 +59,7 @@ pub enum WheelStep {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "t", rename_all = "kebab-case")]
-pub enum FromViewer {
+pub(crate) enum FromViewer {
     /// A button went down or up, or the pointer moved, at `x`, `y` in region points. An up releases the button held,
     /// and a move drags it; neither reads `button`, and a move does not read `clicks`.
     Pointer {
@@ -151,7 +151,7 @@ fn is_entry_name(name: &str) -> bool {
 
 impl FromViewer {
     /// The input's sequence number, for the inputs a viewer times.
-    pub fn seq(&self) -> Option<u64> {
+    pub(crate) fn seq(&self) -> Option<u64> {
         match self {
             Self::Pointer { seq, .. }
             | Self::Motion { seq, .. }
@@ -180,7 +180,7 @@ impl FromViewer {
     /// told it, with the folder it listed, which its answer names entries in: a viewer never names a path on this
     /// Mac. An open panel's answer takes only entries it listed, and one of them unless it takes several; a save
     /// panel's takes the name the person wrote.
-    pub fn command(
+    pub(crate) fn command(
         self,
         editor: EditorId,
         waiting: impl Fn(u64) -> Option<PanelTold>,
@@ -366,7 +366,7 @@ fn list_folder(folder: &Path) -> Vec<String> {
 
 /// What a helper notice comes to.
 #[derive(Debug, PartialEq)]
-pub enum Passed {
+pub(crate) enum Passed {
     /// A message for the viewers.
     Told(ToViewer),
     /// An answer the plugin gets at once, without the viewers.
@@ -375,7 +375,7 @@ pub enum Passed {
 
 /// What a helper notice comes to, or none for a notice viewers have no use for. A panel lists the folder `place`
 /// gives for it, and without one is cancelled.
-pub fn notice(
+pub(crate) fn notice(
     notice: &Notice,
     place: impl FnOnce(&PanelRequest) -> Option<PathBuf>,
 ) -> Option<Passed> {
@@ -486,7 +486,7 @@ impl Ending {
 }
 
 /// The `ended` message, with the error as its `detail` when one ended the session.
-pub fn ended(ending: &Ending) -> ToViewer {
+pub(crate) fn ended(ending: &Ending) -> ToViewer {
     ToViewer::Ended {
         reason: ending.reason(),
         detail: match ending {
@@ -497,7 +497,7 @@ pub fn ended(ending: &Ending) -> ToViewer {
 }
 
 /// The `warning` message, with what went wrong, in English, as its `detail`.
-pub fn warning(code: WarningCode, detail: &str) -> ToViewer {
+pub(crate) fn warning(code: WarningCode, detail: &str) -> ToViewer {
     ToViewer::Warning {
         code,
         detail: detail.to_owned(),
@@ -505,7 +505,7 @@ pub fn warning(code: WarningCode, detail: &str) -> ToViewer {
 }
 
 /// The `stopped` message: the capture stopped, for the reason in its `detail`.
-pub fn stopped(detail: &str) -> ToViewer {
+pub(crate) fn stopped(detail: &str) -> ToViewer {
     ToViewer::Stopped {
         detail: detail.to_owned(),
     }

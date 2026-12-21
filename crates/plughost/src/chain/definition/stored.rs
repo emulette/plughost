@@ -115,12 +115,12 @@ fn syntax(error: &dyn std::fmt::Display) -> DefinitionError {
     DefinitionError::Syntax(error.to_string())
 }
 
-pub fn parse(text: &str, directory: &Path) -> Result<ChainDefinition, DefinitionError> {
+pub(super) fn parse(text: &str, directory: &Path) -> Result<ChainDefinition, DefinitionError> {
     let crate::document::Document(value) = json5::from_str(text).map_err(|error| syntax(&error))?;
     from_value(value, directory)
 }
 
-pub fn from_value(
+pub(super) fn from_value(
     value: serde_json::Value,
     directory: &Path,
 ) -> Result<ChainDefinition, DefinitionError> {
@@ -220,7 +220,7 @@ fn read_parameter(stored: StoredParameter) -> Result<ParameterSetting, Definitio
     Ok(ParameterSetting { parameter, value })
 }
 
-pub fn to_json(definition: &ChainDefinition) -> Result<String, DefinitionError> {
+pub(super) fn to_json(definition: &ChainDefinition) -> Result<String, DefinitionError> {
     if let Some(layout) = &definition.layout
         && layout.outputs.len() != definition.slots.len()
     {

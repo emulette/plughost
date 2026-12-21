@@ -45,7 +45,7 @@ const QUEUE: usize = 64;
 
 /// What block processing needs from the chain, which the main thread changes with commands.
 #[derive(Default)]
-pub struct Pipeline {
+pub(crate) struct Pipeline {
     pub processors: Vec<Box<dyn BlockProcessor>>,
     pub prepared: Option<prepared::Prepared>,
     pub transport: Option<shared::Transport>,
@@ -296,7 +296,7 @@ pub(crate) struct HandBack {
 
 impl HandBack {
     /// Whether the main thread is still there to take `command`.
-    pub fn send(&self, command: Command) -> bool {
+    pub(crate) fn send(&self, command: Command) -> bool {
         let sent = self.sender.send(command).is_ok();
         #[cfg(windows)]
         crate::events::raise(&self.answered);
@@ -328,7 +328,7 @@ pub(crate) struct Processing {
 impl Processing {
     /// Starts the processing thread, which answers blocks through `responder`. Blocks go to the
     /// returned sender.
-    pub fn spawn(responder: Responder) -> io::Result<(Arc<Processing>, SyncSender<Work>)> {
+    pub(crate) fn spawn(responder: Responder) -> io::Result<(Arc<Processing>, SyncSender<Work>)> {
         let (work, queue) = mpsc::sync_channel(QUEUE);
         let (sender, returned) = mpsc::sync_channel(1);
         #[cfg(windows)]
@@ -357,7 +357,7 @@ impl Processing {
 
     /// Runs `command` between blocks and returns it with the state it replaced. A helper whose
     /// processing thread is gone cannot go on.
-    pub fn request(&self, command: Command) -> Command {
+    pub(crate) fn request(&self, command: Command) -> Command {
         let returned = self.returned.lock().unwrap_or_else(PoisonError::into_inner);
         if self.work.send(Work::Command(command)).is_err() {
             crate::lifetime::disconnected();
@@ -390,7 +390,7 @@ impl Processing {
     }
 
     /// Sets the doorbell that commands ring, which a realtime worker waits on.
-    pub fn set_bell(&self, bell: Option<Arc<Control>>) {
+    pub(crate) fn set_bell(&self, bell: Option<Arc<Control>>) {
         *self.bell.lock().unwrap_or_else(PoisonError::into_inner) = bell;
     }
 
@@ -405,7 +405,7 @@ impl Processing {
     /// Records a slot's timing without waiting, and wakes a realtime worker to take it, so that
     /// observations do not fill the queue while no callback submits. A full queue skips it: the
     /// next idle tick reads the timing again.
-    pub fn observe(&self, slot: usize, timing: PluginTiming) -> bool {
+    pub(crate) fn observe(&self, slot: usize, timing: PluginTiming) -> bool {
         let Ok(mut observed) = self.observations.try_lock() else {
             return false;
         };
@@ -470,7 +470,7 @@ pub(crate) struct AudioThread {
 }
 
 impl AudioThread {
-    pub fn new(processing: &Arc<Processing>, slot: usize) -> Arc<AudioThread> {
+    pub(crate) fn new(processing: &Arc<Processing>, slot: usize) -> Arc<AudioThread> {
         Arc::new(AudioThread {
             processing: Arc::clone(processing),
             slot,

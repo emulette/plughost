@@ -213,13 +213,13 @@ pub(crate) struct ParameterInput<'a> {
     points: Claim<'a, Points>,
 }
 impl ParameterInput<'_> {
-    pub fn slot(&mut self, id: ParamID) -> Option<usize> {
+    pub(crate) fn slot(&mut self, id: ParamID) -> Option<usize> {
         self.used.slot(self.queues, id)
     }
-    pub fn push_at(&mut self, slot: usize, offset: i32, value: f64) {
+    pub(crate) fn push_at(&mut self, slot: usize, offset: i32, value: f64) {
         self.points.push(slot, offset, value);
     }
-    pub fn push(&mut self, id: ParamID, offset: i32, value: f64) -> Option<usize> {
+    pub(crate) fn push(&mut self, id: ParamID, offset: i32, value: f64) -> Option<usize> {
         let slot = self.slot(id)?;
         self.push_at(slot, offset, value);
         Some(slot)
@@ -230,13 +230,13 @@ impl Class for ParameterChanges {
 }
 impl ParameterChanges {
     /// Input changes: up to `queue_limit` parameters and `point_limit` points in all.
-    pub fn new(queue_limit: usize, point_limit: usize) -> Result<Self, Vst3Error> {
+    pub(crate) fn new(queue_limit: usize, point_limit: usize) -> Result<Self, Vst3Error> {
         Self::with_storage(queue_limit, point_limit, false)
     }
 
     /// Output changes: the latest point of up to `queue_limit` parameters. Parameters beyond the
     /// limit get no queue, which the plugin sees as a failed `addParameterData`.
-    pub fn latest(queue_limit: usize) -> Result<Self, Vst3Error> {
+    pub(crate) fn latest(queue_limit: usize) -> Result<Self, Vst3Error> {
         Self::with_storage(queue_limit, queue_limit, true)
     }
 
@@ -277,7 +277,7 @@ impl ParameterChanges {
             points,
         })
     }
-    pub fn clear(&self) {
+    pub(crate) fn clear(&self) {
         let mut used = self.used.claim_as_host();
         used.count = 0;
         used.slots.clear();
@@ -286,7 +286,7 @@ impl ParameterChanges {
         points.sorted = true;
         points.next_order = 0;
     }
-    pub fn begin_input(&self) -> ParameterInput<'_> {
+    pub(crate) fn begin_input(&self) -> ParameterInput<'_> {
         let mut used = self.used.claim_as_host();
         used.count = 0;
         used.slots.clear();
@@ -303,7 +303,7 @@ impl ParameterChanges {
     }
     /// Adds the host's point. Points are appended and put in order when first read, so a block's
     /// points cost the same in any order; a point beyond the storage is dropped.
-    pub fn push(&self, id: ParamID, offset: i32, value: f64) {
+    pub(crate) fn push(&self, id: ParamID, offset: i32, value: f64) {
         let Some(slot) = self.slot(id) else {
             return;
         };
@@ -319,7 +319,7 @@ impl ParameterChanges {
         self.used.claim_as_host().slot(&self.queues, id)
     }
     /// Calls `each` with every queue's parameter and last value.
-    pub fn each_last_value(&self, mut each: impl FnMut(ParamID, ParamValue)) {
+    pub(crate) fn each_last_value(&self, mut each: impl FnMut(ParamID, ParamValue)) {
         let mut points = self.points.claim_as_host();
         points.sort();
         for (index, point) in points.values.iter().enumerate() {
@@ -335,7 +335,7 @@ impl ParameterChanges {
             }
         }
     }
-    pub fn ptr(changes: &ComWrapper<Self>) -> *mut IParameterChanges {
+    pub(crate) fn ptr(changes: &ComWrapper<Self>) -> *mut IParameterChanges {
         changes
             .as_com_ref::<IParameterChanges>()
             .map_or(std::ptr::null_mut(), |c| c.as_ptr())
@@ -398,7 +398,7 @@ impl Class for EventList {
     type Interfaces = (IEventList,);
 }
 impl EventList {
-    pub fn new(limit: usize) -> Result<Self, Vst3Error> {
+    pub(crate) fn new(limit: usize) -> Result<Self, Vst3Error> {
         let mut events = Vec::new();
         events
             .try_reserve_exact(limit)
@@ -408,20 +408,20 @@ impl EventList {
             limit,
         })
     }
-    pub fn clear(&self) {
+    pub(crate) fn clear(&self) {
         self.events.claim_as_host().clear();
     }
-    pub fn limit(&self) -> usize {
+    pub(crate) fn limit(&self) -> usize {
         self.limit
     }
     /// Adds the host's event; an event beyond the limit is dropped.
-    pub fn push(&self, event: Event) {
+    pub(crate) fn push(&self, event: Event) {
         let mut events = self.events.claim_as_host();
         if events.len() < self.limit {
             events.push(event);
         }
     }
-    pub fn ptr(list: &ComWrapper<Self>) -> *mut IEventList {
+    pub(crate) fn ptr(list: &ComWrapper<Self>) -> *mut IEventList {
         list.as_com_ref::<IEventList>()
             .map_or(std::ptr::null_mut(), |l| l.as_ptr())
     }

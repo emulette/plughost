@@ -76,12 +76,12 @@ impl Drop for FlushToZero {
 mod platform {
     use std::arch::asm;
 
-    pub type Register = u32;
+    pub(super) type Register = u32;
     /// MXCSR flush-to-zero (bit 15) and denormals-are-zero (bit 6).
-    pub const FLUSH: Register = 0x8040;
+    pub(super) const FLUSH: Register = 0x8040;
 
     #[inline]
-    pub fn read() -> Register {
+    pub(super) fn read() -> Register {
         let mut value: Register = 0;
         // SAFETY: STMXCSR stores the 32-bit control register at the given address.
         unsafe { asm!("stmxcsr [{}]", in(reg) &mut value, options(nostack, preserves_flags)) };
@@ -89,7 +89,7 @@ mod platform {
     }
 
     #[inline]
-    pub fn write(value: Register) {
+    pub(super) fn write(value: Register) {
         // SAFETY: LDMXCSR loads a value read from the register with only flush bits changed.
         unsafe {
             asm!("ldmxcsr [{}]", in(reg) &value, options(nostack, preserves_flags, readonly))
@@ -101,12 +101,12 @@ mod platform {
 mod platform {
     use std::arch::asm;
 
-    pub type Register = u64;
+    pub(super) type Register = u64;
     /// FPCR.FZ (bit 24), which flushes subnormal inputs and results with FPCR.AH clear.
-    pub const FLUSH: Register = 1 << 24;
+    pub(super) const FLUSH: Register = 1 << 24;
 
     #[inline]
-    pub fn read() -> Register {
+    pub(super) fn read() -> Register {
         let value: Register;
         // SAFETY: reading FPCR has no side effects.
         unsafe { asm!("mrs {}, fpcr", out(reg) value, options(nomem, nostack, preserves_flags)) };
@@ -114,7 +114,7 @@ mod platform {
     }
 
     #[inline]
-    pub fn write(value: Register) {
+    pub(super) fn write(value: Register) {
         // SAFETY: the value was read from FPCR with only the flush bit changed.
         unsafe { asm!("msr fpcr, {}", in(reg) value, options(nomem, nostack, preserves_flags)) };
     }

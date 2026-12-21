@@ -19,11 +19,11 @@ use crate::json::Class;
 use crate::target::{Dialogs, Discovery, Target, discover};
 
 /// The largest block a chain is prepared for.
-pub const BLOCK: usize = 1024;
+pub(crate) const BLOCK: usize = 1024;
 
 /// A class of a target, or a chain definition.
 #[derive(clap::Args, Clone, Debug)]
-pub struct Selection {
+pub(crate) struct Selection {
     /// A `.vst3`, `.clap`, or `.component` bundle, or `au:<class ID>` for a registered Audio Unit
     pub target: Option<Target>,
     /// Open the class with this ID; the first class otherwise
@@ -38,7 +38,7 @@ pub struct Selection {
 
 /// A class of a target, or a slot of a chain definition.
 #[derive(clap::Args, Clone, Debug)]
-pub struct Plugin {
+pub(crate) struct Plugin {
     #[command(flatten)]
     pub selection: Selection,
     /// The slot of the chain definition to work on, counting from 0; 0 by default
@@ -52,13 +52,13 @@ pub struct Plugin {
 }
 
 /// A chain definition read from a file.
-pub struct Definition {
+pub(crate) struct Definition {
     pub path: PathBuf,
     pub chain: ChainDefinition,
 }
 
 /// The plugin, open in a chain of its own or of its definition's slots.
-pub struct Opened {
+pub(crate) struct Opened {
     pub chain: Chain,
     /// The slot worked on.
     pub slot: usize,
@@ -75,7 +75,7 @@ impl Opened {
     /// Unlike `check`, which tries a plugin without a main bus as stereo, a slot without one
     /// takes or gives no audio here, so that a MIDI effect passes its events on in a chain.
     /// Returns the layout.
-    pub fn prepare(&mut self, sample_rate: f64) -> Result<ChainLayout, ToolError> {
+    pub(crate) fn prepare(&mut self, sample_rate: f64) -> Result<ChainLayout, ToolError> {
         let chain_error = |error: plughost::Error| ToolError::new(CHAIN, &error);
         let layout = match self
             .definition
@@ -127,7 +127,7 @@ impl Opened {
 }
 
 /// The plugin a target or a chain definition names, and the definition that opens it.
-pub struct Found {
+pub(crate) struct Found {
     plugin: PluginRef,
     info: PluginInfo,
     slot: usize,
@@ -138,18 +138,18 @@ pub struct Found {
 }
 
 impl Found {
-    pub fn plugin(&self) -> &PluginRef {
+    pub(crate) fn plugin(&self) -> &PluginRef {
         &self.plugin
     }
 
     /// The class of each slot of the chain that opens.
-    pub fn classes(&self) -> &[Class] {
+    pub(crate) fn classes(&self) -> &[Class] {
         &self.classes
     }
 
     /// Opens the chain: the slot takes `state` in place of its own when one is given, then its
     /// own parameter values, then `settings`.
-    pub fn open(
+    pub(crate) fn open(
         self,
         helper: &Path,
         state: Option<PluginState>,
@@ -159,7 +159,7 @@ impl Found {
     }
 
     /// As [`Found::open`], starting the chain with `options`.
-    pub fn open_with(
+    pub(crate) fn open_with(
         self,
         helper: &Path,
         state: Option<PluginState>,
@@ -202,14 +202,14 @@ impl Found {
 impl Plugin {
     /// Finds the plugin: scans the target, or reads the chain definition and finds its plugins
     /// in the scan cache.
-    pub fn find(&self, helper: &Path) -> Result<Found, ToolError> {
+    pub(crate) fn find(&self, helper: &Path) -> Result<Found, ToolError> {
         self.selection.find(helper, self.slot)
     }
 }
 
 impl Selection {
     /// As [`Plugin::find`], with the chain definition's `slot`, 0 when `None`.
-    pub fn find(&self, helper: &Path, slot: Option<usize>) -> Result<Found, ToolError> {
+    pub(crate) fn find(&self, helper: &Path, slot: Option<usize>) -> Result<Found, ToolError> {
         match (&self.chain, &self.target) {
             (Some(path), _) => {
                 let chain = ChainDefinition::read(path)

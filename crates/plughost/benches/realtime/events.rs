@@ -17,7 +17,7 @@ use crate::errors::{self, Result};
 const UNCHANGED_PORT: u32 = 2;
 
 /// The chain's plugins.
-pub fn plugins(assets: &Path) -> Vec<PluginRef> {
+pub(crate) fn plugins(assets: &Path) -> Vec<PluginRef> {
     let mut plugins = Vec::new();
     if cfg!(target_os = "macos") {
         // 'aumi' 'ptmi' 'Plgh'
@@ -38,7 +38,7 @@ pub fn plugins(assets: &Path) -> Vec<PluginRef> {
 }
 
 /// The slot of the first routing fixture, whose gain `--automation` moves.
-pub fn first_routing_slot() -> usize {
+pub(crate) fn first_routing_slot() -> usize {
     usize::from(cfg!(target_os = "macos"))
 }
 
@@ -61,7 +61,7 @@ fn main_bus(chain: &mut Chain, slot: usize, direction: AudioDirection) -> Result
 }
 
 /// Stereo through the routing fixtures, and events through every slot.
-pub fn config(chain: &mut Chain, rate: f64, quantum: usize) -> Result<RoutedChainConfig> {
+pub(crate) fn config(chain: &mut Chain, rate: f64, quantum: usize) -> Result<RoutedChainConfig> {
     let count = chain.plugins().len();
     let first = first_routing_slot();
     let mut slots = Vec::with_capacity(count);
@@ -104,14 +104,14 @@ pub fn config(chain: &mut Chain, rate: f64, quantum: usize) -> Result<RoutedChai
 }
 
 /// The most events a quantum with `points` automation points takes: the block budget's rest.
-pub fn most(points: usize) -> usize {
+pub(crate) fn most(points: usize) -> usize {
     MAX_BLOCK_EVENTS - points
 }
 
 /// `count` events of a quantum, rounded down to an even number: notes on and off in pairs across
 /// the quantum. A note ends before its key sounds again, so that no slot's output exceeds its
 /// input.
-pub fn load(quantum: usize, count: usize) -> Events {
+pub(crate) fn load(quantum: usize, count: usize) -> Events {
     let pairs = count / 2;
     (0..pairs)
         .flat_map(|pair| {

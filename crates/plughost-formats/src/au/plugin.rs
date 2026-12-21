@@ -78,7 +78,7 @@ type Transport = dyn Fn(*mut AUHostTransportStateFlags, *mut f64, *mut f64, *mut
 /// How long the run loop runs before saving after host edits. Some v2 units (Softube's, measured)
 /// update the model they save from parameter listener notifications, which arrive through the
 /// run loop about 20 ms after the edit.
-pub const EDIT_SETTLE: Duration = Duration::from_millis(100);
+pub(super) const EDIT_SETTLE: Duration = Duration::from_millis(100);
 /// How long a v2 unit must stay alive after a parameter listener notification. AudioToolbox sets
 /// up the bridge's delivery of it asynchronously and crashes if the unit is released first.
 const NOTIFY_SETTLE: Duration = Duration::from_millis(50);

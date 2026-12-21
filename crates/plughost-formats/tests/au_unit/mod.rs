@@ -20,7 +20,7 @@ use objc2_foundation::{NSArray, NSError, NSInteger, NSString};
 use plughost_formats::au;
 
 /// The signature of an `AUAudioUnit`'s internal render block.
-pub type InternalRender = dyn Fn(
+pub(crate) type InternalRender = dyn Fn(
     *mut c_void,
     *const c_void,
     u32,
@@ -34,7 +34,7 @@ pub type InternalRender = dyn Fn(
 const MANUFACTURER: [u8; 4] = *b"Plgh";
 
 /// `unit`'s input and output bus arrays, with `inputs` and `outputs` 48 kHz stereo buses.
-pub fn bus_arrays(
+pub(crate) fn bus_arrays(
     unit: &AUAudioUnit,
     inputs: usize,
     outputs: usize,
@@ -74,7 +74,7 @@ pub fn bus_arrays(
 }
 
 /// A render block that leaves the buffers as the host passed them and reports success.
-pub fn silent_render() -> RcBlock<InternalRender> {
+pub(crate) fn silent_render() -> RcBlock<InternalRender> {
     RcBlock::new(
         |_: *mut c_void,
          _: *const c_void,
@@ -88,7 +88,7 @@ pub fn silent_render() -> RcBlock<InternalRender> {
 
 /// Registers the subclass `T` in this process as a unit of `kind` and `subtype`, named
 /// `plughost: {name}`.
-pub fn register<T: ClassType<Super = AUAudioUnit>>(kind: u32, subtype: [u8; 4], name: &str) {
+pub(crate) fn register<T: ClassType<Super = AUAudioUnit>>(kind: u32, subtype: [u8; 4], name: &str) {
     let description = AudioComponentDescription {
         componentType: kind,
         componentSubType: u32::from_be_bytes(subtype),
@@ -108,7 +108,7 @@ pub fn register<T: ClassType<Super = AUAudioUnit>>(kind: u32, subtype: [u8; 4], 
 }
 
 /// The class ID that plughost lists for the registered unit of `kind` named `name`.
-pub fn class_id(kind: u32, name: &str) -> String {
+pub(crate) fn class_id(kind: u32, name: &str) -> String {
     let kind = format!("{kind:08X}");
     au::components()
         .into_iter()

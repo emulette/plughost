@@ -11,28 +11,28 @@ const CLOSE: f32 = 2e-6;
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Path {
+pub(crate) enum Path {
     Direct,
     Isolated,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Buses {
+pub(crate) enum Buses {
     Main,
     Multiple,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Automation {
+pub(crate) enum Automation {
     None,
     Points,
     Ramp,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
-pub struct Case {
+pub(crate) struct Case {
     pub path: Path,
     pub buses: Buses,
     pub automation: Automation,
@@ -42,7 +42,7 @@ pub struct Case {
     pub frames: usize,
 }
 
-pub fn matrix(seconds: f64, blocks: &[usize]) -> Vec<Case> {
+pub(crate) fn matrix(seconds: f64, blocks: &[usize]) -> Vec<Case> {
     let mut cases = Vec::new();
     for sample_rate in [48_000, 96_000] {
         for &max_block_size in blocks {
@@ -79,18 +79,18 @@ fn bus(id: u64, layout: Layout) -> AudioBusConfig {
 }
 
 impl Case {
-    pub fn multiple(self) -> bool {
+    pub(crate) fn multiple(self) -> bool {
         matches!(self.buses, Buses::Multiple)
     }
 
-    pub fn inputs(self) -> usize {
+    pub(crate) fn inputs(self) -> usize {
         if self.multiple() { 3 } else { 2 }
     }
-    pub fn outputs(self) -> usize {
+    pub(crate) fn outputs(self) -> usize {
         if self.multiple() { 4 } else { 2 }
     }
 
-    pub fn native_config(self) -> AudioConfig {
+    pub(crate) fn native_config(self) -> AudioConfig {
         AudioConfig::new(
             self.sample_rate.into(),
             self.max_block_size,
@@ -100,7 +100,7 @@ impl Case {
         )
     }
 
-    pub fn routed_config(self) -> RoutedChainConfig {
+    pub(crate) fn routed_config(self) -> RoutedChainConfig {
         RoutedChainConfig::new(
             self.sample_rate.into(),
             self.max_block_size,
@@ -130,7 +130,7 @@ impl Case {
         )
     }
 
-    pub fn input(self) -> Vec<Vec<f32>> {
+    pub(crate) fn input(self) -> Vec<Vec<f32>> {
         // A varying key exposes sidechain routing mistakes, including stale block offsets.
         let left: Vec<_> = (0..self.frames)
             .map(|i| 0.2 + (i % 31) as f32 / 100.0)
@@ -149,7 +149,7 @@ impl Case {
         }
     }
 
-    pub fn schedule(self) -> (Vec<AutomationEvent>, Vec<AutomationRamp>) {
+    pub(crate) fn schedule(self) -> (Vec<AutomationEvent>, Vec<AutomationRamp>) {
         match self.automation {
             Automation::None => (Vec::new(), Vec::new()),
             Automation::Points => (
@@ -181,7 +181,7 @@ impl Case {
         }
     }
 
-    pub fn verify(
+    pub(crate) fn verify(
         self,
         input: &[Vec<f32>],
         output: &plughost_core::render::Rendered<f32>,

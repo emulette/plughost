@@ -82,7 +82,7 @@ fn id() -> String {
     variant().clap_id()
 }
 
-pub struct TestPlugin;
+pub(crate) struct TestPlugin;
 
 impl Plugin for TestPlugin {
     type AudioProcessor<'a> = Processor<'a>;
@@ -228,7 +228,7 @@ impl DefaultPluginFactory for TestPlugin {
     }
 }
 
-pub struct Shared {
+pub(crate) struct Shared {
     thread_check: Option<HostThreadCheck>,
     has_log: bool,
     checks: AtomicU32,
@@ -363,7 +363,7 @@ impl Shared {
 
 impl PluginShared<'_> for Shared {}
 
-pub struct MainThread<'a> {
+pub(crate) struct MainThread<'a> {
     pub(crate) shared: &'a Shared,
     pub(crate) host: HostMainThreadHandle<'a>,
     pub(crate) timers: Option<crate::timers::Timers>,
@@ -1090,7 +1090,7 @@ impl PluginStateContextImpl for MainThread<'_> {
     }
 }
 
-pub struct Processor<'a> {
+pub(crate) struct Processor<'a> {
     host: HostAudioProcessorHandle<'a>,
     log: Option<HostLog>,
     shared: &'a Shared,
@@ -1501,7 +1501,7 @@ fn hang_while_logging(log: Option<HostLog>, host: HostSharedHandle<'_>) {
 }
 
 /// The entry, which fails while the host scans for the scan-failure variants.
-pub struct TestEntry(SinglePluginEntry<TestPlugin>);
+pub(crate) struct TestEntry(SinglePluginEntry<TestPlugin>);
 
 impl Entry for TestEntry {
     fn new(bundle_path: Option<&CStr>) -> Result<Self, EntryLoadError> {

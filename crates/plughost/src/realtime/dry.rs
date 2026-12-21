@@ -12,7 +12,7 @@ pub(crate) struct DryDelay {
 
 impl DryDelay {
     /// History for `channels` channels, enough for a delay of `capacity - quantum` frames.
-    pub fn new(channels: usize, capacity: usize) -> DryDelay {
+    pub(crate) fn new(channels: usize, capacity: usize) -> DryDelay {
         DryDelay {
             channels: vec![vec![0.0; capacity]; channels],
             write: 0,
@@ -25,12 +25,12 @@ impl DryDelay {
     }
 
     /// Delays by `delay` frames; the control thread made the capacity room for it.
-    pub fn set_delay(&mut self, delay: usize) {
+    pub(crate) fn set_delay(&mut self, delay: usize) {
         self.delay = delay.min(self.capacity());
     }
 
     /// Appends one callback's input; silence when the input had another shape.
-    pub fn push<S: Sample>(&mut self, input: Option<&[&[S]]>, frames: usize) {
+    pub(crate) fn push<S: Sample>(&mut self, input: Option<&[&[S]]>, frames: usize) {
         let capacity = self.capacity();
         if capacity == 0 {
             return;
@@ -47,7 +47,7 @@ impl DryDelay {
 
     /// Frame `frame` of the callback just pushed, `frames` long, delayed; 0 for history the line
     /// no longer holds, as for a callback longer than the quantum.
-    pub fn delayed(&self, channel: usize, frame: usize, frames: usize) -> f64 {
+    pub(crate) fn delayed(&self, channel: usize, frame: usize, frames: usize) -> f64 {
         let capacity = self.capacity();
         let Some(history) = self.channels.get(channel) else {
             return 0.0;

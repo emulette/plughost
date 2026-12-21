@@ -26,7 +26,7 @@ pub(super) struct Schedule {
 impl Schedule {
     /// Schedules the calling thread for quanta of `quantum` that must complete within
     /// `deadline` ticks of their submission.
-    pub fn enter(quantum: Duration, deadline: u64, responder: &Responder) -> Schedule {
+    pub(super) fn enter(quantum: Duration, deadline: u64, responder: &Responder) -> Schedule {
         Schedule {
             deadline,
             platform: platform::Schedule::enter(clock::ticks(quantum), responder),
@@ -34,7 +34,7 @@ impl Schedule {
     }
 
     /// Marks the work on a quantum submitted at `submitted_at` until the returned guard drops.
-    pub fn interval(&self, submitted_at: u64) -> Interval<'_> {
+    pub(super) fn interval(&self, submitted_at: u64) -> Interval<'_> {
         Interval {
             started: self
                 .platform
@@ -107,13 +107,13 @@ mod platform {
         token: JoinToken,
     }
 
-    pub struct Schedule {
+    pub(super) struct Schedule {
         workgroup: Option<Workgroup>,
         activity: Retained<ProtocolObject<dyn NSObjectProtocol>>,
     }
 
     impl Schedule {
-        pub fn enter(quantum: u64, responder: &Responder) -> Schedule {
+        pub(super) fn enter(quantum: u64, responder: &Responder) -> Schedule {
             if !time_constraint(quantum) {
                 responder.warn("the realtime worker did not get the time-constraint policy and runs at its default priority");
             }
@@ -132,7 +132,7 @@ mod platform {
         }
 
         /// Starts a workgroup interval; whether it started.
-        pub fn start(&self, start: u64, deadline: u64) -> bool {
+        pub(super) fn start(&self, start: u64, deadline: u64) -> bool {
             self.workgroup.as_ref().is_some_and(|workgroup| {
                 // SAFETY: this thread joined the interval, which lives until `self` drops.
                 unsafe {
@@ -146,7 +146,7 @@ mod platform {
             })
         }
 
-        pub fn finish(&self) {
+        pub(super) fn finish(&self) {
             if let Some(workgroup) = &self.workgroup {
                 // SAFETY: as in `start`, after an interval started.
                 unsafe { os_workgroup_interval_finish(workgroup.interval, std::ptr::null_mut()) };
@@ -248,12 +248,12 @@ mod platform {
 
     use crate::Responder;
 
-    pub struct Schedule {
+    pub(super) struct Schedule {
         task: HANDLE,
     }
 
     impl Schedule {
-        pub fn enter(_quantum: u64, responder: &Responder) -> Schedule {
+        pub(super) fn enter(_quantum: u64, responder: &Responder) -> Schedule {
             let name: Vec<u16> = "Pro Audio".encode_utf16().chain([0]).collect();
             let mut index = 0;
             // SAFETY: a NUL-terminated task name and a valid index.
@@ -265,11 +265,11 @@ mod platform {
         }
 
         /// MMCSS has no intervals.
-        pub fn start(&self, _start: u64, _deadline: u64) -> bool {
+        pub(super) fn start(&self, _start: u64, _deadline: u64) -> bool {
             false
         }
 
-        pub fn finish(&self) {}
+        pub(super) fn finish(&self) {}
     }
 
     impl Drop for Schedule {

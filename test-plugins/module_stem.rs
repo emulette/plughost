@@ -7,7 +7,7 @@
 ///
 /// If the system does not know the module, which a loaded module always is to it.
 #[cfg(target_os = "macos")]
-pub fn module_stem() -> String {
+pub(crate) fn module_stem() -> String {
     // SAFETY: `dladdr` fills `info` for an address inside this loaded image, and `dli_fname` is a
     // NUL-terminated path that stays valid while the image is loaded.
     let path = unsafe {
@@ -30,7 +30,7 @@ pub fn module_stem() -> String {
 ///
 /// If the system does not know the module, which a loaded module always is to it.
 #[cfg(target_os = "windows")]
-pub fn module_stem() -> String {
+pub(crate) fn module_stem() -> String {
     use windows_sys::Win32::System::LibraryLoader::{
         GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
         GetModuleFileNameW, GetModuleHandleExW,

@@ -64,7 +64,7 @@ mod enabled {
 
     /// What the current thread runs.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Context {
+    pub(super) enum Context {
         Outside,
         Host,
         Plugin,
@@ -84,7 +84,7 @@ mod enabled {
 
     /// A context entered for the life of the value; it restores the enclosing one.
     #[derive(Debug)]
-    pub struct Scope {
+    pub(super) struct Scope {
         enclosing: Context,
         entered: Context,
     }
@@ -92,7 +92,7 @@ mod enabled {
     impl Scope {
         /// A plugin call outside processing, or a callback outside a plugin call, changes
         /// nothing.
-        pub fn enter(context: Context) -> Scope {
+        pub(super) fn enter(context: Context) -> Scope {
             let enclosing = CONTEXT.get();
             let entered = match (enclosing, context) {
                 (Context::Outside, Context::Host) => {
@@ -126,7 +126,7 @@ mod enabled {
         }
     }
 
-    pub fn count_query() {
+    pub(super) fn count_query() {
         if matches!(CONTEXT.get(), Context::Host | Context::Callback) {
             QUERIES.fetch_add(1, Ordering::Relaxed);
         }

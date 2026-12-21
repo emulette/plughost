@@ -9,14 +9,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 mod cursor;
 mod hover;
-pub mod input;
+pub(crate) mod input;
 mod isolation;
-pub mod menu;
+pub(crate) mod menu;
 mod mouse;
-pub mod panel;
-pub mod rebind;
-pub mod session;
-pub mod watch;
+pub(crate) mod panel;
+pub(crate) mod rebind;
+pub(crate) mod session;
+pub(crate) mod watch;
 
 use objc2::ffi::class_replaceMethod;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
@@ -47,7 +47,7 @@ extern "C-unwind" fn active(_this: *mut AnyObject, _cmd: Sel) -> Bool {
 static MACHINE_MOUSE_KEPT: AtomicBool = AtomicBool::new(false);
 
 /// Whether the machine's mouse is kept from the helper's windows.
-pub fn machine_mouse_kept() -> bool {
+pub(crate) fn machine_mouse_kept() -> bool {
     MACHINE_MOUSE_KEPT.load(Ordering::Relaxed)
 }
 
@@ -55,7 +55,7 @@ pub fn machine_mouse_kept() -> bool {
 /// nothing, the application reports itself active, plugins move the helper's own mouse and set
 /// its own cursor, not the machine's, they copy to a pasteboard of its own and open nothing on
 /// the machine, and the machine's mouse does not reach its windows when it can be kept away.
-pub fn enter() {
+pub(crate) fn enter() {
     rebind::install();
     cursor::install();
     isolation::install();

@@ -30,7 +30,7 @@ use crate::process::audio_timing::{self, AudioTiming};
 use crate::process::prepared::DryPath;
 use crate::process::{AudioThread, Command, Pipeline, Processing};
 
-pub struct Host {
+pub(crate) struct Host {
     slots: Vec<Box<dyn HostedPlugin>>,
     parameter_events: Vec<ParameterEventBuffer>,
     references: Vec<PluginRef>,
@@ -74,7 +74,7 @@ pub struct Host {
 }
 
 impl Host {
-    pub fn new(
+    pub(crate) fn new(
         transfer: Arc<transfer::Receiver>,
         responder: crate::Responder,
         processing: Arc<Processing>,
@@ -122,7 +122,7 @@ impl Host {
 
     /// Handles one request. Parameter events and metadata are collected before the response
     /// leaves, so the next block is validated against metadata this request may have changed.
-    pub fn handle(&mut self, request: Request<'_>) -> Response {
+    pub(crate) fn handle(&mut self, request: Request<'_>) -> Response {
         if let Some(refused) = self.refused_while_running(&request) {
             return refused;
         }
@@ -489,7 +489,7 @@ impl Host {
     /// Runs between requests: serves the plugins' main-thread requests, collects their parameter
     /// events, applies their editor requests, and follows editor windows the user closed or
     /// resized. A failure to open a requested editor is reported as a diagnostic.
-    pub fn tick(&mut self) {
+    pub(crate) fn tick(&mut self) {
         self.collect_parameter_events();
         self.observe_timing();
         let calls = self.calls.clone();

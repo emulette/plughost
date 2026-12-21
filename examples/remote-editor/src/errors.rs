@@ -2,18 +2,18 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-pub const NOT_A_NAME: &str = "a name may not be empty, start with a dot or hold a slash";
-pub const NOT_WRITTEN: &str = "the file could not be written";
-pub const NOT_READ: &str = "the file could not be read";
-pub const NOT_LISTED: &str = "the folder could not be listed";
-pub const NO_FILE: &str = "the folder holds no WAV file of that name";
-pub const NO_STATE: &str = "no state is saved there";
-pub const BAD_STATE: &str = "the saved state is damaged";
-pub const BAD_CHAIN: &str = "the saved chain is damaged";
+pub(crate) const NOT_A_NAME: &str = "a name may not be empty, start with a dot or hold a slash";
+pub(crate) const NOT_WRITTEN: &str = "the file could not be written";
+pub(crate) const NOT_READ: &str = "the file could not be read";
+pub(crate) const NOT_LISTED: &str = "the folder could not be listed";
+pub(crate) const NO_FILE: &str = "the folder holds no WAV file of that name";
+pub(crate) const NO_STATE: &str = "no state is saved there";
+pub(crate) const BAD_STATE: &str = "the saved state is damaged";
+pub(crate) const BAD_CHAIN: &str = "the saved chain is damaged";
 
 /// Why the example did not start or stopped.
 #[derive(Debug)]
-pub enum ExampleError {
+pub(crate) enum ExampleError {
     Folder(PathBuf, io::Error),
     NoPage(PathBuf),
     TlsFiles(io::Error),

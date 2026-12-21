@@ -22,10 +22,10 @@ use crate::{Exit, ToolError, errors};
 use items::{Outcome, RATES};
 use session::{ItemError, Session};
 
-pub use session::{MAX_LATENCY_SECONDS, main_layouts, peak, process_blocks};
+pub(crate) use session::{MAX_LATENCY_SECONDS, main_layouts, peak, process_blocks};
 
 #[derive(clap::Args)]
-pub struct Arguments {
+pub(crate) struct Arguments {
     /// A `.vst3`, `.clap`, or `.component` bundle, or `au:<class ID>` for a registered Audio Unit
     target: Target,
     /// Check only the class with this ID
@@ -58,7 +58,11 @@ pub struct Arguments {
     compare_state: Vec<PathBuf>,
 }
 
-pub fn run(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
+pub(crate) fn run(
+    helper: &Path,
+    arguments: &Arguments,
+    out: &mut dyn Write,
+) -> Result<Exit, ToolError> {
     let state = arguments
         .state
         .as_deref()

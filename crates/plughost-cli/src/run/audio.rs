@@ -32,7 +32,7 @@ const _: () = {
 
 /// The chain's input: a file looped, a tone, or for an instrument a note held one second of every
 /// two, or nothing but what a MIDI input port plays.
-pub enum Source {
+pub(super) enum Source {
     File {
         audio: Vec<Vec<f32>>,
         position: usize,
@@ -44,7 +44,7 @@ pub enum Source {
 
 /// The file's audio at `sample_rate` on `channels` channels: a channel the file lacks repeats its
 /// last one. A file without a frame is refused, as the callback loops at least one.
-pub fn read_wav(
+pub(super) fn read_wav(
     path: &Path,
     channels: usize,
     sample_rate: u32,
@@ -64,7 +64,7 @@ pub fn read_wav(
 
 /// The audio callback's state, all reserved before the stream starts: the endpoint, the quantum
 /// it played last, the input it is fed, and the processing times of the quanta it played.
-pub struct Callback {
+pub(super) struct Callback {
     pub endpoint: RealtimeEndpoint,
     pub processed: Arc<Histogram>,
     /// Frames per quantum: each endpoint call processes one.
@@ -93,13 +93,13 @@ pub struct Callback {
 /// Wakes the control loop once each time the endpoint starts playing its fallback until it is
 /// resynchronized, which it does not do on its own. The channel is bounded and never waited on, as
 /// the audio thread must not wait: when it is full, the loop's next check resynchronizes.
-pub struct ResyncSignal {
+pub(super) struct ResyncSignal {
     wake: SyncSender<Wake>,
     asking: bool,
 }
 
 impl ResyncSignal {
-    pub fn new(wake: SyncSender<Wake>) -> ResyncSignal {
+    pub(super) fn new(wake: SyncSender<Wake>) -> ResyncSignal {
         ResyncSignal {
             wake,
             asking: false,
@@ -119,7 +119,7 @@ impl Callback {
     /// A callback of quanta of `quantum` frames at `sample_rate`, for a chain whose main output is
     /// in `layout`, and its input too unless the source is an instrument's, which records the
     /// quanta it `processed` and gives the control loop its `resync` requests.
-    pub fn new(
+    pub(super) fn new(
         endpoint: RealtimeEndpoint,
         (processed, resync): (Arc<Histogram>, ResyncSignal),
         (quantum, sample_rate): (usize, f64),
@@ -154,7 +154,7 @@ impl Callback {
     /// Fills an interleaved device buffer of `channels` channels, from a callback that started at
     /// `start`, with the chain's first output channels and silence on any channels past them. A
     /// quantum that starts within the buffer starts as many frames after `start`.
-    pub fn fill(&mut self, data: &mut [f32], channels: usize, start: Instant) {
+    pub(super) fn fill(&mut self, data: &mut [f32], channels: usize, start: Instant) {
         for (index, frame) in data.chunks_mut(channels).enumerate() {
             if self.played == self.quantum {
                 let after = Duration::from_secs_f64(index as f64 / self.sample_rate);

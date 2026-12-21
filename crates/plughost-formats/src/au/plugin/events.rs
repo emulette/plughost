@@ -82,7 +82,7 @@ impl Observation {
         }
     }
 
-    pub fn token(&self) -> AUParameterObserverToken {
+    pub(super) fn token(&self) -> AUParameterObserverToken {
         self.token
     }
 
@@ -153,7 +153,7 @@ pub(super) struct Properties {
 
 impl Properties {
     /// None for v3 units, or when the unit takes none of the listeners.
-    pub fn new(unit: &AUAudioUnit) -> Option<Self> {
+    pub(super) fn new(unit: &AUAudioUnit) -> Option<Self> {
         // SAFETY: the bridge's AudioUnit lives as long as the bridge, which the plugin keeps.
         let unit = unsafe { unit.downcast_ref::<AUAudioUnitV2Bridge>()?.audioUnit() };
         let flags = Box::<Flags>::default();
@@ -179,7 +179,7 @@ impl Properties {
         })
     }
 
-    pub fn take(&self) -> Announced {
+    pub(super) fn take(&self) -> Announced {
         Announced {
             value_strings: self.flags.value_strings.swap(false, Ordering::Relaxed),
             class_info: self.flags.class_info.swap(false, Ordering::Relaxed),
@@ -190,19 +190,19 @@ impl Properties {
     }
 
     /// Whether the unit announced its latency or tail since the last [`Self::take_timing`].
-    pub fn timing(&self) -> bool {
+    pub(super) fn timing(&self) -> bool {
         self.flags.timing.load(Ordering::Relaxed)
     }
 
     /// Clears the timing announcement, before the timing is read: one made during the read is
     /// kept for the next.
-    pub fn take_timing(&self) {
+    pub(super) fn take_timing(&self) {
         self.flags.timing.store(false, Ordering::Relaxed);
     }
 
     /// The unit's latency and tail in seconds, read with the v2 API, which a v2 unit answers on
     /// any thread while it renders; 0 for one it refuses, as the bridge reads it.
-    pub fn read_timing(&self) -> (f64, f64) {
+    pub(super) fn read_timing(&self) -> (f64, f64) {
         let seconds = |property| {
             let mut value = 0.0f64;
             let mut size = size_of::<f64>() as u32;
@@ -228,7 +228,7 @@ impl Properties {
 
     /// Raises the timing announcement as the unit's listener does.
     #[cfg(test)]
-    pub fn announce_timing(&self) {
+    pub(super) fn announce_timing(&self) {
         self.flags.timing.store(true, Ordering::Relaxed);
     }
 }

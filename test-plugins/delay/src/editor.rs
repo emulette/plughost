@@ -40,11 +40,11 @@ use crate::errors;
 use crate::metal_layer::MetalLayer;
 
 /// The view became the window's first responder.
-pub const FOCUSED: u32 = 1;
+pub(crate) const FOCUSED: u32 = 1;
 /// A key reached the view.
-pub const KEY: u32 = 2;
+pub(crate) const KEY: u32 = 2;
 /// A key the host sent reached the view, not the view's own.
-pub const HOST_KEY: u32 = 3;
+pub(crate) const HOST_KEY: u32 = 3;
 
 /// The API the editor embeds in.
 pub(crate) const API: GuiApiType<'static> = GuiApiType::COCOA;
@@ -69,14 +69,14 @@ const MODAL: f64 = 8.0;
 /// Whether the application said it was active after the editor last tried to activate it.
 static APPLICATION_ACTIVE: AtomicBool = AtomicBool::new(false);
 
-pub fn application_active() -> bool {
+pub(crate) fn application_active() -> bool {
     APPLICATION_ACTIVE.load(Ordering::Relaxed)
 }
 
 /// Frames the open views drew, reported as `clap::EDITOR_FRAMES`.
 static FRAMES: AtomicU32 = AtomicU32::new(0);
 
-pub fn frames() -> f64 {
+pub(crate) fn frames() -> f64 {
     f64::from(FRAMES.load(Ordering::Relaxed))
 }
 
@@ -84,13 +84,13 @@ pub fn frames() -> f64 {
 static FIRST_PAINT: OnceLock<Instant> = OnceLock::new();
 
 /// The seconds since the `repaint` variant's editor painted its first frame.
-pub fn painting_seconds() -> f64 {
+pub(crate) fn painting_seconds() -> f64 {
     FIRST_PAINT
         .get()
         .map_or(0.0, |first| first.elapsed().as_secs_f64())
 }
 
-pub struct Ivars {
+pub(crate) struct Ivars {
     focus: Arc<AtomicU32>,
     popup: RefCell<Option<Retained<NSWindow>>>,
     behind: RefCell<Option<Retained<NSWindow>>>,
@@ -864,10 +864,10 @@ unsafe extern "C" {
 }
 
 /// What the editor copies, opens and shows.
-pub const COPIED: &str = "plughost test copy";
-pub const OPENED_URL: &str = "plughost-test://open/page";
-pub const LAUNCHED_URL: &str = "plughost-test://launch-services";
-pub const REVEALED: &str = "/tmp/plughost-test-panels/shown.fxp";
+pub(crate) const COPIED: &str = "plughost test copy";
+pub(crate) const OPENED_URL: &str = "plughost-test://open/page";
+pub(crate) const LAUNCHED_URL: &str = "plughost-test://launch-services";
+pub(crate) const REVEALED: &str = "/tmp/plughost-test-panels/shown.fxp";
 
 #[link(name = "CoreServices", kind = "framework")]
 unsafe extern "C" {
@@ -876,7 +876,7 @@ unsafe extern "C" {
 }
 
 /// The folder and type the editor's panels ask for.
-pub const PANEL_FOLDER: &str = "/tmp/plughost-test-panels";
+pub(crate) const PANEL_FOLDER: &str = "/tmp/plughost-test-panels";
 
 fn set_up_panel(panel: &objc2_app_kit::NSSavePanel) {
     panel.setDirectoryURL(Some(&objc2_foundation::NSURL::fileURLWithPath(
@@ -930,7 +930,7 @@ thread_local! {
 }
 
 /// What the editor's view received, which the `editor` variant reports as parameters.
-pub struct Input {
+pub(crate) struct Input {
     /// The click counts of the mouse downs, summed.
     pub clicks: AtomicI64,
     pub drags: AtomicI64,
@@ -973,7 +973,7 @@ pub struct Input {
     pub text_length: AtomicI64,
 }
 
-pub static INPUT: Input = Input {
+pub(crate) static INPUT: Input = Input {
     clicks: AtomicI64::new(0),
     drags: AtomicI64::new(0),
     wheel: AtomicI64::new(0),
@@ -999,7 +999,7 @@ pub static INPUT: Input = Input {
 };
 
 /// What the view received, for the parameter `index`: in the order of `Input`'s fields.
-pub fn input(index: u32) -> f64 {
+pub(crate) fn input(index: u32) -> f64 {
     let value = match index {
         0 => &INPUT.clicks,
         1 => &INPUT.drags,
@@ -1027,12 +1027,12 @@ pub fn input(index: u32) -> f64 {
 }
 
 /// How many characters the text view holds.
-pub fn text_length() -> f64 {
+pub(crate) fn text_length() -> f64 {
     INPUT.text_length.load(Ordering::Relaxed) as f64
 }
 
 /// The open editor's view, removed from the host's window when dropped.
-pub struct Editor(Retained<FocusView>);
+pub(crate) struct Editor(Retained<FocusView>);
 
 impl Editor {
     /// After the current plugin call: 1 hides the application, 2 shows it again, 3 closes the
@@ -1047,7 +1047,7 @@ impl Editor {
     /// window behind the editor's, 28 pops up the menu with its submenu open, 29 puts a text view
     /// holding "abc" in the editor and makes it take the keys, 30 opens a floating utility panel,
     /// 31 opens a window over the whole screen, 32 moves the window.
-    pub fn act(&self, action: u32) {
+    pub(crate) fn act(&self, action: u32) {
         let action = match action {
             1 => sel!(hideApplication),
             2 => sel!(unhideApplication),
@@ -1193,4 +1193,4 @@ unsafe fn open(parent: *mut c_void, focus: Arc<AtomicU32>) -> Option<Editor> {
 }
 
 /// Where the main thread keeps the open editor.
-pub type Slot = RefCell<Option<Editor>>;
+pub(crate) type Slot = RefCell<Option<Editor>>;

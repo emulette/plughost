@@ -70,7 +70,7 @@ impl Song {
     /// Reads the Standard MIDI File `bytes` at `rate` samples a second, at `tempo` microseconds
     /// per quarter note before its first tempo. The tempo map of a `tempo` other than
     /// [`DEFAULT_TEMPO`] holds it at tick 0 unless the file sets a tempo there.
-    pub fn read(bytes: &[u8], rate: u32, tempo: u32) -> Result<Song, FileError> {
+    pub(super) fn read(bytes: &[u8], rate: u32, tempo: u32) -> Result<Song, FileError> {
         // midly reads an SMPTE division's frame rate by negating its byte as an `i8`, which
         // overflows for -128 and panics where overflow checks are on.
         if division_byte(bytes) == Some(0x80) {
@@ -160,14 +160,14 @@ impl Song {
     }
 
     /// The sample `beat` quarter notes from the start falls on by the song's tempo map.
-    pub fn beat_sample(&self, beat: f64) -> Result<u64, FileError> {
+    pub(super) fn beat_sample(&self, beat: f64) -> Result<u64, FileError> {
         Ok(self.map.clock.beat_sample(beat)?)
     }
 
     /// A song without messages or length at `rate` samples a second, at `tempo` microseconds per
     /// quarter note in 4/4 throughout, whose tempo map has [`FIXED_DIVISION`] ticks a quarter
     /// note and holds a `tempo` other than [`DEFAULT_TEMPO`] at tick 0.
-    pub fn fixed(rate: u32, tempo: u32) -> Result<Song, FileError> {
+    pub(super) fn fixed(rate: u32, tempo: u32) -> Result<Song, FileError> {
         let timing = Timing::Metrical(u15::new(FIXED_DIVISION));
         let clock = Clock::new(timing, rate, tempo, &[])?;
         let metas = if tempo == DEFAULT_TEMPO {

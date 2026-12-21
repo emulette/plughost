@@ -46,7 +46,7 @@ pub(super) struct Transport {
 }
 
 impl Transport {
-    pub fn new(stream: Stream) -> io::Result<Self> {
+    pub(super) fn new(stream: Stream) -> io::Result<Self> {
         Ok(Self {
             pipe: Some(pipe::Pipe::new(stream)?),
             decoder: FrameDecoder::default(),
@@ -58,7 +58,7 @@ impl Transport {
 
     /// Starts writing `request`; [`Transport::flush`] writes it. The previous request must have
     /// been flushed.
-    pub fn queue(&mut self, request: &Request<'_>) -> Result<(), Unqueued> {
+    pub(super) fn queue(&mut self, request: &Request<'_>) -> Result<(), Unqueued> {
         if self.pipe.is_none() || self.written < self.outgoing.len() {
             return Err(Unqueued::Closed);
         }
@@ -73,7 +73,7 @@ impl Transport {
 
     /// Writes the rest of the queued request. A request that times out part-written leaves the
     /// stream mid-frame: continue it, or close the connection.
-    pub fn flush(&mut self, timeout: Duration) -> Result<(), Stopped> {
+    pub(super) fn flush(&mut self, timeout: Duration) -> Result<(), Stopped> {
         let deadline = Instant::now().checked_add(timeout);
         let pipe = self.pipe.as_mut().ok_or(Stopped::Closed)?;
         while self.written < self.outgoing.len() {
@@ -93,7 +93,7 @@ impl Transport {
 
     /// Reads the next message. The first message is the helper's hello; a read that times out
     /// part-way keeps the partial frame for the next call. A malformed frame is `InvalidData`.
-    pub fn receive(&mut self, timeout: Duration) -> Result<io::Result<Incoming>, Stopped> {
+    pub(super) fn receive(&mut self, timeout: Duration) -> Result<io::Result<Incoming>, Stopped> {
         let deadline = Instant::now().checked_add(timeout);
         let pipe = self.pipe.as_mut().ok_or(Stopped::Closed)?;
         loop {
@@ -118,7 +118,7 @@ impl Transport {
     }
 
     /// Closes the connection. The owner terminates the helper first; later calls report `Closed`.
-    pub fn close(&mut self) {
+    pub(super) fn close(&mut self) {
         // Drop cancels and completes any pending Windows write before its storage is released.
         self.pipe = None;
         self.outgoing = Arc::default();
@@ -155,7 +155,7 @@ mod pipe {
 
     /// The pipe handle, which interprocess opens for overlapped I/O, and the events its reads and
     /// writes signal.
-    pub struct Pipe {
+    pub(super) struct Pipe {
         handle: OwnedHandle,
         read_event: OwnedHandle,
         write_event: OwnedHandle,
@@ -198,7 +198,7 @@ mod pipe {
     }
 
     impl Pipe {
-        pub fn new(stream: Stream) -> io::Result<Self> {
+        pub(super) fn new(stream: Stream) -> io::Result<Self> {
             let Stream::NamedPipe(pipe) = stream;
             Ok(Self {
                 handle: OwnedHandle::from(pipe),
@@ -210,7 +210,11 @@ mod pipe {
 
         /// Reads into `buffer`: the byte count, 0 at the end of the stream, or `None` when the
         /// timeout passes first.
-        pub fn read(&mut self, buffer: &mut [u8], timeout: Duration) -> io::Result<Option<usize>> {
+        pub(super) fn read(
+            &mut self,
+            buffer: &mut [u8],
+            timeout: Duration,
+        ) -> io::Result<Option<usize>> {
             let length = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
             let data = buffer.as_mut_ptr();
             // SAFETY: `buffer` outlives the operation, which `overlapped` waits for or cancels.
@@ -223,7 +227,7 @@ mod pipe {
         /// first. A write that times out stays in progress, sharing the frame: the next call
         /// waits for it instead of starting another, so the caller passes the same position
         /// again.
-        pub fn write(
+        pub(super) fn write(
             &mut self,
             frame: &Arc<Vec<u8>>,
             start: usize,
@@ -368,12 +372,12 @@ mod pipe {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
     /// A non-blocking socket, waited on with `poll`.
-    pub struct Pipe {
+    pub(super) struct Pipe {
         stream: UnixStream,
     }
 
     impl Pipe {
-        pub fn new(stream: Stream) -> io::Result<Self> {
+        pub(super) fn new(stream: Stream) -> io::Result<Self> {
             let Stream::UdSocket(socket) = stream;
             let stream = socket.inner().try_clone()?;
             stream.set_nonblocking(true)?;
@@ -382,13 +386,17 @@ mod pipe {
 
         /// Reads into `buffer`: the byte count, 0 at the end of the stream, or `None` when the
         /// timeout passes first.
-        pub fn read(&mut self, buffer: &mut [u8], timeout: Duration) -> io::Result<Option<usize>> {
+        pub(super) fn read(
+            &mut self,
+            buffer: &mut [u8],
+            timeout: Duration,
+        ) -> io::Result<Option<usize>> {
             self.retry(timeout, PollFlags::IN, |stream| stream.read(buffer))
         }
 
         /// Writes from `frame[start..]`, returning the byte count or `None` when the timeout passes
         /// first.
-        pub fn write(
+        pub(super) fn write(
             &mut self,
             frame: &[u8],
             start: usize,

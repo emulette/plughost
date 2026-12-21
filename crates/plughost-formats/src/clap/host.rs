@@ -56,14 +56,14 @@ thread_local! {
 }
 
 /// Runs `call` as the plugin's audio thread.
-pub fn in_audio_context<R>(call: impl FnOnce() -> R) -> R {
+pub(super) fn in_audio_context<R>(call: impl FnOnce() -> R) -> R {
     AUDIO_CONTEXT.with(|flag| flag.set(true));
     let result = call();
     AUDIO_CONTEXT.with(|flag| flag.set(false));
     result
 }
 
-pub struct Host;
+pub(super) struct Host;
 
 impl HostHandlers for Host {
     type Shared<'a> = Shared;
@@ -94,7 +94,7 @@ impl HostHandlers for Host {
 
 /// Plugin extensions, queried once while the plugin initializes.
 #[derive(Default)]
-pub struct Extensions {
+pub(super) struct Extensions {
     pub preset_load: Option<PluginPresetLoad>,
     pub audio_ports: Option<PluginAudioPorts>,
     pub audio_config: Option<PluginAudioPortsConfig>,
@@ -117,7 +117,7 @@ pub struct Extensions {
     pub track_info: Option<clack_extensions::track_info::PluginTrackInfo>,
 }
 
-pub struct Shared {
+pub(super) struct Shared {
     pub parameter_events: ParameterEventBuffer,
     pub preset_load_failed: AtomicBool,
     diagnostics: DiagnosticBuffer,
@@ -166,7 +166,7 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn new(diagnostics: DiagnosticBuffer, plugin: PluginId) -> Shared {
+    pub(super) fn new(diagnostics: DiagnosticBuffer, plugin: PluginId) -> Shared {
         Shared {
             parameter_events: ParameterEventBuffer::default(),
             preset_load_failed: AtomicBool::new(false),
@@ -198,11 +198,11 @@ impl Shared {
         }
     }
 
-    pub fn extensions(&self) -> &Extensions {
+    pub(super) fn extensions(&self) -> &Extensions {
         self.extensions.get_or_init(Extensions::default)
     }
 
-    pub fn has_pending(&self) -> bool {
+    pub(super) fn has_pending(&self) -> bool {
         !self
             .pending
             .lock()
@@ -212,7 +212,7 @@ impl Shared {
 
     /// Takes the edits, passing each to `take`, without allocating: draining keeps the
     /// producer's storage.
-    pub fn take_pending(&self, mut take: impl FnMut(u32, f64)) {
+    pub(super) fn take_pending(&self, mut take: impl FnMut(u32, f64)) {
         let mut pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
         self.pending_dropped.fetch_add(1, Ordering::Relaxed);
         for (id, value) in pending.drain(..) {
@@ -223,7 +223,7 @@ impl Shared {
     /// Processing sends the edits without taking them, so that a block that fails leaves them for
     /// the next one: the values are absolute, so one the plugin already has may reach it again.
     /// Returns what it sent, for [`Shared::forget_delivered`].
-    pub fn copy_pending(&self, mut send: impl FnMut(u32, f64)) -> Sent {
+    pub(super) fn copy_pending(&self, mut send: impl FnMut(u32, f64)) -> Sent {
         let pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
         for &(id, value) in pending.iter() {
             send(id, value);
@@ -237,7 +237,7 @@ impl Shared {
     /// Forgets the edits a block delivered, keeping those queued since and the producer's
     /// storage. A state or preset load on the owning thread that dropped the queue meanwhile
     /// took them already, and what is queued now came after it.
-    pub fn forget_delivered(&self, sent: Sent) {
+    pub(super) fn forget_delivered(&self, sent: Sent) {
         let mut pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
         if self.pending_dropped.load(Ordering::Relaxed) == sent.dropped {
             let count = sent.count.min(pending.len());
@@ -248,14 +248,14 @@ impl Shared {
 
 /// The host edits a block sent, from [`Shared::copy_pending`].
 #[derive(Clone, Copy)]
-pub struct Sent {
+pub(super) struct Sent {
     count: usize,
     dropped: u64,
 }
 
 impl Sent {
     /// Whether no edit was sent.
-    pub fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.count == 0
     }
 }
@@ -308,13 +308,13 @@ impl Shared {
     /// Counts, on the processing thread, a block that broke the process status the plugin
     /// returned for the block before (`tail` false), or that returned `CLAP_PROCESS_TAIL` without
     /// the tail extension.
-    pub fn add_broken_status(&self, tail: bool) {
+    pub(super) fn add_broken_status(&self, tail: bool) {
         self.status_broken[usize::from(tail)].fetch_add(1, Ordering::Relaxed);
     }
 
     /// The diagnostics for the blocks counted by [`Shared::add_broken_status`] since the last
     /// report.
-    pub fn take_broken_status(&self) -> [Option<Diagnostic>; 2] {
+    pub(super) fn take_broken_status(&self) -> [Option<Diagnostic>; 2] {
         [false, true].map(|tail| {
             let count = self.status_broken[usize::from(tail)].swap(0, Ordering::Relaxed);
             (count > 0).then(|| {
@@ -331,13 +331,13 @@ impl Shared {
     }
 
     /// Reports something the plugin did within CLAP's rules that the host worked around.
-    pub fn info(&self, message: &str) {
+    pub(super) fn info(&self, message: &str) {
         self.diagnostics
             .record(DiagnosticSeverity::Info, message, None, None);
     }
 
     /// Reports something the plugin did against CLAP's rules, which the host did not follow.
-    pub fn plugin_misbehaving(&self, message: &str) {
+    pub(super) fn plugin_misbehaving(&self, message: &str) {
         self.diagnostics
             .record(DiagnosticSeverity::PluginMisbehaving, message, None, None);
     }
@@ -430,20 +430,20 @@ impl HostGuiImpl for Shared {
     }
 }
 
-pub struct Timer {
+pub(super) struct Timer {
     pub id: TimerId,
     pub period: Duration,
     pub due: Instant,
 }
 
-pub struct MainThread<'a> {
+pub(super) struct MainThread<'a> {
     pub shared: &'a Shared,
     pub timers: RefCell<Vec<Timer>>,
     next_timer: Cell<u32>,
 }
 
 impl<'a> MainThread<'a> {
-    pub fn new(shared: &'a Shared) -> MainThread<'a> {
+    pub(super) fn new(shared: &'a Shared) -> MainThread<'a> {
         MainThread {
             shared,
             timers: RefCell::new(Vec::new()),
@@ -456,7 +456,7 @@ impl<'a> MainThreadHandler<'a> for MainThread<'a> {}
 
 impl MainThread<'_> {
     /// The track the application told, which a plugin reads with `track-info`.
-    pub fn track_info(&self) -> Option<plughost_core::TrackInfo> {
+    pub(super) fn track_info(&self) -> Option<plughost_core::TrackInfo> {
         self.shared
             .track
             .lock()
@@ -611,7 +611,7 @@ impl HostAudioPortsImpl for MainThread<'_> {
     }
 }
 
-pub struct AudioThread<'a> {
+pub(super) struct AudioThread<'a> {
     pub shared: &'a Shared,
 }
 impl<'a> AudioProcessorHandler<'a> for AudioThread<'a> {}

@@ -108,7 +108,7 @@ fn exited(
 }
 
 impl Helper {
-    pub fn spawn(
+    pub(crate) fn spawn(
         path: &Path,
         mode: Mode,
         environment: &[(OsString, OsString)],
@@ -119,7 +119,7 @@ impl Helper {
 
     /// Cancellation reaps a child even before connection/handshake completion. `environment` is
     /// set in the helper's environment on top of the application's.
-    pub fn spawn_controlled(
+    pub(crate) fn spawn_controlled(
         path: &Path,
         mode: Mode,
         environment: &[(OsString, OsString)],
@@ -232,7 +232,11 @@ impl Helper {
 
     /// Sends a request and waits for its reply. `timeout` bounds writing the request and the wait
     /// for each message, so progress messages keep a long operation alive.
-    pub fn request(&mut self, request: Request<'_>, timeout: Duration) -> Result<Response, Error> {
+    pub(crate) fn request(
+        &mut self,
+        request: Request<'_>,
+        timeout: Duration,
+    ) -> Result<Response, Error> {
         let slot = request.slot();
         if !self.valid_slot(slot) {
             return Err(Error::Input {
@@ -272,7 +276,7 @@ impl Helper {
     }
 
     /// Records how many slots the loaded chain has now, after a change of its slots.
-    pub fn set_slots(&mut self, slots: usize) {
+    pub(crate) fn set_slots(&mut self, slots: usize) {
         if let Some(shared) = &mut self.shared {
             shared.slots = slots;
         }
@@ -295,7 +299,7 @@ impl Helper {
     }
 
     /// Host mode: loads the chain, handing the helper the mapping it announces calls through.
-    pub fn load(
+    pub(crate) fn load(
         &mut self,
         host: &HostIdentity,
         plugins: &[PluginRef],
@@ -314,7 +318,7 @@ impl Helper {
         )
     }
 
-    pub fn prepare_shared(
+    pub(crate) fn prepare_shared(
         &mut self,
         memory: &plughost_core::ipc::shared::SharedAudio,
         request: impl FnOnce(u64) -> Request<'static>,
@@ -327,7 +331,7 @@ impl Helper {
     }
 
     /// Transfers a realtime ring's mappings and doorbell, then sends the request naming them.
-    pub fn install_ring(
+    pub(crate) fn install_ring(
         &mut self,
         ring: &plughost_core::ipc::shared::realtime::Ring,
         request: impl FnOnce(Vec<u64>) -> Request<'static>,
@@ -355,32 +359,32 @@ impl Helper {
     /// Sends one end of a remote session's channel for the request that carries the returned
     /// token.
     #[cfg(target_os = "macos")]
-    pub fn send_channel(&mut self, channel: &std::os::fd::OwnedFd) -> Result<u64, Error> {
+    pub(crate) fn send_channel(&mut self, channel: &std::os::fd::OwnedFd) -> Result<u64, Error> {
         self.transfer(|sender, _, child| sender.send_channel(channel, child))
     }
 
-    pub fn monitor(&self) -> HelperMonitor {
+    pub(crate) fn monitor(&self) -> HelperMonitor {
         self.child.monitor()
     }
 
-    pub fn canceller(&self) -> ChainCanceller {
+    pub(crate) fn canceller(&self) -> ChainCanceller {
         self.child.canceller()
     }
 
     /// Has `canceller` end this helper when it cancels, at once if it already has.
-    pub fn cancel_with(&self, canceller: &ChainCanceller) {
+    pub(crate) fn cancel_with(&self, canceller: &ChainCanceller) {
         self.child.cancel_with(canceller);
     }
 
     /// Writes a request within `timeout`. A request not written in time leaves the connection
     /// mid-frame, so the helper is terminated.
-    pub fn send(&mut self, request: Request<'_>, timeout: Duration) -> Result<(), Error> {
+    pub(crate) fn send(&mut self, request: Request<'_>, timeout: Duration) -> Result<(), Error> {
         self.send_controlled(request, timeout, &|| false)
             .map(Option::unwrap)
     }
 
     /// Writes a request within `timeout`, polling cancellation, which reaps the child.
-    pub fn send_controlled(
+    pub(crate) fn send_controlled(
         &mut self,
         request: Request<'_>,
         timeout: Duration,
@@ -440,7 +444,7 @@ impl Helper {
         self.transport.queue(request)
     }
 
-    pub fn receive(&mut self, timeout: Duration) -> Result<Response, Error> {
+    pub(crate) fn receive(&mut self, timeout: Duration) -> Result<Response, Error> {
         match self.message(timeout)? {
             Incoming::Response(response) => Ok(response),
             Incoming::Hello(_) => {
@@ -452,7 +456,7 @@ impl Helper {
 
     /// Polls supervision without changing the stall deadline. Cancellation is distinct from
     /// timeout or plugin failure and always reaps the child before returning `None`.
-    pub fn receive_controlled(
+    pub(crate) fn receive_controlled(
         &mut self,
         timeout: Duration,
         cancelled: &dyn Fn() -> bool,
@@ -582,7 +586,7 @@ impl Helper {
     /// Terminates and reaps the helper for `reason`, then closes the connection. A reply that
     /// arrived after a deadline is discarded, and every later request reports the exit; the owner
     /// recovers the chain in a new helper.
-    pub fn kill(&mut self, reason: FailureKind) {
+    pub(crate) fn kill(&mut self, reason: FailureKind) {
         let _ = self.child.kill(reason);
         self.end_reported = true;
         self.transport.close();

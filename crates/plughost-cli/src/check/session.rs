@@ -10,14 +10,14 @@ use plughost::{
     Layout, PluginKind, PluginRef, RenderOptions, SpawnOptions, TailPolicy, render,
 };
 
-pub const BLOCK: usize = 1024;
+pub(super) const BLOCK: usize = 1024;
 /// The longest latency a render makes up for; a plugin reporting more fails the item instead of
 /// rendering for hours.
-pub const MAX_LATENCY_SECONDS: f64 = 10.0;
+pub(crate) const MAX_LATENCY_SECONDS: f64 = 10.0;
 
 /// Why an item ended early: a chain error, or a latency too long to render, of the checked class
 /// or of the class it is compared with.
-pub enum ItemError {
+pub(super) enum ItemError {
     Chain(Error),
     Latency(u32),
     Compared(Box<ItemError>),
@@ -30,7 +30,7 @@ impl From<Error> for ItemError {
 }
 
 impl ItemError {
-    pub fn describe(&self) -> String {
+    pub(super) fn describe(&self) -> String {
         match self {
             ItemError::Chain(error) => crate::describe(error),
             ItemError::Latency(samples) => format!("{LATENCY_TOO_LONG} ({samples} samples)"),
@@ -39,7 +39,7 @@ impl ItemError {
     }
 }
 
-pub struct Session<'a> {
+pub(super) struct Session<'a> {
     helper: &'a Path,
     plugin: &'a PluginRef,
     options: SpawnOptions,
@@ -58,7 +58,7 @@ pub struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
-    pub fn new(
+    pub(super) fn new(
         helper: &'a Path,
         plugin: &'a PluginRef,
         options: SpawnOptions,
@@ -77,7 +77,7 @@ impl<'a> Session<'a> {
     }
 
     /// A session of `plugin`, in helpers started as this session's are.
-    pub fn of<'b>(&self, plugin: &'b PluginRef, kind: PluginKind) -> Session<'b>
+    pub(super) fn of<'b>(&self, plugin: &'b PluginRef, kind: PluginKind) -> Session<'b>
     where
         'a: 'b,
     {
@@ -85,12 +85,12 @@ impl<'a> Session<'a> {
     }
 
     /// The plugin the session checks.
-    pub fn plugin(&self) -> &'a PluginRef {
+    pub(super) fn plugin(&self) -> &'a PluginRef {
         self.plugin
     }
 
     /// What the plugin takes and gives, once loaded.
-    pub fn shape(&self) -> Shape {
+    pub(super) fn shape(&self) -> Shape {
         Shape {
             buses: self.buses,
             instrument: self.instrument,
@@ -99,14 +99,14 @@ impl<'a> Session<'a> {
     }
 
     /// A new chain of the class in a helper of its own.
-    pub fn spawn(&self) -> Result<Chain, Error> {
+    pub(super) fn spawn(&self) -> Result<Chain, Error> {
         Chain::spawn(self.helper, &[self.plugin.clone().into()], &self.options)
     }
 
     /// Starts the session's chain and reads the main layouts the plugin declares. A layout the
     /// plugin leaves undeclared is tried as stereo; a plugin checked by its events plays notes
     /// and takes no audio buses.
-    pub fn load(&mut self) -> Result<(Layout, Layout), Error> {
+    pub(super) fn load(&mut self) -> Result<(Layout, Layout), Error> {
         let mut chain = self.spawn()?;
         let buses = chain.audio_buses(0)?;
         let count = |direction| {
@@ -130,7 +130,7 @@ impl<'a> Session<'a> {
     }
 
     /// The session's chain, prepared at `sample_rate`; a new one when an earlier item failed.
-    pub fn prepare(&mut self, sample_rate: f64) -> Result<&mut Chain, ItemError> {
+    pub(super) fn prepare(&mut self, sample_rate: f64) -> Result<&mut Chain, ItemError> {
         let chain = match self.chain.take() {
             Some(chain) => chain,
             None => self.spawn()?,
@@ -142,14 +142,14 @@ impl<'a> Session<'a> {
 
     /// Drops the chain, so that the next item prepares a new one: after a failed item, whose helper
     /// may have crashed or hung, or for an item that needs a fresh instance.
-    pub fn discard(&mut self) {
+    pub(super) fn discard(&mut self) {
         self.chain = None;
     }
 }
 
 /// The main input and output layouts the plugin of the chain's first slot declares, `None` input
 /// for an instrument. A layout the plugin leaves undeclared is taken as stereo.
-pub fn main_layouts(chain: &mut Chain, instrument: bool) -> Result<(Layout, Layout), Error> {
+pub(crate) fn main_layouts(chain: &mut Chain, instrument: bool) -> Result<(Layout, Layout), Error> {
     Ok(layouts_of(&chain.audio_buses(0)?, instrument))
 }
 
@@ -171,7 +171,7 @@ fn layouts_of(buses: &[plughost::AudioBusInfo], instrument: bool) -> (Layout, La
 }
 
 /// Prepares the chain at `sample_rate`, and refuses a latency too long to render.
-pub fn prepare(
+pub(super) fn prepare(
     chain: &mut Chain,
     buses: (Layout, Layout),
     sample_rate: f64,
@@ -185,7 +185,7 @@ pub fn prepare(
 }
 
 /// Tones of different pitches on each input channel.
-pub fn tones(channels: usize, sample_rate: f64, frames: usize) -> Vec<Vec<f32>> {
+pub(super) fn tones(channels: usize, sample_rate: f64, frames: usize) -> Vec<Vec<f32>> {
     (0..channels)
         .map(|channel| {
             let pitch = 440.0 + 110.0 * channel as f64;
@@ -199,7 +199,7 @@ pub fn tones(channels: usize, sample_rate: f64, frames: usize) -> Vec<Vec<f32>> 
 }
 
 /// Renders `input`, or for an instrument middle C for the first half, without a tail.
-pub fn render_input(
+pub(super) fn render_input(
     chain: &mut Chain,
     input: &[Vec<f32>],
     frames: usize,
@@ -210,7 +210,7 @@ pub fn render_input(
 
 /// Renders middle C for the first half of `frames`, without a tail, and returns the output
 /// events.
-pub fn render_events(chain: &mut Chain, frames: usize) -> Result<Events, Error> {
+pub(super) fn render_events(chain: &mut Chain, frames: usize) -> Result<Events, Error> {
     Ok(render_all(chain, &[], frames, true)?.events)
 }
 
@@ -238,14 +238,14 @@ fn render_all(
 /// A second of a plugin's output: its audio, or for a plugin checked by the events it outputs,
 /// those events.
 #[derive(PartialEq)]
-pub enum Output {
+pub(super) enum Output {
     Audio(Vec<Vec<f32>>),
     Events(Events),
 }
 
 /// What a session's plugin takes and gives, which says how to render and compare its output.
 #[derive(Clone, Copy)]
-pub struct Shape {
+pub(super) struct Shape {
     buses: (Layout, Layout),
     instrument: bool,
     events_only: bool,
@@ -253,7 +253,11 @@ pub struct Shape {
 
 /// Renders a second of tones, or of a note, at `sample_rate` into what the plugin's output is
 /// compared by.
-pub fn render_output(chain: &mut Chain, shape: Shape, sample_rate: f64) -> Result<Output, Error> {
+pub(super) fn render_output(
+    chain: &mut Chain,
+    shape: Shape,
+    sample_rate: f64,
+) -> Result<Output, Error> {
     if shape.events_only {
         Ok(Output::Events(render_events(chain, sample_rate as usize)?))
     } else {
@@ -282,7 +286,7 @@ fn render_signal(
 
 /// Processes `seconds` of tones, or of a held note, or of silence, block by block as a stream
 /// does, without aligning latency, and returns the output's peak.
-pub fn stream(
+pub(super) fn stream(
     chain: &mut Chain,
     buses: (Layout, Layout),
     instrument: bool,
@@ -323,7 +327,7 @@ pub fn stream(
 /// block in the sizes of `sizes` over and over, without aligning latency, and returns the output.
 /// The notes, and `automation`, whose offsets count from the first frame, fall in the blocks that
 /// hold their frames, at offsets within those blocks.
-pub fn process_blocks(
+pub(crate) fn process_blocks(
     chain: &mut Chain,
     buses: (Layout, Layout),
     instrument: bool,
@@ -374,7 +378,7 @@ pub fn process_blocks(
     Ok(output)
 }
 
-pub fn peak(channels: &[Vec<f32>]) -> f64 {
+pub(crate) fn peak(channels: &[Vec<f32>]) -> f64 {
     channels
         .iter()
         .flatten()
@@ -383,7 +387,7 @@ pub fn peak(channels: &[Vec<f32>]) -> f64 {
 }
 
 /// The largest difference between two renders.
-pub fn difference(a: &[Vec<f32>], b: &[Vec<f32>]) -> f64 {
+pub(super) fn difference(a: &[Vec<f32>], b: &[Vec<f32>]) -> f64 {
     a.iter()
         .zip(b)
         .flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| f64::from((a - b).abs())))

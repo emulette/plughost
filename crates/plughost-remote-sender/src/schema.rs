@@ -24,7 +24,7 @@ use crate::router::{
 use crate::wire::ToViewer;
 
 /// A plugin ID as it serializes: its format and its class ID in the format's canonical form.
-pub fn plugin_id(_: &mut SchemaGenerator) -> Schema {
+pub(crate) fn plugin_id(_: &mut SchemaGenerator) -> Schema {
     json_schema!({
         "type": "object",
         "properties": {
@@ -45,7 +45,7 @@ fn layout_names() -> Vec<&'static str> {
 }
 
 /// A layout's name, as a definition the schemas share.
-pub fn layout_name(generator: &mut SchemaGenerator) -> Schema {
+pub(crate) fn layout_name(generator: &mut SchemaGenerator) -> Schema {
     let path = format!("#{}/LayoutName", generator.settings().definitions_path);
     generator
         .definitions_mut()
@@ -61,12 +61,12 @@ pub fn layout_name(generator: &mut SchemaGenerator) -> Schema {
 }
 
 /// A layout's name, or null.
-pub fn optional_layout_name(generator: &mut SchemaGenerator) -> Schema {
+pub(crate) fn optional_layout_name(generator: &mut SchemaGenerator) -> Schema {
     json_schema!({ "anyOf": [layout_name(generator), { "type": "null" }] })
 }
 
 /// An `Option` the sender leaves out when it is none: when it is there, it is not null.
-pub fn never_null(schema: &mut Schema) {
+pub(crate) fn never_null(schema: &mut Schema) {
     if let Some(Value::Array(types)) = schema.get_mut("type") {
         types.retain(|kind| kind != "null");
         if let [only] = types.as_slice() {
@@ -110,7 +110,7 @@ fn taken<T: JsonSchema>() -> Schema {
 }
 
 /// The schemas of the management API, by name.
-pub fn management() -> Value {
+pub(crate) fn management() -> Value {
     json!({
         "schemas": {
             "pluginsResponse": sent::<PluginsBody<'static>>(),
@@ -137,7 +137,7 @@ pub fn management() -> Value {
 }
 
 /// The schemas of the viewer messages, by direction, and the version they are of.
-pub fn viewer() -> Value {
+pub(crate) fn viewer() -> Value {
     json!({
         "protocol": crate::wire::PROTOCOL,
         "schemas": {
@@ -148,12 +148,12 @@ pub fn viewer() -> Value {
 }
 
 /// Where the receiver keeps the schemas.
-pub fn folder() -> PathBuf {
+pub(crate) fn folder() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packages/plughost-remote-receiver/schema")
 }
 
 /// The files of the schemas and what they hold.
-pub fn documents() -> [(&'static str, Value); 2] {
+pub(crate) fn documents() -> [(&'static str, Value); 2] {
     [
         ("remote-management.json", management()),
         ("remote-viewer.json", viewer()),

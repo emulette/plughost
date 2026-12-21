@@ -17,7 +17,7 @@ use super::host::Host;
 
 /// Registers the host's note ports extension; never made from a plugin's.
 #[derive(Clone, Copy)]
-pub struct HostNotePorts;
+pub(super) struct HostNotePorts;
 
 // SAFETY: the identifier names the extension `IMPLEMENTATION` implements, on the host's side.
 unsafe impl Extension for HostNotePorts {

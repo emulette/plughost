@@ -7,13 +7,13 @@
 )]
 
 #[cfg(target_os = "macos")]
-pub mod desktop;
-pub mod realtime;
-pub mod stall;
+pub(crate) mod desktop;
+pub(crate) mod realtime;
+pub(crate) mod stall;
 
 /// Desktop activation is process-global; editor tests in one test executable run serially. A
 /// failed editor test does not fail the ones after it.
-pub fn editor_test() -> std::sync::MutexGuard<'static, ()> {
+pub(crate) fn editor_test() -> std::sync::MutexGuard<'static, ()> {
     static EDITORS: std::sync::Mutex<()> = std::sync::Mutex::new(());
     EDITORS
         .lock()
@@ -30,16 +30,16 @@ use plughost::{
 
 /// Says why a test returns without judging, on the standard error itself, which the test harness
 /// does not capture, so that every run shows it.
-pub fn skipped(why: &str) {
+pub(crate) fn skipped(why: &str) {
     use std::io::Write;
     let _ = writeln!(std::io::stderr(), "skipped: {why}");
 }
 
-pub fn target() -> PathBuf {
+pub(crate) fn target() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")
 }
 
-pub fn helper() -> PathBuf {
+pub(crate) fn helper() -> PathBuf {
     target().join(if cfg!(target_os = "macos") {
         "helper/PlughostHelper.app/Contents/MacOS/plughost-helper"
     } else {
@@ -47,7 +47,7 @@ pub fn helper() -> PathBuf {
     })
 }
 
-pub fn plugins() -> PathBuf {
+pub(crate) fn plugins() -> PathBuf {
     target().join("test-plugins")
 }
 
@@ -60,11 +60,11 @@ fn extension(format: PluginFormat) -> &'static str {
 }
 
 /// A test plugin bundle, such as `plughost-test-delay`, in the format's bundle form.
-pub fn bundle(format: PluginFormat, name: &str) -> PathBuf {
+pub(crate) fn bundle(format: PluginFormat, name: &str) -> PathBuf {
     plugins().join(format!("{name}.{}", extension(format)))
 }
 
-pub fn fixture(format: PluginFormat, name: &str, class_id: &str) -> PluginRef {
+pub(crate) fn fixture(format: PluginFormat, name: &str, class_id: &str) -> PluginRef {
     match format {
         PluginFormat::Vst3 => PluginRef::vst3(bundle(format, name), class_id),
         PluginFormat::Clap => PluginRef::clap(bundle(format, name), class_id),
@@ -78,7 +78,7 @@ mod delay {
 
 /// A variant of the delay fixture: the bundle `plughost-test-<name>`, with the class ID the
 /// fixture's variant list gives that module name.
-pub fn delay_variant(format: PluginFormat, name: &str) -> PluginRef {
+pub(crate) fn delay_variant(format: PluginFormat, name: &str) -> PluginRef {
     let module = format!("plughost-test-{name}");
     let variant =
         delay::Variant::of_module(&module).unwrap_or_else(|| panic!("no delay variant {name}"));
@@ -89,11 +89,11 @@ pub fn delay_variant(format: PluginFormat, name: &str) -> PluginRef {
     fixture(format, &module, &class_id)
 }
 
-pub fn delay(format: PluginFormat) -> PluginRef {
+pub(crate) fn delay(format: PluginFormat) -> PluginRef {
     delay_variant(format, "delay")
 }
 
-pub fn routing(format: PluginFormat) -> PluginRef {
+pub(crate) fn routing(format: PluginFormat) -> PluginRef {
     let class_id = match format {
         PluginFormat::Vst3 => "706C7567686F7374526F7574696E6701",
         _ => "com.studio.plughost.test-routing",
@@ -102,7 +102,7 @@ pub fn routing(format: PluginFormat) -> PluginRef {
 }
 
 /// The instrument fixture, which plays notes by their IDs with their tuning and pressure.
-pub fn synth(format: PluginFormat) -> PluginRef {
+pub(crate) fn synth(format: PluginFormat) -> PluginRef {
     let class_id = match format {
         PluginFormat::Vst3 => "706C7567686F737453796E7468000001",
         _ => "com.studio.plughost.test-synth",
@@ -111,7 +111,7 @@ pub fn synth(format: PluginFormat) -> PluginRef {
 }
 
 /// The chain's plugins in their initial states, to recover it from.
-pub fn initial(chain: &Chain) -> Vec<plughost::ChainSlot> {
+pub(crate) fn initial(chain: &Chain) -> Vec<plughost::ChainSlot> {
     chain
         .references()
         .iter()
@@ -121,16 +121,20 @@ pub fn initial(chain: &Chain) -> Vec<plughost::ChainSlot> {
 }
 
 /// Loads a fixture in this process, to compare with the helper's.
-pub fn native(plugin: &PluginRef) -> Box<dyn plughost_formats::HostedPlugin> {
+pub(crate) fn native(plugin: &PluginRef) -> Box<dyn plughost_formats::HostedPlugin> {
     // SAFETY: the tests load only the repository's fixture plugins.
     unsafe { plughost_formats::load(plugin, &HostIdentity::default()) }.unwrap()
 }
 
-pub fn spawn(plugins: &[PluginRef]) -> Chain {
+pub(crate) fn spawn(plugins: &[PluginRef]) -> Chain {
     spawn_with(plugins, &HostIdentity::default(), Timeouts::default())
 }
 
-pub fn spawn_with(plugins: &[PluginRef], identity: &HostIdentity, timeouts: Timeouts) -> Chain {
+pub(crate) fn spawn_with(
+    plugins: &[PluginRef],
+    identity: &HostIdentity,
+    timeouts: Timeouts,
+) -> Chain {
     Chain::spawn(
         &helper(),
         &plugins
@@ -144,20 +148,20 @@ pub fn spawn_with(plugins: &[PluginRef], identity: &HostIdentity, timeouts: Time
 }
 
 /// A stereo-in, stereo-out configuration at 48 kHz with 512-frame blocks.
-pub fn stereo_config(chain: &mut Chain) -> RoutedChainConfig {
+pub(crate) fn stereo_config(chain: &mut Chain) -> RoutedChainConfig {
     let outputs = vec![Layout::Stereo; chain.plugins().len()];
     chain
         .main_bus_config(48_000.0, 512, Layout::Stereo, &outputs)
         .unwrap()
 }
 
-pub fn prepare(chain: &mut Chain) {
+pub(crate) fn prepare(chain: &mut Chain) {
     let config = stereo_config(chain);
     chain.prepare_audio(&config).unwrap();
 }
 
 /// Processes `frames` of constant stereo `value` and returns the left channel.
-pub fn block(chain: &mut Chain, frames: usize, value: f32) -> Vec<f32> {
+pub(crate) fn block(chain: &mut Chain, frames: usize, value: f32) -> Vec<f32> {
     let input = vec![value; frames];
     let mut left = vec![0.0; frames];
     let mut right = vec![0.0; frames];
@@ -175,7 +179,7 @@ pub fn block(chain: &mut Chain, frames: usize, value: f32) -> Vec<f32> {
 }
 
 /// Copies a file or a whole directory tree.
-pub fn copy(source: &Path, destination: &Path) {
+pub(crate) fn copy(source: &Path, destination: &Path) {
     if source.is_dir() {
         fs::create_dir_all(destination).unwrap();
         for entry in fs::read_dir(source).unwrap() {
@@ -188,7 +192,7 @@ pub fn copy(source: &Path, destination: &Path) {
 }
 
 /// The plain delay fixture in a prepared single-slot chain.
-pub fn prepared_delay(format: PluginFormat) -> Chain {
+pub(crate) fn prepared_delay(format: PluginFormat) -> Chain {
     let mut chain = spawn(&[delay(format)]);
     prepare(&mut chain);
     chain

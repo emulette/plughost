@@ -6,7 +6,7 @@
 use plughost_core::{BlockContext, Events, MAX_BLOCK_EVENTS, ParameterChange, Sample};
 use plughost_formats::{BlockProcessor, Error};
 
-pub trait ProcessSample: Sample {
+pub(crate) trait ProcessSample: Sample {
     fn process(
         processor: &dyn BlockProcessor,
         context: &BlockContext,
@@ -49,7 +49,7 @@ impl ProcessSample for f64 {
 /// Where a routing fixture's sidechain input and second output sit among a block's channels: the
 /// formats order their buses apart.
 #[derive(Clone, Copy)]
-pub enum Buses {
+pub(crate) enum Buses {
     /// The main input and output alone, two channels each.
     Main,
     /// A mono sidechain before the main input, and a second stereo output before the main one.
@@ -62,7 +62,7 @@ pub enum Buses {
 /// thread, asserting that each block after the first asks nothing of the heap and that the fixture
 /// copies its main input to its main output and the input's first channel to the second output's
 /// first channel.
-pub fn blocks<S: ProcessSample>(processor: &dyn BlockProcessor, buses: Buses, value: S) {
+pub(crate) fn blocks<S: ProcessSample>(processor: &dyn BlockProcessor, buses: Buses, value: S) {
     // Starting native processing, COM interface tables and thread-local runtime state may
     // initialize on the first call, outside the steady-state measurement.
     for (index, frames) in [512, 512, 1, 127, 0, 511, 512].into_iter().enumerate() {

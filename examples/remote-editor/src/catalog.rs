@@ -13,7 +13,7 @@ use crate::errors::ExampleError;
 
 /// The plugins found in `extra` and, with `installed`, the standard folders; with `rescan`, every bundle is loaded
 /// again instead of the cached results of those that have not changed.
-pub fn plugins(
+pub(crate) fn plugins(
     helper: &Path,
     cache: &Path,
     host: &HostIdentity,

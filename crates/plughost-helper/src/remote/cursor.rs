@@ -86,7 +86,7 @@ extern "C-unwind" fn hidden_until_moved(_class: *mut AnyObject, _cmd: Sel, flag:
 }
 
 /// Replaces the methods for the rest of the process's life.
-pub fn install() {
+pub(super) fn install() {
     static INSTALLED: Once = Once::new();
     INSTALLED.call_once(|| {
         let Some(class) = AnyClass::get(c"NSCursor") else {
@@ -126,7 +126,7 @@ pub fn install() {
 }
 
 /// The plugin hid the cursor.
-pub fn hide() {
+pub(super) fn hide() {
     if MainThreadMarker::new().is_none() {
         return;
     }
@@ -135,7 +135,7 @@ pub fn hide() {
 }
 
 /// The plugin showed the cursor it hid.
-pub fn show() {
+pub(super) fn show() {
     if MainThreadMarker::new().is_none() {
         return;
     }
@@ -144,7 +144,7 @@ pub fn show() {
 }
 
 /// The pointer moved, which shows a cursor hidden until it does.
-pub fn moved() {
+pub(super) fn moved() {
     let until_moved = STATE.with_borrow_mut(|state| std::mem::take(&mut state.until_moved));
     if until_moved {
         changed();
@@ -152,7 +152,7 @@ pub fn moved() {
 }
 
 /// Tells a new session the current cursor.
-pub fn tell_all() {
+pub(super) fn tell_all() {
     STATE.with_borrow_mut(|state| state.told = None);
     changed();
 }

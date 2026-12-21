@@ -6,10 +6,10 @@
 mod errors;
 mod sps;
 
-pub mod displays;
-pub mod encoder;
-pub mod permissions;
-pub mod virtual_display;
+pub(crate) mod displays;
+pub(crate) mod encoder;
+pub(crate) mod permissions;
+pub(crate) mod virtual_display;
 
 pub use errors::DisplayError;
 pub use virtual_display::VirtualDisplay;

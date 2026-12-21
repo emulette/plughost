@@ -63,13 +63,13 @@ mod platform {
 
     /// The height of the main display, against whose top Core Graphics measures global points
     /// down and AppKit's screen points are measured up from the bottom.
-    pub fn main_height() -> f64 {
+    pub(crate) fn main_height() -> f64 {
         // SAFETY: CGDisplayBounds takes a display ID by value, here the main display's.
         unsafe { CGDisplayBounds(CGMainDisplayID()) }.size.height
     }
 
     /// Whether `region` lies within its display, which exists.
-    pub fn region_fits(region: &Region) -> bool {
+    pub(crate) fn region_fits(region: &Region) -> bool {
         // SAFETY: CGDisplayBounds takes a display ID by value; an unknown one gives an empty
         // rectangle.
         let bounds = unsafe { CGDisplayBounds(region.display) };
@@ -110,7 +110,7 @@ mod platform {
     }
 
     /// The AppKit screen point at `at` in `region`, or `None` when no display has its identifier.
-    pub fn screen_point(region: &Region, at: Point) -> Option<NSPoint> {
+    pub(crate) fn screen_point(region: &Region, at: Point) -> Option<NSPoint> {
         let origin = region_origin(region)?;
         Some(NSPoint::new(
             origin.x + at.x,
@@ -120,7 +120,7 @@ mod platform {
 
     /// The helper's windows on screen, front to back, but for the other editors' windows in
     /// `others`.
-    pub fn front_to_back(others: &[Retained<NSWindow>]) -> Vec<Retained<NSWindow>> {
+    pub(crate) fn front_to_back(others: &[Retained<NSWindow>]) -> Vec<Retained<NSWindow>> {
         let Some(mtm) = MainThreadMarker::new() else {
             return Vec::new();
         };
@@ -137,7 +137,7 @@ mod platform {
     /// The helper's windows on screen while the remote editor in `editor` is shown in
     /// `region`, front to back, but for the other editors' windows in `others`: the editor's and
     /// those its plugin opened.
-    pub fn remote_window_list(
+    pub(crate) fn remote_window_list(
         editor: &NSWindow,
         region: &Region,
         others: &[Retained<NSWindow>],
@@ -179,7 +179,7 @@ mod platform {
 
     /// The region's display, in points from the region's top-left corner, or `None` when no
     /// display has its identifier.
-    pub fn display_in_region(region: &Region) -> Option<Rect> {
+    pub(crate) fn display_in_region(region: &Region) -> Option<Rect> {
         // SAFETY: CGDisplayBounds takes a display ID by value; an unknown one gives an empty
         // rectangle.
         let bounds = unsafe { CGDisplayBounds(region.display) };
@@ -201,7 +201,7 @@ mod platform {
 
     /// The window numbered `id` that the plugin of the remote editor in `editor` opened on
     /// screen: not that editor's own, not a menu's, not one of the other editors' in `others`.
-    pub fn plugin_window(
+    pub(crate) fn plugin_window(
         id: u64,
         editor: &NSWindow,
         others: &[Retained<NSWindow>],
@@ -212,7 +212,7 @@ mod platform {
     }
 
     /// The numbers of the helper's menu windows on screen, front to back.
-    pub fn menu_windows() -> Vec<u64> {
+    pub(crate) fn menu_windows() -> Vec<u64> {
         front_to_back(&[])
             .iter()
             .filter(|window| window.level() >= MENU_LEVEL)
@@ -223,7 +223,7 @@ mod platform {
     /// Moves the helper's window numbered `id` so its top-left corner is at `at` in `region`, as
     /// near as the window stays on the region's display: a window off it would show on another
     /// display, such as another session's.
-    pub fn move_in_region(id: u64, region: &Region, at: Point) {
+    pub(crate) fn move_in_region(id: u64, region: &Region, at: Point) {
         let Some(window) = numbered(id) else {
             return;
         };
@@ -251,7 +251,7 @@ mod platform {
     /// Raises the helper's windows below the floating level to it, over other applications'
     /// windows: editors and the windows their plugins opened. Menus, modal panels and the
     /// plugins' own floating windows keep their higher levels.
-    pub fn keep_in_front() {
+    pub(crate) fn keep_in_front() {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
@@ -263,7 +263,7 @@ mod platform {
     }
 
     /// Brings the helper's window numbered `id` to the front without activating the helper.
-    pub fn order_front(id: u64) {
+    pub(crate) fn order_front(id: u64) {
         if let Some(window) = numbered(id) {
             window.orderFrontRegardless();
         }
@@ -272,7 +272,7 @@ mod platform {
     /// Brings `window` to the front without activating the helper, as a click on a window of an
     /// active application does: not a menu's, and not while a loop nested in the helper's own (a
     /// modal dialog's, a menu's, a panel's) takes the input, whose window stays in front.
-    pub fn raise(window: &Retained<NSWindow>) {
+    pub(crate) fn raise(window: &Retained<NSWindow>) {
         if window.level() >= MENU_LEVEL || crate::events::nested_depth() > 0 {
             return;
         }
@@ -292,7 +292,7 @@ mod platform {
         region: Rc<Cell<Region>>,
     }
 
-    pub struct EditorWindow {
+    pub(crate) struct EditorWindow {
         window: Retained<NSWindow>,
         /// The editor size as last set by the plugin or accepted after a user resize.
         size: Rc<Cell<(u32, u32)>>,
@@ -329,7 +329,7 @@ mod platform {
     impl EditorWindow {
         /// Opens the editor in a new window, centered and in front; with `activate` the helper
         /// becomes the active application and the editor takes the keyboard.
-        pub fn open(
+        pub(crate) fn open(
             plugin: &mut dyn HostedPlugin,
             activate: bool,
         ) -> Result<EditorWindow, Failure> {
@@ -349,7 +349,7 @@ mod platform {
         /// in from the top-left corner of `region`, in front of the other windows there without
         /// activating the helper. An editor that draws only in its own window cannot be placed
         /// there and is closed again.
-        pub fn open_remote(
+        pub(crate) fn open_remote(
             plugin: &mut dyn HostedPlugin,
             region: Region,
             id: EditorId,
@@ -369,17 +369,17 @@ mod platform {
         }
 
         /// The remote editor this window shows, if it is one.
-        pub fn remote_id(&self) -> Option<EditorId> {
+        pub(crate) fn remote_id(&self) -> Option<EditorId> {
             self.remote.as_ref().map(|remote| remote.id)
         }
 
         /// The editor's size in points.
-        pub fn size(&self) -> (u32, u32) {
+        pub(crate) fn size(&self) -> (u32, u32) {
             self.size.get()
         }
 
         /// Moves a remote editor's window into `region`.
-        pub fn set_region(&mut self, region: Region) {
+        pub(crate) fn set_region(&mut self, region: Region) {
             let Some(remote) = &self.remote else {
                 return;
             };
@@ -390,12 +390,12 @@ mod platform {
         }
 
         /// The window's `CGWindowID`, or `None` while the plugin draws in a window of its own.
-        pub fn id(&self) -> Option<u64> {
+        pub(crate) fn id(&self) -> Option<u64> {
             (!self.floating).then(|| self.window.windowNumber() as u64)
         }
 
         /// The window, for following a remote editor's windows from outside the host.
-        pub fn native(&self) -> Retained<NSWindow> {
+        pub(crate) fn native(&self) -> Retained<NSWindow> {
             self.window.clone()
         }
 
@@ -450,7 +450,7 @@ mod platform {
         /// keeps its place, order, and minimized or hidden state, and does not take focus; it
         /// shows again when a floating editor before hid it. A remote editor fails as
         /// [`EditorWindow::open_remote`] does. On failure the caller drops the window.
-        pub fn reattach(&mut self, plugin: &mut dyn HostedPlugin) -> Result<(), Failure> {
+        pub(crate) fn reattach(&mut self, plugin: &mut dyn HostedPlugin) -> Result<(), Failure> {
             if self.remote.is_some() && plugin.editor_in_extension() {
                 return Err(Failure::new(FailureKind::Unsupported, EXTENSION_EDITOR));
             }
@@ -469,7 +469,7 @@ mod platform {
         }
 
         /// Closes the editor and keeps its window for the instance that replaces `plugin`.
-        pub fn detach(&mut self, plugin: &mut dyn HostedPlugin) {
+        pub(crate) fn detach(&mut self, plugin: &mut dyn HostedPlugin) {
             plugin.close_editor();
         }
 
@@ -506,7 +506,7 @@ mod platform {
 
         /// Shows the editor and brings its window to the front, activating the helper with
         /// `activate`. A floating editor is asked to show its own window.
-        pub fn show(&mut self, plugin: &mut dyn HostedPlugin, activate: bool) {
+        pub(crate) fn show(&mut self, plugin: &mut dyn HostedPlugin, activate: bool) {
             if self.floating || self.hidden {
                 plugin.set_editor_visible(true);
             }
@@ -517,7 +517,7 @@ mod platform {
         }
 
         /// Hides the editor without closing it.
-        pub fn hide(&mut self, plugin: &mut dyn HostedPlugin) {
+        pub(crate) fn hide(&mut self, plugin: &mut dyn HostedPlugin) {
             if self.hidden {
                 return;
             }
@@ -529,7 +529,7 @@ mod platform {
         }
 
         /// The region a remote editor's window is in.
-        pub fn region(&self) -> Option<Region> {
+        pub(crate) fn region(&self) -> Option<Region> {
             self.remote.as_ref().map(|remote| remote.region.get())
         }
 
@@ -551,7 +551,7 @@ mod platform {
 
         /// Follows the window: detaches the editor when the user closed it (returns false), and
         /// offers the editor the size the user dragged the window to.
-        pub fn tick(&mut self, plugin: &mut dyn HostedPlugin) -> bool {
+        pub(crate) fn tick(&mut self, plugin: &mut dyn HostedPlugin) -> bool {
             if self.closed.get() {
                 plugin.close_editor();
                 return false;
@@ -590,7 +590,7 @@ mod platform {
         /// Asks the editor to take `width` by `height` points, as a user dragging its window
         /// there would, and gives the window the size it took; `None` when it keeps its own
         /// size, as a hidden or floating editor and one that takes no host sizes do.
-        pub fn resize(
+        pub(crate) fn resize(
             &mut self,
             plugin: &mut dyn HostedPlugin,
             width: u32,
@@ -628,7 +628,7 @@ mod platform {
             (width.min(room.width as u32), height.min(room.height as u32))
         }
 
-        pub fn close(self, plugin: &mut dyn HostedPlugin) {
+        pub(crate) fn close(self, plugin: &mut dyn HostedPlugin) {
             plugin.close_editor();
         }
     }
@@ -675,16 +675,16 @@ mod platform {
 #[path = "editor/windows.rs"]
 mod platform;
 
-pub use platform::EditorWindow;
+pub(crate) use platform::EditorWindow;
 
 /// Whether `region` lies within its display, which exists. No display takes remote editors on
 /// Windows.
 #[cfg(target_os = "macos")]
-pub use platform::{
+pub(crate) use platform::{
     display_in_region, front_to_back, keep_in_front, main_height, menu_windows, move_in_region,
     order_front, plugin_window, raise, region_fits, remote_window_list, screen_point,
 };
 #[cfg(target_os = "windows")]
-pub fn region_fits(_region: &plughost_core::remote::Region) -> bool {
+pub(crate) fn region_fits(_region: &plughost_core::remote::Region) -> bool {
     false
 }

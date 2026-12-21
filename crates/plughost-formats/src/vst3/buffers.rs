@@ -12,7 +12,7 @@ pub(super) enum AudioBuffers {
     F64(Buffers<f64>),
 }
 impl AudioBuffers {
-    pub fn new(
+    pub(super) fn new(
         buses: &[AudioBusInfo],
         format: SampleFormat,
         frames: usize,
@@ -28,7 +28,7 @@ impl AudioBuffers {
         })
     }
     /// The engine validates the type, channel counts, and block length before binding.
-    pub fn bind<S: Sample>(
+    pub(super) fn bind<S: Sample>(
         &mut self,
         input: &[&[S]],
         output: &mut [&mut [S]],
@@ -47,13 +47,13 @@ impl AudioBuffers {
         storage.outputs.bind(&[], output, range);
         Ok(())
     }
-    pub fn raw(&mut self) -> (&mut [AudioBusBuffers], &mut [AudioBusBuffers]) {
+    pub(super) fn raw(&mut self) -> (&mut [AudioBusBuffers], &mut [AudioBusBuffers]) {
         match self {
             Self::F32(storage) => (&mut storage.inputs.raw, &mut storage.outputs.raw),
             Self::F64(storage) => (&mut storage.inputs.raw, &mut storage.outputs.raw),
         }
     }
-    pub fn clear(&mut self) {
+    pub(super) fn clear(&mut self) {
         match self {
             Self::F32(storage) => {
                 storage.inputs.clear();
@@ -65,7 +65,7 @@ impl AudioBuffers {
             }
         }
     }
-    pub fn channels(&self) -> (usize, usize) {
+    pub(super) fn channels(&self) -> (usize, usize) {
         match self {
             Self::F32(storage) => (
                 storage.inputs.active_channels,

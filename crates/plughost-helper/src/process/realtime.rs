@@ -33,7 +33,7 @@ pub(crate) struct Transport {
 }
 
 impl Transport {
-    pub fn new(ring: Ring, midi_learn: bool) -> io::Result<Transport> {
+    pub(crate) fn new(ring: Ring, midi_learn: bool) -> io::Result<Transport> {
         let input = ring.descriptor().config.input_storage()?;
         Ok(Transport {
             ring,
@@ -44,7 +44,7 @@ impl Transport {
         })
     }
 
-    pub fn ring(&self) -> &Ring {
+    pub(crate) fn ring(&self) -> &Ring {
         &self.ring
     }
 }

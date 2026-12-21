@@ -45,7 +45,7 @@ pub(super) struct BusBuffer {
 
 impl BusBuffer {
     /// The portable channel, within this bus, of native channel `native`.
-    pub fn portable(&self, native: usize) -> usize {
+    pub(super) fn portable(&self, native: usize) -> usize {
         self.order.map_or(native, |order| order[native])
     }
 }
@@ -616,7 +616,7 @@ fn take_scratch_format(
 pub(super) struct ScratchGuard(Option<Retained<AUAudioUnit>>);
 
 impl ScratchGuard {
-    pub fn new(unit: &AUAudioUnit, scratch: Option<ScratchOutput>) -> ScratchGuard {
+    pub(super) fn new(unit: &AUAudioUnit, scratch: Option<ScratchOutput>) -> ScratchGuard {
         ScratchGuard(
             scratch
                 .filter(|output| output.channels > 0)
@@ -625,7 +625,7 @@ impl ScratchGuard {
     }
 
     /// Keeps the output on: the preparation succeeded.
-    pub fn disarm(mut self) {
+    pub(super) fn disarm(mut self) {
         self.0 = None;
     }
 }

@@ -679,7 +679,7 @@ fn system_message(status: u8, first: u8, second: u8) -> Option<Message> {
 
 /// Whether `events` can go with a block of `frames` samples: valid events in offset order, every
 /// offset inside the block. Budgets and ports are checked separately.
-pub fn events_fit(events: &Events, frames: usize) -> bool {
+pub(crate) fn events_fit(events: &Events, frames: usize) -> bool {
     let mut previous = 0;
     events.iter().all(|event| {
         let ordered = event.offset >= previous;

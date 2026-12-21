@@ -39,7 +39,7 @@ struct Previewed {
     files: Vec<PathBuf>,
 }
 
-pub struct FolderApp {
+pub(crate) struct FolderApp {
     pub folder: Folder,
 }
 
@@ -67,12 +67,12 @@ impl FolderApp {
 }
 
 /// The file the state of slot `slot` of the chain saved in `chain` is kept in.
-pub fn state_file(chain: &Path, slot: usize) -> PathBuf {
+pub(crate) fn state_file(chain: &Path, slot: usize) -> PathBuf {
     chain.join(format!("{slot}.state"))
 }
 
 /// The WAV file at `path` as the preview plays it, at its own rate, with room for the tail after it.
-pub fn preview_audio(path: &Path, id: String) -> Result<PreviewAudio, String> {
+pub(crate) fn preview_audio(path: &Path, id: String) -> Result<PreviewAudio, String> {
     let mut reader =
         hound::WavReader::open(path).map_err(|error| told(errors::NOT_READ, &error))?;
     let spec = reader.spec();

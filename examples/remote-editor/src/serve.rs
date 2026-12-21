@@ -46,7 +46,7 @@ fn management_key() -> Result<String, ExampleError> {
     Ok(hex::encode(key))
 }
 
-pub fn main() -> ExitCode {
+pub(crate) fn main() -> ExitCode {
     #[expect(
         clippy::disallowed_methods,
         reason = "the example logs to standard error"

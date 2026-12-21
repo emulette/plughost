@@ -18,7 +18,7 @@ const ROUNDING: f64 = 1.0 / 4096.0;
 /// removed. Each class takes the state file of `states` that belongs to it; without one for
 /// either, both start from their default state and `plugin` takes the values of the session's
 /// parameters with the same titles.
-pub fn compare(
+pub(super) fn compare(
     session: &mut Session,
     plugin: &PluginRef,
     info: &PluginInfo,

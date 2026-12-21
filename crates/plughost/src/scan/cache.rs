@@ -23,14 +23,14 @@ mod tests;
 pub(super) const SCHEMA: u32 = 6;
 
 #[derive(Default, Serialize, Deserialize)]
-pub struct Cache {
+pub(super) struct Cache {
     schema: u32,
     architecture: String,
     pub bundles: BTreeMap<PathBuf, Entry>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Entry {
+pub(super) struct Entry {
     pub fingerprint: Vec<FileStamp>,
     #[serde(with = "stored")]
     pub outcome: ScanOutcome,
@@ -42,7 +42,7 @@ pub struct Entry {
 const MAX_CACHE_BYTES: usize = 256 << 20;
 
 /// Discovery tolerates a missing, unreadable, malformed or outdated cache.
-pub fn load(path: &Path) -> Cache {
+pub(super) fn load(path: &Path) -> Cache {
     read(path).unwrap_or_default()
 }
 
@@ -92,7 +92,7 @@ impl Drop for Writer {
 impl Writer {
     /// Contention fails immediately with WouldBlock. The lock is released by closing the file,
     /// including when the scanning process exits abnormally. Readers need no lock.
-    pub fn open(path: &Path) -> io::Result<Self> {
+    pub(super) fn open(path: &Path) -> io::Result<Self> {
         let parent = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
@@ -126,7 +126,7 @@ impl Writer {
     /// An inaccessible bundle may still exist, so only confirmed removals are forgotten: the
     /// bundle itself is gone from a directory that is there. A link to a bundle or folder on a
     /// disconnected volume is still there, and keeps its entry.
-    pub fn prune(&mut self, roots: &[PathBuf]) -> io::Result<()> {
+    pub(super) fn prune(&mut self, roots: &[PathBuf]) -> io::Result<()> {
         let present: Vec<&PathBuf> = roots
             .iter()
             .filter(|root| matches!(root.try_exists(), Ok(true)))
@@ -149,13 +149,13 @@ impl Writer {
         Ok(())
     }
 
-    pub fn entry(&self, path: &Path) -> Option<&Entry> {
+    pub(super) fn entry(&self, path: &Path) -> Option<&Entry> {
         self.cache.bundles.get(path)
     }
 
     /// Publishes a complete snapshot before completion is announced. On error the scanner must
     /// stop using this writer.
-    pub fn update(&mut self, path: &Path, entry: Option<Entry>) -> io::Result<()> {
+    pub(super) fn update(&mut self, path: &Path, entry: Option<Entry>) -> io::Result<()> {
         if self.entry(path) == entry.as_ref() {
             return Ok(());
         }
@@ -174,7 +174,7 @@ impl Writer {
     }
 
     /// Syncs the last published snapshot and its directory entry to stable storage.
-    pub fn finish(self) -> io::Result<()> {
+    pub(super) fn finish(self) -> io::Result<()> {
         if self.unsynced {
             // Windows flushes only through a handle with write access.
             File::options().write(true).open(&self.path)?.sync_all()?;

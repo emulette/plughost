@@ -26,7 +26,7 @@ impl Instance {
     }
 
     /// Event input buses the plugin declares, which receive notes and data events.
-    pub fn event_buses(&self) -> usize {
+    pub(crate) fn event_buses(&self) -> usize {
         self.event_count(AudioDirection::Input) as usize
     }
 
@@ -44,7 +44,7 @@ impl Instance {
     /// expression values and system exclusive data; other channel messages reach inputs through
     /// the controller's MIDI mapping, and outputs send them as legacy controller events. VST3 has
     /// no event for MIDI system messages or Universal MIDI Packets, and no MPE declaration.
-    pub fn event_ports(&self) -> Result<Vec<EventPortInfo>, Vst3Error> {
+    pub(crate) fn event_ports(&self) -> Result<Vec<EventPortInfo>, Vst3Error> {
         self.event_ports_with(|bus| self.note_expressions(bus))
     }
 
@@ -98,7 +98,7 @@ impl Instance {
     }
 
     /// The first event input and output, which main-bus preparation activates.
-    pub fn main_event_config(&self) -> EventConfig {
+    pub(crate) fn main_event_config(&self) -> EventConfig {
         let first = |available: bool| available.then_some(0).into_iter().collect();
         EventConfig::new(
             first(self.event_count(AudioDirection::Input) > 0 || self.controllers_only()),
@@ -109,7 +109,7 @@ impl Instance {
     /// Activates exactly the requested event buses and returns, per input bus, whether it is
     /// active. Activation results are not checked, as plugins commonly refuse event buses they
     /// use anyway.
-    pub fn activate_events(&self, config: &EventConfig) -> Result<Vec<bool>, Vst3Error> {
+    pub(crate) fn activate_events(&self, config: &EventConfig) -> Result<Vec<bool>, Vst3Error> {
         let mut inputs = Vec::new();
         if self.controllers_only() {
             if let Some(&id) = config.inputs.iter().find(|&&id| id != 0) {

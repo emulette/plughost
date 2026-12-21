@@ -1,6 +1,6 @@
 use super::*;
 use clack_plugin::process::audio::SampleType;
-pub struct Processor<'a> {
+pub(crate) struct Processor<'a> {
     pub(super) shared: &'a Shared,
 }
 impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {

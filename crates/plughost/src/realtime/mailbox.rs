@@ -44,7 +44,7 @@ unsafe fn free<T>(pointer: *mut T) {
 impl<T> Mailbox<T> {
     /// Control thread: offers `value`, freeing an offer the callback has not taken or what it
     /// handed back.
-    pub fn send(&self, value: Box<T>) {
+    pub(super) fn send(&self, value: Box<T>) {
         const { assert!(align_of::<T>() > RETURNED) };
         let old = self.slot.swap(Box::into_raw(value), Ordering::AcqRel);
         // SAFETY: the slot holds only pointers from `Box::into_raw`, and the swap took sole
@@ -53,7 +53,7 @@ impl<T> Mailbox<T> {
     }
 
     /// Control thread: frees what the callback handed back.
-    pub fn reclaim(&self) {
+    pub(super) fn reclaim(&self) {
         let current = self.slot.load(Ordering::Acquire);
         if returned(current)
             && self
@@ -73,7 +73,7 @@ impl<T> Mailbox<T> {
 
     /// Callback: replaces `current` with the offered value, if there is one, and hands `current`
     /// back for the control thread to free.
-    pub fn receive(&self, current: &mut Box<T>) {
+    pub(super) fn receive(&self, current: &mut Box<T>) {
         const { assert!(align_of::<T>() > RETURNED) };
         let offered = self.slot.load(Ordering::Acquire);
         if offered.is_null() || returned(offered) {

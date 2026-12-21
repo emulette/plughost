@@ -116,13 +116,13 @@ mod unit {
         CONTROLLER.with_borrow(|controller| controller.clone().unwrap())
     }
 
-    pub fn a_version_3_unit_registered_in_this_process_has_its_editor_here() {
+    pub(crate) fn a_version_3_unit_registered_in_this_process_has_its_editor_here() {
         // SAFETY: the tests load only the repository's fixtures and Apple's own units.
         let plugin = unsafe { Plugin::new(&class_id()) }.unwrap();
         assert!(!plugin.editor_in_extension());
     }
 
-    pub fn the_window_follows_the_size_the_view_takes() {
+    pub(crate) fn the_window_follows_the_size_the_view_takes() {
         let mtm = MainThreadMarker::new().unwrap();
         // SAFETY: the tests load only the repository's fixtures and Apple's own units.
         let mut plugin = unsafe { Plugin::new(&class_id()) }.unwrap();

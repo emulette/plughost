@@ -37,13 +37,13 @@ impl LiveControllers {
         }
     }
 
-    pub fn set_enabled(&self, enabled: bool) {
+    pub(crate) fn set_enabled(&self, enabled: bool) {
         self.enabled.store(enabled, Ordering::Relaxed);
     }
 
     /// Processing thread: queues a controller while enabled, without allocating; one that does
     /// not fit is counted and dropped.
-    pub fn push(&self, bus: u8, channel: u8, controller: u8) {
+    pub(crate) fn push(&self, bus: u8, channel: u8, controller: u8) {
         if !self.enabled.load(Ordering::Relaxed) {
             return;
         }
@@ -70,7 +70,7 @@ impl LiveControllers {
     }
 
     /// Controllers dropped since the last call.
-    pub fn take_dropped(&self) -> u64 {
+    pub(crate) fn take_dropped(&self) -> u64 {
         self.dropped.swap(0, Ordering::Relaxed)
     }
 }
@@ -83,7 +83,7 @@ pub(crate) struct MidiLearn {
 
 impl MidiLearn {
     /// The controller's MIDI learn, when it implements `IMidiLearn`.
-    pub fn new(controller: &ComPtr<IEditController>) -> Option<MidiLearn> {
+    pub(super) fn new(controller: &ComPtr<IEditController>) -> Option<MidiLearn> {
         Some(MidiLearn {
             controller: controller.cast::<IMidiLearn>()?,
             queue: Arc::new(LiveControllers::new()),
@@ -92,7 +92,7 @@ impl MidiLearn {
 
     /// Owning thread: passes each queued controller to the controller once, in the order it first
     /// came.
-    pub fn deliver(&self) {
+    pub(super) fn deliver(&self) {
         let mut delivered: Vec<u32> = Vec::new();
         self.queue.drain(|packed| {
             if !delivered.contains(&packed) {

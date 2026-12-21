@@ -2,7 +2,7 @@ use std::fmt;
 
 /// Why an encoder could not be made, with VideoToolbox's status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EncoderError {
+pub(crate) enum EncoderError {
     Session(i32),
     Property(i32),
 }

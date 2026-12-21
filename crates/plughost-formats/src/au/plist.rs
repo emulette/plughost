@@ -11,9 +11,9 @@ use objc2_foundation::{
 
 use super::errors::AuError;
 
-pub type State = NSDictionary<NSString, AnyObject>;
+pub(super) type State = NSDictionary<NSString, AnyObject>;
 
-pub fn encode(state: &State, format: NSPropertyListFormat) -> Result<Vec<u8>, AuError> {
+pub(super) fn encode(state: &State, format: NSPropertyListFormat) -> Result<Vec<u8>, AuError> {
     // SAFETY: a fullState dictionary contains only property list types.
     let data = unsafe {
         NSPropertyListSerialization::dataWithPropertyList_format_options_error(state, format, 0)
@@ -26,7 +26,7 @@ pub fn encode(state: &State, format: NSPropertyListFormat) -> Result<Vec<u8>, Au
     Ok(data.to_vec())
 }
 
-pub fn decode(bytes: &[u8]) -> Result<Retained<State>, AuError> {
+pub(super) fn decode(bytes: &[u8]) -> Result<Retained<State>, AuError> {
     if bytes.len() > plughost_core::MAX_STATE_BYTES {
         return Err(AuError::Input(plughost_core::InputError::StateSize));
     }

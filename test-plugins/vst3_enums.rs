@@ -3,21 +3,21 @@
 //! on one platform and a reinterpretation on the other.
 
 #[cfg(target_os = "windows")]
-pub const fn int32(value: std::ffi::c_int) -> i32 {
+pub(crate) const fn int32(value: std::ffi::c_int) -> i32 {
     value
 }
 
 #[cfg(not(target_os = "windows"))]
-pub const fn int32(value: std::ffi::c_uint) -> i32 {
+pub(crate) const fn int32(value: std::ffi::c_uint) -> i32 {
     value.cast_signed()
 }
 
 #[cfg(target_os = "windows")]
-pub const fn uint32(value: std::ffi::c_int) -> u32 {
+pub(crate) const fn uint32(value: std::ffi::c_int) -> u32 {
     value.cast_unsigned()
 }
 
 #[cfg(not(target_os = "windows"))]
-pub const fn uint32(value: std::ffi::c_uint) -> u32 {
+pub(crate) const fn uint32(value: std::ffi::c_uint) -> u32 {
     value
 }

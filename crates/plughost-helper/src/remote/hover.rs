@@ -30,7 +30,7 @@ fn views(view: &NSView, out: &mut Vec<Retained<NSView>>) {
 
 /// Moves the mouse to `point` of the screen over `window`, and messages the owners of the
 /// tracking areas it enters, moves in and leaves, in `window` and in the window it was over.
-pub fn moved(window: &NSWindow, point: NSPoint, flags: NSEventModifierFlags) {
+pub(super) fn moved(window: &NSWindow, point: NSPoint, flags: NSEventModifierFlags) {
     mouse::move_to(point);
     let before = OVER.take();
     let mut inside = Vec::new();

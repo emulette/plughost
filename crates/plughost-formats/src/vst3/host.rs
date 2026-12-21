@@ -371,15 +371,15 @@ impl Class for MemoryStream {
 }
 
 impl MemoryStream {
-    pub fn new() -> ComWrapper<MemoryStream> {
+    pub(super) fn new() -> ComWrapper<MemoryStream> {
         MemoryStream::from_bytes(&[], StateKind::Project)
     }
 
-    pub fn from_bytes(bytes: &[u8], kind: StateKind) -> ComWrapper<MemoryStream> {
+    pub(super) fn from_bytes(bytes: &[u8], kind: StateKind) -> ComWrapper<MemoryStream> {
         Self::with_bytes(bytes, kind, plughost_core::MAX_STATE_BYTES)
     }
 
-    pub fn bounded(kind: StateKind, limit: usize) -> ComWrapper<MemoryStream> {
+    pub(super) fn bounded(kind: StateKind, limit: usize) -> ComWrapper<MemoryStream> {
         Self::with_bytes(&[], kind, limit)
     }
 
@@ -409,15 +409,15 @@ impl MemoryStream {
         })
     }
 
-    pub fn take_bytes(&self) -> Vec<u8> {
+    pub(super) fn take_bytes(&self) -> Vec<u8> {
         std::mem::take(&mut lock(&self.inner).0)
     }
 
-    pub fn exceeded(&self) -> bool {
+    pub(super) fn exceeded(&self) -> bool {
         self.exceeded.load(Ordering::Relaxed)
     }
 
-    pub fn rewind(&self) {
+    pub(super) fn rewind(&self) {
         lock(&self.inner).1 = 0;
     }
 }
@@ -605,7 +605,7 @@ impl Class for ComponentHandler {
 
 impl ComponentHandler {
     /// Edits reported with performEdit that have not reached the processor yet.
-    pub fn take_pending(&self) -> Vec<(ParamID, ParamValue)> {
+    pub(crate) fn take_pending(&self) -> Vec<(ParamID, ParamValue)> {
         let mut pending = lock(&self.pending);
         self.taken.fetch_add(1, Ordering::Relaxed);
         pending.drain(..).collect()
@@ -614,7 +614,7 @@ impl ComponentHandler {
     /// Copies the pending edits into `sent`, which has room for every pending edit, without
     /// taking them: a block that fails leaves them for the next one. Returns the count of takes
     /// for [`Self::forget_delivered`].
-    pub fn copy_pending(&self, sent: &mut Vec<(ParamID, ParamValue)>) -> u64 {
+    pub(crate) fn copy_pending(&self, sent: &mut Vec<(ParamID, ParamValue)>) -> u64 {
         let pending = lock(&self.pending);
         sent.clear();
         sent.extend_from_slice(&pending);
@@ -625,7 +625,7 @@ impl ComponentHandler {
     /// edit in its place and adds new ones after, so the delivered edits are the queue's first
     /// ones; one replaced since keeps its newer value. Nothing is forgotten when the owning
     /// thread took the queue meanwhile.
-    pub fn forget_delivered(&self, sent: &[(ParamID, ParamValue)], taken: u64) {
+    pub(crate) fn forget_delivered(&self, sent: &[(ParamID, ParamValue)], taken: u64) {
         let mut pending = lock(&self.pending);
         if self.taken.load(Ordering::Relaxed) != taken {
             return;
@@ -638,46 +638,46 @@ impl ComponentHandler {
         });
     }
 
-    pub fn can_edit(&self, id: ParamID) -> bool {
+    pub(crate) fn can_edit(&self, id: ParamID) -> bool {
         let pending = lock(&self.pending);
         pending.len() < plughost_core::MAX_BLOCK_EVENTS
             || pending.iter().any(|(pending_id, _)| *pending_id == id)
     }
 
-    pub fn has_pending(&self) -> bool {
+    pub(crate) fn has_pending(&self) -> bool {
         !lock(&self.pending).is_empty()
     }
 
-    pub fn restart_flags(&self) -> i32 {
+    pub(crate) fn restart_flags(&self) -> i32 {
         self.restart_flags.load(Ordering::Relaxed)
     }
 
-    pub fn take_restart_flags(&self) -> i32 {
+    pub(crate) fn take_restart_flags(&self) -> i32 {
         self.restart_flags.swap(0, Ordering::Relaxed)
     }
 
     /// Records restart requests taken with [`Self::take_restart_flags`] again.
-    pub fn restore_restart_flags(&self, flags: i32) {
+    pub(crate) fn restore_restart_flags(&self, flags: i32) {
         self.restart_flags.fetch_or(flags, Ordering::Relaxed);
     }
 
-    pub fn take_midi_mapping_changed(&self) -> bool {
+    pub(crate) fn take_midi_mapping_changed(&self) -> bool {
         self.midi_mapping_changed.swap(false, Ordering::Relaxed)
     }
 
-    pub fn take_note_expressions_changed(&self) -> bool {
+    pub(crate) fn take_note_expressions_changed(&self) -> bool {
         self.note_expressions_changed.swap(false, Ordering::Relaxed)
     }
 
-    pub fn take_editor_requested(&self) -> bool {
+    pub(crate) fn take_editor_requested(&self) -> bool {
         self.editor_requested.swap(false, Ordering::Relaxed)
     }
 
-    pub fn take_parameters_changed(&self) -> bool {
+    pub(crate) fn take_parameters_changed(&self) -> bool {
         self.parameters_changed.swap(false, Ordering::Relaxed)
     }
 
-    pub fn values_generation(&self) -> u32 {
+    pub(crate) fn values_generation(&self) -> u32 {
         self.values_generation.load(Ordering::Relaxed)
     }
 }
@@ -804,11 +804,11 @@ pub(crate) struct ConnectionProxy {
 }
 
 impl ConnectionProxy {
-    pub fn new(destination: ComPtr<IConnectionPoint>) -> ComWrapper<ConnectionProxy> {
+    pub(super) fn new(destination: ComPtr<IConnectionPoint>) -> ComWrapper<ConnectionProxy> {
         ComWrapper::new(ConnectionProxy { destination })
     }
 
-    pub fn ptr(proxy: &ComWrapper<ConnectionProxy>) -> *mut IConnectionPoint {
+    pub(super) fn ptr(proxy: &ComWrapper<ConnectionProxy>) -> *mut IConnectionPoint {
         proxy
             .as_com_ref::<IConnectionPoint>()
             .map_or(std::ptr::null_mut(), |p| p.as_ptr())

@@ -27,7 +27,7 @@ const INTERVAL: f64 = 0.05;
 const CASCADE: f64 = 24.0;
 
 /// The shown remote editor.
-pub struct Shown {
+pub(crate) struct Shown {
     pub id: EditorId,
     pub window: Retained<NSWindow>,
     pub region: Region,
@@ -64,7 +64,7 @@ fn now() -> u64 {
 
 /// Whether the main run loop ran the timer within `within`: the main thread is in a loop that
 /// runs, its own or a nested one, rather than held up outside any.
-pub fn running_within(within: Duration) -> bool {
+pub(crate) fn running_within(within: Duration) -> bool {
     let fired = FIRED.load(Ordering::Relaxed);
     fired != 0 && now().saturating_sub(fired) <= within.as_millis() as u64
 }
@@ -101,7 +101,7 @@ fn start_timer() {
 
 /// Records the open remote editors, the shown one and the other editors' windows, and tells
 /// the session of the editors that closed since.
-pub fn update(
+pub(crate) fn update(
     editors: Vec<(EditorId, usize)>,
     shown: Option<Shown>,
     others: Vec<Retained<NSWindow>>,
@@ -129,7 +129,7 @@ pub fn update(
 }
 
 /// The shown remote editor as input sees it.
-pub struct Target {
+pub(crate) struct Target {
     pub id: EditorId,
     pub window: Retained<NSWindow>,
     pub region: Region,
@@ -138,7 +138,7 @@ pub struct Target {
 }
 
 /// The slot of the shown remote editor, if one is.
-pub fn shown_slot() -> Option<usize> {
+pub(crate) fn shown_slot() -> Option<usize> {
     WATCH.with_borrow(|watch| {
         let shown = watch.shown.as_ref()?;
         watch
@@ -150,7 +150,7 @@ pub fn shown_slot() -> Option<usize> {
 }
 
 /// The shown remote editor, if one is.
-pub fn shown() -> Option<Target> {
+pub(crate) fn shown() -> Option<Target> {
     WATCH.with_borrow(|watch| {
         watch.shown.as_ref().map(|shown| Target {
             id: shown.id,
@@ -162,7 +162,7 @@ pub fn shown() -> Option<Target> {
 }
 
 /// Tells a new session the current state.
-pub fn tell_all() {
+pub(crate) fn tell_all() {
     WATCH.with_borrow_mut(|watch| {
         watch.told_windows = None;
         watch.told_depth = None;

@@ -14,7 +14,7 @@ pub(super) struct Doorbell {
 
 impl Doorbell {
     /// The application's doorbell, created with the ring.
-    pub fn new() -> io::Result<Doorbell> {
+    pub(super) fn new() -> io::Result<Doorbell> {
         Ok(Doorbell {
             #[cfg(windows)]
             event: platform::event()?,
@@ -23,14 +23,14 @@ impl Doorbell {
 
     /// Advances `counter` and wakes the worker waiting on it.
     #[inline]
-    pub fn ring(&self, counter: &AtomicU32) {
+    pub(super) fn ring(&self, counter: &AtomicU32) {
         counter.fetch_add(1, Ordering::Release);
         self.wake(counter);
     }
 
     /// Returns once `counter` may differ from `last`, or spuriously.
     #[inline]
-    pub fn wait(&self, counter: &AtomicU32, last: u32) {
+    pub(super) fn wait(&self, counter: &AtomicU32, last: u32) {
         if counter.load(Ordering::Acquire) == last {
             self.sleep(counter, last);
         }
@@ -75,7 +75,7 @@ mod platform {
     /// # Safety
     ///
     /// `counter` must lie in memory shared with the waiting process.
-    pub unsafe fn wake(counter: &AtomicU32) {
+    pub(super) unsafe fn wake(counter: &AtomicU32) {
         // SAFETY: forwarded from the caller. No waiter is not an error worth reporting.
         unsafe { os_sync_wake_by_address_any(counter.as_ptr().cast(), 4, SHARED) };
     }
@@ -83,7 +83,7 @@ mod platform {
     /// # Safety
     ///
     /// As for [`wake`].
-    pub unsafe fn wait(counter: &AtomicU32, last: u32) {
+    pub(super) unsafe fn wait(counter: &AtomicU32, last: u32) {
         // SAFETY: forwarded from the caller. Interruptions and spurious wakes return; the
         // caller checks the counter again.
         unsafe { os_sync_wait_on_address(counter.as_ptr().cast(), u64::from(last), 4, SHARED) };
@@ -100,7 +100,7 @@ mod platform {
     };
 
     /// An unnamed auto-reset event, initially unsignaled.
-    pub fn event() -> io::Result<OwnedHandle> {
+    pub(super) fn event() -> io::Result<OwnedHandle> {
         // SAFETY: creates a new event with default security.
         let handle = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
         if handle.is_null() {
@@ -110,12 +110,12 @@ mod platform {
         Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
     }
 
-    pub fn set(event: &OwnedHandle) {
+    pub(super) fn set(event: &OwnedHandle) {
         // SAFETY: the event is live.
         unsafe { SetEvent(event.as_raw_handle()) };
     }
 
-    pub fn wait(event: &OwnedHandle) {
+    pub(super) fn wait(event: &OwnedHandle) {
         // SAFETY: the event is live.
         unsafe { WaitForSingleObject(event.as_raw_handle(), INFINITE) };
     }

@@ -28,7 +28,7 @@ impl Editor {
     /// # Safety
     ///
     /// `parent` must be a valid native view of the platform type that outlives the editor.
-    pub unsafe fn attach(
+    pub(super) unsafe fn attach(
         controller: &ComPtr<IEditController>,
         parent: *mut c_void,
         resize: ResizeRequest,
@@ -90,17 +90,17 @@ impl Editor {
         Ok((editor, size))
     }
 
-    pub fn size(&self) -> (u32, u32) {
+    pub(super) fn size(&self) -> (u32, u32) {
         view_size(&self.view.as_com_ref())
     }
 
-    pub fn can_resize(&self) -> bool {
+    pub(super) fn can_resize(&self) -> bool {
         // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         unsafe { self.view.canResize() == kResultOk }
     }
 
     #[cfg(target_os = "windows")]
-    pub fn set_scale(&self, scale: f64) -> Option<(u32, u32)> {
+    pub(super) fn set_scale(&self, scale: f64) -> Option<(u32, u32)> {
         use vst3::Steinberg::{IPlugViewContentScaleSupport, IPlugViewContentScaleSupportTrait};
         let scaling = self.view.cast::<IPlugViewContentScaleSupport>()?;
         // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
@@ -111,7 +111,7 @@ impl Editor {
     /// another size while it resizes; the returned size is the one it took, which the window
     /// should have: the size it asked for, or else the adjusted size it accepted, or its own
     /// when it refused. What the view reports afterwards is [`Editor::size`].
-    pub fn resize(&self, width: u32, height: u32) -> (u32, u32) {
+    pub(super) fn resize(&self, width: u32, height: u32) -> (u32, u32) {
         let mut rect = ViewRect {
             left: 0,
             top: 0,

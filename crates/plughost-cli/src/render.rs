@@ -24,7 +24,7 @@ use crate::{Exit, ToolError, state};
 
 /// The schema of `render --json`'s output, counted apart from the other commands'
 /// schemas, and whether it keeps to it.
-pub const OUTPUT: Output = Output {
+pub(crate) const OUTPUT: Output = Output {
     schema: 2,
     stable: true,
 };
@@ -44,7 +44,7 @@ enum Format {
 }
 
 #[derive(clap::Args)]
-pub struct Arguments {
+pub(crate) struct Arguments {
     /// A `.vst3`, `.clap`, or `.component` bundle, or `au:<class ID>` for a registered Audio Unit
     #[arg(required_unless_present = "job")]
     target: Option<Target>,
@@ -129,7 +129,7 @@ impl Arguments {
 /// output's rate but `latency`, which is at the plugin's.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Rendered {
+pub(crate) struct Rendered {
     target: String,
     class: Class,
     input: String,
@@ -211,7 +211,7 @@ fn format_name(format: WavFormat) -> &'static str {
 
 /// The track a command tells its plugin it plays on.
 #[derive(clap::Args, Clone, Debug, Default)]
-pub struct Track {
+pub(crate) struct Track {
     /// Tell the plugin it plays on a track of this name: a CLAP plugin through `track-info`, a
     /// VST3 plugin through `IInfoListener`, and an Audio Unit as its context name
     #[arg(long, value_name = "NAME")]
@@ -235,7 +235,7 @@ enum Kind {
 
 impl Track {
     /// Tells the chain's plugins the track, when one was named.
-    pub fn tell(&self, chain: &mut Chain) -> Result<(), plughost::Error> {
+    pub(crate) fn tell(&self, chain: &mut Chain) -> Result<(), plughost::Error> {
         let Some(name) = &self.track else {
             return Ok(());
         };
@@ -274,7 +274,7 @@ fn track_color(text: &str) -> Result<TrackColor, String> {
 }
 
 /// A layout with channels, named as [`Layout::name`] gives it.
-pub fn layout(name: &str) -> Result<Layout, String> {
+pub(crate) fn layout(name: &str) -> Result<Layout, String> {
     Layout::from_name(name)
         .filter(|layout| *layout != Layout::None)
         .ok_or_else(|| {
@@ -301,7 +301,7 @@ fn adaptation(channels: usize, layout: Layout) -> Option<ChannelAdaptation> {
 /// chain's.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct JobRendered {
+pub(crate) struct JobRendered {
     job: String,
     /// The chain's slots, in order.
     slots: Vec<Class>,
@@ -400,7 +400,7 @@ fn render_job(
     Ok(Exit::Passed)
 }
 
-pub fn render(
+pub(crate) fn render(
     helper: &Path,
     arguments: &Arguments,
     out: &mut dyn Write,

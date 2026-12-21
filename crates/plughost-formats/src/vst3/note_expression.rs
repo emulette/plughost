@@ -50,7 +50,7 @@ pub(crate) struct Ranges {
 impl Ranges {
     /// The normalized value of the plugin's own expression `type_id` at `value` (0..=1) across its
     /// range on `bus` and `channel`, or across 0..=1 when the controller gives it none.
-    pub fn normalized(
+    pub(crate) fn normalized(
         &self,
         bus: usize,
         channel: u8,

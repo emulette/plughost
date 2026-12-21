@@ -4,14 +4,14 @@ use std::io;
 /// The physical footprint of process `pid` in bytes: its dirty private memory, resident or
 /// compressed, without the pages its allocator freed for the OS to reclaim.
 #[cfg(target_os = "macos")]
-pub fn footprint(pid: u32) -> io::Result<u64> {
+pub(super) fn footprint(pid: u32) -> io::Result<u64> {
     Ok(super::cpu::usage(pid)?.ri_phys_footprint)
 }
 
 /// The private commit of process `pid` in bytes: the memory it allocated for itself, resident or
 /// paged out.
 #[cfg(target_os = "windows")]
-pub fn footprint(pid: u32) -> io::Result<u64> {
+pub(super) fn footprint(pid: u32) -> io::Result<u64> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::ProcessStatus::{
         GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,

@@ -10,7 +10,7 @@ pub(crate) struct Parameters {
 
 impl Parameters {
     /// Built on the main thread, alongside native metadata discovery.
-    pub fn new(infos: Vec<ParameterInfo>) -> Self {
+    pub(crate) fn new(infos: Vec<ParameterInfo>) -> Self {
         let mut indices = HashMap::with_capacity(infos.len());
         for (index, info) in infos.iter().enumerate() {
             indices.entry(info.id).or_insert(index);
@@ -18,7 +18,7 @@ impl Parameters {
         Self { infos, indices }
     }
 
-    pub fn get(&self, id: u64) -> Result<&ParameterInfo, InputError> {
+    pub(crate) fn get(&self, id: u64) -> Result<&ParameterInfo, InputError> {
         self.indices
             .get(&id)
             .map(|&index| &self.infos[index])

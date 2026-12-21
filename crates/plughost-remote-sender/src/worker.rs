@@ -40,20 +40,20 @@ const MENU_ROOM_BELOW: f64 = 280.0;
 const POLL: Duration = Duration::from_millis(10);
 
 /// A plugin's saved state, as plughost persists it, and whether its slot was off.
-pub struct Saved {
+pub(crate) struct Saved {
     pub plugin: PluginId,
     pub state: Vec<u8>,
     pub bypass: bool,
 }
 
 /// Every slot's saved state, in slot order, and the stereo start, as the chain stood when it was saved.
-pub struct SavedChain {
+pub(crate) struct SavedChain {
     pub states: Vec<Saved>,
     pub stereo_from: Option<usize>,
 }
 
 /// What the chain's thread is asked to do. Each answers with the chain as it then stands.
-pub enum Request {
+pub(crate) enum Request {
     Insert {
         slot: usize,
         plugin: Slot,
@@ -102,7 +102,7 @@ pub enum Request {
     },
 }
 
-pub type Reply<T> = oneshot::Sender<Result<T, ChangeError>>;
+pub(crate) type Reply<T> = oneshot::Sender<Result<T, ChangeError>>;
 
 /// How to undo a change whose chain a plugin refused.
 enum Undo {
@@ -122,7 +122,7 @@ enum Undo {
     Nothing,
 }
 
-pub struct Worker {
+pub(crate) struct Worker {
     /// The session, as logs name it.
     pub session: u64,
     pub chain: Chain,
@@ -149,7 +149,7 @@ pub struct Worker {
 
 /// The region for an editor of the given size in the tile: the editor and room for its menus, so the capture reads no
 /// more than it needs.
-pub fn editor_region(tile: Rect, width: f64, height: f64) -> Rect {
+pub(crate) fn editor_region(tile: Rect, width: f64, height: f64) -> Rect {
     Rect::new(
         tile.x,
         tile.y,
@@ -202,7 +202,7 @@ fn wanted(
 
 /// Prepares the chain for the preview as the view and the playback want it, starts its realtime endpoint and plays
 /// the playback through it. Returns the preview and the rate and layout prepared.
-pub fn start_preview(
+pub(crate) fn start_preview(
     chain: &mut Chain,
     view: &Mutex<View>,
     playback: &SharedPlayback,
@@ -353,7 +353,7 @@ fn undone(mut before: View, undo: &Undo) -> View {
 /// # Errors
 ///
 /// Fails with the error of the first slot `open` fails for otherwise.
-pub fn first_editor(
+pub(crate) fn first_editor(
     slots: impl IntoIterator<Item = usize>,
     mut open: impl FnMut(usize) -> Result<Opened, plughost::Error>,
 ) -> Result<Option<(usize, Opened)>, plughost::Error> {
@@ -440,7 +440,7 @@ fn show_or_first(
 }
 
 /// A plugin as a slot of the chain loads it: in its state, on.
-pub fn chain_slot(slot: &Slot) -> ChainSlot {
+pub(crate) fn chain_slot(slot: &Slot) -> ChainSlot {
     let chain_slot = ChainSlot::new(slot.plugin.clone()).with_host_bypass(slot.bypass);
     match &slot.state {
         Some(state) => chain_slot.with_state(state.clone()),
@@ -451,7 +451,7 @@ pub fn chain_slot(slot: &Slot) -> ChainSlot {
 impl Worker {
     /// Serves requests until the session lets go of their sender, then ends the preview and the capture before the
     /// chain.
-    pub fn run(mut self, requests: &Receiver<Request>) {
+    pub(crate) fn run(mut self, requests: &Receiver<Request>) {
         self.log_diagnostics();
         loop {
             match requests.recv_timeout(POLL) {

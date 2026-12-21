@@ -12,15 +12,15 @@ use clack_plugin::prelude::HostAudioProcessorHandle;
 use crate::clap::Shared;
 
 /// The tasks of each block.
-pub const TASKS: usize = 8;
+pub(crate) const TASKS: usize = 8;
 /// The texts for the host's pool, the host refusing it, and no block yet.
-pub const POOL: &str = "pool";
-pub const REFUSED: &str = "refused";
-pub const NONE: &str = "none";
+pub(crate) const POOL: &str = "pool";
+pub(crate) const REFUSED: &str = "refused";
+pub(crate) const NONE: &str = "none";
 
 /// The times each task ran in the last block, and who ran them.
 #[derive(Default)]
-pub struct Tasks {
+pub(crate) struct Tasks {
     runs: [AtomicU32; TASKS],
     /// 0 before a block, 1 for the host's pool, 2 when the host refused.
     runner: AtomicU32,
@@ -28,7 +28,7 @@ pub struct Tasks {
 
 impl Tasks {
     /// Who ran the last block's tasks.
-    pub fn runner(&self) -> &'static str {
+    pub(crate) fn runner(&self) -> &'static str {
         match self.runner.load(Ordering::Relaxed) {
             1 => POOL,
             2 => REFUSED,
@@ -44,7 +44,7 @@ impl PluginThreadPoolImpl for Shared {
 }
 
 /// Runs a block's tasks, on the host's pool or here, and returns the share that ran once.
-pub fn run(shared: &Shared, host: &mut HostAudioProcessorHandle<'_>) -> f32 {
+pub(crate) fn run(shared: &Shared, host: &mut HostAudioProcessorHandle<'_>) -> f32 {
     for runs in &shared.tasks.runs {
         runs.store(0, Ordering::Relaxed);
     }

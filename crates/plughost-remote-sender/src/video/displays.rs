@@ -35,7 +35,7 @@ const WATCH_EVERY: Duration = Duration::from_secs(1);
 
 /// A display plugin editor sessions show on, with its size in points.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Display {
+pub(crate) struct Display {
     pub id: u32,
     pub width: f64,
     pub height: f64,
@@ -54,12 +54,12 @@ fn active() -> Result<Vec<u32>, DisplayError> {
 }
 
 /// Whether the display `id` is active.
-pub fn is_active(id: u32) -> Result<bool, DisplayError> {
+pub(crate) fn is_active(id: u32) -> Result<bool, DisplayError> {
     Ok(active()?.contains(&id))
 }
 
 /// The displays plugin editor sessions show on, in the order macOS lists them.
-pub fn session_displays() -> Result<Vec<Display>, DisplayError> {
+pub(crate) fn session_displays() -> Result<Vec<Display>, DisplayError> {
     Ok(active()?
         .into_iter()
         .filter(|&id| !CGDisplayIsBuiltin(id) && !CGDisplayIsMain(id))
@@ -84,7 +84,7 @@ struct Seen {
 /// last. Each time a display comes or goes, `changed` gets the ones there now; each is told at the size it had when
 /// first seen, the size its mode is set back to. A display `used` leaves out is neither told nor kept at its mode.
 /// Call it on the main thread, which it keeps running AppKit's run loop.
-pub fn watch(
+pub(crate) fn watch(
     displays: &[Display],
     used: impl Fn(&[Display]) -> Vec<Display>,
     changed: impl Fn(&[Display]),

@@ -20,7 +20,7 @@ use crate::{Exit, ToolError, check, state};
 
 /// The schema of `edit --json`'s output, counted apart from the other commands'
 /// schemas, and whether it keeps to it.
-pub const OUTPUT: Output = Output {
+pub(crate) const OUTPUT: Output = Output {
     schema: 1,
     stable: false,
 };
@@ -33,7 +33,7 @@ const BLOCK: usize = 512;
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 
 #[derive(clap::Args)]
-pub struct Arguments {
+pub(crate) struct Arguments {
     /// A `.vst3`, `.clap`, or `.component` bundle, or `au:<class ID>` for a registered Audio Unit
     target: Target,
     /// Open the class with this ID; the first class otherwise
@@ -73,7 +73,7 @@ enum Ended {
 /// What an edit did, as its JSON output says it.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Edited {
+pub(crate) struct Edited {
     class: Class,
     /// The classes the target has, of which the edit opened the first; 1 with `--class`.
     classes: usize,
@@ -92,7 +92,11 @@ fn chain_error(error: &plughost::Error) -> ToolError {
     clippy::disallowed_methods,
     reason = "with --json, the lines for people go to standard error"
 )]
-pub fn edit(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
+pub(crate) fn edit(
+    helper: &Path,
+    arguments: &Arguments,
+    out: &mut dyn Write,
+) -> Result<Exit, ToolError> {
     if arguments.json {
         let mut lines = io::stderr();
         let edited = edited(helper, arguments, &mut lines)?;

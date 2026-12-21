@@ -130,7 +130,7 @@ impl LineDelays {
 
 impl EventLines {
     /// The lines of `config` at `timing`, with a bypass line for each slot with a `dry` path.
-    pub fn new(
+    pub(crate) fn new(
         config: &RoutedChainConfig,
         timing: &AudioTiming,
         dry: &[Option<DryPath>],
@@ -171,7 +171,7 @@ impl EventLines {
     /// `lines` to be dropped. What waits in a line moves by the change of delay, to no earlier
     /// than the next block's start: into the new line where that has room for it, or in the
     /// line it waits in otherwise, which stays at the new delay.
-    pub fn retime(&mut self, lines: &mut EventLines) {
+    pub(crate) fn retime(&mut self, lines: &mut EventLines) {
         retime(&mut self.bypass, &mut lines.bypass, &lines.delays.bypass);
         retime(
             &mut self.external,
@@ -326,7 +326,7 @@ impl EventBuffers {
     /// releases for the notes it sent, on top of those a block has not delivered yet. What
     /// waited in the lines is dropped: the application gets the releases of the notes each
     /// output delivered, at the start of the next block, in place of those the slot owes.
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         for notes in &mut self.external_notes {
             notes.clear();
         }
@@ -347,7 +347,7 @@ impl EventBuffers {
     }
 
     /// The block completed: the releases it sent reached the outputs, and are owed no more.
-    pub fn complete(&mut self) {
+    pub(crate) fn complete(&mut self) {
         self.after_reset = false;
         for ending in self.ending.iter_mut().chain(&mut self.output_ending) {
             if !ending.is_empty() {
@@ -359,7 +359,10 @@ impl EventBuffers {
 
 impl EventPlan {
     /// Plans validated routing against each prepared slot's native event ports.
-    pub fn new(config: &RoutedChainConfig, ports: &[Vec<EventPortInfo>]) -> Result<Self, String> {
+    pub(crate) fn new(
+        config: &RoutedChainConfig,
+        ports: &[Vec<EventPortInfo>],
+    ) -> Result<Self, String> {
         let index = |slot: usize, direction, id: u64| {
             ports[slot]
                 .iter()
@@ -411,7 +414,7 @@ impl EventPlan {
     }
 
     /// Reserved buffers for the plan.
-    pub fn buffers(&self) -> EventBuffers {
+    pub(crate) fn buffers(&self) -> EventBuffers {
         let block = Events::for_block;
         EventBuffers {
             inputs: self.slots.iter().map(|_| block()).collect(),
@@ -463,7 +466,7 @@ impl EventPlan {
     /// is on (`bypassed`), its input events late by its latency, from each event input to the
     /// event output of its index; the plugin has no output for the others. Events that find no
     /// room count as refused.
-    pub fn send(
+    pub(crate) fn send(
         &self,
         slot: usize,
         buffers: &mut EventBuffers,
@@ -530,7 +533,7 @@ impl EventPlan {
     /// # Errors
     ///
     /// Fails with the first slot's events that do not fit the block.
-    pub fn gather(
+    pub(crate) fn gather(
         &self,
         slot: usize,
         chain: &Events,
@@ -621,7 +624,7 @@ impl EventPlan {
     /// chosen slot's into `slot_outputs`, from what each slot sent in a block of `frames`, late
     /// by the latency of the audio path after the slot. Each output's ledger admits them, and
     /// those that do not fit count as refused by the slot that sent them.
-    pub fn output(&self, buffers: &mut EventBuffers, lines: &mut EventLines, frames: usize) {
+    pub(crate) fn output(&self, buffers: &mut EventBuffers, lines: &mut EventLines, frames: usize) {
         let EventBuffers {
             sent,
             output,

@@ -82,7 +82,7 @@ pub(super) struct InputBuffer {
 }
 impl InputBuffer {
     /// A buffer for a plugin with `ports` note input ports.
-    pub fn new(ports: usize) -> Result<Self, ClapError> {
+    pub(super) fn new(ports: usize) -> Result<Self, ClapError> {
         let mut events = Vec::new();
         events
             .try_reserve_exact(CAPACITY)
@@ -108,32 +108,32 @@ impl InputBuffer {
             sysex,
         })
     }
-    pub fn clear(&mut self) {
+    pub(super) fn clear(&mut self) {
         self.events.clear();
         self.sysex.clear();
     }
     /// Forgets the controller selections and banks translation keeps, as a reset does.
-    pub fn reset(&mut self) {
+    pub(super) fn reset(&mut self) {
         self.midi2.iter_mut().for_each(ToMidi2::clear);
         self.staged.iter_mut().for_each(ToMidi2::clear);
     }
     /// Starts a block's translation from the state of the last block the plugin processed, so
     /// that a block refused or failed changes nothing.
-    pub fn begin(&mut self) {
+    pub(super) fn begin(&mut self) {
         self.staged.clone_from_slice(&self.midi2);
     }
     /// Keeps the translation state of the block the plugin processed.
-    pub fn commit(&mut self) {
+    pub(super) fn commit(&mut self) {
         self.midi2.clone_from_slice(&self.staged);
     }
     /// How many more events the buffer takes without allocating.
-    pub fn room(&self) -> usize {
+    pub(super) fn room(&self) -> usize {
         CAPACITY - self.events.len()
     }
     fn push(&mut self, event: NativeEvent) {
         self.events.push((self.events.len(), event));
     }
-    pub fn parameter(&mut self, offset: u32, id: ClapId, value: f64) {
+    pub(super) fn parameter(&mut self, offset: u32, id: ClapId, value: f64) {
         self.push(NativeEvent::Parameter(ParamValueEvent::new(
             offset,
             id,
@@ -142,7 +142,7 @@ impl InputBuffer {
         )));
     }
     /// Queues a modulation of `id` by `amount`, in plain units, for every note.
-    pub fn modulation(&mut self, offset: u32, id: ClapId, amount: f64) {
+    pub(super) fn modulation(&mut self, offset: u32, id: ClapId, amount: f64) {
         self.push(NativeEvent::Modulation(ParamModEvent::new(
             offset,
             id,
@@ -152,7 +152,7 @@ impl InputBuffer {
     }
     /// Queues `change`, a note parameter event, as a value or a modulation of parameter `id` by
     /// `plain`, for the notes it addresses on its port.
-    pub fn note_parameter(&mut self, event: &plughost_core::Event, id: ClapId, plain: f64) {
+    pub(super) fn note_parameter(&mut self, event: &plughost_core::Event, id: ClapId, plain: f64) {
         let EventData::NoteParameter(change) = event.data else {
             return;
         };
@@ -170,7 +170,7 @@ impl InputBuffer {
         });
     }
     /// How many native events [`Self::note`] makes of `event` on a port with `dialects`, at most.
-    pub fn needed(event: &plughost_core::Event, dialects: NoteDialects) -> usize {
+    pub(super) fn needed(event: &plughost_core::Event, dialects: NoteDialects) -> usize {
         let midi2 = dialects.supports(NoteDialect::Midi2);
         match event.data {
             EventData::Ump(words) if !midi2 => {
@@ -198,7 +198,7 @@ impl InputBuffer {
     /// are not delivered, and note parameters are queued apart ([`Self::note_parameter`]). A
     /// system exclusive event refers to the bytes of the `Events` holding `event`, or to the
     /// buffer's own, which the process call reading the buffer must not outlive.
-    pub fn note(&mut self, event: &plughost_core::Event, dialects: NoteDialects) -> bool {
+    pub(super) fn note(&mut self, event: &plughost_core::Event, dialects: NoteDialects) -> bool {
         let midi2 = dialects.supports(NoteDialect::Midi2);
         let time = event.offset as u32;
         let port = event.port as u16;
@@ -385,13 +385,16 @@ impl InputBuffer {
     }
     /// Whether [`Self::note`] drops `event` as a MIDI system message on a port with `dialects`:
     /// only the MIDI dialects, and MIDI 2.0, carry them.
-    pub fn drops_system_message(event: &plughost_core::Event, dialects: NoteDialects) -> bool {
+    pub(super) fn drops_system_message(
+        event: &plughost_core::Event,
+        dialects: NoteDialects,
+    ) -> bool {
         let midi = dialects.supports(NoteDialect::Midi)
             || dialects.supports(NoteDialect::MidiMpe)
             || dialects.supports(NoteDialect::Midi2);
         !midi && matches!(event.data, EventData::Midi([0xF0..=0xFF, _, _]))
     }
-    pub fn sort(&mut self) {
+    pub(super) fn sort(&mut self) {
         // Insertion order breaks ties, preserving pending edits, automation, then MIDI at a time.
         self.events
             .sort_unstable_by_key(|(order, event)| (event.unknown().header().time(), *order));

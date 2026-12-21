@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-pub struct Stall {
+pub(crate) struct Stall {
     address: SocketAddr,
     entered: Receiver<(TcpStream, u8)>,
     worker: Option<JoinHandle<()>>,
@@ -13,7 +13,7 @@ pub struct Stall {
 }
 
 impl Stall {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let address = listener.local_addr().unwrap();
         let (entered, receiver) = mpsc::channel();
@@ -34,7 +34,7 @@ impl Stall {
         }
     }
 
-    pub fn identity(&self) -> plughost::HostIdentity {
+    pub(crate) fn identity(&self) -> plughost::HostIdentity {
         {
             let mut value = plughost::HostIdentity::default();
             value.name = self.address.to_string();
@@ -42,7 +42,7 @@ impl Stall {
         }
     }
 
-    pub fn wait_until_entered(&mut self) {
+    pub(crate) fn wait_until_entered(&mut self) {
         let (connection, signal) = self.entered.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(signal, 1, "fixture did not announce its stall");
         self.connection = Some(connection);

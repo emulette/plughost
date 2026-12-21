@@ -25,7 +25,7 @@ use crate::folder::{self, Folder, told};
 use crate::render::{Renderer, SavedChain};
 
 /// What the example's paths share.
-pub struct Example {
+pub(crate) struct Example {
     pub folder: Folder,
     pub plugins: Vec<ListedPlugin>,
     pub helper: PathBuf,
@@ -53,7 +53,7 @@ fn not_a_name() -> Response {
 /// Refuses a request that names the example other than as localhost or by an IP address. Over plain HTTP a page under
 /// any other name could be a hostile site whose name it made point here (DNS rebinding), and its script could read
 /// the management key from `/example/config`; over HTTPS the certificate's names keep such a page from connecting.
-pub async fn named_locally(request: Request, next: Next) -> Response {
+pub(crate) async fn named_locally(request: Request, next: Next) -> Response {
     let local = request
         .headers()
         .get(header::HOST)
@@ -83,7 +83,7 @@ fn is_local_name(host: &str) -> bool {
 }
 
 /// The paths anyone who reaches the example opens: the page and what it loads, and the key it calls the API with.
-pub fn page(example: Shared) -> Router {
+pub(crate) fn page(example: Shared) -> Router {
     Router::new()
         .route("/", get(|State(example): State<Shared>| async move { file(&example.page, "index.html").await }))
         .route("/page/{*path}", get(|State(example): State<Shared>, UrlPath(path): UrlPath<String>| async move {
@@ -97,7 +97,7 @@ pub fn page(example: Shared) -> Router {
 }
 
 /// The example's own paths, which the sender serves behind its management key.
-pub fn api(example: Shared) -> Router {
+pub(crate) fn api(example: Shared) -> Router {
     Router::new()
         .route("/example/files", get(list))
         .route(

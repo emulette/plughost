@@ -58,7 +58,7 @@ thread_local! {
 }
 
 /// Follows the menus that begin and end tracking, for the rest of the process's life.
-pub fn install(_mtm: MainThreadMarker) {
+pub(crate) fn install(_mtm: MainThreadMarker) {
     static INSTALLED: Once = Once::new();
     INSTALLED.call_once(|| {
         let began = RcBlock::new(|notification: NonNull<NSNotification>| {
@@ -140,7 +140,7 @@ fn began(menu: Retained<NSMenu>) {
 /// Tells the session the menus that began tracking, once each one's window shows among the
 /// shown editor's `windows` or [`FRAME_WAIT`] passed. Its window is the back-most menu window
 /// that was not on screen when it began: AppKit may open a submenu in front of it at once.
-pub fn tell_opened(windows: &[Window]) {
+pub(crate) fn tell_opened(windows: &[Window]) {
     let notices: Vec<Notice> = OPEN.with_borrow_mut(|open| {
         open.iter_mut()
             .filter(|open| open.told.is_none())
@@ -223,7 +223,7 @@ fn items(menu: &NSMenu, depth: usize) -> Vec<MenuItem> {
 }
 
 /// Whether an AppKit menu the plugin opened is tracking.
-pub fn tracking() -> bool {
+pub(crate) fn tracking() -> bool {
     OPEN.with_borrow(|open| !open.is_empty())
 }
 
@@ -238,7 +238,7 @@ fn open_menu(id: MenuId) -> Option<Retained<NSMenu>> {
 /// Chooses the item `choice` names: closes its menu and, once the menu's tracking ended, runs the
 /// item's action, as AppKit does, so an action that runs a panel's or a dialog's loop does not
 /// leave the menu up. Call it from a delivery of its own.
-pub fn choose(choice: &MenuChoice) {
+pub(crate) fn choose(choice: &MenuChoice) {
     let Some(root) = open_menu(choice.menu) else {
         return;
     };
@@ -273,14 +273,14 @@ fn item_at(menu: &NSMenu, index: usize) -> Option<Retained<objc2_app_kit::NSMenu
 }
 
 /// Closes the menu without choosing.
-pub fn close(id: MenuId) {
+pub(crate) fn close(id: MenuId) {
     if let Some(menu) = open_menu(id) {
         menu.cancelTracking();
     }
 }
 
 /// Closes every open menu: the session that could close them ended.
-pub fn close_all() {
+pub(crate) fn close_all() {
     let menus: Vec<_> =
         OPEN.with_borrow(|open| open.iter().map(|open| open.menu.clone()).collect());
     for menu in menus {
@@ -289,12 +289,12 @@ pub fn close_all() {
 }
 
 /// Sets how long a menu stays open without a choice.
-pub fn set_timeout(timeout: Duration) {
+pub(crate) fn set_timeout(timeout: Duration) {
     TIMEOUT.set(timeout);
 }
 
 /// Closes the menus open past the timeout.
-pub fn expire() {
+pub(crate) fn expire() {
     let (timeout, now) = (TIMEOUT.get(), Instant::now());
     let expired: Vec<_> = OPEN.with_borrow(|open| {
         open.iter()
@@ -313,7 +313,7 @@ fn past(opened: Instant, now: Instant, timeout: Duration) -> bool {
 }
 
 /// Tells a new session the open menus it was told; the others are told as their windows show.
-pub fn tell_all() {
+pub(crate) fn tell_all() {
     let open: Vec<_> = OPEN.with_borrow(|open| {
         open.iter()
             .filter_map(|open| Some((open.id, open.menu.clone(), open.told?)))

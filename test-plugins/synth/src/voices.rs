@@ -8,19 +8,19 @@
 
 use std::f64::consts::TAU;
 
-pub const PORTS: usize = 2;
+pub(crate) const PORTS: usize = 2;
 const VOICES: usize = 16;
 
 /// The voices an event addresses; `None` matches any.
 #[derive(Clone, Copy)]
-pub struct Target {
+pub(crate) struct Target {
     pub port: usize,
     pub channel: Option<u16>,
     pub key: Option<u16>,
     pub id: Option<u32>,
 }
 
-pub enum Expression {
+pub(crate) enum Expression {
     /// Semitones.
     Tuning(f64),
     /// 0..=1.
@@ -54,7 +54,7 @@ impl Voice {
     }
 }
 
-pub struct Voices {
+pub(crate) struct Voices {
     voices: [Option<Voice>; VOICES],
     sample_rate: f64,
     volume: f64,
@@ -64,7 +64,7 @@ pub struct Voices {
 }
 
 impl Voices {
-    pub fn new(sample_rate: f64) -> Self {
+    pub(crate) fn new(sample_rate: f64) -> Self {
         Self {
             voices: [None; VOICES],
             sample_rate,
@@ -76,7 +76,7 @@ impl Voices {
     }
 
     /// Starts a voice; a note with a key and channel the target leaves open is not played.
-    pub fn note_on(&mut self, target: Target, velocity: f64) {
+    pub(crate) fn note_on(&mut self, target: Target, velocity: f64) {
         let (Some(channel), Some(key)) = (target.channel, target.key) else {
             return;
         };
@@ -97,12 +97,12 @@ impl Voices {
         }
     }
 
-    pub fn note_off(&mut self, target: Target) {
+    pub(crate) fn note_off(&mut self, target: Target) {
         self.end(|voice| voice.matches(&target));
     }
 
     /// Ends the voices the target addresses that started without an ID.
-    pub fn note_off_without_id(&mut self, target: Target) {
+    pub(crate) fn note_off_without_id(&mut self, target: Target) {
         self.end(|voice| voice.id.is_none() && voice.matches(&target));
     }
 
@@ -120,7 +120,7 @@ impl Voices {
         }
     }
 
-    pub fn expression(&mut self, target: Target, expression: &Expression) {
+    pub(crate) fn expression(&mut self, target: Target, expression: &Expression) {
         for voice in self.voices.iter_mut().flatten() {
             if voice.matches(&target) {
                 match *expression {
@@ -132,7 +132,7 @@ impl Voices {
     }
 
     /// Sets the level, or its modulation, of the voices `target` addresses, or of every voice.
-    pub fn set_level(&mut self, target: Option<Target>, value: f64, modulation: bool) {
+    pub(crate) fn set_level(&mut self, target: Option<Target>, value: f64, modulation: bool) {
         let Some(target) = target else {
             if modulation {
                 self.level_modulation = value;
@@ -152,12 +152,12 @@ impl Voices {
         }
     }
 
-    pub fn set_volume(&mut self, volume: f64) {
+    pub(crate) fn set_volume(&mut self, volume: f64) {
         self.volume = volume;
     }
 
     /// Releasing the pedal ends the notes released while it was down.
-    pub fn set_sustain(&mut self, down: bool) {
+    pub(crate) fn set_sustain(&mut self, down: bool) {
         self.sustain = down;
         if !down {
             for slot in &mut self.voices {
@@ -168,17 +168,17 @@ impl Voices {
         }
     }
 
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.sustain = false;
         self.voices = [None; VOICES];
     }
 
     /// Whether no voice sounds.
-    pub fn silent(&self) -> bool {
+    pub(crate) fn silent(&self) -> bool {
         self.voices.iter().all(Option::is_none)
     }
 
-    pub fn next_sample(&mut self) -> f32 {
+    pub(crate) fn next_sample(&mut self) -> f32 {
         let mut sample = 0.0;
         for voice in self.voices.iter_mut().flatten() {
             let gain = (voice.level.unwrap_or(self.level)

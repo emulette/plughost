@@ -38,7 +38,7 @@ const H264: u32 = u32::from_be_bytes(*b"avc1");
 
 /// One encoded frame.
 #[derive(Debug, Clone)]
-pub struct Encoded {
+pub(crate) struct Encoded {
     /// The frame's NAL units, each behind its 4-byte length.
     pub data: Vec<u8>,
     /// The stream's `avcC` record, on key frames.
@@ -50,11 +50,11 @@ pub struct Encoded {
 }
 
 /// What takes each encoded frame, on VideoToolbox's thread.
-pub type Sink = Box<dyn Fn(Encoded) + Send + Sync>;
+pub(crate) type Sink = Box<dyn Fn(Encoded) + Send + Sync>;
 
 /// Totals since the encoder started.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Totals {
+pub(crate) struct Totals {
     pub frames: u64,
     pub bytes: u64,
     pub dropped: u64,
@@ -74,7 +74,7 @@ struct Submitted {
 }
 
 /// A VideoToolbox H.264 session for frames of one size.
-pub struct Encoder {
+pub(crate) struct Encoder {
     session: CFRetained<VTCompressionSession>,
     // Boxed so the output callback's pointer stays valid while the session lives.
     shared: Box<Shared>,
@@ -108,7 +108,7 @@ fn as_cf(value: &NSNumber) -> &CFType {
 impl Encoder {
     /// A hardware encoder for frames of `width` by `height` pixels at an average of `bit_rate` bits a second, which
     /// hands each encoded frame to `sink`.
-    pub fn try_new(
+    pub(crate) fn try_new(
         width: usize,
         height: usize,
         bit_rate: i32,
@@ -201,17 +201,17 @@ impl Encoder {
     }
 
     /// The width of the frames it encodes, in pixels.
-    pub fn width(&self) -> usize {
+    pub(crate) fn width(&self) -> usize {
         self.width
     }
 
     /// The height of the frames it encodes, in pixels.
-    pub fn height(&self) -> usize {
+    pub(crate) fn height(&self) -> usize {
         self.height
     }
 
     /// Encodes `frame`, which followed the input numbered `input`.
-    pub fn encode(&self, frame: &Frame, input: u64) {
+    pub(crate) fn encode(&self, frame: &Frame, input: u64) {
         // SAFETY: a captured frame's pixel buffer is a valid CVPixelBuffer for as long as the frame lives, and
         // retaining it keeps it past that.
         let image = unsafe { CFRetained::retain(frame.pixel_buffer().cast::<CVImageBuffer>()) };
@@ -224,7 +224,7 @@ impl Encoder {
     }
 
     /// Encodes the last image again as a key frame, for a viewer that has just joined or lost frames.
-    pub fn key_frame(&self) {
+    pub(crate) fn key_frame(&self) {
         let Ok(last) = self.last.lock() else {
             return;
         };
@@ -235,7 +235,7 @@ impl Encoder {
     }
 
     /// The totals so far; zeros once a panic on VideoToolbox's thread poisoned them.
-    pub fn totals(&self) -> Totals {
+    pub(crate) fn totals(&self) -> Totals {
         self.shared
             .totals
             .lock()

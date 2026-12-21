@@ -22,7 +22,7 @@ pub(crate) struct Transport {
 }
 
 impl Transport {
-    pub fn receive(
+    pub(crate) fn receive(
         receiver: &transfer::Receiver,
         descriptor: Descriptor,
         handle: u64,
@@ -40,7 +40,7 @@ impl Transport {
             events: Events::for_block(),
         })
     }
-    pub fn descriptor(&self) -> Descriptor {
+    pub(crate) fn descriptor(&self) -> Descriptor {
         self.memory.descriptor()
     }
 }

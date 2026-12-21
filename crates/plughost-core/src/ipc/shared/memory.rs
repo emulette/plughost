@@ -27,7 +27,7 @@ unsafe impl Send for Memory {}
 unsafe impl Sync for Memory {}
 
 impl Memory {
-    pub fn new(len: usize) -> io::Result<Memory> {
+    pub(super) fn new(len: usize) -> io::Result<Memory> {
         let handle = platform::create(len)?;
         // SAFETY: the shared memory was just created with this size.
         unsafe { Memory::open(handle, len) }
@@ -38,7 +38,7 @@ impl Memory {
     /// # Safety
     ///
     /// `handle` must be shared memory from [`Memory::new`], not a file.
-    pub unsafe fn open(handle: Handle, len: usize) -> io::Result<Memory> {
+    pub(super) unsafe fn open(handle: Handle, len: usize) -> io::Result<Memory> {
         // SAFETY: forwarded from the caller.
         let pointer = unsafe { platform::map(&handle, len) }?;
         Ok(Memory {
@@ -48,11 +48,11 @@ impl Memory {
         })
     }
 
-    pub fn as_ptr(&self) -> *mut u8 {
+    pub(super) fn as_ptr(&self) -> *mut u8 {
         self.pointer.as_ptr()
     }
 
-    pub fn handle(&self) -> &Handle {
+    pub(super) fn handle(&self) -> &Handle {
         &self.handle
     }
 }
@@ -77,7 +77,7 @@ mod platform {
 
     use super::super::errors::{MEMORY, invalid};
 
-    pub fn create(len: usize) -> io::Result<OwnedFd> {
+    pub(super) fn create(len: usize) -> io::Result<OwnedFd> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         loop {
             // macOS limits the name to 31 bytes.
@@ -103,7 +103,7 @@ mod platform {
     /// # Safety
     ///
     /// `fd` must be shared memory, whose size cannot shrink while it is mapped.
-    pub unsafe fn map(fd: &OwnedFd, len: usize) -> io::Result<NonNull<u8>> {
+    pub(super) unsafe fn map(fd: &OwnedFd, len: usize) -> io::Result<NonNull<u8>> {
         // macOS rounds the size up to whole pages.
         if (rustix::fs::fstat(fd)?.st_size as u64) < len as u64 {
             return Err(invalid(MEMORY));
@@ -125,7 +125,7 @@ mod platform {
     /// # Safety
     ///
     /// `pointer` and `len` must be a mapping from [`map`] that is no longer used.
-    pub unsafe fn unmap(pointer: NonNull<u8>, len: usize) {
+    pub(super) unsafe fn unmap(pointer: NonNull<u8>, len: usize) {
         // SAFETY: forwarded from the caller.
         let _ = unsafe { mm::munmap(pointer.as_ptr().cast(), len) };
     }
@@ -143,7 +143,7 @@ mod platform {
         MapViewOfFile, PAGE_READWRITE, UnmapViewOfFile,
     };
 
-    pub fn create(len: usize) -> io::Result<OwnedHandle> {
+    pub(super) fn create(len: usize) -> io::Result<OwnedHandle> {
         let size = len as u64;
         // SAFETY: an unnamed section backed by the paging file, with default security.
         let handle = unsafe {
@@ -168,7 +168,7 @@ mod platform {
     /// # Safety
     ///
     /// `handle` must be a section.
-    pub unsafe fn map(handle: &OwnedHandle, len: usize) -> io::Result<NonNull<u8>> {
+    pub(super) unsafe fn map(handle: &OwnedHandle, len: usize) -> io::Result<NonNull<u8>> {
         // SAFETY: a new view of the whole requested range of a live section.
         let view = unsafe {
             MapViewOfFile(
@@ -185,7 +185,7 @@ mod platform {
     /// # Safety
     ///
     /// `pointer` must be a view from [`map`] that is no longer used.
-    pub unsafe fn unmap(pointer: NonNull<u8>, _len: usize) {
+    pub(super) unsafe fn unmap(pointer: NonNull<u8>, _len: usize) {
         // SAFETY: forwarded from the caller.
         unsafe {
             UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS {

@@ -14,7 +14,7 @@ use crate::{Exit, ToolError, state};
 
 /// The schema of `preset --json`'s output, counted apart from the other commands'
 /// schemas, and whether it keeps to it.
-pub const OUTPUT: Output = Output {
+pub(crate) const OUTPUT: Output = Output {
     schema: 1,
     stable: false,
 };
@@ -24,7 +24,7 @@ pub const OUTPUT: Output = Output {
 const RATE: f64 = 48_000.0;
 
 #[derive(clap::Args)]
-pub struct Arguments {
+pub(crate) struct Arguments {
     #[command(flatten)]
     plugin: Plugin,
     /// Select the factory preset or program with this name
@@ -63,7 +63,7 @@ pub struct Arguments {
 }
 
 impl Arguments {
-    pub fn json(&self) -> bool {
+    pub(crate) fn json(&self) -> bool {
         self.json
     }
 }
@@ -71,7 +71,7 @@ impl Arguments {
 /// A factory preset, as the JSON output gives it.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Factory {
+pub(crate) struct Factory {
     pub name: String,
     /// The program list it belongs to; `null` outside one.
     pub group: Option<String>,
@@ -80,7 +80,7 @@ pub struct Factory {
 /// A user preset, as the JSON output gives it.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct User {
+pub(crate) struct User {
     pub name: String,
     /// The number the plugin selects it by.
     pub number: i64,
@@ -88,7 +88,7 @@ pub struct User {
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Presets {
+pub(crate) struct Presets {
     class: Class,
     slot: usize,
     factory: Vec<Factory>,
@@ -108,7 +108,7 @@ pub struct Presets {
 }
 
 /// The factory presets of the plugin in `slot`; none for a plugin without them.
-pub fn factory(chain: &mut Chain, slot: usize) -> Result<Vec<FactoryPreset>, ToolError> {
+pub(crate) fn factory(chain: &mut Chain, slot: usize) -> Result<Vec<FactoryPreset>, ToolError> {
     match chain.factory_presets(slot) {
         Ok(presets) => Ok(presets),
         Err(error) if error.kind() == plughost::FailureKind::Unsupported => Ok(Vec::new()),
@@ -117,7 +117,7 @@ pub fn factory(chain: &mut Chain, slot: usize) -> Result<Vec<FactoryPreset>, Too
 }
 
 /// Selects the factory preset named `name` among `presets` for the plugin in `slot`.
-pub fn select(
+pub(crate) fn select(
     chain: &mut Chain,
     slot: usize,
     presets: &[FactoryPreset],
@@ -160,7 +160,7 @@ fn select_user(
 }
 
 /// What to do with a plugin's presets, in this order.
-pub struct Request<'a> {
+pub(crate) struct Request<'a> {
     /// The factory preset to select.
     pub factory: Option<&'a str>,
     /// The user preset to select.
@@ -181,7 +181,7 @@ pub struct Request<'a> {
 
 /// Lists the factory and user presets of the plugin in `slot` of `chain`, which is prepared, and
 /// does what `request` asks.
-pub fn on_chain(
+pub(crate) fn on_chain(
     chain: &mut Chain,
     slot: usize,
     class: Class,
@@ -271,7 +271,7 @@ pub fn on_chain(
     })
 }
 
-pub fn preset(
+pub(crate) fn preset(
     helper: &Path,
     arguments: &Arguments,
     out: &mut dyn Write,

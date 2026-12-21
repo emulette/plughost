@@ -22,7 +22,7 @@ pub(super) struct Parameter {
 impl Parameter {
     /// The plain value for a normalized one, or `None` when the plugin's range is not finite.
     /// Stepped parameters take whole values.
-    pub fn plain(&self, normalized: f64) -> Option<f64> {
+    pub(super) fn plain(&self, normalized: f64) -> Option<f64> {
         let (min, max) = crate::parameter_values::range(self.min, self.max)?;
         let plain = min + normalized * (max - min);
         Some(if self.info.flags.discrete {
@@ -34,19 +34,19 @@ impl Parameter {
 
     /// A normalized modulation `amount` as CLAP gives it, in the plain units of the range, or
     /// `None` when the plugin's range is not finite.
-    pub fn plain_amount(&self, amount: f64) -> Option<f64> {
+    pub(super) fn plain_amount(&self, amount: f64) -> Option<f64> {
         let (min, max) = crate::parameter_values::range(self.min, self.max)?;
         Some(amount * (max - min))
     }
 
     /// `plain` normalized over the range and clamped to it, or `None` when either is not finite.
-    pub fn normalized(&self, plain: f64) -> Option<f64> {
+    pub(super) fn normalized(&self, plain: f64) -> Option<f64> {
         crate::parameter_values::normalized(plain, self.min, self.max)
     }
 
     /// A value the plugin reports normalized, when it is one of the parameter's: in the range
     /// or past an end by rounding.
-    pub fn reported(&self, plain: f64) -> Option<f64> {
+    pub(super) fn reported(&self, plain: f64) -> Option<f64> {
         crate::parameter_values::reported(plain, self.min, self.max)
     }
 }
@@ -60,7 +60,7 @@ pub(super) struct ParameterCache {
 impl ParameterCache {
     /// Reads every parameter the plugin describes, up to [`MAX_PARAMETERS`], with the count it
     /// reported. Call on the main thread.
-    pub fn read(
+    pub(super) fn read(
         params: Option<PluginParams>,
         handle: &PluginMainThreadHandle,
     ) -> (ParameterCache, u32) {
@@ -139,11 +139,11 @@ impl ParameterCache {
         (ParameterCache { parameters, index }, count)
     }
 
-    pub fn get(&self, id: u64) -> Option<&Parameter> {
+    pub(super) fn get(&self, id: u64) -> Option<&Parameter> {
         self.index.get(&id).map(|&index| &self.parameters[index])
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &Parameter> {
+    pub(super) fn iter(&self) -> impl Iterator<Item = &Parameter> {
         self.parameters.iter()
     }
 }

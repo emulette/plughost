@@ -45,7 +45,10 @@ pub(crate) struct AudioTiming {
 
 impl AudioTiming {
     /// `config` was validated for `native.len()` slots when the chain was prepared.
-    pub fn new(config: &RoutedChainConfig, native: &[PluginTiming]) -> Result<Self, Failure> {
+    pub(crate) fn new(
+        config: &RoutedChainConfig,
+        native: &[PluginTiming],
+    ) -> Result<Self, Failure> {
         let mut latency = 0u32;
         let mut previous = Vec::with_capacity(native.len());
         let mut delays = Vec::with_capacity(native.len());
@@ -84,18 +87,18 @@ impl AudioTiming {
         })
     }
 
-    pub fn latency(&self) -> u32 {
+    pub(crate) fn latency(&self) -> u32 {
         self.latency
     }
 
     /// Each slot's latency as the plan has it.
-    pub fn native_latencies(&self) -> &[u32] {
+    pub(crate) fn native_latencies(&self) -> &[u32] {
         &self.native_latencies
     }
 
     /// When each slot's connected audio input left the chain's input, which its external inputs
     /// are delayed to: the latency of the path before it, or 0 for a slot that starts a path.
-    pub fn arrivals(&self) -> Vec<u32> {
+    pub(crate) fn arrivals(&self) -> Vec<u32> {
         let mut latency = 0u32;
         self.previous
             .iter()
@@ -111,7 +114,7 @@ impl AudioTiming {
     /// Plans `config` for the slots' current timing and evaluates the chain tail with the slots
     /// whose host bypass is on `bypassed`. A slot that asked to be prepared again fails with its
     /// index.
-    pub fn plan(
+    pub(crate) fn plan(
         config: &RoutedChainConfig,
         native: &[PluginTiming],
         bypassed: &[bool],
@@ -127,7 +130,7 @@ impl AudioTiming {
     /// A plugin keeps the latency it was activated with until it is prepared again or reset, and
     /// every activation plans the chain again; a latency the plan does not have, like a restart
     /// request, needs a new configuration and fresh delay lines, and fails with its slot.
-    pub fn tail(
+    pub(crate) fn tail(
         &self,
         native: &[PluginTiming],
         bypassed: &[bool],
@@ -140,7 +143,7 @@ impl AudioTiming {
 
     /// Fails with the first slot but `except` whose latency is not the planned one or that asked
     /// to be prepared again, as [`AudioTiming::tail`] does.
-    pub fn applied(
+    pub(crate) fn applied(
         &self,
         native: &[PluginTiming],
         except: Option<usize>,
@@ -152,7 +155,7 @@ impl AudioTiming {
     }
 
     /// Whether `slot`, timed `timing`, has the planned latency and asked not to be prepared again.
-    pub fn matches(&self, slot: usize, timing: &PluginTiming) -> bool {
+    pub(crate) fn matches(&self, slot: usize, timing: &PluginTiming) -> bool {
         self.native_latencies
             .get(slot)
             .is_some_and(|expected| timing.latency == *expected && !timing.restart_required)
@@ -172,7 +175,7 @@ impl AudioTiming {
 
     /// The chain tail of the slots' current tails, whether or not they still match the plan. A
     /// slot whose host bypass is on (`bypassed`) passes its input on and adds no tail of its own.
-    pub fn current_tail(&self, native: &[PluginTiming], bypassed: &[bool]) -> Tail {
+    pub(crate) fn current_tail(&self, native: &[PluginTiming], bypassed: &[bool]) -> Tail {
         let mut tail = Tail::Samples(0);
         for ((timing, previous), &bypassed) in native.iter().zip(&self.previous).zip(bypassed) {
             let incoming = if *previous { tail } else { Tail::Samples(0) };
@@ -210,7 +213,7 @@ pub(crate) struct Alignment {
 impl Alignment {
     /// Reserves the routes' delays and the dry lines of the slots with a `dry` path, those whose
     /// host bypass is on (`bypassed`) first (see [`DelayBank::new`]), and the event lines.
-    pub fn new(
+    pub(crate) fn new(
         config: &RoutedChainConfig,
         timing: AudioTiming,
         dry: &[Option<DryPath>],
@@ -235,7 +238,7 @@ impl Alignment {
     }
 
     /// Whether each slot has a dry line, without which its host bypass cannot be turned on.
-    pub fn dry_lines(&self) -> Vec<bool> {
+    pub(crate) fn dry_lines(&self) -> Vec<bool> {
         match (&self.delays32, &self.delays64) {
             (Some(bank), _) => bank.dry_lines(),
             (_, Some(bank)) => bank.dry_lines(),
@@ -260,7 +263,7 @@ struct RouteDelay<S: Sample> {
 impl<S: Sample> DelayBank<S> {
     /// Commits prepared histories, which take the replaced ones for the control thread to drop;
     /// unaffected queues retain their pending samples.
-    pub fn replace_slot(&mut self, replacement: &mut DelayReplacement<S>) {
+    pub(crate) fn replace_slot(&mut self, replacement: &mut DelayReplacement<S>) {
         for (old, new) in self.routes[replacement.start..]
             .iter_mut()
             .zip(&mut replacement.routes)
@@ -280,7 +283,7 @@ impl<S: Sample> DelayBank<S> {
     /// the others are reserved in slot order while they fit. A slot left without one cannot turn
     /// host bypass on, which keeps a plugin's huge latency from failing a chain that never
     /// bypasses it.
-    pub fn new(
+    pub(crate) fn new(
         config: &RoutedChainConfig,
         timing: &AudioTiming,
         dry: &[Option<DryPath>],
@@ -321,24 +324,24 @@ impl<S: Sample> DelayBank<S> {
     }
 
     /// Whether `route` (its full index in SlotAudioConfig.inputs) delays its audio.
-    pub fn delays(&self, slot: usize, route: usize) -> bool {
+    pub(crate) fn delays(&self, slot: usize, route: usize) -> bool {
         self.routes[slot][route].delay != 0
     }
 
     /// Delays one route's prepared channels in place.
-    pub fn apply(&mut self, slot: usize, route: usize, channels: &mut [Vec<S>]) {
+    pub(crate) fn apply(&mut self, slot: usize, route: usize, channels: &mut [Vec<S>]) {
         self.routes[slot][route].apply(channels);
     }
 
     /// Whether the slot's dry line keeps a history, which it must be fed for even while the
     /// slot's host bypass is off.
-    pub fn dry_history(&self, slot: usize) -> bool {
+    pub(crate) fn dry_history(&self, slot: usize) -> bool {
         self.dry[slot].as_ref().is_some_and(|line| line.delay != 0)
     }
 
     /// Delays the slot's dry input in place by the slot's latency, or returns false for a slot
     /// without a dry line.
-    pub fn apply_dry(&mut self, slot: usize, channels: &mut [Vec<S>]) -> bool {
+    pub(crate) fn apply_dry(&mut self, slot: usize, channels: &mut [Vec<S>]) -> bool {
         match &mut self.dry[slot] {
             Some(line) => {
                 line.apply(channels);
@@ -368,7 +371,7 @@ impl<S: Sample> DelayReplacement<S> {
     /// unaffected routes and the dry lines the slots have (`lines`). The replaced slot keeps its
     /// dry line when its latency stays, so a slot whose host bypass is on plays on without a
     /// gap; another latency gets it a fresh line, reserved as [`DelayBank::new`] does.
-    pub fn new(
+    pub(crate) fn new(
         config: &RoutedChainConfig,
         current: &AudioTiming,
         replaced: usize,
@@ -443,7 +446,7 @@ impl<S: Sample> DelayReplacement<S> {
     }
 
     /// Whether the replaced slot has a dry line after the replacement, when it gets a new one.
-    pub fn dry_line(&self) -> Option<bool> {
+    pub(crate) fn dry_line(&self) -> Option<bool> {
         self.dry.as_ref().map(Option::is_some)
     }
 }

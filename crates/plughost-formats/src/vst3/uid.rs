@@ -4,14 +4,14 @@
 
 use vst3::Steinberg::TUID;
 
-pub fn to_string(tuid: &TUID) -> String {
+pub(super) fn to_string(tuid: &TUID) -> String {
     let [a, b, c, d] = words(tuid);
     format!("{a:08X}{b:08X}{c:08X}{d:08X}")
 }
 
 /// The class ID a 32-digit hexadecimal string names, as [`to_string`] writes it; `None` for any
 /// other text.
-pub fn from_string(text: &str) -> Option<TUID> {
+pub(super) fn from_string(text: &str) -> Option<TUID> {
     if text.len() != 32 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }

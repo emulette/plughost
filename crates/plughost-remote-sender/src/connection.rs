@@ -99,7 +99,7 @@ pub(crate) struct Description {
 
 /// This Mac's address on the network the default route leaves by: the host candidate a viewer in the office reaches,
 /// and the one the TURN relay sees.
-pub fn local_ip() -> IpAddr {
+pub(crate) fn local_ip() -> IpAddr {
     UdpSocket::bind("0.0.0.0:0")
         .and_then(|socket| {
             socket.connect(ROUTE_PROBE)?;

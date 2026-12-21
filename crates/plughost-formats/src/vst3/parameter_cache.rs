@@ -29,7 +29,7 @@ pub(crate) struct ParameterCache {
 
 impl ParameterCache {
     /// Reads every parameter the controller describes. Call on the thread that owns the plugin.
-    pub fn read(controller: &ComPtr<IEditController>) -> ParameterCache {
+    pub(crate) fn read(controller: &ComPtr<IEditController>) -> ParameterCache {
         let mut infos = Vec::new();
         let mut units = Vec::new();
         // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
@@ -57,38 +57,38 @@ impl ParameterCache {
         }
     }
 
-    pub fn infos(&self) -> &[ParameterInfo] {
+    pub(crate) fn infos(&self) -> &[ParameterInfo] {
         &self.infos
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.infos.len()
     }
 
-    pub fn index(&self, id: u64) -> Option<usize> {
+    pub(crate) fn index(&self, id: u64) -> Option<usize> {
         self.index.get(&id).copied()
     }
 
-    pub fn find(&self, id: u64) -> Option<&ParameterInfo> {
+    pub(crate) fn find(&self, id: u64) -> Option<&ParameterInfo> {
         self.index(id).map(|index| &self.infos[index])
     }
 
-    pub fn info(&self, index: usize) -> &ParameterInfo {
+    pub(crate) fn info(&self, index: usize) -> &ParameterInfo {
         &self.infos[index]
     }
 
     /// The native ID; every cached ID came from a `ParamID`.
-    pub fn native_id(&self, index: usize) -> ParamID {
+    pub(crate) fn native_id(&self, index: usize) -> ParamID {
         self.infos[index].id as ParamID
     }
 
-    pub fn unit(&self, index: usize) -> i32 {
+    pub(crate) fn unit(&self, index: usize) -> i32 {
         self.units[index]
     }
 
     /// Stores the value the processor now has for the controller. Processing thread; never
     /// blocks or allocates.
-    pub fn hand_to_controller(&self, index: usize, value: f64, from_processor: bool) {
+    pub(crate) fn hand_to_controller(&self, index: usize, value: f64, from_processor: bool) {
         self.values[index].store(value.to_bits(), Ordering::Relaxed);
         let flags = TO_CONTROLLER | if from_processor { FROM_PROCESSOR } else { 0 };
         self.pending[index].fetch_or(flags, Ordering::Release);
@@ -96,13 +96,13 @@ impl ParameterCache {
     }
 
     /// Whether the processor stored a value at `index` that the controller has not taken yet.
-    pub fn handed(&self, index: usize) -> bool {
+    pub(crate) fn handed(&self, index: usize) -> bool {
         self.pending[index].load(Ordering::Acquire) != 0
     }
 
     /// Takes the values stored since the last call, with whether each came from the processor.
     /// Call on the thread that owns the controller.
-    pub fn take_controller_values(&self, mut deliver: impl FnMut(ParamID, f64, bool)) {
+    pub(crate) fn take_controller_values(&self, mut deliver: impl FnMut(ParamID, f64, bool)) {
         if !self.dirty.swap(false, Ordering::Acquire) {
             return;
         }

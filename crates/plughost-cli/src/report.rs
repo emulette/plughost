@@ -11,10 +11,10 @@ use crate::json::{Class, Output};
 /// what a value means, takes a new schema, in a release of plughost-cli that Semantic Versioning
 /// counts as breaking. Item names are values: a release that adds, removes or renames one says so
 /// in the changelog.
-pub const SCHEMA: u32 = 2;
+pub(crate) const SCHEMA: u32 = 2;
 
 /// The report's frame: [`SCHEMA`], and stable, keeping to it.
-pub const OUTPUT: Output = Output {
+pub(crate) const OUTPUT: Output = Output {
     schema: SCHEMA,
     stable: true,
 };
@@ -22,7 +22,7 @@ pub const OUTPUT: Output = Output {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
-pub enum Status {
+pub(crate) enum Status {
     Passed,
     /// Past a limit some correct plugins pass too; it fails the check only with `--strict`.
     Warning,
@@ -44,7 +44,7 @@ impl Status {
 /// One checked behavior: what it is, how it went, and what it saw.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Item {
+pub(crate) struct Item {
     pub name: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
@@ -56,7 +56,7 @@ pub struct Item {
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 /// A class checked, with its items.
-pub struct ClassReport {
+pub(crate) struct ClassReport {
     #[serde(flatten)]
     pub class: Class,
     pub items: Vec<Item>,
@@ -64,7 +64,7 @@ pub struct ClassReport {
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Report {
+pub(crate) struct Report {
     pub schema: u32,
     pub stable: bool,
     pub target: String,
@@ -75,7 +75,12 @@ pub struct Report {
 
 impl Report {
     /// A report that passes when no item failed, and with `strict` when no item warned either.
-    pub fn new(target: String, scan: Item, classes: Vec<ClassReport>, strict: bool) -> Report {
+    pub(crate) fn new(
+        target: String,
+        scan: Item,
+        classes: Vec<ClassReport>,
+        strict: bool,
+    ) -> Report {
         let fails = |item: &Item| {
             item.status == Status::Failed || (strict && item.status == Status::Warning)
         };
@@ -91,7 +96,7 @@ impl Report {
     }
 }
 
-pub fn write_json(report: &Report, out: &mut dyn Write) -> io::Result<()> {
+pub(crate) fn write_json(report: &Report, out: &mut dyn Write) -> io::Result<()> {
     serde_json::to_writer_pretty(&mut *out, report)?;
     writeln!(out)
 }
@@ -109,7 +114,7 @@ fn write_item(item: &Item, out: &mut dyn Write) -> io::Result<()> {
     )
 }
 
-pub fn write_table(report: &Report, out: &mut dyn Write) -> io::Result<()> {
+pub(crate) fn write_table(report: &Report, out: &mut dyn Write) -> io::Result<()> {
     writeln!(out, "{}", report.target)?;
     write_item(&report.scan, out)?;
     for ClassReport { class, items } in &report.classes {

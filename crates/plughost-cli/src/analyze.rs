@@ -20,7 +20,7 @@ use crate::{Exit, ToolError};
 
 /// The schema of `analyze --json`'s output, counted apart from the other commands'
 /// schemas, and whether it keeps to it.
-pub const OUTPUT: Output = Output {
+pub(crate) const OUTPUT: Output = Output {
     schema: 1,
     stable: false,
 };
@@ -41,7 +41,7 @@ const SIGNAL_HZ: f64 = 1000.0;
 const SIGNAL_LEVEL: f64 = 0.25;
 
 #[derive(clap::Args)]
-pub struct Arguments {
+pub(crate) struct Arguments {
     #[command(flatten)]
     plugin: Plugin,
     /// Measure this WAV file's loudness and peaks
@@ -64,7 +64,7 @@ pub struct Arguments {
 }
 
 impl Arguments {
-    pub fn json(&self) -> bool {
+    pub(crate) fn json(&self) -> bool {
         self.json
     }
 }
@@ -72,7 +72,7 @@ impl Arguments {
 /// A WAV file's measurements.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Measured {
+pub(crate) struct Measured {
     pub path: String,
     pub sample_rate: u32,
     pub channels: usize,
@@ -89,7 +89,7 @@ pub struct Measured {
 /// Two files compared sample by sample.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Compared {
+pub(crate) struct Compared {
     pub against: String,
     /// The largest difference between two samples at the same frame of a channel, the shorter
     /// file taken as silent past its end, linear.
@@ -103,7 +103,7 @@ pub struct Compared {
 /// A plugin's latency.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Latency {
+pub(crate) struct Latency {
     pub class: Class,
     pub slot: usize,
     pub sample_rate: u32,
@@ -121,7 +121,7 @@ pub struct Latency {
 /// a main input and output, as an instrument, or one that outputs none of it.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Aliasing {
+pub(crate) struct Aliasing {
     pub class: Class,
     pub slot: usize,
     pub sample_rate: u32,
@@ -143,7 +143,7 @@ pub struct Aliasing {
 /// itself. Times are in milliseconds of wall-clock time, the helper's round trips included.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Silence {
+pub(crate) struct Silence {
     pub class: Class,
     pub slot: usize,
     pub sample_rate: u32,
@@ -163,7 +163,7 @@ pub struct Silence {
 /// What `analyze` measured: each part `None` when not asked for.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Analysis {
+pub(crate) struct Analysis {
     pub file: Option<Measured>,
     pub compared: Option<Compared>,
     pub latency: Option<Latency>,
@@ -280,7 +280,7 @@ fn compare(audio: &Audio, mut against: Audio) -> Result<Compared, ToolError> {
 
 /// Measures the latency of the chain `plugin` names, from its input to its output: an impulse
 /// one block in, so that a plugin that fades in when it starts processing passes it whole.
-pub fn latency(helper: &Path, plugin: &Plugin) -> Result<Latency, ToolError> {
+pub(crate) fn latency(helper: &Path, plugin: &Plugin) -> Result<Latency, ToolError> {
     let mut opened = plugin.find(helper)?.open(helper, None, &[])?;
     let layout = opened.prepare(f64::from(RATE))?;
     let reported = checked_latency(&opened)?;
@@ -346,7 +346,7 @@ fn checked_latency(opened: &Opened) -> Result<u32, ToolError> {
 }
 
 /// Measures the aliasing of the chain `plugin` names.
-pub fn aliasing(helper: &Path, plugin: &Plugin) -> Result<Aliasing, ToolError> {
+pub(crate) fn aliasing(helper: &Path, plugin: &Plugin) -> Result<Aliasing, ToolError> {
     let mut opened = plugin.find(helper)?.open(helper, None, &[])?;
     let buses = main_buses(&opened.prepare(f64::from(RATE))?);
     let latency = checked_latency(&opened)? as usize;
@@ -499,7 +499,7 @@ fn power_db(power: f64) -> Option<f64> {
 
 /// Measures the time the chain `plugin` names takes to process silence after a signal, with
 /// subnormal numbers kept.
-pub fn silence(helper: &Path, plugin: &Plugin) -> Result<Silence, ToolError> {
+pub(crate) fn silence(helper: &Path, plugin: &Plugin) -> Result<Silence, ToolError> {
     let mut options = SpawnOptions::default();
     options.keep_subnormals = true;
     let mut opened = plugin
@@ -549,14 +549,14 @@ pub fn silence(helper: &Path, plugin: &Plugin) -> Result<Silence, ToolError> {
 
 /// What to measure besides a file: the plugin's latency, and its aliasing and silence time when
 /// asked for.
-pub struct Measurements<'a> {
+pub(crate) struct Measurements<'a> {
     pub plugin: &'a Plugin,
     pub aliasing: bool,
     pub silence: bool,
 }
 
 /// Measures `file`, compares it with `against`, and measures `plugin`, each when given.
-pub fn analysis(
+pub(crate) fn analysis(
     helper: &Path,
     file: Option<&Path>,
     against: Option<&Path>,
@@ -585,7 +585,7 @@ pub fn analysis(
     })
 }
 
-pub fn analyze(
+pub(crate) fn analyze(
     helper: &Path,
     arguments: &Arguments,
     out: &mut dyn Write,

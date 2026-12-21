@@ -31,7 +31,7 @@ use crate::{Cli, Exit, ToolError, execute, preset, screenshot, state};
 
 /// The schema of the session tools' own output, `open`'s, `close`'s, `recover`'s and `edit`'s,
 /// counted apart from the commands' schemas, and whether it keeps to it.
-pub const OUTPUT: Output = Output {
+pub(crate) const OUTPUT: Output = Output {
     schema: 1,
     stable: false,
 };
@@ -44,11 +44,11 @@ const SESSIONS: usize = 8;
 const RATE: f64 = 48_000.0;
 
 #[derive(clap::Args)]
-pub struct Arguments {}
+pub(crate) struct Arguments {}
 
 /// Serves the tools on stdin and stdout until the client ends the connection, then closes every
 /// chain no call is working on, and ends with the calls still running.
-pub fn serve(helper: &Path) -> Result<Exit, ToolError> {
+pub(crate) fn serve(helper: &Path) -> Result<Exit, ToolError> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -113,7 +113,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 #[derive(Clone)]
-pub struct Server {
+pub(crate) struct Server {
     helper: Arc<PathBuf>,
     sessions: Arc<Mutex<Sessions>>,
 }
@@ -293,7 +293,7 @@ fn handle_of(
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(::schemars::JsonSchema))]
-pub struct Opened {
+pub(crate) struct Opened {
     /// The handle the session tools take
     handle: u64,
     /// The class of each slot of the chain
@@ -302,14 +302,14 @@ pub struct Opened {
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(::schemars::JsonSchema))]
-pub struct Closed {
+pub(crate) struct Closed {
     /// The handle closed
     handle: u64,
 }
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(::schemars::JsonSchema))]
-pub struct Edited {
+pub(crate) struct Edited {
     /// The handle
     handle: u64,
     /// The slot whose editor opened or closed

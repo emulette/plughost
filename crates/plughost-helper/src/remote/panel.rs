@@ -247,7 +247,7 @@ extern "C-unwind" fn urls(panel: &NSSavePanel, _cmd: Sel) -> *mut NSArray<NSURL>
 }
 
 /// Replaces the methods for the rest of the process's life.
-pub fn install(_mtm: MainThreadMarker) {
+pub(crate) fn install(_mtm: MainThreadMarker) {
     static INSTALLED: Once = Once::new();
     INSTALLED.call_once(|| {
         let replace = |class: &AnyClass, sel: Sel, imp: Imp, types: &std::ffi::CStr| {
@@ -347,7 +347,7 @@ fn fits(request: &PanelRequest, paths: Option<&[PathBuf]>) -> bool {
 }
 
 /// Answers the panel. Call it from a delivery of its own: a completion handler is plugin code.
-pub fn answer(answer: &PanelAnswer) {
+pub(crate) fn answer(answer: &PanelAnswer) {
     let handler = WAITING.with_borrow_mut(|waiting| {
         let index = waiting
             .iter()
@@ -378,7 +378,7 @@ pub fn answer(answer: &PanelAnswer) {
 
 /// Gives up the panels waiting for their handler that belong to `slot`, or all of them for
 /// `None`, without calling the handlers. Call it before the slot's instance is dropped.
-pub fn give_up(slot: Option<usize>) {
+pub(crate) fn give_up(slot: Option<usize>) {
     let given_up: Vec<Waiting> = WAITING.with_borrow_mut(|waiting| {
         let (given_up, kept) = std::mem::take(waiting).into_iter().partition(|waiting| {
             matches!(waiting.waits, Waits::Handler(_)) && (slot.is_none() || waiting.slot == slot)
@@ -393,7 +393,7 @@ pub fn give_up(slot: Option<usize>) {
 
 /// Follows the waiting panels' slots to where they moved, by `moved` from a slot before to its
 /// slot now. Give up those of a slot that goes first.
-pub fn renumber(moved: impl Fn(usize) -> Option<usize>) {
+pub(crate) fn renumber(moved: impl Fn(usize) -> Option<usize>) {
     WAITING.with_borrow_mut(|waiting| {
         for waiting in waiting.iter_mut() {
             waiting.slot = waiting.slot.and_then(&moved);
@@ -402,13 +402,13 @@ pub fn renumber(moved: impl Fn(usize) -> Option<usize>) {
 }
 
 /// The panels waiting for an answer.
-pub fn waiting() -> Vec<PanelId> {
+pub(crate) fn waiting() -> Vec<PanelId> {
     WAITING.with_borrow(|waiting| waiting.iter().map(|waiting| waiting.id).collect())
 }
 
 /// Whether the plugin waits in a panel's `runModal`, during which input to its windows is
 /// dropped, as the real panel's modal loop drops it.
-pub fn modal() -> bool {
+pub(crate) fn modal() -> bool {
     WAITING.with_borrow(|waiting| {
         waiting
             .iter()
@@ -417,7 +417,7 @@ pub fn modal() -> bool {
 }
 
 /// Tells a new session the waiting panels.
-pub fn tell_all() {
+pub(crate) fn tell_all() {
     let requests: Vec<_> = WAITING.with_borrow(|waiting| {
         waiting
             .iter()

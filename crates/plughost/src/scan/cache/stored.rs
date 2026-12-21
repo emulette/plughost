@@ -157,7 +157,10 @@ impl From<StoredClass> for PluginInfo {
     }
 }
 
-pub fn serialize<S: Serializer>(outcome: &ScanOutcome, serializer: S) -> Result<S::Ok, S::Error> {
+pub(super) fn serialize<S: Serializer>(
+    outcome: &ScanOutcome,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
     let stored = match outcome {
         ScanOutcome::Found(classes) => {
             StoredOutcome::Found(classes.iter().map(StoredClass::from).collect())
@@ -178,7 +181,9 @@ pub fn serialize<S: Serializer>(outcome: &ScanOutcome, serializer: S) -> Result<
     stored.serialize(serializer)
 }
 
-pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ScanOutcome, D::Error> {
+pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<ScanOutcome, D::Error> {
     Ok(match StoredOutcome::deserialize(deserializer)? {
         StoredOutcome::Found(classes) => {
             ScanOutcome::Found(classes.into_iter().map(PluginInfo::from).collect())

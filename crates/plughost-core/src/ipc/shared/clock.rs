@@ -46,13 +46,13 @@ mod platform {
     }
 
     #[inline]
-    pub fn now() -> u64 {
+    pub(super) fn now() -> u64 {
         // SAFETY: reads the monotonic clock.
         unsafe { mach_absolute_time() }
     }
 
     /// Ticks per nanosecond as a fraction: one tick is `numer / denom` nanoseconds.
-    pub fn ticks_per_nanosecond() -> (u64, u64) {
+    pub(super) fn ticks_per_nanosecond() -> (u64, u64) {
         let mut timebase = Timebase { numer: 0, denom: 0 };
         // SAFETY: fills the struct; it never fails on macOS.
         unsafe { mach_timebase_info(&mut timebase) };
@@ -67,14 +67,14 @@ mod platform {
     };
 
     #[inline]
-    pub fn now() -> u64 {
+    pub(super) fn now() -> u64 {
         let mut count = 0;
         // SAFETY: writes the counter; it never fails on supported Windows versions.
         unsafe { QueryPerformanceCounter(&mut count) };
         count as u64
     }
 
-    pub fn ticks_per_nanosecond() -> (u64, u64) {
+    pub(super) fn ticks_per_nanosecond() -> (u64, u64) {
         let mut frequency = 0;
         // SAFETY: writes the frequency; it never fails on supported Windows versions.
         unsafe { QueryPerformanceFrequency(&mut frequency) };

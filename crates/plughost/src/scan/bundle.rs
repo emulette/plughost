@@ -16,7 +16,7 @@ const HEADER_BYTES: usize = 4096;
 
 /// Finds `.vst3` and `.clap` bundles (and single-file modules on Windows) under each directory,
 /// recursively, without descending into bundles. Directories keep their order; paths within one are sorted.
-pub fn find(directories: &[PathBuf], cancelled: &dyn Fn() -> bool) -> Vec<PathBuf> {
+pub(super) fn find(directories: &[PathBuf], cancelled: &dyn Fn() -> bool) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut visited = HashSet::new();
     for directory in directories {
@@ -70,14 +70,14 @@ fn walk(
     }
 }
 
-pub enum Inspection {
+pub(super) enum Inspection {
     Supported,
     UnsupportedArchitecture,
     Invalid,
 }
 
 /// Checks a resolved executable's header after a cache miss.
-pub fn inspect(executable: &Path) -> Inspection {
+pub(super) fn inspect(executable: &Path) -> Inspection {
     let mut header = Vec::with_capacity(HEADER_BYTES);
     let read = fs::File::open(executable)
         .and_then(|file| file.take(HEADER_BYTES as u64).read_to_end(&mut header));
@@ -92,7 +92,7 @@ pub fn inspect(executable: &Path) -> Inspection {
 }
 
 #[cfg(target_os = "macos")]
-pub fn executable(bundle: &Path) -> Option<PathBuf> {
+pub(super) fn executable(bundle: &Path) -> Option<PathBuf> {
     use objc2_core_foundation::{CFBundle, CFURL};
     // Creating a CFBundle reads Info.plist; it does not load the binary.
     let url = CFURL::from_directory_path(bundle)?;
@@ -103,7 +103,7 @@ pub fn executable(bundle: &Path) -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "windows")]
-pub fn executable(bundle: &Path) -> Option<PathBuf> {
+pub(super) fn executable(bundle: &Path) -> Option<PathBuf> {
     let path = match bundle.file_name() {
         Some(name) if bundle.is_dir() => bundle.join("Contents").join("x86_64-win").join(name),
         _ => bundle.to_path_buf(),
@@ -114,7 +114,7 @@ pub fn executable(bundle: &Path) -> Option<PathBuf> {
 /// The binaries of a bundle folder in architecture folders other than the host's: each
 /// `Contents/<architecture>-win/<bundle name>` that is a file, by folder name.
 #[cfg(target_os = "windows")]
-pub fn other_architectures(bundle: &Path) -> Vec<PathBuf> {
+pub(super) fn other_architectures(bundle: &Path) -> Vec<PathBuf> {
     let (Some(name), Ok(entries)) = (bundle.file_name(), fs::read_dir(bundle.join("Contents")))
     else {
         return Vec::new();
@@ -134,7 +134,7 @@ pub fn other_architectures(bundle: &Path) -> Vec<PathBuf> {
 
 /// Architectures are identified by their Mach-O CPU type or PE machine type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Architecture {
+pub(super) enum Architecture {
     Arm64,
     X86_64,
     Other,
@@ -154,7 +154,7 @@ const PE_AMD64: u16 = 0x8664;
 const PE_ARM64: u16 = 0xAA64;
 
 /// The architectures in a Mach-O (thin or fat) or PE binary header, or `None` for anything else.
-pub fn architectures(header: &[u8]) -> Option<Vec<Architecture>> {
+pub(super) fn architectures(header: &[u8]) -> Option<Vec<Architecture>> {
     let be32 = |at: usize| Some(u32::from_be_bytes(header.get(at..at + 4)?.try_into().ok()?));
     let le32 = |at: usize| Some(u32::from_le_bytes(header.get(at..at + 4)?.try_into().ok()?));
     let mach = |cpu: u32| match cpu {
@@ -188,13 +188,13 @@ pub fn architectures(header: &[u8]) -> Option<Vec<Architecture>> {
 /// Path, size, and modification time of a file whose change means the bundle must be scanned
 /// again. The bundle folder's own time is not used: it can stay the same when files inside change.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FileStamp {
+pub(super) struct FileStamp {
     pub path: PathBuf,
     pub size: u64,
     pub modified_nanos: u128,
 }
 
-pub fn fingerprint(bundle: &Path, executable: &Path) -> Vec<FileStamp> {
+pub(super) fn fingerprint(bundle: &Path, executable: &Path) -> Vec<FileStamp> {
     let contents = bundle.join("Contents");
     [
         executable.to_path_buf(),

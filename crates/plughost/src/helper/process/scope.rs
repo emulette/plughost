@@ -3,26 +3,26 @@ use std::io;
 use std::process::{Child, Command};
 
 #[cfg(target_os = "macos")]
-pub fn configure(command: &mut Command) {
+pub(super) fn configure(command: &mut Command) {
     use std::os::unix::process::CommandExt;
     command.process_group(0);
 }
 
 #[cfg(target_os = "windows")]
-pub fn configure(command: &mut Command) {
+pub(super) fn configure(command: &mut Command) {
     use std::os::windows::process::CommandExt;
     command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
 }
 
 #[cfg(target_os = "macos")]
-pub struct Scope(rustix::process::Pid);
+pub(super) struct Scope(rustix::process::Pid);
 
 #[cfg(target_os = "macos")]
 impl Scope {
-    pub fn attach(child: &Child) -> io::Result<Self> {
+    pub(super) fn attach(child: &Child) -> io::Result<Self> {
         Ok(Self(rustix::process::Pid::from_child(child)))
     }
-    pub fn exited(&self, _: &Child) -> io::Result<bool> {
+    pub(super) fn exited(&self, _: &Child) -> io::Result<bool> {
         use rustix::process::{WaitId, WaitIdOptions, waitid};
         waitid(
             WaitId::Pid(self.0),
@@ -31,21 +31,21 @@ impl Scope {
         .map(|status| status.is_some())
         .map_err(Into::into)
     }
-    pub fn terminate(&self) {
+    pub(super) fn terminate(&self) {
         let _ = rustix::process::kill_process_group(self.0, rustix::process::Signal::KILL);
     }
 }
 
 /// Blocks until the child has exited, without reaping it.
 #[cfg(target_os = "macos")]
-pub struct Exit(rustix::process::Pid);
+pub(super) struct Exit(rustix::process::Pid);
 
 #[cfg(target_os = "macos")]
 impl Exit {
-    pub fn of(child: &Child) -> Self {
+    pub(super) fn of(child: &Child) -> Self {
         Self(rustix::process::Pid::from_child(child))
     }
-    pub fn wait(&self) -> io::Result<()> {
+    pub(super) fn wait(&self) -> io::Result<()> {
         use rustix::process::{WaitId, WaitIdOptions, waitid};
         loop {
             match waitid(
@@ -60,11 +60,11 @@ impl Exit {
 }
 
 #[cfg(target_os = "windows")]
-pub struct Scope(std::os::windows::io::OwnedHandle);
+pub(super) struct Scope(std::os::windows::io::OwnedHandle);
 
 #[cfg(target_os = "windows")]
 impl Scope {
-    pub fn attach(child: &Child) -> io::Result<Self> {
+    pub(super) fn attach(child: &Child) -> io::Result<Self> {
         use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
         use windows_sys::Win32::System::JobObjects::*;
         // SAFETY: unnamed, non-inheritable job; ownership transfers once to OwnedHandle.
@@ -93,7 +93,7 @@ impl Scope {
         }
         Ok(scope)
     }
-    pub fn exited(&self, child: &Child) -> io::Result<bool> {
+    pub(super) fn exited(&self, child: &Child) -> io::Result<bool> {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Foundation::{WAIT_FAILED, WAIT_OBJECT_0};
         // SAFETY: `child` owns its process handle; a zero timeout only polls it.
@@ -105,7 +105,7 @@ impl Scope {
         }
         Ok(result == WAIT_OBJECT_0)
     }
-    pub fn terminate(&self) {
+    pub(super) fn terminate(&self) {
         use std::os::windows::io::AsRawHandle;
         // SAFETY: `self.0` is the job handle this scope owns.
         unsafe {
@@ -117,15 +117,15 @@ impl Scope {
 /// Blocks until the child has exited. The process handle belongs to the `Child`, which its owner
 /// keeps alive while any `Exit` for it is waiting.
 #[cfg(target_os = "windows")]
-pub struct Exit(usize);
+pub(super) struct Exit(usize);
 
 #[cfg(target_os = "windows")]
 impl Exit {
-    pub fn of(child: &Child) -> Self {
+    pub(super) fn of(child: &Child) -> Self {
         use std::os::windows::io::AsRawHandle;
         Self(child.as_raw_handle() as usize)
     }
-    pub fn wait(&self) -> io::Result<()> {
+    pub(super) fn wait(&self) -> io::Result<()> {
         use windows_sys::Win32::Foundation::WAIT_FAILED;
         use windows_sys::Win32::System::Threading::{INFINITE, WaitForSingleObject};
         // SAFETY: the handle stays open while this waits, as documented on the type.

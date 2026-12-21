@@ -15,7 +15,7 @@ use crate::clap::MainThread;
 use crate::midi_learn::Learn;
 
 /// The text before the host told a track.
-pub const UNTOLD: &str = "untold";
+pub(crate) const UNTOLD: &str = "untold";
 
 /// The text for a track: its name, its color as red, green, blue and alpha, and its kind.
 fn describe(name: Option<&str>, color: Option<[u8; 4]>, kind: &str) -> String {

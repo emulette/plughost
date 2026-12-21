@@ -38,7 +38,7 @@ impl Listener {
     /// A listener on a socket in a new directory of the temporary directory. The names are short
     /// because a socket's path takes at most 104 bytes on macOS, and the temporary directory
     /// takes about 50 of them, more in a sandboxed application's container.
-    pub fn new() -> io::Result<Self> {
+    pub(super) fn new() -> io::Result<Self> {
         use std::os::unix::fs::DirBuilderExt;
         let mut attempt = 0;
         let directory = loop {
@@ -83,11 +83,11 @@ impl Listener {
     }
 
     /// The socket's name, for the helper to connect to.
-    pub fn name(&self) -> &OsStr {
+    pub(super) fn name(&self) -> &OsStr {
         self.path.as_os_str()
     }
 
-    pub fn wait(&mut self, timeout: Duration) -> io::Result<bool> {
+    pub(super) fn wait(&mut self, timeout: Duration) -> io::Result<bool> {
         use rustix::event::{PollFd, PollFlags, Timespec, poll};
         let interprocess::local_socket::Listener::UdSocket(listener) = &self.listener;
         let timeout = Timespec::try_from(timeout).map_err(io::Error::other)?;
@@ -101,7 +101,7 @@ impl Listener {
 
     /// The connection, after which the socket and its directory are removed: the connection
     /// needs neither.
-    pub fn accept(self) -> io::Result<Stream> {
+    pub(super) fn accept(self) -> io::Result<Stream> {
         self.listener.accept()
     }
 }
@@ -182,7 +182,7 @@ mod windows {
 
     impl Listener {
         /// A listener on a new named pipe.
-        pub fn new() -> io::Result<Self> {
+        pub(crate) fn new() -> io::Result<Self> {
             let name = format!(
                 "plughost-{:016x}{:016x}.sock",
                 super::super::random(),
@@ -233,11 +233,11 @@ mod windows {
         }
 
         /// The pipe's name, for the helper to connect to.
-        pub fn name(&self) -> &OsStr {
+        pub(crate) fn name(&self) -> &OsStr {
             &self.name
         }
 
-        pub fn wait(&mut self, timeout: Duration) -> io::Result<bool> {
+        pub(crate) fn wait(&mut self, timeout: Duration) -> io::Result<bool> {
             if !self.pending {
                 return Ok(true);
             }
@@ -266,7 +266,7 @@ mod windows {
             }
         }
 
-        pub fn accept(mut self) -> io::Result<Stream> {
+        pub(crate) fn accept(mut self) -> io::Result<Stream> {
             debug_assert!(!self.pending);
             interprocess::os::windows::named_pipe::local_socket::Stream::try_from(
                 self.handle.take().unwrap(),

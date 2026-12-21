@@ -9,7 +9,7 @@ use serde::Serialize;
 
 /// The frame of a command's output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Output {
+pub(crate) struct Output {
     /// The schema, counted apart from the other commands' schemas.
     pub schema: u32,
     /// Whether the output keeps to its schema: a release changes it only under a new schema.
@@ -27,7 +27,7 @@ struct Frame<'a, T> {
 
 /// Writes `body`'s fields after `schema` and `stable`, as one pretty-printed object followed by a
 /// newline.
-pub fn write<T: Serialize>(output: Output, body: &T, out: &mut dyn Write) -> io::Result<()> {
+pub(crate) fn write<T: Serialize>(output: Output, body: &T, out: &mut dyn Write) -> io::Result<()> {
     let frame = Frame {
         schema: output.schema,
         stable: output.stable,
@@ -40,7 +40,7 @@ pub fn write<T: Serialize>(output: Output, body: &T, out: &mut dyn Write) -> io:
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Failure<'a> {
+pub(crate) struct Failure<'a> {
     error: Error<'a>,
 }
 
@@ -51,7 +51,7 @@ struct Error<'a> {
 }
 
 /// Writes the failure that kept the command from running, `message`, as its output.
-pub fn write_error(output: Output, message: &str, out: &mut dyn Write) -> io::Result<()> {
+pub(crate) fn write_error(output: Output, message: &str, out: &mut dyn Write) -> io::Result<()> {
     write(
         output,
         &Failure {
@@ -62,7 +62,7 @@ pub fn write_error(output: Output, message: &str, out: &mut dyn Write) -> io::Re
 }
 
 /// The name the JSON output gives `format`.
-pub fn format_name(format: PluginFormat) -> &'static str {
+pub(crate) fn format_name(format: PluginFormat) -> &'static str {
     match format {
         PluginFormat::Vst3 => "vst3",
         PluginFormat::Clap => "clap",
@@ -73,7 +73,7 @@ pub fn format_name(format: PluginFormat) -> &'static str {
 /// A class a command ran, as each command's JSON output names it.
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Class {
+pub(crate) struct Class {
     pub id: String,
     pub format: &'static str,
     pub name: String,
@@ -85,7 +85,7 @@ pub struct Class {
 }
 
 impl Class {
-    pub fn new(plugin: &PluginRef, info: &PluginInfo) -> Class {
+    pub(crate) fn new(plugin: &PluginRef, info: &PluginInfo) -> Class {
         Class {
             id: info.id.class_id().to_string(),
             format: format_name(plugin.id().format()),

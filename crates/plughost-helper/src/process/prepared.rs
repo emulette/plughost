@@ -52,7 +52,7 @@ impl DryPath {
     /// direction with the main role. A slot whose main input or output is missing or inactive,
     /// or whose main layouts are neither the same nor mono and stereo, has none: host bypass
     /// does not substitute one.
-    pub fn new(setup: &SlotAudioConfig, buses: &[AudioBusInfo]) -> Option<DryPath> {
+    pub(crate) fn new(setup: &SlotAudioConfig, buses: &[AudioBusInfo]) -> Option<DryPath> {
         let main = |direction| {
             buses
                 .iter()
@@ -113,7 +113,7 @@ fn channels<S: Sample>(count: usize, block: usize) -> Vec<Vec<S>> {
 impl Prepared {
     /// Config has already been validated and ordered by negotiated native bus indices; `dry`
     /// holds each slot's dry path, planned for it.
-    pub fn new(
+    pub(crate) fn new(
         config: &RoutedChainConfig,
         timings: &[PluginTiming],
         dry: &[Option<DryPath>],
@@ -211,7 +211,7 @@ impl<S: Sample> Routed<S> {
     }
 }
 impl<S: Sample> Slot<S> {
-    pub fn begin(&mut self, slot: usize, frames: usize, automation: BlockAutomation<'_>) {
+    pub(crate) fn begin(&mut self, slot: usize, frames: usize, automation: BlockAutomation<'_>) {
         for channel in &mut self.output {
             channel.resize(frames, S::default());
             channel.fill(S::default());
@@ -250,7 +250,7 @@ impl<S: Sample + Add<Output = S> + Mul<Output = S> + From<f32>> Slot<S> {
     /// `call` with them, the outputs `begin` cleared, and the slot's automation: its points and
     /// its ramp segments. Direct routes are passed by reference; the rest are adapted or delayed
     /// into scratch first.
-    pub fn process<T>(
+    pub(crate) fn process<T>(
         &mut self,
         external: &[Vec<S>],
         previous: &[Vec<S>],
@@ -307,7 +307,7 @@ impl<S: Sample + Add<Output = S> + Mul<Output = S> + From<f32>> Slot<S> {
     /// frame, crossfading linearly, and stays where it is when there. The dry line is fed while host bypass is off
     /// too, so that it has the history to play when it turns on. A slot without a dry path or
     /// line, whose host bypass the main thread keeps off, is left as the plugin made it.
-    pub fn bypass(
+    pub(crate) fn bypass(
         &mut self,
         external: &[Vec<S>],
         previous: &[Vec<S>],
@@ -373,7 +373,7 @@ impl<S: Sample + Add<Output = S> + Mul<Output = S> + From<f32>> Slot<S> {
     }
 
     /// Borrows this slot's completed output for publication, reusing its channel-view storage.
-    pub fn with_output<T>(&mut self, call: impl FnOnce(&[&[S]]) -> T) -> T {
+    pub(crate) fn with_output<T>(&mut self, call: impl FnOnce(&[&[S]]) -> T) -> T {
         self.output_views
             .with_inputs(self.output.iter().map(Vec::as_slice), call)
     }

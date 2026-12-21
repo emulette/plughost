@@ -21,7 +21,7 @@ const OVER_BUDGET: &str = "the message's collections take more storage than a me
 pub(super) struct Budget(Cell<usize>);
 
 impl Budget {
-    pub fn new(bytes: usize) -> Self {
+    pub(super) fn new(bytes: usize) -> Self {
         Self(Cell::new(bytes))
     }
 

@@ -81,7 +81,7 @@ macro_rules! command {
 }
 
 /// An `Option` the output leaves out when it is none: when it is there, it is not null.
-pub fn never_null(schema: &mut Schema) {
+pub(crate) fn never_null(schema: &mut Schema) {
     if let Some(Value::Array(types)) = schema.get_mut("type") {
         types.retain(|kind| kind != "null");
         if let [only] = types.as_slice() {

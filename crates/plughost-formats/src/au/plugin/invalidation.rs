@@ -17,7 +17,7 @@ pub(super) struct Observation {
 }
 
 impl Observation {
-    pub fn new(unit: &AUAudioUnit, invalidated: Arc<AtomicBool>) -> Self {
+    pub(super) fn new(unit: &AUAudioUnit, invalidated: Arc<AtomicBool>) -> Self {
         let center = NSNotificationCenter::defaultCenter();
         let callback = RcBlock::new(move |_: NonNull<NSNotification>| {
             invalidated.store(true, Ordering::Release);

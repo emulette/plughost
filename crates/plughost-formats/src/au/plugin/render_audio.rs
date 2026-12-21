@@ -31,7 +31,7 @@ struct Scratch {
 }
 
 impl Buffers {
-    pub fn new(
+    pub(super) fn new(
         inputs: Vec<BusBuffer>,
         outputs: Vec<BusBuffer>,
         scratch: Option<BusBuffer>,

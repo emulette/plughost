@@ -64,7 +64,7 @@ impl PluginRemoteControlsImpl for MainThread<'_> {
 }
 
 /// Adds the preset's page, and tells the host.
-pub fn loaded(main: &MainThread<'_>) {
+pub(crate) fn loaded(main: &MainThread<'_>) {
     if main.shared.preset_pages.swap(true, Ordering::Relaxed) {
         return;
     }

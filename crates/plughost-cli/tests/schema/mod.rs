@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 /// The JSON `command` printed on `stdout`, after checking it against the command's schema.
-pub fn parsed(command: &str, stdout: &[u8]) -> Value {
+pub(crate) fn parsed(command: &str, stdout: &[u8]) -> Value {
     let output: Value = serde_json::from_slice(stdout).unwrap();
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("schemas")

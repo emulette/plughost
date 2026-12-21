@@ -4,13 +4,17 @@ use plughost_core::ipc::Response;
 use plughost_core::{HostIdentity, PresetDiscoveryTarget};
 use std::io;
 use std::path::Path;
-pub fn providers(bundle: &Path, host: &HostIdentity, responder: &Responder) -> io::Result<()> {
+pub(crate) fn providers(
+    bundle: &Path,
+    host: &HostIdentity,
+    responder: &Responder,
+) -> io::Result<()> {
     match entry(bundle).and_then(|entry| plughost_formats::clap::preset_providers(&entry, host)) {
         Ok(providers) => responder.send(&Response::PresetProviders(providers)),
         Err(error) => responder.fail(None, error.failure()),
     }
 }
-pub fn discover(
+pub(crate) fn discover(
     bundle: &Path,
     host: &HostIdentity,
     target: &PresetDiscoveryTarget,

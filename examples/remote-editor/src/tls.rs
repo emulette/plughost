@@ -29,7 +29,7 @@ const WAITING: usize = 64;
 /// The TLS acceptor of the PEM certificate chain `cert` and PEM private key `key`. The key stays in memory: on macOS
 /// the system TLS would put it in a keychain of its own, whose password, made up at random, a locked keychain then
 /// asks the person at the Mac for.
-pub fn acceptor(cert: &Path, key: &Path) -> Result<TlsAcceptor, ExampleError> {
+pub(crate) fn acceptor(cert: &Path, key: &Path) -> Result<TlsAcceptor, ExampleError> {
     let pem_error = |error| match error {
         pem::Error::Io(error) => ExampleError::TlsFiles(error),
         error => ExampleError::TlsPem(error),
@@ -47,13 +47,13 @@ pub fn acceptor(cert: &Path, key: &Path) -> Result<TlsAcceptor, ExampleError> {
 }
 
 /// Connections over TLS. Each handshake runs on its own task, so a slow client holds up no other.
-pub struct TlsListener {
+pub(crate) struct TlsListener {
     address: SocketAddr,
     accepted: mpsc::Receiver<(TlsStream<TcpStream>, SocketAddr)>,
 }
 
 impl TlsListener {
-    pub fn new(listener: TcpListener, acceptor: TlsAcceptor) -> io::Result<Self> {
+    pub(crate) fn new(listener: TcpListener, acceptor: TlsAcceptor) -> io::Result<Self> {
         let address = listener.local_addr()?;
         let (handshaken, accepted) = mpsc::channel(WAITING);
         tokio::spawn(async move {

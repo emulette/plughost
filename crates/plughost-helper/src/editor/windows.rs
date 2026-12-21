@@ -202,7 +202,7 @@ fn interactive() -> bool {
     visible && unsafe { GetSystemMetrics(SM_CMONITORS) } != 0
 }
 
-pub struct EditorWindow {
+pub(crate) struct EditorWindow {
     state: Rc<WindowState>,
     /// The plugin draws in its own window; this one stays hidden.
     floating: bool,
@@ -213,7 +213,7 @@ pub struct EditorWindow {
 impl EditorWindow {
     /// Opens the editor in a new window in front; with `activate` it becomes the foreground
     /// window and takes the keyboard.
-    pub fn open(plugin: &mut dyn HostedPlugin, activate: bool) -> Result<Self, Failure> {
+    pub(crate) fn open(plugin: &mut dyn HostedPlugin, activate: bool) -> Result<Self, Failure> {
         if !interactive() {
             return Err(Failure::new(
                 FailureKind::NoDisplay,
@@ -259,7 +259,7 @@ impl EditorWindow {
     }
 
     /// Remote editors are available on macOS only, where a chain can start in remote mode.
-    pub fn open_remote(
+    pub(crate) fn open_remote(
         _plugin: &mut dyn HostedPlugin,
         _region: Region,
         _id: EditorId,
@@ -271,25 +271,25 @@ impl EditorWindow {
     }
 
     /// No editor is remote on Windows.
-    pub fn remote_id(&self) -> Option<EditorId> {
+    pub(crate) fn remote_id(&self) -> Option<EditorId> {
         None
     }
 
-    pub fn size(&self) -> (u32, u32) {
+    pub(crate) fn size(&self) -> (u32, u32) {
         self.state.size.get()
     }
 
     /// The window's `HWND`, or `None` while the plugin draws in a window of its own.
-    pub fn id(&self) -> Option<u64> {
+    pub(crate) fn id(&self) -> Option<u64> {
         (!self.floating).then(|| self.state.hwnd.get() as usize as u64)
     }
 
-    pub fn set_region(&mut self, _region: Region) {}
+    pub(crate) fn set_region(&mut self, _region: Region) {}
 
     /// Opens `plugin`'s editor in this window after [`EditorWindow::detach`]. The window keeps
     /// its place, order, and minimized or hidden state, and does not take focus; it shows again
     /// when a floating editor before hid it. On failure the caller drops the window.
-    pub fn reattach(&mut self, plugin: &mut dyn HostedPlugin) -> Result<(), Failure> {
+    pub(crate) fn reattach(&mut self, plugin: &mut dyn HostedPlugin) -> Result<(), Failure> {
         let _context = DpiContext::enter();
         let was_floating = self.floating;
         self.attach(plugin)?;
@@ -305,7 +305,7 @@ impl EditorWindow {
     }
 
     /// Closes the editor and keeps its window for the instance that replaces `plugin`.
-    pub fn detach(&mut self, plugin: &mut dyn HostedPlugin) {
+    pub(crate) fn detach(&mut self, plugin: &mut dyn HostedPlugin) {
         let _context = DpiContext::enter();
         plugin.close_editor();
     }
@@ -364,7 +364,7 @@ impl EditorWindow {
 
     /// Shows the editor and brings its window to the front, as the foreground window with
     /// `activate`. A floating editor is asked to show its own window.
-    pub fn show(&mut self, plugin: &mut dyn HostedPlugin, activate: bool) {
+    pub(crate) fn show(&mut self, plugin: &mut dyn HostedPlugin, activate: bool) {
         if self.floating || self.hidden {
             plugin.set_editor_visible(true);
         }
@@ -375,7 +375,7 @@ impl EditorWindow {
     }
 
     /// Hides the editor without closing it.
-    pub fn hide(&mut self, plugin: &mut dyn HostedPlugin) {
+    pub(crate) fn hide(&mut self, plugin: &mut dyn HostedPlugin) {
         if self.hidden {
             return;
         }
@@ -420,7 +420,7 @@ impl EditorWindow {
         }
     }
 
-    pub fn tick(&mut self, plugin: &mut dyn HostedPlugin) -> bool {
+    pub(crate) fn tick(&mut self, plugin: &mut dyn HostedPlugin) -> bool {
         let _context = DpiContext::enter();
         if self.state.closed.get() {
             plugin.close_editor();
@@ -475,7 +475,7 @@ impl EditorWindow {
     /// window there would, and gives the window the size it took, as far as the system lets it;
     /// `None` when the editor keeps its own size, as a hidden or floating editor and one that
     /// takes no host sizes do.
-    pub fn resize(
+    pub(crate) fn resize(
         &mut self,
         plugin: &mut dyn HostedPlugin,
         width: u32,
@@ -503,7 +503,7 @@ impl EditorWindow {
         Some(taken)
     }
 
-    pub fn close(self, plugin: &mut dyn HostedPlugin) {
+    pub(crate) fn close(self, plugin: &mut dyn HostedPlugin) {
         let _context = DpiContext::enter();
         plugin.close_editor();
     }

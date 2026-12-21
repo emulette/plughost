@@ -8,7 +8,7 @@ use super::session::{ItemError, Session};
 /// Times the editor opens and closes.
 const OPENINGS: usize = 5;
 
-pub fn editor(session: &mut Session) -> Result<Outcome, ItemError> {
+pub(super) fn editor(session: &mut Session) -> Result<Outcome, ItemError> {
     let chain = session.prepare(RATE)?;
     match chain.open_editor_without_focus(0) {
         Err(error)

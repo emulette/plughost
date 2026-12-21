@@ -1,17 +1,17 @@
 use std::error::Error;
 
-pub type BenchError = Box<dyn Error + Send + Sync>;
-pub type Result<T> = std::result::Result<T, BenchError>;
+pub(crate) type BenchError = Box<dyn Error + Send + Sync>;
+pub(crate) type Result<T> = std::result::Result<T, BenchError>;
 
-pub const ARGUMENTS: &str = "invalid arguments; use --help for comparison options";
-pub const NO_CLASS: &str = "no plugin class found for that bundle and index";
+pub(crate) const ARGUMENTS: &str = "invalid arguments; use --help for comparison options";
+pub(crate) const NO_CLASS: &str = "no plugin class found for that bundle and index";
 
-pub fn fail(message: &'static str) -> BenchError {
+pub(crate) fn fail(message: &'static str) -> BenchError {
     std::io::Error::other(message).into()
 }
 
 /// The error followed by each cause; plughost errors keep the native reason in `source()`.
-pub fn describe(error: &dyn std::error::Error) -> String {
+pub(crate) fn describe(error: &dyn std::error::Error) -> String {
     let mut text = error.to_string();
     let mut cause = error.source();
     while let Some(error) = cause {

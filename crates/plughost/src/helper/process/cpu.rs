@@ -4,7 +4,7 @@ use std::time::Duration;
 
 /// The user and system CPU time process `pid` has used so far.
 #[cfg(target_os = "macos")]
-pub fn time(pid: u32) -> io::Result<Duration> {
+pub(super) fn time(pid: u32) -> io::Result<Duration> {
     let info = usage(pid)?;
     // The times are in Mach absolute time units, which are not nanoseconds on Apple Silicon.
     Ok(plughost_core::ipc::shared::clock::duration(
@@ -14,7 +14,7 @@ pub fn time(pid: u32) -> io::Result<Duration> {
 
 /// The resource usage the OS keeps for process `pid`.
 #[cfg(target_os = "macos")]
-pub fn usage(pid: u32) -> io::Result<libc::rusage_info_v2> {
+pub(super) fn usage(pid: u32) -> io::Result<libc::rusage_info_v2> {
     let pid = i32::try_from(pid).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
     let mut info = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
     // SAFETY: the buffer is a `rusage_info_v2`, the flavor asked for.
@@ -34,7 +34,7 @@ pub fn usage(pid: u32) -> io::Result<libc::rusage_info_v2> {
 
 /// The user and system CPU time process `pid` has used so far.
 #[cfg(target_os = "windows")]
-pub fn time(pid: u32) -> io::Result<Duration> {
+pub(super) fn time(pid: u32) -> io::Result<Duration> {
     use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
     use windows_sys::Win32::System::Threading::{
         GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,

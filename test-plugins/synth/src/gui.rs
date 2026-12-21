@@ -8,9 +8,9 @@ use clack_plugin::prelude::*;
 
 use crate::{MainThread, Shared};
 
-pub const HIDE: u8 = 1;
-pub const SHOW: u8 = 2;
-pub const CLOSED: u8 = 3;
+pub(crate) const HIDE: u8 = 1;
+pub(crate) const SHOW: u8 = 2;
+pub(crate) const CLOSED: u8 = 3;
 
 const SIZE: GuiSize = GuiSize {
     width: 200,
@@ -18,7 +18,7 @@ const SIZE: GuiSize = GuiSize {
 };
 
 /// Called on the main thread after the audio thread recorded a request.
-pub fn serve(shared: &Shared) {
+pub(crate) fn serve(shared: &Shared) {
     let Some(gui) = shared.gui else {
         return;
     };
@@ -122,7 +122,7 @@ impl MainThread<'_> {
 }
 
 #[cfg(target_os = "windows")]
-pub mod window {
+pub(crate) mod window {
     use std::ptr::{null, null_mut};
 
     use windows_sys::Win32::Foundation::HWND;
@@ -136,10 +136,10 @@ pub mod window {
     /// Tests find the editor by this window class.
     const CLASS: windows_sys::core::PCWSTR = w!("PlughostTestSynthEditor");
 
-    pub struct Window(HWND);
+    pub(crate) struct Window(HWND);
 
     impl Window {
-        pub fn new() -> Option<Window> {
+        pub(crate) fn new() -> Option<Window> {
             // SAFETY: a null module name asks for the current executable's handle.
             let instance = unsafe { GetModuleHandleW(null()) };
             let class = WNDCLASSW {
@@ -171,12 +171,12 @@ pub mod window {
             (!hwnd.is_null()).then_some(Window(hwnd))
         }
 
-        pub fn set_visible(&self, visible: bool) {
+        pub(crate) fn set_visible(&self, visible: bool) {
             // SAFETY: `self.0` is the window this value created and owns.
             unsafe { ShowWindow(self.0, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE }) };
         }
 
-        pub fn set_title(&self, title: &str) {
+        pub(crate) fn set_title(&self, title: &str) {
             let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
             // SAFETY: `self.0` is the window this value owns and `title` is NUL-terminated.
             unsafe { SetWindowTextW(self.0, title.as_ptr()) };
@@ -192,18 +192,18 @@ pub mod window {
 }
 
 #[cfg(target_os = "macos")]
-pub mod window {
+pub(crate) mod window {
     use objc2::rc::Retained;
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{NSBackingStoreType, NSWindow, NSWindowStyleMask};
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
     /// Tests find the editor by its width, `SIZE.width`, among the helper's windows.
-    pub struct Window(Retained<NSWindow>);
+    pub(crate) struct Window(Retained<NSWindow>);
 
     impl Window {
         /// Called on the main thread, as CLAP GUI calls are.
-        pub fn new() -> Option<Window> {
+        pub(crate) fn new() -> Option<Window> {
             let mtm = MainThreadMarker::new()?;
             let size = NSSize::new(f64::from(super::SIZE.width), f64::from(super::SIZE.height));
             // SAFETY: a titled window made on the main thread from a fresh allocation.
@@ -222,7 +222,7 @@ pub mod window {
             Some(Window(window))
         }
 
-        pub fn set_visible(&self, visible: bool) {
+        pub(crate) fn set_visible(&self, visible: bool) {
             if visible {
                 self.0.orderFront(None);
             } else {
@@ -230,7 +230,7 @@ pub mod window {
             }
         }
 
-        pub fn set_title(&self, title: &str) {
+        pub(crate) fn set_title(&self, title: &str) {
             self.0.setTitle(&NSString::from_str(title));
         }
     }

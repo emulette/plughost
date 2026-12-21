@@ -11,13 +11,13 @@ struct State {
 }
 
 #[derive(Default)]
-pub struct Probe {
+pub(crate) struct Probe {
     state: Mutex<State>,
     changed: Condvar,
 }
 
 impl Probe {
-    pub fn query(&self) {
+    pub(crate) fn query(&self) {
         let mut state = crate::lock(&self.state);
         if state.queried {
             return;
@@ -33,7 +33,7 @@ impl Probe {
         state.waiting = false;
     }
 
-    pub fn process(&self) {
+    pub(crate) fn process(&self) {
         let mut state = crate::lock(&self.state);
         if state.waiting {
             state.processed = true;
@@ -42,7 +42,7 @@ impl Probe {
         }
     }
 
-    pub fn processed(&self) -> bool {
+    pub(crate) fn processed(&self) -> bool {
         crate::lock(&self.state).processed
     }
 }

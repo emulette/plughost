@@ -28,7 +28,7 @@ const COME_BACK: Duration = Duration::from_secs(10);
 
 /// What a run injects.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Fault {
+pub(crate) enum Fault {
     /// Kills the helper process.
     Crash,
     /// Holds up the helper's processing: the stall fixture does not return.
@@ -40,7 +40,7 @@ pub enum Fault {
 }
 
 /// How one fault went.
-pub struct Recovery {
+pub(crate) struct Recovery {
     /// From noticing the fault (for a rate change, from the stop) to the first processed output
     /// of the new generation.
     pub time: Duration,
@@ -52,7 +52,7 @@ pub struct Recovery {
 }
 
 #[derive(Default)]
-pub struct Report {
+pub(crate) struct Report {
     pub injected: u64,
     pub recoveries: Vec<Recovery>,
     pub snapshots: u64,
@@ -63,7 +63,7 @@ pub struct Report {
 /// The barrier each helper's stall fixture announces its stall at. The first `limit` stalls are
 /// held until the control thread has recovered from them; later ones, and all after
 /// [`Hang::open`], are released at once.
-pub struct Hang {
+pub(crate) struct Hang {
     address: String,
     entered: Receiver<TcpStream>,
     open: Arc<AtomicBool>,
@@ -71,7 +71,7 @@ pub struct Hang {
 }
 
 impl Hang {
-    pub fn bind(limit: u64) -> Result<Hang> {
+    pub(crate) fn bind(limit: u64) -> Result<Hang> {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let address = listener.local_addr()?.to_string();
         let (sender, entered) = channel();
@@ -103,7 +103,7 @@ impl Hang {
     }
 
     /// The address the stall fixture finds in the host name.
-    pub fn address(&self) -> &str {
+    pub(crate) fn address(&self) -> &str {
         &self.address
     }
 
@@ -131,7 +131,7 @@ impl Hang {
     }
 }
 
-pub struct Faults<'a> {
+pub(crate) struct Faults<'a> {
     pub fault: Fault,
     pub options: &'a Options,
     pub shared: &'a Shared,
@@ -149,7 +149,7 @@ pub struct Faults<'a> {
 impl Faults<'_> {
     /// Runs the control thread until `options.seconds` have passed, any fault in progress is
     /// recovered from, and the callback thread has ended, or until a fault is not recovered from.
-    pub fn run(
+    pub(crate) fn run(
         mut self,
         chain: &mut Chain,
         callback: &JoinHandle<Measured>,

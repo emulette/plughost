@@ -182,7 +182,7 @@ extern "C-unwind" fn machine_mouse(
 /// Keeps the machine's mouse from the helper's windows for the rest of the process's life, on a
 /// thread of its own so the window server does not wait for the main thread. Returns whether it
 /// could: without accessibility access the tap cannot drop events.
-pub fn keep_machine_mouse() -> bool {
+pub(super) fn keep_machine_mouse() -> bool {
     let (made, was_made) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mask = MACHINE_MOUSE
@@ -216,7 +216,7 @@ pub fn keep_machine_mouse() -> bool {
 }
 
 /// Tells the session the plugin asked to open `url`.
-pub fn open(url: String) {
+pub(super) fn open(url: String) {
     session::notify(Notice::open_url(url));
 }
 
@@ -225,7 +225,7 @@ fn reveal(paths: Vec<PathBuf>) {
 }
 
 /// Replaces the methods for the rest of the process's life.
-pub fn install() {
+pub(super) fn install() {
     static INSTALLED: Once = Once::new();
     INSTALLED.call_once(|| {
         let replace = |class: &AnyClass, sel: Sel, imp: Imp, types: &std::ffi::CStr| {

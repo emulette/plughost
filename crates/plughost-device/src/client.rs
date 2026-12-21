@@ -75,7 +75,7 @@ mod run_loop {
 
     /// The thread that makes the clients and runs its run loop for good, and the run loop
     /// source that wakes it for a client to make.
-    pub struct ClientThread {
+    pub(super) struct ClientThread {
         jobs: mpsc::Sender<Job>,
         run_loop: CFRunLoopRef,
         source: CFRunLoopSourceRef,
@@ -90,7 +90,7 @@ mod run_loop {
 
     impl ClientThread {
         /// Starts the thread and waits until its run loop has the source.
-        pub fn start() -> Result<ClientThread, Error> {
+        pub(super) fn start() -> Result<ClientThread, Error> {
             let (jobs, taken) = mpsc::channel();
             let (ready, readied) = mpsc::channel();
             std::thread::Builder::new()
@@ -106,7 +106,7 @@ mod run_loop {
         }
 
         /// Has the thread run `job`.
-        pub fn run(&self, job: Job) -> Result<(), Error> {
+        pub(super) fn run(&self, job: Job) -> Result<(), Error> {
             self.jobs.send(job).map_err(|_| Error::Unavailable)?;
             // SAFETY: both live as long as the thread, which does not end; Core Foundation
             // allows signalling a source and waking a run loop from any thread.

@@ -34,7 +34,7 @@ fn current() -> std::sync::MutexGuard<'static, Option<Current>> {
 /// ending the one before, and answers the request. The request reader calls it, whatever loop
 /// the main thread is in: a session that would wait for a plugin's dialog to end could not close
 /// it. The main thread then tells the session the current state.
-pub fn open(
+pub(crate) fn open(
     transfer: &transfer::Receiver,
     commands: u64,
     notices: u64,
@@ -102,7 +102,7 @@ fn received(generation: u64, command: plughost_core::remote::Command) -> bool {
 }
 
 /// Sends `notice` on the session, if one is open.
-pub fn notify(notice: Notice) {
+pub(crate) fn notify(notice: Notice) {
     if let Some(current) = &*current() {
         let _ = current.notices.send(notice);
     }

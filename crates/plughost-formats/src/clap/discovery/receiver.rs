@@ -15,7 +15,7 @@ pub(super) struct Receiver {
     unkeyed: bool,
 }
 impl Receiver {
-    pub fn new(location: PresetLocation) -> Self {
+    pub(super) fn new(location: PresetLocation) -> Self {
         Self {
             presets: Vec::new(),
             error: None,
@@ -25,7 +25,7 @@ impl Receiver {
             unkeyed: false,
         }
     }
-    pub fn raw(&mut self) -> Raw {
+    pub(super) fn raw(&mut self) -> Raw {
         Raw {
             receiver_data: (self as *mut Self).cast(),
             on_error: Some(on_error),

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 /// What a thread asked of the heap while `measure` ran.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Heap {
+pub(crate) struct Heap {
     pub allocations: u64,
     pub reallocations: u64,
     pub frees: u64,
@@ -23,7 +23,7 @@ pub struct Heap {
 
 impl Heap {
     /// Allocations, reallocations and frees.
-    pub fn requests(&self) -> u64 {
+    pub(crate) fn requests(&self) -> u64 {
         self.allocations + self.reallocations + self.frees
     }
 }
@@ -104,7 +104,7 @@ unsafe impl GlobalAlloc for Counting {
 }
 
 /// Runs `call` and returns its result with what the current thread asked of the heap meanwhile.
-pub fn measure<T>(call: impl FnOnce() -> T) -> (T, Heap) {
+pub(crate) fn measure<T>(call: impl FnOnce() -> T) -> (T, Heap) {
     /// Ends the measure however `call` returns, a panic included.
     struct Stop;
     impl Drop for Stop {
@@ -121,6 +121,6 @@ pub fn measure<T>(call: impl FnOnce() -> T) -> (T, Heap) {
 }
 
 /// The process's allocations and reallocations, on every thread, since it started.
-pub fn process_allocations() -> u64 {
+pub(crate) fn process_allocations() -> u64 {
     PROCESS.load(Relaxed)
 }

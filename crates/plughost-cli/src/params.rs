@@ -19,13 +19,13 @@ use crate::{Exit, ToolError, state};
 
 /// The schema of `params --json`'s output, counted apart from the other commands'
 /// schemas, and whether it keeps to it.
-pub const OUTPUT: Output = Output {
+pub(crate) const OUTPUT: Output = Output {
     schema: 1,
     stable: true,
 };
 
 #[derive(clap::Args)]
-pub struct Arguments {
+pub(crate) struct Arguments {
     #[command(flatten)]
     plugin: Plugin,
     /// Read this parameter alone: its ID when it is digits only, its title otherwise; give it
@@ -52,14 +52,14 @@ pub struct Arguments {
 }
 
 impl Arguments {
-    pub fn json(&self) -> bool {
+    pub(crate) fn json(&self) -> bool {
         self.json
     }
 }
 
 /// A parameter as `--get` takes it.
 #[derive(Clone, Debug)]
-pub struct Address(pub ParameterAddress);
+pub(crate) struct Address(pub ParameterAddress);
 
 impl FromStr for Address {
     type Err = String;
@@ -78,7 +78,7 @@ impl FromStr for Address {
 
 /// A parameter of a replaced class, as `--compatible` takes it.
 #[derive(Clone, Debug)]
-pub struct Replaced {
+pub(crate) struct Replaced {
     class: String,
     parameter: u64,
 }
@@ -102,7 +102,7 @@ impl FromStr for Replaced {
 /// The parameter that takes the place of a replaced class's, as the JSON output gives it.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Compatible {
+pub(crate) struct Compatible {
     /// The replaced class's VST3 class ID.
     pub class: String,
     /// The replaced class's parameter.
@@ -112,7 +112,7 @@ pub struct Compatible {
 }
 
 /// The parameters of `slot` that take the place of the `replaced` ones.
-pub fn compatible(
+pub(crate) fn compatible(
     chain: &mut Chain,
     slot: usize,
     replaced: &[Replaced],
@@ -135,7 +135,7 @@ pub fn compatible(
 
 /// A value to write, as `--set` takes it.
 #[derive(Clone, Debug)]
-pub struct Setting(pub ParameterSetting);
+pub(crate) struct Setting(pub ParameterSetting);
 
 impl FromStr for Setting {
     type Err = String;
@@ -173,7 +173,7 @@ impl FromStr for Setting {
 /// A parameter and its value, as the JSON output gives it.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Parameter {
+pub(crate) struct Parameter {
     pub id: u64,
     pub title: String,
     pub short_title: String,
@@ -197,7 +197,7 @@ pub struct Parameter {
 /// A remote controls page, as the JSON output gives it.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct RemoteControls {
+pub(crate) struct RemoteControls {
     pub section: String,
     pub id: u32,
     pub name: String,
@@ -211,7 +211,7 @@ pub struct RemoteControls {
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum Kept {
+pub(crate) enum Kept {
     /// In the chain definition file.
     Chain(String),
     /// In the state file.
@@ -220,7 +220,7 @@ pub enum Kept {
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Listing {
+pub(crate) struct Listing {
     pub class: Class,
     pub slot: usize,
     pub parameters: Vec<Parameter>,
@@ -257,7 +257,7 @@ fn flags(info: &ParameterInfo) -> Vec<&'static str> {
 }
 
 /// The parameters `addresses` names in `slot`, or all of them for none, with their values.
-pub fn read(
+pub(crate) fn read(
     chain: &mut Chain,
     slot: usize,
     addresses: &[ParameterAddress],
@@ -319,7 +319,10 @@ pub fn read(
 }
 
 /// The remote controls pages of the plugin in `slot`.
-pub fn remote_controls(chain: &mut Chain, slot: usize) -> Result<Vec<RemoteControls>, ToolError> {
+pub(crate) fn remote_controls(
+    chain: &mut Chain,
+    slot: usize,
+) -> Result<Vec<RemoteControls>, ToolError> {
     Ok(chain
         .remote_control_pages(slot)
         .map_err(|error| ToolError::new(CHAIN, &error))?
@@ -335,7 +338,7 @@ pub fn remote_controls(chain: &mut Chain, slot: usize) -> Result<Vec<RemoteContr
 }
 
 /// Writes `settings`, in order, to the plugin in `slot` of `chain`, which is open.
-pub fn write(
+pub(crate) fn write(
     chain: &mut Chain,
     slot: usize,
     settings: &[ParameterSetting],
@@ -376,7 +379,7 @@ fn id(infos: &[ParameterInfo], address: &ParameterAddress) -> Result<u64, ToolEr
 /// Keeps the values `settings` wrote to `slot` in `definition`'s file, in place of the slot's
 /// earlier values of the same parameters: by ID and normalized, as the parameters now read, or
 /// as given for a parameter that reads no value. The file is written as JSON.
-pub fn keep_in_definition(
+pub(crate) fn keep_in_definition(
     chain: &mut Chain,
     slot: usize,
     definition: &mut Definition,
@@ -409,7 +412,7 @@ pub fn keep_in_definition(
     Ok(Kept::Chain(definition.path.display().to_string()))
 }
 
-pub fn params(
+pub(crate) fn params(
     helper: &Path,
     arguments: &Arguments,
     out: &mut dyn Write,

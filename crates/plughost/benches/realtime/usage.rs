@@ -6,13 +6,13 @@ use std::process::Command;
 use std::time::Duration;
 
 /// What a process used so far.
-pub struct Usage {
+pub(crate) struct Usage {
     pub cpu: Duration,
     pub memory_mib: f64,
 }
 
 #[cfg(target_os = "macos")]
-pub fn usage(pid: u32) -> Option<Usage> {
+pub(crate) fn usage(pid: u32) -> Option<Usage> {
     let pid = pid.to_string();
     // "MM:SS.ss" or "HH:MM:SS.ss"
     let time = Command::new("ps")
@@ -43,7 +43,7 @@ pub fn usage(pid: u32) -> Option<Usage> {
 }
 
 #[cfg(windows)]
-pub fn usage(pid: u32) -> Option<Usage> {
+pub(crate) fn usage(pid: u32) -> Option<Usage> {
     let output = Command::new("powershell")
         .args([
             "-NoProfile",

@@ -1,25 +1,25 @@
 use std::io::Write;
 
-pub const CONNECT: &str = "the helper lost its connection to the application";
-pub const WRONG_MODE: &str = "the request does not belong to this helper mode";
+pub(crate) const CONNECT: &str = "the helper lost its connection to the application";
+pub(crate) const WRONG_MODE: &str = "the request does not belong to this helper mode";
 #[cfg(target_os = "macos")]
-pub const NOT_MAIN_THREAD: &str = "editors can only open on the helper's main thread";
-pub const EXTENSION_EDITOR: &str =
+pub(crate) const NOT_MAIN_THREAD: &str = "editors can only open on the helper's main thread";
+pub(crate) const EXTENSION_EDITOR: &str =
     "the editor runs in its Audio Unit extension's process, which a remote editor cannot reach";
-pub const NO_DISPLAY: &str = "the helper's session has no display to open an editor on";
-pub const NOT_REMOTE: &str = "remote editors need a chain started in remote mode";
-pub const LOCAL_EDITOR_IN_REMOTE: &str =
+pub(crate) const NO_DISPLAY: &str = "the helper's session has no display to open an editor on";
+pub(crate) const NOT_REMOTE: &str = "remote editors need a chain started in remote mode";
+pub(crate) const LOCAL_EDITOR_IN_REMOTE: &str =
     "a chain started in remote mode opens editors only as remote editors";
 #[cfg(target_os = "macos")]
-pub const RUN_LOOP_SOURCE: &str = "Core Foundation could not create a run loop source";
+pub(crate) const RUN_LOOP_SOURCE: &str = "Core Foundation could not create a run loop source";
 #[cfg(target_os = "macos")]
-pub const MAIN_RUN_LOOP: &str = "the process has no main run loop";
+pub(crate) const MAIN_RUN_LOOP: &str = "the process has no main run loop";
 #[cfg(target_os = "macos")]
-pub const FLOATING_REMOTE: &str =
+pub(crate) const FLOATING_REMOTE: &str =
     "the editor draws only in its own window, which a remote editor cannot place in its region";
 
 /// A sample format this helper cannot process, which preparation reports.
-pub fn sample_format() -> plughost_core::Failure {
+pub(crate) fn sample_format() -> plughost_core::Failure {
     plughost_core::Failure::new(
         plughost_core::FailureKind::InvalidInput,
         plughost_core::InputError::AudioSampleFormat.to_string(),
@@ -32,18 +32,19 @@ pub fn sample_format() -> plughost_core::Failure {
     clippy::disallowed_methods,
     reason = "before the helper connects, standard error is its only output"
 )]
-pub fn report(message: &str) {
+pub(crate) fn report(message: &str) {
     let _ = writeln!(std::io::stderr(), "plughost helper: {message}");
 }
 
-pub const EVENT_PORT_PLAN: &str = "a prepared plugin does not list an event port its routing uses";
+pub(crate) const EVENT_PORT_PLAN: &str =
+    "a prepared plugin does not list an event port its routing uses";
 
 /// The warning for `count` events a slot's block left out because a block's room was full.
-pub fn refused_events(count: u64) -> String {
+pub(crate) fn refused_events(count: u64) -> String {
     format!("{count} events were left out because a block's event room was full")
 }
 
-pub const HOST_BYPASS_LAYOUT: &str = "host bypass needs the slot's main input and main output active, in the same layout or mono and stereo";
+pub(crate) const HOST_BYPASS_LAYOUT: &str = "host bypass needs the slot's main input and main output active, in the same layout or mono and stereo";
 
-pub const REALTIME_RUNNING: &str =
+pub(crate) const REALTIME_RUNNING: &str =
     "the request is refused while the realtime endpoint runs; stop it first";

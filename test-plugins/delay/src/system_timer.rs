@@ -11,7 +11,7 @@ mod platform {
     };
     use std::ffi::c_void;
 
-    pub struct SystemTimer {
+    pub(crate) struct SystemTimer {
         timer: CFRetained<CFRunLoopTimer>,
         _calls: Arc<AtomicU32>,
     }
@@ -28,7 +28,7 @@ mod platform {
     }
 
     impl SystemTimer {
-        pub fn new(calls: Arc<AtomicU32>) -> Self {
+        pub(crate) fn new(calls: Arc<AtomicU32>) -> Self {
             let mut context = CFRunLoopTimerContext {
                 version: 0,
                 info: Arc::as_ptr(&calls).cast_mut().cast(),
@@ -78,7 +78,7 @@ mod platform {
     thread_local! {
         static TIMERS: RefCell<HashMap<usize, Arc<AtomicU32>>> = RefCell::new(HashMap::new());
     }
-    pub struct SystemTimer(usize);
+    pub(crate) struct SystemTimer(usize);
 
     extern "system" fn tick(_: HWND, _: u32, id: usize, _: u32) {
         TIMERS.with_borrow(|timers| {
@@ -88,7 +88,7 @@ mod platform {
         });
     }
     impl SystemTimer {
-        pub fn new(calls: Arc<AtomicU32>) -> Self {
+        pub(crate) fn new(calls: Arc<AtomicU32>) -> Self {
             // SAFETY: a thread timer with no window; `tick` matches TIMERPROC.
             let id = unsafe { SetTimer(std::ptr::null_mut(), 0, 1, Some(tick)) };
             assert_ne!(id, 0);
@@ -105,4 +105,4 @@ mod platform {
     }
 }
 
-pub use platform::SystemTimer;
+pub(crate) use platform::SystemTimer;

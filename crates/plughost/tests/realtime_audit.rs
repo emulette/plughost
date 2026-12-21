@@ -479,7 +479,7 @@ mod midi_ports {
         played
     }
 
-    pub fn notes_from_an_input_port_go_through_the_chain_to_an_output_port() {
+    pub(crate) fn notes_from_an_input_port_go_through_the_chain_to_an_output_port() {
         let name = |direction: &str| format!("plughost audit {direction} {}", std::process::id());
         let mut source = midir::MidiOutput::new("test")
             .unwrap()

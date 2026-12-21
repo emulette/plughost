@@ -26,7 +26,7 @@ mod ports;
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|error| error.into_inner())
 }
-pub struct Fixture;
+pub(crate) struct Fixture;
 /// A main port layout the host applied through configurable ports.
 #[derive(Clone, PartialEq)]
 enum Main {
@@ -34,7 +34,7 @@ enum Main {
     /// Channels of ACN-ordered, SN3D-normalized ambisonics.
     Ambisonic(u32),
 }
-pub struct Shared {
+pub(crate) struct Shared {
     values: Mutex<[f64; 2]>,
     configuration: Mutex<u32>,
     /// Replaces the selected configuration's main ports until another is selected.
@@ -61,7 +61,7 @@ impl Shared {
     }
 }
 impl PluginShared<'_> for Shared {}
-pub struct MainThread<'a> {
+pub(crate) struct MainThread<'a> {
     shared: &'a Shared,
     host: HostMainThreadHandle<'a>,
 }
@@ -301,7 +301,7 @@ static LATENCY_VARIANT: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 /// The `routing-mpe` bundle's second note input takes CLAP notes as well as MIDI with MPE.
 static MPE_VARIANT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub struct RoutingEntry(SinglePluginEntry<Fixture>);
+pub(crate) struct RoutingEntry(SinglePluginEntry<Fixture>);
 impl Entry for RoutingEntry {
     fn new(path: Option<&CStr>) -> Result<Self, EntryLoadError> {
         let named = |name: &[u8]| {
