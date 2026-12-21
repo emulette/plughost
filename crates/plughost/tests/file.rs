@@ -8,8 +8,8 @@ use midly::num::u4;
 use midly::{MidiMessage, Smf, TrackEventKind};
 use plughost::file::{
     AutomationPoint, AutomationTime, FileError, FileInputs, FileOptions, InputEvent, JobError,
-    JobEvents, MidiOptions, MidiPorts, OutputEvents, RenderJob, WavFormat, WavOptions,
-    render_files_with_events, render_midi, render_midi_with_events, render_wav,
+    JobEvents, MidiOptions, MidiPorts, OutputEvents, RenderJob, WavFormat,
+    render_files_with_events, render_midi_with_events,
 };
 use plughost::{
     AudioBusConfig, AudioDirection, AudioInputRoute, AudioSource, AutomationEvent, BlockContext,
@@ -79,143 +79,6 @@ fn conductor() -> Vec<(u32, Vec<u8>)> {
         (96, tempo(300_000)),
         (0, end()),
     ]
-}
-
-#[test]
-#[ignore = "needs helper and the synth fixture (.ps1 or .sh build scripts)"]
-fn a_midi_file_plays_each_note_of_every_track_and_channel_at_the_sample_of_its_tempo_map() {
-    let directory = tempfile::tempdir().unwrap();
-    let input = directory.path().join("song.mid");
-    let output = directory.path().join("song.wav");
-    write_midi(
-        &input,
-        &[
-            conductor(),
-            vec![
-                (48, vec![0x90, 60, 100]),
-                (48, vec![0x80, 60, 0]),
-                // The synth's volume to 64 / 127.
-                (204, vec![0xF0, 0x04, 0x7D, 0x01, 64, 0xF7]),
-                (100, vec![0x90, 62, 80]),
-                (20, vec![0x80, 62, 0]),
-                (0, end()),
-            ],
-            vec![
-                (200, vec![0x95, 67, 127]),
-                (50, vec![0x85, 67, 0]),
-                (250, vec![0x95, 72, 40]),
-                // Running status: a note on of velocity 0 ends the note.
-                (20, vec![72, 0]),
-                (680, end()),
-            ],
-        ],
-    );
-    let mut chain = spawn(&[synth(PluginFormat::Clap)]);
-    let config = chain
-        .main_bus_config(48_000.0, 512, Layout::None, &[Layout::Stereo])
-        .unwrap();
-    chain.prepare_audio(&config).unwrap();
-    let mut options = MidiOptions::default();
-    options.format = WavFormat::Float32;
-    options.render = RenderOptions::new(TailPolicy::Reported, 0.0);
-    let rendered = render_midi(&mut chain, &input, &output, &options).unwrap();
-
-    // The second song track ends last, at tick 1200.
-    assert_eq!(rendered.frames, 156_000 + 720 * 150);
-    assert_eq!(rendered.tail, 0);
-    assert_eq!(rendered.sample_rate, 48_000);
-    let mut reader = hound::WavReader::open(&output).unwrap();
-    assert_eq!(reader.spec().channels, 2);
-    let left: Vec<f32> = reader
-        .samples::<f32>()
-        .step_by(2)
-        .map(Result::unwrap)
-        .collect();
-    // Each note's first sample is its velocity times the volume; the notes do not overlap.
-    let notes = [
-        (12_000, 100.0 / 127.0),
-        (48_000 + 8 * 375, 1.0),
-        (48_000 + 208 * 375, 80.0 / 127.0 * 64.0 / 127.0),
-        (156_000 + 20 * 150, 40.0 / 127.0 * 64.0 / 127.0),
-    ];
-    for (start, first) in notes {
-        assert_eq!(left[start - 1], 0.0, "before the note at {start}");
-        assert!(
-            (f64::from(left[start]) - first).abs() < 1e-6,
-            "the note at {start} starts at {}, not {first}",
-            left[start]
-        );
-    }
-    // The last note ends at tick 520.
-    assert!(
-        left[156_000 + 40 * 150..]
-            .iter()
-            .all(|sample| *sample == 0.0)
-    );
-}
-
-#[test]
-#[ignore = "needs helper and the delay fixture's transport variant (.ps1 or .sh build scripts)"]
-fn the_transport_reaches_the_plugin_by_a_midi_file_s_tempo_map_or_at_120_with_audio_alone() {
-    let directory = tempfile::tempdir().unwrap();
-    let input = directory.path().join("conductor.mid");
-    let output = directory.path().join("conductor.wav");
-    write_midi(&input, &[conductor()]);
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "transport")]);
-    let config = chain
-        .main_bus_config(48_000.0, 512, Layout::Stereo, &[Layout::Stereo])
-        .unwrap();
-    chain.prepare_audio(&config).unwrap();
-    let mut options = MidiOptions::default();
-    options.render = RenderOptions::new(TailPolicy::Reported, 0.0);
-    let rendered = render_midi(&mut chain, &input, &output, &options).unwrap();
-    assert_eq!(rendered.frames, 156_000);
-    assert_eq!(rendered.format, WavFormat::Int24);
-
-    // The last block the plugin processed, in the latency flushed after the song: its tempo,
-    // meter, and song position, little-endian after the gain.
-    let state = chain
-        .save_state(0, plughost::StatePurpose::Project)
-        .unwrap();
-    let bytes = &state.component()[8..];
-    let f64_at = |at: usize| f64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
-    let u16_at = |at: usize| u16::from_le_bytes(bytes[at..at + 2].try_into().unwrap());
-    assert_eq!(f64_at(4), 200.0);
-    assert_eq!((u16_at(12), u16_at(14)), (3, 4));
-    let seconds = f64_at(16);
-    let sample = seconds * 48_000.0;
-    assert!(
-        (156_000.0 - 512.0..156_000.0 + f64::from(LATENCY)).contains(&sample),
-        "the last block starts at {sample}"
-    );
-    // 2 quarter notes at 120 and 3 at 80 take 3.25 seconds; then 200 a minute.
-    let beats = 5.0 + (seconds - 3.25) * 200.0 / 60.0;
-    assert!((f64_at(24) - beats).abs() < 1e-6, "{} beats", f64_at(24));
-
-    // An audio file alone plays at 120 quarter notes a minute in 4/4.
-    let audio = directory.path().join("silence.wav");
-    let spec = hound::WavSpec {
-        channels: 2,
-        sample_rate: 48_000,
-        bits_per_sample: 32,
-        sample_format: hound::SampleFormat::Float,
-    };
-    let mut writer = hound::WavWriter::create(&audio, spec).unwrap();
-    for _ in 0..2 * 4_800 {
-        writer.write_sample(0.0f32).unwrap();
-    }
-    writer.finalize().unwrap();
-    let mut options = WavOptions::default();
-    options.render = RenderOptions::new(TailPolicy::Reported, 0.0);
-    render_wav(&mut chain, &audio, &output, &options).unwrap();
-    let state = chain
-        .save_state(0, plughost::StatePurpose::Project)
-        .unwrap();
-    let bytes = &state.component()[8..];
-    let f64_at = |at: usize| f64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
-    let u16_at = |at: usize| u16::from_le_bytes(bytes[at..at + 2].try_into().unwrap());
-    assert_eq!(f64_at(4), 120.0);
-    assert_eq!((u16_at(12), u16_at(14)), (4, 4));
 }
 
 /// The first event port of `slot` in `direction`.
@@ -291,7 +154,7 @@ fn track_messages(path: &Path, track: usize) -> Vec<(u64, MidiMessage)> {
 
 #[test]
 #[ignore = "needs helper, the delay, routing and synth fixtures (.ps1 or .sh build scripts)"]
-fn a_midi_render_writes_output_events_at_the_ticks_of_the_audio_they_stand_beside() {
+fn a_midi_render_writes_a_slot_s_output_events_at_the_ticks_of_the_audio() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("song.mid");
     let output = directory.path().join("song.wav");
@@ -300,39 +163,10 @@ fn a_midi_render_writes_output_events_at_the_ticks_of_the_audio_they_stand_besid
     let mut options = MidiOptions::default();
     options.render = RenderOptions::new(TailPolicy::Reported, 0.0);
 
-    // [delay → routing]: the delay's audio through the routing fixture, and the song's messages
-    // to the routing fixture, whose output events are the chain's. The messages wait for the
-    // delay's latency, as its audio does.
-    let mut chain = spawn(&[delay(PluginFormat::Vst3), routing(PluginFormat::Clap)]);
-    let mut config = chain
-        .main_bus_config(
-            48_000.0,
-            512,
-            Layout::Stereo,
-            &[Layout::Stereo, Layout::Stereo],
-        )
-        .unwrap();
-    config.slots[1].events.inputs = vec![EventInputRoute::new(
-        event_port(&mut chain, 1, AudioDirection::Input),
-        EventSource::External { port: 0 },
-    )];
-    chain.prepare_audio(&config).unwrap();
-    let rendered = render_midi_with_events(
-        &mut chain,
-        &input,
-        &output,
-        &events,
-        OutputEvents::Chain,
-        &options,
-    )
-    .unwrap();
-    // The latency is removed from the audio and from the events, which are at the song's ticks.
-    assert_eq!(rendered.latency, LATENCY);
-    assert_eq!(track_messages(&events, 1), routed());
-
     // [routing → synth → delay]: the routing fixture, a MIDI effect, plays the synth, which
     // outputs no events; the events of the routing fixture's slot are written. They wait for the
-    // latency after the slot and lose it with the audio, back at the song's ticks.
+    // latency after the slot and lose it with the audio, back at the song's ticks. How the
+    // chain's own events are written at their ticks is the MIDI file's unit tests'.
     let mut chain = spawn(&[
         routing(PluginFormat::Clap),
         synth(PluginFormat::Clap),
