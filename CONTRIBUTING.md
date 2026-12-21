@@ -52,7 +52,8 @@ Heavier checks run locally when a change touches what they cover:
 - **Fuzzing**, for a parser change: `python3 fuzz/run.py --seconds 60` with a nightly toolchain and
   `cargo-fuzz` 0.13.2.
 - **Packaged crates**, for a manifest, packaging or helper deployment change:
-  `python3 scripts/package-consumer.py --allow-dirty` after building the test plugins.
+  `python3 scripts/package-consumer.py --allow-dirty` after building the test plugins, and for the
+  receiver's package `node scripts/package-consumer.mjs` in `packages/plughost-remote-receiver`.
 - **Realtime benchmark**, for a change to the realtime or event processing path: the
   [realtime benchmark](crates/plughost/benches/README.md#realtime), before and after the change,
   and on macOS and Windows its fault injections, which CI does not run, on the change alone, with
@@ -105,9 +106,9 @@ Heavier checks run locally when a change touches what they cover:
 The maintainer releases in this order, each step after the one before has finished. A check that
 passed is not run again unless the code changes after it.
 
-1. On the last code commit, the verify scripts on both systems, where the tests that print
-   `skipped:` can judge, and the heavier checks above that the release's changes touch. A fix after
-   this is checked by what it touches. When the tests grew more than the code since the last tag,
+1. On the last code commit, on both systems, what CI does not judge: the tests that need a device
+   or a display, as above, and the heavier checks above that the release's changes touch. A fix
+   after this is checked by what it touches. When the tests grew more than the code since the last tag,
    read the tests the release adds again by the Tests rules in `AGENTS.md`:
 
    ```sh
@@ -136,8 +137,8 @@ passed is not run again unless the code changes after it.
    git push origin "vX.Y.Z"
    ```
 
-The Release workflow checks that the tag matches both versions, builds a clean application from the
-packaged crates and a clean project from the packed receiver, publishes the crates and the
+The Release workflow checks that the tag matches both versions and that a patch release breaks no
+public API, publishes the crates, which `cargo publish` builds from their packages first, and the
 receiver, and creates the GitHub release from the changelog section. If it fails before anything is
 published, the tag is deleted and the fixed commit goes through steps 3 and 4. A published version
 is never reused: a fix ships as the next patch.

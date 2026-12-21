@@ -35,47 +35,6 @@ jobs:
             exit 1
           fi
 
-  # macOS builds every crate and the AU fixture the consumer scans; the packaged sources are the
-  # same on Windows, where CI builds them.
-  package-crates:
-    name: Use the packaged crates from a clean application
-    needs: check-version
-    runs-on: macos-15
-    timeout-minutes: 90
-    steps:
-      - name: Check out exact release revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Install the pinned toolchain
-        run: rustup show
-      # The consumer scans the repository's own test plugins, not the VST3 SDK examples.
-      - name: Build the test plugins
-        run: scripts/build-test-plugins.sh --no-sdk-samples
-      - name: Render with a clean app and helper built from cargo package artifacts
-        run: python3 scripts/package-consumer.py
-
-  package-receiver:
-    name: Use the packed receiver from a clean project
-    needs: check-version
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: packages/plughost-remote-receiver
-    steps:
-      - name: Check out exact release revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - name: Install the locked development dependencies
-        run: npm ci
-      - name: Use the packed package from a clean project
-        run: node scripts/package-consumer.mjs
-
   # A patch release only adds: its public API is compared with the last release on crates.io, and a
   # change that would need a new minor version stops the release before anything is uploaded.
   semver:
@@ -101,7 +60,7 @@ jobs:
   # not compile outside macOS and Windows.
   publish-crates-io:
     name: Publish the crates to crates.io
-    needs: [package-crates, package-receiver, semver]
+    needs: semver
     runs-on: macos-15
     timeout-minutes: 45
     environment: crates-io
