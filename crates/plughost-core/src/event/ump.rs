@@ -261,7 +261,7 @@ const LEAST_NOTE_ON_VELOCITY: f64 = 1.0 / 127.0;
 
 /// The note event or note expression a MIDI 2.0 per-note message of group 0 is, for a port that
 /// takes note events: a note on or off, a note on no quieter than MIDI 1.0's velocity 1, poly
-/// pressure, a per-note pitch bend as tuning across [`PER_NOTE_BEND_SEMITONES`], and the
+/// pressure, a per-note pitch bend as tuning across 48 semitones each way, and the
 /// registered per-note controllers of pan (10), expression (11) and brightness (74). `None` for
 /// other packets.
 #[must_use]
