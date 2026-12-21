@@ -300,3 +300,37 @@ fn place_strays(windows: &[Window], region: &Region, placed: &mut Vec<u64>) -> b
     }
     moved
 }
+
+#[cfg(test)]
+mod tests {
+    use plughost_core::remote::Rect;
+
+    use super::*;
+
+    fn dialog(width: f64, height: f64) -> Window {
+        Window::new(
+            2,
+            WindowKind::Dialog,
+            Rect::new(0.0, 0.0, width, height),
+            true,
+            true,
+        )
+    }
+
+    #[test]
+    fn a_moved_window_goes_beside_the_editor_where_it_fits_else_over_it() {
+        let region = Region::new(1, Rect::new(0.0, 0.0, 1000.0, 800.0));
+        let editor = Rect::new(20.0, 20.0, 400.0, 300.0);
+        let right = Point::new(420.0 + EDITOR_INSET, 20.0);
+        assert_eq!(spot(&editor, &dialog(300.0, 200.0), &region, 0), right);
+        // Each window moved before pushes the next one step down and to the right.
+        assert_eq!(
+            spot(&editor, &dialog(300.0, 200.0), &region, 2),
+            Point::new(right.x + 2.0 * CASCADE, right.y + 2.0 * CASCADE)
+        );
+        let below = Point::new(20.0, 320.0 + EDITOR_INSET);
+        assert_eq!(spot(&editor, &dialog(700.0, 200.0), &region, 0), below);
+        let over = Point::new(20.0 + CASCADE, 20.0 + CASCADE);
+        assert_eq!(spot(&editor, &dialog(900.0, 700.0), &region, 0), over);
+    }
+}
