@@ -107,7 +107,8 @@ fn value(plugin: &mut Plugin, id: u64) -> f64 {
 
 #[test]
 fn a_bundle_lists_its_units_with_their_registered_classes() {
-    let classes = au::bundle_classes(&bundle()).unwrap();
+    // SAFETY: the tests load only the repository's fixtures.
+    let classes = unsafe { au::bundle_classes(&bundle()) }.unwrap();
     assert_eq!(classes.len(), 1);
     let class = &classes[0];
     assert_eq!(class.id.class_id().as_str(), CLASS_ID);

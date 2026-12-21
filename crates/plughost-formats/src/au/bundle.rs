@@ -37,10 +37,15 @@ static REGISTERED: Mutex<Vec<(PathBuf, Vec<PluginInfo>)>> = Mutex::new(Vec::new(
 /// made, but registering loads the bundle's executable, which runs the code it runs on loading,
 /// as a host that loads one of its units from the registry does.
 ///
+/// # Safety
+///
+/// The bundle's code runs in this process unchecked and can corrupt or end it. Pass only trusted
+/// bundles, or read them in a separate process as `plughost`'s helper does.
+///
 /// # Errors
 ///
 /// Fails when the bundle cannot be read or its units cannot be registered.
-pub fn classes(bundle: &Path) -> Result<Vec<PluginInfo>, crate::Error> {
+pub unsafe fn classes(bundle: &Path) -> Result<Vec<PluginInfo>, crate::Error> {
     Ok(register(bundle)?)
 }
 

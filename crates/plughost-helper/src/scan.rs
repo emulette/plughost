@@ -71,7 +71,8 @@ fn send(classes: Vec<plughost_core::PluginInfo>, responder: &Responder) -> io::R
 /// Reports the units of an Audio Unit bundle: loading it registers them, without making any.
 #[cfg(target_os = "macos")]
 fn scan_audio_units(bundle: &Path, responder: &Responder) -> io::Result<()> {
-    match plughost_formats::au::bundle_classes(bundle) {
+    // SAFETY: plugin code runs only in this helper process, so whatever it does stays in it.
+    match unsafe { plughost_formats::au::bundle_classes(bundle) } {
         Ok(classes) => {
             responder.send(&Response::ModuleLoaded)?;
             send(classes, responder)?;
