@@ -50,12 +50,7 @@ pub fn decode(bytes: &[u8]) -> Result<Retained<State>, AuError> {
 /// Converts a stored state into the XML property list of an `.aupreset` file, refusing a state the
 /// file would not identify the same way: an XML property list drops a string's leading U+FEFF,
 /// which a binary one keeps, so such a name would change.
-///
-/// # Errors
-///
-/// Fails for a state that is not a property list, a preset over the size limit, or a state
-/// the XML file would identify another way.
-pub fn to_preset(state: &[u8]) -> Result<Vec<u8>, crate::Error> {
+pub(crate) fn to_preset(state: &[u8]) -> Result<Vec<u8>, crate::Error> {
     let state = decode(state)?;
     let bytes = encode(&state, NSPropertyListFormat::XMLFormat_v1_0)?;
     validate_preset_size(&bytes)?;
@@ -63,15 +58,6 @@ pub fn to_preset(state: &[u8]) -> Result<Vec<u8>, crate::Error> {
         return Err(AuError::State.into());
     }
     Ok(bytes)
-}
-
-/// Reads an `.aupreset` file into the binary form states are stored in.
-///
-/// # Errors
-///
-/// Fails for bytes that are not an `.aupreset` file within the size limit.
-pub fn from_preset(preset: &[u8]) -> Result<Vec<u8>, crate::Error> {
-    Ok(decode_preset(preset)?.1)
 }
 
 /// Reads an `.aupreset` file's identity and its state in binary form, parsing it once.
@@ -85,17 +71,6 @@ pub(crate) fn decode_preset(
         info,
         encode(&state, NSPropertyListFormat::BinaryFormat_v1_0)?,
     ))
-}
-
-/// Reads identity from the container itself, before a host applies any opaque state.
-///
-/// # Errors
-///
-/// Fails for bytes over the size limit, or that are not a property list identifying a unit.
-pub fn inspect_preset(bytes: &[u8]) -> Result<plughost_core::PresetInfo, crate::Error> {
-    validate_preset_size(bytes)?;
-    let state = decode(bytes)?;
-    Ok(inspect_dictionary(&state)?)
 }
 
 fn validate_preset_size(bytes: &[u8]) -> Result<(), AuError> {
@@ -177,7 +152,7 @@ mod tests {
             "<integer>1634758764</integer>",
             "<string>Delay &amp; space</string>",
         );
-        let info = inspect_preset(&bytes).unwrap();
+        let (info, state) = decode_preset(&bytes).unwrap();
         assert_eq!(info.class_id, "6175667864656C796170706C");
         assert_eq!(
             info.metadata,
@@ -185,8 +160,8 @@ mod tests {
                 name: Some("Delay & space".to_owned()),
             }
         );
-        let encoded = to_preset(&from_preset(&bytes).unwrap()).unwrap();
-        assert_eq!(inspect_preset(&encoded).unwrap(), info);
+        let encoded = to_preset(&state).unwrap();
+        assert_eq!(decode_preset(&encoded).unwrap().0, info);
     }
 
     #[test]
@@ -204,11 +179,7 @@ mod tests {
                 "<string>bad</string>",
             );
             assert_eq!(
-                inspect_preset(&bytes).unwrap_err().kind(),
-                plughost_core::FailureKind::State
-            );
-            assert_eq!(
-                from_preset(&bytes).unwrap_err().kind(),
+                decode_preset(&bytes).unwrap_err().kind(),
                 plughost_core::FailureKind::State
             );
         }

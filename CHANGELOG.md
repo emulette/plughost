@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Removed
 
+- `plughost_formats::au::{to_preset, from_preset, inspect_preset}`: use `plughost_formats::preset::encode` and `decode` with `PluginFormat::AudioUnit`, which do the same.
 - `plughost check` is a smoke test of `load`, `process`, `latency`, `state`, `state file`, `editor` (opened and closed) and `compare`: the `rate changes`, `corrupt state`, `reset`, `determinism`, `host bypass`, `bypass persistence`, `block sizes`, `block automation`, `process status`, `output` and `parameters` items and the editor's size steps are gone, so a reader of the report that looks for them finds none, and `--strict` fails only on `compare` warnings.
 
 ## [0.5.2] - 2026-12-21

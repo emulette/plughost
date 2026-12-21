@@ -23,13 +23,13 @@ fn corpus_vstpreset_keeps_native_chunks_and_rejects_invalid_ranges() {
 #[cfg(all(feature = "au", target_os = "macos"))]
 #[test]
 fn corpus_au_plists_preserve_identity_and_reject_noninteger_fourccs() {
-    use crate::au::{from_preset, inspect_preset, to_preset};
+    use crate::au::{decode_preset, to_preset};
     objc2::rc::autoreleasepool(|_| {
         for bytes in [
             &include_bytes!("corpus/au_plist/valid.xml")[..],
             include_bytes!("corpus/au_plist/valid.binary"),
         ] {
-            let info = inspect_preset(bytes).unwrap();
+            let (info, state) = decode_preset(bytes).unwrap();
             assert_eq!(info.class_id, "6175667864656C796170706C");
             assert_eq!(
                 info.metadata,
@@ -37,8 +37,7 @@ fn corpus_au_plists_preserve_identity_and_reject_noninteger_fourccs() {
                     name: Some("Corpus & delay".into())
                 }
             );
-            let state = from_preset(bytes).unwrap();
-            assert_eq!(inspect_preset(&to_preset(&state).unwrap()).unwrap(), info);
+            assert_eq!(decode_preset(&to_preset(&state).unwrap()).unwrap().0, info);
         }
         for bytes in [
             &include_bytes!("corpus/au_plist/boolean.xml")[..],
@@ -47,9 +46,10 @@ fn corpus_au_plists_preserve_identity_and_reject_noninteger_fourccs() {
             include_bytes!("corpus/au_plist/truncated.binary"),
             include_bytes!("corpus/au_plist/invalid-string.binary"),
             include_bytes!("corpus/au_plist/array.xml"),
+            // Binary plist nulls can be read by Foundation but are not writable property-list values.
+            include_bytes!("corpus/au_plist/null-payload.binary"),
         ] {
-            assert!(inspect_preset(bytes).is_err());
-            assert!(from_preset(bytes).is_err());
+            assert!(decode_preset(bytes).is_err());
         }
     });
 }
@@ -60,7 +60,7 @@ fn corpus_au_state_whose_name_xml_would_change_is_not_exported() {
     // The name begins with U+FEFF, which a binary property list keeps and an XML one drops.
     let bytes = include_bytes!("corpus/au_plist/bom-name.binary");
     objc2::rc::autoreleasepool(|_| {
-        let info = crate::au::inspect_preset(bytes).unwrap();
+        let (info, state) = crate::au::decode_preset(bytes).unwrap();
         let plughost_core::PresetMetadata::AudioUnit { name } = &info.metadata else {
             unreachable!()
         };
@@ -68,24 +68,9 @@ fn corpus_au_state_whose_name_xml_would_change_is_not_exported() {
             name.as_deref()
                 .is_some_and(|name| name.starts_with('\u{feff}'))
         );
-        let state = crate::au::from_preset(bytes).unwrap();
         assert_eq!(
             crate::au::to_preset(&state).unwrap_err().kind(),
             plughost_core::FailureKind::State
         );
-    });
-}
-
-#[cfg(all(feature = "au", target_os = "macos"))]
-#[test]
-fn corpus_au_identity_inspection_does_not_guarantee_encodable_payload() {
-    let bytes = include_bytes!("corpus/au_plist/null-payload.binary");
-    objc2::rc::autoreleasepool(|_| {
-        assert_eq!(
-            crate::au::inspect_preset(bytes).unwrap().class_id,
-            "6175667864656C796170706C"
-        );
-        // Binary plist nulls can be read by Foundation but are not writable property-list values.
-        assert!(crate::au::from_preset(bytes).is_err());
     });
 }
