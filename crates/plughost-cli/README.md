@@ -58,72 +58,19 @@ Runs each class of the target through its format's own API:
 | `load` | The plugin loads |
 | `process` | Processing at 44.1, 48, 88.2, 96, 176.4 and 192 kHz |
 | `latency` | The reported latency and tail, and a latency change reported while processing |
-| `rate changes` | Prepared at 48, then 96, then 44.1 kHz with no reset between, processing a quarter second at each, as a chain prepares it again |
 | `state (project)`, `state (preset)` | State saved and restored into a new instance |
 | `state file` | With `--state`: a state file an earlier build saved |
-| `corrupt state` | The saved state, emptied, cut in half and with bytes flipped, restored into new instances |
-| `reset` | Reset leaves no audio above the plugin's idle output |
-| `determinism` | The same input rendered twice, each after a reset, comes out the same in every bit |
-| `host bypass` | The host bypass |
-| `bypass persistence` | The plugin's own bypass, on, saved in its state and restored into a new instance |
-| `block sizes` | The same input in blocks of 1024, of 64, of a size that changes every block and of sizes from 1 to 512 frames |
-| `block automation` | The block sizes of `block sizes`, with a parameter changed within blocks |
-| `process status` | A CLAP plugin keeps to the process status it returns |
-| `output` | Output level, DC offset and noise after the tail |
-| `parameters` | Every automatable parameter that is not read-only, hidden, a bypass or a program change reads back what was written, a continuous one within half a step of 7 bits (1/254); a stepped one is written on a step whose text differs from its current value's and read back by its text |
-| `editor` | Opened and closed 5 times without taking the focus; when it takes host sizes, asked for a tiny and a huge size to see that it reports the size it took, then asked for the size it opened at before it closes |
+| `editor` | Opened and closed 5 times without taking the focus |
 | `compare` | With `--compare`: the latency and output of another build of the plugin, as a rule in another format, from the same state and with the same input |
 
-- **editor** warns when the editor reports another size than it took for the tiny or the huge
-  size, which hosts do not ask for. It is skipped for a class without an editor, or without
-  a display or an interactive desktop.
+`check` is a smoke test: it shows that a plugin loads, processes, keeps its state and opens its
+editor in plughost, not that it is correct. An item fails on a crash, a hang, or NaN or infinite
+output.
+
+- **editor** is skipped for a class without an editor, or without a display or an interactive
+  desktop.
 - **state (project)** and **state (preset)** are skipped for a plugin that saves no state of that
   kind.
-- **corrupt state** passes if the plugin rejects the broken state with an error, or restores it
-  and keeps processing; it fails on a crash, a hang, or NaN or infinite output. An Audio Unit may
-  take a broken state without a refusal, and a version 3 unit cannot report one, so after a state
-  it took, it fails when a writable parameter that had a value in its range is left without one.
-  It is skipped for a plugin that saves no project state, or whose state holds nothing check can
-  break: an Audio Unit state whose property list nests more than 128 arrays and dictionaries, or
-  holds more than 1,048,576 values or 128 MiB of data and strings, is not broken.
-- **rate changes** fails on NaN or infinite output, and warns when the latency or tail the plugin
-  reports at a rate it changed to is not what a fresh instance reports at that rate, as from a
-  plugin that keeps what it worked out for the rate before. A chain prepares a CLAP plugin, and a
-  plugin that saves no state, again on the same instance, and other plugins on a fresh instance
-  restored from the state before, so for those the item checks a restore at each rate. A plugin
-  checked by the events it outputs has only its latency and tail compared.
-- **host bypass** is skipped for instruments, which have no main input, and passes without
-  comparing for a plugin whose input and output have different channel counts.
-- **determinism** warns when the two renders differ in any bit, as from unseeded random numbers,
-  the clock, or modulation such as an LFO whose phase reset leaves running: a reset asks the plugin
-  to start processing over (CLAP's names oscillators, envelopes and LFOs; a VST3 plugin is
-  deactivated and activated again). A plugin with deliberate noise, such as an analog emulation or
-  dither, warns too. A first render after a reset, the first audio since the plugin started
-  processing, is left out of the comparison. The renders remove the latency and render no tail, so
-  both are as long as the input. It is skipped when `reset` failed.
-- **bypass persistence** fails when the new instance is not bypassed, as a session saved with the
-  plugin bypassed would open with it playing. It runs on instruments and effects alike, through
-  the VST3 or CLAP bypass parameter, and is skipped for a plugin without one, for one that saves
-  no project state, and for Audio Units, whose state does not hold their bypass.
-- **block sizes** warns when the outputs differ from blocks of 1024 by more than 2^-12 (-72 dB)
-  of their peak, what float rounding amplified by a recursive path can make; NaN or infinite
-  output fails.
-- **block automation** changes the first automatable parameter, continuous ones first, twice
-  within blocks, at the same frames for every block size. It warns and fails as `block sizes`
-  does, here for output that depends on where a change falls in its block, as from a plugin that
-  takes a change from the start of its block or smooths it once a block. It is skipped for a class
-  without an automatable parameter, and when `block sizes` warned, as the output then depends on
-  the block sizes without a change.
-- **process status** renders a second of sound and a second of silence after it (for an
-  instrument or a plugin checked by its events, a note held one second), and fails when a CLAP
-  plugin changed its output by more than -96 dBFS after it returned `CLAP_PROCESS_SLEEP` in a
-  block with no events and the input as it was, with no edit or request of its own waking it between blocks, or returned `CLAP_PROCESS_TAIL` without the tail extension. The host
-  processes on whatever the status says. It is skipped for other formats, which have no process
-  status.
-- **output** fails a peak at +24 dBFS or above. It warns of a channel whose mean is 0.01 (-40 dBFS)
-  or more away from zero, and of output in the second of silence after the reported tail louder
-  than both 60 dB below its peak, where a tail measured as a reverb's RT60 ends, and -96 dBFS (not
-  checked for an infinite tail or one over ten seconds).
 - **compare** runs once for each `--compare` target, in their order, after the other items, each
   class in a new instance. Pairing classes by name or vendor would pair wrong ones, so each target to compare
   with names its class: a bundle with one class, or `au:<class ID>`; with `--compare`, the checked
@@ -136,7 +83,8 @@ Runs each class of the target through its format's own API:
   prepared again. Both render a second of tones, or for an
   instrument middle C, with their latency removed. It warns when the latencies differ, as an
   application that loads one format in place of the other would play it out of line, and when the
-  outputs differ by more than 2^-12 of the checked class's peak, as `block sizes` allows; output
+  outputs differ by more than 2^-12 (-72 dB) of the checked class's peak, what float rounding
+  amplified by a recursive path can make; output
   that differs is a property of the builds, not a fault, so it does not fail. It warns, without
   rendering, when the classes take and give different audio, and is skipped when either class is
   checked by the events it outputs. It fails, naming the class compared with, when that class fails to
@@ -150,13 +98,11 @@ Runs each class of the target through its format's own API:
 A plugin without audio buses, as a MIDI effect may be, and a MIDI effect without an audio input and
 with at most one output, as an Audio Unit MIDI processor (`aumi`) has to tell its sample rate by,
 plays middle C and is checked by the events it outputs, at the offsets it gives them: `process`
-reports them, and `determinism`, `state` and `state file` compare them where other plugins compare
-audio. `reset`, `host bypass`, `block sizes`, `block automation` and `output` are skipped.
+reports them, and `state` and `state file` compare them where other plugins compare audio.
 
-A warning is past a limit that some correct plugins pass too, such as a plugin that updates once a
-block, saturates asymmetrically or reports a wrong tail: it is reported and does not fail the
-check. `--strict` counts warnings as failures in the exit code and `passed`; the items keep their
-`"warning"` status.
+A warning, which `compare` gives, is a difference that correct builds may have: it is reported and
+does not fail the check. `--strict` counts warnings as failures in the exit code and `passed`; the
+items keep their `"warning"` status.
 
 By default a helper may take 10 seconds to process a block and 60 seconds for a control call such as
 saving state, and a scan may go 30 seconds without progress; `--timeout` sets all of these. Loading

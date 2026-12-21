@@ -7,7 +7,7 @@ use crate::errors::{COMPARED, LATENCY_TOO_LONG};
 
 use plughost::{
     AudioBusRole, AudioDirection, AutomationEvent, BlockContext, Chain, Error, Event, Events,
-    Layout, PluginFormat, PluginKind, PluginRef, RenderOptions, SpawnOptions, TailPolicy, render,
+    Layout, PluginKind, PluginRef, RenderOptions, SpawnOptions, TailPolicy, render,
 };
 
 pub const BLOCK: usize = 1024;
@@ -138,11 +138,6 @@ impl<'a> Session<'a> {
         let chain = self.chain.insert(chain);
         prepare(chain, self.buses, sample_rate)?;
         Ok(chain)
-    }
-
-    /// The plugin's format.
-    pub fn format(&self) -> PluginFormat {
-        self.plugin.id().format()
     }
 
     /// Drops the chain, so that the next item prepares a new one: after a failed item, whose helper
@@ -324,40 +319,6 @@ pub fn stream(
     Ok(loudest)
 }
 
-/// Processes `frames` of tones at `sample_rate`, or for an instrument of a note started at the
-/// first block, block by block as [`stream`] does, and returns whether all the output was finite,
-/// which a peak cannot tell.
-pub fn stream_finite(
-    chain: &mut Chain,
-    buses: (Layout, Layout),
-    instrument: bool,
-    sample_rate: f64,
-    frames: usize,
-) -> Result<bool, Error> {
-    let input = tones(buses.0.channels(), sample_rate, BLOCK);
-    let inputs: Vec<&[f32]> = input.iter().map(Vec::as_slice).collect();
-    let mut output = vec![vec![0.0f32; BLOCK]; buses.1.channels()];
-    let mut finite = true;
-    for block in 0..frames / BLOCK {
-        let notes = if instrument && block == 0 {
-            Events::from_iter([Event::note_on(0, 0, 60, 100)])
-        } else {
-            Events::new()
-        };
-        let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
-        chain.process_audio_f32(
-            &BlockContext::new(BLOCK),
-            &inputs,
-            &mut outputs,
-            &[],
-            &notes,
-            &mut Events::for_block(),
-        )?;
-        finite &= output.iter().flatten().all(|sample| sample.is_finite());
-    }
-    Ok(finite)
-}
-
 /// Processes `frames` of `input`, or for an instrument middle C for the first half, block by
 /// block in the sizes of `sizes` over and over, without aligning latency, and returns the output.
 /// The notes, and `automation`, whose offsets count from the first frame, fall in the blocks that
@@ -411,11 +372,6 @@ pub fn process_blocks(
         start = end;
     }
     Ok(output)
-}
-
-/// Whether every sample is a finite number.
-pub fn finite(channels: &[Vec<f32>]) -> bool {
-    channels.iter().flatten().all(|sample| sample.is_finite())
 }
 
 pub fn peak(channels: &[Vec<f32>]) -> f64 {

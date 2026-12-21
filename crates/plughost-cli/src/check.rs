@@ -2,14 +2,9 @@
 //! item at a time. An item that crashes or hangs the helper fails, and the next item starts a new
 //! helper.
 
-mod blocks;
 mod compare;
-mod corrupt;
 mod editor;
 mod items;
-mod output;
-#[cfg(target_os = "macos")]
-mod plist_shape;
 mod session;
 
 use std::io::Write;
@@ -254,8 +249,6 @@ fn check_class(
         }
         let result = items::latency(&mut session);
         record(&mut session, "latency", None, result);
-        let result = items::rate_changes(&mut session);
-        record(&mut session, "rate changes", None, result);
         let result = items::state(&mut session, StatePurpose::Project);
         record(&mut session, "state (project)", None, result);
         let result = items::state(&mut session, StatePurpose::Preset);
@@ -264,28 +257,6 @@ fn check_class(
             let result = items::state_file(&mut session, state);
             record(&mut session, "state file", None, result);
         }
-        let result = corrupt::corrupt_state(&mut session, info);
-        record(&mut session, "corrupt state", None, result);
-        let result = items::reset(&mut session);
-        let reset_failed = record(&mut session, "reset", None, result);
-        let result = items::determinism(&mut session, reset_failed);
-        record(&mut session, "determinism", None, result);
-        let result = items::host_bypass(&mut session);
-        record(&mut session, "host bypass", None, result);
-        let result = items::bypass_persistence(&mut session);
-        record(&mut session, "bypass persistence", None, result);
-        let result = blocks::block_sizes(&mut session);
-        let block_size_dependent =
-            matches!(&result, Ok(outcome) if outcome.status == Status::Warning);
-        record(&mut session, "block sizes", None, result);
-        let result = blocks::block_automation(&mut session, block_size_dependent);
-        record(&mut session, "block automation", None, result);
-        let result = items::process_status(&mut session);
-        record(&mut session, "process status", None, result);
-        let result = output::output(&mut session);
-        record(&mut session, "output", None, result);
-        let result = items::parameters(&mut session);
-        record(&mut session, "parameters", None, result);
         let result = editor::editor(&mut session);
         record(&mut session, "editor", None, result);
         for (plugin, info) in comparison.classes {

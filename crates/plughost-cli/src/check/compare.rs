@@ -4,10 +4,15 @@
 
 use plughost::{Chain, ParameterInfo, PluginInfo, PluginRef, PluginState, StatePurpose};
 
-use super::blocks::BLOCK_ROUNDING;
 use super::items::{Outcome, RATE};
 use super::session::{ItemError, Session, difference, peak, prepare, render_input, tones};
 use crate::errors::{LATENCIES_DIFFER, NO_AUDIO, OUTPUTS_DIFFER, SHAPES_DIFFER};
+
+/// The largest difference between the outputs, relative to their peak, that float rounding alone
+/// makes. A 32-bit float rounds to 2^-24 of a level, and a recursive path amplifies a rounding by
+/// up to the sum of its impulse response's magnitudes: 2^12 covers a two-pole resonance at 1 kHz
+/// with a pole radius of 0.998 (about 2,400).
+const ROUNDING: f64 = 1.0 / 4096.0;
 
 /// Renders a second of tones, or of an instrument's note, through the session's class and through
 /// `plugin`, each in a new instance, and compares their latencies and outputs, with the latency
@@ -98,7 +103,7 @@ pub fn compare(
     if latencies.0 != latencies.1 {
         differences.push(LATENCIES_DIFFER);
     }
-    if largest > BLOCK_ROUNDING * loudest {
+    if largest > ROUNDING * loudest {
         differences.push(OUTPUTS_DIFFER);
     }
     Ok(if differences.is_empty() {

@@ -8,36 +8,8 @@ pub const NO_AUDIO_UNIT: &str = "no registered Audio Unit has class ID";
 pub const SCAN_CRASHED: &str = "the scan helper crashed";
 pub const WRITE: &str = "could not write the report";
 pub const NO_EDIT_RESTORED: &str = "no edited parameter was restored";
-pub const NOT_CLEARED: &str = "reset left audio above the plugin's idle output";
 pub const NO_AUDIO: &str = "the plugin makes no audio to check; it is checked by its output events";
-pub const EVENTS_NOT_DETERMINISTIC: &str =
-    "the output events differ between two renders of the same note, each after a reset";
-pub const NOT_DETERMINISTIC: &str =
-    "the output differs between two renders of the same input, each after a reset";
-pub const BYPASS_CHANGED: &str = "the host-bypassed output differs from the input";
-pub const BYPASS_NOT_RESTORED: &str =
-    "a state saved while the plugin was bypassed restores it unbypassed";
-pub const BYPASS_NOT_REPORTED: &str =
-    "the new instance the bypassed state was restored into reports no bypass state";
-pub const NO_NATIVE_BYPASS: &str = "the plugin has no bypass of its own";
-pub const AUDIO_UNIT_BYPASS: &str =
-    "an Audio Unit's state does not hold its bypass, which hosts save apart";
-pub const EDITOR_SIZE_MISMATCH: &str =
-    "the editor reports another size than the one it took from the host";
-pub const BLOCK_SIZE_DEPENDENT: &str = "the output depends on the block sizes";
-pub const SEQUENCES_NOT_EMPTY: &str = "SEQUENCES is not empty";
-pub const AUTOMATION_BLOCK_DEPENDENT: &str =
-    "the output depends on the block sizes when a parameter changes within a block";
 pub const NON_FINITE: &str = "the plugin output NaN or infinite samples";
-pub const TOO_LOUD: &str = "the output peaks at +24 dBFS or above";
-pub const DC_OFFSET: &str = "the output has a DC offset";
-pub const ENDLESS_OUTPUT: &str = "the output goes on after the reported tail";
-pub const NO_PROCESS_STATUS: &str = "only a CLAP plugin returns a process status";
-pub const PROCESS_STATUS_BROKEN: &str = "the plugin did not keep to the process status it returned";
-pub const CORRUPT_STATE: &str = "a broken state crashed or hung the plugin";
-#[cfg(target_os = "macos")]
-pub const CORRUPT_STATE_VALUES: &str = "a broken state the plugin seemed to take left parameters without a finite value in their range";
-pub const READ_BACK: &str = "parameters read back other values than written";
 pub const LATENCY_TOO_LONG: &str = "the plugin reports a latency longer than a render makes up for";
 pub const SCAN_FAILED: &str = "scanning the target failed";
 pub const SCAN: &str = "scanning the plugin folders failed";
@@ -57,7 +29,6 @@ pub const EDITOR: &str = "could not open the plugin's editor";
 pub const NO_EDITOR: &str = "no editor";
 #[cfg(target_os = "macos")]
 pub const NOT_IN_FRONT: &str = "editor not kept in front";
-pub const SIZE_NOT_RESTORED: &str = "not restored";
 pub const RECOVERY: &str = "recovering the plugin in a new helper failed";
 pub const NO_STATE_FILE: &str = "no state file at";
 pub const STATE_READ: &str = "could not read the state file";

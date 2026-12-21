@@ -71,9 +71,9 @@ plughost run    au:6175667864656C796170706C --input in.wav
 ```
 
 Any `.vst3`, `.clap` or `.component` bundle works in place of `au:<class ID>`, for example
-`plughost check "C:\Program Files\Common Files\VST3\MyPlugin.vst3"`. `check` tests processing
-at six sample rates and through rate changes, latency, state, reset, bypass, parameters and the
-editor, and with `--compare` compares another build of the plugin. It exits 0 when everything
+`plughost check "C:\Program Files\Common Files\VST3\MyPlugin.vst3"`. `check` is a smoke test
+of loading, processing at six sample rates, latency, state and the editor, and with `--compare`
+compares another build of the plugin. It exits 0 when everything
 passed, 1 when something failed and 2 when it could not run, so it fits in CI; `--json`
 prints the report. The other commands but `mcp` print what they did as JSON with `--json` too
 (`run` with `--seconds <n>`), whose JSON Schemas are in the plughost-cli crate's `schemas` folder;
