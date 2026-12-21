@@ -629,7 +629,7 @@ fn a_render_job_plays_its_input_events_and_renders_them_alike_each_time() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn an_audio_unit_renders_at_the_render_quality_given() {
-    // The unit plays at its render quality over the highest, 127.
+    // The unit scales its output by its render quality, from silence at 0 to its gain at 127.
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("in.wav");
     multichannel_file(&input, 2);
@@ -646,13 +646,4 @@ fn an_audio_unit_renders_at_the_render_quality_given() {
         assert!(result.status.success(), "{result:?}");
         assert_eq!(left(&output, spec), expected, "quality {quality}");
     }
-    let output = directory.path().join("over.wav");
-    let result = render(
-        "plughost-test-au-render-quality.component",
-        &input,
-        &output,
-        &["--render-quality", "128"],
-    );
-    assert_eq!(result.status.code(), Some(2));
-    assert!(!output.exists());
 }

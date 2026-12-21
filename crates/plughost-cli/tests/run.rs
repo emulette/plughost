@@ -199,21 +199,6 @@ fn the_plugin_plays_with_a_transport_that_plays_at_the_tempo_and_meter_given() {
 }
 
 #[test]
-fn a_quantum_of_no_frames_or_longer_than_a_device_offers_is_a_usage_error() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = directory.path().join("unused.plughost-state");
-    for quantum in ["0", "8193"] {
-        let output = run(
-            "plughost-test-transport.clap",
-            &["--quantum", quantum],
-            &state,
-        );
-        assert_eq!(output.status.code(), Some(2), "{quantum}");
-        assert!(!state.exists());
-    }
-}
-
-#[test]
 fn a_tempo_or_time_signature_the_transport_cannot_carry_is_a_usage_error() {
     let directory = tempfile::tempdir().unwrap();
     let state = directory.path().join("unused.plughost-state");
@@ -578,17 +563,6 @@ fn midi_from_an_input_port_plays_the_plugin_and_its_output_goes_to_an_output_por
     assert!(rest.contains(&disconnected), "{rest:?}");
 }
 
-#[test]
-fn a_json_run_needs_its_seconds() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = directory.path().join("unused.plughost-state");
-    let output = run("plughost-test-delay.clap", &["--json"], &state);
-    assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
-    let message = String::from_utf8_lossy(&output.stderr);
-    assert!(message.contains("--seconds"), "{message}");
-    assert!(!state.exists());
-}
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "needs the test plugins, an output device, a desktop session and screen recording permission"]

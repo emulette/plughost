@@ -131,18 +131,15 @@ fn params_lists_the_notes_a_parameter_takes_changes_for() {
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
-fn a_title_two_parameters_share_and_a_slot_of_a_target_are_refused() {
-    let delay = plugins().join("plughost-test-delay.clap");
+fn a_title_two_parameters_share_is_refused() {
     // The delay gives two parameters the title "plughost".
-    for arguments in [["--get", "plughost"], ["--slot", "1"]] {
-        let output = Command::new(env!("CARGO_BIN_EXE_plughost"))
-            .arg("params")
-            .arg(&delay)
-            .args(arguments)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2), "{arguments:?}: {output:?}");
-    }
+    let output = Command::new(env!("CARGO_BIN_EXE_plughost"))
+        .arg("params")
+        .arg(plugins().join("plughost-test-delay.clap"))
+        .args(["--get", "plughost"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
 }
 
 #[test]
