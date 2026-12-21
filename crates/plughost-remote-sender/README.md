@@ -102,8 +102,8 @@ CoreGraphics' private `CGVirtualDisplay` classes. It is made and dropped on the 
 the display goes away with it. A later macOS may change or remove those classes, which
 `VirtualDisplay::new` reports as `DisplayError::Unsupported`.
 
-Every virtual display made and removed adds ColorSync load until the Mac restarts. Make one per
-login and keep it: run a small process that holds it, as the example's
+Every virtual display made and removed adds to the ColorSync load above. Make one per login and
+keep it: run a small process that holds it, as the example's
 `plughost-remote-example-display` does, and restart the sender as often as needed while it holds
 the display. The sender finds it as a session display or by its identifier in
 `SenderConfig::displays`. On a Mac with no other display it becomes the main display, which the
@@ -157,17 +157,10 @@ sender.watch_displays(|| stopped.load(Ordering::Relaxed))?;
   key, the plugins sessions may load and the panel folder; every other field has the value the
   sender runs with by default. `RemoteSender::new` refuses an empty management key, and a
   `viewer_origins` entry of `*`.
-- `App` is the application's side:
-  - `load_state` gives the state a reference names;
-  - `store_state` keeps one;
-  - `open_preview` gives a session's first preview file from what the open request carried besides
-    the chain, as `OpenedPreview::new` makes it from a `PreviewAudio::new`, which refuses audio
-    without a channel, with channels of unequal length, at no rate, or that ends past its samples;
-  - `choose_file` plays another file through `RemoteSession::listen`;
-  - `ended` (optional) is told when a session ends, and why, as an `Ending`;
-  - `panel_folder` (optional) places or refuses a plugin's file panel.
-
-  State references are JSON values the application defines. The sender passes them through.
+- [`App`](https://docs.rs/plughost-remote-sender/0.5.2/plughost_remote_sender/trait.App.html)
+  is the application's side: it loads and stores the states sessions name, gives a session's
+  preview files, places a plugin's file panel and hears when a session ends. State references are
+  JSON values the application defines. The sender passes them through.
 - `RemoteSender::sweep` ends idle sessions and those whose helper failed; run it for as long as the
   sender serves. `close_all` ends every session when the application stops: viewers and
   `App::ended` are told the sender stopped, and each helper is asked to quit, and ended if it has
@@ -272,17 +265,13 @@ receiver can force TURN with `iceTransportPolicy: "relay"`, to test a relay.
 
 ## Troubleshooting
 
+The permissions and settings under [Preparing the Mac](#preparing-the-mac), the session displays
+and the network above answer most failures. Two more:
+
 | Symptom | Look at |
 | --- | --- |
-| The sender does not start: no session display | No active display besides the built-in and main ones. Plug in a dummy, hold a virtual display, or check `SenderConfig::displays` |
-| Opening answers 502 `START_FAILED` | The error it gives; Screen Recording for the sender's process |
 | The session opens but no picture comes, with a `VIDEO_NOT_STARTED` warning | The warning's detail, such as an H.264 encoder VideoToolbox did not make. A viewer that joins later gets the warning too; the sender tries again when the captured picture changes size or a viewer joins or asks for a key frame |
-| Moving the Mac's own mouse changes the editor | Accessibility for the process that starts the helper |
-| A plugin's load hangs | A permission prompt, such as Documents folder access, waiting at the Mac |
-| Viewers outside the network do not connect | An ICE provider with TURN; try `relay` to check the TURN server alone |
 | No sound | The page must be secure (HTTPS or localhost), and the sound starts only after a person's gesture |
-| The preview stutters | `ProcessType` `Interactive` under launchd |
-| ColorSync's CPU use climbs | Mode changes on a dummy or virtual display; restart the Mac |
 
 ## Wire
 
