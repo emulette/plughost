@@ -15,8 +15,6 @@ use plughost_core::{
 #[cfg(feature = "clap")]
 use plughost_formats::HostedPlugin;
 
-/// Loads a fixture's CLAP module.
-#[cfg(feature = "clap")]
 fn check(reference: PluginRef) {
     // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
     let mut plugin =
