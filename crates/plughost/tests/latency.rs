@@ -100,6 +100,10 @@ fn a_clap_restart_request_between_blocks_is_told_without_a_block() {
                 Instant::now() < deadline,
                 "the restart request was not told"
             );
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "polls until the deadline; nothing signals the change"
+            )]
             std::thread::sleep(Duration::from_millis(20));
         }
     };
@@ -140,6 +144,10 @@ fn a_clap_slot_is_not_prepared_again_while_another_asks_for_a_restart() {
             Instant::now() < deadline,
             "the restart request was not told"
         );
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "polls until the deadline; nothing signals the change"
+        )]
         std::thread::sleep(Duration::from_millis(20));
     }
     // The chain cannot be retimed for one slot while another no longer matches it, and it stays

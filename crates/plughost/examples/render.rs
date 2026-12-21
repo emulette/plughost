@@ -25,6 +25,7 @@ const JOBS: [u8; 3] = [48, 60, 72];
 
 macro_rules! out {
     ($($arg:tt)*) => {{
+        #[expect(clippy::disallowed_methods, reason = "the example's report is its output")]
         let _ = writeln!(std::io::stdout(), $($arg)*);
     }};
 }

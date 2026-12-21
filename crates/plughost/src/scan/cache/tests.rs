@@ -75,6 +75,10 @@ struct Paused<'a>(&'a Cache);
 impl Serialize for Paused<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let _ = self.0.serialize(serializer)?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the child process tells the test it is ready on its standard output"
+        )]
         let mut stdout = std::io::stdout().lock();
         writeln!(stdout, "{READY}").unwrap();
         stdout.flush().unwrap();

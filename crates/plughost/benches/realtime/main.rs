@@ -56,6 +56,7 @@ const POINTS: usize = 8;
 
 macro_rules! out {
     ($($arg:tt)*) => {{
+        #[expect(clippy::disallowed_methods, reason = "the benchmark's report is its output")]
         let _ = writeln!(std::io::stdout(), $($arg)*);
     }};
 }
@@ -235,6 +236,10 @@ fn barrier(hold: Duration) -> Result<(String, JoinHandle<bool>)> {
         if connection.read_exact(&mut signal).is_err() || signal != [1] {
             return false;
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the injected stall holds the quantum for its time"
+        )]
         thread::sleep(hold);
         connection.write_all(&[0]).is_ok()
     });
@@ -399,6 +404,10 @@ fn run(options: &Options) -> Result<()> {
             if callback.is_finished() {
                 break;
             }
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the benchmark samples the stream at its tick"
+            )]
             thread::sleep(Duration::from_millis(10));
             if options.control {
                 chain.set_parameter(0, GAIN, if tick % 2 == 0 { 0.5 } else { 1.0 })?;

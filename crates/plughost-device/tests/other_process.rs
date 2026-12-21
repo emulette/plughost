@@ -54,6 +54,10 @@ fn be_the_source(name: &str) {
         .unwrap()
         .create_virtual(name)
         .unwrap();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the child process tells the test it is ready on its standard output"
+    )]
     let mut stdout = std::io::stdout();
     writeln!(stdout, "{READY}").unwrap();
     stdout.flush().unwrap();

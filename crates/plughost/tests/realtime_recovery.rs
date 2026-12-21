@@ -166,6 +166,10 @@ fn crash_recovery(plugin: PluginRef) {
                 if output == PRIMING {
                     break;
                 }
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "paces the callbacks as an audio device does"
+                )]
                 thread::sleep(POLL);
             }
             played
@@ -252,6 +256,10 @@ fn recovery_keeps_counting_late_completions_from_the_old_helper_on() {
     }
     // Released after its deadline, the held quantum completes late.
     stall.wait_until_entered();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "holds the quantum past its deadline; the delay is the case"
+    )]
     thread::sleep(DEADLINE);
     drop(stall);
     wait_for(&chain, |status| status.late > 0);

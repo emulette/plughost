@@ -17,6 +17,7 @@ const USAGE: &str = "usage: scan <helper executable> <cache file> [directory... 
 
 macro_rules! out {
     ($($arg:tt)*) => {{
+        #[expect(clippy::disallowed_methods, reason = "the example's report is its output")]
         let _ = writeln!(std::io::stdout(), $($arg)*);
     }};
 }

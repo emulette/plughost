@@ -374,6 +374,10 @@ fn a_call_held_up_by_a_plugin_is_cancelled_from_another_thread() {
     let canceller = chain.canceller();
     let started = Instant::now();
     let cancelling = std::thread::spawn(move || {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the cancel comes while the chain works; the delay is the case"
+        )]
         std::thread::sleep(Duration::from_millis(200));
         canceller.cancel();
     });
@@ -410,6 +414,10 @@ fn a_start_held_up_by_a_plugin_is_cancelled_with_a_canceller_made_before() {
     // The helper usually loads the plugin by then; a cancel while it starts ends the start too.
     let cancel_soon = |canceller: ChainCanceller| {
         std::thread::spawn(move || {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the cancel comes while the helper starts; the delay is the case"
+            )]
             std::thread::sleep(Duration::from_secs(1));
             canceller.cancel();
         })

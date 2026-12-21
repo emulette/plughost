@@ -312,6 +312,10 @@ fn completions_after_their_deadline_are_counted_late() {
         )
         .unwrap();
     let (quantum, _, _) = take(&mut worker, 1, 1);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the quantum completes after the time it was given; the delay is the case"
+    )]
     std::thread::sleep(std::time::Duration::from_millis(1));
     worker
         .complete::<f32>(
@@ -351,8 +355,16 @@ fn completions_sum_their_times_and_keep_the_longest() {
                 &Events::new(),
             )
             .unwrap();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the quantum waits before it is taken; the delay is the case"
+        )]
         std::thread::sleep(std::time::Duration::from_millis(waiting));
         let (quantum, _, _) = take(&mut worker, 1, sequence);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the quantum completes after a pause; the delay is the case"
+        )]
         std::thread::sleep(std::time::Duration::from_millis(pause));
         worker
             .complete::<f32>(
@@ -444,6 +456,10 @@ fn a_quantum_the_worker_could_not_take_is_not_counted_late() {
             &Events::new(),
         )
         .unwrap();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the quantum completes after the time it was given; the delay is the case"
+    )]
     std::thread::sleep(std::time::Duration::from_millis(1));
     worker
         .fail(1, 1, None, None, FailureKind::Protocol)
@@ -661,6 +677,10 @@ fn the_doorbell_wakes_a_waiting_worker() {
             control.wait(last);
         }
     });
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "rings while the other thread waits; the delay puts it in its wait"
+    )]
     std::thread::sleep(std::time::Duration::from_millis(20));
     owner.control().ring();
     waiter.join().unwrap();

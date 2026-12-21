@@ -63,6 +63,10 @@ fn options() -> Result<Option<Options>> {
             "--write-pcm" => options.write_pcm = true,
             "--bench" => continue, // Cargo supplies this to custom benchmark harnesses.
             "--help" => {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the benchmark's usage is its output"
+                )]
                 writeln!(std::io::stdout(), "{USAGE}")?;
                 return Ok(None);
             }
@@ -188,12 +192,20 @@ fn run(options: Options) -> Result<()> {
     let cases = cases::matrix(options.seconds, &options.blocks);
     fs::create_dir_all(&options.output)?;
     let mut results = BufWriter::new(File::create(options.output.join("results.jsonl"))?);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the benchmark's progress is its output"
+    )]
     writeln!(
         std::io::stderr(),
         "Benchmark output: {}",
         options.output.display()
     )?;
     for (index, case) in cases.iter().copied().enumerate() {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the benchmark's progress is its output"
+        )]
         writeln!(
             std::io::stderr(),
             "[{}/{}] {:?}",
@@ -237,6 +249,10 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the benchmark's failure is its output"
+            )]
             let _ = writeln!(std::io::stderr(), "{}", errors::describe(&*error));
             ExitCode::FAILURE
         }

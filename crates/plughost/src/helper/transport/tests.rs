@@ -77,6 +77,10 @@ fn a_timeout_past_any_deadline_waits_for_the_message() {
         Ok(Request::Changes)
     ));
     let writer = std::thread::spawn(move || {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the answer comes while the reader waits; the delay is the case"
+        )]
         std::thread::sleep(Duration::from_millis(50));
         write_message(&mut peer, &Response::EditorOpen(true)).unwrap();
         peer
@@ -143,6 +147,7 @@ struct Slow(Stream);
 
 impl Read for Slow {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        #[expect(clippy::disallowed_methods, reason = "a slow reader is the case")]
         std::thread::sleep(Duration::from_micros(200));
         let length = buffer.len().min(16 * 1024);
         self.0.read(&mut buffer[..length])

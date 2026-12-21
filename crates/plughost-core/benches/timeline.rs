@@ -124,6 +124,10 @@ fn run(
     assert_eq!(samples, frames);
     assert_eq!(probe.frames, frames);
     assert_eq!([probe.automation_hash, audio_hash, event_hash], expected);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the benchmark's report is its output"
+    )]
     writeln!(
         std::io::stdout(),
         "{name} frames={frames} ramps={} points={} blocks={} ms={:.3} automation={:016x} audio={audio_hash:016x} events={event_hash:016x}",

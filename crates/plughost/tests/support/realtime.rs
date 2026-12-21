@@ -62,6 +62,10 @@ pub fn wait_for(chain: &Chain, done: impl Fn(&RealtimeStatus) -> bool) {
             return;
         }
         assert!(Instant::now() < deadline, "{status:?}");
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "polls until the deadline; nothing signals the change"
+        )]
         thread::sleep(POLL);
     }
 }

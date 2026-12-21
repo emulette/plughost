@@ -121,6 +121,10 @@ fn anonymous_slots_survive_the_child_process() {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                     assert!(Instant::now() < deadline);
                     assert!(child.0.try_wait().unwrap().is_none());
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "polls until the deadline; nothing signals the change"
+                    )]
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 Err(error) => panic!("{error}"),

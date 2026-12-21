@@ -150,6 +150,10 @@ fn unfocused_editor_leaves_the_front_application() {
         "the editor window never showed",
     );
     // Activation reaches Launch Services a while after the window shows.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "an activation shows a while after the window; an absence is seen only after a wait"
+    )]
     std::thread::sleep(QUIET);
     assert_ne!(frontmost(), Some(pid as i32));
     assert_eq!(frontmost(), front);
@@ -313,6 +317,10 @@ fn a_window_size_the_editor_refuses_returns_to_the_size_it_accepted() {
     );
     // Restored, the window is not offered the refused size again.
     let count = refused(&mut chain);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "an absence is seen only after a wait"
+    )]
     std::thread::sleep(QUIET);
     assert_eq!(refused(&mut chain), count);
     chain.close_editor(0).unwrap();
@@ -376,6 +384,10 @@ fn a_hidden_floating_editor_stays_hidden_when_the_chain_is_prepared_again() {
     // The synth cannot save its state, so preparing again reopens its editor in place. The window
     // server would list a window shown again a while later.
     chain.prepare_audio(&config).unwrap();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a window shown again is listed a while later; an absence is seen only after a wait"
+    )]
     std::thread::sleep(QUIET);
     expect(&mut chain, true, Some(false));
     chain.close_editor(0).unwrap();

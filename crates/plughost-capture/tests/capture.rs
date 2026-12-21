@@ -101,6 +101,10 @@ impl Frames {
         let deadline = Instant::now() + Duration::from_secs(5);
         while !self.0.lock().unwrap().iter().any(&mut check) {
             assert!(Instant::now() < deadline, "{what}");
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "polls until the deadline; nothing signals the change"
+            )]
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -154,6 +158,10 @@ fn start(chain: &Chain, region: Region, frames: &Frames) -> Capture {
         ) {
             Ok(capture) => return capture,
             Err(CaptureError::NoHelper) if Instant::now() < deadline => {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "retries until the deadline while the helper's window appears; nothing signals it"
+                )]
                 std::thread::sleep(Duration::from_millis(50));
             }
             Err(error) => panic!("the capture did not start: {error:?}"),
@@ -234,6 +242,10 @@ fn a_paused_capture_hands_over_no_frames_until_it_resumes() {
     // The paused capture's frame of the same paint comes within the frames its stream holds in
     // flight, as the other's did.
     let options = CaptureOptions::default();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "lets the frames the stream holds in flight arrive; nothing signals them"
+    )]
     std::thread::sleep(Duration::from_secs_f64(
         f64::from(options.queue_depth) / options.max_fps,
     ));
@@ -377,6 +389,10 @@ fn a_capture_dropped_in_its_own_callback_ends() {
         ) {
             Ok(capture) => break capture,
             Err(CaptureError::NoHelper) if Instant::now() < deadline => {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "retries until the deadline while the helper's window appears; nothing signals it"
+                )]
                 std::thread::sleep(Duration::from_millis(50));
             }
             Err(error) => panic!("the capture did not start: {error:?}"),
@@ -424,6 +440,10 @@ fn a_capture_of_an_editor_window_holds_that_window() {
         ) {
             Ok(capture) => break capture,
             Err(CaptureError::NoWindow) if Instant::now() < deadline => {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "retries until the deadline while the window appears; nothing signals it"
+                )]
                 std::thread::sleep(Duration::from_millis(50));
             }
             Err(error) => panic!("the capture did not start: {error:?}"),
@@ -460,6 +480,10 @@ fn a_capture_of_an_editor_window_follows_it_as_it_moves() {
         ) {
             Ok(capture) => break capture,
             Err(CaptureError::NoWindow) if Instant::now() < deadline => {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "retries until the deadline while the window appears; nothing signals it"
+                )]
                 std::thread::sleep(Duration::from_millis(50));
             }
             Err(error) => panic!("the capture did not start: {error:?}"),

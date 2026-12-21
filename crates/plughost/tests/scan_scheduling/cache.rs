@@ -75,6 +75,10 @@ fn wait(path: &Path) -> u32 {
             Instant::now() < until,
             "helper did not reach its controlled gate"
         );
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "polls until the deadline; nothing signals the change"
+        )]
         thread::sleep(Duration::from_millis(5));
     }
 }

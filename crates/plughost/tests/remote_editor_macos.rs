@@ -1006,6 +1006,10 @@ fn a_plugin_showing_activating_or_running_a_dialog_leaves_the_helper_behind() {
     let pid = chain.helper_monitor().process_id() as i32;
     let behind = |what: &str| {
         // Activation takes effect a while later.
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "an activation takes effect a while later; an absence is seen only after a wait"
+        )]
         std::thread::sleep(QUIET);
         assert_ne!(
             frontmost(),
@@ -1885,6 +1889,10 @@ fn host_waits_in_requests_run_no_panel_handler() {
     let started = Instant::now();
     // The answer comes while the save waits.
     let answering = std::thread::spawn(move || {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the answer comes while the save waits; the delay is the case"
+        )]
         std::thread::sleep(Duration::from_millis(30));
         answer(&sender, panel, Some(vec![scratch("a.fxp")]));
     });
@@ -1938,6 +1946,10 @@ fn the_machines_mouse_over_the_region_does_not_reach_the_editor() {
     }
     move_machine_cursor(back_x, back_y);
     // The helper's event loop would have taken the moves a while after the cursor made them.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the event loop takes the moves a while later; an absence is seen only after a wait"
+    )]
     std::thread::sleep(QUIET);
     assert_eq!(
         (

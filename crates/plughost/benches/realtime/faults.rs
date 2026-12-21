@@ -183,6 +183,10 @@ impl Faults<'_> {
         let mut injected = None;
         let mut profile = 1;
         while !callback.is_finished() {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the benchmark samples the stream at its tick"
+            )]
             thread::sleep(TICK);
             let ending = started.elapsed() >= seconds;
             let status = chain.realtime_status().unwrap_or_default();
@@ -349,6 +353,10 @@ impl Faults<'_> {
             }
             // This also releases the ring the endpoint left after a recovery.
             chain.realtime_status();
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the benchmark paces its status reads"
+            )]
             thread::sleep(Duration::from_millis(1));
         }
         Ok(())

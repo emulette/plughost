@@ -63,6 +63,10 @@ pub fn move_machine_cursor(x: f64, y: f64) {
             Instant::now() < deadline,
             "the machine's cursor did not move: the tests need accessibility access"
         );
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "polls until the deadline; nothing signals the change"
+        )]
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -196,6 +200,10 @@ pub fn wait(chain: &mut Chain, mut check: impl FnMut(&mut Chain) -> bool, what: 
             "{what}; windows {:?}",
             windows(pid)
         );
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "polls until the deadline; nothing signals the change"
+        )]
         std::thread::sleep(Duration::from_millis(20));
     }
 }

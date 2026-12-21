@@ -522,6 +522,10 @@ fn the_completion_times_count_the_quanta_the_callback_missed() {
     );
     // Held past its deadline and past the longest completion of the quanta the callback played.
     let before = chain.realtime_status().unwrap();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "holds the quantum past its deadline; the delay is the case"
+    )]
     thread::sleep(before.longest_completion.max(DEADLINE));
     let held = submitted.elapsed();
     drop(stall);
@@ -630,6 +634,10 @@ fn a_stalled_plugin_misses_overflows_and_recovers_after_a_restart() {
     // A busy runner can complete a quantum before the stall past its deadline too.
     let late_before = chain.realtime_status().unwrap().late;
     // Released once the last of them is past its deadline.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "holds the quanta past their deadline; the delay is the case"
+    )]
     thread::sleep(DEADLINE);
     drop(stall);
     // The helper completes the three quanta it holds, each past its deadline.
@@ -692,6 +700,10 @@ fn a_slow_state_save_does_not_hold_up_the_endpoint() {
     let mut missed = 0;
     for index in 2.. {
         assert!(Instant::now() < deadline, "callback {index}");
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "paces the callbacks as an audio device does"
+        )]
         thread::sleep(PACE);
         match serve(&mut endpoint, &sine(index)).0 {
             RealtimeOutput::Processed if index > 2 => break,

@@ -24,6 +24,7 @@ const RATE: f64 = 48_000.0;
 
 macro_rules! out {
     ($($arg:tt)*) => {{
+        #[expect(clippy::disallowed_methods, reason = "the benchmark's report is its output")]
         let _ = writeln!(std::io::stdout(), $($arg)*);
     }};
 }

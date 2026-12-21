@@ -63,6 +63,10 @@ fn callback(
 
 /// One callback while another thread holds the chain in a call, after the pace.
 fn paced(endpoint: &mut RealtimeEndpoint, input: &Stereo) -> (RealtimeOutput, Stereo) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "paces the callbacks as an audio device does"
+    )]
     thread::sleep(PACE);
     let (played, output, _) = serve(endpoint, input, &[], &Events::new());
     (played, output)
@@ -402,6 +406,10 @@ fn a_resync_after_an_overflow_plays_the_offline_output_without_a_stop() {
         serve(&mut endpoint, &sine(index), &[], &Events::new());
     }
     // Released once the last quantum it holds is past its deadline.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "holds the quanta past their deadline; the delay is the case"
+    )]
     thread::sleep(DEADLINE);
     drop(stall);
     wait_for(&chain, |status| status.late >= 3);

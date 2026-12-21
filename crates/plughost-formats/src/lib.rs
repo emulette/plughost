@@ -56,7 +56,8 @@ mod parameter_values;
 pub mod preset;
 #[cfg(feature = "clap")]
 mod state_stream;
-#[cfg(all(test, any(feature = "clap", all(feature = "au", target_os = "macos"))))]
+#[cfg(test)]
+#[cfg(any(feature = "clap", all(feature = "au", target_os = "macos")))]
 mod timing_tests;
 #[cfg(any(
     feature = "vst3",

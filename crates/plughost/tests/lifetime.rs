@@ -76,6 +76,10 @@ fn pid(path: &Path) -> u32 {
             "missing process marker: {}",
             path.display()
         );
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "polls until the deadline; nothing signals the change"
+        )]
         thread::sleep(Duration::from_millis(5));
     }
 }
@@ -137,6 +141,10 @@ fn assert_stopped(ids: &[u32]) {
             }
             panic!("owned process tree outlived its owner: {ids:?}");
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "polls until the deadline; nothing signals the change"
+        )]
         thread::sleep(Duration::from_millis(10));
     }
 }
@@ -152,6 +160,10 @@ fn wait(child: &mut Child) -> std::process::ExitStatus {
             child.wait().unwrap();
             panic!("parent did not finish");
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "polls until the deadline; nothing signals the change"
+        )]
         thread::sleep(Duration::from_millis(5));
     }
 }

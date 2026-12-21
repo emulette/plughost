@@ -31,6 +31,7 @@ const HANG_AFTER: Duration = Duration::from_millis(500);
 
 macro_rules! out {
     ($($arg:tt)*) => {{
+        #[expect(clippy::disallowed_methods, reason = "the example's report is its output")]
         let _ = writeln!(std::io::stdout(), $($arg)*);
     }};
 }
@@ -244,6 +245,10 @@ fn run(
             // A helper still processing what was submitted may be held up in a plugin, which
             // would hold up the resynchronization until the control timeout: the next check
             // recovers that one.
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the example lets a held-up helper finish before it checks"
+            )]
             std::thread::sleep(HANG_AFTER / 10);
             let status = chain.realtime_status();
             if let Some(status) = status.filter(|status| status.resync && status.stalled.is_zero())

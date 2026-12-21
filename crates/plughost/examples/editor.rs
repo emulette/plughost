@@ -21,6 +21,7 @@ const BLOCK: usize = 1024;
 
 macro_rules! out {
     ($($arg:tt)*) => {{
+        #[expect(clippy::disallowed_methods, reason = "the example's report is its output")]
         let _ = writeln!(std::io::stdout(), $($arg)*);
     }};
 }
@@ -166,6 +167,10 @@ fn run(helper: &Path, target: &Path, index: usize) -> Result<bool, Error> {
                 break;
             }
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the example checks the editor at a pace"
+        )]
         std::thread::sleep(Duration::from_millis(5));
     }
 

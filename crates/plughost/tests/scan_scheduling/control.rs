@@ -27,6 +27,10 @@ fn started(path: &Path) -> u32 {
             "helper never reached {}",
             path.display()
         );
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "polls until the deadline; nothing signals the change"
+        )]
         thread::sleep(Duration::from_millis(5));
     }
 }

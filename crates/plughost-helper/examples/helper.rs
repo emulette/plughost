@@ -13,6 +13,10 @@ fn main() -> std::process::ExitCode {
     #[cfg(feature = "realtime-audit")]
     {
         use std::io::Write;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the example reports the audit on standard error"
+        )]
         let _ = writeln!(
             std::io::stderr(),
             "plughost helper: {}",

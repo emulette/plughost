@@ -136,6 +136,10 @@ fn peer(name: &str, token: u64) {
                         Instant::now() < deadline,
                         "completion gate was never released"
                     );
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "polls until the deadline; nothing signals the change"
+                    )]
                     thread::sleep(Duration::from_millis(5));
                 }
                 write.write(&Response::ModuleLoaded).unwrap();
@@ -235,6 +239,10 @@ fn scheduling(jobs: Option<usize>) {
                 "{} was never reached",
                 path.display()
             );
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "polls until the deadline; nothing signals the change"
+            )]
             thread::sleep(Duration::from_millis(5));
         }
     };

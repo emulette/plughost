@@ -122,6 +122,10 @@ fn peer(name: &str, token: u64) {
                 memory = Some(unsafe { receiver.receive(descriptor, handle) }.unwrap());
                 preparations += 1;
                 if preparations == 2 && fault == "reprepare-timeout" {
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "the fake helper answers past the timeout; the delay is the case"
+                    )]
                     std::thread::sleep(Duration::from_millis(300));
                 }
                 let AudioSamples::F32(storage) = descriptor.config.input_storage().unwrap() else {
@@ -193,6 +197,10 @@ fn peer(name: &str, token: u64) {
             }
             Request::Reset => {
                 if fault == "reset-timeout" {
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "the fake helper answers past the timeout; the delay is the case"
+                    )]
                     std::thread::sleep(Duration::from_millis(300));
                 }
                 if write
