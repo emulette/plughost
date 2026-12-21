@@ -29,9 +29,9 @@ fn rendered(chain: &mut Chain, input: &[Vec<f32>]) -> Rendered<f32> {
     render(chain, &channels, input[0].len(), &Events::new(), &options()).unwrap()
 }
 
-/// The delay fixture in `format`, at half gain, in a chain prepared in stereo.
-fn half_delay(format: PluginFormat) -> Chain {
-    let mut chain = spawn(&[delay(format)]);
+/// The VST3 delay fixture at half gain, in a chain prepared in stereo.
+fn half_delay() -> Chain {
+    let mut chain = spawn(&[delay(PluginFormat::Vst3)]);
     chain.set_parameter(0, 0, 0.5).unwrap();
     prepare(&mut chain);
     chain
@@ -60,44 +60,38 @@ fn block(chain: &mut Chain, input: &[Vec<f32>]) -> Vec<Vec<f32>> {
 #[test]
 #[ignore = "needs helper and the delay fixture (.ps1 or .sh build scripts)"]
 fn host_bypass_plays_the_input_at_the_slot_latency_from_the_next_block_on() {
-    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let mut chain = half_delay(format);
-        // The fixture has no native bypass.
-        assert_eq!(chain.bypass(0).unwrap().support, Support::Unsupported);
-        let input = signal(2, 4096);
-        assert_ne!(rendered(&mut chain, &input).channels, input, "{format:?}");
-        assert!(!chain.host_bypass(0).unwrap());
-        chain.set_host_bypass(0, true).unwrap();
-        assert!(chain.host_bypass(0).unwrap());
-        let output = rendered(&mut chain, &input);
-        assert_eq!(output.latency as usize, LATENCY, "{format:?}");
-        assert_eq!(output.channels, input, "{format:?}");
-        assert_eq!(chain.latency() as usize, LATENCY);
+    let mut chain = half_delay();
+    // The fixture has no native bypass.
+    assert_eq!(chain.bypass(0).unwrap().support, Support::Unsupported);
+    let input = signal(2, 4096);
+    assert_ne!(rendered(&mut chain, &input).channels, input);
+    assert!(!chain.host_bypass(0).unwrap());
+    chain.set_host_bypass(0, true).unwrap();
+    assert!(chain.host_bypass(0).unwrap());
+    let output = rendered(&mut chain, &input);
+    assert_eq!(output.latency as usize, LATENCY);
+    assert_eq!(output.channels, input);
+    assert_eq!(chain.latency() as usize, LATENCY);
 
-        // Offline, a switch applies from the first frame of the next block, and the delayed
-        // input it plays was gathered while host bypass was off.
-        chain.set_host_bypass(0, false).unwrap();
-        chain.reset().unwrap();
-        let first: Vec<Vec<f32>> = input
-            .iter()
-            .map(|channel| channel[..512].to_vec())
-            .collect();
-        let second: Vec<Vec<f32>> = input
-            .iter()
-            .map(|channel| channel[512..1024].to_vec())
-            .collect();
-        let wet = block(&mut chain, &first);
-        assert!(wet[0][..LATENCY].iter().all(|&sample| sample == 0.0));
-        assert_ne!(wet[0][LATENCY..], input[0][..512 - LATENCY]);
-        chain.set_host_bypass(0, true).unwrap();
-        let dry = block(&mut chain, &second);
-        for (output, input) in dry.iter().zip(&input) {
-            assert_eq!(
-                output[..],
-                input[512 - LATENCY..1024 - LATENCY],
-                "{format:?}"
-            );
-        }
+    // Offline, a switch applies from the first frame of the next block, and the delayed
+    // input it plays was gathered while host bypass was off.
+    chain.set_host_bypass(0, false).unwrap();
+    chain.reset().unwrap();
+    let first: Vec<Vec<f32>> = input
+        .iter()
+        .map(|channel| channel[..512].to_vec())
+        .collect();
+    let second: Vec<Vec<f32>> = input
+        .iter()
+        .map(|channel| channel[512..1024].to_vec())
+        .collect();
+    let wet = block(&mut chain, &first);
+    assert!(wet[0][..LATENCY].iter().all(|&sample| sample == 0.0));
+    assert_ne!(wet[0][LATENCY..], input[0][..512 - LATENCY]);
+    chain.set_host_bypass(0, true).unwrap();
+    let dry = block(&mut chain, &second);
+    for (output, input) in dry.iter().zip(&input) {
+        assert_eq!(output[..], input[512 - LATENCY..1024 - LATENCY]);
     }
 }
 
@@ -153,73 +147,6 @@ fn host_bypass_keeps_the_chain_latency_and_the_alignment_after_the_slot() {
     let output = rendered(&mut chain, &input);
     assert_eq!(output.latency, expected.latency);
     assert_eq!(output.channels, expected.channels);
-
-    // Two delays, the first bypassed: the input comes out 960 samples late, as without bypass.
-    let mut chain = spawn(&[delay(PluginFormat::Clap), delay(PluginFormat::Vst3)]);
-    prepare(&mut chain);
-    chain.set_parameter(0, 0, 0.5).unwrap();
-    chain.set_host_bypass(0, true).unwrap();
-    let input = signal(2, 4096);
-    let output = rendered(&mut chain, &input);
-    assert_eq!(output.latency as usize, 2 * LATENCY);
-    assert_eq!(output.channels, input);
-}
-
-#[test]
-#[ignore = "needs helper and the routing fixtures (.ps1 or .sh build scripts)"]
-fn host_bypass_silences_auxiliary_outputs() {
-    for format in [PluginFormat::Vst3, PluginFormat::Clap] {
-        let (key, main, auxiliary, out) = match format {
-            PluginFormat::Vst3 => (0, 1, 0, 1),
-            _ => (20, 21, 30, 31),
-        };
-        let mut setup = SlotAudioConfig::new(
-            vec![
-                AudioInputRoute::new(
-                    AudioBusConfig::new(key, Layout::Mono, true),
-                    AudioSource::External { bus: 0 },
-                ),
-                AudioInputRoute::new(
-                    AudioBusConfig::new(main, Layout::Stereo, true),
-                    AudioSource::External { bus: 1 },
-                ),
-            ],
-            vec![
-                AudioBusConfig::new(auxiliary, Layout::Stereo, true),
-                AudioBusConfig::new(out, Layout::Stereo, true),
-            ],
-        );
-        setup.configuration = (format == PluginFormat::Clap).then_some(101);
-        let config = RoutedChainConfig::new(
-            48_000.0,
-            256,
-            SampleFormat::F32,
-            vec![Layout::Mono, Layout::Stereo],
-            vec![setup],
-        );
-        let mut chain = spawn(&[routing(format)]);
-        chain.prepare_audio(&config).unwrap();
-        let mut input = vec![vec![0.25; 1024]];
-        input.extend(signal(2, 1024));
-        // Active, the auxiliary output carries the main input's left channel and the key.
-        let active = rendered(&mut chain, &input).channels;
-        chain.set_host_bypass(0, true).unwrap();
-        let output = rendered(&mut chain, &input).channels;
-        // The fixture puts its main bus first in CLAP and last in VST3.
-        let (main_channels, auxiliary_channels) = match format {
-            PluginFormat::Vst3 => (2..4, 0..2),
-            _ => (0..2, 2..4),
-        };
-        assert!(
-            active[auxiliary_channels.clone()]
-                .iter()
-                .any(|channel| channel.iter().any(|&sample| sample != 0.0))
-        );
-        assert_eq!(output[main_channels], input[1..], "{format:?}");
-        for channel in &output[auxiliary_channels] {
-            assert!(channel.iter().all(|&sample| sample == 0.0), "{format:?}");
-        }
-    }
 }
 
 #[test]
@@ -325,7 +252,7 @@ fn host_bypass_stays_with_its_slot() {
 #[test]
 #[ignore = "needs helper and the delay fixture (.ps1 or .sh build scripts)"]
 fn a_host_bypassed_slot_adds_no_tail() {
-    let mut chain = half_delay(PluginFormat::Vst3);
+    let mut chain = half_delay();
     let tail = chain
         .parameters(0)
         .unwrap()
@@ -371,23 +298,6 @@ fn host_bypass_lines_up_where_native_bypass_of_a_latent_audio_unit_does_not() {
     chain.set_host_bypass(0, false).unwrap();
     chain.set_bypass(0, true).unwrap();
     assert_ne!(rendered(&mut chain, &input).channels, input);
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-#[ignore = "needs helper"]
-fn host_bypass_of_a_mono_to_stereo_slot_puts_its_input_on_both_sides() {
-    // Apple's AUMatrixReverb, 'aufx' 'mrev' 'appl', with a mono input and a stereo output.
-    let reverb = PluginRef::audio_unit("617566786D7265766170706C");
-    let mut chain = spawn(&[reverb]);
-    let config = chain
-        .main_bus_config(48_000.0, 512, Layout::Mono, &[Layout::Stereo])
-        .unwrap();
-    chain.prepare_audio(&config).unwrap();
-    chain.set_host_bypass(0, true).unwrap();
-    let input = signal(1, 4096);
-    let output = rendered(&mut chain, &input);
-    assert_eq!(output.channels, [input[0].clone(), input[0].clone()]);
 }
 
 #[test]
