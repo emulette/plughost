@@ -1,19 +1,16 @@
 #![cfg(feature = "clap")]
+
+mod support;
+
 use plughost_core::{FailureKind, HostIdentity, PresetDiscoveryTarget, PresetLocation};
 use plughost_formats::HostedPlugin;
 use plughost_formats::clap::{self, Plugin};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-/// Loads a fixture's CLAP module.
-fn entry(bundle: &std::path::Path) -> plughost_formats::clap::Entry {
-    // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
-    unsafe { plughost_formats::clap::Entry::load(bundle) }.unwrap()
-}
 const CLASS: &str = "com.studio.plughost.test-presets";
 const PROVIDER: &str = "com.studio.plughost.presets";
 fn bundle() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins/plughost-test-presets.clap")
+    support::test_plugin("plughost-test-presets.clap")
 }
 fn target(location: PresetLocation) -> PresetDiscoveryTarget {
     PresetDiscoveryTarget::new(PROVIDER, location)
@@ -22,7 +19,7 @@ fn target(location: PresetLocation) -> PresetDiscoveryTarget {
 #[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
 fn provider_declarations_and_metadata_preserve_native_load_identity() {
     let identity = HostIdentity::default();
-    let providers = clap::preset_providers(&entry(&bundle()), &identity).unwrap();
+    let providers = clap::preset_providers(&support::clap_entry(&bundle()), &identity).unwrap();
     assert_eq!(providers.len(), 1);
     let provider = &providers[0];
     assert_eq!(provider.id, PROVIDER);
@@ -30,7 +27,7 @@ fn provider_declarations_and_metadata_preserve_native_load_identity() {
     assert_eq!(provider.file_types[0].extension.as_deref(), Some("phcp"));
     assert_eq!(provider.locations[0].location, PresetLocation::Plugin);
     let discovery = clap::discover_presets(
-        &entry(&bundle()),
+        &support::clap_entry(&bundle()),
         &identity,
         &target(PresetLocation::Plugin),
     )
@@ -45,7 +42,7 @@ fn provider_declarations_and_metadata_preserve_native_load_identity() {
     assert_eq!(presets[0].plugin_ids[0].id, CLASS);
     assert_eq!(presets[0].creators, ["plughost"]);
     assert_eq!(presets[0].features, ["Test"]);
-    let mut plugin = Plugin::new(&entry(&bundle()), CLASS, &identity).unwrap();
+    let mut plugin = Plugin::new(&support::clap_entry(&bundle()), CLASS, &identity).unwrap();
     for (preset, gain) in presets.iter().zip([0.5f32, 0.25]) {
         plugin
             .load_discovered_preset(&PresetLocation::Plugin, preset.load_key.as_deref())
@@ -75,7 +72,7 @@ fn crawl_lists_declared_and_refused_files() {
         std::fs::write(root.join(file), []).unwrap();
     }
     let discovery = clap::discover_presets(
-        &entry(&bundle()),
+        &support::clap_entry(&bundle()),
         &HostIdentity::default(),
         &target(PresetLocation::File {
             path: root.to_owned(),
@@ -121,7 +118,7 @@ fn malformed_and_failed_provider_results_do_not_return_partial_metadata() {
         };
         assert_eq!(
             clap::discover_presets(
-                &entry(&bundle()),
+                &support::clap_entry(&bundle()),
                 &HostIdentity::default(),
                 &target(location)
             )
@@ -134,7 +131,12 @@ fn malformed_and_failed_provider_results_do_not_return_partial_metadata() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
 fn load_observes_return_status_and_error_callbacks() {
-    let mut plugin = Plugin::new(&entry(&bundle()), CLASS, &HostIdentity::default()).unwrap();
+    let mut plugin = Plugin::new(
+        &support::clap_entry(&bundle()),
+        CLASS,
+        &HostIdentity::default(),
+    )
+    .unwrap();
     for key in ["fail", "callback-error"] {
         assert_eq!(
             plugin
@@ -168,7 +170,7 @@ fn load_observes_return_status_and_error_callbacks() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
 fn invalid_discovery_input_is_rejected_before_a_provider_runs() {
-    let entry = entry(&bundle());
+    let entry = support::clap_entry(&bundle());
     assert_eq!(
         clap::discover_presets(
             &entry,

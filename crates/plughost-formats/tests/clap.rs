@@ -6,8 +6,9 @@
 //! The tests share one module and run one at a time, each from a single thread, as a host's owning
 //! thread would.
 
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+mod support;
+
+use std::path::PathBuf;
 
 use plughost_core::{
     Event, Events, FailureKind, InputError, Layout, PluginKind, ProcessConfig, SampleFormat,
@@ -15,12 +16,6 @@ use plughost_core::{
 };
 use plughost_formats::clap::Plugin;
 use plughost_formats::{BlockProcessor, HostedPlugin};
-
-/// Loads a fixture's CLAP module.
-fn entry(bundle: &std::path::Path) -> plughost_formats::clap::Entry {
-    // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
-    unsafe { plughost_formats::clap::Entry::load(bundle) }.unwrap()
-}
 
 const CLASS: &str = "com.studio.plughost.test-delay.79000001";
 const SYNTH: &str = "com.studio.plughost.test-synth";
@@ -36,26 +31,17 @@ const SAVED_CONTEXT: u64 = 11;
 const BLOCK: usize = 512;
 const RATES: [f64; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
 
-fn serial() -> MutexGuard<'static, ()> {
-    static SERIAL: Mutex<()> = Mutex::new(());
-    SERIAL
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
 fn bundle() -> PathBuf {
     test_plugin("plughost-test-delay")
 }
 
 fn test_plugin(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins")
-        .join(format!("{name}.clap"))
+    support::test_plugin(&format!("{name}.clap"))
 }
 
 fn plugin() -> Plugin {
     Plugin::new(
-        &entry(&bundle()),
+        &support::clap_entry(&bundle()),
         CLASS,
         &plughost_core::HostIdentity::default(),
     )
@@ -65,7 +51,7 @@ fn plugin() -> Plugin {
 #[test]
 #[ignore = "needs delay CLAP fixture"]
 fn render_preflight_rejects_unprepared_and_late_invalid_ports() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin();
     let input = [1.0f32; 32];
     let options =
@@ -105,7 +91,7 @@ fn render_preflight_rejects_unprepared_and_late_invalid_ports() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
 fn unhandled_gui_requests_are_rejected_through_native_callbacks() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin();
     // This fixture has no GUI; it records the host callback results as read-only parameters.
     assert_eq!(
@@ -123,7 +109,7 @@ fn unhandled_gui_requests_are_rejected_through_native_callbacks() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
 fn native_logs_can_be_drained_without_an_application_callback() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin();
     let initial = plugin.take_diagnostics();
     assert!(!initial.records.is_empty());
@@ -157,7 +143,7 @@ fn native_logs_can_be_drained_without_an_application_callback() {
 
 fn synth() -> Plugin {
     let mut synth = Plugin::new(
-        &entry(&test_plugin("plughost-test-synth")),
+        &support::clap_entry(&test_plugin("plughost-test-synth")),
         SYNTH,
         &plughost_core::HostIdentity::default(),
     )
@@ -204,7 +190,7 @@ fn config(sample_rate: f64) -> ProcessConfig {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn invalid_parameter_edits_preserve_pending_value_and_state() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin();
     plugin.prepare(&config(48_000.0)).unwrap();
     plugin.set_parameter(GAIN, 0.25).unwrap();
@@ -331,7 +317,7 @@ fn parameter_value(plugin: &mut Plugin, id: u64) -> f64 {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_plugin_without_selectable_configurations_lists_none() {
-    let _serial = serial();
+    let _serial = support::serial();
     // The delay fixture has no audio-ports-config extension.
     assert_eq!(plugin().audio_configurations().unwrap(), Vec::new());
 }
@@ -339,7 +325,7 @@ fn a_plugin_without_selectable_configurations_lists_none() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn reset_before_preparation_succeeds_as_in_the_other_formats() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin();
     plugin.reset().unwrap();
     plugin.prepare(&config(48_000.0)).unwrap();
@@ -349,11 +335,8 @@ fn reset_before_preparation_succeeds_as_in_the_other_formats() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn classes_are_listed_with_their_plugin_ids() {
-    let _serial = serial();
-    // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
-    let classes = unsafe { plughost_formats::clap::Entry::load(&bundle()) }
-        .and_then(|entry| entry.classes())
-        .unwrap();
+    let _serial = support::serial();
+    let classes = support::clap_entry(&bundle()).classes().unwrap();
     assert_eq!(classes.len(), 1);
     assert_eq!(classes[0].id.class_id().as_str(), CLASS);
     assert_eq!(classes[0].name, "plughost test delay");
@@ -363,7 +346,7 @@ fn classes_are_listed_with_their_plugin_ids() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn latency_is_read_for_the_prepared_sample_rate() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin();
     for rate in RATES {
         plugin.prepare(&config(rate)).unwrap();
@@ -385,7 +368,7 @@ fn latency_is_read_for_the_prepared_sample_rate() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn values_read_right_after_an_edit_include_it() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin();
     plugin.set_parameter(GAIN, 0.25).unwrap();
     assert_eq!(parameter_value(&mut plugin, GAIN), 0.25);
@@ -397,7 +380,7 @@ fn values_read_right_after_an_edit_include_it() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn edits_reach_the_next_block() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin();
     plugin.prepare(&config(48_000.0)).unwrap();
     plugin.set_parameter(GAIN, 0.5).unwrap();
@@ -409,7 +392,7 @@ fn edits_reach_the_next_block() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn edit_saved_right_after_it_is_made_survives_in_a_fresh_instance() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut original = plugin();
     original.prepare(&config(48_000.0)).unwrap();
     // As an editor does: the edit is made and saved with no audio in between.
@@ -432,7 +415,7 @@ fn edit_saved_right_after_it_is_made_survives_in_a_fresh_instance() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn reset_keeps_the_state_and_clears_internal_audio() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin();
     plugin.prepare(&config(48_000.0)).unwrap();
     plugin.set_parameter(GAIN, 0.5).unwrap();
@@ -446,7 +429,7 @@ fn reset_keeps_the_state_and_clears_internal_audio() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn reset_without_state_extension_stops_notes_and_keeps_controls() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut synth = synth();
     play(
         &mut synth,
@@ -473,9 +456,9 @@ fn reset_without_state_extension_stops_notes_and_keeps_controls() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_plugin_without_state_contexts_saves_project_state_and_refuses_the_others() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = Plugin::new(
-        &entry(&test_plugin("plughost-test-noop-reset")),
+        &support::clap_entry(&test_plugin("plughost-test-noop-reset")),
         "com.studio.plughost.test-delay.79000006",
         &plughost_core::HostIdentity::default(),
     )
@@ -502,7 +485,7 @@ fn a_plugin_without_state_contexts_saves_project_state_and_refuses_the_others() 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn layouts_the_plugin_refuses_are_errors() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mono = {
         let mut value = config(48_000.0);
         value.input = Layout::Mono;
@@ -518,19 +501,17 @@ fn layouts_the_plugin_refuses_are_errors() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn instruments_are_listed_as_instruments() {
-    let _serial = serial();
-    // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
-    let classes =
-        unsafe { plughost_formats::clap::Entry::load(&test_plugin("plughost-test-synth")) }
-            .and_then(|entry| entry.classes())
-            .unwrap();
+    let _serial = support::serial();
+    let classes = support::clap_entry(&test_plugin("plughost-test-synth"))
+        .classes()
+        .unwrap();
     assert_eq!(classes[0].kind, PluginKind::Instrument);
 }
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn notes_start_and_stop_at_their_sample_offsets() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut synth = synth();
     let output = play(
         &mut synth,
@@ -549,7 +530,7 @@ fn notes_start_and_stop_at_their_sample_offsets() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn other_midi_messages_reach_a_port_that_takes_midi() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut synth = synth();
     let output = play(
         &mut synth,
@@ -564,7 +545,7 @@ fn other_midi_messages_reach_a_port_that_takes_midi() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn edits_use_the_current_parameter_range() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin();
     plugin.set_parameter(RANGE, 1.0).unwrap();
     // Saving delivers the edit; the inactive plugin doubles the gain range and rescans.
@@ -581,7 +562,7 @@ fn edits_use_the_current_parameter_range() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn stepped_host_edits_reach_the_plugin_as_whole_values() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin();
     plugin.prepare(&config(48_000.0)).unwrap();
     // The tail parameter is stepped over [0, 32]; 0.3 of its range is 9.6.
@@ -596,7 +577,7 @@ fn stepped_host_edits_reach_the_plugin_as_whole_values() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn a_tail_change_the_plugin_announces_is_recorded() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin();
     plugin.prepare(&config(48_000.0)).unwrap();
     let _ = plugin.take_parameter_events();
@@ -613,7 +594,7 @@ fn a_tail_change_the_plugin_announces_is_recorded() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn a_restart_requested_while_processing_keeps_the_block_and_fails_the_next() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin();
     let config = config(48_000.0);
     plugin.prepare(&config).unwrap();
@@ -666,7 +647,7 @@ fn a_restart_requested_while_processing_keeps_the_block_and_fails_the_next() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn values_past_the_range_are_clamped_and_those_not_finite_are_absent() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin();
     let saved = plugin.save_state(StatePurpose::Project).unwrap();
     // The test delay's state is its gain, whose range is 0 to 1.
@@ -686,7 +667,7 @@ fn values_past_the_range_are_clamped_and_those_not_finite_are_absent() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_timer_removed_by_another_timer_is_not_called() {
-    let _serial = serial();
+    let _serial = support::serial();
     // The fixture's first timer removes its second one; it reports calls of each, normalized
     // over a range of a million.
     const TIMER_CALLS: u64 = 16;
@@ -694,7 +675,7 @@ fn a_timer_removed_by_another_timer_is_not_called() {
     const CALLS: f64 = 1_000_000.0;
     let bundle = test_plugin("plughost-test-timers");
     let mut plugin = Plugin::new(
-        &entry(&bundle),
+        &support::clap_entry(&bundle),
         "com.studio.plughost.test-delay.7900000d",
         &plughost_core::HostIdentity::default(),
     )
@@ -715,14 +696,14 @@ fn a_timer_removed_by_another_timer_is_not_called() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn timer_calls_off_the_main_thread_are_refused_and_reported() {
-    let _serial = serial();
+    let _serial = support::serial();
     // As it is created, the fixture registers and unregisters a timer from another thread; it
     // reports how many of the two calls the host accepted.
     const ACCEPTED_OFF_MAIN_THREAD: u64 = 18;
     // The fixture logs this, at each severity, as it is created.
     const FIXTURE_LOG: &str = "fixture initialized";
     let mut plugin = Plugin::new(
-        &entry(&test_plugin("plughost-test-timers")),
+        &support::clap_entry(&test_plugin("plughost-test-timers")),
         "com.studio.plughost.test-delay.7900000d",
         &plughost_core::HostIdentity::default(),
     )
@@ -743,10 +724,10 @@ fn timer_calls_off_the_main_thread_are_refused_and_reported() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn blocks_that_break_their_process_status_are_reported_as_misbehaving() {
-    let _serial = serial();
+    let _serial = support::serial();
     let bundle = test_plugin("plughost-test-sleepwalk");
     let mut plugin = Plugin::new(
-        &entry(&bundle),
+        &support::clap_entry(&bundle),
         "com.studio.plughost.test-delay.79000031",
         &plughost_core::HostIdentity::default(),
     )
@@ -771,10 +752,10 @@ fn blocks_that_break_their_process_status_are_reported_as_misbehaving() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn a_sleeping_plugin_woken_by_a_flush_between_blocks_may_sound_again() {
-    let _serial = serial();
+    let _serial = support::serial();
     let bundle = test_plugin("plughost-test-sleepwalk");
     let mut plugin = Plugin::new(
-        &entry(&bundle),
+        &support::clap_entry(&bundle),
         "com.studio.plughost.test-delay.79000031",
         &plughost_core::HostIdentity::default(),
     )

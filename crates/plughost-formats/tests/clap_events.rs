@@ -3,10 +3,12 @@
 //! Build it with `scripts/build-test-plugins.sh`, then run
 //! `cargo test -p plughost-formats -- --ignored`.
 #![cfg(feature = "clap")]
+
+mod support;
+
 use plughost_core::*;
 use plughost_formats::clap::Plugin;
 use plughost_formats::{Error, HostedPlugin};
-use std::path::Path;
 
 /// Makes the fixture send a note on and a parameter value whose headers give only the header's
 /// size.
@@ -19,14 +21,7 @@ const GAIN_READS: u64 = 3;
 
 fn faults() -> Plugin {
     Plugin::new(
-        // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
-        &unsafe {
-            plughost_formats::clap::Entry::load(
-                &Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../target/test-plugins/plughost-test-routing-faults.clap"),
-            )
-        }
-        .unwrap(),
+        &support::clap_entry(&support::test_plugin("plughost-test-routing-faults.clap")),
         "com.studio.plughost.test-routing",
         &HostIdentity::default(),
     )

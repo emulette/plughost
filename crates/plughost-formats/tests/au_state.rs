@@ -1,6 +1,8 @@
 //! Native AU state restoration across allocation, including edits made after restore.
 #![cfg(target_os = "macos")]
 
+mod support;
+
 use std::cell::{Cell, OnceCell};
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -38,7 +40,6 @@ type InternalRender = dyn Fn(
     *mut c_void,
 ) -> i32;
 static EDITOR: Mutex<Option<Values>> = Mutex::new(None);
-static SERIAL: Mutex<()> = Mutex::new(());
 /// Instances created while set ignore a state restored before render resources are allocated.
 static IGNORE_UNALLOCATED: AtomicBool = AtomicBool::new(false);
 /// Instances created while set support user presets: [`USER_PRESETS`], kept in the unit itself
@@ -308,7 +309,7 @@ fn values(plugin: &mut Plugin) -> Vec<Option<f64>> {
 
 #[test]
 fn prepare_preserves_current_state_after_restore_or_factory_preset() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = support::serial();
     for purpose in [
         Some(StatePurpose::Project),
         Some(StatePurpose::Preset),
@@ -346,7 +347,7 @@ fn prepare_preserves_current_state_after_restore_or_factory_preset() {
 
 #[test]
 fn a_unit_refuses_state_purposes_audio_units_do_not_have() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = support::serial();
     let mut plugin = plugin();
     let state = plugin.save_state(StatePurpose::Project).unwrap();
     for purpose in [
@@ -369,7 +370,7 @@ fn a_unit_refuses_state_purposes_audio_units_do_not_have() {
 
 #[test]
 fn a_unit_lists_the_user_presets_it_keeps_and_selects_one() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = support::serial();
     SUPPORTS_USER_PRESETS.store(true, Ordering::Relaxed);
     let mut plugin = plugin();
     SUPPORTS_USER_PRESETS.store(false, Ordering::Relaxed);
@@ -401,7 +402,7 @@ fn a_unit_lists_the_user_presets_it_keeps_and_selects_one() {
 
 #[test]
 fn prepare_applies_a_restore_the_unit_did_not_take_before_allocation() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = support::serial();
     let mut source = plugin();
     source.set_parameter(0, 0.5).unwrap();
     source.set_parameter(1, 0.25).unwrap();

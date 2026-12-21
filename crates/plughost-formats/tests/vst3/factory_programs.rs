@@ -4,7 +4,7 @@ use plughost_core::{Events, FactoryPresetId};
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn factory_programs_reach_the_processor_and_survive_immediate_state_save() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut original = plugin("plughost-test-delay");
     let presets = original.factory_presets().unwrap();
     assert_eq!(
@@ -68,7 +68,7 @@ fn factory_programs_reach_the_processor_and_survive_immediate_state_save() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn invalid_factory_program_identity_does_not_edit_the_current_state() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-delay");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -116,7 +116,7 @@ fn invalid_factory_program_identity_does_not_edit_the_current_state() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn a_prepared_plugin_refuses_program_data() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-delay");
     let program = plugin.factory_presets().unwrap()[1].id.clone();
     assert_eq!(

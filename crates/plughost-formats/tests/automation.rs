@@ -1,15 +1,13 @@
 //! Native point delivery, including queue reuse after control-only flushes.
 #![cfg(all(feature = "clap", feature = "vst3"))]
 
+mod support;
+
 use plughost_core::{
     BlockContext, Events, FailureKind, HostIdentity, Layout, ParameterChange, PluginFormat,
     PluginRef, ProcessConfig, SampleFormat,
 };
 use plughost_formats::HostedPlugin;
-use std::path::Path;
-use std::sync::Mutex;
-
-static SERIAL: Mutex<()> = Mutex::new(());
 
 fn routing(format: PluginFormat) -> PluginRef {
     let (extension, class) = match format {
@@ -17,9 +15,7 @@ fn routing(format: PluginFormat) -> PluginRef {
         PluginFormat::Clap => ("clap", "com.studio.plughost.test-routing"),
         _ => unreachable!(),
     };
-    let bundle = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-        "../../target/test-plugins/plughost-test-routing.{extension}"
-    ));
+    let bundle = support::test_plugin(&format!("plughost-test-routing.{extension}"));
     match format {
         PluginFormat::Vst3 => PluginRef::vst3(bundle, class),
         _ => PluginRef::clap(bundle, class),
@@ -49,7 +45,7 @@ fn point(id: u64, offset: usize, value: f64) -> ParameterChange {
 #[test]
 #[ignore = "needs routing VST3 and CLAP fixtures"]
 fn rejected_points_and_control_flushes_do_not_leave_stale_native_queues() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = support::serial();
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let mut plugin = prepared(&routing(format));
         let processor = plugin.processor();

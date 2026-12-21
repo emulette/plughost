@@ -5,9 +5,6 @@
 
 mod support;
 
-use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
-
 use plughost_core::{
     BlockContext, Event, Events, HostIdentity, Layout, ProcessConfig, SampleFormat, StatePurpose,
 };
@@ -19,17 +16,8 @@ const FRAMES: usize = 512;
 const VOLUME: u8 = 7;
 
 /// VST3 modules keep process-wide state that is not safe to load from several threads at once.
-fn serial() -> MutexGuard<'static, ()> {
-    static SERIAL: Mutex<()> = Mutex::new(());
-    SERIAL
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
 fn plugin(name: &str) -> Plugin {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins")
-        .join(format!("{name}.vst3"));
+    let path = support::test_plugin(&format!("{name}.vst3"));
     // SAFETY: the tests load only the repository's fixture plugins.
     let module = unsafe { Module::load(&path) }.unwrap();
     let class = module.classes()[0].id.class_id().to_string();
@@ -105,7 +93,7 @@ fn controllers() -> Events {
 #[test]
 #[ignore = "needs the delay and midi-learn VST3 fixtures"]
 fn unassigned_controllers_reach_midi_learn_on_the_owning_thread_only_once_enabled() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-midi-learn");
     let processor = plugin.processor();
     let (gain, unlearned, learning) = std::thread::spawn(move || {
@@ -151,7 +139,7 @@ fn unassigned_controllers_reach_midi_learn_on_the_owning_thread_only_once_enable
 #[test]
 #[ignore = "needs the delay VST3 fixture"]
 fn a_plugin_without_midi_learn_processes_as_without_it() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-delay");
     let processor = plugin.processor();
     processor.set_midi_learn(true);

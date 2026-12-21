@@ -5,7 +5,6 @@
 mod processing;
 mod support;
 
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -17,19 +16,12 @@ use plughost_formats::clap::Plugin;
 use plughost_formats::{AudioThread, HostedPlugin};
 use processing::{Buses, blocks};
 
-/// Loads a fixture's CLAP module.
-fn entry(bundle: &std::path::Path) -> plughost_formats::clap::Entry {
-    // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
-    unsafe { plughost_formats::clap::Entry::load(bundle) }.unwrap()
-}
-
 #[test]
 #[ignore = "needs routing test plugin"]
 fn prepared_native_audio_reuses_storage_across_blocks_and_reconfiguration() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins/plughost-test-routing.clap");
+    let path = support::test_plugin("plughost-test-routing.clap");
     let mut plugin = Plugin::new(
-        &entry(&path),
+        &support::clap_entry(&path),
         "com.studio.plughost.test-routing",
         &HostIdentity::default(),
     )
@@ -94,10 +86,9 @@ impl AudioThread for Counted {
 #[test]
 #[ignore = "needs delay test plugin"]
 fn flushing_host_edits_to_an_active_plugin_allocates_nothing_on_its_audio_thread() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins/plughost-test-delay.clap");
+    let path = support::test_plugin("plughost-test-delay.clap");
     let mut plugin = Plugin::new(
-        &entry(&path),
+        &support::clap_entry(&path),
         "com.studio.plughost.test-delay.79000001",
         &HostIdentity::default(),
     )
@@ -133,10 +124,9 @@ fn output_events_with_no_midi_form_are_counted_without_allocating() {
     // Makes the fixture send a note on and a parameter value that have no portable form.
     const MALFORMED: [u8; 4] = [0xF0, 0x7D, 0x7C, 0xF7];
     const FRAMES: usize = 32;
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins/plughost-test-routing-faults.clap");
+    let path = support::test_plugin("plughost-test-routing-faults.clap");
     let mut plugin = Plugin::new(
-        &entry(&path),
+        &support::clap_entry(&path),
         "com.studio.plughost.test-routing",
         &HostIdentity::default(),
     )

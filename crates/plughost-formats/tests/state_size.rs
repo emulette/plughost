@@ -1,13 +1,9 @@
-use std::path::{Path, PathBuf};
+mod support;
 
 use plughost_core::PluginRef;
 use plughost_core::{
     HostIdentity, InputError, Layout, MAX_STATE_BYTES, PluginFormat, ProcessConfig, SampleFormat,
 };
-
-fn target() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins")
-}
 
 #[test]
 #[ignore = "needs scripts/build-test-plugins (.ps1 or .sh)"]
@@ -24,7 +20,7 @@ fn oversized_direct_restore_is_rejected_before_discarding_pending_edits() {
             "com.studio.plughost.test-delay.79000008",
         ),
     ] {
-        let bundle = target().join(format!("plughost-test-large-state.{extension}"));
+        let bundle = support::test_plugin(&format!("plughost-test-large-state.{extension}"));
         let reference = match format {
             PluginFormat::Vst3 => PluginRef::vst3(bundle, class_id),
             _ => PluginRef::clap(bundle, class_id),

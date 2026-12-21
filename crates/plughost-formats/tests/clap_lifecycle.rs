@@ -1,7 +1,7 @@
 //! The native CLAP lifecycle: activation, edits, ports and reports of the delay fixture variants,
 //! which must be built.
 
-use std::path::Path;
+mod support;
 
 use plughost_core::{
     BlockContext, Events, FailureKind, HostIdentity, Layout, ParameterEvent, ProcessConfig,
@@ -10,20 +10,12 @@ use plughost_core::{
 use plughost_formats::clap::Plugin;
 use plughost_formats::{Error, HostedPlugin};
 
-/// Loads a fixture's CLAP module.
-fn entry(bundle: &std::path::Path) -> plughost_formats::clap::Entry {
-    // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
-    unsafe { plughost_formats::clap::Entry::load(bundle) }.unwrap()
-}
-
 include!("../../../test-plugins/delay/class.rs");
 
 fn plugin(variant: &str) -> Plugin {
-    let bundle = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins")
-        .join(format!("plughost-test-{variant}.clap"));
+    let bundle = support::test_plugin(&format!("plughost-test-{variant}.clap"));
     Plugin::new(
-        &entry(&bundle),
+        &support::clap_entry(&bundle),
         &format!("com.studio.plughost.test-delay.{:x}", delay_class(variant)),
         &HostIdentity::default(),
     )

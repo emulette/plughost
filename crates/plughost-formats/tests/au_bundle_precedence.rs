@@ -2,8 +2,9 @@
 //! with its class ID is registered first, as an installed copy would be. The stand-in is
 //! registered before the bundle, in this test's own process. Build the bundle with
 //! `scripts/build-test-plugins.sh` first.
-
 #![cfg(target_os = "macos")]
+
+mod support;
 
 use std::path::PathBuf;
 use std::ptr::NonNull;
@@ -19,8 +20,7 @@ use plughost_core::{HostIdentity, PluginRef};
 const CLASS_ID: &str = "6175667870746175506C6768";
 
 fn bundle() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins/plughost-test-au.component")
+    support::test_plugin("plughost-test-au.component")
 }
 
 #[test]

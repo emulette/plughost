@@ -1,7 +1,8 @@
 //! Audio Units loaded from the repository's `.component` test bundle, which is not installed.
 //! Build it with `scripts/build-test-plugins.sh` first.
-
 #![cfg(target_os = "macos")]
+
+mod support;
 
 use std::path::PathBuf;
 
@@ -23,8 +24,7 @@ fn bundle() -> PathBuf {
 }
 
 fn bundle_named(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../../target/test-plugins/{name}.component"))
+    support::test_plugin(&format!("{name}.component"))
 }
 
 fn load() -> Plugin {

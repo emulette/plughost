@@ -1,5 +1,6 @@
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+mod support;
+
+use std::path::PathBuf;
 
 use plughost_core::{
     BlockContext, Events, HostIdentity, Layout, ParameterEvent, ProcessConfig, SampleFormat,
@@ -8,24 +9,12 @@ use plughost_formats::HostedPlugin;
 
 /// Loads a fixture's CLAP module.
 #[cfg(feature = "clap")]
-fn entry(bundle: &std::path::Path) -> plughost_formats::clap::Entry {
-    // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
-    unsafe { plughost_formats::clap::Entry::load(bundle) }.unwrap()
-}
-
-fn serial() -> MutexGuard<'static, ()> {
-    static SERIAL: Mutex<()> = Mutex::new(());
-    SERIAL.lock().unwrap_or_else(|error| error.into_inner())
-}
-
 fn bundle(extension: &str) -> PathBuf {
     variant("delay", extension)
 }
 
 fn variant(name: &str, extension: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins")
-        .join(format!("plughost-test-{name}.{extension}"))
+    support::test_plugin(&format!("plughost-test-{name}.{extension}"))
 }
 
 fn config() -> ProcessConfig {
@@ -42,9 +31,9 @@ fn config() -> ProcessConfig {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
 fn clap_flush_reports_native_gestures_dirty_and_parameter_rescans() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plughost_formats::clap::Plugin::new(
-        &entry(&bundle("clap")),
+        &support::clap_entry(&bundle("clap")),
         "com.studio.plughost.test-delay.79000001",
         &HostIdentity::default(),
     )
@@ -94,9 +83,9 @@ fn clap_flush_reports_native_gestures_dirty_and_parameter_rescans() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
 fn clap_native_edits_come_as_a_gesture_in_order() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plughost_formats::clap::Plugin::new(
-        &entry(&bundle("clap")),
+        &support::clap_entry(&bundle("clap")),
         "com.studio.plughost.test-delay.79000001",
         &HostIdentity::default(),
     )
@@ -136,9 +125,9 @@ fn clap_native_edits_come_as_a_gesture_in_order() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
 fn clap_latency_announcements_are_recorded() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plughost_formats::clap::Plugin::new(
-        &entry(&bundle("clap")),
+        &support::clap_entry(&bundle("clap")),
         "com.studio.plughost.test-delay.79000001",
         &HostIdentity::default(),
     )
@@ -158,7 +147,7 @@ fn clap_latency_announcements_are_recorded() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
 fn vst3_latency_announcements_are_recorded() {
-    let _serial = serial();
+    let _serial = support::serial();
     let bundle = variant("latency-change", "vst3");
     // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
     let module = unsafe { plughost_formats::vst3::Module::load(&bundle) }.unwrap();
@@ -197,7 +186,7 @@ fn vst3_latency_announcements_are_recorded() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
 fn vst3_callbacks_and_processor_output_reach_the_consumer() {
-    let _serial = serial();
+    let _serial = support::serial();
     // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
     let module = unsafe { plughost_formats::vst3::Module::load(&bundle("vst3")) }.unwrap();
     let mut plugin = plughost_formats::vst3::Plugin::new(

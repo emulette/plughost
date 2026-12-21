@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[test]
 #[ignore = "needs context-required VST3 fixture"]
 fn inactive_flush_provides_a_complete_zero_frame_context() {
-    let _serial = serial();
+    let _serial = support::serial();
     let module = module("plughost-test-context-required");
     let mut plugin = Plugin::new(
         &module,
@@ -25,7 +25,7 @@ fn inactive_flush_provides_a_complete_zero_frame_context() {
 #[test]
 #[ignore = "needs delay VST3 fixture"]
 fn inactive_flush_delivers_processor_output_to_the_controller() {
-    let _serial = serial();
+    let _serial = support::serial();
     let module = module("plughost-test-delay");
     let mut plugin = Plugin::new(
         &module,
@@ -46,7 +46,7 @@ const FLOAT_MODE_UNFLUSHED: u64 = 10;
 #[test]
 #[ignore = "needs float-mode VST3 fixture"]
 fn inactive_flush_runs_with_subnormal_numbers_flushed_to_zero() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-float-mode");
     plugin.set_parameter(0, 0.25).unwrap();
     plugin.flush().unwrap();
@@ -59,7 +59,7 @@ fn inactive_flush_runs_with_subnormal_numbers_flushed_to_zero() {
 #[test]
 #[ignore = "needs float-mode VST3 fixture"]
 fn reset_runs_with_subnormal_numbers_flushed_to_zero() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-float-mode");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -76,7 +76,7 @@ fn reset_runs_with_subnormal_numbers_flushed_to_zero() {
 #[test]
 #[ignore = "needs mapping-probe VST3 fixture"]
 fn midi_assignment_queries_allow_the_processing_thread_to_advance() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-mapping-probe");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -113,7 +113,7 @@ fn midi_assignment_queries_allow_the_processing_thread_to_advance() {
 #[test]
 #[ignore = "needs routing test plugin"]
 fn a_component_that_names_no_controller_loads_processes_and_keeps_its_state() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-routing-no-controller");
     assert!(plugin.parameters().is_empty());
     plugin

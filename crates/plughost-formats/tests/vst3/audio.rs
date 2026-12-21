@@ -20,7 +20,7 @@ fn buses(sample_format: SampleFormat, main: Layout) -> AudioConfig {
 #[test]
 #[ignore = "needs helper and routing test plugin"]
 fn native_bus_roles_and_main_convenience_do_not_assume_bus_zero() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-routing");
     let discovered = plugin.audio_buses().unwrap();
     assert_eq!(discovered.len(), 4);
@@ -72,7 +72,7 @@ fn native_bus_roles_and_main_convenience_do_not_assume_bus_zero() {
 #[test]
 #[ignore = "needs routing test plugin"]
 fn sidechain_auxiliary_outputs_and_point_automation_follow_native_bus_order() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-routing");
     let active = plugin
         .prepare_audio(&buses(SampleFormat::F32, Layout::Stereo))
@@ -105,7 +105,7 @@ fn sidechain_auxiliary_outputs_and_point_automation_follow_native_bus_order() {
 #[test]
 #[ignore = "needs routing test plugin"]
 fn multibus_f64_surround_and_bypass_survive_state_and_reset() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-routing");
     let active = plugin
         .prepare_audio(&buses(SampleFormat::F64, Layout::Surround51))
@@ -194,7 +194,7 @@ fn multibus_f64_surround_and_bypass_survive_state_and_reset() {
 #[test]
 #[ignore = "needs routing test plugin"]
 fn preparing_again_holds_the_value_automation_left() {
-    let _serial = serial();
+    let _serial = support::serial();
     let (key, left, right) = ([0.0f32; 4], [2.0; 4], [4.0; 4]);
     let block = |plugin: &mut Plugin, offset: usize, value: f64| {
         let mut outputs = [[0.0f32; 4]; 4];
@@ -236,7 +236,7 @@ fn preparing_again_holds_the_value_automation_left() {
 #[test]
 #[ignore = "needs routing test plugin"]
 fn bypass_set_before_preparation_holds_once_prepared() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-routing");
     plugin.set_bypass(true).unwrap();
     assert_eq!(plugin.bypass().unwrap().enabled, Some(true));
@@ -270,7 +270,7 @@ fn bypass_set_before_preparation_holds_once_prepared() {
 #[test]
 #[ignore = "needs routing test plugin"]
 fn invalid_native_audio_requests_and_unsupported_bypass_are_explicit() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut routing = plugin("plughost-test-routing");
     let mut invalid = buses(SampleFormat::F32, Layout::Stereo);
     invalid.inputs[0].id = 100;
@@ -301,7 +301,7 @@ fn invalid_native_audio_requests_and_unsupported_bypass_are_explicit() {
 #[test]
 #[ignore = "needs routing test plugin"]
 fn every_layout_f64_render_preserves_every_native_speaker_position() {
-    let _serial = serial();
+    let _serial = support::serial();
     for layout in Layout::ALL
         .into_iter()
         .filter(|layout| layout.channels() > 2)
@@ -348,7 +348,7 @@ fn every_layout_f64_render_preserves_every_native_speaker_position() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn arrangements_the_plugin_took_are_used_whatever_it_answered() {
-    let _serial = serial();
+    let _serial = support::serial();
     // This fixture answers kResultFalse after taking the requested stereo arrangement.
     let mut plugin = plugin("plughost-test-arrangement-false");
     plugin
@@ -402,7 +402,7 @@ fn automate_gain(plugin: &mut Plugin, offset: usize) {
 #[test]
 #[ignore = "needs routing test plugin"]
 fn a_first_point_after_preparation_or_restore_is_a_step_not_a_ramp() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-routing");
     let state = plugin
         .save_state(plughost_core::StatePurpose::Project)

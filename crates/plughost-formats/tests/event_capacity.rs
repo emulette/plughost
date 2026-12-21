@@ -4,6 +4,9 @@
     feature = "clap",
     all(feature = "au", target_os = "macos")
 ))]
+
+mod support;
+
 use plughost_core::PluginRef;
 use plughost_core::{
     BlockContext, Event, Events, HostIdentity, Layout, MAX_BLOCK_EVENTS, ParameterChange,
@@ -11,16 +14,9 @@ use plughost_core::{
 };
 #[cfg(feature = "clap")]
 use plughost_formats::HostedPlugin;
-#[cfg(any(feature = "vst3", feature = "clap"))]
-use std::path::Path;
 
 /// Loads a fixture's CLAP module.
 #[cfg(feature = "clap")]
-fn entry(bundle: &std::path::Path) -> plughost_formats::clap::Entry {
-    // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
-    unsafe { plughost_formats::clap::Entry::load(bundle) }.unwrap()
-}
-
 fn check(reference: PluginRef) {
     // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
     let mut plugin =
@@ -92,9 +88,7 @@ fn check(reference: PluginRef) {
 #[ignore = "needs routing VST3 and CLAP fixtures"]
 fn native_effects_reject_combined_event_overflow_without_touching_output() {
     let check_native = |format: PluginFormat, extension: &str, class: &str| {
-        let bundle = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-            "../../target/test-plugins/plughost-test-routing.{extension}"
-        ));
+        let bundle = support::test_plugin(&format!("plughost-test-routing.{extension}"));
         check(match format {
             PluginFormat::Vst3 => PluginRef::vst3(bundle, class),
             _ => PluginRef::clap(bundle, class),
@@ -124,10 +118,9 @@ fn apple_effect_rejects_combined_event_overflow_without_touching_output() {
 #[test]
 #[ignore = "needs routing CLAP fixture"]
 fn clap_pending_edits_are_bounded_and_survive_a_rejected_audio_block() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins/plughost-test-routing.clap");
+    let path = support::test_plugin("plughost-test-routing.clap");
     let mut plugin = plughost_formats::clap::Plugin::new(
-        &entry(&path),
+        &support::clap_entry(&path),
         "com.studio.plughost.test-routing",
         &HostIdentity::default(),
     )
@@ -198,10 +191,9 @@ fn clap_pending_edits_survive_a_block_the_plugin_fails() {
     // The routing-faults bundle fails the block that brings it this message, before it takes the
     // block's edits.
     const FAIL: [u8; 4] = [0xF0, 0x7D, 0x7B, 0xF7];
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins/plughost-test-routing-faults.clap");
+    let path = support::test_plugin("plughost-test-routing-faults.clap");
     let mut plugin = plughost_formats::clap::Plugin::new(
-        &entry(&path),
+        &support::clap_entry(&path),
         "com.studio.plughost.test-routing",
         &HostIdentity::default(),
     )

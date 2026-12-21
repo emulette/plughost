@@ -1,21 +1,16 @@
 #![cfg(feature = "clap")]
+
+mod support;
+
 use plughost_core::*;
 use plughost_formats::HostedPlugin;
 use plughost_formats::clap::Plugin;
-use std::path::Path;
 fn plugin() -> Plugin {
     bundle("plughost-test-routing")
 }
 fn bundle(name: &str) -> Plugin {
     Plugin::new(
-        // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
-        &unsafe {
-            plughost_formats::clap::Entry::load(
-                &Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join(format!("../../target/test-plugins/{name}.clap")),
-            )
-        }
-        .unwrap(),
+        &support::clap_entry(&support::test_plugin(&format!("{name}.clap"))),
         "com.studio.plughost.test-routing",
         &HostIdentity::default(),
     )

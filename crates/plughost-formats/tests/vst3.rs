@@ -6,9 +6,10 @@
 //! VST3 modules keep process-wide state that is not safe to load or unload from several threads
 //! at once, and the in-process API is used from one thread, so the tests run one at a time.
 
-use std::path::{Path, PathBuf};
+mod support;
+
+use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Mutex, MutexGuard};
 
 use plughost_core::render::{RenderOptions, TailPolicy, render};
 use plughost_core::{
@@ -33,17 +34,8 @@ const ADELAY_DELAY: u64 = 100;
 const TEST_DELAY_LATENCY: u32 = 480;
 const RATES: [f64; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
 
-fn serial() -> MutexGuard<'static, ()> {
-    static SERIAL: Mutex<()> = Mutex::new(());
-    SERIAL
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
 fn module(name: &str) -> Rc<Module> {
-    let path: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins")
-        .join(format!("{name}.vst3"));
+    let path: PathBuf = support::test_plugin(&format!("{name}.vst3"));
     // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
     unsafe { Module::load(&path) }.unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
@@ -54,8 +46,7 @@ const EXIT_MARKER: &str = "PLUGHOST_TEST_EXIT_MARKER";
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn a_module_without_a_factory_is_exited_after_its_entry() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins/plughost-test-no-factory.vst3");
+    let path = support::test_plugin("plughost-test-no-factory.vst3");
     // The module is loaded in a process of its own, this test run again, which alone sees the
     // marker's location.
     if std::env::var_os(EXIT_MARKER).is_some() {
@@ -84,7 +75,7 @@ fn a_module_without_a_factory_is_exited_after_its_entry() {
 #[test]
 #[ignore = "needs routing VST3 fixture"]
 fn factory_receives_a_live_host_before_class_enumeration() {
-    let _serial = serial();
+    let _serial = support::serial();
     let module = module("plughost-test-routing");
     assert_eq!(module.classes()[0].vendor, "plughost");
     let instance = Plugin::new(
@@ -100,9 +91,8 @@ fn factory_receives_a_live_host_before_class_enumeration() {
 #[test]
 #[ignore = "needs routing VST3 fixture"]
 fn hosted_factory_uses_the_callers_identity() {
-    let _serial = serial();
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins/plughost-test-routing.vst3");
+    let _serial = support::serial();
+    let path = support::test_plugin("plughost-test-routing.vst3");
     let identity = {
         let mut value = plughost_core::HostIdentity::default();
         value.name = "Factory identity fixture".into();
@@ -128,7 +118,7 @@ fn plugin(name: &str) -> Plugin {
 #[test]
 #[ignore = "needs delay VST3 fixture"]
 fn render_preflight_rejects_unprepared_and_late_invalid_ports() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-delay");
     let input = [1.0f32; 32];
     let options = RenderOptions::new(TailPolicy::Reported, 0.0);
@@ -177,7 +167,7 @@ fn config(sample_rate: f64, sample_format: SampleFormat) -> ProcessConfig {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn invalid_prepare_keeps_the_existing_processor_usable() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("again");
     let valid = config(48_000.0, SampleFormat::F32);
     plugin.prepare(&valid).unwrap();
@@ -226,7 +216,7 @@ fn invalid_prepare_keeps_the_existing_processor_usable() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn invalid_parameter_edits_preserve_pending_value_and_state() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("again");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -284,7 +274,7 @@ fn invalid_parameter_edits_preserve_pending_value_and_state() {
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn malformed_parameter_changes_do_not_touch_audio_or_pending_edits() {
     use plughost_core::ParameterChange;
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("again");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -364,7 +354,7 @@ fn max_difference<S: Sample>(a: &[Vec<S>], b: &[Vec<S>], gain: f64) -> f64 {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn classes_are_listed_with_their_sdk_class_ids() {
-    let _serial = serial();
+    let _serial = support::serial();
     let classes = module("again").classes();
     let names: Vec<&str> = classes.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
@@ -380,7 +370,7 @@ fn classes_are_listed_with_their_sdk_class_ids() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn processes_at_every_guaranteed_sample_rate() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("again");
     for rate in RATES {
         plugin.prepare(&config(rate, SampleFormat::F32)).unwrap();
@@ -393,7 +383,7 @@ fn processes_at_every_guaranteed_sample_rate() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn processes_64_bit_samples() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("again");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F64))
@@ -406,7 +396,7 @@ fn processes_64_bit_samples() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn latency_is_removed_when_rendering() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-delay");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -419,7 +409,7 @@ fn latency_is_removed_when_rendering() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn edit_saved_right_after_it_is_made_survives_in_a_fresh_instance() {
-    let _serial = serial();
+    let _serial = support::serial();
     let input = signal(4800, |v| v as f32);
     let mut original = plugin("again");
     original
@@ -445,7 +435,7 @@ fn edit_saved_right_after_it_is_made_survives_in_a_fresh_instance() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn edit_saved_before_preparing_survives_a_fresh_instance() {
-    let _serial = serial();
+    let _serial = support::serial();
     let input = signal(4800, |v| v as f32);
     let mut original = plugin("again");
     original.set_parameter(AGAIN_GAIN, 0.25).unwrap();
@@ -470,7 +460,7 @@ fn edit_saved_before_preparing_survives_a_fresh_instance() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn reset_keeps_the_state_and_clears_internal_audio() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("adelay");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -486,7 +476,7 @@ fn reset_keeps_the_state_and_clears_internal_audio() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn vstpreset_files_restore_the_state() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut original = plugin("again");
     original
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -510,7 +500,7 @@ fn vstpreset_files_restore_the_state() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn layouts_the_plugin_refuses_are_errors() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-delay");
     let mono = {
         let mut value = config(48_000.0, SampleFormat::F32);
@@ -527,7 +517,7 @@ fn layouts_the_plugin_refuses_are_errors() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn other_speakers_with_the_same_channel_count_are_refused() {
-    let _serial = serial();
+    let _serial = support::serial();
     // The test delay answers a 5.1 proposal with 6.0.
     let surround = {
         let mut value = config(48_000.0, SampleFormat::F32);
@@ -547,7 +537,7 @@ fn other_speakers_with_the_same_channel_count_are_refused() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_main_input_the_caller_does_not_use_gets_silence() {
-    let _serial = serial();
+    let _serial = support::serial();
     // The test delay keeps its stereo input, as instruments that also process audio do.
     let mut plugin = plugin("plughost-test-delay");
     plugin
@@ -576,7 +566,7 @@ fn a_main_input_the_caller_does_not_use_gets_silence() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn buffers_must_match_the_prepared_sample_format() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("again");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -607,7 +597,7 @@ fn buffers_must_match_the_prepared_sample_format() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn state_from_another_class_is_rejected() {
-    let _serial = serial();
+    let _serial = support::serial();
     let state = plugin("again")
         .save_state(plughost_core::StatePurpose::Project)
         .unwrap();
@@ -623,7 +613,7 @@ fn state_from_another_class_is_rejected() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn edits_reach_a_processor_running_on_another_thread() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("again");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -667,7 +657,7 @@ fn edits_reach_a_processor_running_on_another_thread() {
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn automation_reaches_the_controller_on_the_owning_thread_only() {
     use plughost_core::ParameterChange;
-    let _serial = serial();
+    let _serial = support::serial();
     // The test delay asks to be reloaded when its controller is called from another thread.
     let mut plugin = plugin("plughost-test-delay");
     plugin
@@ -699,7 +689,7 @@ fn automation_reaches_the_controller_on_the_owning_thread_only() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn buses_announced_while_activating_do_not_ask_for_another_preparation() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-restart-on-activate");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -716,7 +706,7 @@ fn buses_announced_while_activating_do_not_ask_for_another_preparation() {
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn reset_keeps_a_restart_requested_before_it() {
     const RESTART_PROBE: u64 = 8;
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-delay");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -731,7 +721,7 @@ fn reset_keeps_a_restart_requested_before_it() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn processors_fail_once_the_plugin_is_dropped() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("again");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -782,7 +772,7 @@ fn again_block(plugin: &mut Plugin, input: &[Vec<f32>], events: &Events) -> Vec<
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn notes_reach_the_event_input() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("again");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -806,7 +796,7 @@ fn notes_reach_the_event_input() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn midi_controllers_reach_the_parameters_the_controller_maps() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("again");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -825,7 +815,7 @@ fn midi_controllers_reach_the_parameters_the_controller_maps() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn instruments_start_notes_at_their_sample_offsets() {
-    let _serial = serial();
+    let _serial = support::serial();
     let module = module("note-expression-synth");
     let class = module
         .classes()
@@ -866,7 +856,7 @@ fn instruments_start_notes_at_their_sample_offsets() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn event_buses_report_the_note_expressions_their_controller_lists() {
-    let _serial = serial();
+    let _serial = support::serial();
     let module = module("note-expression-synth");
     let class = module
         .classes()
@@ -898,7 +888,7 @@ const TEST_DELAY_GAIN_CONTROLLER: u64 = 2;
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn controller_values_clamp_and_drop_non_finite() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-delay");
     let saved = plugin
         .save_state(plughost_core::StatePurpose::Project)
@@ -922,7 +912,7 @@ fn controller_values_clamp_and_drop_non_finite() {
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn restored_state_is_marked_with_its_purpose() {
     use plughost_core::StatePurpose;
-    let _serial = serial();
+    let _serial = support::serial();
     let state = plugin("plughost-test-delay")
         .save_state(StatePurpose::Project)
         .unwrap();
@@ -950,7 +940,7 @@ fn restored_state_is_marked_with_its_purpose() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn changed_midi_controller_assignments_are_followed() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-delay");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -988,7 +978,7 @@ fn changed_midi_controller_assignments_are_followed() {
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 or .sh"]
 fn processor_context_requirements_are_read_after_setup() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-delay");
     assert_eq!(
         plugin.process_context_requirements().unwrap_err().kind(),
@@ -1006,7 +996,7 @@ fn processor_context_requirements_are_read_after_setup() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_cyclic_unit_hierarchy_is_an_error_and_recovers() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-delay");
     let good = plugin
         .save_state(plughost_core::StatePurpose::Project)
@@ -1037,7 +1027,7 @@ fn a_cyclic_unit_hierarchy_is_an_error_and_recovers() {
 fn note_events_without_an_id_that_overflow_the_event_list_refuse_the_block() {
     use plughost_core::{EventData, ExpressionKind, InputError, Note, NoteExpression};
     const KEY: u8 = 60;
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-synth");
     plugin
         .prepare(&{
@@ -1097,7 +1087,7 @@ fn note_events_without_an_id_that_overflow_the_event_list_refuse_the_block() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_render_does_not_start_on_a_latency_the_plugin_changed() {
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-latency-change");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))
@@ -1123,7 +1113,7 @@ fn a_render_does_not_start_on_a_latency_the_plugin_changed() {
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_failed_block_keeps_host_edits_for_the_next_one() {
-    let _serial = serial();
+    let _serial = support::serial();
     // The `start-failure` variant fails its first block before taking its parameter changes.
     let mut plugin = plugin("plughost-test-start-failure");
     plugin
@@ -1162,7 +1152,7 @@ fn owning_thread_avoids_forbidden_queries_during_processing() {
     /// The thread-check fixture counts here the bus, sample size and tail queries it took while
     /// in `process`.
     const QUERIES_WHILE_PROCESSING: u64 = 10;
-    let _serial = serial();
+    let _serial = support::serial();
     let mut plugin = plugin("plughost-test-thread-check");
     plugin
         .prepare(&config(48_000.0, SampleFormat::F32))

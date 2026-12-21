@@ -4,8 +4,6 @@
 mod processing;
 mod support;
 
-use std::path::Path;
-
 use plughost_core::{AudioBusConfig, AudioConfig, HostIdentity, Layout, SampleFormat};
 use plughost_formats::HostedPlugin;
 use plughost_formats::vst3::{Module, Plugin};
@@ -14,8 +12,7 @@ use processing::{Buses, blocks};
 #[test]
 #[ignore = "needs routing test plugin"]
 fn prepared_native_audio_reuses_storage_across_blocks_and_reconfiguration() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-plugins/plughost-test-routing.vst3");
+    let path = support::test_plugin("plughost-test-routing.vst3");
     // SAFETY: the tests load only the repository's fixture and SDK sample plugins.
     let module = unsafe { Module::load(&path) }.unwrap();
     let mut plugin = Plugin::new(
