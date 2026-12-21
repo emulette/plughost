@@ -76,13 +76,32 @@ jobs:
       - name: Use the packed package from a clean project
         run: node scripts/package-consumer.mjs
 
+  # A patch release only adds: its public API is compared with the last release on crates.io, and a
+  # change that would need a new minor version stops the release before anything is uploaded.
+  semver:
+    name: Compare the public API with the last published release
+    needs: check-version
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Check out exact release revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show
+      - name: Check the public API against semver
+        uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2.10
+        with:
+          rust-toolchain: manual
+
   # The environment is where a required reviewer belongs: an upload cannot be undone.
   #
   # macOS, not Linux: `cargo publish` builds each package before uploading it, and the crates do
   # not compile outside macOS and Windows.
   publish-crates-io:
     name: Publish the crates to crates.io
-    needs: [package-crates, package-receiver]
+    needs: [package-crates, package-receiver, semver]
     runs-on: macos-15
     timeout-minutes: 45
     environment: crates-io
