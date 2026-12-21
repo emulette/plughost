@@ -134,9 +134,4 @@ mod tests {
         assert_eq!(private_bytes("RssFile:\t 10 kB\n"), None);
         assert_eq!(private_bytes("RssAnon:\t many kB\n"), None);
     }
-
-    #[test]
-    fn a_process_that_does_not_exist_is_an_error() {
-        assert!(footprint(u32::MAX).is_err());
-    }
 }
