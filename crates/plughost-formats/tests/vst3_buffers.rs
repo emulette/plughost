@@ -6,12 +6,10 @@ mod support;
 
 use std::path::Path;
 
-use plughost_core::{
-    AudioBusConfig, AudioConfig, BlockContext, Events, HostIdentity, Layout, SampleFormat,
-};
+use plughost_core::{AudioBusConfig, AudioConfig, HostIdentity, Layout, SampleFormat};
+use plughost_formats::HostedPlugin;
 use plughost_formats::vst3::{Module, Plugin};
-use plughost_formats::{BlockProcessor, HostedPlugin};
-use processing::ProcessSample;
+use processing::{Buses, blocks};
 
 #[test]
 #[ignore = "needs routing test plugin"]
@@ -46,68 +44,18 @@ fn prepared_native_audio_reuses_storage_across_blocks_and_reconfiguration() {
                 ],
             ))
             .unwrap();
+        let buses = if multiple {
+            Buses::AuxFirst
+        } else {
+            Buses::Main
+        };
         let processor = plugin.processor();
         std::thread::spawn(move || match format {
-            SampleFormat::F32 => blocks(processor.as_ref(), multiple, 1.0f32),
-            SampleFormat::F64 => blocks(processor.as_ref(), multiple, 1.0 + f64::EPSILON),
+            SampleFormat::F32 => blocks(processor.as_ref(), buses, 1.0f32),
+            SampleFormat::F64 => blocks(processor.as_ref(), buses, 1.0 + f64::EPSILON),
             _ => unreachable!(),
         })
         .join()
         .unwrap();
-    }
-}
-
-fn blocks<S: ProcessSample>(processor: &dyn BlockProcessor, multiple: bool, value: S) {
-    // COM interface tables and thread-local runtime state may initialize on the first call.
-    for (index, frames) in [512, 512, 1, 127, 0, 511, 512].into_iter().enumerate() {
-        let key = vec![S::default(); frames];
-        let input = vec![value; frames];
-        let inputs = if multiple {
-            vec![key.as_slice(), &input, &input]
-        } else {
-            vec![input.as_slice(); 2]
-        };
-        let mut output = vec![vec![S::default(); frames]; if multiple { 4 } else { 2 }];
-        let mut outputs: Vec<_> = output.iter_mut().map(Vec::as_mut_slice).collect();
-        let changes = vec![
-            plughost_core::ParameterChange::new(0, frames.saturating_sub(1), 1.0);
-            if frames == 0 {
-                0
-            } else {
-                plughost_core::MAX_BLOCK_EVENTS
-            }
-        ];
-        let mut produced = Events::for_block();
-        let (result, requests) = support::heap_requests(|| {
-            S::process(
-                processor,
-                &BlockContext::new(frames),
-                &inputs,
-                &mut outputs,
-                &changes,
-                &Events::new(),
-                &mut produced,
-            )
-        });
-        result.unwrap();
-        if index != 0 {
-            assert_eq!(requests, 0);
-        }
-        for channel in &output[if multiple { 2 } else { 0 }..] {
-            assert!(
-                channel
-                    .iter()
-                    .all(|sample| sample.to_f64() == value.to_f64())
-            );
-        }
-        if multiple {
-            assert!(
-                output[0]
-                    .iter()
-                    .all(|sample| sample.to_f64() == value.to_f64())
-            );
-            assert!(output[1].iter().all(|sample| sample.to_f64() == 0.0));
-        }
-        assert!(input.iter().all(|sample| sample.to_f64() == value.to_f64()));
     }
 }
