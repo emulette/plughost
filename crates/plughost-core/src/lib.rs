@@ -5,6 +5,7 @@
 //! events, parameters and states, and the failures reported across that process boundary.
 
 #![warn(missing_docs)]
+#![warn(clippy::unwrap_used)]
 
 mod audio;
 mod block;

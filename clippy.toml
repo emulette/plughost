@@ -1,0 +1,6 @@
+allow-unwrap-in-tests = true
+disallowed-methods = [
+    { path = "std::thread::sleep", reason = "wait for the condition, not for a fixed time; where the wait itself is the behavior, say why with #[expect]" },
+    { path = "std::io::stdout", reason = "libraries log through the facade; a binary's output or a benchmark's report says why with #[expect]" },
+    { path = "std::io::stderr", reason = "libraries log through the facade; a test that cannot judge here is #[ignore = \"why\"], not a printed skip that passes" },
+]

@@ -12,6 +12,7 @@
 //! application needs screen recording permission; the helper does not.
 
 #![warn(missing_docs)]
+#![warn(clippy::unwrap_used)]
 
 #[cfg(target_os = "macos")]
 mod capture;

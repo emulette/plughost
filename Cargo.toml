@@ -103,8 +103,12 @@ webrtc = "0.21.3"
 windows-sys = { version = "0.101.0", features = ["Win32_UI_WindowsAndMessaging"] }
 
 [workspace.lints.clippy]
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
 dbg_macro = "deny"
+ignore_without_reason = "deny"
 missing_errors_doc = "deny"
+missing_panics_doc = "deny"
 print_stderr = "deny"
 print_stdout = "deny"
 todo = "deny"

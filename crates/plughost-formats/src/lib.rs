@@ -21,6 +21,7 @@
 //! restored after each call.
 
 #![warn(missing_docs)]
+#![warn(clippy::unwrap_used)]
 
 #[cfg(all(feature = "au", target_os = "macos"))]
 pub mod au;

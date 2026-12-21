@@ -21,6 +21,9 @@
 //! depend on it. Both threads record the slot they are calling in the application's activity
 //! mapping.
 
+#![warn(missing_docs)]
+#![warn(clippy::unwrap_used)]
+
 mod calls;
 mod editor;
 mod errors;

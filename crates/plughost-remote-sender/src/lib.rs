@@ -8,6 +8,7 @@
 //! empty.
 
 #![warn(missing_docs)]
+#![warn(clippy::unwrap_used)]
 
 #[cfg(target_os = "macos")]
 mod api;

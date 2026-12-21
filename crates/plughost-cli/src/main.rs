@@ -2,6 +2,8 @@
 //! Audio Unit plugins, each in a helper process, from a terminal or an MCP client. This executable is also that helper: the plughost library
 //! marks the helpers it starts, and a helper start runs only the helper.
 
+#![warn(clippy::unwrap_used)]
+
 mod analyze;
 mod catalog;
 mod check;
