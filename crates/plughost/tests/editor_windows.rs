@@ -76,6 +76,10 @@ fn wait_for<T, E: std::fmt::Debug>(mut poll: impl FnMut() -> Result<T, E>) -> T 
             Ok(value) => return value,
             Err(error) => assert!(Instant::now() < deadline, "{error:?}"),
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "polls until the deadline; nothing signals the change"
+        )]
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -353,6 +357,10 @@ fn a_window_the_system_widens_past_the_editor_is_not_offered_to_it() {
     let deadline = Instant::now() + Duration::from_millis(300);
     while Instant::now() < deadline {
         assert!(chain.editor_open(0).unwrap());
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "lets the helper serve its editors through the window; nothing signals each pass"
+        )]
         std::thread::sleep(Duration::from_millis(20));
     }
     let (_, value) = chain

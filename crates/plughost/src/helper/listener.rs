@@ -248,7 +248,10 @@ mod windows {
             // SAFETY: the listener owns the handle, event and stable OVERLAPPED until completion.
             let completed = unsafe {
                 GetOverlappedResultEx(
-                    self.handle.as_ref().unwrap().as_raw_handle(),
+                    self.handle
+                        .as_ref()
+                        .expect("a listener holds its pipe until it accepts")
+                        .as_raw_handle(),
                     &*self.overlapped,
                     &mut transferred,
                     millis,
@@ -269,7 +272,9 @@ mod windows {
         pub(crate) fn accept(mut self) -> io::Result<Stream> {
             debug_assert!(!self.pending);
             interprocess::os::windows::named_pipe::local_socket::Stream::try_from(
-                self.handle.take().unwrap(),
+                self.handle
+                    .take()
+                    .expect("a listener holds its pipe until it accepts"),
             )
             .map(Stream::NamedPipe)
             .map_err(io::Error::from)
@@ -279,7 +284,11 @@ mod windows {
     impl Drop for Listener {
         fn drop(&mut self) {
             if self.pending {
-                let handle = self.handle.as_ref().unwrap().as_raw_handle();
+                let handle = self
+                    .handle
+                    .as_ref()
+                    .expect("a listener holds its pipe until it accepts")
+                    .as_raw_handle();
                 // SAFETY: cancellation is followed by completion before the OVERLAPPED is freed.
                 unsafe {
                     CancelIoEx(handle, &*self.overlapped);

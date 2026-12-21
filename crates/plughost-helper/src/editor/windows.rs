@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use plughost_core::remote::{EditorId, Region};
 use plughost_core::{Failure, FailureKind};
 use plughost_formats::{EditorView, HostedPlugin, ResizeRequest};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::StationsAndDesktops::{
     GetProcessWindowStation, GetUserObjectInformationW, UOI_FLAGS, USEROBJECTFLAGS,
@@ -538,7 +538,8 @@ fn register() -> io::Result<()> {
         };
         // SAFETY: `class` names a static class name and a valid window procedure.
         if unsafe { RegisterClassW(&class) } == 0 {
-            Err(io::Error::last_os_error().raw_os_error().unwrap())
+            // SAFETY: GetLastError reads only the thread's last error.
+            Err(unsafe { GetLastError() } as i32)
         } else {
             Ok(())
         }
