@@ -196,3 +196,12 @@ fn an_instrument_without_the_bypass_property_has_no_bypass() {
         FailureKind::Unsupported
     );
 }
+
+#[test]
+fn a_unit_is_given_the_render_quality() {
+    // The unit's read-only parameter: its render quality, of up to 127, which starts at 64.
+    const RENDER_QUALITY: u64 = 4;
+    let mut plugin = load_variant("plughost-test-au-render-quality", b"aufx", b"ptrq");
+    plugin.set_render_quality(32);
+    assert_eq!((value(&mut plugin, RENDER_QUALITY) * 127.0).round(), 32.0);
+}

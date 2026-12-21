@@ -39,9 +39,6 @@ static STEPS_RECEIVED: Mutex<Vec<(Option<u32>, f32)>> = Mutex::new(Vec::new());
 /// The context names the units were given, `None` for none.
 static CONTEXT_NAMES: Mutex<Vec<Option<String>>> = Mutex::new(Vec::new());
 
-/// The render qualities the units were given.
-static RENDER_QUALITIES: Mutex<Vec<u32>> = Mutex::new(Vec::new());
-
 /// The largest maximum block size the `LIMITED` registration accepts.
 const FRAME_LIMIT: u32 = 256;
 
@@ -89,10 +86,10 @@ use objc2_audio_toolbox::{
     kAudioUnitProperty_MIDIOutputEventListCallback, kAudioUnitProperty_MaximumFramesPerSlice,
     kAudioUnitProperty_ParameterInfo, kAudioUnitProperty_ParameterList,
     kAudioUnitProperty_ParameterStringFromValue, kAudioUnitProperty_ParameterValueStrings,
-    kAudioUnitProperty_RenderQuality, kAudioUnitProperty_SampleRate,
-    kAudioUnitProperty_StreamFormat, kAudioUnitProperty_SupportedChannelLayoutTags,
-    kAudioUnitProperty_SupportedNumChannels, kAudioUnitProperty_TailTime, kAudioUnitScope_Global,
-    kAudioUnitScope_Input, kAudioUnitScope_Output, kAudioUnitType_MIDIProcessor,
+    kAudioUnitProperty_SampleRate, kAudioUnitProperty_StreamFormat,
+    kAudioUnitProperty_SupportedChannelLayoutTags, kAudioUnitProperty_SupportedNumChannels,
+    kAudioUnitProperty_TailTime, kAudioUnitScope_Global, kAudioUnitScope_Input,
+    kAudioUnitScope_Output, kAudioUnitType_MIDIProcessor,
 };
 use objc2_core_audio_types::{
     AudioBufferList, AudioChannelBitmap, AudioChannelDescription, AudioChannelFlags,
@@ -133,7 +130,6 @@ const SUPPORTED_LAYOUT_TAGS: AudioUnitPropertyID = kAudioUnitProperty_SupportedC
 const SUPPORTED_NUM_CHANNELS: AudioUnitPropertyID = kAudioUnitProperty_SupportedNumChannels;
 const TAIL_TIME: AudioUnitPropertyID = kAudioUnitProperty_TailTime;
 const CONTEXT_NAME: AudioUnitPropertyID = kAudioUnitProperty_ContextName;
-const RENDER_QUALITY: AudioUnitPropertyID = kAudioUnitProperty_RenderQuality;
 const MIDI_OUTPUT_EVENT_LIST_CALLBACK: AudioUnitPropertyID =
     kAudioUnitProperty_MIDIOutputEventListCallback;
 const UNIT_MIDI_PROTOCOL: AudioUnitPropertyID = kAudioUnitProperty_AudioUnitMIDIProtocol;
@@ -711,13 +707,6 @@ unsafe extern "C-unwind" fn set_property(
                     .lock()
                     .unwrap()
                     .push(name.map(ToString::to_string));
-                0
-            }
-            RENDER_QUALITY if size == size_of::<u32>() => {
-                RENDER_QUALITIES
-                    .lock()
-                    .unwrap()
-                    .push(data.cast::<u32>().read_unaligned());
                 0
             }
             // The bridge also sets properties this unit has no use for, such as host callbacks.
@@ -1905,13 +1894,4 @@ fn a_unit_is_given_the_track_s_name_as_its_context_name_and_none_for_no_track() 
         *CONTEXT_NAMES.lock().unwrap(),
         [Some("Drums".to_owned()), Some("Bass".to_owned()), None]
     );
-}
-
-#[test]
-fn a_unit_is_given_the_render_quality() {
-    // SAFETY: the tests load only the repository's fixtures and Apple's own units.
-    let mut plugin = unsafe { Plugin::new(&class_id()) }.unwrap();
-    plugin.set_render_quality(plughost_core::MAX_RENDER_QUALITY);
-    plugin.set_render_quality(32);
-    assert_eq!(*RENDER_QUALITIES.lock().unwrap(), [127, 32]);
 }
