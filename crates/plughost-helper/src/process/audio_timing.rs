@@ -70,7 +70,10 @@ impl AudioTiming {
             );
             previous.push(connected);
             latency = arrival.checked_add(native.latency).ok_or_else(|| {
-                Failure::new(FailureKind::Configuration, crate::errors::LATENCY_OVERFLOW)
+                Failure::new(
+                    FailureKind::Configuration,
+                    "the chain latency exceeds the supported sample count",
+                )
             })?;
         }
         Ok(Self {
@@ -193,7 +196,7 @@ impl AudioTiming {
 pub(crate) fn restart_required() -> Failed {
     Failed::Host(
         FailureKind::RestartRequired,
-        crate::errors::AUDIO_LATENCY_CHANGED,
+        "native latency or audio topology changed; prepare the routed chain again before processing",
     )
 }
 
@@ -489,7 +492,10 @@ fn add_budget<S: Sample>(
             .and_then(|added| bytes.checked_add(added))
             .filter(|&bytes| bytes <= plughost_core::MAX_ALIGNMENT_BYTES)
             .ok_or_else(|| {
-                Failure::new(FailureKind::Configuration, crate::errors::ALIGNMENT_STORAGE)
+                Failure::new(
+                    FailureKind::Configuration,
+                    "could not reserve the chain's alignment delays within MAX_ALIGNMENT_BYTES",
+                )
             })?;
     }
     Ok(bytes)

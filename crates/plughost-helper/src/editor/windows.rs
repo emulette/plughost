@@ -22,8 +22,6 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::w;
 
-use crate::errors::EDITOR_WINDOW;
-
 const CLASS: windows_sys::core::PCWSTR = w!("PlughostEditorWindow");
 const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
 
@@ -520,7 +518,10 @@ impl Drop for EditorWindow {
 }
 
 fn window_error(error: io::Error) -> Failure {
-    Failure::new(FailureKind::Host, format!("{EDITOR_WINDOW}: {error}"))
+    Failure::new(
+        FailureKind::Host,
+        format!("could not create or resize the editor window: {error}"),
+    )
 }
 
 fn register() -> io::Result<()> {

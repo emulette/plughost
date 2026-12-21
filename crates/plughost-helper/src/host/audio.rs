@@ -66,7 +66,7 @@ impl Host {
             return Response::failed(
                 None,
                 FailureKind::Configuration,
-                crate::errors::SHARED_EVENT_SLOTS,
+                "the shared audio slots do not hold one output event region per event output slot",
             );
         }
         self.configure(config, transport)
@@ -318,7 +318,7 @@ impl Host {
                     return Response::failed(
                         Some(slot),
                         FailureKind::Configuration,
-                        crate::errors::AUDIO_NEGOTIATION,
+                        "native bus activation or layout does not match the requested configuration",
                     );
                 }
             }

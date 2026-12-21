@@ -5,7 +5,9 @@ use std::io;
 pub fn watch_parent(parent: u32) -> io::Result<()> {
     use rustix::process::{getpgrp, getpid, getppid};
     if getpgrp() != getpid() || getppid().map(|pid| pid.as_raw_pid() as u32) != Some(parent) {
-        return Err(io::Error::other(crate::errors::PROCESS_SCOPE));
+        return Err(io::Error::other(
+            "the helper must run in its own process group with its application parent",
+        ));
     }
     std::thread::spawn(move || {
         loop {

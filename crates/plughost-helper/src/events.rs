@@ -177,7 +177,7 @@ mod platform {
                     std::ptr::null_mut(),
                 )
             }
-            .expect(crate::errors::RUN_LOOP_OBSERVER);
+            .expect("Core Foundation could not create a run loop observer");
             // SAFETY: the run loop mode is a constant CoreFoundation defines.
             run_loop.add_observer(Some(&observer), unsafe { kCFRunLoopCommonModes });
             Waker { source, run_loop }
@@ -322,7 +322,7 @@ mod platform {
         if result < 0 {
             return Err(std::io::Error::other(format!(
                 "{}: {result:#x}",
-                crate::errors::COM_INIT
+                "could not initialize the helper's COM apartment"
             )));
         }
         Ok(Runtime)

@@ -4,9 +4,7 @@
 //! them first. Replacing one slot's instance goes on between quanta.
 
 use super::*;
-use crate::errors::{
-    REALTIME_NOT_INSTALLED, REALTIME_NOT_RUNNING, REALTIME_RING, REALTIME_RUNNING,
-};
+use crate::errors::REALTIME_RUNNING;
 use crate::process::realtime::{Realtime, Transport};
 use plughost_core::ipc::shared::realtime::RingDescriptor;
 
@@ -41,7 +39,11 @@ impl Host {
             || slots.event_slots != config.event_output_slots.len()
             || slots.max_frames > config.max_block_size
         {
-            return Response::failed(None, FailureKind::Configuration, REALTIME_RING);
+            return Response::failed(
+                None,
+                FailureKind::Configuration,
+                "the realtime ring does not match the prepared chain's precision, channels, block size or event output slots",
+            );
         }
         let transport = match Transport::new(ring, midi_learn) {
             Ok(transport) => transport,
@@ -60,7 +62,11 @@ impl Host {
 
     pub(super) fn start_realtime(&mut self) -> Response {
         if !self.realtime_installed {
-            return Response::failed(None, FailureKind::NotPrepared, REALTIME_NOT_INSTALLED);
+            return Response::failed(
+                None,
+                FailureKind::NotPrepared,
+                "no realtime endpoint is installed for the prepared chain",
+            );
         }
         if !self.realtime_running {
             drop(self.processing.request(Command::Realtime(Realtime::Start)));
@@ -84,7 +90,11 @@ impl Host {
     /// the notes they hold, and the timing is the new generation's.
     pub(super) fn resync_realtime(&mut self) -> Response {
         if !self.realtime_running {
-            return Response::failed(None, FailureKind::InvalidInput, REALTIME_NOT_RUNNING);
+            return Response::failed(
+                None,
+                FailureKind::InvalidInput,
+                "the realtime endpoint is not running",
+            );
         }
         drop(self.processing.request(Command::Realtime(Realtime::Resync)));
         match self.reset() {

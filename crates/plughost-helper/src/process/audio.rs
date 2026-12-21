@@ -173,7 +173,7 @@ pub(super) fn process(
     if pipeline.resync {
         return sink.fail(
             None,
-            Failed::Host(FailureKind::Processing, crate::errors::EVENT_RESYNC),
+            Failed::Host(FailureKind::Processing, "processing stopped after events exceeded a block's budget; reset the chain before processing again"),
         );
     }
     if let Err((slot, error)) = check_automation(

@@ -67,7 +67,6 @@ mod platform {
     use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
 
     use crate::Responder;
-    use crate::errors::{REALTIME_TIME_CONSTRAINT, REALTIME_WORKGROUP};
 
     const OS_CLOCK_MACH_ABSOLUTE_TIME: u32 = 32;
     const WORKGROUP_NAME: &std::ffi::CStr = c"plughost realtime";
@@ -116,11 +115,11 @@ mod platform {
     impl Schedule {
         pub fn enter(quantum: u64, responder: &Responder) -> Schedule {
             if !time_constraint(quantum) {
-                responder.warn(REALTIME_TIME_CONSTRAINT);
+                responder.warn("the realtime worker did not get the time-constraint policy and runs at its default priority");
             }
             let workgroup = join();
             if workgroup.is_none() {
-                responder.warn(REALTIME_WORKGROUP);
+                responder.warn("the realtime worker could not join a workgroup interval");
             }
             let options = NSActivityOptions::LatencyCritical
                 | NSActivityOptions::UserInitiatedAllowingIdleSystemSleep;
@@ -248,7 +247,6 @@ mod platform {
     };
 
     use crate::Responder;
-    use crate::errors::REALTIME_MMCSS;
 
     pub struct Schedule {
         task: HANDLE,
@@ -261,7 +259,7 @@ mod platform {
             // SAFETY: a NUL-terminated task name and a valid index.
             let task = unsafe { AvSetMmThreadCharacteristicsW(name.as_ptr(), &mut index) };
             if task.is_null() {
-                responder.warn(REALTIME_MMCSS);
+                responder.warn("the realtime worker could not join the MMCSS Pro Audio task and runs at its default priority");
             }
             Schedule { task }
         }

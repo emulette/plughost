@@ -55,7 +55,7 @@ impl Host {
             return Response::failed(
                 Some(slot),
                 FailureKind::Unsupported,
-                crate::errors::USER_PRESETS_UNSUPPORTED,
+                "only an Audio Unit keeps user presets of its own",
             );
         }
         self.replace_candidate(slot, true, |candidate| candidate.select_user_preset(number))
@@ -128,7 +128,7 @@ impl Host {
             return Some(Response::failed(
                 Some(slot),
                 FailureKind::Unsupported,
-                crate::errors::PROGRAM_DATA_UNSUPPORTED,
+                "only a VST3 plugin's factory programs have data a host can take or give",
             ));
         }
         match self.slots[slot].factory_presets() {
@@ -136,7 +136,7 @@ impl Host {
             Ok(_) => Some(Response::failed(
                 Some(slot),
                 FailureKind::InvalidInput,
-                crate::errors::UNLISTED_PROGRAM,
+                "the plugin does not list the factory program",
             )),
             Err(error) => Some(failed(slot, &error)),
         }
@@ -293,7 +293,7 @@ impl Host {
             if self.routes.get(slot) != Some(&routes) {
                 let failure = Failure::new(
                     FailureKind::Configuration,
-                    crate::errors::REPLACEMENT_ROUTING,
+                    "the change gives the plugin other audio buses or event ports than the prepared chain routes; prepare the chain again to use them",
                 );
                 return self.reject_candidate(slot, candidate.as_deref(), slot, failure);
             }

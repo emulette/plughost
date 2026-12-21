@@ -89,7 +89,7 @@ fn start_timer() {
                     std::ptr::null_mut(),
                 )
             }
-            .expect(crate::errors::RUN_LOOP_TIMER);
+            .expect("Core Foundation could not create a run loop timer");
             if let Some(main) = CFRunLoop::main() {
                 // SAFETY: the run loop mode is a constant CoreFoundation defines.
                 main.add_timer(Some(&created), unsafe { kCFRunLoopCommonModes });

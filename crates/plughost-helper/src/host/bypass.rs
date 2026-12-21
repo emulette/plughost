@@ -4,7 +4,7 @@
 //! preparation, state changes and slot changes; a slot it cannot play, by its main buses or by
 //! the alignment budget, refuses it.
 use super::*;
-use crate::errors::{HOST_BYPASS_LAYOUT, HOST_BYPASS_STORAGE};
+use crate::errors::HOST_BYPASS_LAYOUT;
 
 impl Host {
     /// Turns the slot's host bypass on or off. In a prepared chain it takes effect between
@@ -15,7 +15,9 @@ impl Host {
             let refused = if self.dry_paths[slot].is_none() {
                 Some(HOST_BYPASS_LAYOUT)
             } else if !self.dry_lines[slot] {
-                Some(HOST_BYPASS_STORAGE)
+                Some(
+                    "host bypass needs a delay as long as the slot's latency, which MAX_ALIGNMENT_BYTES leaves no room for; turn it on before preparing the chain",
+                )
             } else {
                 None
             };

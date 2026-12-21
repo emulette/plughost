@@ -84,7 +84,7 @@ impl Host {
         if remote && !crate::remote::machine_mouse_kept() {
             responder.diagnostics.record(
                 plughost_core::DiagnosticSeverity::Warning,
-                crate::errors::MACHINE_MOUSE,
+                "the application has no accessibility access, so the machine's own mouse still reaches remote editors under it",
                 None,
                 Some(FailureKind::Host),
             );
@@ -591,7 +591,7 @@ impl Host {
             return Response::failed(
                 None,
                 FailureKind::Unsupported,
-                crate::errors::IN_FRONT_IN_REMOTE,
+                "a helper in remote mode places its windows itself; keeping them in front is for local editors",
             );
         }
         if cfg!(not(target_os = "macos")) {
@@ -718,7 +718,10 @@ impl Host {
             crate::record_failure(
                 &self.diagnostics,
                 Some(slot),
-                &Failure::new(FailureKind::Host, crate::errors::UNBOUND_CURSOR),
+                &Failure::new(
+                    FailureKind::Host,
+                    "a library the plugin loaded keeps calling the machine's cursor functions: its cursor warps and hiding reach the machine's cursor",
+                ),
             );
         }
         Ok(loaded)

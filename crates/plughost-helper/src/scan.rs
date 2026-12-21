@@ -85,7 +85,7 @@ fn scan_audio_units(bundle: &Path, responder: &Responder) -> io::Result<()> {
 fn scan_audio_units(_: &Path, responder: &Responder) -> io::Result<()> {
     let failure = plughost_core::Failure::new(
         plughost_core::FailureKind::Unsupported,
-        crate::errors::AUDIO_UNITS_MACOS,
+        "Audio Unit bundles load on macOS only",
     );
     responder.fail(None, failure)
 }

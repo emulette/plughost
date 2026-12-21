@@ -52,7 +52,7 @@ use plughost_core::ipc::{
 };
 use plughost_core::{Failure, FailureKind};
 
-use crate::errors::{CONNECT, USAGE};
+use crate::errors::CONNECT;
 
 /// How often the main thread services OS events, including while requests keep arriving.
 const EVENT_INTERVAL: Duration = Duration::from_millis(10);
@@ -96,7 +96,9 @@ pub fn run() -> ExitCode {
         _ => None,
     };
     let Some((mode, name, parent)) = parsed else {
-        errors::report(USAGE);
+        errors::report(
+            "usage: <scan|host|remote> <socket name> <parent pid>, with the token on standard input",
+        );
         return ExitCode::from(2);
     };
     // Read before anything else reads standard input, and before a plugin could.
