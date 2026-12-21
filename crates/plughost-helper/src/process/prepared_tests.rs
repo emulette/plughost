@@ -84,7 +84,7 @@ fn prepared_audio_storage_and_channel_views_need_no_processing_allocations() {
         .into_iter()
         .map(|frames| vec![vec![1.0; frames]])
         .collect();
-    let counts = allocation::measure(|| {
+    let (_, counts) = allocation::measure(|| {
         for input in &inputs {
             let frames = input[0].len();
             let slot = &mut prepared.slots[0];
@@ -94,7 +94,7 @@ fn prepared_audio_storage_and_channel_views_need_no_processing_allocations() {
             });
         }
     });
-    assert_eq!(counts, [0, 0, 0]);
+    assert_eq!(counts.requests(), 0);
     assert_eq!(prepared.slots[0].output[0], vec![1.0; 8]);
 }
 
@@ -170,18 +170,19 @@ fn dense_automation_keeps_duplicate_order_without_initial_growth() {
     let ramps: Vec<_> = (0..plughost_core::MAX_BLOCK_EVENTS / 2)
         .map(|index| AutomationRamp::new(index % 2, index as u64, 0, 4, 0.0, 1.0))
         .collect();
-    let counts = allocation::measure(|| {
+    let (_, counts) = allocation::measure(|| {
         slots[0].begin(0, 1, BlockAutomation::default());
         assert!(slots[0].changes.is_empty());
         slots[0].begin(0, 5, BlockAutomation::new(&dense, &[]));
     });
-    assert_eq!(counts, [0, 0, 0]);
+    assert_eq!(counts.requests(), 0);
     assert_eq!(slots[0].changes.len(), dense.len());
     for (actual, expected) in slots[0].changes.iter().zip(&dense) {
         assert_eq!(*actual, expected.change);
     }
-    let counts = allocation::measure(|| slots[0].begin(0, 5, BlockAutomation::new(&[], &ramps)));
-    assert_eq!(counts, [0, 0, 0]);
+    let (_, counts) =
+        allocation::measure(|| slots[0].begin(0, 5, BlockAutomation::new(&[], &ramps)));
+    assert_eq!(counts.requests(), 0);
     assert!(slots[0].changes.is_empty());
     assert!(
         slots[0]
@@ -445,7 +446,7 @@ fn host_bypass_needs_no_processing_allocations() {
         .map(|frames| vec![vec![0.25; frames]])
         .into();
     let mut mix = 0.0;
-    let counts = allocation::measure(|| {
+    let (_, counts) = allocation::measure(|| {
         for (index, input) in inputs.iter().enumerate() {
             let frames = input[0].len();
             let slot = &mut prepared.slots[0];
@@ -465,60 +466,9 @@ fn host_bypass_needs_no_processing_allocations() {
             );
         }
     });
-    assert_eq!(counts, [0, 0, 0]);
+    assert_eq!(counts.requests(), 0);
     assert_eq!(prepared.slots[0].output[2], vec![0.25; 8]);
 }
 
-pub(crate) mod allocation {
-    use std::alloc::{GlobalAlloc, Layout, System};
-    use std::cell::Cell;
-    thread_local! {
-        static COUNTS: Cell<Option<[usize; 3]>> = const { Cell::new(None) };
-    }
-    struct Allocator;
-    #[global_allocator]
-    static ALLOCATOR: Allocator = Allocator;
-    fn count(index: usize) {
-        let _ = COUNTS.try_with(|counts| {
-            if let Some(mut value) = counts.get() {
-                value[index] += 1;
-                counts.set(Some(value));
-            }
-        });
-    }
-    // SAFETY: all allocation operations are delegated to System with unchanged arguments.
-    unsafe impl GlobalAlloc for Allocator {
-        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-            count(0);
-            // SAFETY: the caller's GlobalAlloc contract is forwarded unchanged.
-            unsafe { System.alloc(layout) }
-        }
-        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-            count(0);
-            // SAFETY: the caller's GlobalAlloc contract is forwarded unchanged.
-            unsafe { System.alloc_zeroed(layout) }
-        }
-        unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-            count(2);
-            // SAFETY: the caller's GlobalAlloc contract is forwarded unchanged.
-            unsafe { System.dealloc(pointer, layout) }
-        }
-        unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-            count(1);
-            // SAFETY: the caller's GlobalAlloc contract is forwarded unchanged.
-            unsafe { System.realloc(pointer, layout, size) }
-        }
-    }
-    pub fn measure(call: impl FnOnce()) -> [usize; 3] {
-        struct Stop;
-        impl Drop for Stop {
-            fn drop(&mut self) {
-                COUNTS.set(None);
-            }
-        }
-        COUNTS.set(Some([0; 3]));
-        let _stop = Stop;
-        call();
-        COUNTS.get().unwrap()
-    }
-}
+#[path = "../../../../test-support/allocator.rs"]
+pub(crate) mod allocation;

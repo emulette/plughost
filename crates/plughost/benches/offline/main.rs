@@ -1,4 +1,5 @@
 //! Repeated offline renders of repository-owned routing fixtures; never scans installed plugins.
+#[path = "../../../../test-support/allocator.rs"]
 mod allocations;
 mod cases;
 mod errors;

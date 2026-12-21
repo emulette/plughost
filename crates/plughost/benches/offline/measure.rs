@@ -108,7 +108,7 @@ where
     for trial in 0..=repetitions {
         counted.calls = 0;
         counted.frames = 0;
-        let allocations = crate::allocations::count();
+        let allocations = crate::allocations::process_allocations();
         let start = Instant::now();
         let output = render_with_schedule(
             &mut counted,
@@ -120,7 +120,7 @@ where
         )
         .map_err(Into::into)?;
         let seconds = start.elapsed().as_secs_f64();
-        let allocations = crate::allocations::count() - allocations;
+        let allocations = crate::allocations::process_allocations() - allocations;
         case.verify(&input, &output)?;
         if trial == 0
             && let Some(path) = pcm

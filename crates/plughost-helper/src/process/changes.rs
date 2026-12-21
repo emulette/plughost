@@ -309,12 +309,12 @@ mod tests {
         let mut slots = Slots::default();
         let mut prepare = prepare(3, slots.room(3));
         let mut changes = Command::Changes(slots.batch());
-        let counts = allocation::measure(|| {
+        let (_, counts) = allocation::measure(|| {
             pipeline.apply(&mut prepare);
             pipeline.changes.observe(2, timing(2));
             pipeline.apply(&mut changes);
         });
-        assert_eq!(counts, [0, 0, 0]);
+        assert_eq!(counts.requests(), 0);
         let Command::Changes(batch) = changes else {
             unreachable!()
         };
@@ -340,8 +340,8 @@ mod tests {
         pipeline.apply(&mut prepare(3, slots.room(3)));
         pipeline.apply(&mut prepare(1, slots.room(1)));
         let mut changes = Command::Changes(slots.batch());
-        let counts = allocation::measure(|| pipeline.apply(&mut changes));
-        assert_eq!(counts, [0, 0, 0]);
+        let (_, counts) = allocation::measure(|| pipeline.apply(&mut changes));
+        assert_eq!(counts.requests(), 0);
         let Command::Changes(batch) = changes else {
             unreachable!()
         };

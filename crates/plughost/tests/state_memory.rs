@@ -1,78 +1,11 @@
 //! Additional application heap used while sending caller-owned state to a native helper.
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
-
 use plughost::{PluginFormat, StatePurpose};
 
+#[path = "../../../test-support/allocator.rs"]
+mod allocator;
 mod support;
 
-#[derive(Clone, Copy, Default)]
-struct Heap {
-    enabled: bool,
-    bytes: isize,
-    peak: isize,
-}
-
-thread_local! {
-    static HEAP: Cell<Heap> = const { Cell::new(Heap { enabled: false, bytes: 0, peak: 0 }) };
-}
-
-fn record(delta: isize) {
-    let _ = HEAP.try_with(|cell| {
-        let mut heap = cell.get();
-        if heap.enabled {
-            heap.bytes += delta;
-            heap.peak = heap.peak.max(heap.bytes);
-            cell.set(heap);
-        }
-    });
-}
-
-struct Counting;
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
-
-// SAFETY: allocation and deallocation are delegated unchanged to the system allocator.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: the caller's promise for the allocator call, forwarded unchanged.
-        let pointer = unsafe { System.alloc(layout) };
-        if !pointer.is_null() {
-            record(layout.size() as isize);
-        }
-        pointer
-    }
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: the caller's promise for the allocator call, forwarded unchanged.
-        let pointer = unsafe { System.alloc_zeroed(layout) };
-        if !pointer.is_null() {
-            record(layout.size() as isize);
-        }
-        pointer
-    }
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        // SAFETY: the caller's promise for the allocator call, forwarded unchanged.
-        unsafe { System.dealloc(pointer, layout) };
-        record(-(layout.size() as isize));
-    }
-    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        // SAFETY: the caller's promise for the allocator call, forwarded unchanged.
-        let result = unsafe { System.realloc(pointer, layout, size) };
-        if !result.is_null() {
-            record(size as isize - layout.size() as isize);
-        }
-        result
-    }
-}
-
-fn measure<T>(action: impl FnOnce() -> T) -> (T, Heap) {
-    HEAP.set(Heap {
-        enabled: true,
-        ..Heap::default()
-    });
-    let result = action();
-    (result, HEAP.replace(Heap::default()))
-}
+use allocator::{Heap, measure};
 
 fn transfer(payload: usize) -> [Heap; 2] {
     let mut chain = support::spawn(&[support::delay(PluginFormat::Clap)]);
