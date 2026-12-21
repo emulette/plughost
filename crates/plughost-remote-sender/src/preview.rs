@@ -608,7 +608,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::contract;
 
     fn audio(frames: usize, padding: usize) -> Arc<PreviewAudio> {
         audio_as(frames, padding, false)
@@ -733,7 +732,10 @@ mod tests {
 
         playback.advance(&mut input, 3);
 
-        assert_eq!(contract::json(&playback.message())["position"], json!(0.01));
+        assert_eq!(
+            serde_json::to_value(playback.message()).unwrap()["position"],
+            json!(0.01)
+        );
     }
 
     #[test]
@@ -763,17 +765,6 @@ mod tests {
         assert_eq!(
             heard_as(&[vec![1.0], vec![0.0]], &averaging),
             vec![vec![0.5], vec![0.5]]
-        );
-    }
-
-    #[test]
-    fn the_transport_message_is_a_server_message_of_the_contract() {
-        let mut playback = Playback::new(audio(8, 4), 0, 2);
-        playback.play();
-
-        contract::assert_matches(
-            &contract::viewer("serverMessage"),
-            &contract::json(&playback.message()),
         );
     }
 }

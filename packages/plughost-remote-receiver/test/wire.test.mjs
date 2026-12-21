@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { z } from "zod";
 
 import { PROTOCOL_VERSION, ViewerMessageSchema, parseServerText } from "../dist/index.js";
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const samples = read("./messages.json");
 const { protocol, schemas } = read("../schema/remote-viewer.json");
+const management = read("../schema/remote-management.json").schemas;
 const kinds = (schema) =>
   new Set(schema.oneOf.map((message) => message.properties.t.const));
 
@@ -42,6 +44,13 @@ test("every kind of message a viewer sends is one the contract takes", () => {
   }
   assert.deepEqual(seen, kinds(schemas.viewerMessage));
   assert.equal(ViewerMessageSchema.safeParse({ t: "pointer", seq: 1 }).success, false);
+});
+
+test("every management body the sender makes or reads is one its schema takes", () => {
+  for (const [name, sample] of Object.entries(samples.management)) {
+    const parsed = z.fromJSONSchema(management[name]).safeParse(sample);
+    assert.ok(parsed.success, `${name}: ${JSON.stringify(parsed.error?.issues)}`);
+  }
 });
 
 test("a sender of another protocol version is told apart by its hello", () => {

@@ -1023,8 +1023,7 @@ mod tests {
         assert!(view.shown < view.plugins.len());
         // The editor that closed stays named, and input to it goes nowhere.
         assert_eq!(view.editor, plughost::remote::EditorId(7));
-        let told = crate::contract::json(&view.message());
-        crate::contract::assert_matches(&crate::contract::viewer("serverMessage"), &told);
+        let told = serde_json::to_value(view.message()).unwrap();
         assert_eq!(told["noEditor"], serde_json::json!(true));
     }
 

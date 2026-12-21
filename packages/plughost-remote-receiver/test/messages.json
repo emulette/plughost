@@ -1,4 +1,141 @@
 {
+  "management": {
+    "answer": {
+      "sdp": "v=0\r\n",
+      "type": "answer"
+    },
+    "bypassRequest": {
+      "bypass": true
+    },
+    "confirmRequest": {
+      "states": [
+        "states/1",
+        null
+      ]
+    },
+    "confirmResponse": {
+      "states": [
+        {
+          "bypass": false,
+          "bytes": 12,
+          "plugin": {
+            "class_id": "com.example.plugin",
+            "format": "clap"
+          },
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "stereoFrom": null
+    },
+    "displaysResponse": {
+      "displays": [
+        {
+          "height": 1080.0,
+          "id": 2,
+          "session": null,
+          "width": 1920.0
+        }
+      ]
+    },
+    "editorRequest": {
+      "slot": 0
+    },
+    "insertRequest": {
+      "plugin": {
+        "class_id": "com.example.plugin",
+        "format": "clap"
+      },
+      "slot": 1,
+      "state": {
+        "key": "states/2"
+      }
+    },
+    "moveRequest": {
+      "to": 0
+    },
+    "offer": {
+      "sdp": "v=0\r\n",
+      "type": "offer"
+    },
+    "openRequest": {
+      "chain": {
+        "slots": [
+          {
+            "bypass": false,
+            "plugin": {
+              "class_id": "com.example.plugin",
+              "format": "clap"
+            },
+            "state": "states/1"
+          },
+          {
+            "bypass": true,
+            "plugin": {
+              "class_id": "com.example.plugin",
+              "format": "clap"
+            }
+          }
+        ],
+        "stereoFrom": null
+      },
+      "file": 3
+    },
+    "permissionsResponse": {
+      "accessibility": false,
+      "screenRecording": true
+    },
+    "pluginsResponse": {
+      "plugins": [
+        {
+          "name": "Plugin",
+          "plugin": {
+            "class_id": "com.example.plugin",
+            "format": "clap"
+          },
+          "vendor": "Example"
+        }
+      ]
+    },
+    "problem": {
+      "error": "the plugin does not take the layout",
+      "input": "mono",
+      "output": "stereo",
+      "slot": 1
+    },
+    "replaceRequest": {
+      "plugin": {
+        "class_id": "com.example.plugin",
+        "format": "clap"
+      }
+    },
+    "sessionsResponse": {
+      "sessions": [
+        {
+          "audio": false,
+          "noEditor": true,
+          "plugins": [],
+          "refused": null,
+          "session": 3,
+          "shown": 0,
+          "stereoFrom": null,
+          "uptime": 12
+        }
+      ]
+    },
+    "stereoFromRequest": {
+      "slot": null
+    },
+    "tokenResponse": {
+      "iceServers": [
+        {
+          "urls": [
+            "stun:stun.example.com"
+          ]
+        }
+      ],
+      "token": "token"
+    }
+  },
   "server": [
     {
       "audio": true,

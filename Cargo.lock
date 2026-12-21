@@ -2882,7 +2882,6 @@ dependencies = [
  "dispatch2",
  "getrandom 0.4.4",
  "hex",
- "jsonschema",
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",

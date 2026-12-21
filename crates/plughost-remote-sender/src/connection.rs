@@ -486,7 +486,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::contract;
 
     fn encoded(avcc: Option<Vec<u8>>) -> Encoded {
         Encoded {
@@ -638,10 +637,10 @@ mod tests {
     }
 
     #[test]
-    fn the_frame_message_is_a_server_message_of_the_contract() {
-        let told = contract::json(&frame_message(90_000, 12, Duration::from_micros(800)));
+    fn the_frame_message_tells_the_encode_time_in_microseconds() {
+        let told =
+            serde_json::to_value(frame_message(90_000, 12, Duration::from_micros(800))).unwrap();
 
-        contract::assert_matches(&contract::viewer("serverMessage"), &told);
         assert_eq!(told["encodeMicros"], json!(800));
     }
 }

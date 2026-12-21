@@ -18,8 +18,6 @@ mod app;
 mod config;
 #[cfg(target_os = "macos")]
 mod connection;
-#[cfg(all(test, target_os = "macos"))]
-mod contract;
 #[cfg(target_os = "macos")]
 mod errors;
 #[cfg(target_os = "macos")]

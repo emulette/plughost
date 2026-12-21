@@ -657,7 +657,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::contract;
     use crate::errors::Refusal;
     use crate::session::Plugin;
 
@@ -714,9 +713,8 @@ mod tests {
             refused: None,
         };
 
-        let told = crate::contract::json(&chain(&view));
+        let told = serde_json::to_value(chain(&view)).unwrap();
 
-        contract::assert_matches(&contract::management("chainResponse"), &told);
         assert_eq!(told["stereoFrom"], json!(1));
         assert_eq!(told["refused"], Value::Null);
         assert_eq!(told.get("noEditor"), None);
@@ -747,7 +745,7 @@ mod tests {
             refused: None,
         };
 
-        let told = crate::contract::json(&chain(&view));
+        let told = serde_json::to_value(chain(&view)).unwrap();
 
         assert_eq!(
             (&told["plugins"][0]["input"], &told["plugins"][0]["output"]),
@@ -772,9 +770,8 @@ mod tests {
             refused: None,
         };
 
-        let told = crate::contract::json(&chain(&view));
+        let told = serde_json::to_value(chain(&view)).unwrap();
 
-        contract::assert_matches(&contract::management("chainResponse"), &told);
         assert_eq!(told["shown"], json!(0));
         assert_eq!(told["noEditor"], json!(true));
     }
@@ -796,9 +793,8 @@ mod tests {
             }),
         };
 
-        let told = crate::contract::json(&chain(&view));
+        let told = serde_json::to_value(chain(&view)).unwrap();
 
-        contract::assert_matches(&contract::management("chainResponse"), &told);
         assert_eq!(told["plugins"][0]["input"], Value::Null);
         assert_eq!(
             told["refused"],
@@ -807,7 +803,7 @@ mod tests {
     }
 
     #[test]
-    fn an_opened_session_tells_the_contract_its_region_and_idle_limit() {
+    fn an_opened_session_tells_its_region_and_idle_limit() {
         let view = View {
             plugins: vec![plugin("FabFilter Pro-Q 4", false)],
             shown: 0,
@@ -819,14 +815,14 @@ mod tests {
             refused: None,
         };
 
-        let told = crate::contract::json(&opened_body(
+        let told = serde_json::to_value(opened_body(
             3,
             &view,
             Rect::new(0.0, 0.0, 1280.0, 720.0),
             Duration::from_secs(300),
-        ));
+        ))
+        .unwrap();
 
-        contract::assert_matches(&contract::management("openResponse"), &told);
         assert_eq!(told["session"], json!(3));
         assert_eq!(
             (&told["width"], &told["height"]),
@@ -874,7 +870,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_session_that_did_not_start_is_refused_with_the_contracts_code() {
+    async fn a_session_that_did_not_start_is_refused_with_its_code() {
         let response = not_started(StatusCode::BAD_GATEWAY, "the helper did not start");
 
         assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
@@ -882,7 +878,6 @@ mod tests {
             .await
             .expect("the body");
         let told: Value = serde_json::from_slice(&body).expect("a JSON body");
-        contract::assert_matches(&contract::management("problem"), &told);
         assert_eq!(told["code"], "START_FAILED");
         assert_eq!(told["error"], "the helper did not start");
     }

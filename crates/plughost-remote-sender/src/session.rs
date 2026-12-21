@@ -1041,7 +1041,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::contract;
 
     const LIMIT: Duration = Duration::from_secs(300);
 
@@ -1098,25 +1097,17 @@ mod tests {
     }
 
     #[test]
-    fn the_chain_message_is_a_server_message_of_the_contract() {
-        contract::assert_matches(
-            &contract::viewer("serverMessage"),
-            &contract::json(&view().message()),
-        );
-    }
-
-    #[test]
-    fn the_hello_message_is_a_server_message_of_the_contract() {
-        let told = contract::json(&hello(
+    fn the_hello_message_tells_the_protocol_the_session_and_the_idle_limit_and_time_left() {
+        let told = serde_json::to_value(hello(
             3,
             &view(),
             Rect::new(0.0, 0.0, 1280.0, 720.0),
             2.0,
             LIMIT,
             Duration::from_secs(60),
-        ));
+        ))
+        .unwrap();
 
-        contract::assert_matches(&contract::viewer("serverMessage"), &told);
         assert_eq!(told["protocol"], json!(crate::wire::PROTOCOL));
         assert_eq!(told["session"], json!(3));
         assert_eq!(told["scale"], json!(2.0));
@@ -1203,12 +1194,12 @@ mod tests {
         }
 
         assert_eq!((tries, warnings), (1, 1));
-        let told = contract::json(
-            &video
+        let told = serde_json::to_value(
+            video
                 .warning()
                 .expect("the failure, for a viewer that joins"),
-        );
-        contract::assert_matches(&contract::viewer("serverMessage"), &told);
+        )
+        .unwrap();
         assert_eq!(told["code"], json!("VIDEO_NOT_STARTED"));
         assert_eq!(told["detail"], json!("no hardware session"));
 
@@ -1274,7 +1265,7 @@ mod tests {
     }
 
     #[test]
-    fn the_stats_message_is_a_server_message_of_the_contract() {
+    fn the_stats_message_tells_the_uptime_in_seconds() {
         let totals = Totals {
             frames: 30,
             bytes: 4096,
@@ -1282,9 +1273,8 @@ mod tests {
             encode_micros: 900,
         };
 
-        let told = contract::json(&stats(&totals, Duration::from_millis(1500)));
+        let told = serde_json::to_value(stats(&totals, Duration::from_millis(1500))).unwrap();
 
-        contract::assert_matches(&contract::viewer("serverMessage"), &told);
         assert_eq!(told["uptime"], json!(1.5));
     }
 }

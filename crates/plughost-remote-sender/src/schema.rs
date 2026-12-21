@@ -1,9 +1,9 @@
 //! The JSON Schemas of the sender's wire, made from its types: the management API's requests and answers, and the
 //! messages a viewer and the sender exchange on the `control` channel. The receiver package keeps them in its
-//! `schema/` folder and makes its types and its checks of what it receives from them, and its tests check those
-//! against one of each message the sender's samples hold (`test/messages.json`). The tests here fail when the files
-//! are not the ones the types make; `PLUGHOST_WRITE_SCHEMAS=1 cargo test -p plughost-remote-sender schema` writes
-//! them.
+//! `schema/` folder and makes its types and its checks of what it receives from them, and its tests check the
+//! sender's samples (`test/messages.json`), one of each message and of each management body, against them. The
+//! tests here fail when the files are not the ones the types make, and when the sender does not read a sample of what
+//! it takes; `PLUGHOST_WRITE_SCHEMAS=1 cargo test -p plughost-remote-sender schema` writes the files.
 
 use std::path::PathBuf;
 
@@ -160,12 +160,26 @@ pub fn documents() -> [(&'static str, Value); 2] {
     ]
 }
 
-/// The messages the receiver's tests check its validators with: one of each the sender sends a viewer and one of
-/// each a viewer sends the sender.
+/// What the receiver's tests check against the schemas: one of each message the sender sends a viewer, one of each a
+/// viewer sends the sender, and management bodies by their schema's name.
 fn samples() -> Value {
+    let server: Vec<Value> = every_server_message()
+        .iter()
+        .map(|message| serde_json::to_value(message).expect("a message as JSON"))
+        .collect();
+    let management: serde_json::Map<String, Value> = management_answers()
+        .into_iter()
+        .chain(
+            management_requests()
+                .into_iter()
+                .map(|(name, sample, _)| (name, sample)),
+        )
+        .map(|(name, sample)| (name.to_owned(), sample))
+        .collect();
     json!({
-        "server": every_server_message().iter().map(crate::contract::json).collect::<Vec<_>>(),
+        "server": server,
         "viewer": every_viewer_message(),
+        "management": management,
     })
 }
 
@@ -343,26 +357,6 @@ fn every_server_message() -> Vec<ToViewer> {
     ]
 }
 
-#[test]
-fn every_kind_of_server_message_is_one_the_schema_takes() {
-    let messages = crate::contract::viewer("serverMessage");
-    let kinds = viewer()["schemas"]["serverMessage"]["oneOf"]
-        .as_array()
-        .expect("the message kinds")
-        .len();
-    let mut seen = std::collections::BTreeSet::new();
-    for message in every_server_message() {
-        let message = crate::contract::json(&message);
-        crate::contract::assert_matches(&messages, &message);
-        seen.insert(message["t"].as_str().expect("a kind").to_owned());
-    }
-    assert_eq!(
-        seen.len(),
-        kinds,
-        "a kind of message has no sample: {seen:?}"
-    );
-}
-
 /// One of each message a viewer sends the sender.
 fn every_viewer_message() -> Vec<Value> {
     vec![
@@ -390,8 +384,7 @@ fn every_viewer_message() -> Vec<Value> {
 }
 
 #[test]
-fn every_kind_of_viewer_message_the_schema_takes_is_one_the_sender_reads() {
-    let messages = crate::contract::viewer("viewerMessage");
+fn every_kind_of_viewer_message_is_one_the_sender_reads() {
     let samples = every_viewer_message();
     let kinds = viewer()["schemas"]["viewerMessage"]["oneOf"]
         .as_array()
@@ -399,14 +392,14 @@ fn every_kind_of_viewer_message_the_schema_takes_is_one_the_sender_reads() {
         .len();
     assert_eq!(samples.len(), kinds, "a kind of message has no sample");
     for sample in samples {
-        crate::contract::assert_matches(&messages, &sample);
         serde_json::from_value::<FromViewer>(sample.clone())
             .unwrap_or_else(|error| panic!("{sample} is not read: {error}"));
     }
 }
 
-#[test]
-fn every_management_answer_is_one_its_schema_takes() {
+/// One of each management answer, by its schema's name, but the chain and the opened session, which the router's
+/// tests make.
+fn management_answers() -> Vec<(&'static str, Value)> {
     use plughost::{PluginFormat, PluginId, PluginRef};
 
     use crate::api::{ConfirmedBody, DisplaysBody, PluginsBody, SessionBody, StoredBody};
@@ -432,14 +425,17 @@ fn every_management_answer_is_one_its_schema_takes() {
         stereo_from: None,
         refused: None,
     };
-    let answers = [
+    fn to_json(body: &impl serde::Serialize) -> Value {
+        serde_json::to_value(body).expect("a body as JSON")
+    }
+    vec![
         (
             "pluginsResponse",
-            crate::contract::json(&PluginsBody { plugins: &plugins }),
+            to_json(&PluginsBody { plugins: &plugins }),
         ),
         (
             "displaysResponse",
-            crate::contract::json(&DisplaysBody {
+            to_json(&DisplaysBody {
                 displays: vec![DisplayUse {
                     id: 2,
                     width: 1920.0,
@@ -450,14 +446,14 @@ fn every_management_answer_is_one_its_schema_takes() {
         ),
         (
             "permissionsResponse",
-            crate::contract::json(&Permissions {
+            to_json(&Permissions {
                 screen_recording: true,
                 accessibility: false,
             }),
         ),
         (
             "sessionsResponse",
-            crate::contract::json(&SessionsBody {
+            to_json(&SessionsBody {
                 sessions: vec![SessionBody {
                     chain,
                     session: 3,
@@ -467,7 +463,7 @@ fn every_management_answer_is_one_its_schema_takes() {
         ),
         (
             "confirmResponse",
-            crate::contract::json(&ConfirmedBody {
+            to_json(&ConfirmedBody {
                 states: vec![StoredBody {
                     plugin: id,
                     bytes: 12,
@@ -479,7 +475,7 @@ fn every_management_answer_is_one_its_schema_takes() {
         ),
         (
             "tokenResponse",
-            crate::contract::json(&Admission {
+            to_json(&Admission {
                 token: "token".to_owned(),
                 ice_servers: vec![IceServer {
                     urls: vec!["stun:stun.example.com".to_owned()],
@@ -490,24 +486,21 @@ fn every_management_answer_is_one_its_schema_takes() {
         ),
         (
             "answer",
-            crate::contract::json(&Description {
+            to_json(&Description {
                 kind: DescriptionKind::Answer,
                 sdp: "v=0\r\n".to_owned(),
             }),
         ),
         (
             "problem",
-            crate::contract::json(&ProblemBody {
+            to_json(&ProblemBody {
                 slot: Some(1),
                 input: Some(Layout::Mono.name()),
                 output: Some(Layout::Stereo.name()),
                 ..ProblemBody::new("the plugin does not take the layout")
             }),
         ),
-    ];
-    for (name, answer) in answers {
-        crate::contract::assert_matches(&crate::contract::management(name), &answer);
-    }
+    ]
 }
 
 /// What checks the sender reads a sample.
@@ -520,10 +513,10 @@ fn read<T: serde::de::DeserializeOwned>(sample: &Value) {
     }
 }
 
-#[test]
-fn every_management_request_its_schema_takes_is_one_the_sender_reads() {
+/// One of each management request, by its schema's name, with what reads it.
+fn management_requests() -> [(&'static str, Value, Reads); 9] {
     let id = json!({ "format": "clap", "class_id": "com.example.plugin" });
-    let requests: [(&str, Value, Reads); 9] = [
+    [
         (
             "openRequest",
             json!({
@@ -570,7 +563,12 @@ fn every_management_request_its_schema_takes_is_one_the_sender_reads() {
             json!({ "type": "offer", "sdp": "v=0\r\n" }),
             read::<Description>,
         ),
-    ];
+    ]
+}
+
+#[test]
+fn every_management_request_is_one_the_sender_reads() {
+    let requests = management_requests();
     let schemas = management();
     let missing: Vec<&String> = schemas["schemas"]
         .as_object()
@@ -580,8 +578,7 @@ fn every_management_request_its_schema_takes_is_one_the_sender_reads() {
         .filter(|name| !requests.iter().any(|(sample, ..)| sample == name))
         .collect();
     assert!(missing.is_empty(), "requests without a sample: {missing:?}");
-    for (name, sample, read) in requests {
-        crate::contract::assert_matches(&crate::contract::management(name), &sample);
+    for (_, sample, read) in requests {
         read(&sample);
     }
 }
