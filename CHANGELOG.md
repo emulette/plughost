@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+### Fixed
+
+- A version 2 Audio Unit that takes MIDI 2.0 receives each event at its offset in the block, where it received it at twice that offset.
+
 ## [0.6.0] - 2026-12-22
 
 Upgrading from 0.5.2:

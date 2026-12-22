@@ -995,7 +995,8 @@ unsafe extern "C-unwind" fn sysex(this: NonNull<c_void>, data: *const u8, length
     0
 }
 
-/// Receives an event list, whose packets the unit sends back in the next render, one list each.
+/// Receives an event list, whose packets the unit sends back in the next render, one list each, at
+/// the call's offset plus the packet's time stamp, as `MusicDevice.h` defines a packet's offset.
 ///
 /// # Safety
 ///
@@ -1012,10 +1013,13 @@ unsafe extern "C-unwind" fn midi_event_list(
     unsafe {
         let mut packet = std::ptr::addr_of!((*list).packet).cast::<MIDIEventPacket>();
         for _ in 0..(*list).numPackets {
+            let stamp = std::ptr::addr_of!((*packet).timeStamp).read_unaligned() as u32;
             let count = std::ptr::addr_of!((*packet).wordCount).read_unaligned() as usize;
             let words = std::ptr::addr_of!((*packet).words).cast::<u32>();
             let received = (0..count).map(|index| words.add(index).read_unaligned());
-            state.received_packets.push((offset, received.collect()));
+            state
+                .received_packets
+                .push((offset + stamp, received.collect()));
             packet = words.add(count).cast();
         }
     }

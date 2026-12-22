@@ -167,7 +167,8 @@ impl Input {
         let offset = offset as AUEventSampleTime;
         let time = match self {
             Input::Block(_) => position.saturating_add(offset),
-            Input::Device(_) => offset,
+            // `MusicDeviceMIDIEventList` adds the packet's time stamp to the offset it is given.
+            Input::Device(_) => 0,
         };
         let mut packet = [0; PACKET_WORDS];
         let count = words.len().min(PACKET_WORDS);
