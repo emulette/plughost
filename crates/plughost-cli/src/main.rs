@@ -39,9 +39,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Check each class of a plugin through its format's API: processing at six sample rates,
-    /// latency, state, reset, determinism, bypass, block sizes and automation, process status,
-    /// output, parameters and the editor
+    /// Check that each class of a plugin loads, processes at six sample rates, reports its latency,
+    /// restores its state and opens its editor, and with `--compare` that it matches another build
     Check(check::Arguments),
     /// Open a plugin's editor to look at and operate, with nothing playing, until its window
     /// closes, Enter, or `--seconds`; `--state` restores and saves the plugin's state
