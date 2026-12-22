@@ -517,6 +517,7 @@ impl Plugin {
         }
         let unit = self.shared_unit()?;
         let state = current_state(&unit, purpose)?;
+        let state = plist::without_nulls(&state);
         let component = plist::encode(&state, NSPropertyListFormat::BinaryFormat_v1_0)?;
         if component.len() > plughost_core::MAX_STATE_BYTES {
             return Err(AuError::StateTooLarge);

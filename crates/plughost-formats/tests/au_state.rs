@@ -19,7 +19,7 @@ use objc2_audio_toolbox::{
     AudioComponentDescription, AudioComponentInstantiationOptions, AudioUnitParameterOptions,
     AudioUnitParameterUnit, kAudioUnitType_Effect,
 };
-use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSString};
+use objc2_foundation::{NSArray, NSDictionary, NSError, NSNull, NSNumber, NSString};
 use plughost_core::render::Tail;
 use plughost_core::{
     FactoryPresetId, Layout, ProcessConfig, SampleFormat, StatePurpose, UserPreset,
@@ -79,7 +79,7 @@ define_class!(
         #[unsafe(method_id(fullState))]
         fn full_state(&self) -> Retained<State> { self.state() }
         #[unsafe(method_id(fullStateForDocument))]
-        fn document_state(&self) -> Retained<State> { self.state() }
+        fn document_state(&self) -> Retained<State> { self.document() }
         #[unsafe(method(setFullState:))]
         fn set_full_state(&self, state: Option<&State>) { self.restore(state.unwrap()); }
         #[unsafe(method(setFullStateForDocument:))]
@@ -154,6 +154,17 @@ impl RestoredUnit {
                 .iter()
                 .map(|value| &**value as &AnyObject)
                 .collect::<Vec<_>>(),
+        )
+    }
+    /// The state with a `currentPreset` of `NSNull`, as units made from Apple's AUv3 sample code
+    /// give it without a current preset.
+    fn document(&self) -> Retained<State> {
+        let (mut keys, mut values) = self.state().to_vecs();
+        keys.push(NSString::from_str("currentPreset"));
+        values.push(NSNull::null().into());
+        NSDictionary::from_retained_objects(
+            &keys.iter().map(|key| &**key).collect::<Vec<_>>(),
+            &values,
         )
     }
     fn restore(&self, state: &State) {

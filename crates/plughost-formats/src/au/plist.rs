@@ -5,7 +5,7 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_core_foundation::{CFBoolean, CFGetTypeID, CFType, ConcreteType};
 use objc2_foundation::{
-    NSData, NSDictionary, NSPropertyListFormat, NSPropertyListMutabilityOptions,
+    NSData, NSDictionary, NSNull, NSPropertyListFormat, NSPropertyListMutabilityOptions,
     NSPropertyListSerialization, NSString, NSUTF8StringEncoding,
 };
 
@@ -14,7 +14,7 @@ use super::errors::AuError;
 pub(super) type State = NSDictionary<NSString, AnyObject>;
 
 pub(super) fn encode(state: &State, format: NSPropertyListFormat) -> Result<Vec<u8>, AuError> {
-    // SAFETY: a fullState dictionary contains only property list types.
+    // SAFETY: Foundation reports an object that is not a property list as an error.
     let data = unsafe {
         NSPropertyListSerialization::dataWithPropertyList_format_options_error(state, format, 0)
     }
@@ -24,6 +24,21 @@ pub(super) fn encode(state: &State, format: NSPropertyListFormat) -> Result<Vec<
         return Err(AuError::StateTooLarge);
     }
     Ok(data.to_vec())
+}
+
+/// A unit's `state` without its entries that are `NSNull`, which a property list cannot hold. Units made
+/// from Apple's AUv3 sample code give a `currentPreset` they do not have as one. An entry of
+/// another type a property list cannot hold stays and fails the save, as leaving it out would
+/// lose what the unit saved.
+pub(super) fn without_nulls(state: &State) -> Retained<State> {
+    let (keys, values) = state.to_vecs();
+    let (keys, values): (Vec<_>, Vec<_>) = keys
+        .iter()
+        .zip(&values)
+        .filter(|(_, value)| value.downcast_ref::<NSNull>().is_none())
+        .map(|(key, value)| (&**key, &**value))
+        .unzip();
+    NSDictionary::from_slices(&keys, &values)
 }
 
 pub(super) fn decode(bytes: &[u8]) -> Result<Retained<State>, AuError> {

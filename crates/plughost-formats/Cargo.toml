@@ -166,7 +166,7 @@ objc2-core-audio-kit = { workspace = true, optional = true }
 objc2-core-audio-types = { workspace = true, optional = true }
 objc2-core-foundation = { workspace = true, optional = true }
 objc2-core-midi = { workspace = true, optional = true }
-objc2-foundation = { workspace = true, optional = true, features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSPropertyList", "NSString", "NSValue", "NSNotification", "NSOperation", "block2"] }
+objc2-foundation = { workspace = true, optional = true, features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSNull", "NSPropertyList", "NSString", "NSValue", "NSNotification", "NSOperation", "block2"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 libloading = { workspace = true, optional = true }
