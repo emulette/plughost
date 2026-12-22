@@ -565,7 +565,8 @@ pub(super) fn parameter_info(info: &Vst3ParameterInfo) -> ParameterInfo {
         parameter_info.short_title = wide_string(&info.shortTitle);
         parameter_info.units = wide_string(&info.units);
         parameter_info.step_count = info.stepCount.max(0) as u32;
-        parameter_info.default_value = Some(info.defaultNormalizedValue);
+        parameter_info.default_value =
+            crate::parameter_values::normalized(info.defaultNormalizedValue, 0.0, 1.0);
         parameter_info.flags = {
             let mut parameter_flags = ParameterFlags::default();
             parameter_flags.discrete = info.stepCount > 0;
@@ -598,5 +599,32 @@ fn controller_result(result: i32) -> Result<(), Vst3Error> {
         Ok(())
     } else {
         Err(Vst3Error::SetState(result))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_default_outside_the_normalized_range_is_clamped_and_one_not_a_number_is_none() {
+        for (reported, default) in [
+            (0.5, Some(0.5)),
+            (1.000_1, Some(1.0)),
+            (-1.0, Some(0.0)),
+            (f64::NAN, None),
+        ] {
+            let info = Vst3ParameterInfo {
+                id: 0,
+                title: [0; 128],
+                shortTitle: [0; 128],
+                units: [0; 128],
+                stepCount: 0,
+                defaultNormalizedValue: reported,
+                unitId: 0,
+                flags: 0,
+            };
+            assert_eq!(parameter_info(&info).default_value, default, "{reported}");
+        }
     }
 }

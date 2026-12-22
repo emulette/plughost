@@ -27,6 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - An Audio Unit that refuses the format of the output it renders into while its outputs are off reports the error it returned, as the failure's native code and source, as a refused layout or rate does.
 - A CLAP plugin that offers audio port activation but refuses to activate a port it never deactivated, as Surge XT and others built on clap-helpers before 2025 do, prepares its buses, where it failed with `AudioConfiguration`.
 - An Audio Unit whose project state holds a null, such as the `currentPreset` of units made from Apple's AUv3 sample code, saves its state without that entry, where saving failed.
+- VST3: a parameter default outside 0 to 1 is clamped, and one that is not a number is `None`, where `parameter_details` failed.
 
 ### Removed
 
