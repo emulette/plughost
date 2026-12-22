@@ -172,4 +172,5 @@ objc2-foundation = { workspace = true, optional = true, features = ["NSArray", "
 libloading = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+clack-extensions = { workspace = true, optional = true, features = ["posix-fd"] }
 libc = { workspace = true, optional = true }

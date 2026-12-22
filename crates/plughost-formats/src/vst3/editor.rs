@@ -1,5 +1,5 @@
 //! A plugin editor view attached to a native parent view that the host owns (an `NSView` on
-//! macOS, an `HWND` on Windows).
+//! macOS, an `HWND` on Windows, an X11 window on Linux).
 
 use std::cell::Cell;
 use std::ffi::c_void;
@@ -68,6 +68,8 @@ impl Editor {
             resize,
             resizing: Cell::new(false),
             window: Cell::new(None),
+            #[cfg(target_os = "linux")]
+            run_loop: super::run_loop::RunLoop::default(),
         });
         let frame_ptr = frame
             .as_com_ref::<IPlugFrame>()
@@ -90,6 +92,13 @@ impl Editor {
         let size = editor.size();
         editor._frame.window.set(Some(size));
         Ok((editor, size))
+    }
+
+    /// The run loop of the view's frame, where a view that does not take the host context's
+    /// registers.
+    #[cfg(target_os = "linux")]
+    pub(super) fn run_loop(&self) -> &super::run_loop::RunLoop {
+        &self._frame.run_loop
     }
 
     pub(super) fn size(&self) -> (u32, u32) {
@@ -152,6 +161,9 @@ impl Drop for Editor {
             self.view.removed();
             self.view.setFrame(std::ptr::null_mut());
         }
+        // A view may hold the frame longer; what it left registered goes with the editor.
+        #[cfg(target_os = "linux")]
+        self._frame.run_loop.clear();
     }
 }
 
@@ -174,7 +186,7 @@ fn dimensions(rect: &ViewRect) -> (u32, u32) {
 #[path = "editor_tests.rs"]
 mod tests;
 
-struct PlugFrame {
+pub(super) struct PlugFrame {
     resize: ResizeRequest,
     /// The host window is being resized for the view. A view that asks again from the resize
     /// it sees is refused, as the SDK's host does, instead of resizing the window inside itself.
@@ -183,10 +195,22 @@ struct PlugFrame {
     /// the window was given. A view may already report the size it asks for, so only the window's
     /// own size tells whether the window has it.
     window: Cell<Option<(u32, u32)>>,
+    #[cfg(target_os = "linux")]
+    run_loop: super::run_loop::RunLoop,
 }
 
 impl Class for PlugFrame {
+    #[cfg(not(target_os = "linux"))]
     type Interfaces = (IPlugFrame,);
+    #[cfg(target_os = "linux")]
+    type Interfaces = (IPlugFrame, vst3::Steinberg::Linux::IRunLoop);
+}
+
+#[cfg(target_os = "linux")]
+impl super::run_loop::RunLoopOwner for PlugFrame {
+    fn run_loop(&self) -> &super::run_loop::RunLoop {
+        &self.run_loop
+    }
 }
 
 impl IPlugFrameTrait for PlugFrame {

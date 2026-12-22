@@ -99,6 +99,7 @@ vst3 = "0.3.0"
 walkdir = "3.0.0"
 webrtc = "0.21.3"
 windows-sys = { version = "0.101.0", features = ["Win32_UI_WindowsAndMessaging"] }
+x11rb = { version = "0.13.2", default-features = false }
 
 [workspace.lints.clippy]
 allow_attributes = "deny"

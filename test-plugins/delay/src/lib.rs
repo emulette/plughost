@@ -45,7 +45,9 @@ mod editor;
 #[cfg(target_os = "windows")]
 #[path = "editor_windows.rs"]
 mod editor;
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(target_os = "linux")]
+#[path = "editor_linux.rs"]
+mod editor;
 mod editor_gui;
 mod errors;
 mod mapping_probe;

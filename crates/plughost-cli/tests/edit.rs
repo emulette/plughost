@@ -1,8 +1,6 @@
 //! `plughost edit` on the repository's test plugins, with the command serving as its own helper.
 //! Build the test plugins with `scripts/build-test-plugins.sh` (`.ps1` on Windows) first.
 
-#![cfg(any(target_os = "macos", windows))]
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};

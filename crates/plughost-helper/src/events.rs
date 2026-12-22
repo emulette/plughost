@@ -412,7 +412,10 @@ mod platform {
         work()
     }
 
-    pub(crate) fn pump() {}
+    /// Editor windows read their own events as they are served; those of closed editors go here.
+    pub(crate) fn pump() {
+        crate::editor::destroy_closed();
+    }
 }
 
 pub(crate) use platform::{activate, init, pump, wake, with_pool};

@@ -28,7 +28,6 @@ pub(crate) const FOLDERS_WITHOUT_CHAIN: &str =
 pub(crate) const CHAIN_FILE: &str = "could not read the chain definition";
 pub(crate) const NO_EDITOR_WINDOW: &str = "the editor is not open in a window of the helper";
 pub(crate) const TIME_SIGNATURE: &str = "the time signature must be <beats>/<note value>, with beats above zero and a note value that is a power of two";
-#[cfg(any(target_os = "macos", windows))]
 pub(crate) const SCREENSHOT: &str = "could not take a picture of the editor's window";
 pub(crate) const PNG_WRITE: &str = "could not write the PNG file";
 pub(crate) const MCP_SERVE: &str = "the MCP server could not serve on stdin and stdout";

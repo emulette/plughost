@@ -3,8 +3,6 @@
 //! `scripts/build-test-plugins.sh` (`.ps1` on Windows) first. On macOS the editor's picture
 //! needs screen recording permission for the process that runs the test.
 
-#![cfg(any(target_os = "macos", windows))]
-
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};

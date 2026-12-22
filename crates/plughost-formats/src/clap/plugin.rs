@@ -4,6 +4,8 @@
 mod audio;
 mod audio_process;
 mod buffers;
+#[cfg(target_os = "linux")]
+mod descriptors;
 mod event_ports;
 mod events;
 mod flushing;

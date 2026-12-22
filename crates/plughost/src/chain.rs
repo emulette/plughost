@@ -892,7 +892,8 @@ impl Chain {
     }
 
     /// The native ID of the window the editor of `slot` is open in: its `CGWindowID` on macOS,
-    /// which `plughost_capture::Capture::start_window` captures, and its `HWND` on Windows.
+    /// which `plughost_capture::Capture::start_window` captures, its `HWND` on Windows and its X11
+    /// window on Linux.
     /// `None` when the editor is not open, or when the plugin draws in a window of its own, which
     /// plughost does not know.
     ///
@@ -910,7 +911,7 @@ impl Chain {
 
     /// The size the open editor of `slot` reports when asked now (VST3 `IPlugView::getSize`,
     /// CLAP `gui.get_size`, an Audio Unit view's frame), in points on macOS and physical pixels on
-    /// Windows. After [`Chain::resize_editor`] it should be the size the editor took. `None` when
+    /// Windows and Linux. After [`Chain::resize_editor`] it should be the size the editor took. `None` when
     /// the editor is not open.
     ///
     /// # Errors

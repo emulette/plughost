@@ -39,6 +39,8 @@ impl PluginGuiImpl for MainThread<'_> {
     }
 
     fn destroy(&self) {
+        #[cfg(target_os = "linux")]
+        self.unwatch_editor();
         self.editor().borrow_mut().take();
     }
 

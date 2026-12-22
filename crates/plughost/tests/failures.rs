@@ -121,8 +121,8 @@ fn format_errors_keep_their_category_and_slot_through_ipc() {
         };
         check(error, FailureKind::NotFound, 0);
         let mut chain = spawn(&[plugin.clone(), plugin]);
-        // Linux has no editor window, so its helper reports that before asking the plugin.
-        let no_editor = if cfg!(target_os = "linux") {
+        // Without a display the Linux helper reports that before asking the plugin.
+        let no_editor = if support::no_display() {
             FailureKind::NoDisplay
         } else {
             FailureKind::Unsupported

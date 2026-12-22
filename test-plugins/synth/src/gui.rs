@@ -1,5 +1,4 @@
-//! A floating editor: a plain top-level window on Windows and macOS. Linux has no window, so
-//! creating the editor fails there. Notes on keys 0, 1 and 2 make the plugin ask the host to hide,
+//! A floating editor: a plain top-level window. Notes on keys 0, 1 and 2 make the plugin ask the host to hide,
 //! show and close it, as editors do on their own.
 
 use clack_extensions::gui::{
@@ -247,15 +246,73 @@ pub(crate) mod window {
 
 #[cfg(target_os = "linux")]
 pub(crate) mod window {
-    pub(crate) struct Window;
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{
+        AtomEnum, ConnectionExt as _, CreateWindowAux, PropMode, WindowClass,
+    };
+    use x11rb::rust_connection::RustConnection;
+    use x11rb::wrapper::ConnectionExt as _;
+
+    /// Tests find the editor by this window class.
+    const CLASS: &[u8] = b"plughost-test-synth\0PlughostTestSynthEditor\0";
+
+    /// The window, which goes with its connection.
+    pub(crate) struct Window(RustConnection, u32);
 
     impl Window {
         pub(crate) fn new() -> Option<Window> {
-            None
+            Self::create().ok()
         }
 
-        pub(crate) fn set_visible(&self, _visible: bool) {}
+        fn create() -> Result<Window, Box<dyn std::error::Error>> {
+            let (connection, screen) = x11rb::connect(None)?;
+            let root = connection.setup().roots[screen].root;
+            let window = connection.generate_id()?;
+            connection
+                .create_window(
+                    x11rb::COPY_DEPTH_FROM_PARENT,
+                    window,
+                    root,
+                    0,
+                    0,
+                    super::SIZE.width as u16,
+                    super::SIZE.height as u16,
+                    0,
+                    WindowClass::INPUT_OUTPUT,
+                    x11rb::COPY_FROM_PARENT,
+                    &CreateWindowAux::new(),
+                )?
+                .check()?;
+            connection
+                .change_property8(
+                    PropMode::REPLACE,
+                    window,
+                    AtomEnum::WM_CLASS,
+                    AtomEnum::STRING,
+                    CLASS,
+                )?
+                .check()?;
+            Ok(Window(connection, window))
+        }
 
-        pub(crate) fn set_title(&self, _title: &str) {}
+        pub(crate) fn set_visible(&self, visible: bool) {
+            let _ = if visible {
+                self.0.map_window(self.1)
+            } else {
+                self.0.unmap_window(self.1)
+            };
+            let _ = self.0.sync();
+        }
+
+        pub(crate) fn set_title(&self, title: &str) {
+            let _ = self.0.change_property8(
+                PropMode::REPLACE,
+                self.1,
+                AtomEnum::WM_NAME,
+                AtomEnum::STRING,
+                title.as_bytes(),
+            );
+            let _ = self.0.flush();
+        }
     }
 }

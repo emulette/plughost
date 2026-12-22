@@ -35,6 +35,8 @@ use clack_extensions::remote_controls::{
 use clack_extensions::render::PluginRender;
 mod presets;
 use crate::undelivered::Undelivered;
+#[cfg(target_os = "linux")]
+use clack_extensions::posix_fd::{FdFlags, HostPosixFd, HostPosixFdImpl, PluginPosixFd};
 use clack_extensions::state::{HostState, HostStateImpl, PluginState};
 use clack_extensions::state_context::PluginStateContext;
 use clack_extensions::surround::{HostSurround, HostSurroundImpl, PluginSurround};
@@ -89,6 +91,8 @@ impl HostHandlers for Host {
             .register::<HostThreadPool>()
             .register::<HostTimer>()
             .register::<HostTrackInfo>();
+        #[cfg(target_os = "linux")]
+        builder.register::<HostPosixFd>();
     }
 }
 
@@ -106,6 +110,8 @@ pub(super) struct Extensions {
     pub latency: Option<PluginLatency>,
     pub note_ports: Option<PluginNotePorts>,
     pub params: Option<PluginParams>,
+    #[cfg(target_os = "linux")]
+    pub posix_fd: Option<PluginPosixFd>,
     pub remote_controls: Option<PluginRemoteControls>,
     pub render: Option<PluginRender>,
     pub state: Option<PluginState>,
@@ -274,6 +280,8 @@ impl<'a> SharedHandler<'a> for Shared {
             latency: instance.get_extension(),
             note_ports: instance.get_extension(),
             params: instance.get_extension(),
+            #[cfg(target_os = "linux")]
+            posix_fd: instance.get_extension(),
             remote_controls: instance.get_extension(),
             render: instance.get_extension(),
             state: instance.get_extension(),
@@ -440,6 +448,9 @@ pub(super) struct MainThread<'a> {
     pub shared: &'a Shared,
     pub timers: RefCell<Vec<Timer>>,
     next_timer: Cell<u32>,
+    /// The descriptors the plugin waits on, each registered once.
+    #[cfg(target_os = "linux")]
+    pub descriptors: RefCell<Vec<(std::os::fd::RawFd, FdFlags)>>,
 }
 
 impl<'a> MainThread<'a> {
@@ -448,6 +459,8 @@ impl<'a> MainThread<'a> {
             shared,
             timers: RefCell::new(Vec::new()),
             next_timer: Cell::new(1),
+            #[cfg(target_os = "linux")]
+            descriptors: RefCell::new(Vec::new()),
         }
     }
 }
@@ -467,14 +480,68 @@ impl MainThread<'_> {
     /// Refuses and reports a timer call made off the main thread, before it touches the timer
     /// list, which only the main thread may use. CLAP allows the calls on the main thread only.
     fn timer_call(&self) -> Result<(), HostError> {
+        self.main_thread_call(super::errors::TIMER_OFF_MAIN_THREAD)
+    }
+
+    /// Refuses and reports as `message` a call made off the main thread.
+    fn main_thread_call(&self, message: &'static str) -> Result<(), HostError> {
         if std::thread::current().id() == self.shared.main_thread {
             return Ok(());
         }
-        self.shared
-            .plugin_misbehaving(super::errors::TIMER_OFF_MAIN_THREAD);
-        Err(HostError::Message(super::errors::TIMER_OFF_MAIN_THREAD))
+        self.shared.plugin_misbehaving(message);
+        Err(HostError::Message(message))
     }
 }
+
+#[cfg(target_os = "linux")]
+impl MainThread<'_> {
+    /// Refuses and reports a descriptor call made off the main thread, before it touches the
+    /// list, which only the main thread may use. CLAP allows the calls on the main thread only.
+    fn descriptor_call(&self) -> Result<(), HostError> {
+        self.main_thread_call(
+            "the CLAP plugin called the host's file descriptor functions off the main thread",
+        )
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl HostPosixFdImpl for MainThread<'_> {
+    fn register_fd(&self, fd: std::os::fd::RawFd, flags: FdFlags) -> Result<(), HostError> {
+        self.descriptor_call()?;
+        let mut descriptors = self.descriptors.borrow_mut();
+        if fd < 0 || descriptors.iter().any(|&(known, _)| known == fd) {
+            return Err(HostError::Message(
+                "the CLAP plugin registered an invalid file descriptor or one already registered",
+            ));
+        }
+        descriptors.push((fd, flags));
+        Ok(())
+    }
+
+    fn modify_fd(&self, fd: std::os::fd::RawFd, flags: FdFlags) -> Result<(), HostError> {
+        self.descriptor_call()?;
+        self.descriptors
+            .borrow_mut()
+            .iter_mut()
+            .find(|(known, _)| *known == fd)
+            .map(|(_, waited)| *waited = flags)
+            .ok_or(HostError::Message(UNKNOWN_DESCRIPTOR))
+    }
+
+    fn unregister_fd(&self, fd: std::os::fd::RawFd) -> Result<(), HostError> {
+        self.descriptor_call()?;
+        let mut descriptors = self.descriptors.borrow_mut();
+        let index = descriptors
+            .iter()
+            .position(|&(known, _)| known == fd)
+            .ok_or(HostError::Message(UNKNOWN_DESCRIPTOR))?;
+        descriptors.remove(index);
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
+const UNKNOWN_DESCRIPTOR: &str = "the CLAP plugin named a file descriptor it has not registered";
 
 impl HostTimerImpl for MainThread<'_> {
     fn register_timer(&self, period_ms: u32) -> Result<TimerId, HostError> {
@@ -671,6 +738,23 @@ mod tests {
         shared.restart_requested.store(false, Ordering::Relaxed);
         HostNotePortsImpl::rescan(&main, NotePortRescanFlags::ALL);
         assert!(shared.restart_requested.load(Ordering::Relaxed));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_descriptor_is_registered_once_and_changed_until_it_is_unregistered() {
+        let shared = shared();
+        let main = MainThread::new(&shared);
+        let (read, write) = (FdFlags::READ, FdFlags::WRITE);
+        assert!(main.register_fd(-1, read).is_err());
+        assert!(main.modify_fd(7, read).is_err());
+        assert!(main.unregister_fd(7).is_err());
+        main.register_fd(7, read).unwrap();
+        assert!(main.register_fd(7, write).is_err());
+        main.modify_fd(7, write).unwrap();
+        assert_eq!(*main.descriptors.borrow(), [(7, write)]);
+        main.unregister_fd(7).unwrap();
+        assert!(main.descriptors.borrow().is_empty());
     }
 
     #[test]

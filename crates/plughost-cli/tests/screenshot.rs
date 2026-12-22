@@ -2,8 +2,6 @@
 //! helper. Build the test plugins with `scripts/build-test-plugins.sh` (`.ps1` on Windows) first.
 //! On macOS the test needs screen recording permission for the process that runs it.
 
-#![cfg(any(target_os = "macos", windows))]
-
 use std::fs::File;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};

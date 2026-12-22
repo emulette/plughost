@@ -10,9 +10,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-#[cfg(any(target_os = "macos", windows))]
-use crate::errors::SCREENSHOT;
-use crate::errors::{CHAIN, EDITOR, NO_EDITOR_WINDOW, PNG_WRITE, WRITE};
+use crate::errors::{CHAIN, EDITOR, NO_EDITOR_WINDOW, PNG_WRITE, SCREENSHOT, WRITE};
 use crate::json::{self, Class, Output};
 use crate::open::Plugin;
 use crate::{Exit, ToolError, state};
@@ -110,10 +108,105 @@ fn capture(window: u64) -> Result<Picture, ToolError> {
     })
 }
 
-/// No editor window exists on Linux yet, so there is nothing to capture.
+/// The inside of the window, without its title bar, as the display server holds it: whole even
+/// where other windows cover it or it reaches past the screen, which the Composite extension
+/// keeps for it from here on.
 #[cfg(target_os = "linux")]
-fn capture(_window: u64) -> Result<Picture, ToolError> {
-    Err(ToolError::message(NO_EDITOR_WINDOW.to_owned()))
+fn capture(window: u64) -> Result<Picture, ToolError> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::composite::{ConnectionExt as _, Redirect};
+    use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat, ImageOrder};
+
+    /// How long an editor has to draw its window again.
+    const REDRAW: std::time::Duration = std::time::Duration::from_millis(300);
+
+    let failed = |error: &dyn std::error::Error| ToolError::new(SCREENSHOT, error);
+    let window =
+        u32::try_from(window).map_err(|_| ToolError::message(NO_EDITOR_WINDOW.to_owned()))?;
+    let (connection, _) = x11rb::connect(None).map_err(|error| failed(&error))?;
+    let image = (|| {
+        connection.composite_query_version(0, 4)?.reply()?;
+        // Lasts as long as this connection, and joins a compositing window manager's own.
+        connection
+            .composite_redirect_window(window, Redirect::AUTOMATIC)?
+            .check()?;
+        // Without a compositing window manager the kept picture starts as a copy of the screen,
+        // with the windows over this one, and the editor is told to draw it anew.
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "nothing signals that another process has drawn its window"
+        )]
+        std::thread::sleep(REDRAW);
+        let pixmap = connection.generate_id()?;
+        connection
+            .composite_name_window_pixmap(window, pixmap)?
+            .check()?;
+        let size = connection.get_geometry(pixmap)?.reply()?;
+        // The pixmap holds the window with its border.
+        let border = connection.get_geometry(window)?.reply()?.border_width;
+        let (width, height) = (size.width - 2 * border, size.height - 2 * border);
+        let image = connection
+            .get_image(
+                ImageFormat::Z_PIXMAP,
+                pixmap,
+                border as i16,
+                border as i16,
+                width,
+                height,
+                u32::MAX,
+            )?
+            .reply()?;
+        let visual = connection.get_window_attributes(window)?.reply()?.visual;
+        Ok::<_, x11rb::errors::ReplyOrIdError>((width, height, image, visual))
+    })();
+    let (width, height, image, visual) = image.map_err(|error| failed(&error))?;
+    let setup = connection.setup();
+    let four_bytes = setup
+        .pixmap_formats
+        .iter()
+        .any(|format| format.depth == image.depth && format.bits_per_pixel == 32);
+    let visual = setup
+        .roots
+        .iter()
+        .flat_map(|screen| &screen.allowed_depths)
+        .flat_map(|depth| &depth.visuals)
+        .find(|known| known.visual_id == visual);
+    let Some(visual) = visual.filter(|visual| {
+        four_bytes
+            && [visual.red_mask, visual.green_mask, visual.blue_mask]
+                .iter()
+                .all(|mask| mask.count_ones() == 8)
+    }) else {
+        return Err(ToolError::message(format!(
+            "{SCREENSHOT}: its pixels are not of eight bits a colour in four bytes"
+        )));
+    };
+    let big_endian = setup.image_byte_order == ImageOrder::MSB_FIRST;
+    let rgba = image
+        .data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|bytes| {
+            let pixel = if big_endian {
+                u32::from_be_bytes(*bytes)
+            } else {
+                u32::from_le_bytes(*bytes)
+            };
+            let colour = |mask: u32| ((pixel & mask) >> mask.trailing_zeros()) as u8;
+            [
+                colour(visual.red_mask),
+                colour(visual.green_mask),
+                colour(visual.blue_mask),
+                255,
+            ]
+        })
+        .collect();
+    Ok(Picture {
+        width: usize::from(width),
+        height: usize::from(height),
+        rgba,
+    })
 }
 
 /// The inside of the window, without its title bar, as the window draws it into a bitmap.

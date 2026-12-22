@@ -131,6 +131,8 @@ impl Fixture {
             }),
             resizing: Cell::new(false),
             window: Cell::new(Some((200, 100))),
+            #[cfg(target_os = "linux")]
+            run_loop: crate::vst3::run_loop::RunLoop::default(),
         });
         let pointer = view.as_com_ref::<IPlugView>().unwrap().as_ptr();
         view.this.set(pointer);
@@ -260,4 +262,46 @@ fn a_view_that_asks_for_another_size_while_dragged_gets_it() {
     assert_eq!(fixture.editor.resize(300, 150), (320, 160));
     assert_eq!(*fixture.view.told.borrow(), [(300, 150), (320, 160)]);
     assert_eq!(*fixture.window.borrow(), [(320, 160)]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_view_finds_a_run_loop_at_its_frame_until_the_editor_closes() {
+    use std::time::{Duration, Instant};
+
+    use vst3::Steinberg::Linux::{IRunLoop, IRunLoopTrait, ITimerHandler, ITimerHandlerTrait};
+
+    /// Counts its calls.
+    struct Counter(Rc<Cell<u32>>);
+
+    impl Class for Counter {
+        type Interfaces = (ITimerHandler,);
+    }
+
+    impl ITimerHandlerTrait for Counter {
+        unsafe fn onTimer(&self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    let fixture = Fixture::new(|_, _| {});
+    // SAFETY: the fixture's frame outlives this borrow of it.
+    let frame = unsafe { ComRef::<IPlugFrame>::from_raw(fixture.view.frame.get()) }.unwrap();
+    let run_loop = frame.cast::<IRunLoop>().unwrap();
+    let calls = Rc::new(Cell::new(0));
+    let counter = ComWrapper::new(Counter(Rc::clone(&calls)));
+    let timer = counter.as_com_ref::<ITimerHandler>().unwrap();
+    // SAFETY: the handler is a live local object.
+    let registered = unsafe { run_loop.registerTimer(timer.as_ptr(), 10) };
+    assert_eq!(registered, kResultOk);
+    fixture
+        .editor
+        .run_loop()
+        .serve(Instant::now() + Duration::from_millis(10));
+    assert_eq!(calls.get(), 1);
+    // The view keeps its frame past the editor, which leaves nothing registered there.
+    drop(counter);
+    assert_eq!(Rc::strong_count(&calls), 2);
+    drop(fixture);
+    assert_eq!(Rc::strong_count(&calls), 1);
 }

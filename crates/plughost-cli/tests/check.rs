@@ -249,7 +249,6 @@ fn an_uninstalled_audio_unit_bundle_is_checked_and_its_faults_fail() {
     }
 }
 
-#[cfg(any(target_os = "macos", windows))]
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and a display"]
 fn the_editor_opens_and_closes_and_a_plugin_without_one_skips_it() {

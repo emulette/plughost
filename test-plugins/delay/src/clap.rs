@@ -116,12 +116,13 @@ impl Plugin for TestPlugin {
         if variant() == Variant::ThreadPool {
             builder.register::<clack_extensions::thread_pool::PluginThreadPool>();
         }
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
         if matches!(
             variant(),
             Variant::Editor | Variant::Repaint | Variant::Resizable
         ) {
             builder.register::<clack_extensions::gui::PluginGui>();
+            #[cfg(target_os = "linux")]
+            builder.register::<clack_extensions::posix_fd::PluginPosixFd>();
         }
     }
 }
@@ -190,7 +191,6 @@ impl DefaultPluginFactory for TestPlugin {
             editor_focus: Arc::new(AtomicU32::new(0)),
             refused_sizes: AtomicU32::new(0),
             accepted_sizes: AtomicU32::new(0),
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
             set_size: std::sync::Mutex::new(None),
             removed_timer_calls: AtomicU32::new(0),
             timer_calls: AtomicU32::new(0),
@@ -224,7 +224,6 @@ impl DefaultPluginFactory for TestPlugin {
             shared,
             params: host.get_extension(),
             host,
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
             editor: Default::default(),
         })
     }
@@ -264,7 +263,6 @@ pub(crate) struct Shared {
     /// How often the `editor` variant's editor accepted a size, reported as `ACCEPTED_SIZES`.
     pub(crate) accepted_sizes: AtomicU32,
     /// The size the host last set on the `resizable` variant's editor, which it reports.
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) set_size: std::sync::Mutex<Option<(u32, u32)>>,
     /// Calls the `timers` variant received for a timer it had removed, reported as
     /// `REMOVED_TIMER_CALLS`.
@@ -373,7 +371,6 @@ pub(crate) struct MainThread<'a> {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     _system_timer: Option<crate::system_timer::SystemTimer>,
     params: Option<HostParams>,
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
     editor: crate::editor::Slot,
 }
 
@@ -402,13 +399,12 @@ impl MainThread<'_> {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
 impl MainThread<'_> {
     pub(crate) fn editor(&self) -> &crate::editor::Slot {
         &self.editor
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub(crate) fn focus(&self) -> Arc<AtomicU32> {
         Arc::clone(&self.shared.editor_focus)
     }

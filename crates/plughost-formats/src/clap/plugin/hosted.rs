@@ -573,6 +573,8 @@ impl HostedPlugin for Plugin {
                 }
             }
         }
+        #[cfg(target_os = "linux")]
+        self.serve_descriptors();
         // An active plugin takes host edits with the next block. When blocks stopped coming,
         // edits that waited at least two of the longest blocks with none are flushed; blocks that
         // come, as realtime ones do, take them.

@@ -20,6 +20,11 @@ pub(crate) fn editor_test() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Whether this is a Linux session without a display, where no editor opens.
+pub(crate) fn no_display() -> bool {
+    cfg!(target_os = "linux") && std::env::var_os("DISPLAY").is_none()
+}
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

@@ -64,6 +64,13 @@ impl HostApplication {
     }
 }
 
+#[cfg(target_os = "linux")]
+impl super::run_loop::RunLoopOwner for HostApplication {
+    fn run_loop(&self) -> &super::run_loop::RunLoop {
+        &self.run_loop
+    }
+}
+
 impl Class for HostApplication {
     #[cfg(not(target_os = "linux"))]
     type Interfaces = (IHostApplication, IPlugInterfaceSupport);

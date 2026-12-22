@@ -1,65 +1,559 @@
+//! Native editor parents: X11 windows, which a Wayland session shows through XWayland. VST3 and
+//! CLAP editors embed in X11 windows only.
+
+use std::cell::{Cell, RefCell};
+use std::ffi::c_void;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
 use plughost_core::remote::{EditorId, Region};
 use plughost_core::{Failure, FailureKind};
-use plughost_formats::HostedPlugin;
+use plughost_formats::{EditorView, HostedPlugin, ResizeRequest};
+use x11rb::connection::Connection;
+use x11rb::cookie::VoidCookie;
+use x11rb::errors::ReplyOrIdError;
+use x11rb::properties::WmSizeHints;
+use x11rb::protocol::Event;
+use x11rb::protocol::xproto::{
+    AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux,
+    EventMask, InputFocus, MapState, NotifyDetail, PropMode, StackMode, UNMAP_NOTIFY_EVENT,
+    UnmapNotifyEvent, Window, WindowClass,
+};
+use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
 
-use crate::errors::NO_DISPLAY;
+use crate::errors::{NO_DISPLAY, NOT_REMOTE};
 
-pub(crate) struct EditorWindow;
+/// The class window managers and tests find editor windows by.
+const CLASS: &[u8] = b"plughost-editor\0PlughostEditorWindow\0";
 
-impl EditorWindow {
-    pub(crate) fn open(_plugin: &mut dyn HostedPlugin, _activate: bool) -> Result<Self, Failure> {
-        Err(Failure::new(FailureKind::NoDisplay, NO_DISPLAY))
+/// The side of the largest window X11's requests can describe, whose positions are 16-bit and
+/// signed.
+const LARGEST_SIDE: u32 = 32_767;
+
+/// How long a closed editor's window outlasts it, hidden. Editors that draw on a thread of their
+/// own may end that thread only after they are told to close, and one that finds its window gone
+/// ends the process, as Xlib does by default on an error.
+const LINGER: Duration = Duration::from_millis(500);
+
+thread_local! {
+    /// The windows of closed editors, each with the time to destroy it.
+    static CLOSED: RefCell<Vec<(Instant, Rc<WindowState>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Destroys the windows of the editors that closed long enough ago.
+pub(crate) fn destroy_closed() {
+    let now = Instant::now();
+    CLOSED.with_borrow_mut(|closed| closed.retain(|(due, _)| *due > now));
+}
+
+// The last ones are for JUCE, which only looks up the atoms a window manager makes and ends the
+// process as it uses one that does not exist: making them here has them exist.
+x11rb::atom_manager! {
+    Atoms: AtomsCookie {
+        WM_PROTOCOLS,
+        WM_DELETE_WINDOW,
+        UTF8_STRING,
+        _NET_WM_NAME,
+        _NET_WM_USER_TIME,
+        _NET_ACTIVE_WINDOW,
+        WM_STATE,
+        WM_CHANGE_STATE,
+        WM_TAKE_FOCUS,
+        _NET_WM_PING,
+        _NET_WM_STATE,
+        _NET_WM_STATE_HIDDEN,
+        _NET_WM_WINDOW_TYPE,
+    }
+}
+
+/// An editor's window, on a connection of its own.
+struct WindowState {
+    connection: RustConnection,
+    atoms: Atoms,
+    root: Window,
+    window: Window,
+    /// The user closed the window, or the display is gone.
+    closed: Cell<bool>,
+    /// The size the editor has: what the plugin last asked for or accepted.
+    size: Cell<(u32, u32)>,
+    /// The size the window has, or the one last asked for until the display server or the window
+    /// manager answers.
+    shown: Cell<(u32, u32)>,
+    /// The number of the request that last asked for a size. Sizes reported before it are not
+    /// answers to it.
+    asked: Cell<u64>,
+    /// A size the editor refused and the window kept nevertheless, as a tiling window manager has
+    /// it: the editor is not offered it again.
+    refused: Cell<Option<(u32, u32)>>,
+    resizable: Cell<bool>,
+    /// The window itself has the keyboard, which goes to the editor's window once that shows.
+    focused: Cell<bool>,
+}
+
+impl WindowState {
+    fn new(title: &str) -> Result<WindowState, Failure> {
+        let Ok((connection, screen)) = RustConnection::connect(None) else {
+            return Err(Failure::new(FailureKind::NoDisplay, NO_DISPLAY));
+        };
+        Self::create(connection, screen, title).map_err(|error| window_error(&error))
     }
 
+    fn create(
+        connection: RustConnection,
+        screen: usize,
+        title: &str,
+    ) -> Result<WindowState, ReplyOrIdError> {
+        const SIZE: (u16, u16) = (400, 300);
+        let atoms = Atoms::new(&connection)?.reply()?;
+        let screen = &connection.setup().roots[screen];
+        let (root, black) = (screen.root, screen.black_pixel);
+        let window = connection.generate_id()?;
+        connection
+            .create_window(
+                x11rb::COPY_DEPTH_FROM_PARENT,
+                window,
+                root,
+                0,
+                0,
+                SIZE.0,
+                SIZE.1,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                x11rb::COPY_FROM_PARENT,
+                &CreateWindowAux::new().background_pixel(black).event_mask(
+                    EventMask::STRUCTURE_NOTIFY
+                        | EventMask::SUBSTRUCTURE_NOTIFY
+                        | EventMask::FOCUS_CHANGE,
+                ),
+            )?
+            .check()?;
+        let replace = PropMode::REPLACE;
+        connection.change_property8(
+            replace,
+            window,
+            AtomEnum::WM_CLASS,
+            AtomEnum::STRING,
+            CLASS,
+        )?;
+        connection.change_property8(
+            replace,
+            window,
+            atoms._NET_WM_NAME,
+            atoms.UTF8_STRING,
+            title.as_bytes(),
+        )?;
+        connection.change_property32(
+            replace,
+            window,
+            atoms.WM_PROTOCOLS,
+            AtomEnum::ATOM,
+            &[atoms.WM_DELETE_WINDOW],
+        )?;
+        // The plugin draws through a connection of its own, on which the window must exist.
+        connection.sync()?;
+        let size = (u32::from(SIZE.0), u32::from(SIZE.1));
+        Ok(WindowState {
+            connection,
+            atoms,
+            root,
+            window,
+            closed: Cell::new(false),
+            size: Cell::new(size),
+            shown: Cell::new(size),
+            asked: Cell::new(0),
+            refused: Cell::new(None),
+            resizable: Cell::new(false),
+            focused: Cell::new(false),
+        })
+    }
+
+    /// Gives the window `width` by `height` pixels, as far as the window manager lets it, and
+    /// takes them as the editor's size. The display server has the request when this returns, so
+    /// what the plugin then draws comes after it.
+    fn resize(&self, width: u32, height: u32) -> bool {
+        // X11 has no empty windows.
+        let (width, height) = (width.max(1), height.max(1));
+        if width > LARGEST_SIDE || height > LARGEST_SIDE {
+            return false;
+        }
+        let requested = (|| {
+            self.limit_size(width, height)?;
+            let asked = self
+                .connection
+                .configure_window(
+                    self.window,
+                    &ConfigureWindowAux::new().width(width).height(height),
+                )?
+                .sequence_number();
+            self.connection.sync()?;
+            Ok::<_, ReplyOrIdError>(asked)
+        })();
+        let Ok(asked) = requested else {
+            return false;
+        };
+        self.asked.set(asked);
+        self.size.set((width, height));
+        self.shown.set((width, height));
+        true
+    }
+
+    /// Tells the window manager the sizes the user may give the window: any, or `width` by
+    /// `height` alone for an editor that keeps its own.
+    fn limit_size(&self, width: u32, height: u32) -> Result<(), ReplyOrIdError> {
+        let size = (width as i32, height as i32);
+        let only = (!self.resizable.get()).then_some(size);
+        WmSizeHints {
+            size: Some((
+                x11rb::properties::WmSizeHintsSpecification::ProgramSpecified,
+                size.0,
+                size.1,
+            )),
+            min_size: only,
+            max_size: only,
+            ..WmSizeHints::default()
+        }
+        .set_normal_hints(&self.connection, self.window)?;
+        Ok(())
+    }
+
+    /// Takes in what the display server and the window manager told the window.
+    fn take_events(&self) {
+        let itself = |window, detail| {
+            window == self.window
+                && matches!(
+                    detail,
+                    NotifyDetail::ANCESTOR | NotifyDetail::INFERIOR | NotifyDetail::NONLINEAR
+                )
+        };
+        loop {
+            let (event, sequence) = match self.connection.poll_for_event_with_sequence() {
+                Ok(Some(event)) => event,
+                Ok(None) => return,
+                Err(_) => {
+                    self.closed.set(true);
+                    return;
+                }
+            };
+            match event {
+                Event::ConfigureNotify(event)
+                    if event.window == self.window && sequence >= self.asked.get() =>
+                {
+                    let shown = (u32::from(event.width), u32::from(event.height));
+                    self.shown.set(shown);
+                    if shown == self.size.get() {
+                        self.refused.set(None);
+                    }
+                }
+                Event::ClientMessage(event)
+                    if event.type_ == self.atoms.WM_PROTOCOLS
+                        && event.data.as_data32()[0] == self.atoms.WM_DELETE_WINDOW =>
+                {
+                    self.closed.set(true);
+                }
+                // The window itself was given the keyboard, by the window manager as a rule, not a
+                // window in it. The window manager may take it from the editor to do so, and an
+                // editor without it does not give it to the text field a click opens.
+                Event::FocusIn(event) if itself(event.event, event.detail) => {
+                    self.focused.set(true);
+                    let _ = self.focus_editor();
+                }
+                Event::FocusOut(event) if event.event == self.window => self.focused.set(false),
+                Event::MapNotify(event) if event.window != self.window && self.focused.get() => {
+                    let _ = self.focus_editor();
+                }
+                Event::DestroyNotify(event) if event.window == self.window => {
+                    self.closed.set(true);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Shows the window over the others; with `activate` it takes the keyboard.
+    fn bring_to_front(&self, activate: bool) -> Result<(), ReplyOrIdError> {
+        let connection = &self.connection;
+        if activate {
+            connection.delete_property(self.window, self.atoms._NET_WM_USER_TIME)?;
+        } else {
+            // A window manager gives a window with this time no focus as it shows.
+            connection.change_property32(
+                PropMode::REPLACE,
+                self.window,
+                self.atoms._NET_WM_USER_TIME,
+                AtomEnum::CARDINAL,
+                &[0],
+            )?;
+        }
+        connection.map_window(self.window)?;
+        connection.configure_window(
+            self.window,
+            &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE),
+        )?;
+        if activate {
+            // The user asked for the editor in the application, whose input the helper does not
+            // see: the request is marked as a direct user action, which needs no time of an input.
+            const DIRECT_USER_ACTION: u32 = 2;
+            self.tell_window_manager(ClientMessageEvent::new(
+                32,
+                self.window,
+                self.atoms._NET_ACTIVE_WINDOW,
+                [DIRECT_USER_ACTION, 0, 0, 0, 0],
+            ))?;
+        }
+        connection.flush()?;
+        Ok(())
+    }
+
+    /// Gives the keyboard to the editor's own window, which otherwise gets keys only while the
+    /// pointer is over it.
+    fn focus_editor(&self) -> Result<(), ReplyOrIdError> {
+        let children = self.connection.query_tree(self.window)?.reply()?.children;
+        for child in children.into_iter().rev() {
+            let attributes = self.connection.get_window_attributes(child)?.reply()?;
+            if attributes.map_state == MapState::VIEWABLE {
+                self.connection
+                    .set_input_focus(InputFocus::PARENT, child, x11rb::CURRENT_TIME)?;
+                self.connection.flush()?;
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Withdraws the window: unmapped, and taken off the window manager's lists even when it was
+    /// minimized, which unmapping alone does not tell.
+    fn hide(&self) -> Result<(), ReplyOrIdError> {
+        self.connection.unmap_window(self.window)?;
+        self.tell_window_manager(UnmapNotifyEvent {
+            response_type: UNMAP_NOTIFY_EVENT,
+            sequence: 0,
+            event: self.root,
+            window: self.window,
+            from_configure: false,
+        })?;
+        self.connection.flush()?;
+        Ok(())
+    }
+
+    fn tell_window_manager(
+        &self,
+        event: impl Into<[u8; 32]>,
+    ) -> Result<VoidCookie<'_, RustConnection>, ReplyOrIdError> {
+        Ok(self.connection.send_event(
+            false,
+            self.root,
+            EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+            event,
+        )?)
+    }
+}
+
+impl Drop for WindowState {
+    fn drop(&mut self) {
+        // The connection closes with this value; a display that is gone has no window left.
+        let _ = self.connection.destroy_window(self.window);
+        let _ = self.connection.flush();
+    }
+}
+
+pub(crate) struct EditorWindow {
+    state: Rc<WindowState>,
+    /// The plugin draws in its own window; this one stays hidden.
+    floating: bool,
+    /// Hidden at the plugin's request, not closed.
+    hidden: bool,
+}
+
+impl EditorWindow {
+    /// Opens the editor in a new window in front; with `activate` it becomes the active window
+    /// and takes the keyboard.
+    pub(crate) fn open(plugin: &mut dyn HostedPlugin, activate: bool) -> Result<Self, Failure> {
+        let mut editor = Self {
+            state: Rc::new(WindowState::new(&plugin.info().name)?),
+            floating: false,
+            hidden: false,
+        };
+        editor.attach(plugin)?;
+        if !editor.floating
+            && let Err(error) = editor.state.bring_to_front(activate)
+        {
+            plugin.close_editor();
+            return Err(window_error(&error));
+        }
+        Ok(editor)
+    }
+
+    /// Remote editors are available on macOS only, where a chain can start in remote mode.
     pub(crate) fn open_remote(
         _plugin: &mut dyn HostedPlugin,
         _region: Region,
         _id: EditorId,
     ) -> Result<Self, Failure> {
-        Err(Failure::new(
-            FailureKind::Unsupported,
-            crate::errors::NOT_REMOTE,
-        ))
+        Err(Failure::new(FailureKind::Unsupported, NOT_REMOTE))
     }
 
+    /// No editor is remote on Linux.
     pub(crate) fn remote_id(&self) -> Option<EditorId> {
         None
     }
 
     pub(crate) fn size(&self) -> (u32, u32) {
-        (0, 0)
+        self.state.size.get()
     }
 
+    /// The X11 window, or `None` while the plugin draws in a window of its own.
     pub(crate) fn id(&self) -> Option<u64> {
-        None
+        (!self.floating).then(|| u64::from(self.state.window))
     }
 
     pub(crate) fn set_region(&mut self, _region: Region) {}
 
-    pub(crate) fn reattach(&mut self, _plugin: &mut dyn HostedPlugin) -> Result<(), Failure> {
-        Err(Failure::new(FailureKind::NoDisplay, NO_DISPLAY))
+    /// Opens `plugin`'s editor in this window after [`EditorWindow::detach`]. The window keeps
+    /// its place, order, and minimized or hidden state, and does not take focus; it shows again
+    /// when a floating editor before hid it. On failure the caller drops the window.
+    pub(crate) fn reattach(&mut self, plugin: &mut dyn HostedPlugin) -> Result<(), Failure> {
+        let was_floating = self.floating;
+        self.attach(plugin)?;
+        if self.hidden {
+            plugin.set_editor_visible(false);
+        } else if was_floating && !self.floating {
+            let _ = self.state.bring_to_front(false);
+        }
+        Ok(())
     }
 
-    pub(crate) fn detach(&mut self, _plugin: &mut dyn HostedPlugin) {}
-
-    pub(crate) fn show(&mut self, _plugin: &mut dyn HostedPlugin, _activate: bool) {}
-
-    pub(crate) fn hide(&mut self, _plugin: &mut dyn HostedPlugin) {}
-
-    pub(crate) fn tick(&mut self, _plugin: &mut dyn HostedPlugin) -> bool {
-        false
+    /// Closes the editor and keeps its window for the instance that replaces `plugin`.
+    pub(crate) fn detach(&mut self, plugin: &mut dyn HostedPlugin) {
+        plugin.close_editor();
     }
 
+    fn attach(&mut self, plugin: &mut dyn HostedPlugin) -> Result<(), Failure> {
+        // A plugin may keep the request past its editor, which must not keep the window.
+        let window = Rc::downgrade(&self.state);
+        let resize: ResizeRequest = Box::new(move |width, height| {
+            window
+                .upgrade()
+                .is_some_and(|window| window.resize(width, height))
+        });
+        // X11 windows are numbers, which VST3 and CLAP pass in the place of a pointer.
+        let parent = std::ptr::without_provenance_mut::<c_void>(self.state.window as usize);
+        // SAFETY: close(), detach() and tick() detach the plugin before the native parent is
+        // destroyed.
+        let view =
+            unsafe { plugin.open_editor(parent, resize) }.map_err(|error| error.failure())?;
+        let EditorView::Embedded { width, height } = view else {
+            self.floating = true;
+            let _ = self.state.hide();
+            return Ok(());
+        };
+        self.floating = false;
+        self.state.resizable.set(plugin.editor_can_resize());
+        if !self.state.resize(width, height) {
+            plugin.close_editor();
+            return Err(Failure::new(
+                FailureKind::Host,
+                format!("could not give the editor window {width} by {height} pixels"),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Shows the editor and brings its window to the front, as the active window with `activate`.
+    /// A floating editor is asked to show its own window.
+    pub(crate) fn show(&mut self, plugin: &mut dyn HostedPlugin, activate: bool) {
+        if self.floating || self.hidden {
+            plugin.set_editor_visible(true);
+        }
+        self.hidden = false;
+        if !self.floating {
+            let _ = self.state.bring_to_front(activate);
+        }
+    }
+
+    /// Hides the editor without closing it.
+    pub(crate) fn hide(&mut self, plugin: &mut dyn HostedPlugin) {
+        if self.hidden {
+            return;
+        }
+        self.hidden = true;
+        plugin.set_editor_visible(false);
+        if !self.floating {
+            let _ = self.state.hide();
+        }
+    }
+
+    pub(crate) fn tick(&mut self, plugin: &mut dyn HostedPlugin) -> bool {
+        self.state.take_events();
+        if self.state.closed.get() {
+            plugin.close_editor();
+            return false;
+        }
+        // A floating editor sizes its own window; a hidden one is followed once shown again.
+        if !self.floating && !self.hidden {
+            self.follow(plugin);
+        }
+        true
+    }
+
+    /// Offers the editor the size its window has, when the editor has another, and gives the
+    /// window the size the editor took.
+    fn follow(&self, plugin: &mut dyn HostedPlugin) {
+        let shown = self.state.shown.get();
+        if shown == self.state.size.get() || self.state.refused.get() == Some(shown) {
+            return;
+        }
+        let accepted = if plugin.editor_can_resize() {
+            plugin.resize_editor(shown.0, shown.1)
+        } else {
+            None
+        };
+        // Refused user resizes must restore the last size the plugin accepted.
+        let accepted = accepted.unwrap_or(self.state.size.get());
+        if accepted == shown {
+            self.state.size.set(accepted);
+        } else {
+            self.state.refused.set(Some(shown));
+            self.state.resize(accepted.0, accepted.1);
+        }
+    }
+
+    /// Asks the editor to take `width` by `height` pixels, as a user dragging its window there
+    /// would, and gives the window the size it took; `None` when the editor keeps its own size, as
+    /// a hidden or floating editor and one that takes no host sizes do. A window manager that
+    /// gives the window another size has it offered to the editor in turn.
     pub(crate) fn resize(
         &mut self,
-        _plugin: &mut dyn HostedPlugin,
-        _width: u32,
-        _height: u32,
+        plugin: &mut dyn HostedPlugin,
+        width: u32,
+        height: u32,
     ) -> Option<(u32, u32)> {
-        None
+        if self.floating || self.hidden || !plugin.editor_can_resize() {
+            return None;
+        }
+        let accepted = plugin.resize_editor(width, height)?;
+        self.state.refused.set(None);
+        self.state.resize(accepted.0, accepted.1);
+        Some(self.state.size.get())
     }
 
     pub(crate) fn close(self, plugin: &mut dyn HostedPlugin) {
         plugin.close_editor();
     }
+}
+
+impl Drop for EditorWindow {
+    fn drop(&mut self) {
+        // A display that is gone has no window left to hide.
+        let _ = self.state.hide();
+        let due = Instant::now() + LINGER;
+        CLOSED.with_borrow_mut(|closed| closed.push((due, Rc::clone(&self.state))));
+    }
+}
+
+fn window_error(error: &ReplyOrIdError) -> Failure {
+    Failure::new(
+        FailureKind::Host,
+        format!("could not create or change the editor window: {error}"),
+    )
 }

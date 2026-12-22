@@ -627,6 +627,9 @@ impl HostedPlugin for Plugin {
             let now = std::time::Instant::now();
             self._host.run_loop.serve(now);
             self._module.run_loop().serve(now);
+            if let Some(editor) = &self.editor {
+                editor.run_loop().serve(now);
+            }
         }
         self.sync_controller();
         if let Some(learn) = &self.midi_learn {
