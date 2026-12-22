@@ -1,6 +1,7 @@
-//! MIDI input and output through CoreMIDI virtual ports the test makes, which need no hardware.
+//! MIDI input and output through CoreMIDI and ALSA virtual ports the test makes, which need no
+//! hardware.
 //! Windows has no virtual ports; the queues and the time conversion have tests without a device.
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -11,20 +12,37 @@ use plughost_device::{Error, MidiInput, MidiOutput, PortChange, input_ports, out
 /// How long a test waits for what it expects before it fails.
 const WAIT: Duration = Duration::from_secs(10);
 
-/// A port name no other test or process uses.
+/// The name of the clients that make the ports.
+const CLIENT: &str = "test";
+
+/// A port name no other test or process uses, as the system lists it: ALSA puts the client's name
+/// before the port's.
 fn unique(name: &str) -> String {
-    format!("plughost-device {name} {}", std::process::id())
+    let client = if cfg!(target_os = "linux") {
+        format!("{CLIENT}:")
+    } else {
+        String::new()
+    };
+    format!("{client}plughost-device {name} {}", std::process::id())
 }
 
-/// A virtual source, which the system lists as an input port.
+/// The name to make a port with for the system to list it as `listed`.
+fn own(listed: &str) -> &str {
+    listed
+        .strip_prefix(CLIENT)
+        .and_then(|name| name.strip_prefix(':'))
+        .unwrap_or(listed)
+}
+
+/// A virtual source, which the system lists as the input port `name`.
 fn source(name: &str) -> midir::MidiOutputConnection {
-    midir::MidiOutput::new("test")
+    midir::MidiOutput::new(CLIENT)
         .unwrap()
-        .create_virtual(name)
+        .create_virtual(own(name))
         .unwrap()
 }
 
-/// A virtual destination, which the system lists as an output port, and the messages it receives
+/// A virtual destination, which the system lists as the output port `name`, and the messages it receives
 /// with when each came.
 fn destination(
     name: &str,
@@ -33,10 +51,10 @@ fn destination(
     mpsc::Receiver<(Instant, Vec<u8>)>,
 ) {
     let (received, receiving) = mpsc::channel();
-    let connection = midir::MidiInput::new("test")
+    let connection = midir::MidiInput::new(CLIENT)
         .unwrap()
         .create_virtual(
-            name,
+            own(name),
             move |_, bytes, ()| {
                 let _ = received.send((Instant::now(), bytes.to_vec()));
             },
@@ -137,6 +155,47 @@ fn output_tells_when_its_port_leaves_and_comes_back() {
     assert_eq!(output.next_change(WAIT), Some(PortChange::Connected));
     assert!(sender.send(Instant::now(), &[0x90, 62, 100]));
     assert_eq!(received.recv_timeout(WAIT).unwrap().1, [0x90, 62, 100]);
+}
+
+/// A port that leaves may have its place in the system taken by another before it comes back.
+#[test]
+fn input_and_output_leave_a_port_that_took_the_place_of_theirs_alone() {
+    let (name, other) = (unique("replaced"), unique("replacing"));
+    let sending = source(&name);
+    let (input, mut receiver) = MidiInput::open(&name).unwrap();
+    drop(sending);
+    let mut others: Vec<_> = (0..4).map(|_| source(&other)).collect();
+    assert_eq!(input.next_change(WAIT), Some(PortChange::Disconnected));
+    let mut sending = source(&name);
+    assert_eq!(input.next_change(WAIT), Some(PortChange::Connected));
+    for other in &mut others {
+        other.send(&[0x90, 1, 1]).unwrap();
+    }
+    sending.send(&[0x90, 64, 1]).unwrap();
+    let deadline = Instant::now() + WAIT;
+    let message = loop {
+        if let Some(message) = receiver.pop_before(Instant::now()) {
+            break message;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    };
+    assert_eq!(message.bytes(), [0x90, 64, 1]);
+
+    let (receiving, _) = destination(&name);
+    let (output, mut sender) = MidiOutput::open(&name).unwrap();
+    drop(receiving);
+    let others: Vec<_> = (0..4).map(|_| destination(&other)).collect();
+    assert_eq!(output.next_change(WAIT), Some(PortChange::Disconnected));
+    let (_destination, received) = destination(&name);
+    assert_eq!(output.next_change(WAIT), Some(PortChange::Connected));
+    assert!(sender.send(Instant::now(), &[0x90, 62, 100]));
+    assert_eq!(received.recv_timeout(WAIT).unwrap().1, [0x90, 62, 100]);
+    assert!(
+        others
+            .iter()
+            .all(|(_, received)| received.try_recv().is_err())
+    );
 }
 
 #[test]

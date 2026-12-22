@@ -2,7 +2,7 @@
 //! other processes' ports only through the run loop of the thread that made its first client. So
 //! this test is alone in its executable, where the crate makes that client. The other process is
 //! this executable again, which makes a virtual source when `SOURCE` names it.
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
@@ -74,8 +74,14 @@ fn an_input_connects_again_to_a_port_another_process_brings_back() {
         return;
     }
     let name = format!("plughost-device other process {}", std::process::id());
+    // ALSA lists a port with its client's name before its own.
+    let listed = if cfg!(target_os = "linux") {
+        format!("test:{name}")
+    } else {
+        name.clone()
+    };
     let mut first = source(&name);
-    let (input, mut receiver) = MidiInput::open(&name).unwrap();
+    let (input, mut receiver) = MidiInput::open(&listed).unwrap();
     drop(first.stdin.take());
     first.wait().unwrap();
     assert_eq!(input.next_change(WAIT), Some(PortChange::Disconnected));

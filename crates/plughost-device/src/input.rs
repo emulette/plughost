@@ -8,7 +8,7 @@ use midir::{Ignore, MidiInputConnection, MidiInputPort};
 
 use crate::Error;
 use crate::client;
-use crate::ports::{CLIENT, PORT_CHECK, PortChange, find, names, next_change, present};
+use crate::ports::{CLIENT, PORT_CHECK, PortChange, find, find_again, names, next_change, present};
 use crate::queue::{Reader, Ring, Writer};
 
 /// Messages the queue between the port and the callback holds: a second of a MIDI cable at its
@@ -57,8 +57,8 @@ impl MidiMessage {
 /// unplugged does, [`MidiInput::next_change`] tells [`PortChange::Disconnected`], and when it
 /// comes back, the input connects to it again and tells [`PortChange::Connected`]. The port that
 /// comes back is the one of the same system ID where the system keeps it, as CoreMIDI does for a
-/// device plugged in again; otherwise, as for WinMM, it is the first port of the same name, which
-/// may be another device of that name. Dropping the input closes the port.
+/// device plugged in again; otherwise, as for WinMM and ALSA, it is the first port of the same name,
+/// which may be another device of that name. Dropping the input closes the port.
 pub struct MidiInput {
     name: String,
     ring: Arc<Ring<MidiMessage>>,
@@ -231,7 +231,7 @@ impl Watch {
     fn run(self, mut connection: Connection, stop: &mpsc::Receiver<()>) {
         while let Err(mpsc::RecvTimeoutError::Timeout) = stop.recv_timeout(PORT_CHECK) {
             connection = match connection {
-                Connection::Open(open, port, id) if present(&self.watcher, &port) => {
+                Connection::Open(open, port, id) if present(&self.watcher, &port, &self.name) => {
                     Connection::Open(open, port, id)
                 }
                 Connection::Open(open, _, id) => {
@@ -244,10 +244,7 @@ impl Watch {
                     Connection::Closed(id)
                 }
                 Connection::Closed(id) => {
-                    let back = self
-                        .watcher
-                        .find_port_by_id(&id)
-                        .or_else(|| find(&self.watcher, &self.name));
+                    let back = find_again(&self.watcher, &id, &self.name);
                     let reconnected = back.and_then(|port| {
                         let open = connect(client::input().ok()?, &port, &self.ring).ok()?;
                         Some((open, port))

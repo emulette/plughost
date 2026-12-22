@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use midir::{MidiOutputConnection, MidiOutputPort};
 
-use crate::ports::{CLIENT, PORT_CHECK, PortChange, find, names, next_change, present};
+use crate::ports::{CLIENT, PORT_CHECK, PortChange, find, find_again, names, next_change, present};
 use crate::queue::{Reader, Ring, Writer};
 use crate::{Error, client};
 
@@ -44,8 +44,8 @@ impl Timed {
 /// device unplugged does, [`MidiOutput::next_change`] tells [`PortChange::Disconnected`], and
 /// when it comes back, the output connects to it again and tells [`PortChange::Connected`]. The
 /// port that comes back is the one of the same system ID where the system keeps it, as CoreMIDI
-/// does for a device plugged in again; otherwise, as for WinMM, it is the first port of the same
-/// name, which may be another device of that name. Dropping the output stops both threads,
+/// does for a device plugged in again; otherwise, as for WinMM and ALSA, it is the first port of the
+/// same name, which may be another device of that name. Dropping the output stops both threads,
 /// without sending the messages still queued, and closes the port.
 pub struct MidiOutput {
     name: String,
@@ -280,7 +280,7 @@ impl Watch {
                 None => return,
             };
             match open {
-                Some(port) if present(&self.watcher, &port) => {}
+                Some(port) if present(&self.watcher, &port, &self.name) => {}
                 Some(_) => {
                     let mut connection = lock(&self.connection);
                     if let Some(Connection::Open(open, _, id)) = connection.take() {
@@ -290,10 +290,7 @@ impl Watch {
                     let _ = self.changed.send(PortChange::Disconnected);
                 }
                 None => {
-                    let back = self
-                        .watcher
-                        .find_port_by_id(&id)
-                        .or_else(|| find(&self.watcher, &self.name));
+                    let back = find_again(&self.watcher, &id, &self.name);
                     let Some(port) = back else {
                         continue;
                     };

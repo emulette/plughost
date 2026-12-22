@@ -350,7 +350,7 @@ mod output_device {
     /// A run of the `routing` fixture, which sends each note it takes back an octave up, from a
     /// virtual source the test makes to a virtual destination it makes, whose source leaves while it
     /// plays.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
     fn midi_from_an_input_port_plays_the_plugin_and_its_output_goes_to_an_output_port() {
@@ -360,6 +360,15 @@ mod output_device {
 
         const WAIT: Duration = Duration::from_secs(10);
         let name = |direction: &str| format!("plughost run {direction} {}", std::process::id());
+        // ALSA lists a port with its client's name before its own.
+        let listed = |direction: &str| {
+            let client = if cfg!(target_os = "linux") {
+                "test:"
+            } else {
+                ""
+            };
+            format!("{client}{}", name(direction))
+        };
         let mut source = midir::MidiOutput::new("test")
             .unwrap()
             .create_virtual(&name("input"))
@@ -383,9 +392,9 @@ mod output_device {
             .args(["--no-editor", "--seconds", "4", "--json"])
             .args([
                 "--midi-input",
-                &name("input"),
+                &listed("input"),
                 "--midi-output",
-                &name("output"),
+                &listed("output"),
             ])
             .arg("--state")
             .arg(&state)
@@ -406,7 +415,7 @@ mod output_device {
         assert!(
             opening.contains(&format!(
                 "playing MIDI from {:?}, a quantum after it arrives",
-                name("input")
+                listed("input")
             )),
             "{opening:?}"
         );
@@ -422,7 +431,7 @@ mod output_device {
         let output = run.wait_with_output().unwrap();
         assert!(output.status.success(), "{rest:?}");
         let json: serde_json::Value = schema::parsed("run", &output.stdout);
-        let disconnected = format!("MIDI input {:?} disconnected", name("input"));
+        let disconnected = format!("MIDI input {:?} disconnected", listed("input"));
         assert!(
             json["notes"]
                 .as_array()
