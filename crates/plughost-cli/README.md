@@ -280,7 +280,7 @@ reach the instrument on their own channels, timed by the file's tempo map (120 q
 minute until its first tempo; a version 2 Audio Unit takes system exclusive messages at the start
 of each block), with a playing transport that carries the file's tempo, time signature and
 position. The song lasts until its last track ends, and the tail follows as above.
-The [REAPER script](https://github.com/emulette/plughost/blob/v0.5.2/scripts/reaper/render-midi.lua)
+The [REAPER script](https://github.com/emulette/plughost/blob/v0.6.0/scripts/reaper/render-midi.lua)
 renders the same file in REAPER to compare the two; its tail lasts a set time, and REAPER starts
 the instrument from its default preset.
 
@@ -299,7 +299,7 @@ name another file than the output; a WAV input with it is an error.
 
 **MPE.** With `--mpe`, the MIDI file's MPE reaches the instrument as per-note expression where it
 has it, as
-[`Process::set_mpe`](https://docs.rs/plughost/0.5.2/plughost/trait.Process.html#method.set_mpe)
+[`Process::set_mpe`](https://docs.rs/plughost/0.6.0/plughost/trait.Process.html#method.set_mpe)
 describes. Other instruments play as without it. `--mpe` takes a MIDI input only, and a render
 job, which plays its MIDI files as they are, refuses it.
 

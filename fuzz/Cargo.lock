@@ -742,7 +742,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "plughost"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "base64",
  "hound",
@@ -763,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-core"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "bitflags",
  "postcard",
@@ -775,7 +775,7 @@ dependencies = [
 
 [[package]]
 name = "plughost-formats"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "block2",
  "libloading",
