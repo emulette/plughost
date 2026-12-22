@@ -66,6 +66,25 @@ fn missing_and_non_directory_roots_remain_explicit_io_errors() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn standard_roots_follow_the_order_vst3_gives_for_linux() {
+    let home = std::env::home_dir().unwrap();
+    let roots = standard_preset_directories(Some(Path::new("/opt/host"))).unwrap();
+    assert_eq!(
+        roots,
+        [
+            root(PluginFormat::Vst3, &home.join(".vst3/presets")),
+            root(PluginFormat::Vst3, Path::new("/usr/share/vst3/presets")),
+            root(
+                PluginFormat::Vst3,
+                Path::new("/usr/local/share/vst3/presets")
+            ),
+            root(PluginFormat::Vst3, Path::new("/opt/host/vst3/presets")),
+        ]
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn follows_links_once_and_skips_unreadable_entries() {

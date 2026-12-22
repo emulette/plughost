@@ -57,18 +57,27 @@ impl PresetFile {
     }
 }
 
+/// The VST3 preset folder within a host application's directory.
+const APPLICATION_PRESETS: &str = if cfg!(target_os = "linux") {
+    "vst3/presets"
+} else {
+    "VST3 Presets"
+};
+
 /// Standard roots in format/priority order. No filesystem scan or directory creation occurs.
 ///
 /// Windows uses the native Documents, RoamingAppData, and ProgramData known folders, preserving
 /// redirected locations. macOS searches user, local, and network Audio/Presets for VST3 and AU.
-/// An explicitly supplied host application directory adds its `VST3 Presets` folder last.
+/// Linux searches `.vst3/presets` in the user's home directory, then `/usr/share/vst3/presets` and
+/// `/usr/local/share/vst3/presets`. An explicitly supplied host application directory adds its
+/// `VST3 Presets` folder last, or on Linux its `vst3/presets` folder.
 /// CLAP providers have their own discovery API; CLAP has no universal preset file extension.
 /// Failure to resolve a standard root is returned, never hidden by a guessed fallback path.
 ///
 /// # Errors
 ///
 /// The error resolving a standard root, such as a known folder Windows does not give or a
-/// home directory macOS does not.
+/// home directory macOS or Linux does not.
 pub fn standard_preset_directories(
     application_directory: Option<&Path>,
 ) -> io::Result<Vec<PresetDirectory>> {
@@ -76,7 +85,7 @@ pub fn standard_preset_directories(
     if let Some(application) = application_directory {
         directories.push(PresetDirectory {
             format: PluginFormat::Vst3,
-            path: application.join("VST3 Presets"),
+            path: application.join(APPLICATION_PRESETS),
         });
     }
     Ok(directories)
@@ -141,14 +150,19 @@ fn known_folder(folder: &windows_sys::core::GUID) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-#[cfg(target_os = "macos")]
-fn platform_directories() -> io::Result<Vec<PresetDirectory>> {
-    let home = std::env::home_dir().ok_or_else(|| {
+#[cfg(unix)]
+fn home_directory() -> io::Result<PathBuf> {
+    std::env::home_dir().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
             "could not resolve the user's home directory",
         )
-    })?;
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn platform_directories() -> io::Result<Vec<PresetDirectory>> {
+    let home = home_directory()?;
     let paths = [
         home.join("Library/Audio/Presets"),
         PathBuf::from("/Library/Audio/Presets"),
@@ -165,7 +179,22 @@ fn platform_directories() -> io::Result<Vec<PresetDirectory>> {
         .collect())
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg(target_os = "linux")]
+fn platform_directories() -> io::Result<Vec<PresetDirectory>> {
+    Ok([
+        home_directory()?.join(".vst3/presets"),
+        PathBuf::from("/usr/share/vst3/presets"),
+        PathBuf::from("/usr/local/share/vst3/presets"),
+    ]
+    .into_iter()
+    .map(|path| PresetDirectory {
+        format: PluginFormat::Vst3,
+        path,
+    })
+    .collect())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 fn platform_directories() -> io::Result<Vec<PresetDirectory>> {
     Err(io::ErrorKind::Unsupported.into())
 }
