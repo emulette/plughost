@@ -7,10 +7,10 @@ through an AudioWorklet, turns the viewer's pointer and keyboard into input for 
 keeps the session's state (windows, menus, panels, transport, idle time) for the application's
 interface to draw. It depends on no UI framework and on no other package.
 
-The [sender's README](https://github.com/emulette/plughost/blob/v0.6.0/crates/plughost-remote-sender/README.md)
+The [sender's README](https://github.com/emulette/plughost/blob/v0.6.1/crates/plughost-remote-sender/README.md)
 describes the whole system: how a session runs, preparing the Mac, the
 management API and the network. The
-[remote editor example](https://github.com/emulette/plughost/blob/v0.6.0/examples/remote-editor/README.md)
+[remote editor example](https://github.com/emulette/plughost/blob/v0.6.1/examples/remote-editor/README.md)
 uses this package from a plain page.
 
 ## Joining a session
