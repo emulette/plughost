@@ -1,6 +1,6 @@
 // Packs the package as npm publishes it and uses it from a clean project: the files it ships, its
 // imports in Node, its schemas and its types.
-import { execFileSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -21,20 +21,27 @@ const shipped = [
   "schema/remote-viewer.json",
 ];
 
-function run(command, args, directory) {
-  return execFileSync(command, args, {
+function options(directory) {
+  return {
     cwd: fileURLToPath(directory),
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
-  });
+  };
+}
+
+function run(args, directory) {
+  return execFileSync(process.execPath, args, options(directory));
+}
+
+// Through the shell, as npm is a batch file on Windows, which only a shell starts.
+function npm(command, directory) {
+  return execSync(`npm ${command}`, options(directory));
 }
 
 rmSync(output, { recursive: true, force: true });
 mkdirSync(consumer, { recursive: true });
 
-const [packed] = JSON.parse(
-  run("npm", ["pack", "--json", "--pack-destination", fileURLToPath(output)], root),
-);
+const [packed] = JSON.parse(npm("pack --json --pack-destination target/package-consumer", root));
 const files = packed.files.map((file) => file.path);
 for (const file of shipped) {
   if (!files.includes(file)) throw new Error(SCRIPT_ERROR_MESSAGES.fileNotShipped(file));
@@ -53,7 +60,7 @@ writeFileSync(
     },
   }),
 );
-run("npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts"], consumer);
+npm("install --no-audit --no-fund --ignore-scripts", consumer);
 
 writeFileSync(
   new URL("tsconfig.json", consumer),
@@ -91,7 +98,6 @@ export { createRemoteSession, join, protocol, told, shown };
 `,
 );
 run(
-  process.execPath,
   [fileURLToPath(new URL("node_modules/typescript/bin/tsc", root)), "-p", "tsconfig.json"],
   consumer,
 );
@@ -105,5 +111,5 @@ import "plughost-remote-receiver/schema/remote-management.json" with { type: "js
 parseServerText(JSON.stringify({ t: "region", width: 1300, height: 800 }));
 `,
 );
-run(process.execPath, ["run.mjs"], consumer);
+run(["run.mjs"], consumer);
 process.stdout.write(`${packed.filename} works from a clean project\n`);
