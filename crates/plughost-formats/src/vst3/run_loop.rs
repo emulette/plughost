@@ -142,22 +142,24 @@ impl IRunLoopTrait for HostApplication {
         kResultTrue
     }
 
+    /// Takes the handler off every descriptor it is registered for: the call names no descriptor,
+    /// and JUCE plugins register one handler for several, unregister it once and then free it
+    /// whatever references are left.
     unsafe fn unregisterEventHandler(&self, handler: *mut IEventHandler) -> tresult {
         if handler.is_null() {
             return kInvalidArgument;
         }
-        let removed = {
-            let mut registered = self.run_loop.registered();
-            let index = registered
-                .handlers
-                .iter()
-                .position(|(_, known)| known.as_ptr() == handler);
-            index.map(|index| registered.handlers.remove(index))
-        };
-        if removed.is_some() {
-            kResultTrue
-        } else {
+        // Released once the registrations are unlocked: a release may call back into this run loop.
+        let removed: Vec<_> = self
+            .run_loop
+            .registered()
+            .handlers
+            .extract_if(.., |(_, known)| known.as_ptr() == handler)
+            .collect();
+        if removed.is_empty() {
             kResultFalse
+        } else {
+            kResultTrue
         }
     }
 

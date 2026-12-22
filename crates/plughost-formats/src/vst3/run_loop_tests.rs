@@ -151,6 +151,30 @@ fn a_descriptor_handler_is_called_while_its_descriptor_is_readable() {
 }
 
 #[test]
+fn unregistering_a_handler_takes_it_off_every_descriptor() {
+    let (host, run_loop) = host();
+    let counter = Counter::default();
+    let released = Rc::clone(&counter.released);
+    let counter = ComWrapper::new(counter);
+    let (first, _first_writer) = std::io::pipe().unwrap();
+    let (second, mut writer) = std::io::pipe().unwrap();
+    let handler = counter.as_com_ref::<IEventHandler>().unwrap().as_ptr();
+    // SAFETY: the handler is a live local object.
+    unsafe {
+        for fd in [first.as_raw_fd(), second.as_raw_fd()] {
+            assert_eq!(run_loop.registerEventHandler(handler, fd), kResultTrue);
+        }
+        assert_eq!(run_loop.unregisterEventHandler(handler), kResultTrue);
+        assert_eq!(run_loop.unregisterEventHandler(handler), kResultFalse);
+    }
+    writer.write_all(&[0]).unwrap();
+    host.run_loop.serve(Instant::now());
+    assert_eq!(counter.calls.get(), 0);
+    drop(counter);
+    assert!(released.get());
+}
+
+#[test]
 fn clearing_releases_every_registered_handler() {
     let (host, run_loop) = host();
     let counter = Counter::default();
