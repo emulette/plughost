@@ -342,7 +342,11 @@ impl Processing {
         let observed = Arc::clone(&observations);
         let thread = thread::Builder::new()
             .name("plughost processing".to_owned())
-            .spawn(move || serve(&queue, &handed_back, &responder, observed))?;
+            .spawn(move || {
+                #[cfg(target_os = "linux")]
+                crate::locale::enter();
+                serve(&queue, &handed_back, &responder, observed);
+            })?;
         let processing = Processing {
             work: work.clone(),
             bell: Mutex::new(None),

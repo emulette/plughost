@@ -40,8 +40,8 @@ pwsh -NoProfile -File scripts/verify-windows.ps1     # Windows
 scripts/verify-linux.sh                              # Linux
 ```
 
-On Linux the helper opens no editor window and runs no native event loop, so the tests that need
-them run on macOS and Windows alone.
+On Linux the editor tests need an X11 display, which `Xvfb` gives without a desktop, and the test of
+the helper's number format a locale whose decimal separator is a comma, such as `de_DE.UTF-8`.
 
 Some tests need what a machine may not have. The verify scripts leave them out where it is
 missing, and print `skipped:` and why:

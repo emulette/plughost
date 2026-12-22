@@ -8,6 +8,8 @@ mod errors;
 mod events;
 mod host;
 mod lifetime;
+#[cfg(target_os = "linux")]
+mod locale;
 mod presets;
 mod process;
 #[cfg(target_os = "macos")]
@@ -121,6 +123,8 @@ fn abort_on_panic() {
 
 fn serve(mode: Mode, name: &std::ffi::OsStr, token: u64) -> io::Result<()> {
     let _runtime = events::init(mode != Mode::Scan)?;
+    #[cfg(target_os = "linux")]
+    locale::enter();
     // Before any plugin loads, so none sees the helper activate or inactive.
     #[cfg(target_os = "macos")]
     if mode == Mode::Remote
