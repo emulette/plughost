@@ -135,7 +135,8 @@ pub struct SenderConfig {
     pub viewer_origins: Vec<String>,
     /// Where a connection's peers get their ICE servers.
     pub ice: IceProvider,
-    /// The address this side's host candidate takes; none takes the one the default route leaves by.
+    /// The address this side's host candidate takes; none takes the one the default route leaves by, and
+    /// without a default route, as on a network without a router, no viewer connects.
     pub bind: Option<IpAddr>,
     /// The session displays to use, by identifier, such as a [`VirtualDisplay`](crate::VirtualDisplay)'s; empty uses
     /// every one.

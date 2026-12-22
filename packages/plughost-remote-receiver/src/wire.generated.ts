@@ -216,6 +216,10 @@ export type ServerMessage =
        */
       name: string;
       /**
+       * How many more entries the folder has, last by name, which `files` leaves out as they do not fit a message.
+       */
+      omitted: number;
+      /**
        * The panel's number, which `panel-answer` names it by.
        */
       panel: number;

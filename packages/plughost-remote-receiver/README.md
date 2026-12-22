@@ -124,7 +124,8 @@ The session's state holds what the page draws over or beside the picture:
 - `menu` and `menuWindows`: a menu the plugin opened, which the page draws itself.
   `menuPlacement` places it and the covers over the plugin's own menu windows. `chooseMenu(path)`
   answers with the item's path, and `dismissMenu()` closes it without a choice, as Escape does.
-- `panel`: an open or save panel, with the folder's name and its entries' names. Answer it with
+- `panel`: an open or save panel, with the folder's name and its entries' names, and in
+  `omitted` how many more entries did not fit the message. Answer it with
   `answerPanel(names)`, or `answerPanel(null)` to cancel. Panels after it wait.
 - `transport`: the preview's position, length, file and switches. `play`, `stop`, `seek`, `loop`,
   `bypass` and `file(index)` drive it.

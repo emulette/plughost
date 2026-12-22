@@ -614,6 +614,12 @@
               "description": "The name a save panel suggests.",
               "type": "string"
             },
+            "omitted": {
+              "description": "How many more entries the folder has, last by name, which `files` leaves out as they do not fit a message.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
             "panel": {
               "description": "The panel's number, which `panel-answer` names it by.",
               "format": "uint64",
@@ -642,7 +648,8 @@
             "directories",
             "message",
             "folder",
-            "files"
+            "files",
+            "omitted"
           ],
           "type": "object"
         },

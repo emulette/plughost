@@ -251,6 +251,7 @@
       "message": "",
       "multiple": false,
       "name": "",
+      "omitted": 0,
       "panel": 2,
       "t": "panel",
       "types": [

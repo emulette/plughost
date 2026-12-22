@@ -13,11 +13,17 @@ use plughost::remote::{
     WindowMove,
 };
 use serde::Deserialize;
+use serde_json::Value;
 
+use crate::connection::MESSAGE_MOST;
 use crate::wire::{
     CursorTold, EndReason, MenuItemStateTold, MenuItemTold, PanelKindTold, PanelTold, ToViewer,
     WarningCode, WindowKindTold, WindowTold,
 };
+
+/// The most bytes a panel's entries take in its message: three quarters of the longest message, which leaves the rest
+/// for the panel's name, types and message.
+const PANEL_FILES_MOST: usize = MESSAGE_MOST as usize / 4 * 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -364,6 +370,22 @@ fn list_folder(folder: &Path) -> Vec<String> {
     names
 }
 
+/// The first of `names` that take up to `most` bytes as JSON, and how many are left out.
+fn fitting(mut names: Vec<String>, most: usize) -> (Vec<String>, usize) {
+    let mut bytes = 0usize;
+    let kept = names
+        .iter()
+        .take_while(|name| {
+            // The name between quotes, its characters escaped, and a comma.
+            bytes = bytes.saturating_add(Value::from(name.as_str()).to_string().len() + 1);
+            bytes <= most
+        })
+        .count();
+    let omitted = names.len() - kept;
+    names.truncate(kept);
+    (names, omitted)
+}
+
 /// What a helper notice comes to.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Passed {
@@ -422,6 +444,7 @@ pub(crate) fn notice(
                 ))));
             };
             let save = request.kind == PanelKind::Save;
+            let (files, omitted) = fitting(list_folder(&folder), PANEL_FILES_MOST);
             ToViewer::Panel {
                 panel: PanelTold {
                     panel: panel.0,
@@ -439,7 +462,8 @@ pub(crate) fn notice(
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned())
                         .unwrap_or_default(),
-                    files: list_folder(&folder),
+                    files,
+                    omitted,
                     path: folder,
                 },
             }
@@ -549,6 +573,7 @@ mod tests {
             message: String::new(),
             folder: "Presets".to_owned(),
             files: files.iter().map(|&file| file.to_owned()).collect(),
+            omitted: 0,
             path: PathBuf::from("/Library/Presets"),
         }
     }
@@ -616,6 +641,15 @@ mod tests {
             "{json}"
         );
         assert!(!text.contains(env!("CARGO_MANIFEST_DIR")), "{text}");
+    }
+
+    #[test]
+    fn a_panel_leaves_out_the_entries_that_do_not_fit_and_counts_them() {
+        let names = || ["a", "\"", "c"].map(str::to_owned).to_vec();
+        // `"a",` takes 4 bytes and `"\"",` 5.
+        assert_eq!(fitting(names(), 13), (names(), 0));
+        assert_eq!(fitting(names(), 12), (names()[..2].to_vec(), 1));
+        assert_eq!(fitting(names(), 8), (names()[..1].to_vec(), 2));
     }
 
     #[test]

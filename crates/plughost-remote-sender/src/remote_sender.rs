@@ -472,7 +472,10 @@ impl RemoteSender {
             return Err(SignalError::NoSession);
         }
         let ice_servers = admitted.ice_servers;
-        let address = self.inner.config.bind.unwrap_or_else(connection::local_ip);
+        let address = match self.inner.config.bind {
+            Some(address) => address,
+            None => connection::local_ip().map_err(SignalError::Rtc)?,
+        };
         let (answer, connection) = connection::answer(session, events, offer, ice_servers, address)
             .await
             .map_err(SignalError::Rtc)?;

@@ -258,6 +258,8 @@ impl std::error::Error for SignalError {}
 #[derive(Debug)]
 pub(crate) enum RtcError {
     Stack(webrtc::error::Error),
+    /// No network route gives this side's candidate an address.
+    NoAddress(io::Error),
     Random,
     NoAnswer,
 }
@@ -266,6 +268,10 @@ impl fmt::Display for RtcError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Stack(error) => write!(f, "the WebRTC answer could not be made: {error}"),
+            Self::NoAddress(error) => write!(
+                f,
+                "this Mac has no default network route to take its address from, which `SenderConfig::bind` can name instead: {error}"
+            ),
             Self::Random => write!(
                 f,
                 "the WebRTC answer could not be made: the system gave no random bytes"

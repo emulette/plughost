@@ -281,6 +281,8 @@ pub(crate) struct PanelTold {
     pub folder: String,
     /// The entries of that folder but hidden ones: files, folders and bundles such as `.vst3`, whatever their type.
     pub files: Vec<String>,
+    /// How many more entries the folder has, last by name, which `files` leaves out as they do not fit a message.
+    pub omitted: usize,
     /// The folder the answer's names are entries of, which stays with the sender.
     #[serde(skip)]
     pub path: PathBuf,

@@ -633,6 +633,7 @@ function panelBox(remote, panel) {
     h("h3", {}, panel.kind === "save" ? "Save" : "Open", panel.folder ? ` in ${panel.folder}` : ""),
     panel.message ? h("p", { className: "hint" }, panel.message) : null,
     entries,
+    panel.omitted ? h("p", { className: "hint" }, `${panel.omitted} more entries are not listed.`) : null,
     panel.kind === "save" ? name : null,
     h(
       "div",

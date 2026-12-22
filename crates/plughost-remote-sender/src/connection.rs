@@ -6,6 +6,7 @@
 //! out on the control channel first, so a viewer can time input to picture. Every packet tells the receiver to show
 //! the frame as soon as it is decoded.
 
+use std::io;
 use std::net::{IpAddr, UdpSocket};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,6 +17,9 @@ use rtc::media_stream::MediaStreamTrack;
 use rtc::peer_connection::configuration::RTCConfigurationBuilder;
 use rtc::peer_connection::configuration::interceptor_registry;
 use rtc::peer_connection::configuration::media_engine::{MIME_TYPE_H264, MediaEngine};
+use rtc::peer_connection::configuration::setting_engine::{
+    SctpMaxMessageSize, SettingEngineBuilder,
+};
 use rtc::peer_connection::sdp::RTCSessionDescription;
 use rtc::peer_connection::transport::RTCIceServer;
 use rtc::rtp::codec::h264::H264Payloader;
@@ -65,6 +69,9 @@ const STATS_EVERY: Duration = Duration::from_secs(1);
 const START_CODE: [u8; 4] = [0, 0, 0, 1];
 /// An address the default route leads to; nothing is sent to it.
 const ROUTE_PROBE: &str = "1.1.1.1:80";
+/// The longest data channel message, in bytes: what browsers take and the most the WebRTC stack sends, over its default
+/// of 64 KiB, which a menu of several hundred presets exceeds. The stack refuses a longer one.
+pub(crate) const MESSAGE_MOST: u32 = SctpMaxMessageSize::MAX_MESSAGE_SIZE;
 /// The most preview sound, in bytes, the `audio` channel may hold unsent before a block is dropped: 100 ms of 16-bit
 /// stereo at 48 kHz. Late sound is useless, and a path slower than the sound would otherwise queue it without end.
 const AUDIO_QUEUED_MOST: usize = 48_000 * 2 * 2 / 10;
@@ -98,14 +105,16 @@ pub(crate) struct Description {
 }
 
 /// This Mac's address on the network the default route leaves by: the host candidate a viewer in the office reaches,
-/// and the one the TURN relay sees.
-pub(crate) fn local_ip() -> IpAddr {
-    UdpSocket::bind("0.0.0.0:0")
-        .and_then(|socket| {
-            socket.connect(ROUTE_PROBE)?;
-            socket.local_addr()
-        })
-        .map_or(IpAddr::from([0, 0, 0, 0]), |address| address.ip())
+/// and the one the TURN relay sees. Fails without a default route, as on a network without a router.
+pub(crate) fn local_ip() -> Result<IpAddr, RtcError> {
+    address_towards(ROUTE_PROBE).map_err(RtcError::NoAddress)
+}
+
+/// This Mac's address on the network that leads to `destination`; nothing is sent.
+fn address_towards(destination: &str) -> io::Result<IpAddr> {
+    let socket = UdpSocket::bind("0.0.0.0:0")?;
+    socket.connect(destination)?;
+    Ok(socket.local_addr()?.ip())
 }
 
 #[derive(Clone)]
@@ -212,6 +221,9 @@ async fn answered(
     let config = RTCConfigurationBuilder::new()
         .with_ice_servers(ice_servers)
         .build();
+    let settings = SettingEngineBuilder::new()
+        .with_sctp_max_message_size(SctpMaxMessageSize::Bounded(MESSAGE_MOST))
+        .build();
     let (gathered, mut gathering) = runtime::channel::<()>(1);
     let (channels, channel_events) = runtime::channel::<Arc<dyn DataChannel>>(4);
     let (ended, end) = runtime::channel::<()>(1);
@@ -219,6 +231,7 @@ async fn answered(
         PeerConnectionBuilder::new()
             .with_configuration(config)
             .with_media_engine(engine)
+            .with_setting_engine(settings)
             .with_interceptor_registry(registry)
             .with_handler(Arc::new(Handler {
                 gathered,
@@ -607,6 +620,27 @@ mod tests {
         );
         assert!(video.contains("a=sendonly\r\n"), "{video}");
         assert!(video.contains("a=msid:plughost editor\r\n"), "{video}");
+    }
+
+    #[tokio::test]
+    async fn the_data_channels_take_messages_as_long_as_the_browser_does() {
+        let answered = answered(&browser_offer(), Vec::new(), IpAddr::from([127, 0, 0, 1]))
+            .await
+            .expect("an answer");
+        let _ = answered.peer.close().await;
+
+        let sdp = answered.answer.sdp;
+        assert!(sdp.contains("a=max-message-size:262144\r\n"), "{sdp}");
+    }
+
+    #[test]
+    fn a_destination_without_a_route_is_an_error_rather_than_an_unspecified_address() {
+        // The socket is IPv4, so no machine has a route from it to an IPv6 address.
+        assert!(address_towards("[::1]:80").is_err());
+        assert_eq!(
+            address_towards("127.0.0.1:80").expect("the loopback address"),
+            IpAddr::from([127, 0, 0, 1])
+        );
     }
 
     #[test]

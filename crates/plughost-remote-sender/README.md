@@ -240,7 +240,8 @@ across origins.
   the system's proxy settings with a ten-second limit.
 
 The media runs over UDP between the viewer and the sender's host candidate, or through TURN. The
-host candidate takes the address the default route leaves by, or `SenderConfig::bind`. The
+host candidate takes the address the default route leaves by, or `SenderConfig::bind`, which a
+network without a default route needs. The
 receiver can force TURN with `iceTransportPolicy: "relay"`, to test a relay.
 
 ## Security

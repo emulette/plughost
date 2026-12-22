@@ -29,6 +29,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - An Audio Unit whose project state holds a null, such as the `currentPreset` of units made from Apple's AUv3 sample code, saves its state without that entry, where saving failed.
 - CLAP: tasks a plugin hands the host's thread pool in an offline render run with subnormal numbers flushed to zero, as the rest of its processing does.
 - VST3: a parameter default outside 0 to 1 is clamped, and one that is not a number is `None`, where `parameter_details` failed.
+- `plughost-remote-sender` sends viewers messages of up to 256 KiB, where one over 64 KiB, such as a menu of many presets, never arrived; a file panel lists the entries that fit, and `omitted` in the receiver's `PanelMessage` counts the rest.
+- `plughost-remote-sender` refuses a viewer's offer with an error that names `SenderConfig::bind` where the Mac has no default network route, where the connection failed without one.
 
 ### Removed
 

@@ -302,6 +302,7 @@ fn every_server_message() -> Vec<ToViewer> {
                 message: String::new(),
                 folder: "Samples".to_owned(),
                 files: vec!["a.wav".to_owned()],
+                omitted: 0,
                 path: PathBuf::from("/tmp/Samples"),
             },
         },

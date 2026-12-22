@@ -253,6 +253,7 @@ test("panels wait their turn and the first is answered first", async () => {
     message: "",
     folder: "Samples",
     files: ["a.wav"],
+    omitted: 0,
   });
   peer.tell(panel(1));
   peer.tell(panel(2));
@@ -463,6 +464,7 @@ test("a hello replaces the state the viewer held, and it and each pong tell how 
     message: "",
     folder: "Samples",
     files: [],
+    omitted: 0,
   });
 
   const before = Date.now();
