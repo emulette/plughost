@@ -25,8 +25,8 @@ fn prepared(plugin: &PluginRef, mode: ProcessMode) -> Chain {
 #[ignore = "needs helper and the thread-pool fixture (.ps1 or .sh build scripts)"]
 fn the_host_runs_the_tasks_of_a_plugin_offline_and_refuses_them_in_realtime() {
     let pooled = delay_variant(PluginFormat::Clap, "thread-pool");
-    // The fixture plays its input at its gain times the share of its tasks that ran once, as the
-    // plain delay fixture plays it at its gain.
+    // The fixture plays its input at its gain times the share of its tasks that ran once with
+    // subnormal numbers flushed, as they are on the processing thread, and as the plain delay fixture plays it at its gain.
     let mut reference = prepared(&delay(PluginFormat::Clap), ProcessMode::Offline);
     let expected: Vec<Vec<f32>> = (0..4).map(|_| block(&mut reference, 512, 1.0)).collect();
     for (mode, ran) in [

@@ -122,7 +122,11 @@ impl PluginThreadPool {
         let workers = cores.min(count as usize).saturating_sub(1);
         std::thread::scope(|scope| {
             for _ in 0..workers {
-                let _ = std::thread::Builder::new().spawn_scoped(scope, work);
+                let _ = std::thread::Builder::new().spawn_scoped(scope, || {
+                    // The mode the processing thread is in for the plugin's `process` call.
+                    let _floats = crate::float_mode::FlushToZero::enter();
+                    work();
+                });
             }
             work();
         });
