@@ -209,7 +209,11 @@ pub struct Plugin {
     /// While host edits are queued, how many blocks had processed when an idle first saw them
     /// waiting, and when: edits that waited that long with no block are flushed.
     idle_edits: Option<(u64, Instant)>,
+    /// Whether the host uses each port, by whether it is an input and its ID.
     audio_active: std::collections::HashMap<(bool, u64), bool>,
+    /// The ports the plugin deactivated when asked, by the same key. The others are natively
+    /// active, among them those the host left out and the plugin kept active.
+    audio_deactivated: std::collections::HashSet<(bool, u64)>,
     /// Whether the timing [`Plugin::poll_timing`] last gave asked for a restart.
     restart_polled: AtomicBool,
 }
@@ -285,6 +289,7 @@ impl Plugin {
             editor_size: None,
             idle_edits: None,
             audio_active: std::collections::HashMap::new(),
+            audio_deactivated: std::collections::HashSet::new(),
             restart_polled: AtomicBool::new(false),
         })
     }

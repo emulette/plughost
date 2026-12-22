@@ -16,7 +16,7 @@
 //! every CLAP bundle, restoring a state whose gain is `RENAME_GAIN` renames the main audio ports
 //! and the first note input, as a plugin may while active. The `routing-fixed-ports` bundle has
 //! no CLAP audio port activation, and the `routing-untyped` bundle leaves its mono and stereo CLAP
-//! audio ports untyped and refuses to deactivate a port. The `routing-counts` bundle reports `u32::MAX` CLAP
+//! audio ports untyped and refuses to activate or deactivate any port. The `routing-counts` bundle reports `u32::MAX` CLAP
 //! parameters, note outputs and audio port configurations. The `routing-restart-on-activate`
 //! bundle reports changed CLAP parameter values and asks to be restarted each time it activates.
 //! The `routing-note-effect` bundle declares the CLAP `note-effect` feature instead of

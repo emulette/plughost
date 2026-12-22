@@ -446,8 +446,9 @@ fn ports_a_prepared_plugin_renames_are_reported_under_their_new_names() {
 }
 #[test]
 #[ignore = "needs native routing fixture"]
-fn untyped_ports_take_their_channels_layout_and_a_port_kept_active_is_left_out() {
-    // CLAP lets a port leave its type unset, and a plugin refuse to deactivate a port.
+fn untyped_ports_take_their_channels_layout_and_refused_port_activation_leaves_ports_active() {
+    // CLAP lets a port leave its type unset. The plugin refuses to activate a port, which is active
+    // already, and to deactivate one.
     let mut plugin = bundle("plughost-test-routing-untyped");
     let mut request = config(SampleFormat::F32, Layout::Stereo, 101);
     request.inputs.remove(0);
@@ -483,4 +484,9 @@ fn untyped_ports_take_their_channels_layout_and_a_port_kept_active_is_left_out()
         )
         .unwrap();
     assert_eq!((left, right), (vec![0.5; 32], vec![0.75; 32]));
+    // A port left out before is still active for the plugin, so using it again prepares too.
+    let buses = plugin
+        .prepare_audio(&config(SampleFormat::F32, Layout::Stereo, 101))
+        .unwrap();
+    assert!(buses.iter().all(|bus| bus.active == Some(true)));
 }

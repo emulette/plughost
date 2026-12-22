@@ -169,8 +169,8 @@ impl PluginAudioPortsActivationSetImpl for audio::Processor<'_> {
     }
 }
 fn activate(shared: &Shared, input: bool, index: u32, active: bool) -> bool {
-    // The `routing-untyped` bundle keeps every port active, as CLAP lets a plugin refuse.
-    if index >= 2 || (!active && UNTYPED.load(std::sync::atomic::Ordering::Relaxed)) {
+    // The `routing-untyped` bundle refuses every call, so every port stays active.
+    if index >= 2 || (UNTYPED.load(std::sync::atomic::Ordering::Relaxed)) {
         return false;
     }
     lock(&shared.active)[usize::from(!input)][index as usize] = active;

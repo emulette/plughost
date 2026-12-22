@@ -62,6 +62,7 @@ impl Plugin {
             .swap(false, Ordering::Relaxed)
         {
             self.audio_active.clear();
+            self.audio_deactivated.clear();
         }
         let Some(extension) = self.shared().extensions().audio_ports else {
             return Ok(Vec::new());
@@ -149,41 +150,68 @@ impl Plugin {
         }
         for bus in &mut buses {
             if bus.active == Some(false) {
-                // Without port activation a port left out of bus preparation stayed natively
-                // active, so only this host's record of it changes.
-                if let Some(activation) = self.shared().extensions().audio_activation {
-                    let mut handle = self
-                        .instance
-                        .inactive_plugin_handle()
-                        .ok_or(ClapError::AudioConfiguration)?;
-                    let size = match config.sample_format {
-                        SampleFormat::F32 => SampleSize::Float32,
-                        SampleFormat::F64 => SampleSize::Float64,
-                        _ => {
-                            return Err(ClapError::Input(
-                                plughost_core::InputError::AudioSampleFormat,
-                            ));
-                        }
-                    };
-                    if !activation.set_active_audio_inactive(
-                        &mut handle,
-                        bus.direction == AudioDirection::Input,
-                        bus.index,
-                        true,
-                        size,
-                    ) {
-                        return Err(ClapError::AudioConfiguration);
-                    }
-                }
-                self.audio_active
-                    .insert((bus.direction == AudioDirection::Input, bus.id), true);
-                bus.active = Some(true);
+                self.set_port_active(bus, true, config.sample_format)?;
             }
         }
         let main_input = main_bus(&buses, AudioDirection::Input, config.input)?;
         let main_output = main_bus(&buses, AudioDirection::Output, config.output)?;
         let events = self.main_event_config()?;
         self.activate_audio(*config, buses, None, &events, main_input, main_output)
+    }
+
+    /// Activates or leaves out the port of `bus`, natively where the plugin has port activation.
+    /// Without it every port stays natively active; one left out then receives host silence and
+    /// its output is discarded.
+    fn set_port_active(
+        &mut self,
+        bus: &mut AudioBusInfo,
+        active: bool,
+        format: SampleFormat,
+    ) -> Result<(), ClapError> {
+        let port = (bus.direction == AudioDirection::Input, bus.id);
+        if let Some(activation) = self.shared().extensions().audio_activation {
+            let size = match (active, format) {
+                (false, _) => SampleSize::Unspecified,
+                (true, SampleFormat::F32) => SampleSize::Float32,
+                (true, SampleFormat::F64) => SampleSize::Float64,
+                _ => {
+                    return Err(ClapError::Input(
+                        plughost_core::InputError::AudioSampleFormat,
+                    ));
+                }
+            };
+            let mut handle = self
+                .instance
+                .inactive_plugin_handle()
+                .ok_or(ClapError::AudioConfiguration)?;
+            let taken =
+                activation.set_active_audio_inactive(&mut handle, port.0, bus.index, active, size);
+            match (active, taken) {
+                (true, true) => {
+                    self.audio_deactivated.remove(&port);
+                }
+                // CLAP ports start active, so one the plugin never deactivated is active already.
+                // Surge XT and others built on clap-helpers before 2025 offer the extension and
+                // refuse every call.
+                (true, false) => {
+                    if self.audio_deactivated.contains(&port) {
+                        return Err(ClapError::AudioConfiguration);
+                    }
+                }
+                (false, true) => {
+                    self.audio_deactivated.insert(port);
+                }
+                // CLAP lets a plugin refuse to deactivate a port, which then stays active as
+                // without port activation, so the bus is still left out.
+                (false, false) => self.shared().info(
+                    "the CLAP plugin kept active an audio port the host \
+                     left out, which gets silence and whose output is discarded",
+                ),
+            }
+        }
+        self.audio_active.insert(port, active);
+        bus.active = Some(active);
+        Ok(())
     }
 
     pub(super) fn prepare_audio_once(
@@ -205,6 +233,7 @@ impl Plugin {
                 .select(&self.instance.plugin_handle(), id)
                 .map_err(|_| ClapError::AudioConfiguration)?;
             self.audio_active.clear();
+            self.audio_deactivated.clear();
         }
         let mut buses = self.read_audio_buses()?;
         // A selected configuration defines the ports; only without one are layouts requested.
@@ -242,48 +271,7 @@ impl Plugin {
                 {
                     return Err(ClapError::AudioConfiguration);
                 }
-                // Without port activation every port stays natively active; an omitted port then
-                // receives host silence and its output is discarded, as with main-bus preparation.
-                if let Some(activation) = self.shared().extensions().audio_activation {
-                    let mut handle = self
-                        .instance
-                        .inactive_plugin_handle()
-                        .ok_or(ClapError::AudioConfiguration)?;
-                    let size = if !active {
-                        SampleSize::Unspecified
-                    } else {
-                        match config.sample_format {
-                            SampleFormat::F32 => SampleSize::Float32,
-                            SampleFormat::F64 => SampleSize::Float64,
-                            _ => {
-                                return Err(ClapError::Input(
-                                    plughost_core::InputError::AudioSampleFormat,
-                                ));
-                            }
-                        }
-                    };
-                    if !activation.set_active_audio_inactive(
-                        &mut handle,
-                        direction == AudioDirection::Input,
-                        bus.index,
-                        active,
-                        size,
-                    ) {
-                        if active {
-                            return Err(ClapError::AudioConfiguration);
-                        }
-                        // CLAP lets a plugin refuse to deactivate a port, which then stays active
-                        // as without port activation: it gets host silence and its output is
-                        // discarded, so the bus is still left out.
-                        self.shared().info(
-                            "the CLAP plugin kept active an audio port the host \
-    left out, which gets silence and whose output is discarded",
-                        );
-                    }
-                }
-                self.audio_active
-                    .insert((direction == AudioDirection::Input, bus.id), active);
-                bus.active = Some(active);
+                self.set_port_active(bus, active, config.sample_format)?;
             }
         }
         let main_input = buses

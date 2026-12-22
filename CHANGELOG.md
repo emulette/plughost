@@ -25,6 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 - `plughost render` without `--json` fails with exit code 2 when it cannot write its report, as it does with `--json`, rather than ending as if it had passed.
 - An Audio Unit that refuses the format of the output it renders into while its outputs are off reports the error it returned, as the failure's native code and source, as a refused layout or rate does.
+- A CLAP plugin that offers audio port activation but refuses to activate a port it never deactivated, as Surge XT and others built on clap-helpers before 2025 do, prepares its buses, where it failed with `AudioConfiguration`.
 
 ### Removed
 
