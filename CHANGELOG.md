@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `plughost-remote-receiver`'s `idleEndsAt` is the time the sender last told, in `hello` and now in each `pong` (wire protocol 2), so other viewers' input and the management API's changes move it; update the sender and the receiver together.
 - `plughost-remote-receiver` reads each server message by its `t` without checking it against the schema, as the sender of its release sends only messages its types hold, and leaves a kind it does not know; it no longer has `zod` as a peer dependency, which an application may drop.
 - `plughost_formats::au::bundle_classes` is an `unsafe fn` with a `# Safety` section, as `vst3::Module::load` and `clap::Entry::load` are, since it loads the bundle's code: call it in an `unsafe` block that states why the bundle may run in the process.
+- `plughost_remote_sender::SenderError::HttpClient` holds a `Box<dyn std::error::Error + Send + Sync>` rather than a `reqwest::Error`, so that the HTTP client's version is not part of the API: downcast it where you need the `reqwest::Error`.
 - `ScanAction` is `#[non_exhaustive]`, as plughost's other public enums are: a `match` on it outside plughost needs a `_` arm.
 
 ### Fixed

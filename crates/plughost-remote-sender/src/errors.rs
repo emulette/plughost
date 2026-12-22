@@ -27,7 +27,7 @@ pub enum SenderError {
     /// A viewer origin is `*` or not a header value.
     ViewerOrigin(String),
     /// The HTTP client for Cloudflare's TURN service could not be made.
-    HttpClient(reqwest::Error),
+    HttpClient(Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl fmt::Display for SenderError {
@@ -46,7 +46,7 @@ impl std::error::Error for SenderError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Displays(error) => Some(error),
-            Self::HttpClient(error) => Some(error),
+            Self::HttpClient(error) => Some(&**error),
             _ => None,
         }
     }

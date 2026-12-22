@@ -131,7 +131,7 @@ impl Cloudflare {
         let client = reqwest::Client::builder()
             .timeout(CLOUDFLARE_WAIT)
             .build()
-            .map_err(SenderError::HttpClient)?;
+            .map_err(|error| SenderError::HttpClient(error.into()))?;
         Ok(Self {
             key_id: key.key_id.clone(),
             api_token: key.api_token.clone(),
