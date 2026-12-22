@@ -56,3 +56,56 @@ fn edits_past_the_range_clamp_or_resync() {
         ]
     );
 }
+
+/// The edits the next call would send, settled as delivered.
+fn deliver(owner: &ComponentHandler, audio: bool) -> Vec<(ParamID, ParamValue)> {
+    let mut sent = Vec::new();
+    let taken = owner.copy_pending(&mut sent, audio);
+    owner.settle_delivered(&sent, taken, audio);
+    sent
+}
+
+#[test]
+fn a_block_repeats_the_edits_a_call_without_audio_carried_unless_they_are_outdated() {
+    let owner = ComWrapper::new(ComponentHandler::default());
+    let handler = owner.as_com_ref::<IComponentHandler>().unwrap();
+    // SAFETY: the calls take plain values.
+    let edit = |id, value| assert_eq!(unsafe { handler.performEdit(id, value) }, kResultOk);
+    for (id, value) in [(1, 0.1), (2, 0.2), (3, 0.3)] {
+        edit(id, value);
+    }
+    assert_eq!(deliver(&owner, false).len(), 3);
+    assert!(!owner.has_pending());
+    // A newer edit replaces the one sent, and the processor changed the value of another.
+    edit(2, 0.5);
+    owner.forget_flushed(3);
+    assert_eq!(deliver(&owner, false), [(2, 0.5)]);
+    assert_eq!(deliver(&owner, true), [(1, 0.1), (2, 0.5)]);
+    assert_eq!(deliver(&owner, true), []);
+
+    // The plugin changed its values itself after the first edit was sent.
+    edit(1, 0.1);
+    deliver(&owner, false);
+    edit(2, 0.2);
+    // SAFETY: the call takes plain values.
+    unsafe { handler.restartComponent(RestartFlags_::kParamValuesChanged) };
+    assert_eq!(deliver(&owner, true), [(2, 0.2)]);
+}
+
+#[test]
+fn edits_a_call_without_audio_carried_leave_room_for_new_ones() {
+    let owner = ComWrapper::new(ComponentHandler::default());
+    let handler = owner.as_com_ref::<IComponentHandler>().unwrap();
+    let capacity = plughost_core::MAX_BLOCK_EVENTS as ParamID;
+    // SAFETY: the calls take plain values.
+    let edit = |id| unsafe { handler.performEdit(id, 0.5) };
+    for id in 0..capacity {
+        assert_eq!(edit(id), kResultOk);
+    }
+    assert!(!owner.can_edit(capacity));
+    assert_eq!(edit(capacity), kResultFalse);
+    deliver(&owner, false);
+    assert!(owner.can_edit(capacity));
+    assert_eq!(edit(capacity), kResultOk);
+    assert_eq!(deliver(&owner, false), [(capacity, 0.5)]);
+}

@@ -157,7 +157,8 @@ impl Plugin {
     }
 
     /// Delivers edits that have not reached the processor yet, with a process call that carries
-    /// no audio (`numSamples = 0`).
+    /// no audio (`numSamples = 0`). The next block carries them again, for a plugin that reads no
+    /// edits from such a call.
     ///
     /// # Errors
     ///

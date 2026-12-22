@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 ### Fixed
 
 - A version 2 Audio Unit that takes MIDI 2.0 receives each event at its offset in the block, where it received it at twice that offset.
+- VST3: a parameter changed while no audio is processed, as before an offline render, takes effect in plugins that ignore changes sent without audio, such as those built on DPF and the LSP plugins, where the change was lost.
 
 ## [0.6.0] - 2026-12-22
 

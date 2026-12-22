@@ -559,10 +559,21 @@ mod processing_events;
 pub(crate) use output_events::OutputEventList;
 pub(crate) use processing_events::{EventList, ParameterChanges, ParameterInput};
 
+/// An edit waiting for the next process call with audio.
+#[derive(Clone, Copy)]
+struct PendingEdit {
+    id: ParamID,
+    value: ParamValue,
+    /// Whether a process call without audio already carried it. The next one with audio carries
+    /// it again: plugins built on DPF and the LSP plugins succeed at a call without audio but
+    /// read no parameter changes from it.
+    flushed: bool,
+}
+
 /// Receives edits the controller reports with performEdit, the way a GUI edit reaches the host.
 pub(crate) struct ComponentHandler {
     pub events: ParameterEventBuffer,
-    pending: Mutex<Vec<(ParamID, ParamValue)>>,
+    pending: Mutex<Vec<PendingEdit>>,
     restart_flags: AtomicI32,
     /// The controller changed its MIDI controller assignments; kept apart from the restart
     /// flags the processing path takes.
@@ -604,48 +615,68 @@ impl Class for ComponentHandler {
 }
 
 impl ComponentHandler {
-    /// Edits reported with performEdit that have not reached the processor yet.
+    /// Edits reported with performEdit that no process call with audio has carried yet.
     pub(crate) fn take_pending(&self) -> Vec<(ParamID, ParamValue)> {
         let mut pending = lock(&self.pending);
         self.taken.fetch_add(1, Ordering::Relaxed);
-        pending.drain(..).collect()
+        pending
+            .drain(..)
+            .map(|edit| (edit.id, edit.value))
+            .collect()
     }
 
     /// Copies the pending edits into `sent`, which has room for every pending edit, without
-    /// taking them: a block that fails leaves them for the next one. Returns the count of takes
-    /// for [`Self::forget_delivered`].
-    pub(crate) fn copy_pending(&self, sent: &mut Vec<(ParamID, ParamValue)>) -> u64 {
+    /// taking them: a block that fails leaves them for the next one. A call without `audio` takes
+    /// only those no such call has carried. Returns the count of takes for
+    /// [`Self::settle_delivered`].
+    pub(crate) fn copy_pending(&self, sent: &mut Vec<(ParamID, ParamValue)>, audio: bool) -> u64 {
         let pending = lock(&self.pending);
         sent.clear();
-        sent.extend_from_slice(&pending);
+        sent.extend(
+            pending
+                .iter()
+                .filter(|edit| audio || !edit.flushed)
+                .map(|edit| (edit.id, edit.value)),
+        );
         self.taken.load(Ordering::Relaxed)
     }
 
-    /// Forgets the edits a block delivered from [`Self::copy_pending`]. performEdit replaces an
-    /// edit in its place and adds new ones after, so the delivered edits are the queue's first
-    /// ones; one replaced since keeps its newer value. Nothing is forgotten when the owning
-    /// thread took the queue meanwhile.
-    pub(crate) fn forget_delivered(&self, sent: &[(ParamID, ParamValue)], taken: u64) {
+    /// Forgets the edits a process call delivered from [`Self::copy_pending`], or marks them as
+    /// flushed when it had no `audio`. performEdit replaces an edit in its place and adds new ones
+    /// after, so those of `sent` still queued come first and in its order; one replaced since keeps
+    /// its newer value. Nothing changes when the owning thread took the queue meanwhile.
+    pub(crate) fn settle_delivered(&self, sent: &[(ParamID, ParamValue)], taken: u64, audio: bool) {
         let mut pending = lock(&self.pending);
         if self.taken.load(Ordering::Relaxed) != taken {
             return;
         }
-        let mut index = 0;
-        pending.retain(|edit| {
-            let delivered = sent.get(index) == Some(edit);
-            index += 1;
-            !delivered
+        let mut sent = sent.iter();
+        pending.retain_mut(|edit| {
+            if edit.flushed && !audio {
+                return true;
+            }
+            let delivered = sent
+                .find(|(id, _)| *id == edit.id)
+                .is_some_and(|(_, value)| *value == edit.value);
+            edit.flushed |= delivered;
+            !(delivered && audio)
         });
+    }
+
+    /// Forgets a flushed edit of a parameter whose value the processor has changed since.
+    pub(crate) fn forget_flushed(&self, id: ParamID) {
+        lock(&self.pending).retain(|edit| !edit.flushed || edit.id != id);
     }
 
     pub(crate) fn can_edit(&self, id: ParamID) -> bool {
         let pending = lock(&self.pending);
         pending.len() < plughost_core::MAX_BLOCK_EVENTS
-            || pending.iter().any(|(pending_id, _)| *pending_id == id)
+            || pending.iter().any(|edit| edit.id == id || edit.flushed)
     }
 
+    /// Whether an edit waits that no process call has carried, with audio or without.
     pub(crate) fn has_pending(&self) -> bool {
-        !lock(&self.pending).is_empty()
+        lock(&self.pending).iter().any(|edit| !edit.flushed)
     }
 
     pub(crate) fn restart_flags(&self) -> i32 {
@@ -700,19 +731,27 @@ impl IComponentHandlerTrait for ComponentHandler {
             return kInvalidArgument;
         };
         let mut pending = lock(&self.pending);
-        if pending.len() == plughost_core::MAX_BLOCK_EVENTS
-            && !pending.iter().any(|(pending_id, _)| *pending_id == id)
-        {
-            self.events.record(ParameterEvent::ValuesChanged);
-            return kResultFalse;
+        let queued = pending.iter().position(|edit| edit.id == id);
+        if queued.is_none() && pending.len() == plughost_core::MAX_BLOCK_EVENTS {
+            // An edit a call without audio carried reached most plugins, so it makes room.
+            let Some(flushed) = pending.iter().position(|edit| edit.flushed) else {
+                self.events.record(ParameterEvent::ValuesChanged);
+                return kResultFalse;
+            };
+            pending.remove(flushed);
         }
         self.events.record(ParameterEvent::Value {
             id: u64::from(id),
             normalized: value_normalized,
         });
-        match pending.iter_mut().find(|(pending_id, _)| *pending_id == id) {
-            Some(edit) => edit.1 = value_normalized,
-            None => pending.push((id, value_normalized)),
+        let edit = PendingEdit {
+            id,
+            value: value_normalized,
+            flushed: false,
+        };
+        match queued {
+            Some(index) => pending[index] = edit,
+            None => pending.push(edit),
         }
         kResultOk
     }
@@ -746,6 +785,8 @@ impl IComponentHandlerTrait for ComponentHandler {
         if flags & RestartFlags_::kParamValuesChanged != 0 {
             self.events.record(ParameterEvent::ValuesChanged);
             self.values_generation.fetch_add(1, Ordering::Relaxed);
+            // Sent again, an edit from before would undo the change, such as a preset's.
+            lock(&self.pending).retain(|edit| !edit.flushed);
         }
         if flags & RestartFlags_::kMidiCCAssignmentChanged as int32 != 0 {
             self.midi_mapping_changed.store(true, Ordering::Relaxed);

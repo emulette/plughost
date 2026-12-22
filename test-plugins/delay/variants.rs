@@ -112,6 +112,9 @@ pub(crate) enum Variant {
     /// then a choice its state keeps, so that the one parameter its state keeps comes late among
     /// those a host edits.
     LateState,
+    /// Makes the VST3 side succeed at a process call without audio before it reads the call's
+    /// parameter changes, as plugins built on DPF and the LSP plugins do.
+    SkipEmptyBlocks,
 }
 
 /// The formats in which the build scripts make a variant's bundles.
@@ -126,7 +129,7 @@ pub(crate) enum Bundles {
 /// variant. The build scripts copy the binary under each module name in its formats, read from this
 /// table: keep each name a string literal on a line of its own, and its formats on the line after
 /// its plugin name.
-pub(crate) const VARIANTS: [(Variant, &str, u32, &str, Bundles); 49] = [
+pub(crate) const VARIANTS: [(Variant, &str, u32, &str, Bundles); 50] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -469,6 +472,13 @@ pub(crate) const VARIANTS: [(Variant, &str, u32, &str, Bundles); 49] = [
         0x7900003C,
         "plughost test late state",
         Bundles::Clap,
+    ),
+    (
+        Variant::SkipEmptyBlocks,
+        "plughost-test-skip-empty-blocks",
+        0x7900003D,
+        "plughost test skip empty blocks",
+        Bundles::Vst3AndClap,
     ),
 ];
 

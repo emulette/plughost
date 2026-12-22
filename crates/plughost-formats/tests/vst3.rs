@@ -1148,6 +1148,35 @@ fn a_failed_block_keeps_host_edits_for_the_next_one() {
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn an_edit_sent_without_audio_reaches_a_plugin_that_reads_edits_only_with_audio() {
+    let _serial = support::serial();
+    let input = signal(4800, |v| v as f32);
+    for edited_before_preparing in [true, false] {
+        let mut plugin = plugin("plughost-test-skip-empty-blocks");
+        // Saving the state and reading the timing each send the edits so far without audio.
+        if edited_before_preparing {
+            plugin.set_parameter(0, 0.25).unwrap();
+            plugin
+                .save_state(plughost_core::StatePurpose::Project)
+                .unwrap();
+        }
+        plugin
+            .prepare(&config(48_000.0, SampleFormat::F32))
+            .unwrap();
+        if !edited_before_preparing {
+            plugin.set_parameter(0, 0.25).unwrap();
+            plugin.timing().unwrap();
+        }
+        let output = run(&mut plugin, &input);
+        assert!(
+            max_difference(&output, &input, 0.25) < 1e-6,
+            "edited before preparing: {edited_before_preparing}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn owning_thread_avoids_forbidden_queries_during_processing() {
     /// The thread-check fixture counts here the bus, sample size and tail queries it took while
     /// in `process`.

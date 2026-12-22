@@ -1277,6 +1277,9 @@ impl<L: Learn> Delay<L> {
         {
             return kResultFalse;
         }
+        if variant() == Variant::SkipEmptyBlocks && data.numSamples == 0 {
+            return kResultOk;
+        }
         if variant() == Variant::MappingProbe {
             self.mapping_probe.process();
         }

@@ -103,7 +103,7 @@ pub(crate) struct Prepared {
     held: Vec<Held>,
     /// Metadata indices whose queue was resolved during the last assembly, including flushes.
     queued: Vec<usize>,
-    /// The controller's edits the last block sent, kept queued until it succeeds; room for every
+    /// The controller's edits the last call sent, kept queued until it succeeds; room for every
     /// pending edit, so copying them does not allocate.
     sent: Vec<(ParamID, vst3::Steinberg::Vst::ParamValue)>,
     /// The handler's count of takes when they were copied.
@@ -603,7 +603,7 @@ impl Engine {
             // held values and notes. Its locks are released before any plugin callback.
             let changes = prepared.changes.clone();
             let mut input = changes.begin_input();
-            prepared.begin(&instance.handler, &mut input);
+            prepared.begin(&instance.handler, &mut input, true);
             prepared.push_inputs(&mut input, learn);
         }
         let result = call_process(instance, prepared, context);
@@ -614,13 +614,14 @@ impl Engine {
             prepared.output_events.discard();
             return Err(Vst3Error::Process(result));
         }
-        prepared.delivered(&instance.handler);
+        prepared.delivered(&instance.handler, true);
         prepared.output_events.take(produced, frames);
         Ok(())
     }
 
-    /// Delivers edits that have not reached the processor yet, with a process call that carries
-    /// no audio (`numSamples = 0`). Events the plugin outputs meanwhile go with the next block.
+    /// Sends the edits no process call has carried yet with one that carries no audio
+    /// (`numSamples = 0`); the next block carries them again (see [`ComponentHandler`]). Events the
+    /// plugin outputs meanwhile go with the next block.
     pub(crate) fn flush(&mut self, parameters: &ParameterCache) -> Result<(), Vst3Error> {
         let instance = self.instance.as_ref().ok_or(Vst3Error::Closed)?;
         if !instance.handler.has_pending() {
@@ -632,14 +633,17 @@ impl Engine {
         {
             let changes = prepared.changes.clone();
             let mut input = changes.begin_input();
-            prepared.begin(&instance.handler, &mut input);
+            prepared.begin(&instance.handler, &mut input, false);
         }
         let result = call_process(instance, prepared, &plughost_core::BlockContext::new(0));
         prepared.take_outputs(&instance.handler);
         if result != kResultOk {
             return Err(Vst3Error::Process(result));
         }
-        prepared.delivered(&instance.handler);
+        prepared.delivered(&instance.handler, false);
+        prepared
+            .output_changes
+            .each_last_value(|id, _| instance.handler.forget_flushed(id));
         Ok(())
     }
 
@@ -709,7 +713,7 @@ fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<()
         return Err(Vst3Error::Activate(result));
     }
     let mut sent = Vec::with_capacity(limit);
-    let taken = instance.handler.copy_pending(&mut sent);
+    let taken = instance.handler.copy_pending(&mut sent, false);
     for &(id, value) in &sent {
         changes.push(id, 0, value);
     }
@@ -747,7 +751,8 @@ fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<()
     if result != kResultOk {
         return Err(Vst3Error::Process(result));
     }
-    instance.handler.forget_delivered(&sent, taken);
+    instance.handler.settle_delivered(&sent, taken, false);
+    output_changes.each_last_value(|id, _| instance.handler.forget_flushed(id));
     Ok(())
 }
 
@@ -919,9 +924,9 @@ impl Prepared {
         Ok(())
     }
 
-    /// Clears the queues and sends the controller's pending edits at the start of the block,
-    /// keeping them queued until the block succeeds ([`Prepared::delivered`]).
-    fn begin(&mut self, handler: &ComponentHandler, changes: &mut ParameterInput<'_>) {
+    /// Clears the queues and sends the controller's pending edits at the start of the block, or in
+    /// a call without `audio`, keeping them queued until it succeeds ([`Prepared::delivered`]).
+    fn begin(&mut self, handler: &ComponentHandler, changes: &mut ParameterInput<'_>, audio: bool) {
         for index in self.queued.drain(..) {
             self.held[index].queue = None;
         }
@@ -933,7 +938,7 @@ impl Prepared {
             self.forget_held_values();
         }
         let mut sent = std::mem::take(&mut self.sent);
-        self.taken = handler.copy_pending(&mut sent);
+        self.taken = handler.copy_pending(&mut sent, audio);
         for &(id, value) in &sent {
             let queue = changes.push(id, 0, value);
             if let Some(index) = self.parameters.index(u64::from(id)) {
@@ -951,9 +956,9 @@ impl Prepared {
         self.sent = sent;
     }
 
-    /// Forgets the controller's edits the block delivered, once it succeeded.
-    fn delivered(&self, handler: &ComponentHandler) {
-        handler.forget_delivered(&self.sent, self.taken);
+    /// Settles the controller's edits the call delivered, once it succeeded.
+    fn delivered(&self, handler: &ComponentHandler, audio: bool) {
+        handler.settle_delivered(&self.sent, self.taken, audio);
     }
 
     /// Queues the staged automation and inputs in offset order; automation goes first at equal
