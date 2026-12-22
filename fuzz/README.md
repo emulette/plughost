@@ -8,7 +8,9 @@ cargo +nightly install cargo-fuzz --version 0.13.2 --locked
 python3 fuzz/run.py --seconds 60
 ```
 
-Run from a repository checkout. AU property-list parsing requires macOS; the runner skips that
+Run from a repository checkout. On Windows, run in Visual Studio's x64 Native Tools command prompt,
+which puts the AddressSanitizer runtime DLL on `PATH`; without it every target stops with
+`STATUS_DLL_NOT_FOUND`. AU property-list parsing requires macOS; the runner skips that
 one target elsewhere. `--toolchain nightly-YYYY-MM-DD` selects an installed nightly. Additional
 positional arguments select individual targets, for example `moduleinfo shared_output`.
 
