@@ -6,7 +6,10 @@
 
 use std::time::{Duration, Instant};
 
-use plughost::{BlockContext, Chain, Event, Events, Layout, PluginFormat, StatePurpose};
+use plughost::{
+    BlockContext, Chain, ChainSlot, Event, Events, HostIdentity, Layout, PluginFormat,
+    SpawnOptions, StatePurpose, Timeouts,
+};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
     AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, InputFocus,
@@ -120,6 +123,19 @@ fn shown_editor(chain: &mut Chain, display: &Display, size: (u32, u32)) -> Windo
     })
 }
 
+/// The `resizable` fixture on a desktop whose text has `dpi` dots an inch, 96 where it is not
+/// scaled, which the returned file tells its helper each time an editor opens.
+fn resizable(dpi: &str) -> (Chain, tempfile::NamedTempFile) {
+    // Goes before the display's own resources, which stay as they are.
+    let resources = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(&resources, format!("Xft.dpi: {dpi}\n")).unwrap();
+    let mut options = SpawnOptions::new(HostIdentity::default(), Timeouts::default());
+    options.environment = vec![("XENVIRONMENT".into(), resources.path().into())];
+    let slot = ChainSlot::from(delay_variant(PluginFormat::Clap, "resizable"));
+    let chain = Chain::spawn(&support::helper(), &[slot], &options).unwrap();
+    (chain, resources)
+}
+
 /// The parameter `id`, plain.
 fn plain(chain: &mut Chain, id: u64) -> f64 {
     let (_, value) = chain
@@ -188,7 +204,7 @@ fn a_size_the_editor_refuses_returns_the_window_to_the_one_it_had() {
 fn an_editor_takes_the_size_the_user_and_the_application_give_it() {
     let _serial = support::editor_test();
     let display = Display::open();
-    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "resizable")]);
+    let (mut chain, _resources) = resizable("96");
     chain.open_editor_without_focus(0).unwrap();
     let window = shown_editor(&mut chain, &display, EDITOR);
     display.resize(window, (320, 240));
@@ -199,6 +215,16 @@ fn an_editor_takes_the_size_the_user_and_the_application_give_it() {
     assert_eq!(chain.resize_editor(0, 400, 300).unwrap(), Some((400, 300)));
     assert_eq!(shown_editor(&mut chain, &display, (400, 300)), window);
     chain.close_editor(0).unwrap();
+}
+
+#[test]
+#[ignore = "needs helper and delay fixtures and an X11 display"]
+fn an_editor_opens_at_the_scale_of_the_desktop() {
+    let _serial = support::editor_test();
+    let display = Display::open();
+    let (mut chain, _resources) = resizable("144");
+    chain.open_editor_without_focus(0).unwrap();
+    shown_editor(&mut chain, &display, (EDITOR.0 * 3 / 2, EDITOR.1 * 3 / 2));
 }
 
 #[test]

@@ -208,6 +208,9 @@ pub struct Plugin {
     /// The size the host window last gave the embedded editor, which a failed resize restores,
     /// if the plugin told it.
     editor_size: Option<(u32, u32)>,
+    /// The scale the desktop draws at, for the GUIs opened from now on.
+    #[cfg(target_os = "linux")]
+    editor_scale: Option<f64>,
     /// While host edits are queued, how many blocks had processed when an idle first saw them
     /// waiting, and when: edits that waited that long with no block are flushed.
     idle_edits: Option<(u64, Instant)>,
@@ -289,6 +292,8 @@ impl Plugin {
             parameters: Arc::default(),
             editor: None,
             editor_size: None,
+            #[cfg(target_os = "linux")]
+            editor_scale: None,
             idle_edits: None,
             audio_active: std::collections::HashMap::new(),
             audio_deactivated: std::collections::HashSet::new(),
@@ -551,6 +556,12 @@ impl Plugin {
         let window = unsafe { Window::from_win32_hwnd(parent) };
         #[cfg(target_os = "linux")]
         let window = Window::from_x11_handle(parent as std::ffi::c_ulong);
+        // Before the GUI's size is read and it attaches, as CLAP orders the calls. One that finds
+        // the scale itself refuses.
+        #[cfg(target_os = "linux")]
+        if let Some(scale) = self.editor_scale {
+            let _ = gui.set_scale(&handle, scale);
+        }
         // The window takes the editor's size before the editor attaches, as a VST3 view's does:
         // an editor placed at the top of a smaller parent stays below the window's top.
         if let Some(size) = gui.get_size(&handle)

@@ -518,6 +518,13 @@ impl HostedPlugin for Plugin {
         Some((size.width, size.height))
     }
 
+    #[cfg(target_os = "linux")]
+    /// Keeps the desktop scale for the GUIs opened from now on.
+    fn set_editor_scale(&mut self, scale: f64) -> Option<(u32, u32)> {
+        self.editor_scale = Some(scale);
+        None
+    }
+
     #[cfg(target_os = "windows")]
     /// Applies the monitor scale when the Windows GUI supports it and returns its pixel size.
     fn set_editor_scale(&mut self, scale: f64) -> Option<(u32, u32)> {

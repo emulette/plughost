@@ -60,6 +60,9 @@ pub struct Plugin {
     midi_learn: Option<MidiLearn>,
     audio: AudioCalls,
     editor: Option<Editor>,
+    /// The scale the desktop draws at, for the views opened from now on.
+    #[cfg(target_os = "linux")]
+    editor_scale: Option<f64>,
     _host: ComWrapper<HostApplication>,
     /// Declared last: the module stays loaded until every pointer into it is released.
     _module: Rc<Module>,
@@ -107,6 +110,8 @@ impl Plugin {
             midi_learn,
             audio: AudioCalls::default(),
             editor: None,
+            #[cfg(target_os = "linux")]
+            editor_scale: None,
             _host: host,
             _module: Rc::clone(module),
         })
@@ -402,7 +407,15 @@ impl Plugin {
     ) -> Result<(u32, u32), Vst3Error> {
         self.close_editor();
         // SAFETY: the caller guarantees `parent` as `Editor::attach` requires.
-        let (editor, size) = unsafe { Editor::attach(&self.controller, parent, resize)? };
+        let (editor, size) = unsafe {
+            Editor::attach(
+                &self.controller,
+                #[cfg(target_os = "linux")]
+                self.editor_scale,
+                parent,
+                resize,
+            )?
+        };
         self.editor = Some(editor);
         Ok(size)
     }

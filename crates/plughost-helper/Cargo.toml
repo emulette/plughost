@@ -41,7 +41,7 @@ rustix = { workspace = true, features = ["process"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { workspace = true, features = ["event"] }
-x11rb.workspace = true
+x11rb = { workspace = true, features = ["resource_manager"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true

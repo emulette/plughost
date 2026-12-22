@@ -27,11 +27,15 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    /// On Linux, a view that supports explicit scaling is told `scale` before it attaches: one told
+    /// afterwards may change its size without that of its window, or the other way around.
+    ///
     /// # Safety
     ///
     /// `parent` must be a valid native view of the platform type that outlives the editor.
     pub(super) unsafe fn attach(
         controller: &ComPtr<IEditController>,
+        #[cfg(target_os = "linux")] scale: Option<f64>,
         parent: *mut c_void,
         resize: ResizeRequest,
     ) -> Result<(Editor, (u32, u32)), Vst3Error> {
@@ -40,7 +44,15 @@ impl Editor {
         let view = unsafe { ComPtr::from_raw(controller.createView(ViewType::kEditor)) }
             .ok_or(Vst3Error::NoEditor)?;
         // SAFETY: the caller guarantees `parent` as this function requires.
-        unsafe { Editor::attach_view(view, parent, resize) }
+        unsafe {
+            Editor::attach_view(
+                view,
+                #[cfg(target_os = "linux")]
+                scale,
+                parent,
+                resize,
+            )
+        }
     }
 
     /// Attaches `view` to `parent` once the window has the view's size.
@@ -50,12 +62,17 @@ impl Editor {
     /// As [`Editor::attach`].
     unsafe fn attach_view(
         view: ComPtr<IPlugView>,
+        #[cfg(target_os = "linux")] scale: Option<f64>,
         parent: *mut c_void,
         resize: ResizeRequest,
     ) -> Result<(Editor, (u32, u32)), Vst3Error> {
         // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
         if unsafe { view.isPlatformTypeSupported(PLATFORM) } != kResultOk {
             return Err(Vst3Error::NoEditor);
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(scale) = scale {
+            let _ = send_scale(&view, scale);
         }
         // A view lays itself out in its parent as it attaches. One placed at the top of a parent
         // smaller than its size stays that far below the top once the window grows, as an
@@ -112,10 +129,7 @@ impl Editor {
 
     #[cfg(target_os = "windows")]
     pub(super) fn set_scale(&self, scale: f64) -> Option<(u32, u32)> {
-        use vst3::Steinberg::{IPlugViewContentScaleSupport, IPlugViewContentScaleSupportTrait};
-        let scaling = self.view.cast::<IPlugViewContentScaleSupport>()?;
-        // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
-        (unsafe { scaling.setContentScaleFactor(scale as f32) } == kResultOk).then(|| self.sized())
+        send_scale(&self.view, scale).then(|| self.sized())
     }
 
     /// Offers the size the user dragged the window to. The view may adjust it, and may ask for
@@ -232,7 +246,8 @@ impl IPlugFrameTrait for PlugFrame {
         // passes.
         let mut rect = unsafe { *new_size };
         let size = dimensions(&rect);
-        if self.window.get() != Some(size) {
+        let resize = self.window.get() != Some(size);
+        if resize {
             self.resizing.set(true);
             let resized = (self.resize)(size.0, size.1);
             self.resizing.set(false);
@@ -241,10 +256,23 @@ impl IPlugFrameTrait for PlugFrame {
             }
             self.window.set(Some(size));
         }
-        if view_size(&view) != size {
+        // On Linux, JUCE's views give their own window the size they ask for, which they already
+        // report, only once they are told it.
+        if (cfg!(target_os = "linux") && resize) || view_size(&view) != size {
             // SAFETY: the view is live for the call, and `rect` is a local.
             unsafe { view.onSize(&mut rect) };
         }
         kResultOk
     }
+}
+
+/// Whether `view` took `scale`.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn send_scale(view: &ComPtr<IPlugView>, scale: f64) -> bool {
+    use vst3::Steinberg::{IPlugViewContentScaleSupport, IPlugViewContentScaleSupportTrait};
+    view.cast::<IPlugViewContentScaleSupport>()
+        .is_some_and(|scaling| {
+            // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
+            unsafe { scaling.setContentScaleFactor(scale as f32) == kResultOk }
+        })
 }

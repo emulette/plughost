@@ -44,7 +44,21 @@ struct TestView {
 }
 
 impl Class for TestView {
+    #[cfg(not(target_os = "linux"))]
     type Interfaces = (IPlugView,);
+    #[cfg(target_os = "linux")]
+    type Interfaces = (IPlugView, vst3::Steinberg::IPlugViewContentScaleSupport);
+}
+
+/// Takes the scale into its size.
+#[cfg(target_os = "linux")]
+impl vst3::Steinberg::IPlugViewContentScaleSupportTrait for TestView {
+    unsafe fn setContentScaleFactor(&self, factor: f32) -> tresult {
+        let (width, height) = self.size.get();
+        let scaled = |side: u32| (side as f32 * factor) as u32;
+        self.size.set((scaled(width), scaled(height)));
+        kResultOk
+    }
 }
 
 impl IPlugViewTrait for TestView {
@@ -180,14 +194,23 @@ fn the_window_has_the_views_size_before_the_view_attaches() {
     let (_editor, size) = unsafe {
         Editor::attach_view(
             view.to_com_ptr::<IPlugView>().unwrap(),
+            #[cfg(target_os = "linux")]
+            Some(2.0),
             std::ptr::null_mut(),
             resize,
         )
     }
     .unwrap();
 
-    assert_eq!(*events.borrow(), ["window 200x100", "attached"]);
-    assert_eq!(size, (200, 100));
+    // On Linux the view takes the desktop's scale first.
+    let (width, height) = if cfg!(target_os = "linux") {
+        (400, 200)
+    } else {
+        (200, 100)
+    };
+    let window = format!("window {width}x{height}");
+    assert_eq!(*events.borrow(), [window.as_str(), "attached"]);
+    assert_eq!(size, (width, height));
 }
 
 #[test]
@@ -205,10 +228,17 @@ fn a_view_that_already_reports_the_size_it_asks_for_gets_its_window_resized() {
     fixture.view.size.set((300, 150));
     assert_eq!(fixture.ask((300, 150)), kResultOk);
     assert_eq!(*fixture.window.borrow(), [(300, 150)]);
-    assert!(fixture.view.told.borrow().is_empty());
+    // On Linux it is told the window has it, once.
+    let told: &[_] = if cfg!(target_os = "linux") {
+        &[(300, 150)]
+    } else {
+        &[]
+    };
+    assert_eq!(*fixture.view.told.borrow(), told);
     // The window has the size now.
     assert_eq!(fixture.ask((300, 150)), kResultOk);
     assert_eq!(*fixture.window.borrow(), [(300, 150)]);
+    assert_eq!(*fixture.view.told.borrow(), told);
 }
 
 #[test]

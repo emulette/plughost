@@ -27,6 +27,9 @@ use crate::errors::{NO_DISPLAY, NOT_REMOTE};
 /// The class window managers and tests find editor windows by.
 const CLASS: &[u8] = b"plughost-editor\0PlughostEditorWindow\0";
 
+/// `Xft.dpi` on a desktop that is not scaled.
+const UNSCALED_DPI: f64 = 96.0;
+
 /// The side of the largest window X11's requests can describe, whose positions are 16-bit and
 /// signed.
 const LARGEST_SIDE: u32 = 32_767;
@@ -166,6 +169,15 @@ impl WindowState {
             resizable: Cell::new(false),
             focused: Cell::new(false),
         })
+    }
+
+    /// How much larger than their usual size the desktop has X11 applications draw, which it tells
+    /// them as the resolution of their text; `None` where it does not tell. A desktop that
+    /// enlarges their finished windows instead tells them they are not scaled.
+    fn scale(&self) -> Option<f64> {
+        let resources = x11rb::resource_manager::new_from_default(&self.connection).ok()?;
+        let dpi: f64 = resources.get_value("Xft.dpi", "Xft.Dpi").ok()??;
+        (dpi.is_finite() && dpi > 0.0).then_some(dpi / UNSCALED_DPI)
     }
 
     /// Gives the window `width` by `height` pixels, as far as the window manager lets it, and
@@ -436,6 +448,9 @@ impl EditorWindow {
                 .upgrade()
                 .is_some_and(|window| window.resize(width, height))
         });
+        if let Some(scale) = self.state.scale() {
+            plugin.set_editor_scale(scale);
+        }
         // X11 windows are numbers, which VST3 and CLAP pass in the place of a pointer.
         let parent = std::ptr::without_provenance_mut::<c_void>(self.state.window as usize);
         // SAFETY: close(), detach() and tick() detach the plugin before the native parent is

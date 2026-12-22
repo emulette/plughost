@@ -1,7 +1,7 @@
 //! The CLAP GUI of the `editor` variant's editor, on every platform it has one: an embedded
 //! editor of the platform's API (`editor::API`) and `editor::SIZE`. It claims to be resizable
 //! but accepts only its own size, counting the sizes it accepted and refused; the `resizable`
-//! variant takes any size and reports it. The platform's file opens the editor's window in the host's.
+//! variant takes any size and reports it, and on Linux the scale the host gives too. The platform's file opens the editor's window in the host's.
 
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
@@ -44,7 +44,16 @@ impl PluginGuiImpl for MainThread<'_> {
         self.editor().borrow_mut().take();
     }
 
-    fn set_scale(&self, _scale: f64) -> Result<(), PluginError> {
+    fn set_scale(&self, scale: f64) -> Result<(), PluginError> {
+        if cfg!(target_os = "linux") && variant() == Variant::Resizable {
+            let scaled = |side: u32| (f64::from(side) * scale) as u32;
+            *self
+                .shared
+                .set_size
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) =
+                Some((scaled(SIZE.width), scaled(SIZE.height)));
+        }
         Ok(())
     }
 
