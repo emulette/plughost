@@ -258,7 +258,7 @@ impl Selection {
                     target,
                     self.class.as_deref(),
                     None,
-                    Dialogs::Answered,
+                    Dialogs::Unattended,
                 )? {
                     Discovery::Found(classes) => classes,
                     Discovery::Failed(detail) => {

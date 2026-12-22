@@ -19,6 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `plughost-remote-receiver` reads each server message by its `t` without checking it against the schema, as the sender of its release sends only messages its types hold, and leaves a kind it does not know; it no longer has `zod` as a peer dependency, which an application may drop.
 - `plughost_formats::au::bundle_classes` is an `unsafe fn` with a `# Safety` section, as `vst3::Module::load` and `clap::Entry::load` are, since it loads the bundle's code: call it in an `unsafe` block that states why the bundle may run in the process.
 - `plughost_remote_sender::SenderError::HttpClient` holds a `Box<dyn std::error::Error + Send + Sync>` rather than a `reqwest::Error`, so that the HTTP client's version is not part of the API: downcast it where you need the `reqwest::Error`.
+- `plughost params`, `state`, `preset`, `analyze`, `render` and `screenshot`, and the MCP `open` tool, no longer bring the helper to the front as they open a plugin, so an agent's calls take no focus: a plugin that waits for an answer to a dialog, such as a license check, fails them after 30 seconds, and `plughost edit` opens it for someone to answer.
+- The MCP `edit` tool opens the editor in front without taking the keyboard focus.
 - `ScanAction` is `#[non_exhaustive]`, as plughost's other public enums are: a `match` on it outside plughost needs a `_` arm.
 
 ### Fixed

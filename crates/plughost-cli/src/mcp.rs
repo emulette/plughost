@@ -500,7 +500,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Open or close the editor of a handle's slot, for someone to look at and operate"
+        description = "Open or close the editor of a handle's slot, for someone to look at and operate: its window comes to the front without taking the keyboard focus"
     )]
     async fn edit(&self, Parameters(request): Parameters<EditRequest>) -> CallToolResult {
         let EditRequest { handle, slot, open } = request;
@@ -509,7 +509,7 @@ impl Server {
             if open {
                 session
                     .chain
-                    .open_editor(slot)
+                    .open_editor_without_focus(slot)
                     .map_err(|error| ToolError::new(EDITOR, &error))?;
             } else {
                 session

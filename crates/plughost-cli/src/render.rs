@@ -486,7 +486,7 @@ pub(crate) fn render(
         target,
         arguments.class.as_deref(),
         None,
-        Dialogs::Answered,
+        Dialogs::Unattended,
     )?;
     let classes = match discovery {
         Discovery::Found(classes) => classes,

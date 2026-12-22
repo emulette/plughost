@@ -406,9 +406,11 @@ bundles' metadata name without loading any plugin code; a bundle whose classes a
 loading it is listed as not inspected until `scan` loads it.
 
 The commands that take a bundle as their target scan it in a helper of their own, without the
-scan cache. `check`'s helper stays in the background, and its scan fails when it goes 30 seconds,
-or `--timeout`, without progress; the other commands' helper comes to the front, for someone to
-answer a dialog the plugin shows, and they wait up to 24 hours for it. An `au:` target is looked
+scan cache. `edit`'s and `run`'s helper comes to the front, for someone to answer a dialog the
+plugin shows, such as a license check, and they wait up to 24 hours for it. The other commands'
+helper, and that of `mcp`'s `open`, stays in the background and takes no focus, and the scan fails
+when it goes 30 seconds, or `check`'s `--timeout`, without progress: open such a plugin with `edit`
+once and answer it there. An `au:` target is looked
 up in the system's Audio Unit registry, which fails as a scan does after 30 seconds, or `check`'s
 `--timeout`, without progress.
 
@@ -584,7 +586,7 @@ The session tools keep plugins open between calls:
 | `open` | Opens a plugin, prepared at 48 kHz, from the arguments that pick it: the target, `--class`, `--chain` for a chain definition, `--folder` and `--cache`. Returns its `handle` and the class of each slot. At most 8 are open or being opened at once |
 | `close` | Closes a handle's chain once the calls on it that started before have ended |
 | `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`), write values (`set`) and find the parameters that take the place of a replaced class's (`compatible`); restore (`load`) and save (`save`) state files, both of the `purpose` state, `project` by default, or `preset`; select a factory preset (`factory`) or a user preset (`user`), import and export native preset files, and load and save the data of the factory program `program` (`load_program`, `save_program`); save a picture of the editor (`out`, and `wait`, which applies only when the editor is closed and opens for the picture). Without `handle`, they run the command with its `arguments` and take no other field; a call that mixes the two is refused |
-| `edit` | Opens (`open: true`) or closes a slot's editor, for someone to look at and operate |
+| `edit` | Opens (`open: true`) or closes a slot's editor, for someone to look at and operate; its window comes to the front without taking the keyboard focus |
 | `recover` | Opens a handle's chain again in a new helper, from the state it last kept, at any time: after its helper ended, or to start over |
 
 Calls on one handle run one after another, and calls on different handles at once. A handle keeps

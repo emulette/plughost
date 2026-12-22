@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use plughost::{PluginFormat, PluginId, PluginInfo, PluginRef, ScanOutcome, Scanner};
 
-use crate::errors::NO_CLASS;
+use crate::errors::{NO_CLASS, STALLED};
 use crate::{ToolError, describe};
 
 const AUDIO_UNIT_PREFIX: &str = "au:";
@@ -50,9 +50,11 @@ pub(crate) enum Discovery {
 /// How a bundle's scan meets a dialog its plugin shows.
 #[derive(Clone, Copy)]
 pub(crate) enum Dialogs {
-    /// The helper comes to the front and waits for someone to answer it.
+    /// The helper comes to the front and waits for someone to answer it: for the commands that show
+    /// someone the plugin.
     Answered,
-    /// The helper stays in the background, and the scan fails when it stalls.
+    /// The helper stays in the background, and the scan fails when it stalls: for the commands that
+    /// work without anyone, as an agent's do, and must not take the focus from whoever is there.
     Unattended,
 }
 
@@ -133,6 +135,7 @@ fn outcome(outcome: &ScanOutcome) -> String {
     match outcome {
         ScanOutcome::Failed(failure) => failure.to_string(),
         ScanOutcome::Crashed(status) => format!("the scan helper crashed ({status})"),
+        ScanOutcome::TimedOut => STALLED.to_owned(),
         other => format!("{other:?}"),
     }
 }

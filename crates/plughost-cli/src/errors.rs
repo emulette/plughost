@@ -5,6 +5,7 @@ pub(crate) const WRITE: &str = "could not write the report";
 pub(crate) const LATENCY_TOO_LONG: &str =
     "the plugin reports a latency longer than a render makes up for";
 pub(crate) const SCAN_FAILED: &str = "scanning the target failed";
+pub(crate) const STALLED: &str = "the plugin stopped responding, as one that waits for an answer to a dialog does, such as a license check: open it with `plughost edit`, which comes to the front, and answer it there";
 pub(crate) const CHAIN: &str = "the plugin's chain failed";
 pub(crate) const DEVICE: &str = "the output device failed";
 pub(crate) const EDITOR: &str = "could not open the plugin's editor";

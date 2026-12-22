@@ -5,6 +5,7 @@
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Command;
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -423,4 +424,48 @@ fn params_finds_the_parameters_that_take_the_place_of_a_replaced_class_s() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_plugin_that_waits_for_an_answer_fails_a_command_no_one_attends() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("in.wav");
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut silence = hound::WavWriter::create(&input, spec).unwrap();
+    for _ in 0..2 {
+        silence.write_sample(0i16).unwrap();
+    }
+    silence.finalize().unwrap();
+    let output = directory.path().join("out.wav");
+    let hangs = plugins().join("plughost-test-hang-on-scan.clap");
+    let commands = [
+        vec!["params".as_ref(), hangs.as_os_str()],
+        vec![
+            "render".as_ref(),
+            hangs.as_os_str(),
+            input.as_os_str(),
+            output.as_os_str(),
+        ],
+    ];
+    // At once, as each takes the scan's whole time without progress.
+    let (send, ended) = std::sync::mpsc::channel();
+    for arguments in &commands {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_plughost"));
+        command.args(arguments);
+        let send = send.clone();
+        std::thread::spawn(move || send.send(command.output().unwrap()));
+    }
+    for _ in &commands {
+        // The scan gives up after 30 seconds; one that waits for someone would take a day.
+        let output = ended.recv_timeout(Duration::from_secs(180)).unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("plughost edit"), "{error}");
+    }
 }
