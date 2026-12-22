@@ -522,7 +522,8 @@ impl SharedAudio {
                     }
                     let source = self.memory.as_ptr().wrapping_add(region.sysex + start);
                     // SAFETY: the range was checked against this region's arena above, which no
-                    // atomic word overlaps; the slot belongs to the reader until handed back.
+                    // atomic word overlaps. The slot belongs to the reader until handed back; a peer
+                    // that writes it anyway gives torn bytes, and any byte is valid.
                     let copy = |bytes: &mut [u8]| unsafe {
                         std::ptr::copy_nonoverlapping(source, bytes.as_mut_ptr(), length)
                     };

@@ -19,8 +19,9 @@ impl SharedAudio {
             let destination = self.channel::<T>(slot, index, source.len());
             // SAFETY: `channel` checked the range. The protocol gives one side a slot at a time:
             // the writer owns it until the socket message that hands it over, and the reader only
-            // accesses it after receiving that message, so plain copies never race. No Rust
-            // references point into the mapping, and every bit pattern is a valid float.
+            // accesses it after receiving that message. A peer that breaks this can write while
+            // this side copies, which gives torn samples: no Rust reference points into the
+            // mapping, and every bit pattern is a valid float.
             unsafe { ptr::copy_nonoverlapping(source.as_ptr(), destination, source.len()) };
         }
     }
