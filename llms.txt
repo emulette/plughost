@@ -1,8 +1,9 @@
 # plughost
 
 > Rust library and `plughost` command for hosting VST3, Audio Unit and CLAP plugins, offline and
-> in realtime, on aarch64-apple-darwin (macOS 15+) and x86_64-pc-windows-msvc. Plugins run in
-> helper processes the application starts; the application supplies the audio and the timeline.
+> in realtime, on aarch64-apple-darwin (macOS 15+), x86_64-pc-windows-msvc and
+> x86_64-unknown-linux-gnu. Plugins run in helper processes the application starts; the application
+> supplies the audio and the timeline.
 
 This file describes plughost 0.6.1 (Rust 1.92 or newer). Types and functions are documented on
 docs.rs; this file covers behaviour that spans several types.
@@ -53,8 +54,10 @@ its arguments, starting with the helper executable.
 
 - Application and helper versions must match, patch releases included. A helper of another
   version fails the handshake with `Error::ProtocolVersion`.
-- Targets: `aarch64-apple-darwin` (macOS 15+) and `x86_64-pc-windows-msvc`. Audio Units are
-  macOS-only. Helper and plugin share one architecture; there is no bridging.
+- Targets: `aarch64-apple-darwin` (macOS 15+), `x86_64-pc-windows-msvc` and
+  `x86_64-unknown-linux-gnu`. Audio Units and remote editors are macOS-only. On Linux editors open
+  in X11 windows, through XWayland on Wayland. Helper and plugin share one architecture; there is
+  no bridging.
 - A signed macOS app ships a separate helper executable whose `main` returns
   `plughost_helper::run()`: a background `LSUIElement` application with Hardened Runtime and the
   `disable-library-validation` and `allow-unsigned-executable-memory` entitlements. Pass the
@@ -64,11 +67,11 @@ its arguments, starting with the helper executable.
 
 ## Model
 
-- **Crashes and recovery.** Each `Chain` and each scan runs its plugins in its own helper
-  process. Helpers run in a macOS process group or a Windows kill-on-close job, and end when the application exits. A
-  crash, timeout, protocol error or cancellation ends the helper; later calls return
-  `Error::Crashed` until the application recovers the chain with `recover` or
-  `recover_realtime` from a `snapshot()`. `HelperMonitor` observes the process without IPC.
+- **Crashes and recovery.** Each `Chain` and each scan runs its plugins in its own helper process.
+  Helpers run in a process group, or a Windows kill-on-close job, and end when the application
+  exits. A crash, timeout, protocol error or cancellation ends the helper; later calls return
+  `Error::Crashed` until the application recovers the chain with `recover` or `recover_realtime`
+  from a `snapshot()`. `HelperMonitor` observes the process without IPC.
 - **Timeouts.** `Timeouts` bounds loading, control and block processing separately (300, 60 and
   10 seconds by default), and how long a menu that a remote editor's plugin opens stays open without
   a choice (60 seconds). A timeout bounds how long the helper goes without answering, so loading
@@ -78,7 +81,8 @@ its arguments, starting with the helper executable.
   waits, locks or allocates. Scan callbacks run on scanner workers and must return promptly.
 - **Helper main thread.** Between requests, with or without an editor, the helper runs the OS
   events about every 10 ms (Windows: the waiting messages, `WM_TIMER` included; macOS: the main
-  run loop in its default mode while it waits, so common-mode timers and the main queue run) and
+  run loop in its default mode while it waits, so common-mode timers and the main queue run;
+  Linux: the editor windows' X11 events, and the timers and file descriptors plugins register) and
   collects parameter events and timing; while it handles a request it runs none. What a plugin
   reports from a timer or a queued callback, such as a parameter event or a changed latency
   (`ParameterEvent::LatencyChanged`, `PluginTiming::latency_changed`), arrives at a later turn:
@@ -109,7 +113,7 @@ Each type's documentation holds the rest:
 
 ## Not supported
 
-- Linux, Intel Macs and Rosetta.
+- Intel Macs and Rosetta.
 - VST2 and LV2.
 - Python: use Pedalboard or DawDreamer.
 - Writing plugins: use a plugin framework such as plugframe or nih-plug.

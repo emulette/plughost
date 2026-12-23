@@ -138,11 +138,13 @@ pub struct SpawnOptions {
     /// state, and then the chain's calls as its [`Chain::canceller`] does. `None` leaves the start
     /// bounded by the load timeout alone. Recovered chains do not keep it.
     pub canceller: Option<crate::ChainCanceller>,
-    /// Variables set in the helper's environment on top of the application's, such as `HOME`
-    /// (or `APPDATA` and `LOCALAPPDATA` on Windows) to move the support folders and logs of the
-    /// plugins it loads, without changing the application's own environment. A later entry for
-    /// the same name wins. Recovered chains keep them. A name or value the system refuses, such
-    /// as one with a NUL, fails the start with [`Error::HelperStart`].
+    /// Variables set in the helper's environment on top of the application's, such as `HOME` (or
+    /// `APPDATA` and `LOCALAPPDATA` on Windows, and on Linux also `XDG_CONFIG_HOME`,
+    /// `XDG_DATA_HOME` and `XDG_STATE_HOME` where they are set, which go before `HOME`) to move the
+    /// support folders and logs of the plugins it loads, without changing the application's own
+    /// environment. A later entry for the same name wins. Recovered chains keep them. A name or
+    /// value the system refuses, such as one with a NUL, fails the start with
+    /// [`Error::HelperStart`].
     pub environment: Vec<(OsString, OsString)>,
     /// Whether the chain's plugins process with subnormal numbers as they come, rather than
     /// flushed to zero as audio hosts commonly run them (default: `false`). Kept, a plugin that

@@ -13,9 +13,8 @@ and agree on the design before writing the code.
   developer directory points to Command Line Tools.
 - Windows x64: the MSVC Rust toolchain, Visual Studio C++ build tools, the Windows SDK, CMake and
   PowerShell 7.
-- Linux x86_64, which releases do not support yet: a C++ compiler, CMake, Ninja, unzip,
-  pkg-config, the ALSA headers, and the headers VSTGUI needs to build the VST3 SDK samples. On
-  Debian or Ubuntu:
+- Linux x86_64: a C++ compiler, CMake, Ninja, unzip, pkg-config, the ALSA headers, and the headers
+  VSTGUI needs to build the VST3 SDK samples. On Debian or Ubuntu:
 
   ```sh
   sudo apt install build-essential cmake ninja-build curl unzip perl pkg-config libasound2-dev \

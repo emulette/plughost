@@ -43,5 +43,4 @@ run cargo clippy --workspace --all-targets --all-features --locked -- -D warning
 export RUSTDOCFLAGS='-D warnings'
 run cargo doc --workspace --no-deps --all-features --locked
 unset RUSTDOCFLAGS
-# deny.toml names the macOS and Windows targets; this checks the crates Linux builds.
-run cargo deny --locked --all-features --target x86_64-unknown-linux-gnu check licenses bans sources
+run cargo deny --locked --all-features check licenses bans sources

@@ -5,15 +5,16 @@
 [![License](https://img.shields.io/crates/l/plughost-cli.svg)](https://github.com/emulette/plughost#license)
 
 Check, edit, play, render and analyze VST3, CLAP and Audio Unit plugins from a terminal or an MCP
-client, on macOS (Apple Silicon) and Windows x64. The `plughost` command is built on the
-[plughost](https://crates.io/crates/plughost) library.
+client, on macOS (Apple Silicon), Windows x64 and Linux x86_64. The `plughost` command is built on
+the [plughost](https://crates.io/crates/plughost) library.
 
 ```sh
 cargo install --locked plughost-cli
 ```
 
-Needs Rust 1.92 or newer; there are no prebuilt binaries yet. Apple's AUDelay comes with macOS, so
-these work on any Mac:
+Needs Rust 1.92 or newer, and on Linux pkg-config and the ALSA headers (`pkg-config` and
+`libasound2-dev` on Debian and Ubuntu); there are no prebuilt binaries yet. Apple's AUDelay comes
+with macOS, so these work on any Mac:
 
 ```sh
 plughost check  au:6175667864656C796170706C
@@ -216,13 +217,14 @@ there are. Messages from the input port reach the plugin's first event input in 
 the one they arrived in, at the offset where they arrived, so they keep their spacing a quantum
 late; when the device calls back late, those that arrived past a quantum's length go at its last
 frame. The events the plugin outputs go to the output port a quantum after the quantum it produced
-them in, at their offsets, never before and up to about a millisecond after, plus the system's sleep precision. Both ports carry channel messages
-and song position, clock, start, continue and stop, the output port also a Universal MIDI Packet
-of group 0 that translates to one such message; system exclusive messages, note expressions other
-than pressure and other packets are left out. A port that leaves the system, as a device
-unplugged does, is reported and the run plays on; when it comes back it is connected again and
-reported: on macOS the same port, on Windows the first port of its name. Messages that come faster than the plugin or the output port takes
-them are dropped, and their count is reported when the run ends. These reports are in `notes` too.
+them in, at their offsets, never before and up to about a millisecond after, plus the system's
+sleep precision. Both ports carry channel messages and song position, clock, start, continue and
+stop, the output port also a Universal MIDI Packet of group 0 that translates to one such message;
+system exclusive messages, note expressions other than pressure and other packets are left out. A
+port that leaves the system, as a device unplugged does, is reported and the run plays on; when it
+comes back it is connected again and reported: on macOS the same port, on Windows and Linux the
+first port of its name. Messages that come faster than the plugin or the output port takes them
+are dropped, and their count is reported when the run ends. These reports are in `notes` too.
 
 An output device that stops, as one unplugged does, ends the run like Enter, with the state saved,
 and the run fails. So does a device that stops calling for audio for 2 seconds, whatever error it
@@ -394,16 +396,17 @@ plughost list [--folder <dir>]... [--cache <file>] [--json]
 ```
 
 `scan` looks for VST3 and CLAP bundles, and `.component` bundles on macOS, in the platform's
-standard VST3 and CLAP folders and those in `CLAP_PATH`, or in the `--folder`s given, and loads each
-new or changed bundle in a helper to learn its classes; on macOS it also lists the Audio Units in
-the system registry, which holds the installed ones. It keeps what it found in the scan cache,
-`plughost/scan-cache.json` in the platform's cache folder (`%LOCALAPPDATA%` on Windows,
-`~/Library/Caches` on macOS) or the `--cache` file, and an unchanged bundle is not loaded again. A
-bundle that fails to scan twice in a row is skipped until it changes, and so is one whose scan stops
-responding for 30 seconds, at once: such a plugin usually waits for someone to answer a dialog, as a
-license check does. `check` loads it all the same. `list` lists the classes the cache and the
-bundles' metadata name without loading any plugin code; a bundle whose classes are known only by
-loading it is listed as not inspected until `scan` loads it.
+standard VST3 and CLAP folders and those in `CLAP_PATH`, or in the `--folder`s given, and loads
+each new or changed bundle in a helper to learn its classes; on macOS it also lists the Audio
+Units in the system registry, which holds the installed ones. It keeps what it found in the scan
+cache, `plughost/scan-cache.json` in the platform's cache folder (`%LOCALAPPDATA%` on Windows,
+`~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or else `~/.cache` on Linux) or the `--cache` file,
+and an unchanged bundle is not loaded again. A bundle that fails to scan twice in a row is skipped
+until it changes, and so is one whose scan stops responding for 30 seconds, at once: such a plugin
+usually waits for someone to answer a dialog, as a license check does. `check` loads it all the
+same. `list` lists the classes the cache and the bundles' metadata name without loading any plugin
+code; a bundle whose classes are known only by loading it is listed as not inspected until `scan`
+loads it.
 
 The commands that take a bundle as their target scan it in a helper of their own, without the
 scan cache. `edit`'s and `run`'s helper comes to the front, for someone to answer a dialog the
@@ -543,18 +546,20 @@ plughost screenshot (<target> [--class <ID>] [--state <file>] | --chain <file> [
 ```
 
 Opens the plugin's editor without taking the keyboard focus, waits `--wait` milliseconds, 1000 by
-default, for it to draw, and writes a picture of the editor's window as an 8-bit RGBA PNG file in pixels:
-on Windows the inside of the window without its title bar, and on macOS the whole window with it. `--state` restores the plugin from a
-state file first; a chain definition restores its own, and `--folder` and `--cache` find its
-plugins in the scan cache, as for `params`. A plugin that opens a window of its own
-instead of drawing in plughost's has no window to picture, and the command fails.
+default, for it to draw, and writes a picture of the editor's window as an 8-bit RGBA PNG file in
+pixels: on Windows and Linux the inside of the window without its title bar, and on macOS the
+whole window with it. `--state` restores the plugin from a state file first; a chain definition
+restores its own, and `--folder` and `--cache` find its plugins in the scan cache, as for
+`params`. A plugin that opens a window of its own instead of drawing in plughost's has no window
+to picture, and the command fails.
 
 On Windows the editor draws into the picture itself, also where other windows cover it. On macOS
 the picture comes from ScreenCaptureKit, and the process that runs the command needs screen
 recording permission (System Settings, Privacy & Security). An editor that draws only while it can
-be seen shows what it last drew. The picture is written to a new file beside the output file,
-created before the plugin opens, which takes the output's name once the picture is in it; when the
-command fails, a file already at the output stays as it was.
+be seen shows what it last drew. On Linux it comes from the X server, also where other windows
+cover the editor. The picture is written to a new file beside the output file, created before the
+plugin opens, which takes the output's name once the picture is in it; when the command fails, a
+file already at the output stays as it was.
 
 `--json` prints one object, schema 1 with `stable` `false`, with `class`, `slot`, `path`, and the
 picture's `width` and `height` in pixels.

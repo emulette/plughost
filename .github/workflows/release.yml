@@ -56,8 +56,8 @@ jobs:
 
   # The environment is where a required reviewer belongs: an upload cannot be undone.
   #
-  # macOS, not Linux: `cargo publish` builds each package before uploading it, and the crates do
-  # not compile outside macOS and Windows.
+  # macOS, not Linux: `cargo publish` builds each package before uploading it, and only macOS
+  # builds the Audio Unit, capture and remote editor code.
   publish-crates-io:
     name: Publish the crates to crates.io
     needs: semver

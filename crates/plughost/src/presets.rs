@@ -22,7 +22,7 @@ pub struct PresetQueryOptions {
     pub timeout: Duration,
     /// Variables set in the helper's environment on top of the application's (default: none),
     /// as [`crate::SpawnOptions::environment`] sets them for a chain's helper: `HOME` (or
-    /// `APPDATA` and `LOCALAPPDATA` on Windows) moves the support folders a provider declares
+    /// the variables named there for Windows and Linux) moves the support folders a provider declares
     /// its locations in and reads its presets from. A later entry for the same name wins.
     pub environment: Vec<(OsString, OsString)>,
 }

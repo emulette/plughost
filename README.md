@@ -6,7 +6,7 @@
 [![License](https://img.shields.io/crates/l/plughost.svg)](https://github.com/emulette/plughost#license)
 
 Host VST3, Audio Unit and CLAP plugins from Rust. Render audio through them offline, or play them
-live from your own audio callback, on macOS (Apple Silicon) and Windows.
+live from your own audio callback, on macOS (Apple Silicon), Windows and Linux.
 
 The `plughost` command does the same from a terminal: check a plugin, play it with its editor
 open, render files through a chain of plugins, or serve all of that to an agent over MCP.
@@ -19,8 +19,8 @@ open, render files through a chain of plugins, or serve all of that to an agent 
 
 ## Features
 
-- VST3 and CLAP on macOS and Windows; Audio Units on macOS, including `.component` bundles that
-  are not installed.
+- VST3 and CLAP on macOS, Windows and Linux; Audio Units on macOS, including `.component` bundles
+  that are not installed.
 - Offline rendering with the plugin's latency removed and its tail kept. With the `file` feature,
   render a WAV file into another WAV file, or play a Standard MIDI File through an instrument and
   write the events the chain or a slot outputs to another one.
@@ -44,13 +44,16 @@ open, render files through a chain of plugins, or serve all of that to an agent 
 
 ## Supported platforms
 
-|            | macOS 15+ (Apple Silicon) | Windows x64 |
-|------------|---------------------------|-------------|
-| VST3       | yes                       | yes         |
-| CLAP       | yes                       | yes         |
-| Audio Unit | yes                       | no          |
+|            | macOS 15+ (Apple Silicon) | Windows x64 | Linux x86_64 (glibc) |
+|------------|---------------------------|-------------|----------------------|
+| VST3       | yes                       | yes         | yes                  |
+| CLAP       | yes                       | yes         | yes                  |
+| Audio Unit | yes                       | no          | no                   |
 
-Not supported: Linux, Intel Macs and Rosetta, plugins built for another architecture, VST2 and
+On Linux, plugin editors open in X11 windows, which a Wayland desktop shows through XWayland. CI
+runs the tests on Ubuntu 22.04. [Remote editing](#remote-editing) needs macOS.
+
+Not supported: Intel Macs and Rosetta, plugins built for another architecture, VST2 and
 LV2. plughost has no audio device I/O of its own: your app's audio callback drives realtime
 playback. plughost is 0.x, so minor releases can change the API.
 

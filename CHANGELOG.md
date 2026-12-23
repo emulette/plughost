@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+### Added
+
+- Linux x86_64 (glibc): VST3 and CLAP plugins scan, render, play in realtime and open their editors in X11 windows, through XWayland on Wayland; `plughost-device` opens ALSA sequencer ports, and the `plughost` command runs there with every subcommand.
+
 ### Fixed
 
 - CLAP: a value the user changes in the editor of a plugin built on DPF or clap-juce-extensions arrives as `ParameterEvent::Value`, where only its `BeginEdit` and `EndEdit` did.
