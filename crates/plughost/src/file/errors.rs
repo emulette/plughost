@@ -38,7 +38,7 @@ pub enum FileError {
     SampleRate(f64),
     /// The chain failed to render.
     Render(Error),
-    /// The "could not read the MIDI file" file could not be read or played: it is missing, not a Standard "could not read the MIDI file" File, of
+    /// The MIDI file could not be read or played: it is missing, not a Standard MIDI File, of
     /// type 2, which holds separate songs, damaged in its header, tempos or time signatures,
     /// longer than the output file holds, or past the quarter notes or bars a transport counts.
     /// Also output events of [`render_midi_with_events`](super::render_midi_with_events) past
@@ -49,7 +49,7 @@ pub enum FileError {
     /// [`RoutedChainConfig::event_output_slots`](crate::RoutedChainConfig::event_output_slots).
     EventSlot(usize),
     /// [`FileOptions::tempo`](super::FileOptions::tempo), in quarter notes a minute, is not a
-    /// tempo a Standard "could not read the MIDI file" File holds: it does not round to from 1 to 16 777 215 microseconds a
+    /// tempo a Standard MIDI File holds: it does not round to from 1 to 16 777 215 microseconds a
     /// quarter note.
     Tempo(f64),
 }
@@ -104,7 +104,7 @@ impl std::error::Error for FileError {
     }
 }
 
-/// Why a Standard "could not read the MIDI file" File that parses cannot be played as one song.
+/// Why a Standard MIDI File that parses cannot be played as one song.
 #[derive(Debug)]
 pub(super) enum MidiProblem {
     /// A type 2 file.
