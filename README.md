@@ -63,8 +63,9 @@ playback. plughost is 0.x, so minor releases can change the API.
 cargo install --locked plughost-cli
 ```
 
-This installs the `plughost` command. It needs Rust 1.92 or newer; there are no prebuilt binaries
-yet. Apple's AUDelay comes with macOS, so these work on any Mac:
+This installs the `plughost` command. It needs Rust 1.92 or newer, and on Linux pkg-config and
+the ALSA headers (`pkg-config` and `libasound2-dev` on Debian and Ubuntu); there are no prebuilt
+binaries yet. Apple's AUDelay comes with macOS, so these work on any Mac:
 
 ```sh
 plughost check  au:6175667864656C796170706C
