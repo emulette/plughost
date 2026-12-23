@@ -190,6 +190,15 @@ if [ -n "${VST3_SDK_DIR:-}" ] || [ -n "$missing" ]; then
     if [ "$system" = Linux ]; then
         # The archive keeps no Unix permissions, and VSTGUI runs one of its scripts to configure.
         chmod +x "$sdk/vstgui4/vstgui/uidescription/editing/createuidescdata.sh"
+        # VSTGUI closes its X11 connection without finishing Cairo's device for it, so an editor opened
+        # again ends the process when its connection gets the old one's address
+        # (https://github.com/steinbergmedia/vstgui/issues/377). An SDK that VST3_SDK_DIR names is
+        # left as it is.
+        device="$sdk/vstgui4/vstgui/lib/platform/linux/cairographicscontext.cpp"
+        if [ -z "${VST3_SDK_DIR:-}" ] && ! grep -q cairo_device_finish "$device"; then
+            perl -0pi -e 's/^(\s*)(cairo_device_destroy \(impl->device\);)/$1cairo_device_finish (impl->device);\n$1$2/m
+                or die "VSTGUI no longer destroys the Cairo device where it is to be finished\n"' "$device"
+        fi
         build="$vst3sdk/build-linux"
         cmake -S "$sdk" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSMTG_CREATE_PLUGIN_LINK=OFF \
             -DSMTG_RUN_VST_VALIDATOR=OFF > /dev/null
