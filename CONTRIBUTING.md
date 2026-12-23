@@ -124,10 +124,10 @@ Heavier checks run locally when a change touches what they cover:
 The maintainer releases in this order, each step after the one before has finished. A check that
 passed is not run again unless the code changes after it.
 
-1. On the last code commit, on both systems, what CI does not judge: the tests that need a device
-   or a display, as above, and the heavier checks above that the release's changes touch. A fix
-   after this is checked by what it touches. When the tests grew more than the code since the last tag,
-   read the tests the release adds again by the Tests rules in `AGENTS.md`:
+1. On the last code commit, on macOS, Windows and Linux, what CI does not judge: the tests
+   that need a device or a display, as above, and the heavier checks above that the release's
+   changes touch. A fix after this is checked by what it touches. When the tests grew more than the
+   code since the last tag, read the tests the release adds again by the Tests rules in `AGENTS.md`:
 
    ```sh
    PREV=$(git describe --tags --abbrev=0)
