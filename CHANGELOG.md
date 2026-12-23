@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-23
+
 ### Added
 
 - Linux x86_64 (glibc): VST3 and CLAP plugins scan, render, play in realtime and open their editors in X11 windows, through XWayland on Wayland; `plughost-device` opens ALSA sequencer ports, and the `plughost` command runs there with every subcommand.
@@ -918,7 +920,8 @@ Upgrading from 0.3:
 First public release: offline VST3 and CLAP hosting on macOS (Apple Silicon) and Windows x64, and
 Audio Units on macOS, with each chain isolated in a helper process.
 
-[Unreleased]: https://github.com/emulette/plughost/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/emulette/plughost/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/emulette/plughost/releases/tag/v0.6.2
 [0.6.1]: https://github.com/emulette/plughost/releases/tag/v0.6.1
 [0.6.0]: https://github.com/emulette/plughost/releases/tag/v0.6.0
 [0.5.2]: https://github.com/emulette/plughost/releases/tag/v0.5.2

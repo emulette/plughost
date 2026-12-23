@@ -9,7 +9,7 @@ plugins, reads and writes their states, and supplies the audio the preview plays
 
 macOS only; on other platforms the crate is empty. The browser side is the npm package
 [`plughost-remote-receiver`](https://www.npmjs.com/package/plughost-remote-receiver), from the
-same plughost release. The [remote editor example](https://github.com/emulette/plughost/blob/v0.6.1/examples/remote-editor/README.md)
+same plughost release. The [remote editor example](https://github.com/emulette/plughost/blob/v0.6.2/examples/remote-editor/README.md)
 joins the two end to end and starts with one command.
 
 ## How a session runs
@@ -157,7 +157,7 @@ sender.watch_displays(|| stopped.load(Ordering::Relaxed))?;
   key, the plugins sessions may load and the panel folder; every other field has the value the
   sender runs with by default. `RemoteSender::new` refuses an empty management key, and a
   `viewer_origins` entry of `*`.
-- [`App`](https://docs.rs/plughost-remote-sender/0.6.1/plughost_remote_sender/trait.App.html)
+- [`App`](https://docs.rs/plughost-remote-sender/0.6.2/plughost_remote_sender/trait.App.html)
   is the application's side: it loads and stores the states sessions name, gives a session's
   preview files, places a plugin's file panel and hears when a session ends. State references are
   JSON values the application defines. The sender passes them through.
