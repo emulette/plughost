@@ -50,8 +50,10 @@ missing, and print `skipped:` and why:
   `PLUGHOST_TEST_DISPLAY` names a display besides the main one, and the remote sender's session
   test where `PLUGHOST_TEST_SESSION_DISPLAY=1` says the Mac has a session display, an active
   display that is neither built in nor the main one.
-- On Windows, the `plughost run` tests that play (`output_device::`) run where there is an active
-  audio output device.
+- On Windows and Linux, the `plughost run` tests that play (`output_device::`) run where there is an
+  active audio output device.
+- On Linux, the tests that make virtual MIDI ports run where there is an ALSA sequencer
+  (`/dev/snd/seq`).
 
 CI runs the verify scripts and the further checks in
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml); run those that a change touches, such as
