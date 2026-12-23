@@ -32,12 +32,26 @@ jobs:
             verify: scripts/verify-macos.sh
           - os: windows-2022
             verify: pwsh -NoProfile -File scripts/verify-windows.ps1
+          # The oldest glibc of the runners; the tests open editor windows on a virtual display.
+          - os: ubuntu-22.04
+            verify: xvfb-run --auto-servernum scripts/verify-linux.sh
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      # CONTRIBUTING's packages, the display and a locale whose decimal separator is a comma.
+      - name: Install the Linux prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            ninja-build pkg-config libasound2-dev \
+            libcairo2-dev libfontconfig1-dev libfreetype-dev libglib2.0-dev libgtkmm-3.0-dev \
+            libpango1.0-dev libsqlite3-dev libx11-xcb-dev libxcb-cursor-dev libxcb-keysyms1-dev \
+            libxcb-util-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev xvfb xauth
+          sudo locale-gen de_DE.UTF-8
       - name: Install the pinned toolchain
         run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -57,9 +71,9 @@ jobs:
         with:
           path: .vst3sdk/vst-sdk.zip
           key: vst3-sdk-3.8.1-build-84
-      # Licenses, bans, sources and formatting do not depend on the platform; macOS checks them.
+      # Formatting does not depend on the platform; Linux and macOS check the dependencies each builds.
       - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        if: runner.os == 'macOS'
+        if: runner.os != 'Windows'
         with:
           tool: cargo-deny@0.20.2
           fallback: none
