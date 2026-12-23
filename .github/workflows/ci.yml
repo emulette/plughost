@@ -1,10 +1,19 @@
 name: CI
 
-# Branches only: a tag push is the Release workflow's.
+# Branches only: a tag push is the Release workflow's. A change to nothing but these documents runs no
+# checks; the crates' READMEs do, since some are their crate's documentation and doc tests.
 on:
   push:
     branches: ["**"]
+    paths-ignore:
+      - "*.md"
+      - llms.txt
+      - .github/PULL_REQUEST_TEMPLATE.md
   pull_request:
+    paths-ignore:
+      - "*.md"
+      - llms.txt
+      - .github/PULL_REQUEST_TEMPLATE.md
   workflow_dispatch:
 
 permissions:
