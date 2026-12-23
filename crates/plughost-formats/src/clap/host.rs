@@ -307,7 +307,7 @@ pub(super) struct Edit {
     /// Its number in the order the edits were made.
     serial: u64,
     /// Whether `params.flush` sent it. The next block sends it again if the plugin ignored it, as
-    /// Odin2 and OB-Xf do.
+    /// Odin2 does.
     flushed: bool,
 }
 

@@ -1177,6 +1177,36 @@ fn an_edit_sent_without_audio_reaches_a_plugin_that_reads_edits_only_with_audio(
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn an_edit_after_a_restored_state_outlasts_the_values_the_plugin_reports_for_that_state() {
+    let _serial = support::serial();
+    let gain = |plugin: &mut Plugin| {
+        let parameters = plugin.parameters();
+        let (_, value) = parameters.iter().find(|(info, _)| info.id == 0).unwrap();
+        value.unwrap()
+    };
+    let mut plugin = plugin("plughost-test-skip-empty-blocks");
+    let state = plugin
+        .save_state(plughost_core::StatePurpose::Project)
+        .unwrap();
+    plugin
+        .restore_state(&state, plughost_core::StatePurpose::Project)
+        .unwrap();
+    plugin
+        .prepare(&config(48_000.0, SampleFormat::F32))
+        .unwrap();
+    plugin.set_parameter(0, 0.25).unwrap();
+    // Reading the timing sends the edit without audio, and the plugin answers with the gain of the
+    // restored state.
+    plugin.timing().unwrap();
+    assert_eq!(gain(&mut plugin), 0.25);
+    let input = signal(4800, |v| v as f32);
+    let output = run(&mut plugin, &input);
+    assert!(max_difference(&output, &input, 0.25) < 1e-6);
+    assert_eq!(gain(&mut plugin), 0.25);
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn a_saved_state_has_the_edits_a_plugin_reads_only_with_audio() {
     let _serial = support::serial();
     let input = signal(4800, |v| v as f32);

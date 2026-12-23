@@ -113,8 +113,9 @@ pub(crate) enum Variant {
     /// those a host edits.
     LateState,
     /// Makes the VST3 side succeed at a process call without audio before it reads the call's
-    /// parameter changes, as plugins built on DPF and the LSP plugins do. The CLAP side reads none
-    /// from `params.flush`, as Odin2 and OB-Xf do not.
+    /// parameter changes, as plugins built on DPF and the LSP plugins do; as DPF does, the first such
+    /// call after a restored state reports the restored gain. The CLAP side reads none from
+    /// `params.flush`, as Odin2 does not.
     SkipEmptyBlocks,
     /// Makes the CLAP side treat parameter events as plugins built on clap-juce-extensions do: it
     /// finds the parameter an event changes by the cookie it last gave for it, and reports values

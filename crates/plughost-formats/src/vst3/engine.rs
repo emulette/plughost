@@ -1003,6 +1003,14 @@ impl Prepared {
         } else {
             call_process(instance, self, &plughost_core::BlockContext::new(0))
         };
+        if !audio {
+            // Plugins built on DPF report their values from the first call after a restored state,
+            // whether or not they read the edits it carries. A value reported for one of those
+            // edits may be the one before it, so the edit stands until a call with audio.
+            let sent = &self.sent;
+            self.output_changes
+                .drop_points(|id| sent.iter().any(|&(edited, _)| edited == id));
+        }
         self.take_outputs(&instance.handler);
         if result != kResultOk {
             return Err(Vst3Error::Process(result));

@@ -318,6 +318,15 @@ impl ParameterChanges {
     fn slot(&self, id: ParamID) -> Option<usize> {
         self.used.claim_as_host().slot(&self.queues, id)
     }
+
+    /// Drops every point of the parameters `drops` names.
+    pub(crate) fn drop_points(&self, drops: impl Fn(ParamID) -> bool) {
+        let mut points = self.points.claim_as_host();
+        points
+            .values
+            .retain(|point| !drops(self.queues[point.queue].id.load(Ordering::Relaxed)));
+    }
+
     /// Calls `each` with every queue's parameter and last value.
     pub(crate) fn each_last_value(&self, mut each: impl FnMut(ParamID, ParamValue)) {
         let mut points = self.points.claim_as_host();

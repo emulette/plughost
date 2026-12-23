@@ -221,6 +221,8 @@ struct Delay<L: Learn = NoLearn> {
     unflushed: AtomicU32,
     /// The `start-failure` variant failed its first block.
     failed_once: std::sync::atomic::AtomicBool,
+    /// A state was restored whose gain the `skip-empty-blocks` variant has not reported yet.
+    gain_restored: std::sync::atomic::AtomicBool,
     /// The `thread-check` variant is in `process`.
     processing: std::sync::atomic::AtomicBool,
     /// The queries the `thread-check` variant took while in `process`, which VST3 allows only
@@ -272,6 +274,7 @@ impl<L: Learn> Delay<L> {
             latency: Mutex::new((LATENCY, 0)),
             unflushed: AtomicU32::new(0),
             failed_once: std::sync::atomic::AtomicBool::new(false),
+            gain_restored: std::sync::atomic::AtomicBool::new(false),
             processing: std::sync::atomic::AtomicBool::new(false),
             queries_while_processing: AtomicU32::new(0),
             owner: std::thread::current().id(),
@@ -586,6 +589,7 @@ impl<L: Learn> IComponentTrait for Delay<L> {
         let step = unsafe { Self::state_type(state) };
         lock(&self.values)[STATE_TYPE as usize] = step as f64 / STATE_TYPES.len() as f64;
         *lock(&self.gain) = gain;
+        self.gain_restored.store(true, Ordering::Relaxed);
         // SAFETY: as above; the stream is past the gain.
         *lock(&self.programs) = unsafe { program_data::read(state) };
         // A corrupt payload can partially mutate a real plugin before it reports failure.
@@ -1294,6 +1298,21 @@ impl<L: Learn> Delay<L> {
             return kResultFalse;
         }
         if variant() == Variant::SkipEmptyBlocks && data.numSamples == 0 {
+            if self.gain_restored.swap(false, Ordering::Relaxed)
+                // SAFETY: the host passes the output change list, or null, for the duration of
+                // `process`.
+                && let Some(changes) = unsafe { ComRef::from_raw(data.outputParameterChanges) }
+            {
+                let mut index = 0;
+                if let Some(queue) =
+                    // SAFETY: `changes` is live and `index` is a local the call fills; a null
+                    // queue gives `None`.
+                    unsafe { ComRef::from_raw(changes.addParameterData(&GAIN, &mut index)) }
+                {
+                    // SAFETY: `queue` is the live queue just added and `index` is a local.
+                    unsafe { queue.addPoint(0, *lock(&self.gain), &mut index) };
+                }
+            }
             return kResultOk;
         }
         if variant() == Variant::MappingProbe {
