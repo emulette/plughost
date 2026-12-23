@@ -4,7 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
@@ -157,12 +157,10 @@ pub(super) struct Shared {
     pub editor_open: AtomicBool,
     /// Whether that editor draws in the host's window, which resize requests need.
     pub editor_embedded: AtomicBool,
-    /// Host edits not yet delivered to the plugin, as `(parameter ID, plain value)`.
-    pub pending: Mutex<Vec<(u32, f64)>>,
+    /// Host edits no block has delivered to the plugin.
+    edits: Mutex<Edits>,
     /// The track the application told the plugin it plays on, which `track-info` gives it.
     pub track: Mutex<Option<plughost_core::TrackInfo>>,
-    /// How often a load dropped the pending edits; changed and read only under `pending`'s lock.
-    pending_dropped: AtomicU64,
     /// Events the plugin's ports could not take or give; system messages go only to note ports
     /// with a MIDI dialect.
     pub undelivered: Undelivered,
@@ -196,9 +194,11 @@ impl Shared {
             editor_request: Mutex::new(None),
             editor_open: AtomicBool::new(false),
             editor_embedded: AtomicBool::new(false),
-            pending: Mutex::new(Vec::with_capacity(plughost_core::MAX_BLOCK_EVENTS)),
+            edits: Mutex::new(Edits {
+                queue: Vec::with_capacity(plughost_core::MAX_BLOCK_EVENTS),
+                issued: 0,
+            }),
             track: Mutex::new(None),
-            pending_dropped: AtomicU64::new(0),
             undelivered: Undelivered::default(),
             status_broken: [AtomicU64::new(0), AtomicU64::new(0)],
         }
@@ -208,61 +208,132 @@ impl Shared {
         self.extensions.get_or_init(Extensions::default)
     }
 
-    pub(super) fn has_pending(&self) -> bool {
-        !self
-            .pending
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .is_empty()
+    fn edits(&self) -> MutexGuard<'_, Edits> {
+        self.edits.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Takes the edits, passing each to `take`, without allocating: draining keeps the
-    /// producer's storage.
-    pub(super) fn take_pending(&self, mut take: impl FnMut(u32, f64)) {
-        let mut pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
-        self.pending_dropped.fetch_add(1, Ordering::Relaxed);
-        for (id, value) in pending.drain(..) {
-            take(id, value);
+    /// Queues an edit of parameter `id` to the plain `value`, which the plugin gave as `before`
+    /// until now, in place of the parameter's flushed ones. Returns whether there was room.
+    pub(super) fn queue_edit(&self, id: u32, value: f64, before: Option<f64>) -> bool {
+        let mut edits = self.edits();
+        edits.queue.retain(|edit| !(edit.flushed && edit.id == id));
+        if edits.queue.len() == plughost_core::MAX_BLOCK_EVENTS {
+            let Some(flushed) = edits.queue.iter().position(|edit| edit.flushed) else {
+                return false;
+            };
+            edits.queue.remove(flushed);
         }
+        edits.issued += 1;
+        let serial = edits.issued;
+        edits.queue.push(Edit {
+            id,
+            value,
+            before,
+            serial,
+            flushed: false,
+        });
+        true
+    }
+
+    /// Whether an edit waits that neither a flush nor a block has sent.
+    pub(super) fn has_pending(&self) -> bool {
+        self.edits().queue.iter().any(|edit| !edit.flushed)
+    }
+
+    /// Whether an edit waits for a block, flushed or not.
+    pub(super) fn has_undelivered(&self) -> bool {
+        !self.edits().queue.is_empty()
+    }
+
+    /// Drops every edit, for a state or a preset about to replace what they changed.
+    pub(super) fn drop_edits(&self) {
+        self.edits().queue.clear();
+    }
+
+    /// Passes the edits no flush has sent to `send`. They wait on for the next block, unless
+    /// the owning thread finds that the plugin took them ([`Edit::ignored`]).
+    pub(super) fn flush_edits(&self, mut send: impl FnMut(u32, f64)) {
+        for edit in self.edits().queue.iter_mut().filter(|edit| !edit.flushed) {
+            send(edit.id, edit.value);
+            edit.flushed = true;
+        }
+    }
+
+    /// The flushed edits, for the owning thread to ask the plugin whether it took them.
+    pub(super) fn flushed_edits(&self) -> Vec<Edit> {
+        let edits = self.edits();
+        edits
+            .queue
+            .iter()
+            .filter(|edit| edit.flushed)
+            .copied()
+            .collect()
+    }
+
+    /// Forgets `edit`, unless a block delivered it meanwhile.
+    pub(super) fn forget_edit(&self, edit: Edit) {
+        self.edits()
+            .queue
+            .retain(|queued| queued.serial != edit.serial);
     }
 
     /// Processing sends the edits without taking them, so that a block that fails leaves them for
     /// the next one: the values are absolute, so one the plugin already has may reach it again.
     /// Returns what it sent, for [`Shared::forget_delivered`].
-    pub(super) fn copy_pending(&self, mut send: impl FnMut(u32, f64)) -> Sent {
-        let pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
-        for &(id, value) in pending.iter() {
-            send(id, value);
+    pub(super) fn copy_edits(&self, mut send: impl FnMut(u32, f64)) -> Sent {
+        let edits = self.edits();
+        for edit in &edits.queue {
+            send(edit.id, edit.value);
         }
-        Sent {
-            count: pending.len(),
-            dropped: self.pending_dropped.load(Ordering::Relaxed),
-        }
+        Sent(edits.queue.last().map(|edit| edit.serial))
     }
 
-    /// Forgets the edits a block delivered, keeping those queued since and the producer's
-    /// storage. A state or preset load on the owning thread that dropped the queue meanwhile
-    /// took them already, and what is queued now came after it.
+    /// Forgets the edits a block delivered, keeping those queued since and the producer's storage.
     pub(super) fn forget_delivered(&self, sent: Sent) {
-        let mut pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
-        if self.pending_dropped.load(Ordering::Relaxed) == sent.dropped {
-            let count = sent.count.min(pending.len());
-            pending.drain(..count);
+        if let Some(last) = sent.0 {
+            self.edits().queue.retain(|edit| edit.serial > last);
         }
     }
 }
 
-/// The host edits a block sent, from [`Shared::copy_pending`].
+/// A host edit on its way to the plugin.
 #[derive(Clone, Copy)]
-pub(super) struct Sent {
-    count: usize,
-    dropped: u64,
+pub(super) struct Edit {
+    pub(super) id: u32,
+    /// The plain value it sets.
+    value: f64,
+    /// The plain value the plugin gave when the edit was made.
+    before: Option<f64>,
+    /// Its number in the order the edits were made.
+    serial: u64,
+    /// Whether `params.flush` sent it. The next block sends it again if the plugin ignored it, as
+    /// Odin2 and OB-Xf do.
+    flushed: bool,
 }
+
+impl Edit {
+    /// Whether the plugin ignored the flushed edit: `current`, the plain value it gives now, is the
+    /// one from before. A value that changed is the edit's, or a later one the edit must not undo.
+    pub(super) fn ignored(&self, current: Option<f64>) -> bool {
+        current.is_some() && current == self.before && current != Some(self.value)
+    }
+}
+
+/// The queued host edits, in the order they were made.
+struct Edits {
+    queue: Vec<Edit>,
+    /// How many were ever queued.
+    issued: u64,
+}
+
+/// The last host edit a block sent, by its serial, from [`Shared::copy_edits`].
+#[derive(Clone, Copy)]
+pub(super) struct Sent(Option<u64>);
 
 impl Sent {
     /// Whether no edit was sent.
     pub(super) fn is_empty(&self) -> bool {
-        self.count == 0
+        self.0.is_none()
     }
 }
 

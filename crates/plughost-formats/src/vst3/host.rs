@@ -700,6 +700,11 @@ impl ComponentHandler {
             || pending.iter().any(|edit| edit.id == id || edit.flushed)
     }
 
+    /// Whether an edit waits that no process call with audio has carried.
+    pub(crate) fn has_undelivered(&self) -> bool {
+        !lock(&self.pending).is_empty()
+    }
+
     /// Whether an edit waits that no process call has carried, with audio or without.
     pub(crate) fn has_pending(&self) -> bool {
         lock(&self.pending).iter().any(|edit| !edit.flushed)

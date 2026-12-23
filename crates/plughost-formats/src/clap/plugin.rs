@@ -117,7 +117,7 @@ struct Prepared {
     input_events: input_events::InputBuffer,
     /// Validated block edits in native form, before pending host edits may be consumed, and
     /// whether each is a modulation.
-    automation: Vec<(u32, ClapId, f64, bool)>,
+    automation: Vec<(u32, parameter_cache::Target, f64, bool)>,
     buffers: buffers::AudioBuffers,
     config: ProcessConfig,
     audio_config: Option<plughost_core::AudioConfig>,
@@ -474,11 +474,13 @@ impl Plugin {
         if self.shared().has_pending() {
             self.flush();
         }
+        self.native_value(native).filter(|value| value.is_finite())
+    }
+
+    /// The plain value the plugin gives parameter `native` now.
+    fn native_value(&mut self, native: ClapId) -> Option<f64> {
         let params = self.shared().extensions().params?;
-        let handle = self.instance.plugin_handle();
-        params
-            .get_value(&handle, native)
-            .filter(|value| value.is_finite())
+        params.get_value(&self.instance.plugin_handle(), native)
     }
 
     /// Clears the plugin's internal audio state with its native `reset`, an audio-thread

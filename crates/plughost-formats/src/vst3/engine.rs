@@ -97,6 +97,8 @@ pub(crate) struct Prepared {
     latency: u32,
     tail: Tail,
     buffers: AudioBuffers,
+    /// One silent frame on every bus, for [`Engine::flush_with_audio`].
+    silence: AudioBuffers,
     position: i64,
     parameters: Arc<ParameterCache>,
     /// Per cached parameter: the value the processor has, as far as the host knows.
@@ -278,6 +280,7 @@ impl Engine {
         }
         let audio_buses = instance.negotiate_audio(config)?;
         let buffers = AudioBuffers::new(&audio_buses, config.sample_format, config.max_block_size)?;
+        let silence = silent_frame(audio_buses.clone(), config.sample_format)?;
         let limit = plughost_core::MAX_BLOCK_EVENTS;
         // Pending edits and the block's inputs each take up to `limit` parameters. Inputs after
         // the start of the block take a second point that holds the previous value until them;
@@ -351,6 +354,7 @@ impl Engine {
             latency,
             tail,
             buffers,
+            silence,
             position: 0,
             parameters: Arc::clone(parameters),
             held: vec![UNKNOWN; parameters.len()],
@@ -630,21 +634,28 @@ impl Engine {
         let Some(prepared) = self.prepared.as_mut() else {
             return flush_inactive(instance, parameters);
         };
-        {
-            let changes = prepared.changes.clone();
-            let mut input = changes.begin_input();
-            prepared.begin(&instance.handler, &mut input, false);
+        prepared.flush(instance, false)
+    }
+
+    /// As [`Self::flush`], with one silent frame, whose output is dropped, so that a plugin that
+    /// reads no edits from a call without audio has them all. The plugin's tails and modulation
+    /// move by that frame. A plugin that waits to be prepared again is not given audio on the buses
+    /// it may have changed, and gets the edits as from [`Self::flush`].
+    pub(crate) fn flush_with_audio(
+        &mut self,
+        parameters: &ParameterCache,
+    ) -> Result<(), Vst3Error> {
+        let instance = self.instance.as_ref().ok_or(Vst3Error::Closed)?;
+        if !self.restart_deferred && instance.handler.restart_flags() & RESTART_REQUIRED != 0 {
+            return self.flush(parameters);
         }
-        let result = call_process(instance, prepared, &plughost_core::BlockContext::new(0));
-        prepared.take_outputs(&instance.handler);
-        if result != kResultOk {
-            return Err(Vst3Error::Process(result));
+        if !instance.handler.has_undelivered() {
+            return Ok(());
         }
-        prepared.delivered(&instance.handler, false);
-        prepared
-            .output_changes
-            .each_last_value(|id, _| instance.handler.forget_flushed(id));
-        Ok(())
+        match self.prepared.as_mut() {
+            Some(prepared) => prepared.flush(instance, true),
+            None => flush_inactive(instance, parameters),
+        }
     }
 
     /// The timing read on the owning thread; no native call. A latency the plugin announced with
@@ -679,8 +690,20 @@ pub(crate) fn tail(processor: &ComPtr<IAudioProcessor>) -> Tail {
 /// The processing setup of a flush while unprepared. No audio is processed.
 const FLUSH_SETUP: (f64, i32) = (48_000.0, 512);
 
-/// Delivers pending edits to an unprepared plugin the way the SDK's validator flushes: activated
-/// on its current buses for one process call without audio buffers, then deactivated.
+/// Storage for one silent frame on every one of `buses`: none is active, so each has its own.
+fn silent_frame(
+    mut buses: Vec<AudioBusInfo>,
+    format: SampleFormat,
+) -> Result<AudioBuffers, Vst3Error> {
+    for bus in &mut buses {
+        bus.active = Some(false);
+    }
+    AudioBuffers::new(&buses, format, 1)
+}
+
+/// Delivers pending edits to an unprepared plugin: activated on its current buses for one process
+/// call with a silent frame, then deactivated. Plugins that read no edits from a call without audio
+/// have them too.
 fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<(), Vst3Error> {
     let limit = plughost_core::MAX_BLOCK_EVENTS;
     let changes = ComWrapper::new(ParameterChanges::new(limit, limit)?);
@@ -700,6 +723,9 @@ fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<()
     if result != kResultOk {
         return Err(Vst3Error::SetupRejected(result));
     }
+    let mut buffers = silent_frame(instance.audio_buses()?, SampleFormat::F32)?;
+    buffers.bind::<f32>(&[], &mut [], 0..1)?;
+    let (inputs, outputs) = buffers.raw();
     let result = {
         let _call = crate::float_mode::PluginCall::enter();
         // SAFETY: a ComPtr keeps the interface alive, and the call takes plain values.
@@ -713,7 +739,7 @@ fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<()
         return Err(Vst3Error::Activate(result));
     }
     let mut sent = Vec::with_capacity(limit);
-    let taken = instance.handler.copy_pending(&mut sent, false);
+    let taken = instance.handler.copy_pending(&mut sent, true);
     for &(id, value) in &sent {
         changes.push(id, 0, value);
     }
@@ -721,11 +747,11 @@ fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<()
     let mut data = ProcessData {
         processMode: setup.processMode,
         symbolicSampleSize: setup.symbolicSampleSize,
-        numSamples: 0,
-        numInputs: 0,
-        numOutputs: 0,
-        inputs: std::ptr::null_mut(),
-        outputs: std::ptr::null_mut(),
+        numSamples: 1,
+        numInputs: inputs.len() as i32,
+        numOutputs: outputs.len() as i32,
+        inputs: nullable(inputs),
+        outputs: nullable(outputs),
         inputParameterChanges: ParameterChanges::ptr(&changes),
         outputParameterChanges: ParameterChanges::ptr(&output_changes),
         inputEvents: EventList::ptr(&events),
@@ -734,8 +760,8 @@ fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<()
     };
     let result = {
         let _call = crate::float_mode::PluginCall::enter();
-        // SAFETY: ComPtrs keep the interfaces alive; `data` points to locals and to lists that
-        // outlive the call.
+        // SAFETY: ComPtrs keep the interfaces alive; `data` points to locals and to buffers and
+        // lists that outlive the call.
         unsafe {
             let result = processor.process(&mut data);
             processor.setProcessing(0);
@@ -751,8 +777,7 @@ fn flush_inactive(instance: &Instance, parameters: &ParameterCache) -> Result<()
     if result != kResultOk {
         return Err(Vst3Error::Process(result));
     }
-    instance.handler.settle_delivered(&sent, taken, false);
-    output_changes.each_last_value(|id, _| instance.handler.forget_flushed(id));
+    instance.handler.settle_delivered(&sent, taken, true);
     Ok(())
 }
 
@@ -954,6 +979,38 @@ impl Prepared {
             }
         }
         self.sent = sent;
+    }
+
+    /// Sends the waiting edits with a call of their own: every one with one silent frame, or, unless
+    /// `audio`, those no call has carried yet without audio. The position stays, since the frame is
+    /// not one of the stream's.
+    fn flush(&mut self, instance: &Instance, audio: bool) -> Result<(), Vst3Error> {
+        {
+            let changes = self.changes.clone();
+            let mut input = changes.begin_input();
+            self.begin(&instance.handler, &mut input, audio);
+        }
+        let result = if audio {
+            match self.config.sample_format {
+                SampleFormat::F64 => self.silence.bind::<f64>(&[], &mut [], 0..1)?,
+                _ => self.silence.bind::<f32>(&[], &mut [], 0..1)?,
+            }
+            std::mem::swap(&mut self.buffers, &mut self.silence);
+            let result = call_process(instance, self, &plughost_core::BlockContext::new(1));
+            std::mem::swap(&mut self.buffers, &mut self.silence);
+            self.silence.clear();
+            result
+        } else {
+            call_process(instance, self, &plughost_core::BlockContext::new(0))
+        };
+        self.take_outputs(&instance.handler);
+        if result != kResultOk {
+            return Err(Vst3Error::Process(result));
+        }
+        self.delivered(&instance.handler, audio);
+        self.output_changes
+            .each_last_value(|id, _| instance.handler.forget_flushed(id));
+        Ok(())
     }
 
     /// Settles the controller's edits the call delivered, once it succeeded.
@@ -1567,6 +1624,15 @@ fn process_context(sample_rate: f64, position: i64) -> ProcessContext {
     context
 }
 
+/// The native form of `buses`, null for none.
+fn nullable(buses: &mut [AudioBusBuffers]) -> *mut AudioBusBuffers {
+    if buses.is_empty() {
+        std::ptr::null_mut()
+    } else {
+        buses.as_mut_ptr()
+    }
+}
+
 fn call_process(
     instance: &Instance,
     prepared: &mut Prepared,
@@ -1602,13 +1668,6 @@ fn call_process(
             context.state |= uint32(StatesAndFlags_::kCycleActive | StatesAndFlags_::kCycleValid);
         }
     }
-    let nullable = |buses: &mut [AudioBusBuffers]| {
-        if buses.is_empty() {
-            std::ptr::null_mut()
-        } else {
-            buses.as_mut_ptr()
-        }
-    };
     let (inputs, outputs) = if block.frames == 0 {
         (&mut [][..], &mut [][..])
     } else {

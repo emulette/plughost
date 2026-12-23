@@ -1,4 +1,5 @@
 //! Owned, bounded standard input events; Clack supplies the native list callbacks.
+use super::parameter_cache::Target;
 use super::*;
 use clack_host::events::event_types::{
     Midi2Event, MidiSysExEvent, NoteChokeEvent, NoteExpressionEvent, NoteExpressionType,
@@ -133,26 +134,29 @@ impl InputBuffer {
     fn push(&mut self, event: NativeEvent) {
         self.events.push((self.events.len(), event));
     }
-    pub(super) fn parameter(&mut self, offset: u32, id: ClapId, value: f64) {
-        self.push(NativeEvent::Parameter(ParamValueEvent::new(
+    pub(super) fn parameter(&mut self, offset: u32, target: Target, value: f64) {
+        self.push(NativeEvent::Parameter(target.value(
             offset,
-            id,
             Pckn::match_all(),
             value,
         )));
     }
-    /// Queues a modulation of `id` by `amount`, in plain units, for every note.
-    pub(super) fn modulation(&mut self, offset: u32, id: ClapId, amount: f64) {
-        self.push(NativeEvent::Modulation(ParamModEvent::new(
+    /// Queues a modulation of `target` by `amount`, in plain units, for every note.
+    pub(super) fn modulation(&mut self, offset: u32, target: Target, amount: f64) {
+        self.push(NativeEvent::Modulation(target.modulation(
             offset,
-            id,
             Pckn::match_all(),
             amount,
         )));
     }
-    /// Queues `change`, a note parameter event, as a value or a modulation of parameter `id` by
-    /// `plain`, for the notes it addresses on its port.
-    pub(super) fn note_parameter(&mut self, event: &plughost_core::Event, id: ClapId, plain: f64) {
+    /// Queues `change`, a note parameter event, as a value or a modulation of `target` by `plain`,
+    /// for the notes it addresses on its port.
+    pub(super) fn note_parameter(
+        &mut self,
+        event: &plughost_core::Event,
+        target: Target,
+        plain: f64,
+    ) {
         let EventData::NoteParameter(change) = event.data else {
             return;
         };
@@ -164,9 +168,9 @@ impl InputBuffer {
         );
         let time = event.offset as u32;
         self.push(if change.modulation {
-            NativeEvent::Modulation(ParamModEvent::new(time, id, pckn, plain))
+            NativeEvent::Modulation(target.modulation(time, pckn, plain))
         } else {
-            NativeEvent::Parameter(ParamValueEvent::new(time, id, pckn, plain))
+            NativeEvent::Parameter(target.value(time, pckn, plain))
         });
     }
     /// How many native events [`Self::note`] makes of `event` on a port with `dialects`, at most.
@@ -422,9 +426,9 @@ mod tests {
     #[test]
     fn ordered_native_events_keep_duplicate_edits_and_note_off_after_note_on() {
         let mut input = InputBuffer::new(2).unwrap();
-        input.parameter(0, ClapId::new(7), 0.25);
-        input.parameter(2, ClapId::new(7), 0.5);
-        input.parameter(2, ClapId::new(7), 0.75);
+        input.parameter(0, Target::without_cookie(ClapId::new(7)), 0.25);
+        input.parameter(2, Target::without_cookie(ClapId::new(7)), 0.5);
+        input.parameter(2, Target::without_cookie(ClapId::new(7)), 0.75);
         input.note(&Event::note_on(1, 0, 60, 127), NoteDialects::CLAP);
         input.note(&Event::note_off(1, 0, 60, 0), NoteDialects::CLAP);
         input.note(&Event::midi(2, [0xb0, 1, 64]), NoteDialects::MIDI);
@@ -714,7 +718,7 @@ mod tests {
         let change = plughost_core::NoteParameter::modulation(9, 3, 61, 0.5).with_note_id(4);
         let event = Event::new(5, EventData::NoteParameter(change)).on_port(1);
         assert!(!input.note(&event, NoteDialects::CLAP));
-        input.note_parameter(&event, ClapId::new(9), 0.25);
+        input.note_parameter(&event, Target::without_cookie(ClapId::new(9)), 0.25);
         let Some(CoreEventSpace::ParamMod(modulation)) = input.get(0).unwrap().as_core_event()
         else {
             panic!("expected a modulation");

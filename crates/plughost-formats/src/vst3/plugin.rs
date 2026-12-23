@@ -161,7 +161,7 @@ impl Plugin {
 
     /// Delivers edits that have not reached the processor yet, with a process call that carries
     /// no audio (`numSamples = 0`). The next block carries them again, for a plugin that reads no
-    /// edits from such a call.
+    /// edits from such a call. An unprepared plugin is activated for a call with one silent frame.
     ///
     /// # Errors
     ///
@@ -186,6 +186,26 @@ impl Plugin {
         }
         let engine = Arc::clone(&self.engine);
         self.audio.run(move || lock(&engine).flush(&parameters))
+    }
+
+    /// Delivers the edits no process call with audio has carried with one of a silent frame. A
+    /// realtime stream would sound it, so its next block takes them instead, unless none comes for
+    /// two of the longest ones.
+    fn deliver_edits_with_audio(&self) -> Result<(), Vst3Error> {
+        let parameters = self.parameter_cache();
+        let realtime = {
+            let mut engine = lock(&self.engine);
+            match &engine.prepared {
+                Some(prepared) => engine.restart_deferred.then_some(prepared.config),
+                None => return engine.flush_with_audio(&parameters),
+            }
+        };
+        if let Some(config) = realtime {
+            crate::audio_thread::wait_for_blocks(&config, || !self.handler.has_undelivered());
+        }
+        let engine = Arc::clone(&self.engine);
+        self.audio
+            .run(move || lock(&engine).flush_with_audio(&parameters))
     }
 
     /// The prepared plugin's timing, with the tail read again on this thread.

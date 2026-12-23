@@ -518,11 +518,12 @@ impl HostedPlugin for Plugin {
         Ok(value)
     }
 
-    /// Saves the component and controller state, after delivering pending edits to the processor.
+    /// Saves the component and controller state, after delivering pending edits to the processor
+    /// with a process call that carries audio, as some plugins read edits from no other.
     fn save_state(&mut self, purpose: plughost_core::StatePurpose) -> Result<PluginState, Error> {
         let kind = state_kind(purpose)?;
         let component = MemoryStream::from_bytes(&[], kind);
-        self.deliver_edits()?;
+        self.deliver_edits_with_audio()?;
         let instance = lock(&self.engine).handle()?;
         // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
         // across the call.

@@ -82,6 +82,37 @@ fn clap_flush_reports_native_gestures_dirty_and_parameter_rescans() {
 #[cfg(feature = "clap")]
 #[test]
 #[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
+fn clap_values_addressed_to_a_note_are_global_unless_the_parameter_takes_changes_per_note() {
+    /// The fixture's parameter that takes changes for the notes on a key.
+    const NOTE_LEVEL: u64 = 15;
+    let _serial = support::serial();
+    let mut plugin = plughost_formats::clap::Plugin::new(
+        &support::clap_entry(&variant("juce-events", "clap")),
+        &support::delay_variant("juce-events").clap_id(),
+        &HostIdentity::default(),
+    )
+    .unwrap();
+    for id in [0, NOTE_LEVEL] {
+        plugin.set_parameter(id, 0.25).unwrap();
+        plugin
+            .save_state(plughost_core::StatePurpose::Project)
+            .unwrap();
+        let events = plugin.take_parameter_events().events;
+        assert!(events.contains(&ParameterEvent::BeginEdit { id }), "{id}");
+        assert_eq!(
+            events.contains(&ParameterEvent::Value {
+                id,
+                normalized: 0.25
+            }),
+            id != NOTE_LEVEL,
+            "{id}"
+        );
+    }
+}
+
+#[cfg(feature = "clap")]
+#[test]
+#[ignore = "needs scripts/build-test-plugins.ps1 (or .sh)"]
 fn clap_native_edits_come_as_a_gesture_in_order() {
     let _serial = support::serial();
     let mut plugin = plughost_formats::clap::Plugin::new(

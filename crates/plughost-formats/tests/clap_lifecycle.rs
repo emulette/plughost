@@ -4,8 +4,8 @@
 mod support;
 
 use plughost_core::{
-    BlockContext, Events, FailureKind, HostIdentity, Layout, ParameterEvent, ProcessConfig,
-    SampleFormat, Support,
+    BlockContext, Events, FailureKind, HostIdentity, Layout, ParameterChange, ParameterEvent,
+    ProcessConfig, SampleFormat, Support,
 };
 use plughost_formats::clap::Plugin;
 use plughost_formats::{Error, HostedPlugin};
@@ -105,6 +105,53 @@ fn mpe_only_ports_advertise_note_input_and_output() {
     assert_eq!(caps.note_output, Support::Supported);
 }
 
+#[test]
+#[ignore = "needs juce-events CLAP fixture"]
+fn parameter_events_carry_the_cookie_the_plugin_last_gave() {
+    const GAIN: u64 = 0;
+    const RANGE: u64 = 1;
+    let mut plugin = plugin("juce-events");
+    // Reading a value flushes the edits, on the main thread while inactive.
+    plugin.set_parameter(GAIN, 0.25).unwrap();
+    assert_eq!(value(&mut plugin, GAIN), 0.25);
+    // Changing the range rescans every parameter, which ends the cookies given before.
+    plugin.set_parameter(RANGE, 1.0).unwrap();
+    assert_eq!(value(&mut plugin, RANGE), 1.0);
+    plugin.set_parameter(GAIN, 0.5).unwrap();
+    assert_eq!(value(&mut plugin, GAIN), 0.5);
+    prepare(&mut plugin);
+    // While active, on the audio thread.
+    plugin.set_parameter(GAIN, 0.75).unwrap();
+    assert_eq!(value(&mut plugin, GAIN), 0.75);
+
+    let input = [1.0f32; 512];
+    let mut last = |edit: Option<f64>, changes: &[ParameterChange]| {
+        if let Some(edit) = edit {
+            plugin.set_parameter(GAIN, edit).unwrap();
+        }
+        let (mut left, mut right) = ([0.0; 512], [0.0; 512]);
+        plugin
+            .processor()
+            .process_audio_f32(
+                &BlockContext::new(512),
+                &[&input, &input],
+                &mut [&mut left, &mut right],
+                changes,
+                &Events::new(),
+                &mut Events::for_block(),
+            )
+            .unwrap();
+        left[511]
+    };
+    // The gain's plain range is 0 to 2 now, and the last sample is past the latency.
+    assert_eq!(last(Some(0.25), &[]), 0.5);
+    assert_eq!(last(None, &[ParameterChange::new(GAIN, 0, 0.5)]), 1.0);
+    assert_eq!(
+        last(None, &[ParameterChange::modulation(GAIN, 0, 0.25)]),
+        1.5
+    );
+}
+
 /// Whether the plugin reported taking an edit of `id`: the delay fixture reports every gain edit
 /// it receives back as its own gesture.
 fn took_edit(plugin: &mut Plugin, id: u64) -> bool {
@@ -146,6 +193,46 @@ fn an_active_plugin_without_blocks_takes_a_host_edit_from_idle() {
             "no idle passed the edit on"
         );
     }
+}
+
+#[test]
+#[ignore = "needs skip-empty-blocks CLAP fixture"]
+fn an_edit_the_plugin_ignores_in_a_flush_reaches_it_with_audio() {
+    // Reading the timing or the values flushes the edit, which this plugin takes with audio alone.
+    let mut processed = plugin("skip-empty-blocks");
+    processed.set_parameter(0, 0.25).unwrap();
+    prepare(&mut processed);
+    processed.timing().unwrap();
+    assert_eq!(value(&mut processed, 0), 1.0);
+    for channel in process(&mut processed).unwrap() {
+        assert_eq!(&channel[480..], &[0.25; 32]);
+    }
+
+    let mut saved = plugin("skip-empty-blocks");
+    prepare(&mut saved);
+    saved.set_parameter(0, 0.25).unwrap();
+    saved.timing().unwrap();
+    let state = saved
+        .save_state(plughost_core::StatePurpose::Project)
+        .unwrap();
+    let mut restored = plugin("skip-empty-blocks");
+    restored
+        .restore_state(&state, plughost_core::StatePurpose::Project)
+        .unwrap();
+    assert_eq!(value(&mut restored, 0), 0.25);
+}
+
+#[test]
+#[ignore = "needs delay CLAP fixture"]
+fn an_edit_the_plugin_takes_in_a_flush_is_not_sent_again() {
+    // Sent again, it would undo what the user changed in the plugin's editor since.
+    let mut plugin = plugin("delay");
+    prepare(&mut plugin);
+    plugin.set_parameter(0, 0.25).unwrap();
+    assert_eq!(value(&mut plugin, 0), 0.25);
+    assert!(took_edit(&mut plugin, 0));
+    process(&mut plugin).unwrap();
+    assert!(!took_edit(&mut plugin, 0));
 }
 
 #[test]

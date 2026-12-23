@@ -379,6 +379,14 @@ pub trait HostedPlugin: sealed::Sealed {
     fn parameter_to_normalized(&mut self, id: u64, plain: f64) -> Result<f64, Error>;
     /// Saves the state, after pending edits reach the processor.
     ///
+    /// Some plugins take edits only with audio. When edits that no block has carried are waiting, a
+    /// VST3 plugin therefore processes one silent frame first, whose output is dropped and which
+    /// moves its tails and modulation by that frame, and so does a prepared CLAP plugin that
+    /// ignored them in `params.flush`. While restarts are deferred, as for a realtime stream
+    /// ([`BlockProcessor::defer_restart`]), this waits up to two of the longest blocks for a block
+    /// to bring them instead. A CLAP plugin that ignores them has them in its state only once it is
+    /// prepared.
+    ///
     /// # Errors
     ///
     /// Fails with `FailureKind::Unsupported` for a plugin that cannot save its state, and when

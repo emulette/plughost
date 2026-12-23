@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+### Fixed
+
+- CLAP: a value the user changes in the editor of a plugin built on DPF or clap-juce-extensions arrives as `ParameterEvent::Value`, where only its `BeginEdit` and `EndEdit` did.
+- VST3: a state saved after a parameter changed while no audio is processed holds the change in plugins that ignore changes sent without audio, such as those built on DPF and the LSP plugins, and preparing the chain again keeps it.
+- CLAP: a parameter changed while no audio is processed takes effect, and is in a state saved from the prepared plugin, in plugins that ignore `params.flush`, such as Odin2 and OB-Xf, where the change was lost.
+- CLAP: parameter events carry the plugin's cookie, so that plugins built on older versions of clap-juce-extensions, such as Odin2, take automation, where they crashed.
+
 ## [0.6.1] - 2026-12-22
 
 ### Fixed

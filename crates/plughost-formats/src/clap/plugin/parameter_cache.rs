@@ -4,22 +4,67 @@
 use std::collections::HashMap;
 
 use clack_extensions::params::{ParamInfoBuffer, ParamInfoFlags, PluginParams};
+use clack_host::events::Pckn;
+use clack_host::events::event_types::{ParamModEvent, ParamValueEvent};
 use clack_host::prelude::{ClapId, PluginMainThreadHandle};
+use clack_host::utils::Cookie;
 use plughost_core::{NoteScope, ParameterFlags, ParameterInfo};
 
 /// More parameters than a plugin has. A plugin that reports more has only the first ones read,
 /// so that its count bounds neither the host's memory nor its time.
 pub(super) const MAX_PARAMETERS: u32 = 1 << 16;
 
+/// What an event names the parameter it changes by: its ID, and the cookie the plugin gave with it,
+/// which spares the plugin a lookup. Plugins must take an event without the cookie, but those built
+/// on clap-juce-extensions before 2023 crash on one.
+#[derive(Clone, Copy)]
+pub(super) struct Target {
+    id: ClapId,
+    cookie: Cookie,
+}
+
+impl Target {
+    pub(super) fn without_cookie(id: ClapId) -> Target {
+        Target {
+            id,
+            cookie: Cookie::empty(),
+        }
+    }
+
+    /// The event that sets the parameter to `plain` for the notes `pckn` names.
+    pub(super) fn value(self, time: u32, pckn: Pckn, plain: f64) -> ParamValueEvent {
+        // SAFETY: the cookie is the parameter's current one. The plugin ends it only as it is
+        // destroyed or with a rescan of `ALL`, which CLAP allows only while it is inactive, and the
+        // list is read again after a rescan before an inactive plugin gets events and as it
+        // activates.
+        unsafe { ParamValueEvent::new(time, self.id, pckn, plain).with_cookie(self.cookie) }
+    }
+
+    /// The event that modulates the parameter by `amount`, in plain units, for the notes `pckn`
+    /// names.
+    pub(super) fn modulation(self, time: u32, pckn: Pckn, amount: f64) -> ParamModEvent {
+        // SAFETY: as in `value`.
+        unsafe { ParamModEvent::new(time, self.id, pckn, amount).with_cookie(self.cookie) }
+    }
+}
+
 pub(super) struct Parameter {
     pub info: ParameterInfo,
     pub native: ClapId,
+    cookie: Cookie,
     pub min: f64,
     pub max: f64,
     pub module: String,
 }
 
 impl Parameter {
+    pub(super) fn target(&self) -> Target {
+        Target {
+            id: self.native,
+            cookie: self.cookie,
+        }
+    }
+
     /// The plain value for a normalized one, or `None` when the plugin's range is not finite.
     /// Stepped parameters take whole values.
     pub(super) fn plain(&self, normalized: f64) -> Option<f64> {
@@ -123,6 +168,7 @@ impl ParameterCache {
                         parameter_info
                     },
                     native: info.id,
+                    cookie: info.cookie,
                     min: info.min_value,
                     max: info.max_value,
                     module: String::from_utf8_lossy(info.module).into_owned(),
@@ -141,6 +187,15 @@ impl ParameterCache {
 
     pub(super) fn get(&self, id: u64) -> Option<&Parameter> {
         self.index.get(&id).map(|&index| &self.parameters[index])
+    }
+
+    /// The target of the parameter with native ID `id`, without a cookie for one the list lacks;
+    /// `None` for an ID CLAP reserves.
+    pub(super) fn target(&self, id: u32) -> Option<Target> {
+        match self.get(u64::from(id)) {
+            Some(parameter) => Some(parameter.target()),
+            None => ClapId::from_raw(id).map(Target::without_cookie),
+        }
     }
 
     pub(super) fn iter(&self) -> impl Iterator<Item = &Parameter> {

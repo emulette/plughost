@@ -1177,6 +1177,90 @@ fn an_edit_sent_without_audio_reaches_a_plugin_that_reads_edits_only_with_audio(
 
 #[test]
 #[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_saved_state_has_the_edits_a_plugin_reads_only_with_audio() {
+    let _serial = support::serial();
+    let input = signal(4800, |v| v as f32);
+    for (prepared, flushed) in [(false, false), (true, false), (true, true)] {
+        let mut edited = plugin("plughost-test-skip-empty-blocks");
+        if prepared {
+            edited
+                .prepare(&config(48_000.0, SampleFormat::F32))
+                .unwrap();
+        }
+        edited.set_parameter(0, 0.25).unwrap();
+        // Reading the timing sends the edit without audio first.
+        if flushed {
+            edited.timing().unwrap();
+        }
+        let state = edited
+            .save_state(plughost_core::StatePurpose::Project)
+            .unwrap();
+        let mut restored = plugin("plughost-test-skip-empty-blocks");
+        restored
+            .restore_state(&state, plughost_core::StatePurpose::Project)
+            .unwrap();
+        restored
+            .prepare(&config(48_000.0, SampleFormat::F32))
+            .unwrap();
+        let output = run(&mut restored, &input);
+        assert!(
+            max_difference(&output, &input, 0.25) < 1e-6,
+            "prepared: {prepared}, flushed: {flushed}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn saving_during_a_realtime_stream_leaves_no_gap_in_it() {
+    let _serial = support::serial();
+    let mut edited = plugin("plughost-test-skip-empty-blocks");
+    // Saving waits for blocks as long as two of the longest take, far longer than they are apart.
+    let mut longest = config(48_000.0, SampleFormat::F32);
+    longest.max_block_size = 480_000;
+    edited.prepare(&longest).unwrap();
+    let processor = edited.processor();
+    // A realtime stream goes on while a restart request waits.
+    processor.defer_restart(true);
+    let running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let keep_running = std::sync::Arc::clone(&running);
+    let stream = std::thread::spawn(move || {
+        let input = [1.0f32; 64];
+        let mut heard = Vec::new();
+        while keep_running.load(std::sync::atomic::Ordering::Relaxed) {
+            let (mut left, mut right) = ([0.0f32; 64], [0.0f32; 64]);
+            processor
+                .process_audio_f32(
+                    &plughost_core::BlockContext::new(64),
+                    &[&input, &input],
+                    &mut [&mut left, &mut right],
+                    &[],
+                    &Events::new(),
+                    &mut Events::for_block(),
+                )
+                .unwrap();
+            heard.extend_from_slice(&left);
+        }
+        heard
+    });
+    for gain in [0.25, 0.5, 0.25, 0.5] {
+        edited.set_parameter(0, gain).unwrap();
+        edited
+            .save_state(plughost_core::StatePurpose::Project)
+            .unwrap();
+    }
+    running.store(false, std::sync::atomic::Ordering::Relaxed);
+    let heard = stream.join().unwrap();
+    assert!(
+        heard
+            .iter()
+            .skip(TEST_DELAY_LATENCY as usize)
+            .all(|&sample| sample > 0.0)
+    );
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
 fn owning_thread_avoids_forbidden_queries_during_processing() {
     /// The thread-check fixture counts here the bus, sample size and tail queries it took while
     /// in `process`.

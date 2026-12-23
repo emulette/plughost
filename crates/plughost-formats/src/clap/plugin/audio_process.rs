@@ -1,6 +1,21 @@
 use clack_host::process::ProcessStatus;
 
 use super::*;
+
+impl Prepared {
+    /// The input and output channels of a block: explicit bus preparation flattens every active
+    /// port, main-bus preparation uses the main ports.
+    pub(super) fn block_channels(&self) -> (usize, usize) {
+        if self.audio_config.is_some() {
+            return self.buffers.active_channels();
+        }
+        (
+            self.main_input.map_or(0, |i| self.inputs[i]),
+            self.main_output.map_or(0, |i| self.outputs[i]),
+        )
+    }
+}
+
 impl Processor {
     pub(super) fn process_audio_impl<S: plughost_core::Sample>(
         &self,
@@ -55,20 +70,11 @@ impl Processor {
         )
         .map_err(ClapError::Input)?;
         let frames = context.frames;
-        // Explicit bus preparation flattens every active port; main-bus preparation uses main ports.
         let all_buses = prepared.audio_config.is_some();
-        let (main_inputs, main_outputs) = if all_buses {
-            prepared.buffers.active_channels()
-        } else {
-            (
-                prepared.main_input.map_or(0, |i| prepared.inputs[i]),
-                prepared.main_output.map_or(0, |i| prepared.outputs[i]),
-            )
-        };
         if !plughost_core::internal::buffers_fit(
             input,
             output,
-            (main_inputs, main_outputs),
+            prepared.block_channels(),
             frames,
             prepared.config.max_block_size,
         ) {
@@ -98,7 +104,7 @@ impl Processor {
             .ok_or(ClapError::ParameterResult)?;
             prepared.automation.push((
                 change.offset as u32,
-                parameter.native,
+                parameter.target(),
                 plain,
                 change.modulation,
             ));
@@ -127,18 +133,18 @@ impl Processor {
         let (woken, edits) = started.access_shared_handler(|shared| {
             let flush = shared.flush_requested.swap(false, Ordering::Relaxed);
             let process = shared.process_requested.swap(false, Ordering::Relaxed);
-            let edits = shared.copy_pending(|id, value| {
-                if let Some(id) = ClapId::from_raw(id) {
-                    input_events_buffer.parameter(0, id, value);
+            let edits = shared.copy_edits(|id, value| {
+                if let Some(target) = prepared.parameters.target(id) {
+                    input_events_buffer.parameter(0, target, value);
                 }
             });
             (flush || process, edits)
         });
-        for &(offset, id, value, modulation) in &prepared.automation {
+        for &(offset, target, value, modulation) in &prepared.automation {
             if modulation {
-                input_events_buffer.modulation(offset, id, value);
+                input_events_buffer.modulation(offset, target, value);
             } else {
-                input_events_buffer.parameter(offset, id, value);
+                input_events_buffer.parameter(offset, target, value);
             }
         }
         let (mut undelivered_system, mut undelivered_ump) = (0, 0);
@@ -193,7 +199,7 @@ impl Processor {
                     parameter.plain(value)
                 }
                 .ok_or(ClapError::ParameterResult)?;
-                input_events_buffer.note_parameter(&event, parameter.native, plain);
+                input_events_buffer.note_parameter(&event, parameter.target(), plain);
                 continue;
             }
             if converted {

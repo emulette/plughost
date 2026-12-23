@@ -73,6 +73,8 @@ const UNKEPT: ClapId = ClapId::new(15);
 /// The `late-state` variant's choice, of [`CHOICES`], that its state keeps, after its levels.
 const KEPT: ClapId = ClapId::new(15 + UNKEPT_LEVELS);
 const UNKEPT_LEVELS: u32 = 6;
+/// The `juce-events` variant's level, which takes changes for the notes on a key.
+const NOTE_LEVEL: ClapId = ClapId::new(15);
 static VALUE_READS_SEEN: AtomicU64 = AtomicU64::new(0);
 
 /// The `timers` variant's report of calls for a removed timer.
@@ -187,6 +189,8 @@ impl DefaultPluginFactory for TestPlugin {
             late: std::array::from_fn(|_| AtomicU64::new(0)),
             held: Mutex::default(),
             gain_max: AtomicU64::new(1.0f64.to_bits()),
+            note_level: AtomicU64::new(0),
+            cookies: AtomicU32::new(1),
             latency: AtomicU32::new(0),
             editor_focus: Arc::new(AtomicU32::new(0)),
             refused_sizes: AtomicU32::new(0),
@@ -254,6 +258,10 @@ pub(crate) struct Shared {
     clock: AtomicU64,
     /// The upper end of the gain's range: 1, or 2 once the range parameter is set.
     gain_max: AtomicU64,
+    /// The `juce-events` variant's [`NOTE_LEVEL`].
+    note_level: AtomicU64,
+    /// Which cookies the `juce-events` variant gives: `params.rescan` with `ALL` ends the last ones.
+    cookies: AtomicU32,
     /// The delay at the active sample rate, set on activation.
     latency: AtomicU32,
     /// What the `editor` variant's editor received, reported as `editor::FOCUS`.
@@ -337,8 +345,37 @@ impl Shared {
         f64::from_bits(self.gain_max.load(Ordering::Relaxed))
     }
 
+    /// The cookie of parameter `id`, which only the `juce-events` variant gives.
+    fn cookie(&self, id: ClapId) -> Cookie {
+        if variant() != Variant::JuceEvents {
+            return Cookie::empty();
+        }
+        let cookies = self.cookies.load(Ordering::Relaxed) as usize;
+        Cookie::from_raw(std::ptr::without_provenance_mut(
+            (cookies << 8) + id.get() as usize,
+        ))
+    }
+
+    /// Whether the plugin finds the parameter `event` changes: the `juce-events` variant does by
+    /// its cookie alone.
+    fn finds(&self, event: &UnknownEvent) -> bool {
+        let (id, cookie) = match event.as_core_event() {
+            Some(CoreEventSpace::ParamValue(change)) => (change.param_id(), change.cookie()),
+            Some(CoreEventSpace::ParamMod(change)) => (change.param_id(), change.cookie()),
+            _ => return true,
+        };
+        variant() != Variant::JuceEvents || id.is_some_and(|id| cookie == self.cookie(id))
+    }
+
     fn apply(&self, events: &InputEvents) {
-        for event in events {
+        for event in events.iter().filter(|event| self.finds(event)) {
+            if let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event()
+                && variant() == Variant::JuceEvents
+                && change.param_id() == Some(NOTE_LEVEL)
+            {
+                self.note_level
+                    .store(change.value().to_bits(), Ordering::Relaxed);
+            }
             if let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event()
                 && change.param_id() == Some(ClapId::new(7))
             {
@@ -475,7 +512,11 @@ impl PluginMainThreadParams for MainThread<'_> {
         self.check("params.count");
         15 + u32::from(matches!(
             variant(),
-            Variant::Editor | Variant::Timers | Variant::FlushRequest | Variant::ThreadCheck
+            Variant::Editor
+                | Variant::Timers
+                | Variant::FlushRequest
+                | Variant::ThreadCheck
+                | Variant::JuceEvents
         )) + 27 * u32::from(variant() == Variant::Editor)
             + 3 * u32::from(variant() == Variant::Timers)
             + 5 * u32::from(variant() == Variant::ThreadCheck)
@@ -504,6 +545,16 @@ impl PluginMainThreadParams for MainThread<'_> {
                 module: b"",
                 min_value: 0.0,
                 max_value: (CHOICES.len() - 1) as f64,
+                default_value: 0.0,
+            }),
+            15 if variant() == Variant::JuceEvents => info.set(&ParamInfo {
+                id: NOTE_LEVEL,
+                flags: ParamInfoFlags::IS_AUTOMATABLE | ParamInfoFlags::IS_AUTOMATABLE_PER_KEY,
+                cookie: self.shared.cookie(NOTE_LEVEL),
+                name: b"Note level",
+                module: b"",
+                min_value: 0.0,
+                max_value: 1.0,
                 default_value: 0.0,
             }),
             15 if variant() == Variant::Meters => info.set(&ParamInfo {
@@ -698,12 +749,12 @@ impl PluginMainThreadParams for MainThread<'_> {
             }),
             0 => info.set(&ParamInfo {
                 id: GAIN,
-                flags: if variant() == Variant::Modulation {
+                flags: if matches!(variant(), Variant::Modulation | Variant::JuceEvents) {
                     ParamInfoFlags::IS_AUTOMATABLE | ParamInfoFlags::IS_MODULATABLE
                 } else {
                     ParamInfoFlags::IS_AUTOMATABLE
                 },
-                cookie: Cookie::empty(),
+                cookie: self.shared.cookie(GAIN),
                 name: b"Gain",
                 module: b"Effects/Delay",
                 min_value: 0.0,
@@ -713,7 +764,7 @@ impl PluginMainThreadParams for MainThread<'_> {
             1 => info.set(&ParamInfo {
                 id: RANGE,
                 flags: ParamInfoFlags::IS_STEPPED | ParamInfoFlags::IS_ENUM,
-                cookie: Cookie::empty(),
+                cookie: self.shared.cookie(RANGE),
                 name: b"Gain Range",
                 module: b"",
                 min_value: 0.0,
@@ -809,6 +860,11 @@ impl PluginMainThreadParams for MainThread<'_> {
                 }
                 _ => {}
             }
+        }
+        if id == NOTE_LEVEL && variant() == Variant::JuceEvents {
+            return Some(f64::from_bits(
+                self.shared.note_level.load(Ordering::Relaxed),
+            ));
         }
         if id.get() == 15 && variant() == Variant::ThreadCheck {
             return Some(f64::from(self.shared.tail_reads.load(Ordering::Relaxed)));
@@ -946,8 +1002,11 @@ impl PluginMainThreadParams for MainThread<'_> {
     /// Runs while inactive, when a range change is allowed.
     fn flush(&self, input: &InputEvents, output: &mut OutputEvents) {
         self.check("params.flush (inactive)");
+        if variant() == Variant::SkipEmptyBlocks {
+            return;
+        }
         self.shared.apply(input);
-        report_edits(input, output);
+        report_edits(self.shared, input, output);
         if variant() == Variant::Semantics && !input.is_empty() {
             crate::remote_controls::loaded(self);
         }
@@ -958,7 +1017,7 @@ impl PluginMainThreadParams for MainThread<'_> {
         {
             state.mark_dirty(&self.host);
         }
-        for event in input {
+        for event in input.iter().filter(|event| self.shared.finds(event)) {
             #[cfg(target_os = "macos")]
             if let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event()
                 && change.param_id() == Some(EDITOR_WINDOW)
@@ -978,6 +1037,7 @@ impl PluginMainThreadParams for MainThread<'_> {
             {
                 let max: f64 = if change.value() >= 0.5 { 2.0 } else { 1.0 };
                 self.shared.gain_max.store(max.to_bits(), Ordering::Relaxed);
+                self.shared.cookies.fetch_add(1, Ordering::Relaxed);
                 if let Some(params) = &self.params {
                     params.rescan(&self.host, ParamRescanFlags::ALL);
                 }
@@ -1239,7 +1299,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
         }
         let mut gain = self.shared.gain();
         let mut gains = vec![(gain + self.modulation) as f32; count as usize];
-        for event in events.input {
+        for event in events.input.iter().filter(|event| self.shared.finds(event)) {
             if let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event()
                 && change.param_id() == Some(GAIN)
             {
@@ -1248,7 +1308,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                 gains[from..].fill((gain + self.modulation) as f32);
             }
             if let Some(CoreEventSpace::ParamMod(modulation)) = event.as_core_event()
-                && variant() == Variant::Modulation
+                && matches!(variant(), Variant::Modulation | Variant::JuceEvents)
                 && modulation.param_id() == Some(GAIN)
             {
                 self.modulation = modulation.amount();
@@ -1260,7 +1320,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
             gains.iter_mut().for_each(|gain| *gain *= share);
         }
         self.shared.apply(events.input);
-        report_edits(events.input, events.output);
+        report_edits(self.shared, events.input, events.output);
         self.apply_timing(events.input, false);
         if variant() == Variant::Meters {
             let level = (self.shared.clock.load(Ordering::Relaxed) % 1000) as f64 / 1000.0;
@@ -1466,24 +1526,41 @@ impl PluginAudioProcessorParams for Processor<'_> {
     fn flush(&mut self, input: &InputEvents, output: &mut OutputEvents) {
         self.check("params.flush (active)");
         self.shared.flush_calls.fetch_add(1, Ordering::Relaxed);
+        if variant() == Variant::SkipEmptyBlocks {
+            return;
+        }
         self.shared.apply(input);
-        report_edits(input, output);
+        report_edits(self.shared, input, output);
         self.apply_timing(input, true);
     }
 }
 
-/// This fixture reports each gain edit as a native plugin gesture to exercise host delivery.
-fn report_edits(input: &InputEvents, output: &mut OutputEvents) {
-    use clack_plugin::events::event_types::{ParamGestureBeginEvent, ParamGestureEndEvent};
-    for event in input {
-        if let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event()
-            && change.param_id() == Some(GAIN)
-        {
-            let time = change.header().time();
-            let _ = output.try_push(ParamGestureBeginEvent::new(time, GAIN));
-            let _ = output.try_push(change);
-            let _ = output.try_push(ParamGestureEndEvent::new(time, GAIN));
-        }
+/// This fixture reports each gain edit as a native plugin gesture to exercise host delivery, and
+/// its `juce-events` variant each edit of its note level too.
+fn report_edits(shared: &Shared, input: &InputEvents, output: &mut OutputEvents) {
+    use clack_plugin::events::event_types::{
+        ParamGestureBeginEvent, ParamGestureEndEvent, ParamValueEvent,
+    };
+    for event in input.iter().filter(|event| shared.finds(event)) {
+        let Some(CoreEventSpace::ParamValue(change)) = event.as_core_event() else {
+            continue;
+        };
+        let juce = variant() == Variant::JuceEvents;
+        let Some(id) = change
+            .param_id()
+            .filter(|&id| id == GAIN || (juce && id == NOTE_LEVEL))
+        else {
+            continue;
+        };
+        let time = change.header().time();
+        let pckn = if juce {
+            clack_plugin::events::Pckn::new(0u16, 0u16, 0u16, 0u32)
+        } else {
+            change.pckn()
+        };
+        let _ = output.try_push(ParamGestureBeginEvent::new(time, id));
+        let _ = output.try_push(ParamValueEvent::new(time, id, pckn, change.value()));
+        let _ = output.try_push(ParamGestureEndEvent::new(time, id));
     }
 }
 

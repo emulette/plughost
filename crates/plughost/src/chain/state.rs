@@ -179,6 +179,12 @@ impl Chain {
 
     /// Saves the state of the plugin in `slot`, after its pending edits reach the processor.
     ///
+    /// Some plugins take edits only with audio. When edits that no block has carried are waiting, a
+    /// VST3 plugin therefore processes one silent frame first, whose output is dropped and which
+    /// moves its tails and modulation by that frame, and so does a prepared CLAP plugin that
+    /// ignored them without audio. Under a running realtime endpoint the next quantum brings them
+    /// instead. A CLAP plugin that ignores them has them in its state only once it is prepared.
+    ///
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or input it rejects,

@@ -52,10 +52,6 @@ impl clack_host::events::io::OutputEventBuffer for ParameterOutput<'_> {
         let queue = self.queue;
         let notification = match core_event(event) {
             Some(CoreEventSpace::ParamValue(value)) => {
-                // Per-note expression is not the global parameter value exposed by this API.
-                if !value.pckn().matches_all() {
-                    return Ok(());
-                }
                 let Some(id) = value.param_id().map(|id| u64::from(id.get())) else {
                     return Ok(());
                 };
@@ -63,6 +59,12 @@ impl clack_host::events::io::OutputEventBuffer for ParameterOutput<'_> {
                     queue.record_from_processing(ParameterEvent::ValuesChanged);
                     return Ok(());
                 };
+                // The value of some notes is not the parameter's, which this API gives. Only a
+                // parameter that takes changes per note has one: plugins built on DPF and on
+                // clap-juce-extensions address every value to port, channel, key and note ID 0.
+                if !value.pckn().matches_all() && parameter.info.flags.note_automation.any() {
+                    return Ok(());
+                }
                 // A value past the range by more than rounding is not one of the parameter's:
                 // the application reads the values again.
                 let Some(normalized) = parameter.reported(value.value()) else {

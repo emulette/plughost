@@ -325,16 +325,13 @@ impl HostedPlugin for Plugin {
             );
         }
         let plain = parameter.plain(value).ok_or(ClapError::ParameterResult)?;
-        let mut pending = self
+        let before = self.native_value(parameter.native);
+        if !self
             .shared()
-            .pending
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        if pending.len() == plughost_core::MAX_BLOCK_EVENTS {
+            .queue_edit(parameter.native.get(), plain, before)
+        {
             return Err(ClapError::Input(plughost_core::InputError::EventCapacity).into());
         }
-        pending.push((parameter.native.get(), plain));
-        drop(pending);
         // An inactive plugin gets no blocks; its editor shows the edit once it is flushed.
         if lock(&self.engine).processor.is_none() {
             self.flush();
@@ -399,6 +396,7 @@ impl HostedPlugin for Plugin {
         }
         let context_type = state_context(purpose)?;
         self.flush();
+        self.process_ignored_edits()?;
         let state = self
             .shared()
             .extensions()
@@ -431,7 +429,7 @@ impl HostedPlugin for Plugin {
         if state.id() != &self.info.id {
             return Err(ClapError::StateMismatch.into());
         }
-        self.shared().take_pending(|_, _| {});
+        self.shared().drop_edits();
         let extension = self
             .shared()
             .extensions()
@@ -582,6 +580,7 @@ impl HostedPlugin for Plugin {
         }
         #[cfg(target_os = "linux")]
         self.serve_descriptors();
+        self.settle_flushed();
         // An active plugin takes host edits with the next block. When blocks stopped coming,
         // edits that waited at least two of the longest blocks with none are flushed; blocks that
         // come, as realtime ones do, take them.

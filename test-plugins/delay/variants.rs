@@ -113,8 +113,14 @@ pub(crate) enum Variant {
     /// those a host edits.
     LateState,
     /// Makes the VST3 side succeed at a process call without audio before it reads the call's
-    /// parameter changes, as plugins built on DPF and the LSP plugins do.
+    /// parameter changes, as plugins built on DPF and the LSP plugins do. The CLAP side reads none
+    /// from `params.flush`, as Odin2 and OB-Xf do not.
     SkipEmptyBlocks,
+    /// Makes the CLAP side treat parameter events as plugins built on clap-juce-extensions do: it
+    /// finds the parameter an event changes by the cookie it last gave for it, and reports values
+    /// with port, channel, key and note ID 0. Those plugins crash without the cookie; this one
+    /// ignores the event.
+    JuceEvents,
 }
 
 /// The formats in which the build scripts make a variant's bundles.
@@ -129,7 +135,7 @@ pub(crate) enum Bundles {
 /// variant. The build scripts copy the binary under each module name in its formats, read from this
 /// table: keep each name a string literal on a line of its own, and its formats on the line after
 /// its plugin name.
-pub(crate) const VARIANTS: [(Variant, &str, u32, &str, Bundles); 50] = [
+pub(crate) const VARIANTS: [(Variant, &str, u32, &str, Bundles); 51] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -479,6 +485,13 @@ pub(crate) const VARIANTS: [(Variant, &str, u32, &str, Bundles); 50] = [
         0x7900003D,
         "plughost test skip empty blocks",
         Bundles::Vst3AndClap,
+    ),
+    (
+        Variant::JuceEvents,
+        "plughost-test-juce-events",
+        0x7900003E,
+        "plughost test juce events",
+        Bundles::Clap,
     ),
 ];
 
