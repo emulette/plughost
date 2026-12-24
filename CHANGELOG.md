@@ -41,13 +41,13 @@ Upgrading from 0.5.2:
 
 ### Changed
 
-- A helper must be built from the same plughost version as the application, patch releases included, and `Error::ProtocolVersion`'s `application` and `helper` are those versions as strings rather than protocol numbers; a helper of 0.5 or earlier fails the handshake with `Error::Protocol`.
+- A helper must be built from the same plughost version as the application, patch releases included, and `Error::ProtocolVersion`'s `application` and `helper` are those versions as strings rather than protocol numbers; a helper of 0.5.1 or 0.5.2 fails the handshake with `Error::Protocol`, and an earlier one, which takes other arguments, ends before it and is reported as `Error::Crashed`.
 - `render_wav`, and with it `plughost render` of an audio file, plays the transport at 120 quarter notes a minute in 4/4, as `render_files` does without a MIDI file, where the plugin got no transport.
 - `plughost-remote-receiver`'s `idleEndsAt` is the time the sender last told, in `hello` and now in each `pong` (wire protocol 2), so other viewers' input and the management API's changes move it; update the sender and the receiver together.
 - `plughost-remote-receiver` reads each server message by its `t` without checking it against the schema, as the sender of its release sends only messages its types hold, and leaves a kind it does not know; it no longer has `zod` as a peer dependency, which an application may drop.
 - `plughost_formats::au::bundle_classes` is an `unsafe fn` with a `# Safety` section, as `vst3::Module::load` and `clap::Entry::load` are, since it loads the bundle's code: call it in an `unsafe` block that states why the bundle may run in the process.
 - `plughost_remote_sender::SenderError::HttpClient` holds a `Box<dyn std::error::Error + Send + Sync>` rather than a `reqwest::Error`, so that the HTTP client's version is not part of the API: downcast it where you need the `reqwest::Error`.
-- `plughost params`, `state`, `preset`, `analyze`, `render` and `screenshot`, and the MCP `open` tool, no longer bring the helper to the front as they open a plugin, so an agent's calls take no focus: a plugin that waits for an answer to a dialog, such as a license check, fails them after 30 seconds, and `plughost edit` opens it for someone to answer.
+- `plughost params`, `state`, `preset`, `analyze`, `render` and `screenshot`, and the MCP `open` tool, no longer bring the helper to the front as they open a plugin, so an agent's calls take no focus: a plugin that waits for an answer to a dialog, such as a license check, fails them, after 30 seconds without progress as a target and after 5 minutes in a chain definition or a render job, and `plughost edit` opens it for someone to answer.
 - The MCP `edit` tool opens the editor in front without taking the keyboard focus.
 - `ScanAction` is `#[non_exhaustive]`, as plughost's other public enums are: a `match` on it outside plughost needs a `_` arm.
 

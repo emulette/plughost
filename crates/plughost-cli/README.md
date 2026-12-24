@@ -396,26 +396,28 @@ plughost list [--folder <dir>]... [--cache <file>] [--json]
 ```
 
 `scan` looks for VST3 and CLAP bundles, and `.component` bundles on macOS, in the platform's
-standard VST3 and CLAP folders and those in `CLAP_PATH`, or in the `--folder`s given, and loads
-each new or changed bundle in a helper to learn its classes; on macOS it also lists the Audio
-Units in the system registry, which holds the installed ones. It keeps what it found in the scan
-cache, `plughost/scan-cache.json` in the platform's cache folder (`%LOCALAPPDATA%` on Windows,
-`~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or else `~/.cache` on Linux) or the `--cache` file,
-and an unchanged bundle is not loaded again. A bundle that fails to scan twice in a row is skipped
-until it changes, and so is one whose scan stops responding for 30 seconds, at once: such a plugin
-usually waits for someone to answer a dialog, as a license check does. `check` loads it all the
-same. `list` lists the classes the cache and the bundles' metadata name without loading any plugin
-code; a bundle whose classes are known only by loading it is listed as not inspected until `scan`
-loads it.
+standard VST3 and CLAP folders and those in `CLAP_PATH`, and on Linux in `VST3_PATH`, or in the
+`--folder`s given, and loads each new or changed bundle in a helper to learn its classes; on macOS
+it also lists the Audio Units in the system registry, which holds the installed ones. It keeps what
+it found in the scan cache, `plughost/scan-cache.json` in the platform's cache folder
+(`%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or else `~/.cache` on
+Linux) or the `--cache` file, and an unchanged bundle is not loaded again. A bundle that fails to
+scan twice in a row is skipped until it changes, and so is one whose scan stops responding for 30
+seconds, at once: such a plugin usually waits for someone to answer a dialog, as a license check
+does. `check` loads it all the same. Answering the dialog in `edit` does not have later scans load
+it, as `edit` does not use the scan cache: delete the cache file, or scan with another `--cache`.
+`list` lists the classes the cache and the bundles' metadata name without loading any plugin code; a
+bundle whose classes are known only by loading it is listed as not inspected until `scan` loads it.
 
-The commands that take a bundle as their target scan it in a helper of their own, without the
-scan cache. `edit`'s and `run`'s helper comes to the front, for someone to answer a dialog the
-plugin shows, such as a license check, and they wait up to 24 hours for it. The other commands'
-helper, and that of `mcp`'s `open`, stays in the background and takes no focus, and the scan fails
-when it goes 30 seconds, or `check`'s `--timeout`, without progress: open such a plugin with `edit`
-once and answer it there. An `au:` target is looked
-up in the system's Audio Unit registry, which fails as a scan does after 30 seconds, or `check`'s
-`--timeout`, without progress.
+The commands that take a bundle as their target scan it in a helper of their own, without the scan
+cache. `edit`'s and `run`'s helper comes to the front, for someone to answer a dialog the plugin
+shows, such as a license check, and they wait up to 24 hours for it. The other commands' helper, and
+that of `mcp`'s `open`, stays in the background and takes no focus, and the scan fails when it goes
+30 seconds, or `check`'s `--timeout`, without progress: open such a plugin with `edit` once and
+answer it there. An `au:` target is looked up in the system's Audio Unit registry, which fails as a
+scan does after 30 seconds, or `check`'s `--timeout`, without progress. The plugins of a chain
+definition or a render job are looked up in the scan cache and load in the background, with `run`
+too: one that waits for an answer fails after 5 minutes.
 
 `--json` prints one object: `schema` 1, counted apart from the other commands' schemas, and
 `stable` `true`. `scan`'s has `cache`, the cache file, `bundles`, each with its

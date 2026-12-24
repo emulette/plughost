@@ -186,9 +186,10 @@ pub struct SlotDefinition {
     /// Parameter values the plugin takes after its state, in order; none by default.
     pub parameters: Vec<ParameterSetting>,
     /// Whether the host bypasses the slot, as [`Chain::set_host_bypass`] does; `false` by
-    /// default. While bypassed, the slot's main audio passes the plugin by, but the plugin still
-    /// takes its events and its event outputs still go on to the next slot. A slot without a
-    /// main audio input and output, such as a MIDI effect, cannot be host bypassed.
+    /// default. While bypassed, the slot's main audio and its input events pass the plugin by,
+    /// late by its latency: the plugin still takes them, but its audio and its output events are
+    /// discarded. A slot without a main audio input and output, such as a MIDI effect, cannot be
+    /// host bypassed.
     pub host_bypass: bool,
 }
 
