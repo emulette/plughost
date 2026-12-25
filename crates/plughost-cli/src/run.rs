@@ -10,9 +10,13 @@
 //! `--frames`, how often the editor's window changes. With `--json` the reports go to stderr, the
 //! time alone ends the run, and one JSON object of what the run did follows its end.
 
+#[path = "playback/callback.rs"]
 mod audio;
+#[path = "playback/histogram.rs"]
 mod histogram;
+#[path = "playback/measure.rs"]
 mod measure;
+#[path = "playback/midi.rs"]
 mod midi;
 
 use std::io::{BufRead, Write};
