@@ -207,7 +207,7 @@ impl Shared {
         for change in kept {
             reporter.change(*change);
         }
-        playing.next = None;
+        playing.last = None;
         playing.runs = Some((driver, reporter.clone()));
         *changes = Changes::Told(reporter);
         Ok(())
@@ -241,8 +241,45 @@ struct Playing {
     before: Option<Runs>,
     /// The driver, once the stream started.
     runs: Option<(Box<Driver>, Reporter)>,
-    /// The graph's position at which the next call follows this one.
-    next: Option<u64>,
+    /// Where the last call ended.
+    last: Option<End>,
+}
+
+/// Where a call ended, and the next one follows.
+#[derive(Clone, Copy, Debug)]
+struct End {
+    /// The graph's position.
+    ticks: u64,
+    /// The time, in nanoseconds of the monotonic clock.
+    time: i64,
+}
+
+impl End {
+    fn of(time: &Time, frames: usize, rate: u32) -> End {
+        let length = frames as i64 * 1_000_000_000 / i64::from(rate.max(1));
+        End {
+            ticks: time.ticks.saturating_add(frames as u64),
+            time: time.now.saturating_add(length),
+        }
+    }
+
+    /// The frames that went by without a call before that of `time`, which is of `frames`.
+    fn lost(self, time: &Time, frames: usize, rate: u32) -> Option<u64> {
+        let moved = i128::from(time.ticks) - i128::from(self.ticks);
+        let passed = i128::from(time.now) - i128::from(self.time);
+        let passed = passed * i128::from(rate) / 1_000_000_000;
+        // Another device may drive the graph now, as when a person moves a stream, or a program on
+        // it is linked to one. Its position has nothing to do with the one before: it is behind
+        // that, or further from where the time says than any cycle comes late. The time tells then,
+        // but for the cycle that two devices may be apart.
+        let is_another = moved < 0 || (moved - passed).abs() > i128::from(rate) / 10;
+        let lost = match is_another {
+            false => moved,
+            true if passed > frames as i128 => passed,
+            true => 0,
+        };
+        u64::try_from(lost).ok().filter(|lost| *lost > 0)
+    }
 }
 
 // SAFETY: a stream's buffers and time may be used on any thread, one at a time, which the lock
@@ -308,11 +345,8 @@ impl Playing {
         let Some((driver, _)) = &mut self.runs else {
             return;
         };
-        // Behind where the last call ended is where another device drives the graph now.
-        let lost = (self.next)
-            .map(|next| time.ticks.saturating_sub(next))
-            .filter(|lost| *lost > 0 || self.next != Some(time.ticks));
-        self.next = Some(time.ticks.saturating_add(frames as u64));
+        let lost = (self.last).and_then(|last| last.lost(time, frames, rate));
+        self.last = Some(End::of(time, frames, rate));
         let (now, clock) = (Instant::now(), clock());
         let started = |time: &Time| {
             let told = Duration::from_nanos(u64::try_from(time.now).unwrap_or(0));
@@ -877,7 +911,7 @@ pub(in crate::audio::linux) fn open(
         opened: None,
         before: None,
         runs: None,
-        next: None,
+        last: None,
     });
     let pair = streams.output.is_some() && streams.input.is_some();
     // The output first, which the input's calls may trigger.
@@ -955,5 +989,29 @@ mod tests {
         };
         let asked = Asked::new(&StreamRequest::output(DeviceChoice::Default), &limits);
         assert_eq!(asked.most(&limits, 48_000, 256), 512);
+    }
+
+    #[test]
+    fn what_was_lost_is_told_by_the_position_or_by_the_time_where_the_device_changed() {
+        const END: u64 = 48_000;
+        for (what, ticks, milliseconds, lost) in [
+            ("the next call", END, 0, None),
+            ("the next call, late", END, 8, None),
+            ("lost cycles", END + 1920, 40, Some(1920)),
+            ("lost cycles, a little late", END + 1920, 43, Some(1920)),
+            ("another device, behind", 256, 3, None),
+            ("another device, ahead", 100 * END, 3, None),
+            ("another device, behind and later", 256, 40, Some(1920)),
+            ("another device, ahead and later", 100 * END, 40, Some(1920)),
+        ] {
+            let end = End {
+                ticks: END,
+                time: 1_000_000_000,
+            };
+            let mut time = Time::default();
+            time.ticks = ticks;
+            time.now = end.time + milliseconds * 1_000_000;
+            assert_eq!(end.lost(&time, 256, 48_000), lost, "{what}");
+        }
     }
 }
