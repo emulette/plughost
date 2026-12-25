@@ -18,7 +18,8 @@ It has no part of a plugin host and does not depend on
   offset 0, and one that arrived more than a quantum after it, when a callback comes late, at the
   quantum's last frame.
 - **Output.** `MidiOutput::open` returns a `MidiSender` the callback gives messages to, each with
-  the time `message_time` gives it: one quantum after its quantum started, plus its offset. A
+  the time `frame_time` gives it, as an audio device of this crate plays its frame, or, where the
+  callback knows only when it was called, `message_time`: a quantum later, plus its offset. A
   thread of the output sends each once its time comes, never before and up to about a millisecond
   after, as it looks at the queue every millisecond, plus the system's sleep precision.
 - **Connections.** `next_change` tells when a port leaves the system and when it comes back, which

@@ -302,6 +302,7 @@ impl AudioCallback for Callback {
     fn process(&mut self, block: &mut AudioBlock<'_>) {
         self.take_orders();
         let (quantum, rate, start) = (block.frames(), block.sample_rate(), block.start());
+        let plays = (block.output()).map_or(start, |output| output.time().instant());
         let device = block.input();
         let opens = self.deck.fresh || self.coming.as_ref().is_some_and(|coming| coming.deck.fresh);
         self.notes.take(
@@ -316,7 +317,7 @@ impl AudioCallback for Callback {
         let resync = Some(RealtimeOutput::Fallback(FallbackReason::Resync));
         self.resync.played(played == resync);
         if played.is_some() {
-            self.midi.give(start, quantum, rate, &self.produced);
+            self.midi.give(plays, rate, &self.produced);
         }
         if let Some(mut coming) = self.coming.take() {
             (self.source).fill(self.position, rate, device, &mut coming.deck.input);
@@ -327,7 +328,7 @@ impl AudioCallback for Callback {
             };
             if coming.given > coming.warm {
                 // The notes the old chain sent on have nothing left that would end them.
-                self.midi.release(start);
+                self.midi.release(plays);
                 self.fade(coming, quantum);
             } else {
                 self.coming = Some(coming);

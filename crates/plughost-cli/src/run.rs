@@ -130,8 +130,7 @@ pub(crate) struct Arguments {
     /// then plays them in place of its note
     #[arg(long, value_name = "PORT")]
     midi_input: Option<String>,
-    /// MIDI output port the events the plugin outputs go to, a quantum after the plugin produces
-    /// them
+    /// MIDI output port the events the plugin outputs go to, as the audio they come with plays
     #[arg(long, value_name = "PORT")]
     midi_output: Option<String>,
     /// Print what the run did, or the failure, as JSON once it ends, with the reports on stderr;

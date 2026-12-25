@@ -66,10 +66,10 @@ pub struct MidiSender {
 
 impl MidiSender {
     /// Queues `message`, of one to three bytes, a channel message or a system common or
-    /// real-time one, to go to the port at `time`, as [`crate::message_time`] gives it. Messages
-    /// go in the order given, so give them in the order of their times. Returns whether it
-    /// queued the message; one that is empty or longer, or finds the queue full, is dropped and
-    /// counted.
+    /// real-time one, to go to the port at `time`, as [`crate::frame_time`] or
+    /// [`crate::message_time`] gives it. Messages go in the order given, so give them in the order
+    /// of their times. Returns whether it queued the message; one that is empty or longer, or finds
+    /// the queue full, is dropped and counted.
     pub fn send(&mut self, time: Instant, message: &[u8]) -> bool {
         let Some(length) = u8::try_from(message.len())
             .ok()

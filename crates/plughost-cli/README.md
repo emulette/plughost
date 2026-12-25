@@ -250,8 +250,8 @@ an output port, as the system names them; a name no port has is an error that li
 there are. Messages from the input port reach the plugin's first event input in the quantum after
 the one they arrived in, at the offset where they arrived, so they keep their spacing a quantum
 late; when the device calls back late, those that arrived past a quantum's length go at its last
-frame. The events the plugin outputs go to the output port a quantum after the quantum it produced
-them in, at their offsets, never before and up to about a millisecond after, plus the system's
+frame. The events the plugin outputs go to the output port as the device plays the audio they come
+with, at their offsets in it, never before and up to about a millisecond after, plus the system's
 sleep precision. Both ports carry channel messages and song position, clock, start, continue and
 stop, the output port also a Universal MIDI Packet of group 0 that translates to one such message;
 system exclusive messages, note expressions other than pressure and other packets are left out. A

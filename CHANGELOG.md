@@ -24,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 - `plughost run` follows the system's default output device when it changes, and opens a device again that changed its format, on every system; `run --json` gives the rate and sizes of the device as the run ended.
 - `plughost run` applies a latency the plugin changes while it plays.
+- `plughost run --midi-output` sends each event as the device plays the audio it comes with, no longer a quantum after the plugin output it.
 
 ## [0.6.2] - 2026-12-23
 

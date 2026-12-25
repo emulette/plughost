@@ -208,9 +208,10 @@ for a new latency, which `Chain::reprepare_slot` does for the slot `Chain::take_
 [plughost-device](https://crates.io/crates/plughost-device) opens MIDI input and output ports for
 the callback without depending on plughost: each callback takes the messages that arrived during
 the previous quantum, places each with `quantum_offset` at the offset where it arrived, and gives
-`produced` to an output port with `message_time`, one quantum later. `plughost run --midi-input`
-joins the two this way. With its `audio` feature it opens audio devices too and calls the
-application back with their input and output.
+`produced` to an output port with `message_time`, one quantum later. With its `audio` feature it
+opens audio devices too and calls the application back with their input and output and the times of
+both, with which `frame_time` has a message sound with its audio. `plughost run --midi-input` and
+`--midi-output` join the two this way.
 
 ## Shipping an app
 

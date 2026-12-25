@@ -1,13 +1,12 @@
 //! The MIDI ports `plughost run` plays from and to: messages from the input port go to the chain's
 //! event input in the quantum after the one they arrived in, at the offset where they arrived, and
-//! the chain's output events go to the output port one quantum after the quantum that produced
-//! them, at their offset.
+//! the chain's output events go to the output port as the device plays the frame each is at.
 
 use std::time::{Duration, Instant};
 
 use plughost::{Event, Events};
 use plughost_device::{
-    MidiInput, MidiOutput, MidiReceiver, MidiSender, PortChange, message_time, quantum_offset,
+    MidiInput, MidiOutput, MidiReceiver, MidiSender, PortChange, frame_time, quantum_offset,
 };
 
 use crate::ToolError;
@@ -68,7 +67,7 @@ impl Ports {
         });
         let output = self.output.iter().map(|output| {
             format!(
-                "sending the plugin's MIDI to {:?}, a quantum after it plays",
+                "sending the plugin's MIDI to {:?}, as the audio it comes with plays",
                 output.port()
             )
         });
@@ -157,25 +156,16 @@ impl Midi {
         }
     }
 
-    /// Gives the chain's output `events` of the quantum that started at `start` to the output
-    /// port, each due one quantum later at its offset. Events without a MIDI 1.0 form of three
-    /// bytes or fewer, system exclusive messages, expressions other than pressure and packets
-    /// that translate to no single message, are left out.
-    pub(super) fn give(
-        &mut self,
-        start: Instant,
-        quantum: usize,
-        sample_rate: f64,
-        events: &Events,
-    ) {
+    /// Gives the output port the `events` the chain gave with a block whose first frame plays at
+    /// `plays`. Events without a MIDI 1.0 form of three bytes or fewer, system exclusive messages,
+    /// expressions other than pressure and packets that translate to no single message, are left
+    /// out.
+    pub(super) fn give(&mut self, plays: Instant, sample_rate: f64, events: &Events) {
         let Some(sender) = &mut self.sender else {
             return;
         };
-        for event in events {
-            if let Some(bytes) = event.data.to_midi() {
-                let time = message_time(start, event.offset, quantum, sample_rate);
-                sender.send(time, &bytes[..length(bytes[0])]);
-            }
+        for (time, bytes) in due(plays, sample_rate, events) {
+            sender.send(time, &bytes[..length(bytes[0])]);
         }
     }
 }
@@ -193,6 +183,19 @@ impl Midi {
     }
 }
 
+/// The MIDI 1.0 messages of `events`, each due when its frame of the block plays, whose first does
+/// at `plays`.
+fn due(
+    plays: Instant,
+    sample_rate: f64,
+    events: &Events,
+) -> impl Iterator<Item = (Instant, [u8; 3])> {
+    events.iter().filter_map(move |event| {
+        let bytes = event.data.to_midi()?;
+        Some((frame_time(plays, event.offset, sample_rate), bytes))
+    })
+}
+
 /// The length of the MIDI 1.0 message `status` begins, as [`plughost::EventData::to_midi`] gives
 /// it.
 fn length(status: u8) -> usize {
@@ -206,6 +209,17 @@ fn length(status: u8) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_is_due_as_its_frame_plays() {
+        let mut events = Events::for_block();
+        for offset in [0, 480] {
+            events.push(Event::note_on(offset, 0, 60, 100)).unwrap();
+        }
+        let plays = Instant::now();
+        let times: Vec<Instant> = (due(plays, 48_000.0, &events).map(|(time, _)| time)).collect();
+        assert_eq!(times, [plays, plays + Duration::from_millis(10)]);
+    }
 
     #[test]
     fn a_message_s_length_follows_its_status() {
