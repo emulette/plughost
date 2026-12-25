@@ -24,6 +24,8 @@ pub enum AudioError {
     /// The device refuses the format the system has for it, as one does whose input and output are
     /// set to different rates, which it cannot run at once.
     RateConflict,
+    /// The device's driver refused, for this reason in its own words.
+    Refused(String),
 }
 
 impl fmt::Display for AudioError {
@@ -39,11 +41,15 @@ impl fmt::Display for AudioError {
                 write!(f, "the audio system refused with code {code}")
             };
         }
+        if let AudioError::Refused(reason) = self {
+            return write!(f, "the audio device's driver refused: {reason}");
+        }
         f.write_str(match self {
             AudioError::Format => "the audio device reported a format that cannot be used",
             AudioError::Disconnected => "the audio device is not connected",
             AudioError::NoDevice => "there is no such audio device",
             AudioError::System(_) => "the audio system refused",
+            AudioError::Refused(_) => "the audio device's driver refused",
             AudioError::Changed => "the audio device changed its format since it was opened",
             AudioError::Busy => "the audio device already runs another stream",
             AudioError::Quantum => "blocks of that many frames cannot be made",

@@ -53,7 +53,7 @@ mod format;
 #[cfg(target_os = "linux")]
 mod linux;
 mod quantum;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod sample;
 mod stream;
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
@@ -86,5 +86,7 @@ pub use virtual_device::{VirtualCall, VirtualDevice};
 pub mod backend {
     pub use super::bridge::{Feeder, Follower, bridge};
     pub use super::driver::{Call, Driver, Reporter};
+    #[cfg(any(target_os = "linux", windows))]
+    pub use super::sample::SampleFormat;
     pub use super::stream::{Opened, Running};
 }

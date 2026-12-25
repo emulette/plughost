@@ -2,13 +2,16 @@
 
 /// How a device writes a sample.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SampleFormat {
+pub enum SampleFormat {
+    /// 32-bit floats, 1.0 at full scale.
     F32,
+    /// 32-bit integers.
     I32,
     /// 24 bits in three bytes.
     I24,
     /// 24 bits in the low three of four bytes, the fourth of which means nothing.
     I24In32,
+    /// 16-bit integers.
     I16,
 }
 
@@ -19,7 +22,7 @@ const FULL_32: f32 = 2_147_483_648.0;
 
 impl SampleFormat {
     /// Bytes from one sample to the next where they are side by side.
-    pub(super) fn bytes(self) -> usize {
+    pub fn bytes(self) -> usize {
         match self {
             SampleFormat::F32 | SampleFormat::I32 | SampleFormat::I24In32 => 4,
             SampleFormat::I24 => 3,
@@ -29,7 +32,7 @@ impl SampleFormat {
 
     /// Fills `into` with the samples of `from`, the first at its start and each `stride` bytes
     /// after the one before.
-    pub(super) fn decode(self, from: &[u8], stride: usize, into: &mut [f32]) {
+    pub fn decode(self, from: &[u8], stride: usize, into: &mut [f32]) {
         match self {
             SampleFormat::F32 => read(from, stride, into, f32::from_le_bytes),
             SampleFormat::I32 => read(from, stride, into, |bytes| {
@@ -50,7 +53,7 @@ impl SampleFormat {
     /// Writes the samples of `from` into `into`, the first at its start and each `stride` bytes
     /// after the one before. An integer format takes what is beyond full scale as full scale, and
     /// what is not a number as silence.
-    pub(super) fn encode(self, from: &[f32], into: &mut [u8], stride: usize) {
+    pub fn encode(self, from: &[f32], into: &mut [u8], stride: usize) {
         match self {
             SampleFormat::F32 => write(from, into, stride, f32::to_le_bytes),
             SampleFormat::I32 => write(from, into, stride, |sample| {

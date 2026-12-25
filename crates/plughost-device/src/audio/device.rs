@@ -56,6 +56,29 @@ pub struct DeviceInfo {
     pub default_output: bool,
 }
 
+impl DeviceInfo {
+    /// A device that is not the system's default in either direction.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn new(
+        id: DeviceId,
+        name: String,
+        inputs: usize,
+        outputs: usize,
+        sample_rate: f64,
+    ) -> DeviceInfo {
+        DeviceInfo {
+            id,
+            name,
+            inputs,
+            outputs,
+            sample_rate,
+            default_input: false,
+            default_output: false,
+        }
+    }
+}
+
 /// The audio devices the system has now, in its order.
 ///
 /// On Linux they are PipeWire's, where version 1.0 or newer serves audio, else ALSA's `default`,
