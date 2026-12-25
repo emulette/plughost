@@ -7,13 +7,13 @@ use alsa::pcm::{Access, Format, Frames, HwParams, PCM, State, TstampType};
 use alsa::poll::{Descriptors, Flags, poll, pollfd};
 use alsa::{Error, ValueOr};
 use rustix::io::Errno;
-use rustix::time::{ClockId, clock_gettime};
 
 use super::worker::Shared;
 use super::{EINVAL, ENODEV, code, is_hw, refused};
 use crate::AudioError;
 use crate::audio::block::shift;
 use crate::audio::format::{MAX_CHANNELS, MAX_FRAMES};
+use crate::audio::linux::monotonic::{OLDEST, clock, stamped};
 use crate::audio::sample::SampleFormat;
 use crate::audio::{BufferFrames, ChannelFormat, Direction, StreamChange, StreamFormat};
 
@@ -40,8 +40,6 @@ const RECORDED: usize = 4;
 /// How long a device may leave its thread waiting, in milliseconds, before the thread looks whether
 /// it is still there: many periods, and short enough to tell people of a device that left.
 const CHECK: i32 = 500;
-/// How old a time told by a device may be: more than the latency and buffer of any that works.
-const OLDEST: Duration = Duration::from_secs(1);
 
 /// The formats taken, the best first.
 const FORMATS: [(Format, SampleFormat); 5] = [
@@ -111,20 +109,6 @@ impl Look {
         let arrived = shift(self.at, after, f64::from(sample_rate));
         (self.now.saturating_duration_since(arrived) <= OLDEST).then_some(arrived)
     }
-}
-
-/// The time on the clock that a PCM's stamps are of.
-fn clock() -> Duration {
-    Duration::try_from(clock_gettime(ClockId::Monotonic)).unwrap_or_default()
-}
-
-/// The moment of a stamp `told`, when the clock it is of is at `clock` and it is `now`; `now` for a
-/// stamp that cannot be one of a device that has run since it was `readied`.
-fn stamped(told: Duration, readied: Duration, clock: Duration, now: Instant) -> Instant {
-    (clock.checked_sub(told))
-        .filter(|ago| told >= readied && *ago <= OLDEST)
-        .and_then(|ago| now.checked_sub(ago))
-        .unwrap_or(now)
 }
 
 /// What a PCM has, as far as it is the same for every number of frames.
@@ -602,25 +586,6 @@ impl Device {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_stamp_counts_when_a_running_device_can_have_made_it() {
-        let now = Instant::now();
-        let (readied, clock) = (Duration::from_millis(99_500), Duration::from_secs(100));
-        let ago = |millis| now.checked_sub(Duration::from_millis(millis)).unwrap();
-        for (told, at) in [
-            (Duration::from_millis(99_990), ago(10)),
-            (clock, now),
-            // Of a device that does not stamp, of the time of day, and of the run before.
-            (Duration::ZERO, now),
-            (Duration::from_secs(1_700_000_000), now),
-            (Duration::from_millis(99_400), now),
-        ] {
-            assert_eq!(stamped(told, readied, clock, now), at, "{told:?}");
-        }
-        let still = Duration::from_millis(98_900);
-        assert_eq!(stamped(still, Duration::ZERO, clock, now), now);
-    }
 
     #[test]
     fn a_frame_plays_after_the_delay_and_came_in_before_it() {
