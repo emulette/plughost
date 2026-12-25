@@ -91,15 +91,16 @@ impl Playing {
         let (period, rate) = (self.output.period, self.output.sample_rate);
         while !stream.is_over() {
             let look = self.output.look()?;
-            if look.waiting + period > self.output.queued {
-                self.output.wait(stream)?;
+            let missing = (look.waiting + period).saturating_sub(self.output.queued);
+            if missing > 0 {
+                self.output.wait(missing, stream)?;
                 continue;
             }
             let mut recorded = None;
             if let Input::SameCard(input) = &mut self.input {
                 let look = input.look()?;
                 if look.waiting < period {
-                    input.wait(stream)?;
+                    input.wait(period - look.waiting, stream)?;
                     continue;
                 }
                 recorded = look.arrived(0, rate);

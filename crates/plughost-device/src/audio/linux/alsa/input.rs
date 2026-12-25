@@ -59,7 +59,7 @@ impl Recording {
         while !stream.is_over() {
             let look = self.device.look()?;
             if look.waiting < period {
-                self.device.wait(stream)?;
+                self.device.wait(period - look.waiting, stream)?;
                 continue;
             }
             for index in 0..look.waiting / period {

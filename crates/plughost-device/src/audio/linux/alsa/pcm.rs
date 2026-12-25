@@ -37,9 +37,8 @@ const CHANNELS: u32 = 2;
 const QUEUED: usize = 2;
 /// The periods an input's buffer is near to. What waits in it during a hold-up costs no latency.
 const RECORDED: usize = 4;
-/// How long a device may leave its thread waiting, in milliseconds, before the thread looks whether
-/// it is still there: many periods, and short enough to tell people of a device that left.
-const CHECK: i32 = 500;
+/// The longest wait for a period, in milliseconds: short enough to tell people of a device that left.
+const LONGEST_WAIT: u64 = 500;
 
 /// The formats taken, the best first.
 const FORMATS: [(Format, SampleFormat); 5] = [
@@ -479,8 +478,8 @@ impl Device {
     }
 
     /// Waits until the device may have a period, or `stream` is over. The device was looked at
-    /// since the last wait and had none.
-    pub(super) fn wait(&mut self, stream: &Shared) -> Result<(), Fault> {
+    /// since the last wait, and has a period once it went on by `missing` frames.
+    pub(super) fn wait(&mut self, missing: usize, stream: &Shared) -> Result<(), Fault> {
         // Some drivers and plug-ins wake their program too early, again and again.
         if self.woken {
             self.woken = false;
@@ -490,14 +489,17 @@ impl Device {
         if let [own @ .., end] = &mut self.descriptors[..] {
             end.fd = stream.descriptor();
             let own = own.len();
-            match poll(&mut self.descriptors, CHECK) {
-                Err(error) if code(&error) != EINTR => return Err(error.into()),
-                _ => {}
-            }
+            // A driver that counts its periods in the kernel's ticks wakes its program some of them
+            // late, for which the frames an output keeps queued leave no time.
+            let due = missing as u64 * 1000 / u64::from(self.sample_rate) + 1;
+            self.woken = match poll(&mut self.descriptors, due.min(LONGEST_WAIT) as i32) {
+                Ok(ready) => ready > 0,
+                Err(error) if code(&error) == EINTR => false,
+                Err(error) => return Err(error.into()),
+            };
             // A plug-in takes back its wake here. What it was for shows in the PCM's state.
             let _ = self.pcm.revents(&self.descriptors[..own]);
         }
-        self.woken = true;
         Ok(())
     }
 
