@@ -11,14 +11,11 @@ use super::time::Moment;
 use super::worker::{Shared, Wake};
 use crate::audio::backend::{Call, Driver, Follower};
 use crate::audio::block::shift;
-use crate::audio::clock::seconds_between;
+use crate::audio::clock::Evened;
 
 /// How long the device's clock may take to move, during which the output is silent so that every
 /// call has a time: far more than the 25 ms of devices that work.
 const CLOCK_WAIT: Duration = Duration::from_millis(200);
-/// How much of the difference from the device's clock each call's time takes over: of the
-/// millisecond that a virtual device's clock is off by, a small part of the shortest period.
-const FOLLOW: f64 = 1.0 / 16.0;
 
 /// A client that plays.
 pub(super) struct Playing<'a> {
@@ -32,8 +29,7 @@ pub(super) struct Playing<'a> {
     /// The frames the device had played at a time of the performance counter, as last read; `None`
     /// until it has played some.
     played: Option<(f64, u64)>,
-    /// When the period of the last call plays.
-    plays: Option<Instant>,
+    plays: Evened,
 }
 
 impl<'a> Playing<'a> {
@@ -51,7 +47,7 @@ impl<'a> Playing<'a> {
             frequency,
             written: 0,
             played: None,
-            plays: None,
+            plays: Evened::default(),
         };
         for _ in 0..client.queued() / client.period {
             playing.silence()?;
@@ -91,21 +87,15 @@ impl<'a> Playing<'a> {
         }
     }
 
-    /// When the frame written next plays. The times of calls keep an even distance, though the
-    /// device's clock is read with a jitter, except after a loss.
+    /// When the frame written next plays.
     fn next(&mut self, moment: &Moment, lost: bool) -> Option<Instant> {
         let rate = f64::from(self.client.sample_rate);
         let (played, at) = self.played?;
         let measured = shift(moment.instant(at)?, self.written as f64 - played, rate);
-        let plays = match self.plays.filter(|_| !lost) {
-            Some(last) => {
-                let even = shift(last, f64::from(self.client.period), rate);
-                shift(even, seconds_between(even, measured) * FOLLOW, 1.0)
-            }
-            None => measured,
-        };
-        self.plays = Some(plays);
-        Some(plays)
+        if lost {
+            self.plays.restart();
+        }
+        Some((self.plays).next(measured, f64::from(self.client.period) / rate))
     }
 
     /// Calls `driver`, with the input `follower` gets, until the stream stops or ends.

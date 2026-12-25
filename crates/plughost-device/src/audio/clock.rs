@@ -17,6 +17,11 @@ const MAX_STEP: f64 = 0.5;
 /// ten-thousandth. A device's own times are off by no such start.
 const GIVE_BACK: f64 = 0.0001;
 
+/// How much of the difference from the device's clock each time of [`Evened`] takes over: of the
+/// millisecond that a virtual device's clock is off by, a small part of the shortest period.
+#[cfg(windows)]
+const FOLLOW: f64 = 1.0 / 16.0;
+
 /// The device's clock, followed from the times the calls come when the device gives none: a
 /// second-order delay-locked loop, as JACK and PipeWire smooth theirs.
 #[derive(Clone, Copy)]
@@ -108,6 +113,32 @@ impl Clock {
         follower.due = shift(even, advance, 1.0);
         follower.frame += step * step * error / length;
         even
+    }
+}
+
+/// When the calls of a device play: at an even distance, though its clock is read with a jitter.
+#[cfg(windows)]
+#[derive(Default)]
+pub(super) struct Evened {
+    last: Option<Instant>,
+}
+
+#[cfg(windows)]
+impl Evened {
+    /// The time of the call after the last one, which was `seconds` long, that plays at `measured`
+    /// by the device's clock.
+    pub(super) fn next(&mut self, measured: Instant, seconds: f64) -> Instant {
+        let next = self.last.map_or(measured, |last| {
+            let even = shift(last, seconds, 1.0);
+            shift(even, seconds_between(even, measured) * FOLLOW, 1.0)
+        });
+        self.last = Some(next);
+        next
+    }
+
+    /// Forgets the calls so far, as after a loss.
+    pub(super) fn restart(&mut self) {
+        self.last = None;
     }
 }
 
