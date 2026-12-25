@@ -199,7 +199,8 @@ mod pipewire_device {
         assert!(stream.xruns() >= 1);
         drop(stream.stop());
         let moved = (next - position) as f64;
-        assert!(moved > (PERIODS - 1.0) * 256.0, "{moved} frames");
+        // The cycle that is due as the held up call ends may not have begun yet.
+        assert!(moved >= (PERIODS - 1.0) * 256.0, "{moved} frames");
         let played = later.duration_since(plays).as_secs_f64() * rate;
         assert!((played - moved).abs() < 26.0, "{moved} in {played} frames");
     }
