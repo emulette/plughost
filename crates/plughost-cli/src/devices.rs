@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::io::Write;
 
 use plughost_device::audio::{self, DeviceChoice, DeviceId};
-use plughost_device::{input_ports, output_ports};
+use plughost_device::{Error, input_ports, output_ports};
 use serde::Serialize;
 
 use crate::errors::{DEVICES, WRITE};
@@ -59,14 +59,19 @@ struct Device {
 
 /// The devices there are now.
 pub(crate) fn listing() -> Result<Listing, ToolError> {
-    let ports = |ports: Result<Vec<String>, _>| {
-        ports.map_err(|error| ToolError::new("could not list the MIDI ports", &error))
-    };
     Ok(Listing {
         audio: devices()?,
         midi_inputs: ports(input_ports())?,
         midi_outputs: ports(output_ports())?,
     })
+}
+
+/// The MIDI ports `listed`; none where the system has no MIDI service, as in a container.
+fn ports(listed: Result<Vec<String>, Error>) -> Result<Vec<String>, ToolError> {
+    match listed {
+        Err(Error::Unavailable) => Ok(Vec::new()),
+        _ => listed.map_err(|error| ToolError::new("could not list the MIDI ports", &error)),
+    }
 }
 
 fn devices() -> Result<Vec<Device>, ToolError> {
@@ -209,6 +214,18 @@ mod tests {
             sample_rate: 48_000.0,
             default_input: false,
             default_output: false,
+        }
+    }
+
+    #[test]
+    fn a_system_without_a_midi_service_has_no_ports() {
+        let refused = Error::Thread(std::io::ErrorKind::OutOfMemory.into());
+        for (listed, found) in [
+            (Ok(vec!["Keyboard".to_owned()]), Some(1)),
+            (Err(Error::Unavailable), Some(0)),
+            (Err(refused), None),
+        ] {
+            assert_eq!(ports(listed).ok().map(|ports| ports.len()), found);
         }
     }
 
