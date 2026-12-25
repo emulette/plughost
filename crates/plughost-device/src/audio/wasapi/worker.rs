@@ -7,14 +7,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
+use plughost_thread::Realtime;
 use windows::Win32::Foundation::{HANDLE, WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::Threading::{
-    AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW, INFINITE, SetEvent,
-    WaitForMultipleObjects, WaitForSingleObject,
+    INFINITE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
 };
-use windows::core::{Error, HRESULT, Owned, w};
+use windows::core::{Error, HRESULT, Owned};
 
 use super::client::{Client, event};
 use super::default::DefaultWatch;
@@ -320,27 +321,6 @@ impl Drop for Worker {
     }
 }
 
-/// The time the system's scheduler keeps free for audio, for the thread that has it.
-struct ProAudio(Option<HANDLE>);
-
-impl ProAudio {
-    /// A thread that is refused it goes on without.
-    fn enter() -> ProAudio {
-        let mut index = 0;
-        // SAFETY: the name is a constant, and the index's place outlives the call.
-        ProAudio(unsafe { AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &raw mut index) }.ok())
-    }
-}
-
-impl Drop for ProAudio {
-    fn drop(&mut self) {
-        if let Some(task) = self.0 {
-            // SAFETY: undoes `ProAudio::enter` on its thread, once.
-            let _ = unsafe { AvRevertMmThreadCharacteristics(task) };
-        }
-    }
-}
-
 /// Runs `job` on `client` until the stream stops, tells `started` whether the client did, and
 /// returns the job's driver. `default` says that the client's endpoint was opened as the system's
 /// default.
@@ -352,7 +332,9 @@ fn work(
     started: &SyncSender<Result<(), AudioError>>,
 ) -> Option<Box<Driver>> {
     let Job { mut role, reporter } = job;
-    let _task = ProAudio::enter();
+    let period = Duration::from_secs_f64(f64::from(client.period) / f64::from(client.sample_rate));
+    // A thread that the system refuses it goes on without.
+    let _realtime = Realtime::enter(period);
     // A stream whose watch the system refuses plays all the same.
     let _watch = (default.then(|| client.id()).flatten())
         .and_then(|id| DefaultWatch::new(client.direction, id, reporter.clone()).ok());

@@ -25,6 +25,7 @@ audio = [
     "dep:objc2-core-audio-types",
     "dep:objc2-core-foundation",
     "dep:objc2-foundation",
+    "dep:plughost-thread",
     "dep:rubato",
     "dep:windows",
     "dep:windows-core",
@@ -54,6 +55,7 @@ objc2-core-foundation = { workspace = true, optional = true, features = ["CFArra
 objc2-foundation = { workspace = true, optional = true, features = ["NSArray", "NSUUID", "NSValue"] }
 
 [target.'cfg(windows)'.dependencies]
+plughost-thread = { workspace = true, optional = true }
 windows = { workspace = true, optional = true, features = [
     "Devices_Enumeration",
     "Win32_Devices_FunctionDiscovery",
