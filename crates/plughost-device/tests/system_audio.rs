@@ -303,6 +303,9 @@ mod output_device {
             .map(|_| blocks.recv_timeout(WAIT).unwrap())
             .collect();
         drop(stream.stop());
+        // ALSA's plug-in for PulseAudio may tell a period too much delay in the first call, which the
+        // times give back bit by bit in those that follow.
+        let settled = if cfg!(target_os = "linux") { 16 } else { 0 };
         for (index, pair) in blocks.windows(2).enumerate() {
             let [
                 (frames, position, _, start, time),
@@ -321,6 +324,8 @@ mod output_device {
             );
             if !lost {
                 assert_eq!(*next, position + *frames as u64);
+            }
+            if !lost && index >= settled {
                 // The device's clock is near its nominal rate from one call to the next.
                 let length = (after.instant() - time.instant()).as_secs_f64();
                 let nominal = *frames as f64 / format.sample_rate;
