@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 ### Added
 
 - `plughost-device`: the `audio` feature, off by default, adds `plughost_device::audio`: a callback that gets the input and output of the same moment with their times and moves from one stream to another, blocks of one size on a device of any (`FixedQuantum`), and a device that tests drive (`VirtualDevice`).
+- `plughost-device`, macOS: `audio::devices` lists the system's audio devices and `audio::StreamRequest` opens one through CoreAudio, for its output, its input or both in one callback.
 - `plughost-device`: `frame_time` gives the time an output message is due with the audio of its frame.
 
 ## [0.6.2] - 2026-12-23

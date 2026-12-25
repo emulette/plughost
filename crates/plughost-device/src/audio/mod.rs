@@ -44,13 +44,22 @@
 
 mod block;
 mod clock;
+#[cfg(target_os = "macos")]
+mod coreaudio;
+#[cfg(target_os = "macos")]
+mod device;
 mod driver;
 mod format;
 mod quantum;
 mod stream;
 mod virtual_device;
 
+#[cfg(target_os = "macos")]
+use coreaudio as system;
+
 pub use block::{AudioBlock, AudioInput, AudioOutput, StreamTime};
+#[cfg(target_os = "macos")]
+pub use device::{DeviceChoice, DeviceId, DeviceInfo, StreamRequest, devices};
 pub use format::{BufferFrames, ChannelFormat, StreamFormat};
 pub use quantum::FixedQuantum;
 pub use stream::{AudioCallback, OpenStream, Stream, StreamChange};

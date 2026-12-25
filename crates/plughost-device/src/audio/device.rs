@@ -1,0 +1,142 @@
+//! The system's audio devices, and opening them.
+
+use std::fmt;
+
+use super::stream::OpenStream;
+use super::system;
+use crate::AudioError;
+
+/// The name the system keeps for a device from one run to the next, to store and open the same
+/// device again: of a device by its connector or serial number where it has one.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct DeviceId(String);
+
+impl DeviceId {
+    /// The ID written as `id`, as [`DeviceId::as_str`] gave it.
+    pub fn new(id: impl Into<String>) -> DeviceId {
+        DeviceId(id.into())
+    }
+
+    /// The ID as text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for DeviceId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// An audio device of the system.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct DeviceInfo {
+    /// What opens the device.
+    pub id: DeviceId,
+    /// The name the system shows people, which several devices may share.
+    pub name: String,
+    /// Input channels; 0 for a device that only plays.
+    pub inputs: usize,
+    /// Output channels; 0 for a device that only records.
+    pub outputs: usize,
+    /// The frames per second the device is set to.
+    pub sample_rate: f64,
+    /// Whether it is the system's default input.
+    pub default_input: bool,
+    /// Whether it is the system's default output.
+    pub default_output: bool,
+}
+
+/// The audio devices the system has now, in its order.
+///
+/// # Errors
+///
+/// [`AudioError::System`] when the system's audio service does not answer.
+pub fn devices() -> Result<Vec<DeviceInfo>, AudioError> {
+    system::devices()
+}
+
+/// Which device a direction of a stream uses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DeviceChoice {
+    /// The one that is the system's default when the stream opens.
+    Default,
+    /// The one of this ID.
+    Id(DeviceId),
+}
+
+/// What to open. The device decides what it runs at: read [`OpenStream::format`].
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct StreamRequest {
+    /// The input; `None` for a stream that only plays.
+    pub input: Option<DeviceChoice>,
+    /// The output; `None` for a stream that only records.
+    pub output: Option<DeviceChoice>,
+    /// The frames per second to set the device to, for every program that uses it; `None` leaves
+    /// it as it is. A device that does not have the rate keeps its own.
+    pub sample_rate: Option<f64>,
+    /// The frames each call should have, brought within what the device can do; `None` leaves them
+    /// to the device.
+    pub frames: Option<usize>,
+}
+
+impl StreamRequest {
+    /// A stream that plays on `output`.
+    #[must_use]
+    pub fn output(output: DeviceChoice) -> StreamRequest {
+        StreamRequest {
+            input: None,
+            output: Some(output),
+            sample_rate: None,
+            frames: None,
+        }
+    }
+
+    /// A stream that records from `input`.
+    #[must_use]
+    pub fn input(input: DeviceChoice) -> StreamRequest {
+        StreamRequest {
+            input: Some(input),
+            output: None,
+            sample_rate: None,
+            frames: None,
+        }
+    }
+
+    /// The stream with an input from `input` too.
+    #[must_use]
+    pub fn with_input(mut self, input: DeviceChoice) -> StreamRequest {
+        self.input = Some(input);
+        self
+    }
+
+    /// Asks for `sample_rate` ([`StreamRequest::sample_rate`]).
+    #[must_use]
+    pub fn with_sample_rate(mut self, sample_rate: f64) -> StreamRequest {
+        self.sample_rate = Some(sample_rate);
+        self
+    }
+
+    /// Asks for calls of `frames` frames ([`StreamRequest::frames`]).
+    #[must_use]
+    pub fn with_frames(mut self, frames: usize) -> StreamRequest {
+        self.frames = Some(frames);
+        self
+    }
+
+    /// Opens the device, which does not run yet.
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError::NoDevice`] when a device asked for is not there, [`AudioError::Format`] for one
+    /// that reports a format no stream can have or a request for neither direction, and
+    /// [`AudioError::System`] when the system refuses.
+    pub fn open(&self) -> Result<OpenStream, AudioError> {
+        system::open(self)
+    }
+}

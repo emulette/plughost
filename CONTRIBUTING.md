@@ -48,7 +48,8 @@ missing, and print `skipped:` and why:
 - On macOS, the test that moves a dialog in from another display runs where
   `PLUGHOST_TEST_DISPLAY` names a display besides the main one, and the remote sender's session
   test where `PLUGHOST_TEST_SESSION_DISPLAY=1` says the Mac has a session display, an active
-  display that is neither built in nor the main one.
+  display that is neither built in nor the main one. The test that hears its own output again runs
+  where `PLUGHOST_TEST_LOOPBACK` is the ID of a loopback audio device whose output nobody hears.
 - On Windows and Linux, the `plughost run` tests that play (`output_device::`) run where there is an
   active audio output device.
 - On Linux, the tests that make virtual MIDI ports run where there is an ALSA sequencer

@@ -8,6 +8,12 @@ pub enum AudioError {
     Format,
     /// The device left the system.
     Disconnected,
+    /// No device is the one asked for, or it has no channels in the direction asked for.
+    NoDevice,
+    /// The input and the output are different devices.
+    TwoDevices,
+    /// The system's audio service refused, with this code of its own.
+    System(i32),
     /// The device changed its rate or its buffers since it was opened.
     Changed,
     /// The device runs another stream and takes only one.
@@ -18,9 +24,15 @@ pub enum AudioError {
 
 impl fmt::Display for AudioError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let AudioError::System(code) = self {
+            return write!(f, "the audio system refused with code {code}");
+        }
         f.write_str(match self {
             AudioError::Format => "the audio device reported a format that cannot be used",
             AudioError::Disconnected => "the audio device is not connected",
+            AudioError::NoDevice => "there is no such audio device",
+            AudioError::TwoDevices => "the input and the output are different audio devices",
+            AudioError::System(_) => "the audio system refused",
             AudioError::Changed => "the audio device changed its format since it was opened",
             AudioError::Busy => "the audio device already runs another stream",
             AudioError::Quantum => "blocks of that many frames cannot be made",
