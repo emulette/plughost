@@ -45,6 +45,8 @@ pub(super) struct Property {
 /// Every pattern of bytes is a value of the type.
 pub(super) unsafe trait Plain: Copy + Default {}
 
+// SAFETY: it has no bytes.
+unsafe impl Plain for () {}
 // SAFETY: any four bytes are a `u32`.
 unsafe impl Plain for u32 {}
 // SAFETY: any eight bytes are an `f64`.
@@ -84,15 +86,30 @@ impl Property {
     ///
     /// `data` is valid for writes of `room` bytes, and aligned for the property's value.
     unsafe fn read(self, data: NonNull<c_void>, room: u32) -> Result<u32, AudioError> {
+        // SAFETY: by this function's contract, and `()` has no bytes.
+        unsafe { self.read_of(&(), data, room) }
+    }
+
+    /// As [`Property::read`], for a property whose value depends on the qualifier `of`.
+    ///
+    /// # Safety
+    ///
+    /// As [`Property::read`]'s.
+    unsafe fn read_of<Q: Plain>(
+        self,
+        of: &Q,
+        data: NonNull<c_void>,
+        room: u32,
+    ) -> Result<u32, AudioError> {
         let mut size = room;
-        // SAFETY: the address and the size outlive the call, and `data` has the room it is told, by
-        // this function's contract.
+        // SAFETY: the address, the qualifier and the size outlive the call, and `data` has the room
+        // it is told, by this function's contract.
         check(unsafe {
             AudioObjectGetPropertyData(
                 self.object,
                 NonNull::from(&self.address()),
-                0,
-                ptr::null(),
+                size_of::<Q>() as u32,
+                ptr::from_ref(of).cast(),
                 NonNull::from(&mut size),
                 data,
             )
@@ -105,6 +122,15 @@ impl Property {
         let mut value = T::default();
         // SAFETY: `value` has room for a `T`, of which any bytes are a value.
         unsafe { self.read(NonNull::from(&mut value).cast(), size_of::<T>() as u32)? };
+        Ok(value)
+    }
+
+    /// The value for the qualifier `of`.
+    pub(super) fn of<Q: Plain, T: Plain>(self, of: &Q) -> Result<T, AudioError> {
+        let mut value = T::default();
+        let room = size_of::<T>() as u32;
+        // SAFETY: `value` has room for a `T`, of which any bytes are a value.
+        unsafe { self.read_of(of, NonNull::from(&mut value).cast(), room)? };
         Ok(value)
     }
 

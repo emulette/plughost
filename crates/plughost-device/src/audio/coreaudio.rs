@@ -2,6 +2,7 @@
 //! cycle together with both of their times.
 
 mod property;
+mod tap;
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -29,6 +30,7 @@ use objc2_core_audio_types::{
     AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp, AudioTimeStampFlags,
 };
 use property::{Property, Range, Watch, check};
+use tap::Tap;
 
 use super::backend::{Call, Driver, Feeder, Follower, Opened, Reporter, Running, bridge};
 use super::device::{DeviceChoice, DeviceId, DeviceInfo, InputAccess, StreamRequest};
@@ -40,10 +42,10 @@ const SYSTEM: AudioObjectID = kAudioObjectSystemObject as AudioObjectID;
 const NONE: AudioObjectID = 0;
 
 /// How long a device may take to run at another rate, which some reach only after they stop and
-/// start their clock.
-const RATE_CHANGE: Duration = Duration::from_secs(2);
-/// How often the rate is looked at meanwhile.
-const RATE_CHECK: Duration = Duration::from_millis(10);
+/// start their clock, or one that was made to have its streams.
+const CHANGE_WAIT: Duration = Duration::from_secs(2);
+/// How often it is looked at meanwhile.
+const CHANGE_CHECK: Duration = Duration::from_millis(10);
 
 /// A device of the system, and what is read of it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -139,9 +141,9 @@ impl Device {
         }
         self.global(kAudioDevicePropertyNominalSampleRate)
             .set(rate)?;
-        let limit = Instant::now() + RATE_CHANGE;
+        let limit = Instant::now() + CHANGE_WAIT;
         while self.sample_rate()? != rate && Instant::now() < limit {
-            std::thread::park_timeout(RATE_CHECK);
+            std::thread::park_timeout(CHANGE_CHECK);
         }
         Ok(())
     }
@@ -177,6 +179,7 @@ impl Device {
                     uid.is_ok_and(|uid| uid == id.as_str())
                 })
                 .ok_or(AudioError::NoDevice)?,
+            DeviceChoice::SystemSound { .. } => return Err(AudioError::NoDevice),
         };
         if found.channels(input) == 0 {
             return Err(AudioError::NoDevice);
@@ -242,6 +245,7 @@ pub(super) fn devices() -> Result<Vec<DeviceInfo>, AudioError> {
     Ok(all()?
         .into_iter()
         .filter_map(|device| device.info().ok())
+        .filter(|device| !tap::made(device.id.as_str()))
         .collect())
 }
 
@@ -251,7 +255,15 @@ pub(super) fn open(request: &StreamRequest) -> Result<OpenStream, AudioError> {
             .map(|choice| Device::find(choice, input))
             .transpose()
     };
-    let (input, output) = (find(&request.input, true)?, find(&request.output, false)?);
+    let output = find(&request.output, false)?;
+    let tap = match request.input {
+        Some(DeviceChoice::SystemSound { muted }) => Some(Tap::new(muted)?),
+        _ => None,
+    };
+    let input = match &tap {
+        Some(tap) => Some(tap.device()),
+        None => find(&request.input, true)?,
+    };
     for device in [output, input.filter(|input| Some(*input) != output)]
         .into_iter()
         .flatten()
@@ -278,6 +290,7 @@ pub(super) fn open(request: &StreamRequest) -> Result<OpenStream, AudioError> {
                 device: output,
                 format: played,
                 input: Some((input, recorded, feeder, follower)),
+                tap,
             };
             (format, device)
         }
@@ -288,6 +301,7 @@ pub(super) fn open(request: &StreamRequest) -> Result<OpenStream, AudioError> {
                 device,
                 format,
                 input: None,
+                tap,
             };
             (format, device)
         }
@@ -314,6 +328,8 @@ struct OpenDevice {
     device: Device,
     format: StreamFormat,
     input: Option<(Device, StreamFormat, Feeder, Follower)>,
+    /// What the input's device, or the only one, is there for.
+    tap: Option<Tap>,
 }
 
 /// What a device's calls are for.
@@ -469,6 +485,8 @@ impl Calls {
 struct RunningDevice {
     /// The stream's calls first, whose end leaves nothing to feed.
     _calls: Vec<Calls>,
+    /// Dropped after the calls of its device.
+    _tap: Option<Tap>,
     shared: Arc<Shared>,
 }
 
@@ -508,6 +526,7 @@ impl Opened for OpenDevice {
             device,
             format,
             input,
+            tap,
         } = *self;
         let reporter = driver.reporter();
         let calling = Arc::new(AtomicBool::new(true));
@@ -536,6 +555,7 @@ impl Opened for OpenDevice {
         match started() {
             Ok(calls) => Ok(Box::new(RunningDevice {
                 _calls: calls,
+                _tap: tap,
                 shared,
             })),
             Err(error) => {
@@ -550,9 +570,11 @@ impl Running for RunningDevice {
     fn stop(self: Box<Self>) -> Box<Driver> {
         let RunningDevice {
             _calls: calls,
+            _tap: tap,
             shared,
         } = *self;
         drop(calls);
+        drop(tap);
         shared
             .take()
             .expect("a stream keeps its driver until it stops")

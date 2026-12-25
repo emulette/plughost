@@ -245,7 +245,8 @@ struct PlayRequest {
     /// The audio device to play on, by the name or ID `devices` lists; the system's default when
     /// not given, which playing follows when it changes
     output_device: Option<String>,
-    /// The audio device whose input the chain processes, by its name or ID
+    /// The audio device whose input the chain processes, by its name or ID, or `system` for what
+    /// other programs play, on macOS
     input_device: Option<String>,
     /// Frames per callback asked of the device; 256 when not given
     quantum: Option<u32>,

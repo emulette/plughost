@@ -643,6 +643,9 @@ fn silent_input(player: &Player, silent: &mut u32) -> Option<String> {
     (*silent > SILENT_CHECKS).then(|| {
         use plughost_device::audio::{InputAccess, input_access};
         let why = match input_access() {
+            _ if player.settings.input == Some(crate::devices::SYSTEM_SOUND) => {
+                "no other program plays, or the system does not let this program, or the terminal that runs it, record its sound"
+            }
             InputAccess::Denied => {
                 "the system does not let this program, or the terminal that runs it, use the microphone"
             }

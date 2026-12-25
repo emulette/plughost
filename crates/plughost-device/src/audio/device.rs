@@ -89,6 +89,15 @@ pub enum DeviceChoice {
     Default,
     /// The one of this ID.
     Id(DeviceId),
+    /// As an input, what the system's other programs play, in stereo, on whichever device they
+    /// play it. What this process plays is left out, so that a stream may play what it makes of it.
+    /// The system asks people for their permission once, apart from the microphone's, and gives
+    /// silence without it. As an output, no device.
+    SystemSound {
+        /// Whether those programs are heard only through the stream while it runs, for one that
+        /// plays them processed.
+        muted: bool,
+    },
 }
 
 /// What to open. The device decides what it runs at: read [`OpenStream::format`].

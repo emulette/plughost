@@ -125,11 +125,17 @@ impl Listing {
 
 /// The name of the system's default device where a command takes a device's.
 const DEFAULT: &str = "default";
+/// The name of what other programs play where a command takes an input device's.
+const SYSTEM: &str = "system";
+/// It is heard through the plugin alone, not beside it.
+pub(crate) const SYSTEM_SOUND: DeviceChoice = DeviceChoice::SystemSound { muted: true };
 
 /// The device `name` names, by its ID or its name, among those that have the direction; the
-/// system's default without one or as `default`.
+/// system's default without one or as `default`, and what other programs play as the input
+/// `system`.
 pub(crate) fn choice(name: Option<&str>, input: bool) -> Result<DeviceChoice, ToolError> {
     match name {
+        Some(SYSTEM) if input => Ok(SYSTEM_SOUND),
         Some(name) if name != DEFAULT => find(&devices()?, name, input),
         _ => Ok(DeviceChoice::Default),
     }
@@ -137,6 +143,9 @@ pub(crate) fn choice(name: Option<&str>, input: bool) -> Result<DeviceChoice, To
 
 /// The name people know the device of `choice` by, while it is there.
 pub(crate) fn name(choice: &DeviceChoice, input: bool) -> Option<String> {
+    if *choice == SYSTEM_SOUND {
+        return Some(SYSTEM.to_owned());
+    }
     let is = |device: &Device| match choice {
         DeviceChoice::Id(id) => device.id == id.as_str(),
         _ if input => device.default_input,

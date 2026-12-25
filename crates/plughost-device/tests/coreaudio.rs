@@ -4,9 +4,10 @@
 #![cfg(all(feature = "audio", target_os = "macos"))]
 
 use std::ffi::c_void;
+use std::process::{Command, Stdio};
 use std::ptr::NonNull;
 use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use objc2_core_audio::{
     AudioHardwareCreateAggregateDevice, AudioHardwareDestroyAggregateDevice, AudioObjectID,
@@ -70,11 +71,11 @@ impl Aggregate {
     /// Opens the output, once the system lists the device, which it does a moment after it is made.
     fn open(&self) -> OpenStream {
         let request = StreamRequest::output(DeviceChoice::Id(self.id.clone())).with_frames(512);
-        let limit = std::time::Instant::now() + WAIT;
+        let limit = Instant::now() + WAIT;
         loop {
             match request.open() {
                 Ok(opened) => return opened,
-                Err(error) => assert!(std::time::Instant::now() < limit, "{error}"),
+                Err(error) => assert!(Instant::now() < limit, "{error}"),
             }
             std::thread::park_timeout(Duration::from_millis(10));
         }
@@ -228,6 +229,109 @@ mod loopback_device {
         assert!(off.abs() < 256.0, "{off} frames off a latency of {latency}");
         assert_eq!(listening.xruns(), 0);
         drop((listening.stop(), playing.stop()));
+    }
+
+    /// A sine of `frequency` at a quarter of full scale on every output channel.
+    fn play_tone(block: &mut AudioBlock<'_>, frequency: f64) {
+        let (position, rate) = (block.position(), block.sample_rate());
+        for channel in block.output().unwrap().channels_mut() {
+            for (sample, frame) in channel.iter_mut().zip(position..) {
+                let phase = (frame as f64 * frequency / rate).fract();
+                *sample = 0.25 * (std::f64::consts::TAU * phase).sin() as f32;
+            }
+        }
+    }
+
+    /// How much of a sine of `frequency` is in `samples`, as its amplitude.
+    fn amplitude(samples: &[f32], frequency: f64, rate: f64) -> f64 {
+        let (mut sine, mut cosine) = (0.0, 0.0);
+        for (frame, sample) in samples.iter().enumerate() {
+            let phase = std::f64::consts::TAU * frame as f64 * frequency / rate;
+            sine += f64::from(*sample) * phase.sin();
+            cosine += f64::from(*sample) * phase.cos();
+        }
+        2.0 * f64::hypot(sine, cosine) / samples.len() as f64
+    }
+
+    /// Waits until half a second of what is `heard` has a tone of `frequency`, or [`WAIT`] is over,
+    /// and returns how much of it and of one of `other` is there.
+    fn wait_for(heard: &mpsc::Receiver<Vec<f32>>, frequency: f64, other: f64) -> (f64, f64) {
+        /// The loopback's rate, at which the tones are played.
+        const RATE: f64 = 48_000.0;
+        let limit = Instant::now() + WAIT;
+        let mut last = Vec::new();
+        loop {
+            last.extend(heard.recv_timeout(WAIT).unwrap());
+            if last.len() < RATE as usize / 2 {
+                continue;
+            }
+            let found = amplitude(&last, frequency, RATE);
+            if found > 0.2 || Instant::now() > limit {
+                return (found, amplitude(&last, other, RATE));
+            }
+            last.clear();
+        }
+    }
+
+    /// The other program is this test again, which `PLUGHOST_TEST_TONE` tells to play its tone until
+    /// its stdin ends.
+    #[test]
+    #[ignore = "needs a loopback device, named by PLUGHOST_TEST_LOOPBACK, and permission to record the system's sound"]
+    fn the_system_s_sound_is_what_other_programs_play_without_this_one_s() {
+        const TONE: &str = "PLUGHOST_TEST_TONE";
+        const THEIRS: f64 = 1_000.0;
+        const OURS: f64 = 3_000.0;
+        let (_alone, loopback) = loopback();
+        if std::env::var_os(TONE).is_some() {
+            let stream = (StreamRequest::output(loopback).open().unwrap())
+                .start(|block: &mut AudioBlock<'_>| play_tone(block, THEIRS))
+                .unwrap();
+            let _ = std::io::stdin().read_line(&mut String::new());
+            let _ = stream.stop();
+            return;
+        }
+        let mut other = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact"])
+            .arg("loopback_device::the_system_s_sound_is_what_other_programs_play_without_this_one_s")
+            .env(TONE, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        for muted in [false, true] {
+            let sound = DeviceChoice::SystemSound { muted };
+            let opened = (StreamRequest::output(loopback.clone()).with_input(sound))
+                .with_frames(256)
+                .open()
+                .unwrap();
+            let listed = devices().unwrap();
+            assert!((listed.iter()).all(|device| !device.name.contains("plughost")));
+            assert_eq!(opened.format().input.unwrap().channels, 2);
+            let (sent, heard) = mpsc::channel();
+            let stream = opened
+                .start(move |block: &mut AudioBlock<'_>| {
+                    let _ = sent.send(block.input().unwrap().channel(0).unwrap().to_vec());
+                    play_tone(block, OURS);
+                })
+                .unwrap();
+            let (theirs, ours) = wait_for(&heard, THEIRS, OURS);
+            assert!(theirs > 0.2, "{theirs} of the other program's tone");
+            assert!(ours < 0.01 * theirs, "{ours} of this program's tone");
+
+            // What the loopback plays has this program's tone, and the other's unless it is muted.
+            let (sent, heard) = mpsc::channel();
+            let played = (StreamRequest::input(loopback.clone()).open().unwrap())
+                .start(move |block: &mut AudioBlock<'_>| {
+                    let _ = sent.send(block.input().unwrap().channel(0).unwrap().to_vec());
+                })
+                .unwrap();
+            let (ours, theirs) = wait_for(&heard, OURS, THEIRS);
+            assert!(ours > 0.2, "{ours} of this program's tone");
+            assert_eq!(theirs < 0.01, muted, "{theirs} of the other program's tone");
+            drop((played.stop(), stream.stop()));
+        }
+        drop(other.stdin.take());
+        assert!(other.wait().unwrap().success());
     }
 }
 
