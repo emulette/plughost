@@ -5,7 +5,7 @@
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
-use std::sync::mpsc;
+use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Duration;
 
 use objc2_core_audio::{
@@ -108,43 +108,127 @@ impl Drop for Aggregate {
     }
 }
 
-/// The input of a loopback device is what its output played, as late as the format's latencies
-/// say. `PLUGHOST_TEST_LOOPBACK` names the device by its ID, one whose output nobody hears.
-#[test]
-#[ignore = "needs a loopback device, named by PLUGHOST_TEST_LOOPBACK"]
-fn what_a_loopback_plays_comes_back_after_the_latency_told() {
-    /// Where the pulse is, past the device's start.
-    const PULSE: u64 = 10_010;
-    let id = std::env::var("PLUGHOST_TEST_LOOPBACK").expect("the loopback device's ID");
-    let device = DeviceChoice::Id(DeviceId::new(id));
-    let opened = (StreamRequest::output(device.clone())
-        .with_input(device)
-        .with_frames(256))
-    .open()
-    .unwrap();
-    let format = *opened.format();
-    let latency = format.input.unwrap().latency + format.output.unwrap().latency;
-    let (heard, back) = mpsc::sync_channel(16);
-    let stream = opened
+mod loopback_device {
+    use super::*;
+
+    /// The device that `PLUGHOST_TEST_LOOPBACK` names by its ID, one whose output nobody hears, and
+    /// the hold on it that keeps the tests from hearing each other.
+    fn loopback() -> (MutexGuard<'static, ()>, DeviceChoice) {
+        static ALONE: Mutex<()> = Mutex::new(());
+        let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
+        let id = std::env::var("PLUGHOST_TEST_LOOPBACK").expect("the loopback device's ID");
+        (alone, DeviceChoice::Id(DeviceId::new(id)))
+    }
+
+    /// The input of a loopback device is what its output played, as late as the format's latencies
+    /// say.
+    #[test]
+    #[ignore = "needs a loopback device, named by PLUGHOST_TEST_LOOPBACK"]
+    fn what_a_loopback_plays_comes_back_after_the_latency_told() {
+        /// Where the pulse is, past the device's start.
+        const PULSE: u64 = 10_010;
+        let (_alone, device) = loopback();
+        let opened = (StreamRequest::output(device.clone())
+            .with_input(device)
+            .with_frames(256))
+        .open()
+        .unwrap();
+        let format = *opened.format();
+        let latency = format.input.unwrap().latency + format.output.unwrap().latency;
+        let (heard, back) = mpsc::sync_channel(16);
+        let stream = opened
+            .start(move |block: &mut AudioBlock<'_>| {
+                let position = block.position();
+                for (channel, input) in block.input().unwrap().channels().enumerate() {
+                    if let Some(frame) = input.iter().position(|sample| *sample > 0.25) {
+                        let _ = heard.try_send((channel, position + frame as u64, input[frame]));
+                    }
+                }
+                let frames = position..position + block.frames() as u64;
+                // On the second channel alone, which shows the channels in their places.
+                if let Some(output) = block.output().and_then(|output| output.channel_mut(1))
+                    && frames.contains(&PULSE)
+                {
+                    output[(PULSE - position) as usize] = 0.5;
+                }
+            })
+            .unwrap();
+        let pulse = back.recv_timeout(WAIT).unwrap();
+        assert_eq!(pulse, (1, PULSE + latency as u64, 0.5));
+        drop(stream.stop());
+    }
+
+    /// A stream on two devices gets what the other device's input hears, at the time told of it, which
+    /// a loopback makes the time it was played. The other output is the system's default, played
+    /// silently.
+    #[test]
+    #[ignore = "needs a loopback device, named by PLUGHOST_TEST_LOOPBACK"]
+    fn the_input_of_another_device_than_the_output_comes_at_the_time_told() {
+        let (_alone, loopback) = loopback();
+        let output = DeviceChoice::Id(default_output().id);
+        let opened = (StreamRequest::output(output).with_input(loopback.clone()))
+            .with_frames(256)
+            .open()
+            .unwrap();
+        let latency = opened.format().input.unwrap().latency;
+        let rate = opened.format().sample_rate;
+        let (heard, back) = mpsc::sync_channel(16);
+        let listening = opened
+            .start(move |block: &mut AudioBlock<'_>| {
+                let input = block.input().unwrap();
+                let loud = |samples: &[f32]| {
+                    let peak = |most: usize, at: usize| {
+                        if samples[at] > samples[most] {
+                            at
+                        } else {
+                            most
+                        }
+                    };
+                    Some((0..samples.len()).fold(0, peak)).filter(|at| samples[*at] > 0.25)
+                };
+                if let Some(frame) = loud(input.channel(1).unwrap()) {
+                    let ago = block
+                        .start()
+                        .saturating_duration_since(input.time().instant());
+                    let at = input.time().instant() + Duration::from_secs_f64(frame as f64 / rate);
+                    let _ = heard.try_send((at, ago, input.time().is_measured()));
+                }
+            })
+            .unwrap();
+
+        // Well past the start of the other stream's input.
+        const PULSE: u64 = 24_010;
+        let (sent, played) = mpsc::sync_channel(1);
+        let playing = (StreamRequest::output(loopback)
+            .with_frames(256)
+            .open()
+            .unwrap())
         .start(move |block: &mut AudioBlock<'_>| {
             let position = block.position();
-            for (channel, input) in block.input().unwrap().channels().enumerate() {
-                if let Some(frame) = input.iter().position(|sample| *sample > 0.25) {
-                    let _ = heard.try_send((channel, position + frame as u64, input[frame]));
-                }
-            }
-            let frames = position..position + block.frames() as u64;
-            // On the second channel alone, which shows the channels in their places.
-            if let Some(output) = block.output().and_then(|output| output.channel_mut(1))
-                && frames.contains(&PULSE)
+            let length = Duration::from_secs_f64(1.0 / block.sample_rate());
+            if let Some(frame) = PULSE.checked_sub(position)
+                && frame < block.frames() as u64
             {
-                output[(PULSE - position) as usize] = 0.5;
+                let output = block.output().unwrap();
+                output.channel_mut(1).unwrap()[frame as usize] = 0.5;
+                let _ = sent.try_send(output.time().instant() + length * frame as u32);
             }
         })
         .unwrap();
-    let pulse = back.recv_timeout(WAIT).unwrap();
-    assert_eq!(pulse, (1, PULSE + latency as u64, 0.5));
-    drop(stream.stop());
+        let played = played.recv_timeout(WAIT).unwrap();
+        let (arrived, ago, measured) = back.recv_timeout(WAIT).unwrap();
+        assert!(measured);
+        let off = arrived.max(played) - arrived.min(played);
+        assert!(
+            off.as_secs_f64() * rate < 2.0,
+            "{off:?} from played to arrived"
+        );
+        // As much ago as told, but for the drift the ratio is still to take over.
+        let off = ago.as_secs_f64() * rate - latency as f64;
+        assert!(off.abs() < 256.0, "{off} frames off a latency of {latency}");
+        assert_eq!(listening.xruns(), 0);
+        drop((listening.stop(), playing.stop()));
+    }
 }
 
 mod output_device {

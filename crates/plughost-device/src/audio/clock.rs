@@ -95,7 +95,7 @@ impl Clock {
 }
 
 /// Seconds from `from` to `to`, negative when `to` is earlier.
-fn seconds_between(from: Instant, to: Instant) -> f64 {
+pub(super) fn seconds_between(from: Instant, to: Instant) -> f64 {
     let after = to.saturating_duration_since(from);
     if after > Duration::ZERO {
         after.as_secs_f64()

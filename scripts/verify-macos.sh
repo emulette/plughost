@@ -24,8 +24,8 @@ if [ "${PLUGHOST_TEST_SESSION_DISPLAY:-}" != 1 ]; then
     set -- "$@" --skip a_viewer_sees_hears_and_works_a_session_the_application_opened_and_stores
 fi
 if [ -z "${PLUGHOST_TEST_LOOPBACK:-}" ]; then
-    echo "skipped: what_a_loopback_plays_comes_back_after_the_latency_told: PLUGHOST_TEST_LOOPBACK is not set"
-    set -- "$@" --skip what_a_loopback_plays_comes_back_after_the_latency_told
+    echo "skipped: loopback_device: PLUGHOST_TEST_LOOPBACK is not set"
+    set -- "$@" --skip loopback_device::
 fi
 run cargo test --workspace --all-features --locked -- --include-ignored "$@"
 run cargo fmt --all -- --check

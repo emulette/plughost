@@ -29,7 +29,7 @@ use objc2_core_audio_types::{
 };
 use property::{Property, Range, Watch, check};
 
-use super::backend::{Call, Driver, Opened, Reporter, Running};
+use super::backend::{Call, Driver, Feeder, Follower, Opened, Reporter, Running, bridge};
 use super::device::{DeviceChoice, DeviceId, DeviceInfo, StreamRequest};
 use super::{BufferFrames, ChannelFormat, OpenStream, StreamChange, StreamFormat};
 use crate::AudioError;
@@ -251,31 +251,67 @@ pub(super) fn open(request: &StreamRequest) -> Result<OpenStream, AudioError> {
             .transpose()
     };
     let (input, output) = (find(&request.input, true)?, find(&request.output, false)?);
-    let device = match (input, output) {
-        (Some(input), Some(output)) if input != output => return Err(AudioError::TwoDevices),
-        (input, output) => output.or(input).ok_or(AudioError::Format)?,
+    for device in [output, input.filter(|input| Some(*input) != output)]
+        .into_iter()
+        .flatten()
+    {
+        if let Some(rate) = request.sample_rate {
+            device.set_rate(rate)?;
+        }
+        if let Some(frames) = request.frames {
+            device.set_frames(frames)?;
+        }
+    }
+    let (format, device) = match (input, output) {
+        (Some(input), Some(output)) if input != output => {
+            let recorded = input.format(true, false)?;
+            let played = output.format(false, true)?;
+            let (feeder, follower, arrives) = bridge(&recorded, &played)?;
+            let format = StreamFormat::new(
+                played.sample_rate,
+                played.frames,
+                Some(arrives),
+                played.output,
+            )?;
+            let device = OpenDevice {
+                device: output,
+                format: played,
+                input: Some((input, recorded, feeder, follower)),
+            };
+            (format, device)
+        }
+        _ => {
+            let device = output.or(input).ok_or(AudioError::Format)?;
+            let format = device.format(input.is_some(), output.is_some())?;
+            let device = OpenDevice {
+                device,
+                format,
+                input: None,
+            };
+            (format, device)
+        }
     };
-    if let Some(rate) = request.sample_rate {
-        device.set_rate(rate)?;
-    }
-    if let Some(frames) = request.frames {
-        device.set_frames(frames)?;
-    }
-    let format = device.format(input.is_some(), output.is_some())?;
-    Ok(OpenStream::new(
-        format,
-        Box::new(OpenDevice { device, format }),
-    ))
+    Ok(OpenStream::new(format, Box::new(device)))
 }
 
+/// The device whose calls are the stream's, and the one its input comes from when that is another.
 struct OpenDevice {
     device: Device,
     format: StreamFormat,
+    input: Option<(Device, StreamFormat, Feeder, Follower)>,
+}
+
+/// What a device's calls are for.
+enum Role {
+    /// They run the stream's callback, with the input of another device where there is one.
+    Drive(Box<Driver>, Option<Box<Follower>>),
+    /// They bring that input.
+    Feed(Feeder),
 }
 
 /// What the IOProc works with.
 struct Playing {
-    driver: Box<Driver>,
+    role: Role,
     /// Where each channel is: its buffer, and its place in the buffer's frames.
     input: Vec<Place>,
     output: Vec<Place>,
@@ -304,8 +340,8 @@ fn places(streams: &[usize]) -> Vec<Place> {
 /// take the driver out, once, as it ends.
 struct Shared {
     playing: Mutex<Option<Playing>>,
-    /// Cleared when the device is no longer the one opened.
-    calling: AtomicBool,
+    /// Cleared when a device of the stream is no longer the one opened.
+    calling: Arc<AtomicBool>,
 }
 
 /// The IOProc of a device, registered until it is dropped.
@@ -381,20 +417,71 @@ impl Drop for Registration {
     }
 }
 
-struct RunningDevice {
+/// The calls of one device, from its start until it is dropped.
+struct Calls {
     /// Dropped first, so that nothing is told of a stream that ends.
     _watch: Watch,
     registration: Registration,
+}
+
+impl Calls {
+    /// Calls for `shared` on `device`, opened at `format`, which are to be started.
+    fn new(
+        device: Device,
+        format: StreamFormat,
+        shared: &Arc<Shared>,
+        reporter: Reporter,
+    ) -> Result<Calls, AudioError> {
+        let registration = Registration::new(device, shared)?;
+        for (input, used) in [(true, format.input), (false, format.output)] {
+            if used.is_none() {
+                registration.leave_out(input, device.streams(input)?.len())?;
+            }
+        }
+        let watch = watch(device, format, Arc::clone(&shared.calling), reporter);
+        // Watched from here on, so that no change is missed between this look and the start.
+        match change(device, &format) {
+            Some(StreamChange::Disconnected) => Err(AudioError::Disconnected),
+            Some(_) => Err(AudioError::Changed),
+            None => Ok(Calls {
+                _watch: watch,
+                registration,
+            }),
+        }
+    }
+}
+
+struct RunningDevice {
+    /// The stream's calls first, whose end leaves nothing to feed.
+    _calls: Vec<Calls>,
     shared: Arc<Shared>,
 }
 
-/// Takes the driver out of `shared`, after which a call finds none. A call under way ends first.
-fn take(shared: &Shared) -> Option<Box<Driver>> {
-    let mut playing = shared
-        .playing
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    playing.take().map(|playing| playing.driver)
+impl Shared {
+    fn new(role: Role, device: Device, format: &StreamFormat, calling: &Arc<AtomicBool>) -> Shared {
+        let places = |input| places(&device.streams(input).unwrap_or_default());
+        Shared {
+            playing: Mutex::new(Some(Playing {
+                role,
+                input: places(true),
+                output: places(false),
+                input_beyond: device.beyond(true),
+                output_beyond: device.beyond(false),
+                sample_rate: format.sample_rate,
+                next: None,
+            })),
+            calling: Arc::clone(calling),
+        }
+    }
+
+    /// Takes the driver out, after which a call finds none. A call under way ends first.
+    fn take(&self) -> Option<Box<Driver>> {
+        let mut playing = self.playing.lock().unwrap_or_else(PoisonError::into_inner);
+        match playing.take()?.role {
+            Role::Drive(driver, _) => Some(driver),
+            Role::Feed(_) => None,
+        }
+    }
 }
 
 impl Opened for OpenDevice {
@@ -402,47 +489,42 @@ impl Opened for OpenDevice {
         self: Box<Self>,
         driver: Box<Driver>,
     ) -> Result<Box<dyn Running>, (AudioError, Box<Driver>)> {
-        let device = self.device;
-        let streams = |input| device.streams(input).unwrap_or_default();
-        let (input, output) = (streams(true), streams(false));
+        let OpenDevice {
+            device,
+            format,
+            input,
+        } = *self;
         let reporter = driver.reporter();
-        let shared = Arc::new(Shared {
-            playing: Mutex::new(Some(Playing {
-                driver,
-                input: places(&input),
-                output: places(&output),
-                input_beyond: device.beyond(true),
-                output_beyond: device.beyond(false),
-                sample_rate: self.format.sample_rate,
-                next: None,
-            })),
-            calling: AtomicBool::new(true),
-        });
-        let started = Registration::new(device, &shared).and_then(|registration| {
-            if self.format.input.is_none() {
-                registration.leave_out(true, input.len())?;
+        let calling = Arc::new(AtomicBool::new(true));
+        let (feed, follower) = match input {
+            Some((input, recorded, feeder, follower)) => {
+                let shared = Shared::new(Role::Feed(feeder), input, &recorded, &calling);
+                (
+                    Some((input, recorded, Arc::new(shared))),
+                    Some(Box::new(follower)),
+                )
             }
-            if self.format.output.is_none() {
-                registration.leave_out(false, output.len())?;
+            None => (None, None),
+        };
+        let role = Role::Drive(driver, follower);
+        let shared = Arc::new(Shared::new(role, device, &format, &calling));
+        let started = || {
+            let mut calls = vec![Calls::new(device, format, &shared, reporter.clone())?];
+            if let Some((input, recorded, shared)) = &feed {
+                calls.push(Calls::new(*input, *recorded, shared, reporter)?);
             }
-            let watch = watch(device, self.format, Arc::clone(&shared), reporter);
-            // Watched from here on, so that no change is missed between this look and the start.
-            match change(device, &self.format) {
-                Some(StreamChange::Disconnected) => return Err(AudioError::Disconnected),
-                Some(_) => return Err(AudioError::Changed),
-                None => {}
+            for calls in &calls {
+                calls.registration.start()?;
             }
-            registration.start()?;
-            Ok((watch, registration))
-        });
-        match started {
-            Ok((watch, registration)) => Ok(Box::new(RunningDevice {
-                _watch: watch,
-                registration,
+            Ok(calls)
+        };
+        match started() {
+            Ok(calls) => Ok(Box::new(RunningDevice {
+                _calls: calls,
                 shared,
             })),
             Err(error) => {
-                let driver = take(&shared).expect("a stream that did not start keeps its driver");
+                let driver = (shared.take()).expect("a stream that did not start keeps its driver");
                 Err((error, driver))
             }
         }
@@ -452,13 +534,13 @@ impl Opened for OpenDevice {
 impl Running for RunningDevice {
     fn stop(self: Box<Self>) -> Box<Driver> {
         let RunningDevice {
-            _watch: watch,
-            registration,
+            _calls: calls,
             shared,
         } = *self;
-        drop(watch);
-        drop(registration);
-        take(&shared).expect("a stream keeps its driver until it stops")
+        drop(calls);
+        shared
+            .take()
+            .expect("a stream keeps its driver until it stops")
     }
 }
 
@@ -482,9 +564,14 @@ fn change(device: Device, format: &StreamFormat) -> Option<StreamChange> {
     (!same).then_some(StreamChange::FormatChanged)
 }
 
-/// Tells `reporter` when the device leaves or changes, which also ends the calls, and when the
-/// system's default changes.
-fn watch(device: Device, format: StreamFormat, shared: Arc<Shared>, reporter: Reporter) -> Watch {
+/// Tells `reporter` when the device leaves or changes, which also ends the calls through `calling`,
+/// and when the system's default changes.
+fn watch(
+    device: Device,
+    format: StreamFormat,
+    calling: Arc<AtomicBool>,
+    reporter: Reporter,
+) -> Watch {
     let default = move || default_device(format.output.is_none()).ok();
     let before = Mutex::new(default());
     let changes = [
@@ -499,7 +586,7 @@ fn watch(device: Device, format: StreamFormat, shared: Arc<Shared>, reporter: Re
     ];
     Watch::new(changes, move || {
         if let Some(change) = change(device, &format)
-            && shared.calling.swap(false, Ordering::Relaxed)
+            && calling.swap(false, Ordering::Relaxed)
         {
             reporter.change(change);
         }
@@ -597,42 +684,49 @@ unsafe extern "C" fn cycle(
         .map(|lost| lost.max(0.0) as u64);
     playing.next = sample_time.map(|time| time + frames as f64);
     let (input_places, output_places) = (&playing.input, &playing.output);
-    playing.driver.run(
-        &Call {
-            frames,
-            now: clock.now,
-            input: arrived,
-            output: plays,
-            lost,
-        },
-        |channel, first, samples| {
-            let place = input_places.get(channel);
-            // SAFETY: the buffers are valid during the call, by this function's contract.
-            let source = place.and_then(|place| unsafe { channel_of(input, *place, first) });
-            match source {
-                Some((source, step, room)) => {
-                    let (given, missing) = samples.split_at_mut(room.min(samples.len()));
-                    for (frame, sample) in given.iter_mut().enumerate() {
-                        // SAFETY: `channel_of` gives `room` samples, `step` apart.
-                        *sample = unsafe { source.add(frame * step).read() };
-                    }
-                    missing.fill(0.0);
-                }
-                None => samples.fill(0.0),
-            }
-        },
-        |channel, first, samples| {
-            let place = output_places.get(channel);
-            // SAFETY: the buffers are valid during the call, by this function's contract.
-            let target = place.and_then(|place| unsafe { channel_of(output, *place, first) });
-            if let Some((target, step, room)) = target {
-                for (frame, sample) in samples.iter().take(room).enumerate() {
+    let call = Call {
+        frames,
+        now: clock.now,
+        input: arrived,
+        output: plays,
+        lost,
+    };
+    let read = |channel, first, samples: &mut [f32]| {
+        let place = input_places.get(channel);
+        // SAFETY: the buffers are valid during the call, by this function's contract.
+        let source = place.and_then(|place| unsafe { channel_of(input, *place, first) });
+        match source {
+            Some((source, step, room)) => {
+                let (given, missing) = samples.split_at_mut(room.min(samples.len()));
+                for (frame, sample) in given.iter_mut().enumerate() {
                     // SAFETY: `channel_of` gives `room` samples, `step` apart.
-                    unsafe { target.add(frame * step).write(*sample) };
+                    *sample = unsafe { source.add(frame * step).read() };
                 }
+                missing.fill(0.0);
             }
-        },
-    );
+            None => samples.fill(0.0),
+        }
+    };
+    let write = |channel, first, samples: &[f32]| {
+        let place = output_places.get(channel);
+        // SAFETY: the buffers are valid during the call, by this function's contract.
+        let target = place.and_then(|place| unsafe { channel_of(output, *place, first) });
+        if let Some((target, step, room)) = target {
+            for (frame, sample) in samples.iter().take(room).enumerate() {
+                // SAFETY: `channel_of` gives `room` samples, `step` apart.
+                unsafe { target.add(frame * step).write(*sample) };
+            }
+        }
+    };
+    match &mut playing.role {
+        Role::Drive(driver, None) => driver.run(&call, read, write),
+        Role::Drive(driver, Some(follower)) => {
+            let call = follower.follow(&call);
+            let read = |channel, first, samples: &mut [f32]| follower.read(channel, first, samples);
+            driver.run(&call, read, write);
+        }
+        Role::Feed(feeder) => feeder.feed(&call, read),
+    }
 }
 
 /// The buffers of `list`.

@@ -10,8 +10,6 @@ pub enum AudioError {
     Disconnected,
     /// No device is the one asked for, or it has no channels in the direction asked for.
     NoDevice,
-    /// The input and the output are different devices.
-    TwoDevices,
     /// The system's audio service refused, with this code of its own.
     System(i32),
     /// The device changed its rate or its buffers since it was opened.
@@ -31,7 +29,6 @@ impl fmt::Display for AudioError {
             AudioError::Format => "the audio device reported a format that cannot be used",
             AudioError::Disconnected => "the audio device is not connected",
             AudioError::NoDevice => "there is no such audio device",
-            AudioError::TwoDevices => "the input and the output are different audio devices",
             AudioError::System(_) => "the audio system refused",
             AudioError::Changed => "the audio device changed its format since it was opened",
             AudioError::Busy => "the audio device already runs another stream",

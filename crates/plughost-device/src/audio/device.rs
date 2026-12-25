@@ -73,7 +73,9 @@ pub enum DeviceChoice {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct StreamRequest {
-    /// The input; `None` for a stream that only plays.
+    /// The input; `None` for a stream that only plays. One of another device than the output comes
+    /// at the output's rate and in its calls, however the clocks of the two run, with more
+    /// latency, which [`StreamFormat`](super::StreamFormat) tells.
     pub input: Option<DeviceChoice>,
     /// The output; `None` for a stream that only records.
     pub output: Option<DeviceChoice>,

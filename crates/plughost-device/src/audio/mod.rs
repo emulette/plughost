@@ -43,6 +43,7 @@
 //! ```
 
 mod block;
+mod bridge;
 mod clock;
 #[cfg(target_os = "macos")]
 mod coreaudio;
@@ -69,6 +70,7 @@ pub use virtual_device::{VirtualCall, VirtualDevice};
 /// versioning.
 #[doc(hidden)]
 pub mod backend {
+    pub use super::bridge::{Feeder, Follower, bridge};
     pub use super::driver::{Call, Driver, Reporter};
     pub use super::stream::{Opened, Running};
 }

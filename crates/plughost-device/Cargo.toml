@@ -22,6 +22,7 @@ audio = [
     "dep:objc2-core-audio",
     "dep:objc2-core-audio-types",
     "dep:objc2-core-foundation",
+    "dep:rubato",
 ]
 
 [package.metadata.docs.rs]
@@ -34,6 +35,7 @@ workspace = true
 
 [dependencies]
 midir.workspace = true
+rubato = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true, optional = true }
