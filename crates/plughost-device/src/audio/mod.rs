@@ -1,0 +1,65 @@
+//! Audio devices that call an application back with the input and the output of the same moment.
+//!
+//! Opening a device gives an [`OpenStream`], whose [`StreamFormat`] holds what the device really
+//! runs at. The application prepares what it processes with for that format, then hands its
+//! [`AudioCallback`] to [`OpenStream::start`]. Each call gets one [`AudioBlock`]: planar `f32`
+//! input and output of as many frames as the device asked for, with the time the input arrived and
+//! the time the output will play. [`Stream::stop`] gives the callback back, so that what it holds
+//! outlives the device it played on.
+//!
+//! What needs blocks of one size, as a plugin host's realtime endpoint does, goes in a
+//! [`FixedQuantum`], a callback that calls another with exactly that many frames.
+//!
+//! [`VirtualDevice`] is a device a test drives, on a clock the test moves.
+//!
+//! ```
+//! use plughost_device::audio::{
+//!     AudioBlock, BufferFrames, FixedQuantum, VirtualCall, VirtualDevice,
+//! };
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let device = VirtualDevice::new(48_000.0, BufferFrames::Fixed(480), 1, 2)?;
+//! let opened = device.open()?;
+//! // Plays the input on every output channel, in blocks of 256 frames.
+//! let through = |block: &mut AudioBlock<'_>| {
+//!     let input = block.input().and_then(|input| input.channel(0));
+//!     if let (Some(input), Some(output)) = (input, block.output()) {
+//!         for channel in output.channels_mut() {
+//!             channel.copy_from_slice(input);
+//!         }
+//!     }
+//! };
+//! let callback = FixedQuantum::new(256, opened.format(), through)?;
+//! let latency = callback.latency();
+//! let stream = opened.start(callback)?;
+//!
+//! let played = device.call(&VirtualCall::new(480), &[&[0.5; 480]]).unwrap();
+//! assert_eq!(played[1][latency - 1..=latency], [0.0, 0.5]);
+//!
+//! // The callback comes back, to start again on another device.
+//! let _callback = stream.stop();
+//! # Ok(())
+//! # }
+//! ```
+
+mod block;
+mod clock;
+mod driver;
+mod format;
+mod quantum;
+mod stream;
+mod virtual_device;
+
+pub use block::{AudioBlock, AudioInput, AudioOutput, StreamTime};
+pub use format::{BufferFrames, ChannelFormat, StreamFormat};
+pub use quantum::FixedQuantum;
+pub use stream::{AudioCallback, OpenStream, Stream, StreamChange};
+pub use virtual_device::{VirtualCall, VirtualDevice};
+
+/// What a device of another crate implements to run an [`AudioCallback`]. Not covered by semantic
+/// versioning.
+#[doc(hidden)]
+pub mod backend {
+    pub use super::driver::{Call, Driver, Reporter};
+    pub use super::stream::{Opened, Running};
+}

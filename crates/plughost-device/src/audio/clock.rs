@@ -1,0 +1,105 @@
+//! Even start times for callbacks that come unevenly.
+
+use std::time::{Duration, Instant};
+
+use super::block::shift;
+
+/// How fast the estimated clock follows the calls, in hertz: slow enough to pass on little of a
+/// call's jitter, fast enough to settle in a few seconds.
+const BANDWIDTH: f64 = 0.5;
+/// The largest step of the loop, which stays stable below 1, for blocks so long that the bandwidth
+/// asks for more.
+const MAX_STEP: f64 = 0.5;
+
+/// How much of the time an estimated clock starts blocks early, to stay before their calls, is given
+/// back, in seconds a second. Its first calls may come much later than those that follow, which then
+/// hold messages back for a minute rather than for good, and the starts keep their spacing to a
+/// ten-thousandth. A device's own times are off by no such start.
+const GIVE_BACK: f64 = 0.0001;
+
+/// The device's clock, followed from the times the calls come when the device gives none: a
+/// second-order delay-locked loop, as JACK and PipeWire smooth theirs.
+#[derive(Clone, Copy)]
+struct Follower {
+    /// When the next block is due.
+    due: Instant,
+    /// Seconds a frame takes on the device's clock.
+    frame: f64,
+}
+
+/// The start time of each block, from the device's time where there is one and from the calls'
+/// otherwise.
+pub(super) struct Clock {
+    sample_rate: f64,
+    follower: Option<Follower>,
+    /// The most the even time was ahead of a call, or the least it was behind, in seconds:
+    /// what is taken off it so that no block starts after its call.
+    ahead: Option<f64>,
+    start: Option<Instant>,
+}
+
+impl Clock {
+    pub(super) fn new(sample_rate: f64) -> Clock {
+        Clock {
+            sample_rate,
+            follower: None,
+            ahead: None,
+            start: None,
+        }
+    }
+
+    /// Forgets the calls so far, whose spacing says nothing about those after a loss.
+    pub(super) fn restart(&mut self) {
+        self.follower = None;
+        self.ahead = None;
+    }
+
+    /// The start of a block of `frames` frames called at `now`, whose first frame passes the device
+    /// at `device` on its own clock. Never after `now`, and never before the start before it.
+    pub(super) fn start(
+        &mut self,
+        now: Instant,
+        device: Option<Instant>,
+        frames: usize,
+    ) -> Instant {
+        let even = device.unwrap_or_else(|| self.follow(now, frames));
+        let ahead = seconds_between(now, even);
+        let back = match device {
+            Some(_) => 0.0,
+            None => GIVE_BACK * frames as f64 / self.sample_rate,
+        };
+        let ahead = self.ahead.map_or(ahead, |most| ahead.max(most - back));
+        self.ahead = Some(ahead);
+        let start = shift(even, -ahead, 1.0).min(now);
+        let start = self.start.map_or(start, |before| start.max(before));
+        self.start = Some(start);
+        start
+    }
+
+    /// The even time of a block called at `now`, and the follower moved past it.
+    fn follow(&mut self, now: Instant, frames: usize) -> Instant {
+        let nominal = 1.0 / self.sample_rate;
+        let follower = self.follower.get_or_insert(Follower {
+            due: now,
+            frame: nominal,
+        });
+        let even = follower.due;
+        let error = seconds_between(even, now);
+        let length = frames as f64;
+        let step = (std::f64::consts::TAU * BANDWIDTH * length * nominal).min(MAX_STEP);
+        let advance = std::f64::consts::SQRT_2 * step * error + length * follower.frame;
+        follower.due = shift(even, advance, 1.0);
+        follower.frame += step * step * error / length;
+        even
+    }
+}
+
+/// Seconds from `from` to `to`, negative when `to` is earlier.
+fn seconds_between(from: Instant, to: Instant) -> f64 {
+    let after = to.saturating_duration_since(from);
+    if after > Duration::ZERO {
+        after.as_secs_f64()
+    } else {
+        -from.saturating_duration_since(to).as_secs_f64()
+    }
+}

@@ -1,5 +1,10 @@
 use std::fmt;
 
+#[cfg(feature = "audio")]
+mod audio;
+#[cfg(feature = "audio")]
+pub use audio::{AudioError, StartError};
+
 /// Why a MIDI port could not be listed or opened.
 #[derive(Debug)]
 #[non_exhaustive]

@@ -14,6 +14,8 @@ use plughost::{
     RealtimeEndpoint, RealtimeOutput, StatePurpose, Timeouts,
 };
 
+use plughost_device::audio::{AudioBlock, BufferFrames, FixedQuantum, VirtualCall, VirtualDevice};
+
 mod support;
 
 use support::realtime::{
@@ -96,6 +98,73 @@ fn clap_realtime_output_is_the_offline_output_latency_quanta_later() {
 fn vst3_realtime_output_is_the_offline_output_latency_quanta_later() {
     offline_equivalence(delay(PluginFormat::Vst3), LATENCY);
     offline_equivalence(routing(PluginFormat::Vst3), 0);
+}
+
+/// A device whose calls hold up to as many quanta as the endpoint has quanta of latency loses none
+/// of them: each has the time of the calls before it, not of the quanta before it in the same call.
+#[test]
+#[ignore = "needs helper and the delay fixture (.ps1 or .sh build scripts)"]
+fn a_device_s_call_of_several_quanta_misses_none_at_as_many_quanta_of_latency() {
+    const CALLS: usize = 40;
+    for (frames, sizes) in [
+        (BufferFrames::Fixed(QUANTUM), &[QUANTUM][..]),
+        (BufferFrames::Fixed(3 * QUANTUM), &[3 * QUANTUM]),
+        (BufferFrames::UpTo(300), &[300, 17, 256, 300, 129]),
+    ] {
+        let device = VirtualDevice::new(48_000.0, frames, 2, 2).unwrap();
+        let mut chain = spawn(&[delay(PluginFormat::Clap)]);
+        prepare(&mut chain);
+        let config = RealtimeConfig::new(QUANTUM).with_latency(frames.quanta(QUANTUM));
+        let mut endpoint = started(&mut chain, &config);
+        let mut produced = Events::for_block();
+        let layer = FixedQuantum::new(QUANTUM, &device.format(), move |block: &mut AudioBlock| {
+            let context = BlockContext::new(block.frames());
+            let input = block.input().unwrap();
+            let input = [0, 1].map(|channel| input.channel(channel).unwrap());
+            let mut channels = block.output().unwrap().channels_mut();
+            let mut output = [(); 2].map(|()| channels.next().unwrap());
+            endpoint
+                .process_audio_f32(
+                    &context,
+                    &input,
+                    &mut output,
+                    &[],
+                    &Events::new(),
+                    &mut produced,
+                )
+                .unwrap();
+        })
+        .unwrap();
+        let added = layer.latency();
+        let stream = device.open().unwrap().start(layer).unwrap();
+
+        let (mut given, mut played) = (Vec::new(), Vec::new());
+        for frames in sizes.iter().copied().cycle().take(CALLS) {
+            settle(&chain);
+            let input: Vec<f32> = (given.len()..given.len() + frames)
+                .map(|frame| (frame as f32 * 0.01).sin() * 0.5)
+                .collect();
+            let output = device
+                .call(&VirtualCall::new(frames), &[&input, &input])
+                .unwrap();
+            given.extend(input);
+            played.extend_from_slice(&output[0]);
+        }
+        let status = chain.realtime_status().unwrap();
+        assert_eq!((status.missed, status.overflows), (0, 0), "{frames:?}");
+        // The fixture passes its input on, so the output is the input after every latency told.
+        let latency = status.latency as usize + added;
+        assert!(
+            played[..latency].iter().all(|sample| *sample == 0.0),
+            "{frames:?}"
+        );
+        assert_eq!(
+            played[latency..],
+            given[..given.len() - latency],
+            "{frames:?}"
+        );
+        drop(stream);
+    }
 }
 
 /// Without misses, the endpoint plays the plugin's offline output `latency` quanta later, from the

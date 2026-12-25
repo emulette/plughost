@@ -56,11 +56,11 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage
 [dev-dependencies]
 cpal.workspace = true
 hound.workspace = true
+plughost-device = { workspace = true, features = ["audio"] }
 plughost-formats.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 midir.workspace = true
-plughost-device.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb.workspace = true

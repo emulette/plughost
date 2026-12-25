@@ -42,6 +42,17 @@ pub fn message_time(callback: Instant, offset: usize, quantum: usize, sample_rat
         .unwrap_or(callback)
 }
 
+/// When frame `offset` of a block at `sample_rate` plays, whose first frame plays at `plays`, as an
+/// audio device tells it: when an output message at that frame is due to sound with the block's
+/// audio. [`message_time`] is for a callback that knows only when it was called.
+///
+/// A `sample_rate` that is not positive and finite, or a time beyond what [`Instant`] holds,
+/// gives `plays`.
+#[must_use]
+pub fn frame_time(plays: Instant, offset: usize, sample_rate: f64) -> Instant {
+    message_time(plays, offset, 0, sample_rate)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,11 +101,12 @@ mod tests {
     }
 
     #[test]
-    fn an_output_message_is_due_a_quantum_after_its_quantum_started_plus_its_offset() {
+    fn an_output_message_is_due_a_quantum_after_its_quantum_started_or_with_its_audio() {
         let callback = Instant::now();
         let due = message_time(callback, 44, 256, RATE);
         let expected = callback + frames(300);
         let difference = due.max(expected) - due.min(expected);
         assert!(difference < Duration::from_nanos(10), "{difference:?}");
+        assert_eq!(frame_time(callback, 300, RATE), due);
     }
 }

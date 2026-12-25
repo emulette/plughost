@@ -110,10 +110,7 @@ fn is_same<T: MidiIO<Port: Port>>(io: &T, port: &T::Port, wanted: &str) -> bool 
 }
 
 /// Waits up to `timeout` for the next of `changes`.
-pub(crate) fn next_change(
-    changes: &mpsc::Receiver<PortChange>,
-    timeout: Duration,
-) -> Option<PortChange> {
+pub(crate) fn next_change<T>(changes: &mpsc::Receiver<T>, timeout: Duration) -> Option<T> {
     if timeout.is_zero() {
         changes.try_recv().ok()
     } else {
