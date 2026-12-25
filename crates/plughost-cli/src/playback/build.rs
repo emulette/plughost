@@ -2,18 +2,26 @@
 //! opened from, and what tells that a build did.
 
 use std::collections::hash_map::DefaultHasher;
-use std::fs;
+use std::fs::{self, File};
 use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Once;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::SystemTime;
 
 use plughost::{PluginFormat, PluginRef};
 
+/// How the folders of copies begin, in the system's folder for temporary files.
+const FOLDER: &str = "plughost-build-";
+/// The extension of the file beside such a folder that is locked while its process runs.
+const LOCK: &str = "lock";
+
 /// Copies of bundles, removed as it drops: drop it after the chain that has them open.
 pub(crate) struct Copies {
     folder: PathBuf,
+    /// Tells other processes that the copies are in use.
+    lock: Option<File>,
     /// The slots' plugins, in the copies where they are in a bundle.
     pub(crate) plugins: Vec<PluginRef>,
     /// What the bundles were as they were copied.
@@ -24,17 +32,23 @@ impl Copies {
     /// Copies the bundles `plugins` are in, each once.
     pub(crate) fn new(plugins: &[PluginRef]) -> io::Result<Copies> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
+        static CLEARED: Once = Once::new();
+        CLEARED.call_once(|| clear(&std::env::temp_dir()));
         let folder = std::env::temp_dir().join(format!(
-            "plughost-build-{}-{}",
+            "{FOLDER}{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         // One left by a process that was ended and had this one's ID is of no use to anyone.
         let _ = fs::remove_dir_all(&folder);
+        // Locked before there is a folder, so that no other process takes the folder for one left.
+        let lock = File::create(folder.with_extension(LOCK))?;
+        lock.lock()?;
         fs::create_dir(&folder)?;
         let print = Print::of(plugins);
         let mut copies = Copies {
             folder,
+            lock: Some(lock),
             plugins: Vec::with_capacity(plugins.len()),
             print,
         };
@@ -52,7 +66,8 @@ impl Copies {
                     let folder = copies.folder.join(copied.len().to_string());
                     fs::create_dir(&folder)?;
                     let copy = folder.join(name);
-                    copy_all(bundle, &copy)?;
+                    // A bundle installed as a link to where it is built is the one it links to.
+                    copy_all(&fs::canonicalize(bundle)?, &copy)?;
                     copied.push((bundle, copy.clone()));
                     copy
                 }
@@ -69,6 +84,22 @@ impl Copies {
 impl Drop for Copies {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.folder);
+        self.lock = None;
+        let _ = fs::remove_file(self.folder.with_extension(LOCK));
+    }
+}
+
+/// Removes the copies in `folder` of processes that were ended before they could.
+fn clear(folder: &Path) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        if !entry.file_name().to_string_lossy().starts_with(FOLDER) {
+            continue;
+        }
+        let (copies, lock) = (entry.path(), entry.path().with_extension(LOCK));
+        if copies != lock && File::open(&lock).is_ok_and(|lock| lock.try_lock().is_ok()) {
+            let _ = fs::remove_dir_all(copies);
+            let _ = fs::remove_file(lock);
+        }
     }
 }
 
@@ -108,7 +139,9 @@ impl Print {
     pub(crate) fn of(plugins: &[PluginRef]) -> Print {
         let mut hasher = DefaultHasher::new();
         for bundle in plugins.iter().filter_map(PluginRef::bundle) {
-            print(bundle, &mut hasher);
+            // Of what a bundle that is a link leads to, which is what a build changes.
+            let found = fs::canonicalize(bundle);
+            print(found.as_deref().unwrap_or(bundle), &mut hasher);
         }
         Print(hasher.finish())
     }
@@ -200,6 +233,48 @@ mod tests {
         assert!(copy.join("Contents/link").is_symlink());
         drop(copies);
         assert!(!copy.exists());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_bundle_that_is_a_link_is_copied_and_watched_where_it_leads() {
+        let folder = tempfile::tempdir().unwrap();
+        let built = folder.path().join("built");
+        let code = bundle(&built).bundle().unwrap().join("Contents/code");
+        for (name, to) in [
+            ("absolute.clap", built.join("a.clap")),
+            ("relative.clap", "built/a.clap".into()),
+        ] {
+            let link = folder.path().join(name);
+            std::os::unix::fs::symlink(to, &link).unwrap();
+            let plugins = [PluginRef::clap(&link, "class")];
+            fs::write(&code, name).unwrap();
+            let copies = Copies::new(&plugins).unwrap();
+            let mut watch = Watch::new(&plugins, copies.print);
+            assert!(!watch.look());
+            fs::write(&code, b"another build").unwrap();
+            assert!(!watch.look());
+            assert!(watch.look(), "{name}");
+            let copy = copies.plugins[0].bundle().unwrap().join("Contents/code");
+            assert_eq!(fs::read(copy).unwrap(), name.as_bytes());
+        }
+    }
+
+    #[test]
+    fn copies_are_cleared_once_their_process_is_gone() {
+        let folder = tempfile::tempdir().unwrap();
+        let copies = |name: &str| {
+            let copies = folder.path().join(name);
+            fs::create_dir(&copies).unwrap();
+            (File::create(copies.with_extension(LOCK)).unwrap(), copies)
+        };
+        let (_, left) = copies("plughost-build-1-0");
+        let (lock, used) = copies("plughost-build-2-0");
+        lock.lock().unwrap();
+        let (_, other) = copies("other");
+        clear(folder.path());
+        assert!(!left.exists() && !left.with_extension(LOCK).exists());
+        assert!(used.exists() && other.exists());
     }
 
     #[test]
