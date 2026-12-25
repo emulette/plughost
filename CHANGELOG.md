@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `plughost-device`: `frame_time` gives the time an output message is due with the audio of its frame.
 - `plughost-thread`, a new crate: `Realtime::enter` gives the calling thread the system's realtime scheduling until the value drops, through the time-constraint policy on macOS, MMCSS on Windows, and `SCHED_FIFO` or rtkit on Linux.
 - `plughost-for-asio`, a new crate: `devices` and `open` make ASIO drivers on Windows devices of `plughost-device`, whose `AudioError::Refused` holds a driver's reason; its build fetches Steinberg's ASIO SDK or uses the one `ASIO_SDK_DIR` names.
+- `plughost-cli`: the feature `asio`, off by default, with which `devices` lists the ASIO drivers on Windows and `run` and the MCP server's `play` open them.
 - `plughost devices` lists the audio devices and the MIDI ports, with `--json` too.
 - `plughost run`: `--output-device` and `--input-device` choose the audio devices, and `--input-device system` plays what other programs play through the plugin on macOS, Windows 11 and Linux with PipeWire.
 - `plughost run`: `--watch` reloads the plugin without a gap when a build has changed its bundle, and a line `r` on the standard input reloads it at any time.

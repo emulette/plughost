@@ -21,6 +21,7 @@ use super::midi::{Midi, Ports};
 use super::source::Choice;
 use super::tape::Tape;
 use super::{DRAIN, HANG_AFTER, Refused, SwapResult, Wake};
+use crate::devices::is_driver;
 use crate::errors::{CHAIN, DEVICE, MICROPHONE_DENIED};
 use crate::{ToolError, describe, open};
 
@@ -84,13 +85,17 @@ impl Settings {
     fn not_opened(&self, error: &AudioError, access: InputAccess) -> ToolError {
         let failed = ToolError::new(DEVICE, error);
         let system_sound = |input: &DeviceChoice| matches!(input, DeviceChoice::SystemSound { .. });
-        if cfg!(target_os = "linux")
-            && *error == AudioError::Unsupported
-            && self.recorded().is_some_and(system_sound)
-        {
-            return ToolError::message(format!(
-                "{failed}; what other programs play takes PipeWire 1.0 or newer, and an output device of it"
-            ));
+        if *error == AudioError::Unsupported {
+            if is_driver(&self.output) || self.recorded().is_some_and(is_driver) {
+                return ToolError::message(format!(
+                    "{failed}; an ASIO driver's input goes only with its own output, so name the driver for both"
+                ));
+            }
+            if cfg!(target_os = "linux") && self.recorded().is_some_and(system_sound) {
+                return ToolError::message(format!(
+                    "{failed}; what other programs play takes PipeWire 1.0 or newer, and an output device of it"
+                ));
+            }
         }
         let microphone = (self.recorded()).is_some_and(|input| !system_sound(input));
         if !microphone || access != InputAccess::Denied {

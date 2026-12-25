@@ -21,7 +21,6 @@ use std::time::{Duration, Instant};
 
 use clap::Parser;
 use plughost::{ParameterAddress, ParameterSetting, Transport};
-use plughost_device::audio::StreamRequest;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, Implementation, ServerCapabilities, ServerConfig};
 use rmcp::{ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router};
@@ -644,7 +643,7 @@ impl Server {
     async fn play(&self, Parameters(request): Parameters<PlayRequest>) -> CallToolResult {
         let handle = request.handle;
         self.with(OUTPUT, handle, move |shared| {
-            play(shared, &request, Box::new(StreamRequest::open))
+            play(shared, &request, Box::new(devices::open))
         })
         .await
     }

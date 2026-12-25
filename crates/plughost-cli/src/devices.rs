@@ -4,8 +4,8 @@
 use std::fmt::Write as _;
 use std::io::Write;
 
-use plughost_device::audio::{self, DeviceChoice, DeviceId};
-use plughost_device::{Error, input_ports, output_ports};
+use plughost_device::audio::{self, DeviceChoice, DeviceId, DeviceInfo, OpenStream, StreamRequest};
+use plughost_device::{AudioError, Error, input_ports, output_ports};
 use serde::Serialize;
 
 use crate::errors::{DEVICES, WRITE};
@@ -30,7 +30,8 @@ pub(crate) struct Arguments {
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(crate) struct Listing {
-    /// The audio devices, in the system's order.
+    /// The audio devices, in the system's order, and after them the ASIO drivers, in a build that
+    /// has the feature for them.
     audio: Vec<Device>,
     /// The MIDI input ports, by the names `run --midi-input` takes.
     midi_inputs: Vec<String>,
@@ -59,8 +60,10 @@ struct Device {
 
 /// The devices there are now.
 pub(crate) fn listing() -> Result<Listing, ToolError> {
+    let mut audio = devices(audio::devices())?;
+    audio.extend(devices(drivers())?);
     Ok(Listing {
-        audio: devices()?,
+        audio,
         midi_inputs: ports(input_ports())?,
         midi_outputs: ports(output_ports())?,
     })
@@ -74,8 +77,29 @@ fn ports(listed: Result<Vec<String>, Error>) -> Result<Vec<String>, ToolError> {
     }
 }
 
-fn devices() -> Result<Vec<Device>, ToolError> {
-    let devices = audio::devices().map_err(|error| ToolError::new(DEVICES, &error))?;
+/// The ASIO drivers whose hardware is there. Each is loaded to ask it, which takes a moment.
+#[cfg(all(windows, feature = "asio"))]
+fn drivers() -> Result<Vec<DeviceInfo>, AudioError> {
+    plughost_for_asio::devices()
+}
+
+#[cfg(not(all(windows, feature = "asio")))]
+fn drivers() -> Result<Vec<DeviceInfo>, AudioError> {
+    Ok(Vec::new())
+}
+
+/// Opens the devices of `request`: an ASIO driver where it names one, the system's otherwise.
+pub(crate) fn open(request: &StreamRequest) -> Result<OpenStream, AudioError> {
+    #[cfg(all(windows, feature = "asio"))]
+    match plughost_for_asio::open(request) {
+        Err(AudioError::NoDevice) => {}
+        opened => return opened,
+    }
+    request.open()
+}
+
+fn devices(listed: Result<Vec<DeviceInfo>, AudioError>) -> Result<Vec<Device>, ToolError> {
+    let devices = listed.map_err(|error| ToolError::new(DEVICES, &error))?;
     Ok((devices.into_iter())
         .map(|device| Device {
             id: device.id.to_string(),
@@ -130,6 +154,8 @@ impl Listing {
 
 /// The name of the system's default device where a command takes a device's.
 const DEFAULT: &str = "default";
+/// What the ID of an ASIO driver begins with.
+const DRIVER: &str = "asio:";
 /// The name of what other programs play where a command takes an input device's.
 const SYSTEM: &str = "system";
 /// It is heard through the plugin alone, except on Windows, which cannot mute it and refuses to open
@@ -144,9 +170,20 @@ pub(crate) const SYSTEM_SOUND: DeviceChoice = DeviceChoice::SystemSound {
 pub(crate) fn choice(name: Option<&str>, input: bool) -> Result<DeviceChoice, ToolError> {
     match name {
         Some(SYSTEM) if input => Ok(SYSTEM_SOUND),
-        Some(name) if name != DEFAULT => find(&devices()?, name, input),
+        Some(name) if name != DEFAULT => {
+            let mut there = devices(audio::devices())?;
+            if !there.iter().any(|device| device.id == name) {
+                there.extend(devices(drivers())?);
+            }
+            find(&there, name, input)
+        }
         _ => Ok(DeviceChoice::Default),
     }
+}
+
+/// Whether `choice` is an ASIO driver.
+pub(crate) fn is_driver(choice: &DeviceChoice) -> bool {
+    matches!(choice, DeviceChoice::Id(id) if id.as_str().starts_with(DRIVER))
 }
 
 /// The name people know the device of `choice` by, while it is there.
@@ -159,7 +196,13 @@ pub(crate) fn name(choice: &DeviceChoice, input: bool) -> Option<String> {
         _ if input => device.default_input,
         _ => device.default_output,
     };
-    (devices().ok()?.into_iter())
+    // Asked for again and again while it plays, when a driver's crate knows it without loading any.
+    let there = if is_driver(choice) {
+        drivers()
+    } else {
+        audio::devices()
+    };
+    (devices(there).ok()?.into_iter())
         .find(is)
         .map(|device| device.name)
 }

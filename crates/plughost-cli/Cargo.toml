@@ -22,6 +22,10 @@ doc = false
 [lints]
 workspace = true
 
+[features]
+# ASIO drivers as audio devices, on Windows. The build fetches Steinberg's ASIO SDK.
+asio = ["dep:plughost-for-asio"]
+
 [dependencies]
 clap.workspace = true
 ebur128.workspace = true
@@ -48,6 +52,7 @@ plughost-capture.workspace = true
 x11rb = { workspace = true, features = ["composite"] }
 
 [target.'cfg(windows)'.dependencies]
+plughost-for-asio = { workspace = true, optional = true }
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dev-dependencies]

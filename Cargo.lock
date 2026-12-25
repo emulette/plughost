@@ -2669,6 +2669,7 @@ dependencies = [
  "plughost-capture",
  "plughost-core",
  "plughost-device",
+ "plughost-for-asio",
  "plughost-helper",
  "png",
  "rmcp",

@@ -70,7 +70,7 @@ missing, and print `skipped:` and why:
 - On Linux, the tests of a sound card opened directly (`aloop_device::`) run where the kernel's
   loopback card is loaded (`sudo modprobe snd-aloop`) and no sound server uses it.
 - On Windows, the tests of an ASIO driver (`asio_driver::`) run where `PLUGHOST_TEST_ASIO` is the ID
-  of one. They play silence on it.
+  of one, as `plughost devices` lists it with the feature `asio`. They play silence on it.
 - On Windows and Linux, the `plughost run` tests that play (`output_device::`) run where there is an
   active audio output device.
 - On Linux, the tests that make virtual MIDI ports run where there is an ALSA sequencer

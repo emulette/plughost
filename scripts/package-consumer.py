@@ -28,7 +28,8 @@ def main() -> None:
     ))
     libraries = [
         "plughost-thread", "plughost-core", "plughost-device", "plughost-formats",
-        "plughost-helper", "plughost", "plughost-capture", "plughost-remote-sender",
+        "plughost-helper", "plughost", "plughost-capture", "plughost-for-asio",
+        "plughost-remote-sender",
     ]
     names = libraries + ["plughost-cli"]
     version = next(p["version"] for p in metadata["packages"] if p["name"] == "plughost")
@@ -77,8 +78,10 @@ def main() -> None:
     # Start from the repository's lockfile so the consumer builds the dependency versions CI
     # tested. Cargo adds only the consumer's own packages.
     shutil.copyfile(root / "Cargo.lock", consumer / "Cargo.lock")
+    # With every feature, as only the command's `asio` takes in plughost-for-asio. Nothing below
+    # builds that crate, whose build fetches an SDK.
     resolved = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--format-version", "1"], cwd=consumer
+        ["cargo", "metadata", "--all-features", "--format-version", "1"], cwd=consumer
     ))
     for name in names:
         package = next(p for p in resolved["packages"] if p["name"] == name)

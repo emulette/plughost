@@ -229,6 +229,21 @@ refuse to run both until both are set to one sample rate in the system's sound s
 error then says. `run` shares each device with other programs there, and `--quantum` gets the
 nearest size the device's driver allows, which for many drivers is 10 ms whatever is asked.
 
+On Windows, a build with the feature `asio` also plays through ASIO drivers, which go around the
+system's mixer and its latency:
+
+```sh
+cargo install --locked plughost-cli --features asio
+```
+
+`devices` lists the drivers whose hardware is there after the system's devices, with IDs that begin
+with `asio:`, and an option that takes an audio device takes them. A driver's input goes only with its
+own output: give `--input-device` and `--output-device` the same driver. The build fetches Steinberg's
+ASIO SDK and needs a C++ compiler. The published programs do not have the feature, as whoever
+distributes a program that has it is to keep to one of the SDK's licenses, which
+[plughost-for-asio](https://crates.io/crates/plughost-for-asio) describes. ASIO is a registered
+trademark of Steinberg Media Technologies GmbH.
+
 On Linux `devices` lists the devices of PipeWire, where version 1.0 or newer runs, else `default`, the
 device another sound server or ALSA's configuration makes the default. Other programs can use these
 too. After them it lists each device of a sound card by itself, whose ID begins with `hw:`, which plays

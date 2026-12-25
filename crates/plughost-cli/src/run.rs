@@ -20,7 +20,6 @@ use plughost::{
     BarPosition, Chain, ChainDefinition, ChainLayout, ChainSlot, Layout, PluginKind, SlotState,
     SpawnOptions, TimeSignature, Transport,
 };
-use plughost_device::audio::StreamRequest;
 use serde::Serialize;
 
 use crate::catalog::{Folders, not_found};
@@ -291,7 +290,7 @@ pub(crate) fn run(
     arguments: &Arguments,
     out: &mut dyn Write,
 ) -> Result<Exit, ToolError> {
-    run_on(Box::new(StreamRequest::open), helper, arguments, out)
+    run_on(Box::new(devices::open), helper, arguments, out)
 }
 
 /// Runs on the devices `opener` opens.
