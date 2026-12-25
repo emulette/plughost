@@ -26,7 +26,9 @@ and agree on the design before writing the code.
 - Python 3.9 or newer, and on macOS and Linux `cargo-deny` 0.20.2.
 
 The asset scripts download a pinned VST3 SDK archive into `.vst3sdk/`, or use a complete SDK named
-by `VST3_SDK_DIR`.
+by `VST3_SDK_DIR`. On Windows, a build of `plughost-for-asio`, which `--workspace` and
+`--all-features` take in, downloads a pinned ASIO SDK, or uses the unpacked one whose folder
+`ASIO_SDK_DIR` names.
 
 ## Checking a change
 
@@ -67,6 +69,8 @@ missing, and print `skipped:` and why:
   play for a moment.
 - On Linux, the tests of a sound card opened directly (`aloop_device::`) run where the kernel's
   loopback card is loaded (`sudo modprobe snd-aloop`) and no sound server uses it.
+- On Windows, the tests of an ASIO driver (`asio_driver::`) run where `PLUGHOST_TEST_ASIO` is the ID
+  of one. They play silence on it.
 - On Windows and Linux, the `plughost run` tests that play (`output_device::`) run where there is an
   active audio output device.
 - On Linux, the tests that make virtual MIDI ports run where there is an ALSA sequencer

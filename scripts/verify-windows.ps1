@@ -32,6 +32,10 @@ try {
         Write-Output "skipped: loopback_device: not set: $($unset -join ', ')"
         $skip += @('--skip', 'loopback_device::')
     }
+    if (-not $env:PLUGHOST_TEST_ASIO) {
+        Write-Output 'skipped: asio_driver: not set: PLUGHOST_TEST_ASIO'
+        $skip += @('--skip', 'asio_driver::')
+    }
     Invoke-Step 'cargo' (@('test', '--workspace', '--all-features', '--locked', '--', '--include-ignored') + $skip)
     Invoke-Step 'cargo' @('clippy', '--workspace', '--all-targets', '--all-features', '--locked', '--', '-D', 'warnings')
     $env:RUSTDOCFLAGS = '-D warnings'

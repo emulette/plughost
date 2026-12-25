@@ -61,9 +61,9 @@ are the source of truth: where they say something more specific than this file, 
 
 - A crate depends only on crates in lower layers; a dev-dependency may also be in its own layer.
   Layers, lowest first: `plughost-thread`; `plughost-core`, `plughost-device`; `plughost`,
-  `plughost-capture`, `plughost-formats`; `plughost-helper`, `plughost-remote-sender`;
-  `plughost-cli`, `plughost-remote-example`. The test plug-ins depend on none of them; only they
-  and `plughost-formats` use clack and vst3.
+  `plughost-capture`, `plughost-for-asio`, `plughost-formats`; `plughost-helper`,
+  `plughost-remote-sender`; `plughost-cli`, `plughost-remote-example`. The test plug-ins depend on
+  none of them; only they and `plughost-formats` use clack and vst3.
 - Return `Result` for failures a caller can cause or handle. Panic only on bugs, and keep
   `unwrap` and `expect` off paths that input can reach.
 - Treat numbers from files, hosts and users as hostile: `get()` over `[i]`, checked or saturating

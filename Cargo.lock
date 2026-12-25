@@ -2721,6 +2721,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "plughost-for-asio"
+version = "0.6.2"
+dependencies = [
+ "cc",
+ "plughost-device",
+ "sha2",
+ "windows",
+ "windows-registry",
+]
+
+[[package]]
 name = "plughost-formats"
 version = "0.6.2"
 dependencies = [
