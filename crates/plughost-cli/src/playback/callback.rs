@@ -12,6 +12,7 @@ use plughost::{
 use plughost_device::audio::{AudioBlock, AudioCallback};
 
 use super::Wake;
+use super::held::Held;
 use super::histogram::Histogram;
 use super::midi::Midi;
 use super::source::Source;
@@ -30,6 +31,8 @@ const _: () = {
 /// A chain as the callback plays it: its endpoint, and the buffers of a quantum.
 pub(super) struct Deck {
     endpoint: RealtimeEndpoint,
+    /// Whether its plugins hold no note yet, or no more: they are given those that are held.
+    fresh: bool,
     input: Vec<Vec<f32>>,
     output: Vec<Vec<f32>>,
 }
@@ -43,6 +46,7 @@ impl Deck {
     ) -> Deck {
         Deck {
             endpoint,
+            fresh: true,
             input: vec![vec![0.0; quantum]; inputs.min(MOST_CHANNELS)],
             output: vec![vec![0.0; quantum]; outputs.min(MOST_CHANNELS)],
         }
@@ -57,9 +61,14 @@ impl Deck {
     fn play(
         &mut self,
         context: &BlockContext,
-        notes: &Events,
+        notes: &Notes,
         produced: &mut Events,
     ) -> Option<RealtimeOutput> {
+        let notes = if self.fresh {
+            &notes.opening
+        } else {
+            &notes.events
+        };
         // The channels go to the chain as slices on the stack, so that nothing allocates.
         let input: [&[f32]; MOST_CHANNELS] =
             std::array::from_fn(|channel| self.input.get(channel).map_or(&[][..], Vec::as_slice));
@@ -81,7 +90,67 @@ impl Deck {
                 channel.fill(0.0);
             }
         }
+        // A resynchronization ends the notes the plugins hold, and takes none until it is done.
+        self.fresh = matches!(
+            played,
+            Err(_) | Ok(RealtimeOutput::Fallback(FallbackReason::Resync))
+        );
         played.ok()
+    }
+}
+
+/// The notes of a quantum, and the keys held before it.
+pub(super) struct Notes {
+    events: Events,
+    /// The events after a note on for each key held, for a deck whose plugins do not hold them.
+    opening: Events,
+    /// The keys the source holds, and those of the MIDI input port.
+    source: Held,
+    port: Held,
+    /// Whether another source took the place of the one that holds keys.
+    changed: bool,
+}
+
+impl Notes {
+    pub(super) fn new() -> Notes {
+        Notes {
+            events: Events::for_block(),
+            opening: Events::for_block(),
+            source: Held::new(),
+            port: Held::new(),
+            changed: false,
+        }
+    }
+
+    /// Takes the notes of a quantum, which `source` and `port` add; `opens` says whether a deck is
+    /// to begin with it.
+    fn take(
+        &mut self,
+        opens: bool,
+        source: impl FnOnce(&mut Events),
+        port: impl FnOnce(&mut Events),
+    ) {
+        self.opening.clear();
+        if opens {
+            self.port.press(&mut self.opening);
+        }
+        self.events.clear();
+        if std::mem::take(&mut self.changed) {
+            self.source.release(&mut self.events);
+        } else if opens {
+            self.source.press(&mut self.opening);
+        }
+        let first = self.events.len();
+        source(&mut self.events);
+        self.source.follow(&self.events, first);
+        let first = self.events.len();
+        port(&mut self.events);
+        self.port.follow(&self.events, first);
+        if opens {
+            for event in &self.events {
+                let _ = self.opening.push(event);
+            }
+        }
     }
 }
 
@@ -171,8 +240,8 @@ pub(super) struct Callback {
     pub(super) position: u64,
     /// Quanta since the source began, which time the notes.
     pub(super) quanta: u64,
-    /// The quantum's notes and the events the chains produced, in room reserved up front.
-    pub(super) notes: Events,
+    pub(super) notes: Notes,
+    /// The events the chains produced, in room reserved up front.
     pub(super) produced: Events,
     pub(super) unheard: Events,
     /// The transport at the next quantum: playing, from the first frame on.
@@ -193,6 +262,7 @@ impl Callback {
                 Order::Source(mut source) => {
                     std::mem::swap(&mut self.source, &mut source);
                     self.quanta = 0;
+                    self.notes.changed = true;
                     Some(Kept::Source { before: source })
                 }
                 Order::Fade(coming) => {
@@ -233,10 +303,12 @@ impl AudioCallback for Callback {
         self.take_orders();
         let (quantum, rate, start) = (block.frames(), block.sample_rate(), block.start());
         let device = block.input();
-        self.notes.clear();
-        self.source
-            .notes(self.quanta, quantum, rate, &mut self.notes);
-        self.midi.take(start, quantum, rate, &mut self.notes);
+        let opens = self.deck.fresh || self.coming.as_ref().is_some_and(|coming| coming.deck.fresh);
+        self.notes.take(
+            opens,
+            |notes| self.source.notes(self.quanta, quantum, rate, notes),
+            |notes| self.midi.take(start, quantum, rate, notes),
+        );
         let context = BlockContext::new(quantum).with_transport(self.transport);
 
         (self.source).fill(self.position, rate, device, &mut self.deck.input);

@@ -115,9 +115,11 @@ impl Measure {
     }
 
     /// Goes on with another endpoint, whose quanta take `quantum`, after one whose last status was
-    /// `status`.
-    pub(super) fn moved(&mut self, status: &RealtimeStatus, quantum: Duration) {
-        self.before = Some(self.total(status));
+    /// `status`, or `None` when none ran since the last.
+    pub(super) fn moved(&mut self, status: Option<&RealtimeStatus>, quantum: Duration) {
+        if let Some(status) = status {
+            self.before = Some(self.total(status));
+        }
         self.quantum = quantum;
     }
 

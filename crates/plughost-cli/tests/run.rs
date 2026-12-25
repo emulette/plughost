@@ -244,8 +244,6 @@ mod output_device {
         assert!(cpu > 0.0, "{measurements}");
     }
 
-    /// A timed run with `--json` reads no input and prints one JSON object on standard output, with
-    /// the lines for people on standard error.
     #[test]
     #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
     fn a_watched_plugin_is_reloaded_at_a_line_and_after_a_build_until_enter() {
@@ -283,6 +281,8 @@ mod output_device {
         assert!(state.exists());
     }
 
+    /// A timed run with `--json` reads no input and prints one JSON object on standard output, with
+    /// the lines for people on standard error.
     #[test]
     #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
     fn a_json_run_prints_what_it_did_on_standard_output() {

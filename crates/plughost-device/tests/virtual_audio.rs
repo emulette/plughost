@@ -6,8 +6,8 @@
 use std::time::{Duration, Instant};
 
 use plughost_device::audio::{
-    AudioBlock, AudioCallback, BufferFrames, ChannelFormat, FixedQuantum, Stream, StreamChange,
-    StreamFormat, VirtualCall, VirtualDevice,
+    AudioBlock, AudioCallback, BufferFrames, ChannelFormat, Direction, FixedQuantum, Stream,
+    StreamChange, StreamFormat, VirtualCall, VirtualDevice,
     backend::{Call, bridge},
 };
 use plughost_device::{AudioError, quantum_offset};
@@ -291,10 +291,17 @@ fn a_device_that_cannot_start_gives_the_callback_back() {
     refused(opened, AudioError::Changed);
 
     let (opened, stream) = (device.open().unwrap(), start(&device, Recorder::default()));
+    // The stream goes on with a device that is no longer the default.
+    device.change_default(Direction::Output);
+    assert_eq!(
+        stream.next_change(Duration::ZERO),
+        Some(StreamChange::DefaultChanged(Direction::Output))
+    );
+    assert!(device.call(&VirtualCall::new(256), &[]).is_some());
     device.disconnect();
     assert_eq!(
         stream.next_change(Duration::ZERO),
-        Some(StreamChange::Disconnected)
+        Some(StreamChange::Disconnected(Direction::Output))
     );
     assert_eq!(device.call(&VirtualCall::new(256), &[]), None);
     assert_eq!(device.open().unwrap_err(), AudioError::Disconnected);

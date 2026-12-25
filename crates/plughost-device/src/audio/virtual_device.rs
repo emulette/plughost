@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use super::block::shift;
 use super::driver::{Call, Driver};
 use super::format::{BufferFrames, ChannelFormat, StreamFormat};
-use super::stream::{OpenStream, Opened, Running, StreamChange};
+use super::stream::{Direction, OpenStream, Opened, Running, StreamChange};
 use crate::AudioError;
 
 /// An audio device that exists only in the process and calls back when a test says so
@@ -199,7 +199,21 @@ impl VirtualDevice {
     pub fn disconnect(&self) {
         let mut shared = self.lock();
         shared.connected = false;
-        shared.end(StreamChange::Disconnected);
+        let direction = match shared.format.output {
+            Some(_) => Direction::Output,
+            None => Direction::Input,
+        };
+        shared.end(StreamChange::Disconnected(direction));
+    }
+
+    /// Tells the running stream that the system's default device of `direction` is now another one,
+    /// as a stream opened on the default learns. The device calls on.
+    pub fn change_default(&self, direction: Direction) {
+        if let Some(driver) = &self.lock().driver {
+            driver
+                .reporter()
+                .change(StreamChange::DefaultChanged(direction));
+        }
     }
 
     /// Brings the device back.

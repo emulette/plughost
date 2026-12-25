@@ -67,7 +67,7 @@ pub use device::{
 };
 pub use format::{BufferFrames, ChannelFormat, StreamFormat};
 pub use quantum::FixedQuantum;
-pub use stream::{AudioCallback, OpenStream, Stream, StreamChange};
+pub use stream::{AudioCallback, Direction, OpenStream, Stream, StreamChange};
 pub use virtual_device::{VirtualCall, VirtualDevice};
 
 /// What a device of another crate implements to run an [`AudioCallback`]. Not covered by semantic

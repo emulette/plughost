@@ -34,7 +34,7 @@ use tap::Tap;
 
 use super::backend::{Call, Driver, Feeder, Follower, Opened, Reporter, Running, bridge};
 use super::device::{DeviceChoice, DeviceId, DeviceInfo, InputAccess, StreamRequest};
-use super::{BufferFrames, ChannelFormat, OpenStream, StreamChange, StreamFormat};
+use super::{BufferFrames, ChannelFormat, Direction, OpenStream, StreamChange, StreamFormat};
 use crate::AudioError;
 
 const SYSTEM: AudioObjectID = kAudioObjectSystemObject as AudioObjectID;
@@ -275,6 +275,14 @@ pub(super) fn open(request: &StreamRequest) -> Result<OpenStream, AudioError> {
             device.set_frames(frames)?;
         }
     }
+    let defaults: Vec<_> = [
+        (Direction::Output, &request.output, output),
+        (Direction::Input, &request.input, input),
+    ]
+    .into_iter()
+    .filter(|(_, choice, _)| **choice == Some(DeviceChoice::Default))
+    .filter_map(|(direction, _, device)| Some((direction, device?)))
+    .collect();
     let (format, device) = match (input, output) {
         (Some(input), Some(output)) if input != output => {
             let recorded = input.format(true, false)?;
@@ -290,6 +298,7 @@ pub(super) fn open(request: &StreamRequest) -> Result<OpenStream, AudioError> {
                 device: output,
                 format: played,
                 input: Some((input, recorded, feeder, follower)),
+                defaults,
                 tap,
             };
             (format, device)
@@ -301,6 +310,7 @@ pub(super) fn open(request: &StreamRequest) -> Result<OpenStream, AudioError> {
                 device,
                 format,
                 input: None,
+                defaults,
                 tap,
             };
             (format, device)
@@ -328,6 +338,8 @@ struct OpenDevice {
     device: Device,
     format: StreamFormat,
     input: Option<(Device, StreamFormat, Feeder, Follower)>,
+    /// The directions opened on the system's default, and the device that was it.
+    defaults: Vec<(Direction, Device)>,
     /// What the input's device, or the only one, is there for.
     tap: Option<Tap>,
 }
@@ -472,7 +484,7 @@ impl Calls {
         let watch = watch(device, format, Arc::clone(&shared.calling), reporter);
         // Watched from here on, so that no change is missed between this look and the start.
         match change(device, &format) {
-            Some(StreamChange::Disconnected) => Err(AudioError::Disconnected),
+            Some(StreamChange::Disconnected(_)) => Err(AudioError::Disconnected),
             Some(_) => Err(AudioError::Changed),
             None => Ok(Calls {
                 _watch: watch,
@@ -483,6 +495,8 @@ impl Calls {
 }
 
 struct RunningDevice {
+    /// Dropped first, so that nothing is told of a stream that ends.
+    _system: [Watch; 2],
     /// The stream's calls first, whose end leaves nothing to feed.
     _calls: Vec<Calls>,
     /// Dropped after the calls of its device.
@@ -493,7 +507,7 @@ struct RunningDevice {
 impl Shared {
     fn new(role: Role, device: Device, format: &StreamFormat, calling: &Arc<AtomicBool>) -> Shared {
         let places = |input| places(&device.streams(input).unwrap_or_default());
-        Shared {
+        let shared = Shared {
             playing: Mutex::new(Some(Playing {
                 role,
                 input: places(true),
@@ -504,7 +518,10 @@ impl Shared {
                 next: None,
             })),
             calling: Arc::clone(calling),
-        }
+        };
+        // The system's lock may allocate as it is first taken, which the IOProc must not.
+        drop(shared.playing.lock());
+        shared
     }
 
     /// Takes the driver out, after which a call finds none. A call under way ends first.
@@ -526,6 +543,7 @@ impl Opened for OpenDevice {
             device,
             format,
             input,
+            defaults,
             tap,
         } = *self;
         let reporter = driver.reporter();
@@ -545,7 +563,7 @@ impl Opened for OpenDevice {
         let started = || {
             let mut calls = vec![Calls::new(device, format, &shared, reporter.clone())?];
             if let Some((input, recorded, shared)) = &feed {
-                calls.push(Calls::new(*input, *recorded, shared, reporter)?);
+                calls.push(Calls::new(*input, *recorded, shared, reporter.clone())?);
             }
             for calls in &calls {
                 calls.registration.start()?;
@@ -554,6 +572,10 @@ impl Opened for OpenDevice {
         };
         match started() {
             Ok(calls) => Ok(Box::new(RunningDevice {
+                _system: [
+                    watch_service(direction(&format), calling, reporter.clone()),
+                    watch_defaults(defaults, reporter),
+                ],
                 _calls: calls,
                 _tap: tap,
                 shared,
@@ -569,10 +591,12 @@ impl Opened for OpenDevice {
 impl Running for RunningDevice {
     fn stop(self: Box<Self>) -> Box<Driver> {
         let RunningDevice {
+            _system: system,
             _calls: calls,
             _tap: tap,
             shared,
         } = *self;
+        drop(system);
         drop(calls);
         drop(tap);
         shared
@@ -587,7 +611,7 @@ fn change(device: Device, format: &StreamFormat) -> Option<StreamChange> {
         .global(kAudioDevicePropertyDeviceIsAlive)
         .get::<u32>();
     if !alive.is_ok_and(|alive| alive != 0) {
-        return Some(StreamChange::Disconnected);
+        return Some(StreamChange::Disconnected(direction(format)));
     }
     let now = device.format(format.input.is_some(), format.output.is_some());
     // Latencies follow settings of the device that do not keep the stream from going on.
@@ -601,25 +625,27 @@ fn change(device: Device, format: &StreamFormat) -> Option<StreamChange> {
     (!same).then_some(StreamChange::FormatChanged)
 }
 
-/// Tells `reporter` when the device leaves or changes, which also ends the calls through `calling`,
-/// and when the system's default changes.
+/// The direction a device opened at `format` is told of as.
+fn direction(format: &StreamFormat) -> Direction {
+    match format.output {
+        Some(_) => Direction::Output,
+        None => Direction::Input,
+    }
+}
+
+/// Tells `reporter` when the device leaves or changes, which also ends the calls through `calling`.
 fn watch(
     device: Device,
     format: StreamFormat,
     calling: Arc<AtomicBool>,
     reporter: Reporter,
 ) -> Watch {
-    let default = move || default_device(format.output.is_none()).ok();
-    let before = Mutex::new(default());
     let changes = [
         device.global(kAudioDevicePropertyDeviceIsAlive),
         device.global(kAudioDevicePropertyNominalSampleRate),
         device.global(kAudioDevicePropertyBufferFrameSize),
         device.scoped(kAudioDevicePropertyStreams, true),
         device.scoped(kAudioDevicePropertyStreams, false),
-        Property::global(SYSTEM, default_selector(format.output.is_none())),
-        // The device's object is gone with the service that had it.
-        Property::global(SYSTEM, kAudioHardwarePropertyServiceRestarted),
     ];
     Watch::new(changes, move || {
         if let Some(change) = change(device, &format)
@@ -627,13 +653,45 @@ fn watch(
         {
             reporter.change(change);
         }
-        let mut before = before.lock().unwrap_or_else(PoisonError::into_inner);
-        let now = default();
-        if *before != now {
-            *before = now;
-            reporter.change(StreamChange::DefaultChanged);
+    })
+}
+
+/// Tells `reporter` when the system's audio service starts over: the IOProcs registered with it are
+/// gone, also where its devices come back as they were.
+fn watch_service(direction: Direction, calling: Arc<AtomicBool>, reporter: Reporter) -> Watch {
+    let restarted = Property::global(SYSTEM, kAudioHardwarePropertyServiceRestarted);
+    Watch::new([restarted], move || {
+        if calling.swap(false, Ordering::Relaxed) {
+            reporter.change(StreamChange::Disconnected(direction));
         }
     })
+}
+
+/// Tells `reporter` when the system's default of a direction is no longer the device in `defaults`,
+/// also when it changed since that was opened.
+fn watch_defaults(defaults: Vec<(Direction, Device)>, reporter: Reporter) -> Watch {
+    let input = |direction| direction == Direction::Input;
+    let selectors: Vec<_> = (defaults.iter())
+        .map(|(direction, _)| Property::global(SYSTEM, default_selector(input(*direction))))
+        .collect();
+    let defaults = Mutex::new(defaults);
+    let look = Arc::new(move || {
+        let mut defaults = defaults.lock().unwrap_or_else(PoisonError::into_inner);
+        for (direction, before) in &mut *defaults {
+            if let Ok(now) = default_device(input(*direction))
+                && now != *before
+            {
+                *before = now;
+                reporter.change(StreamChange::DefaultChanged(*direction));
+            }
+        }
+    });
+    let watch = Watch::new(selectors, {
+        let look = Arc::clone(&look);
+        move || look()
+    });
+    look();
+    watch
 }
 
 /// The device's call. `extern "C-unwind"` is CoreAudio's type of it; the call itself goes through

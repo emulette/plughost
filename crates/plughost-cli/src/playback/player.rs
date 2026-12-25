@@ -10,10 +10,11 @@ use plughost::{
 };
 use plughost_device::AudioError;
 use plughost_device::audio::{
-    DeviceChoice, FixedQuantum, OpenStream, Stream, StreamChange, StreamFormat, StreamRequest,
+    DeviceChoice, Direction, FixedQuantum, OpenStream, Stream, StreamChange, StreamFormat,
+    StreamRequest,
 };
 
-use super::callback::{Callback, Coming, Deck, Kept, Order, ResyncSignal, warm};
+use super::callback::{Callback, Coming, Deck, Kept, Notes, Order, ResyncSignal, warm};
 use super::histogram::Histogram;
 use super::measure::Measure;
 use super::midi::{Midi, Ports};
@@ -35,6 +36,13 @@ const WAKES: usize = 4;
 const ORDERS: usize = 4;
 /// Room for what the callback gives back: two for each order, taken before the next is sent.
 const KEPT: usize = 4 * ORDERS;
+/// How long a device that changes may take until it opens again: a headset goes through more than
+/// one format as its microphone opens, and the system's audio service takes a moment to start over.
+const SETTLES: Duration = Duration::from_secs(2);
+/// The time between two tries to open it, and the least number of them, on a machine so busy that
+/// one takes long.
+const RETRY: Duration = Duration::from_millis(50);
+const TRIES: u32 = 5;
 /// How long the callback is given to take an order beyond the time the order needs: many of the
 /// longest calls.
 const ANSWER: Duration = Duration::from_secs(2);
@@ -156,6 +164,13 @@ pub(crate) struct History {
     pub(crate) dropped: Vec<String>,
 }
 
+/// Why the devices did not open again.
+enum Unopened {
+    Device(AudioError),
+    /// The chain, or what it plays, was not made ready for them.
+    Chain(ToolError),
+}
+
 pub(crate) struct Player {
     pub(crate) settings: Settings,
     opener: Opener,
@@ -212,7 +227,7 @@ impl Player {
             tape: Arc::clone(&tape),
             position: 0,
             quanta: 0,
-            notes: Events::for_block(),
+            notes: Notes::new(),
             produced: Events::for_block(),
             unheard: Events::for_block(),
             transport: settings.transport,
@@ -279,11 +294,6 @@ impl Player {
         notes
     }
 
-    /// Whether a device plays the chain.
-    pub(crate) fn playing(&self) -> bool {
-        self.stream.is_some()
-    }
-
     /// Frames played.
     pub(crate) fn position(&self) -> u64 {
         self.tape.position()
@@ -298,35 +308,95 @@ impl Player {
             .map_err(|_| ToolError::message(format!("{DEVICE}: it does not call for audio")))
     }
 
-    /// Plays `source` from now on. The device opens again when that takes its input or leaves it.
+    /// Plays `source` from now on. The device opens again when that takes its input or leaves it;
+    /// should it not, the source before plays on.
     pub(crate) fn change_source(
         &mut self,
         chain: &mut Chain,
         source: Choice,
     ) -> Result<(), ToolError> {
-        let loaded = source.load(self.shape.sample_rate)?;
+        let rate = self.shape.sample_rate;
+        let mut loaded = source.load(rate)?;
         let before = std::mem::replace(&mut self.settings.source, source);
-        let reopens = (before == Choice::Input) != (self.settings.source == Choice::Input);
-        self.order(Order::Source(Box::new(loaded)))?;
-        if reopens {
-            self.open_again(chain)?;
+        if (before == Choice::Input) != (self.settings.source == Choice::Input) {
+            if let Err(error) = self.open_again(chain, false) {
+                self.settings.source = before;
+                if let Err(again) = self.open_again(chain, true) {
+                    self.history.device_stopped = Some(format!(
+                        "{error}, and the devices before did not open again: {again}"
+                    ));
+                }
+                return Err(error);
+            }
+            if self.shape.sample_rate != rate {
+                loaded = self.settings.source.load(self.shape.sample_rate)?;
+            }
         }
+        self.order(Order::Source(Box::new(loaded)))
+    }
+
+    /// Plays `chain` again after the device or the helper failed, on the devices of the settings,
+    /// with `source` where that is another.
+    pub(crate) fn play_again(
+        &mut self,
+        chain: &mut Chain,
+        source: Option<Choice>,
+    ) -> Result<(), ToolError> {
+        let source = source.unwrap_or_else(|| self.settings.source.clone());
+        let before = std::mem::replace(&mut self.settings.source, source);
+        // The chain may have been prepared otherwise meanwhile, or be another one.
+        self.shape.quanta = 0;
+        if let Err(error) = self.open_again(chain, false) {
+            self.settings.source = before;
+            return Err(error);
+        }
+        let stopped = self.history.device_stopped.take();
+        self.history.device_errors.extend(stopped);
+        let failed = self.history.recovery_failed.take();
+        self.history.notes.extend(failed);
         Ok(())
     }
 
+    /// Prepares `chain` again and plays on with it.
+    pub(super) fn prepare_again(&mut self, chain: &mut Chain) -> Result<(), ToolError> {
+        self.shape.quanta = 0;
+        self.open_again(chain, true).inspect_err(|error| {
+            self.history.device_stopped = Some(error.to_string());
+        })
+    }
+
     /// Opens the devices of the settings again and plays on, with the chain as it is where it
-    /// serves them, or prepared again.
-    pub(crate) fn open_again(&mut self, chain: &mut Chain) -> Result<(), ToolError> {
+    /// serves them, or prepared again. One that changes as it opens is given [`SETTLES`], and one
+    /// that is gone too where it `returns`.
+    fn open_again(&mut self, chain: &mut Chain, returns: bool) -> Result<(), ToolError> {
+        let until = Instant::now() + SETTLES;
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            match self.open_once(chain) {
+                Err(Unopened::Device(error))
+                    if (returns || error == AudioError::Changed)
+                        && (tries < TRIES || Instant::now() < until) =>
+                {
+                    std::thread::park_timeout(RETRY);
+                }
+                Err(Unopened::Device(error)) => return Err(ToolError::new(DEVICE, &error)),
+                Err(Unopened::Chain(error)) => return Err(error),
+                Ok(()) => return Ok(()),
+            }
+        }
+    }
+
+    fn open_once(&mut self, chain: &mut Chain) -> Result<(), Unopened> {
         if let Some(stream) = self.stream.take() {
             self.xruns_before += stream.xruns();
             self.idle = Some(stream.stop().into_inner());
         }
-        let device = |error: &AudioError| ToolError::new(DEVICE, error);
-        let opened = (self.opener)(&self.settings.request()).map_err(|error| device(&error))?;
+        let opened = (self.opener)(&self.settings.request()).map_err(Unopened::Device)?;
         let format = *opened.format();
         let shape = Shape::new(&format, self.settings.quantum);
         let Some(mut callback) = self.idle.take() else {
-            return Err(ToolError::message(DEVICE.to_owned()));
+            return Err(Unopened::Chain(ToolError::message(DEVICE.to_owned())));
         };
         if !self.shape.serves(&shape) {
             let made = (self.settings.source.load(shape.sample_rate)).and_then(|source| {
@@ -339,12 +409,12 @@ impl Player {
                 Ok(made) => made,
                 Err(error) => {
                     self.idle = Some(callback);
-                    return Err(error);
+                    // The endpoint the callback has may be gone.
+                    self.shape.quanta = 0;
+                    return Err(Unopened::Chain(error));
                 }
             };
-            if let Some(before) = before {
-                self.measure.moved(&before, shape.quantum_time());
-            }
+            self.measure.moved(before.as_ref(), shape.quantum_time());
             self.latency = latency;
             self.shape = shape;
             // The frames before are at another rate, or in other blocks.
@@ -357,14 +427,14 @@ impl Player {
         let blocks = match FixedQuantum::new(self.shape.quantum, &format, callback) {
             Ok(blocks) => blocks,
             // The shape's quantum is within what blocks can have.
-            Err(error) => return Err(device(&error)),
+            Err(error) => return Err(Unopened::Device(error)),
         };
         self.blocks = blocks.latency();
         self.format = format;
         match opened.start(blocks) {
             Ok(stream) => self.stream = Some(stream),
             Err(error) => {
-                let failed = device(error.error());
+                let failed = Unopened::Device(error.error().clone());
                 self.idle = Some(error.into_callback().into_inner());
                 return Err(failed);
             }
@@ -390,14 +460,22 @@ impl Player {
         }
         let (mut opens, mut stopped) = (None, None);
         while let Some(change) = stream.next_change(Duration::ZERO) {
-            let named = self.settings.output != DeviceChoice::Default;
             match change {
-                StreamChange::DefaultChanged if named => {}
-                StreamChange::DefaultChanged => opens = Some("the default device changed"),
+                StreamChange::DefaultChanged(Direction::Input) => {
+                    opens = Some("the default input device changed");
+                }
+                StreamChange::DefaultChanged(Direction::Output) => {
+                    opens = Some("the default output device changed");
+                }
                 StreamChange::FormatChanged => opens = Some("the device changed its format"),
-                // The system has another default by now, if it has one.
-                StreamChange::Disconnected if !named => opens = Some("the device was disconnected"),
-                StreamChange::Disconnected => stopped = Some(AudioError::Disconnected.to_string()),
+                // The system has another default by now, if it has one, and a device that was named
+                // is back if it only started over.
+                StreamChange::Disconnected(Direction::Input) => {
+                    opens = Some("the input device was disconnected");
+                }
+                StreamChange::Disconnected(Direction::Output) => {
+                    opens = Some("the output device was disconnected");
+                }
                 _ => stopped = Some("the output device stopped".to_owned()),
             }
         }
@@ -407,7 +485,7 @@ impl Player {
                 .then(|| "the output device stopped calling for audio".to_owned());
         }
         if let Some(why) = opens.filter(|_| stopped.is_none()) {
-            match self.open_again(chain) {
+            match self.open_again(chain, true) {
                 Ok(()) => {
                     let line = format!(
                         "{why}: playing on at {} Hz in quanta of {} frames, latency {} frames",
@@ -527,14 +605,19 @@ impl Player {
         Err(refused)
     }
 
+    /// Notes that the chain that is to play next is no longer `old`, which no device plays.
+    pub(super) fn replaced(&mut self, old: &Chain) {
+        self.measure.replacing(old, &mut self.history.notes);
+        (self.measure).moved(old.realtime_status().as_ref(), self.shape.quantum_time());
+        self.began = self.position();
+    }
+
     /// Notes that the callback faded from `old` at frame `at` to a chain of `latency` frames, which
     /// `tape` records.
     fn faded(&mut self, old: &Chain, latency: u32, at: u64, tape: Arc<Tape>) {
         let before = old.realtime_status();
         self.measure.replacing(old, &mut self.history.notes);
-        if let Some(before) = before {
-            self.measure.moved(&before, self.shape.quantum_time());
-        }
+        (self.measure).moved(before.as_ref(), self.shape.quantum_time());
         self.latency = latency;
         self.began = at;
         self.tape = tape;

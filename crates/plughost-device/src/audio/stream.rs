@@ -28,18 +28,30 @@ impl<F: FnMut(&mut AudioBlock<'_>) + Send + 'static> AudioCallback for F {
     }
 }
 
+/// The way audio goes through a device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Direction {
+    /// From the device into the application.
+    Input,
+    /// From the application out of the device.
+    Output,
+}
+
 /// A change in a stream's device. The stream does not follow it on its own: the application decides
 /// whether to stop it and open a device again, with the same callback.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StreamChange {
-    /// The device left the system. The callback is called no more.
-    Disconnected,
+    /// The device of this direction left the system: the output's, where both directions are on one
+    /// device. The callback is called no more.
+    Disconnected(Direction),
     /// The device now runs at another rate or with other buffers than the stream's
     /// [`StreamFormat`]. The callback is called no more.
     FormatChanged,
-    /// The system's default device is now another one. A stream on the one before plays on.
-    DefaultChanged,
+    /// The system's default device of this direction, which the stream opened as
+    /// [`DeviceChoice::Default`](super::DeviceChoice::Default), is now another one. The stream goes
+    /// on with the one before.
+    DefaultChanged(Direction),
     /// The device stopped calling, for a reason the system does not tell.
     Stopped,
 }

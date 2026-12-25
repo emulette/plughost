@@ -30,8 +30,8 @@ use crate::errors::{
 };
 use crate::json::{self, Class, Output};
 use crate::playback::{
-    Choice, Copies, Dress, MAX_QUANTUM, Measurements, Ports, Reloaded, Session, Settings, Wake,
-    wait,
+    Choice, Copies, Dress, MAX_QUANTUM, Measurements, Opener, Ports, Reloaded, Session, Settings,
+    Wake, wait,
 };
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, describe, devices, state};
@@ -160,7 +160,8 @@ pub(crate) struct Ran {
     /// `--chain`.
     classes: usize,
     state: StateFile,
-    /// The device's rate, which the plugin runs at, in Hz.
+    /// The device's rate, which the plugin runs at, in Hz. This and what follows of the device is
+    /// as the run ended.
     sample_rate: u32,
     /// Frames per callback of the device: of a device whose callbacks differ, the frames the
     /// plugin processes at once.
@@ -286,11 +287,21 @@ fn chain_error(error: &plughost::Error) -> ToolError {
     ToolError::new(CHAIN, error)
 }
 
+pub(crate) fn run(
+    helper: &Path,
+    arguments: &Arguments,
+    out: &mut dyn Write,
+) -> Result<Exit, ToolError> {
+    run_on(Box::new(StreamRequest::open), helper, arguments, out)
+}
+
+/// Runs on the devices `opener` opens.
 #[expect(
     clippy::disallowed_methods,
     reason = "with --json, the lines for people go to standard error"
 )]
-pub(crate) fn run(
+fn run_on(
+    opener: Opener,
     helper: &Path,
     arguments: &Arguments,
     out: &mut dyn Write,
@@ -435,7 +446,7 @@ pub(crate) fn run(
         mpe: arguments.mpe,
         transport: transport(arguments),
     };
-    let wakes = session.play(settings, Box::new(StreamRequest::open), ports)?;
+    let wakes = session.play(settings, opener, ports)?;
     let Some(player) = &mut session.player else {
         return Err(ToolError::message(CHAIN.to_owned()));
     };
@@ -584,14 +595,21 @@ pub(crate) fn run(
         listen_for_lines(player.waker(), arguments.seconds.is_some());
     }
     attend(&mut session, &wakes, arguments.seconds, people);
-    if let Some(player) = &mut session.player
-        && let Some(status) = session.chain.realtime_status()
-    {
-        let summary = player.measure.summary(&session.chain, &status);
-        let _ = writeln!(people, "{}", summary.summary_line());
-        ran.measurements = Some(summary);
+    if let Some(player) = &mut session.player {
+        if let Some(status) = session.chain.realtime_status() {
+            let summary = player.measure.summary(&session.chain, &status);
+            let _ = writeln!(people, "{}", summary.summary_line());
+            ran.measurements = Some(summary);
+        }
+        // The devices may be others than those it began on, or have another format.
         ran.latency = player.latency;
+        ran.sample_rate = player.shape.sample_rate as u32;
+        ran.quantum = player.shape.quantum;
+        ran.device_frames = player.format.frames.max();
+        ran.device_channels = player.format.output.map_or(0, |output| output.channels);
         ran.output_device = devices::name(&player.settings.output, false);
+        ran.input_device =
+            (player.settings.input.as_ref()).and_then(|input| devices::name(input, true));
     }
     let recovered =
         (session.player.as_ref()).is_none_or(|player| player.history.recovery_failed.is_none());
@@ -724,5 +742,46 @@ mod tests {
         let check = Instant::now() + Duration::from_secs(60);
         assert_eq!(wait(&wakes, check), Ok(Some(Wake::Resync)));
         assert!(Instant::now() < check);
+    }
+
+    #[test]
+    #[ignore = "needs helper and the test plugins (.ps1 or .sh build scripts)"]
+    fn a_run_tells_of_the_device_as_it_was_at_the_end() {
+        use crate::playback::tests::{QUANTUM, Running, helper, target};
+        use clap::Parser;
+        use plughost_device::audio::BufferFrames;
+
+        let (running, folder) = (Running::new(), tempfile::tempdir().unwrap());
+        let plugin = target().join("test-plugins/plughost-test-delay.clap");
+        let line = [
+            "plughost".as_ref(),
+            "run".as_ref(),
+            plugin.as_os_str(),
+            "--no-editor".as_ref(),
+            "--json".as_ref(),
+            "--seconds=3".as_ref(),
+            "--state".as_ref(),
+            folder.path().join("state").as_os_str(),
+        ]
+        .map(std::ffi::OsStr::to_owned);
+        let crate::Command::Run(arguments) = crate::Cli::parse_from(line).command else {
+            unreachable!("the line is a run's");
+        };
+        let mut out = Vec::new();
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                running.wait_for(QUANTUM, |_| true);
+                let frames = BufferFrames::Fixed(2 * QUANTUM);
+                running.device.set_format(44_100.0, frames).unwrap();
+            });
+            run_on(running.opener(), &helper(), &arguments, &mut out).unwrap();
+        });
+        let ran: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(ran["passed"], true, "{ran:#}");
+        assert_eq!(ran["sample_rate"], 44_100);
+        assert_eq!(
+            (&ran["quantum"], &ran["device_frames"]),
+            (&(2 * QUANTUM).into(), &(2 * QUANTUM).into())
+        );
     }
 }

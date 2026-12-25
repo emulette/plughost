@@ -424,7 +424,7 @@
           "type": "array"
         },
         "sample_rate": {
-          "description": "The device's rate, which the plugin runs at, in Hz.",
+          "description": "The device's rate, which the plugin runs at, in Hz. This and what follows of the device is\nas the run ended.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"

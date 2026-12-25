@@ -6,6 +6,7 @@
 mod build;
 mod callback;
 mod heard;
+mod held;
 mod histogram;
 mod measure;
 mod midi;
@@ -46,6 +47,8 @@ const HANG_AFTER: Duration = Duration::from_millis(500);
 /// How long the helper is given, once the endpoint asks to be resynchronized, to finish the quanta
 /// submitted before: a tenth of [`HANG_AFTER`], the stall a helper that counts as well stays under.
 const DRAIN: Duration = Duration::from_millis(50);
+/// How long a session that ends waits for a build that is being opened: longer than most take.
+const BUILDING: Duration = Duration::from_secs(2);
 /// Checks, a second apart, at which an input gave nothing but zeros before people are told: a
 /// microphone, however quiet the room, gives some noise.
 const SILENT_CHECKS: u32 = 3;
@@ -357,6 +360,20 @@ impl Session {
     /// Looks after the chain that plays, for `wake`, or for `None` once a second, and says in lines
     /// for people what it did.
     pub(crate) fn attend(&mut self, wake: Option<Wake>) -> Vec<String> {
+        if wake == Some(Wake::Built) {
+            // One that comes before its build is of a build that another one took the place of.
+            return match self.building.as_ref().map(Receiver::try_recv) {
+                Some(Ok(built)) => {
+                    self.building = None;
+                    vec![self.take(built).line()]
+                }
+                Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                    self.building = None;
+                    Vec::new()
+                }
+                Some(Err(mpsc::TryRecvError::Empty)) | None => Vec::new(),
+            };
+        }
         if self.ended() {
             return Vec::new();
         }
@@ -368,15 +385,11 @@ impl Session {
                 }
                 Vec::new()
             }
-            Some(Wake::Built) => {
-                let built = self.building.take().and_then(|built| built.recv().ok());
-                built.map_or_else(Vec::new, |built| vec![self.take(built).line()])
-            }
             Some(Wake::Reload) => match self.reload_apart() {
                 Ok(()) => Vec::new(),
                 Err(error) => vec![format!("not reloaded: {error}")],
             },
-            Some(Wake::End) => Vec::new(),
+            Some(Wake::End | Wake::Built) => Vec::new(),
             None => self.check(),
         }
     }
@@ -479,23 +492,34 @@ impl Session {
                     .collect();
                 slots.sort_unstable();
                 slots.dedup();
-                for slot in slots {
-                    self.chain.reprepare_slot(slot)?;
+                match slots[..] {
+                    [] => {}
+                    [slot] => self.chain.reprepare_slot(slot)?,
+                    // One slot alone is refused while another asks.
+                    _ => return Ok(None),
                 }
             }
-            self.chain.resync_realtime()
+            self.chain.resync_realtime().map(Some)
         })();
         let Some(player) = &mut self.player else {
             return Vec::new();
         };
+        let before = player.latency;
+        let prepared = match prepared {
+            Ok(Some(latency)) => Ok(latency),
+            Ok(None) => (player.prepare_again(&mut self.chain))
+                .map(|()| player.latency)
+                .map_err(|error| error.to_string()),
+            Err(error) => Err(describe(&error)),
+        };
         let line = match prepared {
-            Ok(latency) if latency == player.latency => return Vec::new(),
+            Ok(latency) if latency == before => return Vec::new(),
             Ok(latency) => {
                 player.latency = latency;
                 format!("the plugin's latency changed: the latency is now {latency} frames")
             }
             // The endpoint asks to be resynchronized, or its helper is gone: the next check sees.
-            Err(error) => format!("preparing the plugin again failed: {}", describe(&error)),
+            Err(error) => format!("preparing the plugin again failed: {error}"),
         };
         player.history.notes.push(line.clone());
         vec![line]
@@ -543,7 +567,7 @@ impl Session {
                 .as_ref()
                 .map_or_else(|refused| refused.result, |()| SwapResult::Swapped),
             from: (self.player.as_ref())
-                .filter(|_| taken.is_ok())
+                .filter(|_| taken.is_ok() && !self.ended())
                 .map(|player| player.began),
             reason: taken.err().map(|refused| refused.reason),
         };
@@ -579,15 +603,19 @@ impl Session {
         let editors: Vec<usize> = (0..self.classes.len())
             .filter(|slot| self.chain.editor_open(*slot).unwrap_or(false))
             .collect();
+        let ended = self.ended();
         match &mut self.player {
-            Some(player) => player.fade(&mut self.chain, &mut new)?,
-            None => {
+            Some(player) if !ended => player.fade(&mut self.chain, &mut new)?,
+            stopped => {
                 open::prepare(&mut new, open::RATE, self.layout.as_ref()).map_err(|error| {
                     Refused::new(
                         SwapResult::of(&error, SwapResult::NotOpened),
                         describe(&error),
                     )
                 })?;
+                if let Some(player) = stopped {
+                    player.replaced(&self.chain);
+                }
             }
         }
         self.generation += 1;
@@ -622,6 +650,11 @@ impl Drop for Session {
     fn drop(&mut self) {
         // The device calls the chain no more before the chain goes.
         self.player = None;
+        // A build still being opened takes its copies with it, which a process that ends first
+        // leaves behind.
+        if let Some(building) = self.building.take() {
+            let _ = building.recv_timeout(BUILDING);
+        }
         for retiring in self.retiring.drain(..) {
             let _ = retiring.join();
         }
@@ -657,4 +690,4 @@ fn silent_input(player: &Player, silent: &mut u32) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

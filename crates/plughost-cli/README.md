@@ -217,7 +217,8 @@ and the run fails.
 **Reloading a build.** With `--watch`, `run` plays a copy of the plugin's bundle, which a build may
 replace meanwhile. Once the bundle has changed and stays as it is for a second, `run` opens the new
 build in a new helper with the state the plugin then has, plays both for a moment, and fades from
-the old to the new without a gap; an open editor opens again. A line `r` on the standard input does
+the old to the new without a gap; a note that is held sounds on in the new build, and an open
+editor opens again. A line `r` on the standard input does
 the same at any time, without `--watch` too, as for a plugin named by `au:<class ID>`, which has no
 bundle to watch. A build that does not open, refuses the state, or crashes or hangs as it begins to
 play leaves the old one playing. `reloads` holds how each went.
@@ -244,11 +245,12 @@ first port of its name. Messages that come faster than the plugin or the output 
 are dropped, and their count is reported when the run ends. These reports are in `notes` too.
 
 When the system's default output changes or leaves, the run plays on on the new one, unless
-`--output-device` names a device, and a device that changes its format is opened again; both are
-reported. A named device that leaves, or one that does not open again, ends the run like Enter,
+`--output-device` names a device, and so with the default input of `--input-device default`. A
+device that changes its format is opened again; each is reported. A named device that leaves and is
+not back within 2 seconds, or one that does not open again in that time, ends the run like Enter,
 with the state saved, and the run fails. So does a device that stops calling for audio for 2 seconds, whatever error it
 reported, if any. Underruns and overruns are reported and the run plays on.
-The exit code is 0 when the run ended by Enter or `--seconds`, 1 when the output device stopped or
+The exit code is 0 when the run ended by Enter or `--seconds`, 1 when an audio device stopped or
 stopped calling for audio or a helper could not be replaced, and 2 when the command could not run.
 
 Every 5 seconds, and for the whole run when it ends, `run` reports, in milliseconds and as a share
@@ -601,9 +603,10 @@ plughost mcp
 
 Serves the commands as the tools of a [Model Context Protocol](https://modelcontextprotocol.io)
 server on stdin and stdout, for an agent to host plugins. A client such as Claude Code starts it as
-a stdio server with the command `plughost mcp`. It ends when the client closes stdin: the chains no
-call is working on close, once the states of those that play are saved to the `state_files` `play`
-told, and calls still running end with the server, their helpers with them.
+a stdio server with the command `plughost mcp`. It ends when the client closes stdin: the states of
+the chains that play are saved to the `state_files` `play` told, and every chain closes. A chain a
+call works on is given 5 seconds until then; calls that run longer end with the server, their
+helpers with them.
 What the plugins and helpers log goes to stderr.
 
 Each tool's result is the JSON the command prints with `--json`, in the same schema, as the
@@ -623,7 +626,7 @@ The session tools keep plugins open between calls:
 | `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`), write values (`set`) and find the parameters that take the place of a replaced class's (`compatible`); restore (`load`) and save (`save`) state files, both of the `purpose` state, `project` by default, or `preset`; select a factory preset (`factory`) or a user preset (`user`), import and export native preset files, and load and save the data of the factory program `program` (`load_program`, `save_program`); save a picture of the editor (`out`, and `wait`, which applies only when the editor is closed and opens for the picture). Without `handle`, they run the command with its `arguments` and take no other field; a call that mixes the two is refused |
 | `edit` | Opens (`open: true`) or closes a slot's editor, for someone to look at and operate; its window comes to the front without taking the keyboard focus |
 | `recover` | Opens a handle's chain again in a new helper, from the state it last kept, at any time: after its helper ended, or to start over |
-| `play` | Plays a handle's chain through an audio device and returns at once. The chain plays a `source` (`tone`, `note`, `input` or `silence`) or a WAV `file`, on `output_device` and from `input_device`, by the names `run` takes, in quanta of `quantum` frames, with `midi_input` and `midi_output`; `watch` reloads its plugins as `run --watch` does. On a handle that plays, a `source`, a `file` or `watch` alone changes that and plays on; any other field starts over |
+| `play` | Plays a handle's chain through an audio device and returns at once. The chain plays a `source` (`tone`, `note`, `input` or `silence`) or a WAV `file`, on `output_device` and from `input_device`, by the names `run` takes, in quanta of `quantum` frames, with `midi_input` and `midi_output`; `watch` reloads its plugins as `run --watch` does. On a handle that plays, a `source`, a `file` or `watch` alone changes that and plays on, after a moment without sound where the source is or was `input`; any other field starts over. On one whose device stopped, they or no field at all play again on the same devices |
 | `playing` | How a handle plays: its devices, latency, measurements, `reloads`, and what stopped it |
 | `stop` | Stops playing. The chain stays open, at 48 kHz again |
 | `reload` | Opens the bundles of a handle's plugins as they are now and puts them in place of the old ones, as [`run`](#run) does, playing or not. `result` tells whether they took over: `swapped`, or why the old ones stay |

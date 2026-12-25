@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 use clap::Parser;
@@ -34,7 +34,7 @@ use crate::json::{self, Class, Output};
 use crate::open::{self, Selection};
 use crate::params::{self, Address, Setting};
 use crate::playback::{
-    Choice, Copies, History, MAX_QUANTUM, Measurements, Ports, Reloaded, SECONDS, Session,
+    Choice, Copies, History, MAX_QUANTUM, Measurements, Opener, Ports, Reloaded, SECONDS, Session,
     Settings, Wake, wait,
 };
 use crate::state::Purpose;
@@ -50,13 +50,16 @@ pub(crate) const OUTPUT: Output = Output {
 /// The most chains open at once. Each runs its own helper process, so a client that opens chains
 /// and leaves them open would pile up processes; this bounds the pile.
 const SESSIONS: usize = 8;
+/// How long the calls and checks at work as the client leaves may take before their chains are left
+/// unsaved: longer than a build takes to take over, and short enough for a client that waits.
+const LEAVE: Duration = Duration::from_secs(5);
 
 #[derive(clap::Args)]
 pub(crate) struct Arguments {}
 
 /// Serves the tools on stdin and stdout until the client ends the connection, then saves the states
-/// of the chains that play, closes every chain no call is working on, and ends with the calls still
-/// running.
+/// of the chains that play, closes every chain once the call that works on it is done, within
+/// [`LEAVE`], and ends with the calls still running.
 pub(crate) fn serve(helper: &Path) -> Result<Exit, ToolError> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -73,7 +76,7 @@ pub(crate) fn serve(helper: &Path) -> Result<Exit, ToolError> {
             .waiting()
             .await
             .map_err(|error| ToolError::new(MCP_SERVE, &error))?;
-        tokio::task::block_in_place(|| end(&sessions));
+        tokio::task::block_in_place(|| end(&sessions, LEAVE));
         Ok(Exit::Passed)
     });
     // Calls still running end with the process; their helpers end when its connections close.
@@ -93,14 +96,19 @@ impl Session {
 }
 
 /// A handle's session, `None` once closed.
-type Shared = Arc<Mutex<Option<Session>>>;
+struct Shared {
+    /// Held by a tool from its start to its end, so that the tools work on a handle one after
+    /// another, also one that lets what looks after the session in between.
+    turn: Mutex<()>,
+    session: Mutex<Option<Session>>,
+}
 
 #[derive(Default)]
 struct Sessions {
     next: u64,
     /// The chains being opened, counted against the most open at once.
     pending: usize,
-    open: HashMap<u64, Shared>,
+    open: HashMap<u64, Arc<Shared>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -365,7 +373,7 @@ pub(crate) struct Edited {
 }
 
 /// How a handle plays, or played until it stopped.
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(::schemars::JsonSchema))]
 pub(crate) struct Playing {
     /// The handle
@@ -530,15 +538,16 @@ impl Server {
         &self,
         output: Output,
         handle: u64,
-        work: impl FnOnce(&Shared) -> Result<T, ToolError> + Send + 'static,
+        work: impl FnOnce(&Arc<Shared>) -> Result<T, ToolError> + Send + 'static,
     ) -> CallToolResult {
         let session = lock(&self.sessions).open.get(&handle).cloned();
         blocking(move || {
             result(
                 output,
-                session
-                    .ok_or_else(|| no_handle(handle))
-                    .and_then(|session| work(&session)),
+                session.ok_or_else(|| no_handle(handle)).and_then(|shared| {
+                    let _turn = lock(&shared.turn);
+                    work(&shared)
+                }),
             )
         })
         .await
@@ -552,7 +561,7 @@ fn on<T>(
     handle: u64,
     work: impl FnOnce(&mut Session) -> Result<T, ToolError>,
 ) -> Result<T, ToolError> {
-    match lock(shared).as_mut() {
+    match lock(&shared.session).as_mut() {
         Some(session) => work(session),
         None => Err(no_handle(handle)),
     }
@@ -630,12 +639,14 @@ impl Server {
     }
 
     #[tool(
-        description = "Play a handle's chain through an audio device, and return at once: it plays on, with its parameters, state, presets and editor open to the other tools, until `stop`. On a handle that plays, a `source`, a `file` or `watch` alone changes that without a gap, and anything else starts over"
+        description = "Play a handle's chain through an audio device, and return at once: it plays on, with its parameters, state, presets and editor open to the other tools, until `stop`. On a handle that plays, a `source`, a `file` or `watch` alone changes that and plays on, without a gap unless the source is or was `input`, and anything else starts over; on one whose device stopped, they or nothing at all play again on the same devices"
     )]
     async fn play(&self, Parameters(request): Parameters<PlayRequest>) -> CallToolResult {
         let handle = request.handle;
-        self.with(OUTPUT, handle, move |shared| play(shared, &request))
-            .await
+        self.with(OUTPUT, handle, move |shared| {
+            play(shared, &request, Box::new(StreamRequest::open))
+        })
+        .await
     }
 
     #[tool(
@@ -956,7 +967,7 @@ fn not_playing() -> ToolError {
 }
 
 /// Plays the handle's chain, or changes what it plays.
-fn play(shared: &Shared, request: &PlayRequest) -> Result<Playing, ToolError> {
+fn play(shared: &Arc<Shared>, request: &PlayRequest, opener: Opener) -> Result<Playing, ToolError> {
     let handle = request.handle;
     let chosen = match (&request.file, request.source) {
         (Some(_), Some(_)) => {
@@ -986,8 +997,13 @@ fn play(shared: &Shared, request: &PlayRequest) -> Result<Playing, ToolError> {
             && request.midi_input.is_none()
             && request.midi_output.is_none();
         let mut wakes = None;
+        let ended = session.ended();
         match &mut session.player {
-            Some(player) if player.playing() && changes_only => {
+            // On the devices it was playing on.
+            Some(player) if ended && changes_only => {
+                player.play_again(&mut session.chain, chosen)?;
+            }
+            Some(player) if changes_only => {
                 if let Some(source) = chosen {
                     player.change_source(&mut session.chain, source)?;
                 }
@@ -1000,8 +1016,7 @@ fn play(shared: &Shared, request: &PlayRequest) -> Result<Playing, ToolError> {
                     request.midi_input.as_deref(),
                     request.midi_output.as_deref(),
                 );
-                let played = ports
-                    .and_then(|ports| session.play(settings, Box::new(StreamRequest::open), ports));
+                let played = ports.and_then(|ports| session.play(settings, opener, ports));
                 if played.is_err() {
                     // The tools that work on a chain that does not play find it as before.
                     let _ = session.rest();
@@ -1018,7 +1033,7 @@ fn play(shared: &Shared, request: &PlayRequest) -> Result<Playing, ToolError> {
                 let Some(shared) = shared.upgrade() else {
                     return;
                 };
-                if let Some(session) = lock(&shared).as_mut() {
+                if let Some(session) = lock(&shared.session).as_mut() {
                     session.attend(wake);
                 }
             });
@@ -1088,7 +1103,7 @@ fn playing(session: &mut Session, handle: u64) -> Result<Playing, ToolError> {
     };
     let mut playing = Playing {
         handle,
-        playing: player.playing() && !ended,
+        playing: !ended,
         generation,
         watch,
         output_device: devices::name(&player.settings.output, false),
@@ -1138,25 +1153,42 @@ fn state_file(handle: u64, slot: usize) -> PathBuf {
     std::env::temp_dir().join(name)
 }
 
-/// Saves the states of the chains that play, as the client left, and closes every chain no call is
-/// working on.
-fn end(sessions: &Mutex<Sessions>) {
-    let open = std::mem::take(&mut lock(sessions).open);
-    for (handle, shared) in open {
-        let Ok(mut session) = shared.try_lock() else {
-            continue;
-        };
-        let Some(mut session) = session.take() else {
-            continue;
-        };
-        if session.player.is_none() {
-            continue;
+/// Saves the states of the chains that play, as the client left, and closes every chain, but for
+/// those a call still works on after `patience`.
+fn end(sessions: &Mutex<Sessions>, patience: Duration) {
+    /// The time between two looks at the sessions that are worked on.
+    const LOOK: Duration = Duration::from_millis(5);
+    let until = Instant::now() + patience;
+    let mut open = std::mem::take(&mut lock(sessions).open);
+    // Closed once every state is saved, as a helper may take a while to end.
+    let mut saved = Vec::new();
+    loop {
+        open.retain(|handle, shared| {
+            let mut session = match shared.session.try_lock() {
+                Ok(session) => session,
+                Err(TryLockError::Poisoned(session)) => session.into_inner(),
+                Err(TryLockError::WouldBlock) => return true,
+            };
+            if let Some(mut session) = session.take() {
+                if session.player.is_some() {
+                    save(*handle, &mut session);
+                }
+                saved.push(session);
+            }
+            false
+        });
+        if open.is_empty() || Instant::now() >= until {
+            return;
         }
-        // A helper that failed leaves the state it last kept.
-        let _ = session.keep();
-        for (slot, kept) in session.snapshot.slots.iter().enumerate() {
-            let _ = state::write(kept.state.as_ref(), &state_file(handle, slot));
-        }
+        std::thread::park_timeout(LOOK);
+    }
+}
+
+fn save(handle: u64, session: &mut Session) {
+    // A helper that failed leaves the state it last kept.
+    let _ = session.keep();
+    for (slot, kept) in session.snapshot.slots.iter().enumerate() {
+        let _ = state::write(kept.state.as_ref(), &state_file(handle, slot));
     }
 }
 
@@ -1190,9 +1222,11 @@ fn open(
     sessions.next += 1;
     let handle = sessions.next;
     let slots = session.classes.clone();
-    sessions
-        .open
-        .insert(handle, Arc::new(Mutex::new(Some(session))));
+    let shared = Shared {
+        turn: Mutex::new(()),
+        session: Mutex::new(Some(session)),
+    };
+    sessions.open.insert(handle, Arc::new(shared));
     Ok(Opened { handle, slots })
 }
 
@@ -1231,7 +1265,8 @@ fn close(sessions: &Mutex<Sessions>, handle: u64) -> Result<Closed, ToolError> {
         .get(&handle)
         .cloned()
         .ok_or_else(|| no_handle(handle))?;
-    let session = lock(&shared).take().ok_or_else(|| no_handle(handle))?;
+    let _turn = lock(&shared.turn);
+    let session = (lock(&shared.session).take()).ok_or_else(|| no_handle(handle))?;
     drop(session);
     lock(sessions).open.remove(&handle);
     Ok(Closed { handle })
@@ -1247,3 +1282,6 @@ impl ServerHandler for Server {
         )
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -17,8 +17,8 @@ use objc2_core_audio::{
 use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFString, CFType};
 use plughost_device::AudioError;
 use plughost_device::audio::{
-    AudioBlock, BufferFrames, DeviceChoice, DeviceId, DeviceInfo, OpenStream, StreamChange,
-    StreamRequest, devices,
+    AudioBlock, BufferFrames, DeviceChoice, DeviceId, DeviceInfo, Direction, OpenStream,
+    StreamChange, StreamRequest, devices,
 };
 
 /// How long a test waits for what it expects before it fails.
@@ -360,7 +360,10 @@ mod output_device {
 
         let opened = device.open();
         drop(device);
-        assert_eq!(stream.next_change(WAIT), Some(StreamChange::Disconnected));
+        assert_eq!(
+            stream.next_change(WAIT),
+            Some(StreamChange::Disconnected(Direction::Output))
+        );
         let refused = opened.start(stream.stop()).unwrap_err();
         assert_eq!(*refused.error(), AudioError::Disconnected);
     }
