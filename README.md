@@ -259,7 +259,7 @@ Most apps need only `plughost`, plus `plughost-helper` for the helper.
 | [plughost-cli](https://crates.io/crates/plughost-cli) | The `plughost` command |
 | [plughost-core](https://crates.io/crates/plughost-core) | Types shared by plughost and its helper, and the offline renderer |
 | [plughost-formats](https://crates.io/crates/plughost-formats) | VST3, Audio Unit and CLAP hosting inside your own process |
-| [plughost-device](https://crates.io/crates/plughost-device) | MIDI input and output devices timed to your audio callback, without the host |
+| [plughost-device](https://crates.io/crates/plughost-device) | MIDI input and output devices timed to your audio callback, and audio devices with its `audio` feature, without the host |
 | [plughost-for-asio](https://crates.io/crates/plughost-for-asio) | Windows: ASIO drivers as audio devices of plughost-device, without the host |
 | [plughost-thread](https://crates.io/crates/plughost-thread) | Realtime scheduling for your own audio threads, without the host |
 | [plughost-capture](https://crates.io/crates/plughost-capture) | macOS: capture a plugin editor's window, for example to stream it to a remote user |
