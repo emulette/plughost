@@ -60,9 +60,11 @@ missing, and print `skipped:` and why:
     --playback-props='media.class=Audio/Source node.name=cable-out'
   ```
 
-  On macOS the terminal needs permission to record the system's sound for one of them.
+  One of them records what other programs play, which it mutes for a moment where the system can. On
+  macOS the terminal needs permission to record the system's sound for it.
 - On Linux, the tests of PipeWire (`pipewire_device::`) run where it answers `pw-cli`. They make
-  devices of their own and leave the session's alone.
+  devices of their own and leave the session's alone, but for one that mutes what other programs
+  play for a moment.
 - On Linux, the tests of a sound card opened directly (`aloop_device::`) run where the kernel's
   loopback card is loaded (`sudo modprobe snd-aloop`) and no sound server uses it.
 - On Windows and Linux, the `plughost run` tests that play (`output_device::`) run where there is an

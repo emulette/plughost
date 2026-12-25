@@ -9,6 +9,7 @@ mod library;
 mod pod;
 mod server;
 mod stream;
+mod system_sound;
 
 use self::server::Connection;
 use crate::AudioError;

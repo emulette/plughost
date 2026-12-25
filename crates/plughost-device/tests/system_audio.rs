@@ -119,7 +119,6 @@ mod loopback_device {
     }
 
     /// A sine of `frequency` at a quarter of full scale on every output channel.
-    #[cfg(not(target_os = "linux"))]
     fn play_tone(block: &mut AudioBlock<'_>, frequency: f64) {
         let (position, rate) = (block.position(), block.sample_rate());
         for channel in block.output().unwrap().channels_mut() {
@@ -131,7 +130,6 @@ mod loopback_device {
     }
 
     /// How much of a sine of `frequency` is in `samples`, as its amplitude.
-    #[cfg(not(target_os = "linux"))]
     fn amplitude(samples: &[f32], frequency: f64, rate: f64) -> f64 {
         let (mut sine, mut cosine) = (0.0, 0.0);
         for (frame, sample) in samples.iter().enumerate() {
@@ -144,7 +142,6 @@ mod loopback_device {
 
     /// Waits until half a second of what is `heard` has a tone of `frequency`, or [`WAIT`] is over,
     /// and returns how much of it and of one of `other` is there.
-    #[cfg(not(target_os = "linux"))]
     fn wait_for(heard: &mpsc::Receiver<Vec<f32>>, frequency: f64, other: f64) -> (f64, f64) {
         use std::time::Instant;
 
@@ -168,7 +165,6 @@ mod loopback_device {
     /// The program that records is this test again, which `PLUGHOST_TEST_RECORD` tells to. The one
     /// that plays has to be the first, as Windows leaves out what a process's children play too.
     #[test]
-    #[cfg(not(target_os = "linux"))]
     #[ignore = "needs a loopback device, named by PLUGHOST_TEST_LOOPBACK, and permission to record the system's sound"]
     fn the_system_s_sound_is_what_other_programs_play_without_this_one_s() {
         use plughost_device::audio::devices;
@@ -194,12 +190,15 @@ mod loopback_device {
             assert!(recorded.success(), "the program that records failed");
             return;
         }
+        // The names of ALSA's PCMs have their arguments after a colon. It does not have the sound.
+        let alsa = cfg!(target_os = "linux")
+            && matches!(&loopback.output, DeviceChoice::Id(id) if id.as_str().contains(':'));
         for muted in [false, true] {
             let sound = DeviceChoice::SystemSound { muted };
             let opened = (StreamRequest::output(loopback.output.clone()).with_input(sound))
                 .with_frames(256)
                 .open();
-            if muted && cfg!(windows) {
+            if alsa || muted && cfg!(windows) {
                 assert_eq!(opened.unwrap_err(), AudioError::Unsupported);
                 continue;
             }

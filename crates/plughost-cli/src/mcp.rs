@@ -254,7 +254,7 @@ struct PlayRequest {
     /// not given, which playing follows when it changes
     output_device: Option<String>,
     /// The audio device whose input the chain processes, by its name or ID, or `system` for what
-    /// other programs play, on macOS and Windows
+    /// other programs play, on Linux through PipeWire
     input_device: Option<String>,
     /// Frames per callback asked of the device; 256 when not given
     quantum: Option<u32>,

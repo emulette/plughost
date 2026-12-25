@@ -681,8 +681,8 @@ fn silent_input(player: &Player, silent: &mut u32) -> Option<String> {
     (*silent > SILENT_CHECKS).then(|| {
         use plughost_device::audio::{InputAccess, input_access};
         let why = match input_access() {
-            // It needs no permission there.
-            _ if *input == SYSTEM_SOUND && cfg!(windows) => "no other program plays",
+            // It needs a permission on macOS alone.
+            _ if *input == SYSTEM_SOUND && !cfg!(target_os = "macos") => "no other program plays",
             _ if *input == SYSTEM_SOUND => {
                 "no other program plays, or the system does not let this program, or the terminal that runs it, record its sound"
             }

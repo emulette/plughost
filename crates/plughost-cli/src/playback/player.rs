@@ -83,8 +83,16 @@ impl Settings {
     /// from this program, as `access` tells, which `error` may be of without saying so.
     fn not_opened(&self, error: &AudioError, access: InputAccess) -> ToolError {
         let failed = ToolError::new(DEVICE, error);
-        let microphone = (self.recorded())
-            .is_some_and(|input| !matches!(input, DeviceChoice::SystemSound { .. }));
+        let system_sound = |input: &DeviceChoice| matches!(input, DeviceChoice::SystemSound { .. });
+        if cfg!(target_os = "linux")
+            && *error == AudioError::Unsupported
+            && self.recorded().is_some_and(system_sound)
+        {
+            return ToolError::message(format!(
+                "{failed}; what other programs play takes PipeWire 1.0 or newer, and an output device of it"
+            ));
+        }
+        let microphone = (self.recorded()).is_some_and(|input| !system_sound(input));
         if !microphone || access != InputAccess::Denied {
             return failed;
         }

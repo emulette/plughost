@@ -80,7 +80,7 @@ pub(crate) struct Arguments {
     #[arg(long, value_name = "DEVICE")]
     output_device: Option<String>,
     /// Audio device whose input effects process, by its name or ID, `default` for the system's
-    /// default input, or `system` for what other programs play, on macOS and Windows
+    /// default input, or `system` for what other programs play, on Linux through PipeWire
     #[arg(long, value_name = "DEVICE", conflicts_with = "input")]
     input_device: Option<String>,
     /// Play a copy of the plugin's bundle, and reload it, with its state and without a gap, when a

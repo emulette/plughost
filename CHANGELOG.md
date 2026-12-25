@@ -11,11 +11,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 - `plughost-device`: the `audio` feature, off by default, adds `plughost_device::audio`: a callback that gets the input and output of the same moment with their times and moves from one stream to another, blocks of one size on a device of any (`FixedQuantum`), and a device that tests drive (`VirtualDevice`).
 - `plughost-device`: `audio::devices` lists the system's audio devices and `audio::StreamRequest` opens one through CoreAudio, WASAPI's shared mode, PipeWire (1.0 or newer) or ALSA, for its output, its input or both in one callback, also of two devices, whose clocks it brings together.
-- `plughost-device`, macOS and Windows 11: `audio::DeviceChoice::SystemSound` as a stream's input is what other programs play, without what the stream's own process does, and on macOS can mute them meanwhile; `audio::input_access` tells whether the system lets the process record.
+- `plughost-device`, macOS, Windows 11 and Linux with PipeWire: `audio::DeviceChoice::SystemSound` as a stream's input is what other programs play, without what the stream's own process does, and on macOS and Linux can mute them meanwhile; `audio::input_access` tells whether the system lets the process record.
 - `plughost-device`: `frame_time` gives the time an output message is due with the audio of its frame.
 - `plughost-thread`, a new crate: `Realtime::enter` gives the calling thread the system's realtime scheduling until the value drops, through the time-constraint policy on macOS, MMCSS on Windows, and `SCHED_FIFO` or rtkit on Linux.
 - `plughost devices` lists the audio devices and the MIDI ports, with `--json` too.
-- `plughost run`: `--output-device` and `--input-device` choose the audio devices, and `--input-device system` plays what other programs play through the plugin on macOS and Windows 11.
+- `plughost run`: `--output-device` and `--input-device` choose the audio devices, and `--input-device system` plays what other programs play through the plugin on macOS, Windows 11 and Linux with PipeWire.
 - `plughost run`: `--watch` reloads the plugin without a gap when a build has changed its bundle, and a line `r` on the standard input reloads it at any time.
 - `plughost run --json`: `device_frames`, `output_device`, `input_device` and `reloads`.
 - `plughost mcp`: `play` plays an open handle while the other tools work on it, with `playing`, `stop`, `reload`, which puts a new build in its place without a gap, `listen`, which measures and saves the last seconds that played, and `devices`; `open --copy` opens a copy of the bundle, which a build may then replace.

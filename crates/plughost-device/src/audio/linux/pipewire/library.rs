@@ -2,7 +2,7 @@
 //! program from starting where it is missing. Declared here are the functions and the C types that
 //! this backend uses, as the headers of 1.0 and newer have them.
 
-use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::mem::offset_of;
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
@@ -18,11 +18,12 @@ pub(super) const CORE: u32 = 0;
 /// `PW_ID_ANY`.
 pub(super) const ANY: u32 = u32::MAX;
 
+pub(super) const CLIENT: &CStr = c"PipeWire:Interface:Client";
 pub(super) const NODE: &CStr = c"PipeWire:Interface:Node";
 pub(super) const PORT: &CStr = c"PipeWire:Interface:Port";
 pub(super) const LINK: &CStr = c"PipeWire:Interface:Link";
 pub(super) const METADATA: &CStr = c"PipeWire:Interface:Metadata";
-/// The version of the interface of the registry, the metadata and the nodes.
+/// The version of the interface of the registry, the metadata, the nodes and the links.
 const INTERFACE_VERSION: u32 = 3;
 
 pub(super) const PARAM_FORMAT: u32 = 4;
@@ -153,12 +154,23 @@ struct CoreMethods {
     pong: Unused,
     error: Unused,
     get_registry: Option<unsafe extern "C" fn(*mut c_void, u32, usize) -> *mut Registry>,
+    create_object: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            *const c_char,
+            *const c_char,
+            u32,
+            *const Dict,
+            usize,
+        ) -> *mut c_void,
+    >,
 }
 
 const _: () = assert!(
     offset_of!(Listen, add_listener) == 8
         && offset_of!(CoreMethods, sync) == 24
         && offset_of!(CoreMethods, get_registry) == 48
+        && offset_of!(CoreMethods, create_object) == 56
 );
 
 /// `struct pw_registry_methods`.
@@ -169,6 +181,23 @@ struct RegistryMethods {
 }
 
 const _: () = assert!(offset_of!(RegistryMethods, bind) == 16);
+
+/// `struct pw_metadata_methods`.
+#[repr(C)]
+struct MetadataMethods {
+    listen: Listen,
+    set_property: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            u32,
+            *const c_char,
+            *const c_char,
+            *const c_char,
+        ) -> c_int,
+    >,
+}
+
+const _: () = assert!(offset_of!(MetadataMethods, set_property) == 16);
 
 /// The place of a method that is not called, or of an event that is not listened to.
 pub(super) type Unused = Option<unsafe extern "C" fn()>;
@@ -377,7 +406,9 @@ functions! {
     pw_context_destroy: fn(*mut Context);
     pw_context_connect: fn(*mut Context, *mut Properties, usize) -> *mut Core;
     pw_core_disconnect: fn(*mut Core) -> c_int;
+    pw_core_get_client: fn(*mut Core) -> *mut Proxy;
     pw_proxy_destroy: fn(*mut Proxy);
+    pw_proxy_get_bound_id: fn(*mut Proxy) -> u32;
     pw_properties_new_dict: fn(*const Dict) -> *mut Properties;
     pw_properties_new_string: fn(*const c_char) -> *mut Properties;
     pw_properties_get: fn(*const Properties, *const c_char) -> *const c_char;
@@ -386,6 +417,7 @@ functions! {
     pw_stream_destroy: fn(*mut Stream);
     pw_stream_add_listener: fn(*mut Stream, *mut Hook, *const StreamEvents, *mut c_void);
     pw_stream_connect: fn(*mut Stream, c_int, u32, c_int, *mut *const c_void, u32) -> c_int;
+    pw_stream_get_node_id: fn(*mut Stream) -> u32;
     pw_stream_get_time_n: fn(*mut Stream, *mut Time, usize) -> c_int;
     pw_stream_dequeue_buffer: fn(*mut Stream) -> *mut StreamBuffer;
     pw_stream_queue_buffer: fn(*mut Stream, *mut StreamBuffer) -> c_int;
@@ -433,20 +465,27 @@ impl Library {
 
     /// New properties of the library, null when it has no memory.
     pub(super) fn properties(&self, entries: &[(&CStr, &CStr)]) -> *mut Properties {
-        let items: Vec<DictItem> = (entries.iter())
-            .map(|(key, value)| DictItem {
-                key: key.as_ptr(),
-                value: value.as_ptr(),
-            })
-            .collect();
-        let dict = Dict {
-            flags: 0,
-            items_count: items.len() as u32,
-            items: items.as_ptr(),
-        };
         // SAFETY: the dictionary and its strings are valid during the call, which copies them.
-        unsafe { (self.functions.pw_properties_new_dict)(&raw const dict) }
+        with_dict(entries, |dict| unsafe {
+            (self.functions.pw_properties_new_dict)(dict)
+        })
     }
+}
+
+/// Calls `call` with a dictionary of `entries`, which is valid during the call.
+fn with_dict<T>(entries: &[(&CStr, &CStr)], call: impl FnOnce(*const Dict) -> T) -> T {
+    let items: Vec<DictItem> = (entries.iter())
+        .map(|(key, value)| DictItem {
+            key: key.as_ptr(),
+            value: value.as_ptr(),
+        })
+        .collect();
+    let dict = Dict {
+        flags: 0,
+        items_count: items.len() as u32,
+        items: items.as_ptr(),
+    };
+    call(&raw const dict)
 }
 
 type Version = (u32, u32, u32);
@@ -531,6 +570,59 @@ pub(super) unsafe fn bind(registry: *mut Registry, id: u32, kind: &CStr) -> *mut
         (methods.bind).map_or(null_mut(), |bind| {
             bind(object, id, kind.as_ptr(), INTERFACE_VERSION, 0).cast()
         })
+    }
+}
+
+/// Links the port `output` to the port `input`, by their global IDs, for as long as the proxy is
+/// there; null when it cannot be had. A link that the server refuses leaves a proxy of nothing.
+///
+/// # Safety
+///
+/// As for [`sync`].
+pub(super) unsafe fn link(core: *mut Core, output: u32, input: u32) -> *mut Proxy {
+    // Of numbers, which hold no zero.
+    let number = |id: u32| CString::new(id.to_string()).unwrap_or_default();
+    let (output, input) = (number(output), number(input));
+    let ports = [
+        (c"link.output.port", &*output),
+        (c"link.input.port", &*input),
+    ];
+    // SAFETY: by this function's contract; the strings and the dictionary are valid during the
+    // call, which copies them.
+    unsafe {
+        let (methods, object) = methods::<CoreMethods, _>(core);
+        (methods.create_object).map_or(null_mut(), |create| {
+            with_dict(&ports, |ports| {
+                let (factory, kind) = (c"link-factory".as_ptr(), LINK.as_ptr());
+                create(object, factory, kind, INTERFACE_VERSION, ports, 0).cast()
+            })
+        })
+    }
+}
+
+/// Sets `key` of the global `subject` to `value`, which is of the type `kind`, or deletes it. What
+/// is not allowed or not possible any more does nothing.
+///
+/// # Safety
+///
+/// `metadata` is one that [`bind`] gave, and its loop is locked.
+pub(super) unsafe fn set_property(
+    metadata: *mut Proxy,
+    subject: u32,
+    key: &CStr,
+    kind: Option<&CStr>,
+    value: Option<&CStr>,
+) {
+    let (kind, value) = (
+        kind.map_or(null(), CStr::as_ptr),
+        value.map_or(null(), CStr::as_ptr),
+    );
+    // SAFETY: by this function's contract; the strings are null or valid during the call.
+    unsafe {
+        let (methods, object) = methods::<MetadataMethods, _>(metadata);
+        if let Some(set_property) = methods.set_property {
+            set_property(object, subject, key.as_ptr(), kind, value);
+        }
     }
 }
 

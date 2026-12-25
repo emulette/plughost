@@ -2,8 +2,10 @@
 
 use std::cell::{Cell, RefCell, UnsafeCell};
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::io;
+use std::marker::PhantomData;
+use std::ops::Deref;
 use std::ptr::null_mut;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -11,11 +13,12 @@ use std::time::{Duration, Instant};
 use rustix::io::Errno;
 
 use super::library::{
-    self, CHANGED_PROPERTIES, CORE, Context, Core, CoreEvents, CoreInfo, Dict, Hook, Library,
+    self, ANY, CHANGED_PROPERTIES, CORE, Context, Core, CoreEvents, CoreInfo, Dict, Hook, Library,
     MetadataEvents, NO_DICT, NO_PROPERTIES, NodeEvents, NodeInfo, OLDEST, Proxy, Registry,
     RegistryEvents, ThreadLoop,
 };
 use super::pod;
+use super::system_sound::{self, Act, Programs};
 use crate::AudioError;
 use crate::audio::Direction;
 use crate::audio::device::{DeviceChoice, DeviceId, DeviceInfo};
@@ -28,6 +31,11 @@ const EPIPE: i32 = Errno::PIPE.raw_os_error();
 /// The code of a call that gave null.
 fn last_error() -> AudioError {
     AudioError::System(io::Error::last_os_error().raw_os_error().unwrap_or(0))
+}
+
+/// Whether a property is set, as the session manager reads one.
+fn is_set(value: Option<&str>) -> bool {
+    matches!(value, Some("true" | "1"))
 }
 
 /// The directions that a node of a `media.class` is a device of.
@@ -49,15 +57,51 @@ pub(super) struct Node {
     directions: &'static [Direction],
 }
 
+impl Node {
+    pub(super) fn has(&self, direction: Direction) -> bool {
+        self.directions.contains(&direction)
+    }
+
+    /// Whether it is a sink that a stream of this crate, in any process, mutes the programs with.
+    pub(super) fn mutes(&self) -> bool {
+        self.name.starts_with(system_sound::SINK)
+    }
+}
+
+/// A stream that a program plays.
+#[derive(Default)]
+pub(super) struct Playback {
+    pub client: Option<u32>,
+    /// `None` until the node told it.
+    pub info: Option<PlaybackInfo>,
+}
+
+/// What the global of a [`Playback`] has not.
+#[derive(Clone, Copy, Default)]
+pub(super) struct PlaybackInfo {
+    /// The process that plays through the server of PulseAudio's protocol, whose own client the
+    /// stream has.
+    pub pulse_process: Option<u32>,
+    /// Whether the session manager leaves the stream where it is.
+    pub stays: bool,
+}
+
+/// A value of the metadata.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Setting {
+    pub kind: Option<String>,
+    pub value: String,
+}
+
 /// A channel of a node.
-struct Port {
-    node: u32,
+pub(super) struct Port {
+    pub node: u32,
     /// Its place among the ports of its direction.
     index: u32,
-    direction: Direction,
-    position: u32,
+    pub direction: Direction,
+    pub position: u32,
     /// Whether it gives what goes into the node.
-    monitor: bool,
+    pub monitor: bool,
 }
 
 /// What the session's settings say of the graph's cycles. Until they are read they are those of a
@@ -121,13 +165,19 @@ impl Settings {
 #[derive(Default)]
 pub(super) struct Graph {
     /// The audio devices by their global IDs, the order of which is the system's.
-    nodes: BTreeMap<u32, Node>,
-    ports: BTreeMap<u32, Port>,
+    pub nodes: BTreeMap<u32, Node>,
+    pub ports: BTreeMap<u32, Port>,
+    /// The streams that programs play, of this process too.
+    pub playbacks: BTreeMap<u32, Playback>,
+    /// The number of each client's process, as the server read it from the socket.
+    pub clients: BTreeMap<u32, Option<String>>,
+    /// Where each node was told to play or record, by its `target.object`.
+    pub targets: BTreeMap<u32, Setting>,
     /// The node that each link takes audio from and the one that it gives it to.
-    links: BTreeMap<u32, (u32, u32)>,
+    pub links: BTreeMap<u32, (u32, u32)>,
     /// The link groups of all nodes that have one, programs' streams too: what goes into a node
     /// comes out of the others of its group. Only told to a connection for streams.
-    link_groups: BTreeMap<u32, String>,
+    pub link_groups: BTreeMap<u32, String>,
     pub settings: Settings,
     /// The names of the nodes that are the defaults.
     default_output: Option<String>,
@@ -180,9 +230,9 @@ impl Graph {
             DeviceChoice::SystemSound { .. } => None,
         };
         (self.nodes.iter())
-            .filter(|(_, node)| Some(node.name.as_str()) == name)
+            .filter(|(_, node)| Some(node.name.as_str()) == name && !node.mutes())
             .map(|(id, node)| {
-                let has = node.directions.contains(&direction);
+                let has = node.has(direction);
                 (*id, has.then(|| self.channels(*id, direction)))
             })
             .find_map(|(id, channels)| Some((id, channels.filter(|has| !has.is_empty())?)))
@@ -212,8 +262,9 @@ impl Graph {
 
     /// The devices that have channels.
     pub(super) fn devices(&self) -> Vec<DeviceInfo> {
-        let devices = self.nodes.iter().map(|(id, node)| {
-            let channels = |direction| match node.directions.contains(&direction) {
+        let nodes = self.nodes.iter().filter(|(_, node)| !node.mutes());
+        let devices = nodes.map(|(id, node)| {
+            let channels = |direction| match node.has(direction) {
                 true => self.channels(*id, direction).len(),
                 false => 0,
             };
@@ -235,9 +286,22 @@ impl Graph {
             .collect()
     }
 
-    fn add_node(&mut self, id: u32, get: impl Fn(&CStr) -> Option<String>) -> Option<()> {
+    pub(super) fn add_node(
+        &mut self,
+        id: u32,
+        get: impl Fn(&CStr) -> Option<String>,
+    ) -> Option<()> {
+        let class = get(c"media.class")?;
+        if class == "Stream/Output/Audio" {
+            let playback = Playback {
+                client: get(c"client.id").and_then(|client| client.parse().ok()),
+                info: None,
+            };
+            self.playbacks.insert(id, playback);
+            return Some(());
+        }
         let node = Node {
-            directions: directions(&get(c"media.class")?)?,
+            directions: directions(&class)?,
             serial: get(c"object.serial")?.parse().ok()?,
             name: get(c"node.name")?,
             title: get(c"node.description").or_else(|| get(c"node.nick")),
@@ -246,7 +310,11 @@ impl Graph {
         Some(())
     }
 
-    fn add_port(&mut self, id: u32, get: impl Fn(&CStr) -> Option<String>) -> Option<()> {
+    pub(super) fn add_port(
+        &mut self,
+        id: u32,
+        get: impl Fn(&CStr) -> Option<String>,
+    ) -> Option<()> {
         let port = Port {
             node: get(c"node.id")?.parse().ok()?,
             index: get(c"port.id")?.parse().ok()?,
@@ -278,6 +346,8 @@ type Watch = Box<dyn FnMut(&Graph) + Send>;
 struct Told {
     graph: Graph,
     watch: Option<Watch>,
+    /// Those whose sound a stream takes, while it runs.
+    programs: Option<Programs>,
 }
 
 /// A global that is listened to, a metadata or a node.
@@ -295,11 +365,15 @@ struct Listener {
     library: &'static Library,
     /// Whether the connection is for streams, for which the nodes are listened to.
     streams: bool,
+    /// Null until it is connected.
+    core: Cell<*mut Core>,
     registry: Cell<*mut Registry>,
     core_hook: UnsafeCell<Hook>,
     registry_hook: UnsafeCell<Hook>,
     /// By their global IDs. Not borrowed during a call into the library.
     bound: RefCell<BTreeMap<u32, Bound>>,
+    /// The links made here, by the ports they link. Not borrowed during a call into the library.
+    links: RefCell<BTreeMap<(u32, u32), *mut Proxy>>,
     /// Never locked during a call into the library, which may make one of the callbacks at once.
     told: Mutex<Told>,
     changed: Condvar,
@@ -316,24 +390,107 @@ impl Listener {
         self.told.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Changes the graph and tells of it.
-    fn update<T>(&self, change: impl FnOnce(&mut Graph) -> T) {
+    /// What the library gives the callbacks.
+    fn data(&self) -> *mut c_void {
+        std::ptr::from_ref(self).cast_mut().cast()
+    }
+}
+
+/// The listener on a thread that has its loop locked, as the callbacks have it.
+#[derive(Clone, Copy)]
+struct Looped<'a> {
+    listener: &'a Listener,
+    /// The lock is this thread's.
+    _thread: PhantomData<*mut ()>,
+}
+
+impl Deref for Looped<'_> {
+    type Target = Listener;
+
+    fn deref(&self) -> &Listener {
+        self.listener
+    }
+}
+
+impl<'a> Looped<'a> {
+    /// # Safety
+    ///
+    /// This thread has the loop of `listener` locked for `'a`.
+    unsafe fn new(listener: &'a Listener) -> Looped<'a> {
+        Looped {
+            listener,
+            _thread: PhantomData,
+        }
+    }
+
+    /// Changes the graph, tells of it and does what follows for the programs.
+    fn update<T>(self, change: impl FnOnce(&mut Graph) -> T) {
         let mut told = self.told();
-        let Told { graph, watch } = &mut *told;
+        let Told {
+            graph,
+            watch,
+            programs,
+        } = &mut *told;
         change(graph);
         if let Some(watch) = watch {
             watch(graph);
         }
+        let acts = (programs.as_mut()).map_or_else(Vec::new, |programs| programs.look(graph));
         drop(told);
         self.changed.notify_all();
+        self.act(acts);
+    }
+
+    /// Does `acts`, one after the other.
+    fn act(self, acts: Vec<Act>) {
+        for act in acts {
+            match act {
+                Act::Link { output, input } => {
+                    // SAFETY: the core is connected, as the graph has the ports, and this has its
+                    // loop locked.
+                    let link = unsafe { library::link(self.core.get(), output, input) };
+                    if !link.is_null() {
+                        self.links.borrow_mut().insert((output, input), link);
+                    }
+                }
+                Act::Unlink { output, input } => {
+                    let link = self.links.borrow_mut().remove(&(output, input));
+                    if let Some(link) = link {
+                        // SAFETY: the proxy was not destroyed yet, and this has its loop locked.
+                        unsafe { (self.library.functions.pw_proxy_destroy)(link) };
+                    }
+                }
+                Act::Move { node, target } => self.set_target(node, target),
+            }
+        }
+    }
+
+    /// Has the session manager play the stream of `node` on `target`, or where it would without.
+    fn set_target(self, node: u32, target: Option<Setting>) {
+        let metadata = (self.bound.borrow().values())
+            .find(|bound| bound.metadata.as_deref() == Some(DEFAULT_METADATA))
+            .map(|bound| bound.proxy);
+        let Some(metadata) = metadata else {
+            return;
+        };
+        // Of a number, or read from the library as strings, none of which holds a zero.
+        let string = |text: String| CString::new(text).unwrap_or_default();
+        let (kind, value) = match target {
+            Some(target) => (target.kind.map(string), Some(string(target.value))),
+            None => (None, None),
+        };
+        let (kind, value) = (kind.as_deref(), value.as_deref());
+        // SAFETY: the proxy is one of a metadata that was not destroyed yet, and this has its loop
+        // locked.
+        unsafe { library::set_property(metadata, node, TARGET, kind, value) };
     }
 
     /// Listens to the global `id`, a node or the metadata named `metadata`.
     ///
     /// # Safety
     ///
-    /// The global is of `kind`, whose events `events` are. The registry is there and its loop locked.
-    unsafe fn bind<E>(&self, id: u32, kind: &CStr, metadata: Option<String>, events: &'static E) {
+    /// The global is of `kind`, whose events `events` are, and the registry is there.
+    unsafe fn bind<E>(self, id: u32, kind: &CStr, metadata: Option<String>, events: &'static E) {
         let hook = Box::new(UnsafeCell::new(Hook::new()));
         // SAFETY: by this function's contract. The hook is in no list and stays until the proxy is
         // destroyed, and the listener until the core is gone.
@@ -352,11 +509,6 @@ impl Listener {
         };
         self.bound.borrow_mut().insert(id, bound);
     }
-
-    /// What the library gives the callbacks.
-    fn data(&self) -> *mut c_void {
-        std::ptr::from_ref(self).cast_mut().cast()
-    }
 }
 
 /// A connection to the server, whose events a thread of the library takes. Dropping it ends both.
@@ -365,8 +517,6 @@ pub(in crate::audio::linux) struct Connection {
     thread: *mut ThreadLoop,
     /// Null until it is made.
     context: *mut Context,
-    /// Null until it is connected.
-    core: Cell<*mut Core>,
     /// Outlives the core, which has its address.
     listener: Arc<Listener>,
 }
@@ -380,7 +530,12 @@ pub(super) struct Locked<'a>(&'a Connection);
 
 impl Locked<'_> {
     pub(super) fn core(&self) -> *mut Core {
-        self.0.core.get()
+        self.0.listener.core.get()
+    }
+
+    fn listener(&self) -> Looped<'_> {
+        // SAFETY: this has the loop locked, on the one thread that has it.
+        unsafe { Looped::new(&self.0.listener) }
     }
 }
 
@@ -409,14 +564,15 @@ impl Connection {
             library,
             thread,
             context: null_mut(),
-            core: Cell::new(null_mut()),
             listener: Arc::new(Listener {
                 library,
                 streams,
+                core: Cell::new(null_mut()),
                 registry: Cell::new(null_mut()),
                 core_hook: UnsafeCell::new(Hook::new()),
                 registry_hook: UnsafeCell::new(Hook::new()),
                 bound: RefCell::default(),
+                links: RefCell::default(),
                 told: Mutex::default(),
                 changed: Condvar::new(),
             }),
@@ -469,8 +625,8 @@ impl Connection {
         if core.is_null() {
             return false;
         }
-        self.core.set(core);
         let listener = &*self.listener;
+        listener.core.set(core);
         let data = listener.data();
         // SAFETY: the core is connected and the loop locked. The listener has the hooks, and stays
         // until the core is gone, which takes the registry with it.
@@ -494,9 +650,9 @@ impl Connection {
     /// Waits until the server has answered all that was asked of it so far.
     fn ask(&self, limit: Instant) -> Result<(), AudioError> {
         let question = {
-            let _locked = self.lock();
+            let locked = self.lock();
             // SAFETY: the core is connected and its loop locked.
-            unsafe { library::sync(self.core.get()) }
+            unsafe { library::sync(locked.core()) }
         };
         let left = limit.saturating_duration_since(Instant::now());
         let waits = |told: &mut Told| told.graph.answered != Some(question) && !told.graph.lost;
@@ -526,8 +682,48 @@ impl Connection {
 
     /// Has `watch` look at the graph now and after each change of it.
     pub(super) fn watch(&self, watch: Watch) {
+        let locked = self.lock();
         self.listener.told().watch = Some(watch);
-        self.listener.update(|_| ());
+        locked.listener().update(|_| ());
+    }
+
+    /// The ID of this connection's own client, if it has one.
+    pub(super) fn client(&self) -> Option<u32> {
+        let locked = self.lock();
+        let functions = &self.library.functions;
+        // SAFETY: the core is connected and its loop locked, and its client is null or there as
+        // long as it is.
+        let id = unsafe {
+            let client = (functions.pw_core_get_client)(locked.core());
+            (!client.is_null()).then(|| (functions.pw_proxy_get_bound_id)(client))
+        };
+        id.filter(|id| *id != ANY)
+    }
+
+    /// Takes the sound of `programs` from now on, of those there are and of those that come.
+    pub(super) fn take(&self, programs: Programs) {
+        let locked = self.lock();
+        self.listener.told().programs = Some(programs);
+        locked.listener().update(|_| ());
+    }
+
+    /// Puts the programs back to where they played, if any were taken, and waits until the server
+    /// knows.
+    pub(super) fn let_go(&self) {
+        let locked = self.lock();
+        let acts = {
+            let mut told = self.listener.told();
+            let programs = told.programs.take();
+            programs.map_or_else(Vec::new, |programs| programs.end(&told.graph))
+        };
+        if acts.is_empty() {
+            return;
+        }
+        locked.listener().act(acts);
+        drop(locked);
+        // A connection that ends may drop what was not sent yet. One that is gone answers no more,
+        // and has nothing left to put back.
+        let _ = self.ask(Instant::now() + ANSWERS);
     }
 }
 
@@ -536,14 +732,19 @@ impl Drop for Connection {
         let functions = &self.library.functions;
         let locked = self.lock();
         let bound = self.listener.bound.take();
+        let links = self.listener.links.take();
         let registry = self.listener.registry.replace(null_mut());
-        let core = self.core.get();
+        let core = self.listener.core.get();
         // SAFETY: each object is valid if it was made, and is ended once, the ones made last first,
         // under the loop's lock; the streams of the core are gone before it.
         unsafe {
             // The core does not free the proxies that were asked for here.
-            for bound in bound.values() {
-                (functions.pw_proxy_destroy)(bound.proxy);
+            for proxy in bound
+                .values()
+                .map(|bound| bound.proxy)
+                .chain(links.into_values())
+            {
+                (functions.pw_proxy_destroy)(proxy);
             }
             if !registry.is_null() {
                 (functions.pw_proxy_destroy)(registry.cast());
@@ -563,6 +764,11 @@ impl Drop for Connection {
         }
     }
 }
+
+/// The metadata that holds the defaults and the targets.
+const DEFAULT_METADATA: &str = "default";
+/// The key of the device a stream is to be on, by its serial or its name.
+const TARGET: &CStr = c"target.object";
 
 static CORE_EVENTS: CoreEvents = CoreEvents {
     version: 0,
@@ -600,9 +806,10 @@ static SETTINGS_EVENTS: MetadataEvents = MetadataEvents {
 /// # Safety
 ///
 /// `data` is the [`Listener`] that a connection gave its core, during a callback.
-unsafe fn listener<'a>(data: *mut c_void) -> &'a Listener {
-    // SAFETY: by this function's contract; the listener outlives the core.
-    unsafe { &*data.cast::<Listener>() }
+unsafe fn listener<'a>(data: *mut c_void) -> Looped<'a> {
+    // SAFETY: by this function's contract; the listener outlives the core, and the loop is locked
+    // during its callbacks.
+    unsafe { Looped::new(&*data.cast::<Listener>()) }
 }
 
 unsafe extern "C" fn core_info(data: *mut c_void, info: *const CoreInfo) {
@@ -650,10 +857,12 @@ unsafe extern "C" fn global(
     if is(library::NODE) {
         listener.update(|graph| graph.add_node(id, get));
         if listener.streams {
-            // SAFETY: the global is a node of the registry that this event is of, whose loop is
-            // locked during it.
+            // SAFETY: the global is a node of the registry that this event is of.
             unsafe { listener.bind(id, library::NODE, None, &NODE_EVENTS) };
         }
+    } else if is(library::CLIENT) {
+        let process = get(c"pipewire.sec.pid");
+        listener.update(|graph| graph.clients.insert(id, process));
     } else if is(library::LINK) {
         listener.update(|graph| graph.add_link(id, get));
     } else if is(library::PORT) {
@@ -662,7 +871,7 @@ unsafe extern "C" fn global(
         && let Some(name) = get(c"metadata.name")
     {
         let events = match name.as_str() {
-            "default" => &DEFAULT_EVENTS,
+            DEFAULT_METADATA => &DEFAULT_EVENTS,
             "settings" => &SETTINGS_EVENTS,
             _ => return,
         };
@@ -683,10 +892,25 @@ unsafe extern "C" fn node_info(data: *mut c_void, info: *const NodeInfo) {
         return;
     }
     // SAFETY: the dictionary is null or valid during the call.
-    let group = unsafe { Dict::get(info.properties, c"node.link-group") }.map(str::to_owned);
-    listener.update(|graph| match group {
-        Some(group) => graph.link_groups.insert(info.id, group),
-        None => graph.link_groups.remove(&info.id),
+    let get = |key: &CStr| unsafe { Dict::get(info.properties, key) };
+    let group = get(c"node.link-group").map(str::to_owned);
+    let is_pulse = get(c"client.api") == Some("pipewire-pulse");
+    let playback = PlaybackInfo {
+        pulse_process: (get(c"application.process.id").filter(|_| is_pulse))
+            .and_then(|process| process.parse().ok()),
+        // One that does not ask for a device is not given another either.
+        stays: is_set(get(c"node.dont-reconnect"))
+            || is_set(get(c"node.dont-move"))
+            || !is_set(get(c"node.autoconnect")),
+    };
+    listener.update(|graph| {
+        match group {
+            Some(group) => graph.link_groups.insert(info.id, group),
+            None => graph.link_groups.remove(&info.id),
+        };
+        if let Some(found) = graph.playbacks.get_mut(&info.id) {
+            found.info = Some(playback);
+        }
     });
 }
 
@@ -700,6 +924,9 @@ unsafe extern "C" fn global_remove(data: *mut c_void, id: u32) {
         unsafe { (listener.library.functions.pw_proxy_destroy)(bound.proxy) };
     }
     listener.update(|graph| {
+        graph.targets.remove(&id);
+        graph.playbacks.remove(&id);
+        graph.clients.remove(&id);
         graph.nodes.remove(&id);
         graph.ports.remove(&id);
         graph.links.remove(&id);
@@ -709,9 +936,9 @@ unsafe extern "C" fn global_remove(data: *mut c_void, id: u32) {
 
 unsafe extern "C" fn default_property(
     data: *mut c_void,
-    _subject: u32,
+    subject: u32,
     key: *const c_char,
-    _kind: *const c_char,
+    kind: *const c_char,
     value: *const c_char,
 ) -> c_int {
     // SAFETY: the library gives the data it was given and strings or null, valid during the call.
@@ -719,6 +946,19 @@ unsafe extern "C" fn default_property(
     let direction = match key {
         Some("default.audio.sink") => Direction::Output,
         Some("default.audio.source") => Direction::Input,
+        Some(key) if key.as_bytes() == TARGET.to_bytes() => {
+            // SAFETY: as above.
+            let text = |string| unsafe { library::text(string) }.map(str::to_owned);
+            let target = text(value).map(|value| Setting {
+                kind: text(kind),
+                value,
+            });
+            listener.update(|graph| match target {
+                Some(target) => graph.targets.insert(subject, target),
+                None => graph.targets.remove(&subject),
+            });
+            return 0;
+        }
         // Without a key, all are cleared: the session manager ends, and one that takes its place
         // tells them anew.
         _ => return 0,

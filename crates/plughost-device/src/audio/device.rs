@@ -102,14 +102,25 @@ pub enum DeviceChoice {
     Id(DeviceId),
     /// As an input, what the system's other programs play, in stereo, on whichever device they
     /// play it. What this process plays is left out, so that a stream may play what it makes of it.
-    /// macOS asks people for their permission once, apart from the microphone's, and gives silence
-    /// without it. Windows, which needs none, has it from Windows 11 and Windows Server 2022 (build
-    /// 20348) on, and leaves out what this process's children play too. Linux does not have it: the
-    /// stream does not open, with [`AudioError::Unsupported`]. As an output, no device.
+    /// As an output, no device.
+    ///
+    /// - macOS asks people for their permission once, apart from the microphone's, and gives silence
+    ///   without it.
+    /// - Windows needs none. It has it from Windows 11 and Windows Server 2022 (build 20348) on, and
+    ///   leaves out what this process's children play too.
+    /// - Linux needs none. It has it through PipeWire: with ALSA alone, or the output on a sound card
+    ///   opened by itself, the stream does not open, with [`AudioError::Unsupported`]. A program that
+    ///   plays on what this stream plays, as a loopback of its output does, is left out from then on.
+    ///   When another program begins or ends to play on another device than the output, the stream may
+    ///   lose some tens of milliseconds, which [`Stream::xruns`](super::Stream::xruns) counts.
     SystemSound {
         /// Whether those programs are heard only through the stream while it runs, for one that
         /// plays them processed. Windows cannot: the stream does not open, with
         /// [`AudioError::Unsupported`].
+        ///
+        /// On Linux they are moved to a sink of the stream's, and back as it stops. One that does not
+        /// let itself be moved is heard on its own device too, and one that a person moves to another
+        /// device meanwhile is heard only there.
         muted: bool,
     },
 }

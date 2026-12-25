@@ -2,13 +2,15 @@
 //! nobody hears.
 #![cfg(all(feature = "audio", target_os = "linux"))]
 
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use plughost_device::AudioError;
 use plughost_device::audio::{
-    AudioBlock, DeviceChoice, DeviceId, Direction, OpenStream, StreamChange, StreamRequest,
+    AudioBlock, AudioCallback, DeviceChoice, DeviceId, Direction, OpenStream, Stream, StreamChange,
+    StreamRequest,
 };
 
 /// How long a test waits for what it expects before it fails.
@@ -17,12 +19,22 @@ const WAIT: Duration = Duration::from_secs(10);
 mod pipewire_device {
     use super::*;
 
+    /// A program, which runs until it is dropped.
+    struct Program(Child);
+
+    impl Drop for Program {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
     /// A cable of two channels, there until it is dropped.
     struct Cable {
         output: DeviceId,
         /// Where what the output plays comes back.
         input: DeviceId,
-        program: Child,
+        _program: Program,
     }
 
     impl Cable {
@@ -43,7 +55,7 @@ mod pipewire_device {
             Cable {
                 output: DeviceId::new(output),
                 input: DeviceId::new(input),
-                program,
+                _program: Program(program),
             }
         }
 
@@ -66,13 +78,6 @@ mod pipewire_device {
                 }
                 std::thread::park_timeout(Duration::from_millis(10));
             }
-        }
-    }
-
-    impl Drop for Cable {
-        fn drop(&mut self) {
-            let _ = self.program.kill();
-            let _ = self.program.wait();
         }
     }
 
@@ -203,5 +208,91 @@ mod pipewire_device {
         assert!(moved >= (PERIODS - 1.0) * 256.0, "{moved} frames");
         let played = later.duration_since(plays).as_secs_f64() * rate;
         assert!((played - moved).abs() < 26.0, "{moved} in {played} frames");
+    }
+
+    /// Writes a tone at half of full scale that lasts longer than the test, and returns its path.
+    fn tone() -> PathBuf {
+        const RATE: u32 = 8_000;
+        const SECONDS: u32 = 60;
+        let samples = (0..RATE * SECONDS).map(|frame| match frame % 8 < 4 {
+            true => i16::MAX / 2,
+            false => -i16::MAX / 2,
+        });
+        let samples: Vec<u8> = samples.flat_map(i16::to_le_bytes).collect();
+        let length = samples.len() as u32;
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + length).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        wav.extend(RATE.to_le_bytes());
+        wav.extend((2 * RATE).to_le_bytes());
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend(length.to_le_bytes());
+        wav.extend(samples);
+        let path =
+            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("tone-{}.wav", std::process::id()));
+        std::fs::write(&path, wav).unwrap();
+        path
+    }
+
+    /// The devices that streams were told to be on.
+    fn targets() -> Vec<String> {
+        let told = Command::new("pw-metadata").output().unwrap();
+        assert!(told.status.success());
+        let told = String::from_utf8(told.stdout).unwrap();
+        let targets = told.lines().filter(|line| line.contains("target.object"));
+        targets.map(str::to_owned).collect()
+    }
+
+    /// Records from `request`, and tells of each call whether it had a loud sample.
+    fn record(request: &StreamRequest) -> (Stream<impl AudioCallback>, mpsc::Receiver<bool>) {
+        let (sent, heard) = mpsc::channel();
+        let stream = Cable::open_as(request)
+            .start(move |block: &mut AudioBlock<'_>| {
+                let samples = block.input().unwrap().channel(0).unwrap();
+                let _ = sent.send(samples.iter().any(|sample| sample.abs() > 0.25));
+            })
+            .unwrap();
+        (stream, heard)
+    }
+
+    /// Waits until enough calls in a row for a tenth of a second were loud, or silent.
+    fn wait_until(heard: &mpsc::Receiver<bool>, loud: bool, what: &str) {
+        const CALLS: usize = 20;
+        let limit = Instant::now() + WAIT;
+        let mut row = 0;
+        while row < CALLS {
+            assert!(Instant::now() < limit, "{what} is not loud: {loud}");
+            let is = heard.recv_timeout(WAIT).unwrap() == loud;
+            row = if is { row + 1 } else { 0 };
+        }
+    }
+
+    /// The player's session manager is told not to store where it plays, nor to restore it from
+    /// what a person did.
+    #[test]
+    #[ignore = "needs PipeWire, WirePlumber and their command line tools"]
+    fn a_program_that_comes_while_others_are_muted_is_heard_on_its_device_only_after() {
+        let cable = Cable::new("muted");
+        let input = DeviceChoice::Id(cable.input.clone());
+        let (listening, played) = record(&StreamRequest::input(input).with_frames(256));
+        let sound = DeviceChoice::SystemSound { muted: true };
+        let (tone, before) = (tone(), targets());
+        let (stream, heard) = record(&StreamRequest::input(sound).with_frames(256));
+        let player = Command::new("pw-play")
+            .args(["--target", cable.output.as_str()])
+            .args(["--properties", "{ state.restore-target = false }"])
+            .arg(&tone)
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        let _player = Program(player);
+        wait_until(&heard, true, "the program in the stream");
+        std::fs::remove_file(tone).unwrap();
+        wait_until(&played, false, "its device");
+        assert_ne!(targets(), before);
+        drop(stream.stop());
+        wait_until(&played, true, "its device after the stream");
+        assert_eq!(targets(), before);
+        drop(listening.stop());
     }
 }

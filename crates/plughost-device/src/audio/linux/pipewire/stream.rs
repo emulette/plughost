@@ -16,6 +16,7 @@ use super::library::{
 };
 use super::pod;
 use super::server::{Connection, Graph, Settings};
+use super::system_sound::{self, Programs, Taker};
 use crate::AudioError;
 use crate::audio::backend::{Call, Driver, Opened, Reporter, Running};
 use crate::audio::block::shift;
@@ -34,15 +35,23 @@ const CHECK: Duration = Duration::from_millis(2);
 
 const SAMPLE: usize = size_of::<f32>();
 
-/// A device that a direction of the stream is opened on.
+/// What a direction of the stream is opened on.
 struct Target {
     direction: Direction,
-    node: u32,
-    serial: u64,
     /// The positions of its channels.
     positions: Vec<u32>,
-    /// The name of the system's default device last told, where the stream is on that.
-    default: Option<String>,
+    on: On,
+}
+
+enum On {
+    Device {
+        node: u32,
+        serial: u64,
+        /// The name of the system's default device last told, where the stream is on that.
+        default: Option<String>,
+    },
+    /// What other programs play.
+    SystemSound { muted: bool },
 }
 
 impl Target {
@@ -51,15 +60,32 @@ impl Target {
         choice: &DeviceChoice,
         direction: Direction,
     ) -> Result<Target, AudioError> {
+        if let (DeviceChoice::SystemSound { muted }, Direction::Input) = (choice, direction) {
+            return Ok(Target {
+                direction,
+                positions: system_sound::CHANNELS.map(pod::position).to_vec(),
+                on: On::SystemSound { muted: *muted },
+            });
+        }
         let (node, positions) = graph.find(choice, direction)?;
         let default = (graph.default(direction)).filter(|_| *choice == DeviceChoice::Default);
         Ok(Target {
             direction,
-            node,
-            serial: graph.node(node).ok_or(AudioError::NoDevice)?.serial,
             positions,
-            default: default.map(str::to_owned),
+            on: On::Device {
+                node,
+                serial: graph.node(node).ok_or(AudioError::NoDevice)?.serial,
+                default: default.map(str::to_owned),
+            },
         })
+    }
+
+    /// The node of its device, if it is on one.
+    fn node(&self) -> Option<u32> {
+        match self.on {
+            On::Device { node, .. } => Some(node),
+            On::SystemSound { .. } => None,
+        }
     }
 }
 
@@ -580,7 +606,6 @@ impl Connected {
             Direction::Input => (c"Recording", c"Capture"),
             Direction::Output => (c"Playback", c"Playback"),
         };
-        let serial = string(target.serial.to_string());
         let latency = string(format!("{}/{}", asked.frames, asked.rate));
         let rate = string(format!("1/{}", asked.rate));
         let group = string(groups.cycles.clone());
@@ -588,14 +613,6 @@ impl Connected {
         let mut properties: Vec<(&CStr, &CStr)> = vec![
             (c"media.type", c"Audio"),
             (c"media.category", category),
-            // Also for the default device, which the application decides whether to follow. By its
-            // serial, as names may repeat.
-            (c"target.object", &serial),
-            // WirePlumber 0.5 then refuses rather than take the default device where the target is
-            // gone. 0.4 does not know it, so a device that left is told by the registry, not by the
-            // stream.
-            (c"node.dont-fallback", c"true"),
-            (c"stream.dont-remix", c"true"),
             (c"node.latency", &latency),
             // The streams of a pair run in the same cycles.
             (c"node.group", &group),
@@ -605,6 +622,37 @@ impl Connected {
         ];
         if asked.sets_rate {
             properties.push((c"node.rate", &rate));
+        }
+        let (serial, sink);
+        match target.on {
+            On::Device { serial: of, .. } => {
+                serial = string(of.to_string());
+                properties.extend([
+                    // Also for the default device, which the application decides whether to follow.
+                    // By its serial, as names may repeat.
+                    (c"target.object", &*serial),
+                    // WirePlumber 0.5 then refuses rather than take the default device where the
+                    // target is gone. 0.4 does not know it, so a device that left is told by the
+                    // registry, not by the stream.
+                    (c"node.dont-fallback", c"true"),
+                    (c"stream.dont-remix", c"true"),
+                ]);
+            }
+            On::SystemSound { muted } => {
+                // Called while nothing is linked to it too.
+                properties.push((c"node.always-process", c"true"));
+                if muted {
+                    sink = string(format!("{}{}", system_sound::SINK, unique()));
+                    properties.extend([
+                        (c"media.class", c"Audio/Sink"),
+                        (c"node.name", &*sink),
+                        (c"node.description", c"plughost system sound"),
+                        (c"node.virtual", c"true"),
+                        // Below every other sink, so that it does not become the default one.
+                        (c"priority.session", c"-1"),
+                    ]);
+                }
+            }
         }
         let library = connection.library;
         let properties = library.properties(&properties);
@@ -654,7 +702,11 @@ impl Connected {
             Direction::Input => 0,
             Direction::Output => 1,
         };
-        let flags = flags | AUTOCONNECT | MAP_BUFFERS | RT_PROCESS;
+        let connects = match target.on {
+            On::Device { .. } => AUTOCONNECT,
+            On::SystemSound { .. } => 0,
+        };
+        let flags = flags | connects | MAP_BUFFERS | RT_PROCESS;
         let connect = connection.library.functions.pw_stream_connect;
         let _locked = connection.lock();
         // SAFETY: the stream is valid and its loop locked, and the one format is a whole value that
@@ -739,6 +791,8 @@ unsafe extern "C" fn process(data: *mut c_void) {
 struct Streams {
     input: Option<Connected>,
     output: Option<Connected>,
+    /// Whether what other programs play is the input, and whether they are muted.
+    sound: Option<bool>,
     shared: Arc<Shared>,
     /// Dropped after the streams were destroyed.
     connection: Connection,
@@ -748,6 +802,8 @@ impl Drop for Streams {
     fn drop(&mut self) {
         // From here on a call touches neither stream.
         self.shared.take();
+        // Before the sink they play on goes.
+        self.connection.let_go();
         let _locked = self.connection.lock();
         // The input first, after which nothing triggers the output any more.
         for side in [&self.input, &self.output].into_iter().flatten() {
@@ -764,6 +820,7 @@ impl Opened for Streams {
         driver: Box<Driver>,
     ) -> Result<Box<dyn Running>, (AudioError, Box<Driver>)> {
         self.shared.start(driver)?;
+        self.take_programs();
         Ok(self)
     }
 }
@@ -777,7 +834,27 @@ impl Running for Streams {
 }
 
 impl Streams {
-    /// Waits until the graph calls the streams evenly. `nodes` are the devices they are on.
+    /// Takes the sound of other programs, where that is the input.
+    fn take_programs(&self) {
+        let node = |side: &Connected| {
+            let _locked = self.connection.lock();
+            // SAFETY: the stream is valid and its loop locked.
+            unsafe { (self.connection.library.functions.pw_stream_get_node_id)(side.stream) }
+        };
+        // Without a client the connection was lost.
+        if let (Some(muted), Some(input), Some(client)) =
+            (self.sound, &self.input, self.connection.client())
+        {
+            self.connection.take(Programs::new(Taker {
+                client,
+                input: node(input),
+                output: self.output.as_ref().map(node),
+                muted,
+            }));
+        }
+    }
+
+    /// Waits until the graph calls the streams evenly. `nodes` are those of the devices they are on.
     fn settle(&self, nodes: &[u32]) -> Result<Runs, AudioError> {
         let limit = Instant::now() + SETTLES;
         loop {
@@ -805,10 +882,14 @@ impl Streams {
 fn look(shared: &Shared, targets: &mut [Target], graph: &Graph) {
     for target in targets {
         let direction = target.direction;
-        if graph.lost || graph.node(target.node).is_none() {
+        let gone = (target.node()).is_some_and(|node| graph.node(node).is_none());
+        if graph.lost || gone {
             shared.end(StreamChange::Disconnected(direction));
         }
-        if let Some(before) = &mut target.default
+        if let On::Device {
+            default: Some(before),
+            ..
+        } = &mut target.on
             && let Some(now) = graph.default(direction)
             && now != before
         {
@@ -857,9 +938,6 @@ pub(in crate::audio::linux) fn open(
     connection: Connection,
     request: &StreamRequest,
 ) -> Result<OpenStream, AudioError> {
-    if let Some(DeviceChoice::SystemSound { .. }) = request.input {
-        return Err(AudioError::Unsupported);
-    }
     let (output, input, apart, settings) = connection.read(|graph| {
         let find = |choice: &Option<DeviceChoice>, direction| {
             (choice.as_ref())
@@ -868,8 +946,10 @@ pub(in crate::audio::linux) fn open(
         };
         let output = find(&request.output, Direction::Output)?;
         let input = find(&request.input, Direction::Input)?;
-        let apart = match (&output, &input) {
-            (Some(output), Some(input)) => graph.feeds(output.node, input.node),
+        let node = |target: &Option<Target>| target.as_ref().and_then(Target::node);
+        let apart = match (node(&output), node(&input)) {
+            (Some(output), Some(input)) => graph.feeds(output, input),
+            // Programs that the output feeds are left out.
             _ => false,
         };
         Ok((output, input, apart, graph.settings))
@@ -879,9 +959,14 @@ pub(in crate::audio::linux) fn open(
         cycles: unique(),
         apart,
     };
+    let sound = match input.as_ref().map(|input| &input.on) {
+        Some(On::SystemSound { muted }) => Some(*muted),
+        _ => None,
+    };
     let mut streams = Streams {
         input: None,
         output: None,
+        sound,
         shared: Arc::new(Shared::new()),
         connection,
     };
@@ -929,7 +1014,7 @@ pub(in crate::audio::linux) fn open(
     let channels = |target: &Option<Target>| target.as_ref().map(|target| target.positions.len());
     let (inputs, outputs) = (channels(&input), channels(&output));
     let mut targets: Vec<_> = [output, input].into_iter().flatten().collect();
-    let nodes: Vec<_> = targets.iter().map(|target| target.node).collect();
+    let nodes: Vec<_> = targets.iter().filter_map(Target::node).collect();
     let shared = Arc::clone(&streams.shared);
     // Looks at once too, so that nothing is missed since the devices were found.
     (streams.connection).watch(Box::new(move |graph| look(&shared, &mut targets, graph)));
