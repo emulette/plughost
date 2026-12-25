@@ -127,8 +127,11 @@ impl Listing {
 const DEFAULT: &str = "default";
 /// The name of what other programs play where a command takes an input device's.
 const SYSTEM: &str = "system";
-/// It is heard through the plugin alone, not beside it.
-pub(crate) const SYSTEM_SOUND: DeviceChoice = DeviceChoice::SystemSound { muted: true };
+/// It is heard through the plugin alone, except on Windows, which cannot mute it and refuses to open
+/// it muted.
+pub(crate) const SYSTEM_SOUND: DeviceChoice = DeviceChoice::SystemSound {
+    muted: !cfg!(windows),
+};
 
 /// The device `name` names, by its ID or its name, among those that have the direction; the
 /// system's default without one or as `default`, and what other programs play as the input

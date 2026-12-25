@@ -66,7 +66,7 @@ pub enum InputAccess {
     /// It does.
     Granted,
     /// It does not, for the process or the application that started it, as a terminal. An input
-    /// then opens and gives silence.
+    /// then opens and gives silence; on Windows it does not open.
     Denied,
     /// Nobody was asked yet: the system asks as an input first starts, which gives silence until
     /// it is answered.
@@ -91,11 +91,13 @@ pub enum DeviceChoice {
     Id(DeviceId),
     /// As an input, what the system's other programs play, in stereo, on whichever device they
     /// play it. What this process plays is left out, so that a stream may play what it makes of it.
-    /// The system asks people for their permission once, apart from the microphone's, and gives
-    /// silence without it. As an output, no device.
+    /// macOS asks people for their permission once, apart from the microphone's, and gives silence
+    /// without it. Windows, which needs none, has it from Windows 11 and Windows Server 2022 (build
+    /// 20348) on, and leaves out what this process's children play too. As an output, no device.
     SystemSound {
         /// Whether those programs are heard only through the stream while it runs, for one that
-        /// plays them processed.
+        /// plays them processed. Windows cannot: the stream does not open, with
+        /// [`AudioError::Unsupported`].
         muted: bool,
     },
 }
@@ -106,12 +108,14 @@ pub enum DeviceChoice {
 pub struct StreamRequest {
     /// The input; `None` for a stream that only plays. One of another device than the output comes
     /// at the output's rate and in its calls, however the clocks of the two run, with more
-    /// latency, which [`StreamFormat`](super::StreamFormat) tells.
+    /// latency, which [`StreamFormat`](super::StreamFormat) tells. On Windows an interface's input
+    /// and output are two devices.
     pub input: Option<DeviceChoice>,
     /// The output; `None` for a stream that only records.
     pub output: Option<DeviceChoice>,
     /// The frames per second to set the device to, for every program that uses it; `None` leaves
-    /// it as it is. A device that does not have the rate keeps its own.
+    /// it as it is. A device that does not have the rate keeps its own, as every device does on
+    /// Windows.
     pub sample_rate: Option<f64>,
     /// The frames each call should have, brought within what the device can do; `None` leaves them
     /// to the device.
@@ -167,8 +171,10 @@ impl StreamRequest {
     /// # Errors
     ///
     /// [`AudioError::NoDevice`] when a device asked for is not there, [`AudioError::Format`] for one
-    /// that reports a format no stream can have or a request for neither direction, and
-    /// [`AudioError::System`] when the system refuses.
+    /// that reports a format no stream can have or a request for neither direction,
+    /// [`AudioError::RateConflict`] for one that refuses its own format,
+    /// [`AudioError::Unsupported`] for what the system cannot do, and [`AudioError::System`] when it
+    /// refuses.
     pub fn open(&self) -> Result<OpenStream, AudioError> {
         system::open(self)
     }

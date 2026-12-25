@@ -50,7 +50,9 @@ missing, and print `skipped:` and why:
   test where `PLUGHOST_TEST_SESSION_DISPLAY=1` says the Mac has a session display, an active
   display that is neither built in nor the main one.
 - The tests that hear what they play (`loopback_device::`) run where `PLUGHOST_TEST_LOOPBACK` is the
-  ID, as `plughost devices` lists it, of a loopback audio device whose output nobody hears. On macOS
+  ID, as `plughost devices` lists it, of a loopback audio device whose output nobody hears. On
+  Windows, where a virtual cable is two devices, that is its output, and
+  `PLUGHOST_TEST_LOOPBACK_INPUT` is the ID of the input on which what it plays comes back. On macOS
   the terminal needs permission to record the system's sound for one of them.
 - On Windows and Linux, the `plughost run` tests that play (`output_device::`) run where there is an
   active audio output device.
@@ -93,7 +95,9 @@ Heavier checks run locally when a change touches what they cover:
   playing from a USB interface's input to another device, 30 minutes leave `xruns` at 0; unplugging
   the interface, and changing the default output, do what the command's README says; a headset
   whose format changes as its microphone opens, as AirPods do, plays on; and, on macOS, so does a
-  run through `sudo killall coreaudiod`.
+  run through `sudo killall coreaudiod`. On Windows, the 30 minutes are run on the built-in output,
+  on a USB device that uses Windows' own driver and on one with a driver of its own, and a run plays
+  on when the device's format is changed in the sound settings.
 
   ```sh
   cargo build -p plughost-cli --locked

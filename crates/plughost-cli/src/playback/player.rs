@@ -10,8 +10,8 @@ use plughost::{
 };
 use plughost_device::AudioError;
 use plughost_device::audio::{
-    DeviceChoice, Direction, FixedQuantum, OpenStream, Stream, StreamChange, StreamFormat,
-    StreamRequest,
+    DeviceChoice, Direction, FixedQuantum, InputAccess, OpenStream, Stream, StreamChange,
+    StreamFormat, StreamRequest, input_access,
 };
 
 use super::callback::{Callback, Coming, Deck, Kept, Notes, Order, ResyncSignal, warm};
@@ -21,7 +21,7 @@ use super::midi::{Midi, Ports};
 use super::source::Choice;
 use super::tape::Tape;
 use super::{DRAIN, HANG_AFTER, Refused, SwapResult, Wake};
-use crate::errors::{CHAIN, DEVICE};
+use crate::errors::{CHAIN, DEVICE, MICROPHONE_DENIED};
 use crate::{ToolError, describe, open};
 
 /// The largest quantum, in frames, which the callback's buffers are reserved for: as long as the
@@ -68,9 +68,42 @@ pub(crate) struct Settings {
 impl Settings {
     fn request(&self) -> StreamRequest {
         let request = StreamRequest::output(self.output.clone()).with_frames(self.quantum);
-        match &self.input {
-            Some(input) if self.source == Choice::Input => request.with_input(input.clone()),
-            _ => request,
+        match self.recorded() {
+            Some(input) => request.with_input(input.clone()),
+            None => request,
+        }
+    }
+
+    /// The input the chain processes, while its source is one.
+    pub(crate) fn recorded(&self) -> Option<&DeviceChoice> {
+        (self.input.as_ref()).filter(|_| self.source == Choice::Input)
+    }
+
+    /// Why the devices of the settings did not open, `error`, and that the system keeps the input
+    /// from this program, as `access` tells, which `error` may be of without saying so.
+    fn not_opened(&self, error: &AudioError, access: InputAccess) -> ToolError {
+        let failed = ToolError::new(DEVICE, error);
+        let microphone = (self.recorded())
+            .is_some_and(|input| !matches!(input, DeviceChoice::SystemSound { .. }));
+        if !microphone || access != InputAccess::Denied {
+            return failed;
+        }
+        let allow = if cfg!(windows) {
+            "allow it in Settings > Privacy & security > Microphone, with \"Let desktop apps access your microphone\""
+        } else {
+            "allow it in System Settings > Privacy & Security > Microphone"
+        };
+        ToolError::message(format!("{failed}; {MICROPHONE_DENIED}: {allow}"))
+    }
+
+    /// What people are to know as the settings start to play.
+    fn notes(&self) -> Vec<String> {
+        match self.recorded() {
+            // Only Windows gives it unmuted.
+            Some(DeviceChoice::SystemSound { muted: false }) => vec![
+                "the other programs are heard beside the plugin, as Windows cannot mute them, until they are given another output device in Settings > System > Sound > Volume mixer".to_owned(),
+            ],
+            _ => Vec::new(),
         }
     }
 }
@@ -208,7 +241,8 @@ impl Player {
         (ports, midi): (Ports, Midi),
     ) -> Result<(Player, Receiver<Wake>), ToolError> {
         let device = |error: &AudioError| ToolError::new(DEVICE, error);
-        let opened = opener(&settings.request()).map_err(|error| device(&error))?;
+        let opened = opener(&settings.request())
+            .map_err(|error| settings.not_opened(&error, input_access()))?;
         let format = *opened.format();
         let shape = Shape::new(&format, settings.quantum);
         let source = settings.source.load(shape.sample_rate)?;
@@ -249,6 +283,10 @@ impl Player {
             false,
             &mut Vec::new(),
         );
+        let history = History {
+            notes: settings.notes(),
+            ..History::default()
+        };
         let player = Player {
             settings,
             opener,
@@ -267,7 +305,7 @@ impl Player {
             processed,
             measure,
             ports,
-            history: History::default(),
+            history,
             xruns_before: 0,
             liveness: Liveness::new(0, Instant::now()),
         };
@@ -380,7 +418,9 @@ impl Player {
                 {
                     std::thread::park_timeout(RETRY);
                 }
-                Err(Unopened::Device(error)) => return Err(ToolError::new(DEVICE, &error)),
+                Err(Unopened::Device(error)) => {
+                    return Err(self.settings.not_opened(&error, input_access()));
+                }
                 Err(Unopened::Chain(error)) => return Err(error),
                 Ok(()) => return Ok(()),
             }
@@ -689,6 +729,27 @@ impl Liveness {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::devices::SYSTEM_SOUND;
+    use crate::playback::tests::settings;
+
+    #[test]
+    fn a_device_that_does_not_open_blames_the_microphone_only_where_it_was_to_record_it() {
+        use InputAccess::{Denied, Granted};
+        for (input, source, access, blamed) in [
+            (DeviceChoice::Default, Choice::Input, Denied, true),
+            (DeviceChoice::Default, Choice::Input, Granted, false),
+            (DeviceChoice::Default, Choice::Tone, Denied, false),
+            (SYSTEM_SOUND, Choice::Input, Denied, false),
+        ] {
+            let settings = Settings {
+                input: Some(input),
+                ..settings(source)
+            };
+            let error = settings.not_opened(&AudioError::Busy, access).to_string();
+            assert!(error.contains(&AudioError::Busy.to_string()), "{error}");
+            assert_eq!(error.contains(MICROPHONE_DENIED), blamed, "{error}");
+        }
+    }
 
     #[test]
     fn a_stream_that_stops_calling_back_is_found_stopped() {

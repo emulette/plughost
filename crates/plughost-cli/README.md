@@ -178,7 +178,7 @@ channel.
 | `--class <ID>` | Class to play | the first class |
 | `--input <file.wav>` | Input for an effect | a tone |
 | `--output-device <device>` | Audio device to play on, by the name or ID [`devices`](#devices) lists | the system's default |
-| `--input-device <device>` | Audio device whose input an effect processes, by its name or ID, `default` for the system's default input, or `system` for what other programs play, on macOS; not with `--input` | none |
+| `--input-device <device>` | Audio device whose input an effect processes, by its name or ID, `default` for the system's default input, or `system` for what other programs play, on macOS and Windows; not with `--input` | none |
 | `--watch` | Reload the plugin when a build has changed its bundle | off |
 | `--state <file>` | State file to restore and save | `<class ID>.plughost-state` in the current directory |
 | `--quantum <frames>` | Frames per callback asked of the device, from 1 to 8192, kept within the range of sizes the device takes when it gives one | 256 |
@@ -224,10 +224,21 @@ bundle to watch. A build that does not open, refuses the state, or crashes or ha
 play leaves the old one playing. `reloads` holds how each went.
 
 **Audio devices.** An input of another device than the output comes at the output's rate and clock,
-with more latency. A microphone, and what other programs play, need the system's permission, which
-macOS gives the application the terminal runs in: without it the input is silent, which `run`
-reports. With `--input-device system` the other programs are heard only through the plugin while
-the run lasts.
+with more latency. Windows makes an interface's input and output two devices, and some interfaces
+refuse to run both until both are set to one sample rate in the system's sound settings, which the
+error then says. `run` shares each device with other programs there, and `--quantum` gets the
+nearest size the device's driver allows, which for many drivers is 10 ms whatever is asked.
+
+A microphone needs the system's permission. macOS gives it to the application the terminal runs in,
+and without it the input is silent, which `run` reports. Windows gives it to all desktop apps at
+once, with "Let desktop apps access your microphone" in Settings > Privacy & security > Microphone,
+and without it the input does not open.
+
+With `--input-device system`, macOS asks for a permission of its own, without which the input is
+silent too, and the other programs are heard only through the plugin while the run lasts. Windows,
+which needs to be Windows 11 or Windows Server 2022 or newer, asks for none but cannot mute them:
+they are heard beside the plugin, unless you give them another output device in Settings > System >
+Sound > Volume mixer, where the plugin still gets their sound.
 
 **MIDI ports.** `--midi-input` names a MIDI input port, such as a keyboard's, and `--midi-output`
 an output port, as the system names them; a name no port has is an error that lists the ports

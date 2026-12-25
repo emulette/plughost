@@ -47,6 +47,8 @@ struct Mark {
     arrived: Option<Instant>,
     /// Audio was lost before the call.
     lost: bool,
+    /// Input frames the calls may come after their even times.
+    wait: f64,
 }
 
 /// The queued samples, each channel's in a ring of its own.
@@ -74,6 +76,11 @@ pub struct Feeder {
     fed: u64,
     /// Audio was lost that no mark has told of yet.
     lost: bool,
+    /// Input frames the calls may come after their even times: as many as those of an uneven length
+    /// do, or as a late one did, up to `most`. What is later still is a stall, and not how the input
+    /// comes.
+    wait: f64,
+    most: f64,
     /// One channel of a call.
     channel: Vec<f32>,
     channels: usize,
@@ -90,8 +97,9 @@ pub struct Follower {
     /// nominal rate.
     sample_rate: f64,
     nominal: f64,
-    /// Input frames between the input's even line and the place the output is at.
-    target: f64,
+    /// Input frames between the input's even line and the place the output is at, beside those the
+    /// input's calls may come late.
+    ahead: f64,
     /// The most frames of a call of the input.
     fed: usize,
     resampler: Async<f32>,
@@ -149,9 +157,10 @@ pub fn bridge(
         BufferFrames::Fixed(_) => 0,
         BufferFrames::UpTo(most) => most,
     };
-    let target = uneven as f64 + ahead;
+    let wait = uneven as f64;
+    let most = wait + fed as f64;
     // Twice what is in use, so that a pause of the output does not lose input at once.
-    let capacity = (2 * (target as usize + 2 * fed)).next_power_of_two();
+    let capacity = (2 * ((most + ahead) as usize + 2 * fed)).next_power_of_two();
     let room = resampler.input_frames_max();
     let queue = Arc::new(Queue {
         samples: (0..channels * capacity)
@@ -168,6 +177,8 @@ pub fn bridge(
         clock: Clock::new(input.sample_rate),
         fed: 0,
         lost: false,
+        wait,
+        most,
         channel: vec![0.0; fed],
         channels,
     };
@@ -178,7 +189,7 @@ pub fn bridge(
         clock: Clock::new(output.sample_rate),
         sample_rate: input.sample_rate,
         nominal,
-        target,
+        ahead,
         fed,
         resampler,
         at: None,
@@ -191,7 +202,8 @@ pub fn bridge(
         output: vec![0.0; channels * max_frames],
         channels,
     };
-    // The device's latency has its longest call in it, which is what `uneven` waits for.
+    // The device's latency has its longest call in it, which is what `uneven` waits for. What an
+    // input that comes late is waited for beyond that shows in its times alone.
     let latency = ((latency as f64 + ahead) / nominal).round() as usize;
     Ok((feeder, follower, ChannelFormat::new(channels, latency)))
 }
@@ -207,6 +219,11 @@ impl Feeder {
             return;
         }
         let start = self.clock.start(call.now, call.input, call.frames);
+        let rate = self.clock.sample_rate();
+        let late = seconds_between(start, call.now) * rate;
+        if late > self.wait + MARGIN * rate {
+            self.wait = late.min(self.most);
+        }
         let held = self.fed - self.queue.taken.load(Ordering::Acquire);
         if held as usize + call.frames > self.queue.capacity {
             // The output stands still.
@@ -234,6 +251,7 @@ impl Feeder {
             start,
             arrived: call.input,
             lost: self.lost,
+            wait: self.wait,
         });
         if told {
             self.fed = fed;
@@ -299,13 +317,14 @@ impl Follower {
         }
         // The frame whose time on the input's even line is now.
         let line = mark.first as f64 + seconds_between(mark.start, start) * self.sample_rate;
+        let target = self.ahead + mark.wait;
         let at = match self.at {
             // Later than the queue is made for, as after one of the clocks jumped.
-            Some(at) if line - at > 2.0 * self.target + self.fed as f64 => return None,
+            Some(at) if line - at > 2.0 * target + self.fed as f64 => return None,
             Some(at) => at,
-            None => self.begin(line - self.target, call.frames, mark.fed)?,
+            None => self.begin(line - target, call.frames, mark.fed)?,
         };
-        let error = line - at - self.target;
+        let error = line - at - target;
         // A loop of the second order, critically damped: the drift takes what lasts.
         let speed = TAU * BANDWIDTH;
         let seconds = call.frames as f64 * self.nominal / self.sample_rate;
@@ -391,6 +410,11 @@ mod tests {
         /// The time of the next call's first frame, in seconds since the test's start.
         at: f64,
         noise: u32,
+        /// Seconds by which an input's calls come late, and since when.
+        late: f64,
+        since: f64,
+        /// The call at this time comes without the device's times.
+        untimed: f64,
     }
 
     impl Device {
@@ -402,6 +426,9 @@ mod tests {
                 frames,
                 at: 1.0,
                 noise: 1,
+                late: 0.0,
+                since: 0.0,
+                untimed: f64::INFINITY,
             }
         }
 
@@ -429,17 +456,22 @@ mod tests {
         /// When the next call is due: an input's once its frames came in, and an output's the time
         /// of its longest call before they play.
         fn due(&self, input: bool) -> f64 {
-            self.at + if input { self.length(self.next) } else { 0.0 }
+            if !input {
+                return self.at;
+            }
+            let late = if self.at < self.since { 0.0 } else { self.late };
+            self.at + self.length(self.next) + late
         }
 
         /// Makes the next call.
         fn call(&mut self, base: Instant, input: bool) -> Call {
             let at = |seconds: f64| base + Duration::from_secs_f64(seconds);
             let (due, first) = (self.due(input), self.at);
+            let timed = !(first..first + self.length(self.next)).contains(&self.untimed);
             let call = Call {
                 frames: self.next,
                 now: at(due + JITTER * self.random()),
-                input: Some(at(first)),
+                input: timed.then(|| at(first)),
                 output: Some(at(first + self.length(*self.frames.end()))),
                 lost: None,
             };
@@ -598,5 +630,43 @@ mod tests {
             let off = (last.due - last.input.unwrap()) * 48_000.0 - format.latency as f64;
             assert!(off.abs() < 256.0, "{pause:?}: {off} frames off");
         }
+    }
+
+    #[test]
+    fn an_input_whose_calls_come_late_comes_whole_after_one_loss() {
+        let input = Device {
+            late: 0.004,
+            since: 3.0,
+            ..Device::new(48_000.0, 0.0, 256..=256)
+        };
+        let output = Device::new(48_000.0, 0.0, 128..=128);
+        let (format, heard) = run(input, output, 8.0, 0.0..0.0);
+        let mut losses = heard.iter().filter(|heard| heard.lost.is_some());
+        let loss = losses.next().unwrap().due;
+        assert_eq!(losses.count(), 0, "more losses after the one at {loss}");
+        let mut after = heard.iter().filter(|heard| heard.due > loss + 0.02);
+        assert!(after.all(|heard| heard.input.is_some()), "a gap");
+        let last = heard.last().unwrap();
+        let off = (last.due - last.input.unwrap()) * 48_000.0 - format.latency as f64;
+        assert!((0.0..256.0).contains(&off), "{off} frames later than told");
+    }
+
+    #[test]
+    fn a_call_without_a_time_among_those_with_one_loses_and_moves_nothing() {
+        // The calls come after the device's times by more than an input is waited for.
+        let input = Device {
+            late: 0.01,
+            untimed: 3.0,
+            ..Device::new(48_000.0, 0.0, 256..=256)
+        };
+        let output = Device::new(48_000.0, 0.0, 128..=128);
+        let (_, heard) = run(input, output, 8.0, 0.0..0.0);
+        assert!(heard.iter().all(|heard| heard.lost.is_none()), "a loss");
+        let before = heard.iter().rfind(|heard| heard.due < 3.0).unwrap();
+        let mut after = heard.iter().filter(|heard| heard.due > 3.05);
+        assert!(after.all(|heard| heard.input.is_some()), "a gap");
+        let latency = |heard: &Heard| (heard.due - heard.input.unwrap()) * 48_000.0;
+        let off = latency(heard.last().unwrap()) - latency(before);
+        assert!(off.abs() < 128.0, "{off} frames off");
     }
 }

@@ -18,12 +18,22 @@ pub enum AudioError {
     Busy,
     /// Blocks of the number of frames asked for cannot be made.
     Quantum,
+    /// The system has no way to do what was asked.
+    Unsupported,
+    /// The device refuses the format the system has for it, as one does whose input and output are
+    /// set to different rates, which it cannot run at once.
+    RateConflict,
 }
 
 impl fmt::Display for AudioError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let AudioError::System(code) = self {
-            return write!(f, "the audio system refused with code {code}");
+            // Windows' codes are `HRESULT`s, which its documentation writes this way.
+            return if cfg!(windows) {
+                write!(f, "the audio system refused with code {code:#010x}")
+            } else {
+                write!(f, "the audio system refused with code {code}")
+            };
         }
         f.write_str(match self {
             AudioError::Format => "the audio device reported a format that cannot be used",
@@ -33,6 +43,11 @@ impl fmt::Display for AudioError {
             AudioError::Changed => "the audio device changed its format since it was opened",
             AudioError::Busy => "the audio device already runs another stream",
             AudioError::Quantum => "blocks of that many frames cannot be made",
+            AudioError::Unsupported => "this system's audio cannot do what was asked",
+            AudioError::RateConflict => {
+                "the audio device refuses the format the system has for it: in the system's sound \
+                 settings, set its input and its output to the same sample rate"
+            }
         })
     }
 }

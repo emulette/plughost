@@ -366,7 +366,7 @@ mod loopback_device {
     use super::*;
 
     #[test]
-    #[ignore = "needs the test plugins (.sh build script) and a loopback device, named by PLUGHOST_TEST_LOOPBACK"]
+    #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and a loopback device, named by PLUGHOST_TEST_LOOPBACK"]
     fn an_agent_plays_changes_reloads_and_hears_a_plugin() {
         let device = std::env::var("PLUGHOST_TEST_LOOPBACK").expect("the loopback device's ID");
         let directory = tempfile::tempdir().unwrap();
@@ -435,6 +435,16 @@ mod loopback_device {
         );
         let play = json!({"handle": handle, "source": "tone", "output_device": device});
         let playing = client.session("play", play, "mcp-play");
+        // macOS would ask for a permission, and mute the other programs of whoever runs the test.
+        #[cfg(windows)]
+        let playing = {
+            assert_eq!(playing["notes"], json!([]), "{playing:#}");
+            let play = json!({"handle": handle, "input_device": "system", "output_device": device});
+            let playing = client.session("play", play, "mcp-play");
+            assert_eq!(playing["input_device"], "system", "{playing:#}");
+            assert_eq!(playing["notes"].as_array().unwrap().len(), 1, "{playing:#}");
+            playing
+        };
 
         // The client leaves: the state that played is kept in the file told.
         let state = PathBuf::from(playing["state_files"][0].as_str().unwrap());

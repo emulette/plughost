@@ -10,18 +10,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 ### Added
 
 - `plughost-device`: the `audio` feature, off by default, adds `plughost_device::audio`: a callback that gets the input and output of the same moment with their times and moves from one stream to another, blocks of one size on a device of any (`FixedQuantum`), and a device that tests drive (`VirtualDevice`).
-- `plughost-device`, macOS: `audio::devices` lists the system's audio devices and `audio::StreamRequest` opens one through CoreAudio, for its output, its input or both in one callback, also of two devices, whose clocks it brings together.
-- `plughost-device`, macOS: `audio::DeviceChoice::SystemSound` as a stream's input is what other programs play, without what the stream's own process does, and can mute them meanwhile; `audio::input_access` tells whether the system lets the process record.
+- `plughost-device`, macOS and Windows: `audio::devices` lists the system's audio devices and `audio::StreamRequest` opens one through CoreAudio or WASAPI's shared mode, for its output, its input or both in one callback, also of two devices, whose clocks it brings together.
+- `plughost-device`, macOS and Windows 11: `audio::DeviceChoice::SystemSound` as a stream's input is what other programs play, without what the stream's own process does, and on macOS can mute them meanwhile; `audio::input_access` tells whether the system lets the process record.
 - `plughost-device`: `frame_time` gives the time an output message is due with the audio of its frame.
 - `plughost devices` lists the audio devices and the MIDI ports, with `--json` too.
-- `plughost run`: `--output-device` and `--input-device` choose the audio devices, and `--input-device system` plays what other programs play through the plugin on macOS.
+- `plughost run`: `--output-device` and `--input-device` choose the audio devices, and `--input-device system` plays what other programs play through the plugin on macOS and Windows 11.
 - `plughost run`: `--watch` reloads the plugin without a gap when a build has changed its bundle, and a line `r` on the standard input reloads it at any time.
 - `plughost run --json`: `device_frames`, `output_device`, `input_device` and `reloads`.
 - `plughost mcp`: `play` plays an open handle while the other tools work on it, with `playing`, `stop`, `reload`, which puts a new build in its place without a gap, `listen`, which measures and saves the last seconds that played, and `devices`; `open --copy` opens a copy of the bundle, which a build may then replace.
 
 ### Changed
 
-- `plughost run` follows the system's default output device when it changes, and opens a device again that changed its format, on every system.
+- `plughost run` follows the system's default output device when it changes, and opens a device again that changed its format, on every system; `run --json` gives the rate and sizes of the device as the run ended.
 - `plughost run` applies a latency the plugin changes while it plays.
 
 ## [0.6.2] - 2026-12-23

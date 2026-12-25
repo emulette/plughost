@@ -52,14 +52,18 @@ mod driver;
 mod format;
 mod quantum;
 mod stream;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 mod unsupported;
 mod virtual_device;
+#[cfg(windows)]
+mod wasapi;
 
 #[cfg(target_os = "macos")]
 use coreaudio as system;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 use unsupported as system;
+#[cfg(windows)]
+use wasapi as system;
 
 pub use block::{AudioBlock, AudioInput, AudioOutput, StreamTime};
 pub use device::{

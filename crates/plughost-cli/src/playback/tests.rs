@@ -19,8 +19,8 @@ pub(crate) const QUANTUM: usize = 256;
 pub(crate) const LEVEL: f32 = 0.5;
 /// How far a sample may be off after a fade between two equal ones.
 const ROUNDING: f32 = 1e-6;
-/// The time between the device's calls: twice what their frames last, so that the helper of a busy
-/// machine has a quantum ready.
+/// The least time between the device's calls: twice what their frames last, so that the helper of a
+/// busy machine has a quantum ready.
 const PACE: Duration = Duration::from_millis(10);
 /// How long a test waits for a state before it fails.
 pub(crate) const WAIT: Duration = Duration::from_secs(30);
@@ -61,10 +61,10 @@ fn session_of(plugins: &[PluginRef]) -> Session {
         .collect();
     Session::new(
         helper(),
+        None,
         chain,
         classes,
         plugins.to_vec(),
-        None,
         Arc::new(|_| Ok(())),
     )
     .unwrap()
@@ -93,7 +93,7 @@ impl Running {
                 let mut output: Vec<_> = (0..2).map(|_| Vec::with_capacity(2 * QUANTUM)).collect();
                 let mut next = Instant::now();
                 while !end.load(Ordering::Relaxed) {
-                    next += PACE;
+                    next = next.max(Instant::now()) + PACE;
                     std::thread::park_timeout(next.saturating_duration_since(Instant::now()));
                     let frames = device.format().frames.max();
                     let call = VirtualCall::new(frames);
@@ -217,7 +217,7 @@ fn assert_late_alone(session: &mut Session, off: usize) {
 }
 
 /// How a test plays `source`.
-fn settings(source: Choice) -> Settings {
+pub(crate) fn settings(source: Choice) -> Settings {
     Settings {
         output: DeviceChoice::Default,
         input: None,
@@ -324,9 +324,14 @@ fn a_build_takes_over_without_a_gap_and_one_that_fails_leaves_the_old_one_playin
             SwapResult::Crashed,
         ),
     ] {
+        // The folder of the copies of a build that made a chain.
+        let folder = (built.made.as_ref().ok())
+            .and_then(|(_, copies)| copies.plugins[0].bundle()?.ancestors().nth(2))
+            .map(Path::to_owned);
         let reloaded = session.take(built);
         assert_eq!((reloaded.generation, reloaded.result), (2, result));
         assert!(reloaded.reason.is_some());
+        assert!(folder.is_none_or(|folder| !folder.exists()), "{result:?}");
     }
     running.wait_on(&mut session, QUANTUM, level(LEVEL));
     assert_no_gap(&running, &mut session, from);
@@ -454,10 +459,10 @@ fn a_bundle_opened_from_a_copy_may_change_while_it_plays_and_is_reloaded_once_bu
     let class = Class::new(&source, &chain.plugins()[0]);
     let mut session = Session::new(
         helper(),
+        Some(copies),
         chain,
         vec![class],
         vec![source],
-        Some(copies),
         Arc::new(|_| Ok(())),
     )
     .unwrap();

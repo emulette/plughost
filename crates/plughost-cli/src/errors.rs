@@ -9,6 +9,8 @@ pub(crate) const STALLED: &str = "the plugin stopped responding, as one that wai
 pub(crate) const CHAIN: &str = "the plugin's chain failed";
 pub(crate) const DEVICE: &str = "the audio device failed";
 pub(crate) const DEVICES: &str = "could not list the audio devices";
+pub(crate) const MICROPHONE_DENIED: &str =
+    "the system does not let this program, or the terminal that runs it, use the microphone";
 pub(crate) const EDITOR: &str = "could not open the plugin's editor";
 #[cfg(target_os = "macos")]
 pub(crate) const NOT_IN_FRONT: &str = "editor not kept in front";

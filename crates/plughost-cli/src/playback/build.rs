@@ -83,9 +83,13 @@ impl Copies {
 
 impl Drop for Copies {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.folder);
+        let removed = fs::remove_dir_all(&self.folder);
         self.lock = None;
-        let _ = fs::remove_file(self.folder.with_extension(LOCK));
+        // Windows removes no file that is open, as by a helper that is still ending. The lock's
+        // file then stays, by which the next process finds the folder to clear.
+        if removed.is_ok() {
+            let _ = fs::remove_file(self.folder.with_extension(LOCK));
+        }
     }
 }
 
@@ -97,8 +101,10 @@ fn clear(folder: &Path) {
         }
         let (copies, lock) = (entry.path(), entry.path().with_extension(LOCK));
         if copies != lock && File::open(&lock).is_ok_and(|lock| lock.try_lock().is_ok()) {
-            let _ = fs::remove_dir_all(copies);
-            let _ = fs::remove_file(lock);
+            // Else left for the next, as by [`Copies::drop`].
+            if fs::remove_dir_all(copies).is_ok() {
+                let _ = fs::remove_file(lock);
+            }
         }
     }
 }
@@ -233,6 +239,22 @@ mod tests {
         assert!(copy.join("Contents/link").is_symlink());
         drop(copies);
         assert!(!copy.exists());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn copies_still_open_as_they_drop_are_left_to_be_cleared() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let copies = Copies::new(&[bundle(folder.path())]).unwrap();
+        let code = copies.plugins[0].bundle().unwrap().join("Contents/code");
+        let (left, lock) = (copies.folder.clone(), copies.folder.with_extension(LOCK));
+        let open = (File::options().read(true).share_mode(0).open(code)).unwrap();
+        drop(copies);
+        assert!(left.exists() && lock.exists());
+        drop(open);
+        clear(&std::env::temp_dir());
+        assert!(!left.exists() && !lock.exists());
     }
 
     #[test]

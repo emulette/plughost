@@ -26,8 +26,10 @@ try {
         Write-Output 'skipped: plughost run''s tests that play (output_device::): no active audio output device'
         $skip = @('--skip', 'output_device::')
     }
-    if (-not $env:PLUGHOST_TEST_LOOPBACK) {
-        Write-Output 'skipped: loopback_device: PLUGHOST_TEST_LOOPBACK is not set'
+    $unset = @('PLUGHOST_TEST_LOOPBACK', 'PLUGHOST_TEST_LOOPBACK_INPUT') |
+        Where-Object { -not [Environment]::GetEnvironmentVariable($_) }
+    if ($unset) {
+        Write-Output "skipped: loopback_device: not set: $($unset -join ', ')"
         $skip += @('--skip', 'loopback_device::')
     }
     Invoke-Step 'cargo' (@('test', '--workspace', '--all-features', '--locked', '--', '--include-ignored') + $skip)

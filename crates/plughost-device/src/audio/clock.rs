@@ -36,6 +36,8 @@ pub(super) struct Clock {
     /// what is taken off it so that no block starts after its call.
     ahead: Option<f64>,
     start: Option<Instant>,
+    /// Whether the device gave the time of the last block.
+    timed: bool,
 }
 
 impl Clock {
@@ -45,7 +47,12 @@ impl Clock {
             follower: None,
             ahead: None,
             start: None,
+            timed: false,
         }
+    }
+
+    pub(super) fn sample_rate(&self) -> f64 {
+        self.sample_rate
     }
 
     /// Forgets the calls so far, whose spacing says nothing about those after a loss.
@@ -65,6 +72,12 @@ impl Clock {
     ) -> Instant {
         if frames == 0 {
             return self.start.map_or(now, |start| start.min(now));
+        }
+        // How far the calls come after the device's times says nothing of how far they come after
+        // times followed from the calls themselves, nor the other way round.
+        if device.is_some() != self.timed {
+            self.timed = device.is_some();
+            self.restart();
         }
         let even = device.unwrap_or_else(|| self.follow(now, frames));
         let ahead = seconds_between(now, even);

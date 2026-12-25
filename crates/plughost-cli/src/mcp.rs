@@ -254,7 +254,7 @@ struct PlayRequest {
     /// not given, which playing follows when it changes
     output_device: Option<String>,
     /// The audio device whose input the chain processes, by its name or ID, or `system` for what
-    /// other programs play, on macOS
+    /// other programs play, on macOS and Windows
     input_device: Option<String>,
     /// Frames per callback asked of the device; 256 when not given
     quantum: Option<u32>,
@@ -1107,9 +1107,7 @@ fn playing(session: &mut Session, handle: u64) -> Result<Playing, ToolError> {
         generation,
         watch,
         output_device: devices::name(&player.settings.output, false),
-        input_device: (player.settings.input.as_ref())
-            .filter(|_| player.settings.source == Choice::Input)
-            .and_then(|input| devices::name(input, true)),
+        input_device: (player.settings.recorded()).and_then(|input| devices::name(input, true)),
         sample_rate: player.shape.sample_rate,
         quantum: player.shape.quantum,
         device_frames: player.format.frames.max(),
@@ -1248,10 +1246,10 @@ fn session(helper: &Path, arguments: Vec<String>) -> Result<Session, ToolError> 
     let layout = opened.layout().cloned();
     let mut session = Session::new(
         helper.to_owned(),
+        copies,
         opened.chain,
         classes,
         plugins,
-        copies,
         Arc::new(|_| Ok(())),
     )?;
     session.layout = layout;

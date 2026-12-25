@@ -35,7 +35,8 @@ pub(crate) use player::{History, MAX_QUANTUM, Opener, Player, Settings};
 pub(crate) use source::Choice;
 pub(crate) use tape::SECONDS;
 
-use crate::errors::CHAIN;
+use crate::devices::SYSTEM_SOUND;
+use crate::errors::{CHAIN, MICROPHONE_DENIED};
 use crate::json::Class;
 use crate::{ToolError, describe, open};
 
@@ -256,10 +257,11 @@ impl Session {
     /// them.
     pub(crate) fn new(
         helper: PathBuf,
+        // Before the chain, as in `Session::put`.
+        copies: Option<Copies>,
         mut chain: Chain,
         classes: Vec<Class>,
         plugins: Vec<PluginRef>,
-        copies: Option<Copies>,
         dress: Dress,
     ) -> Result<Session, ToolError> {
         let snapshot = chain
@@ -560,7 +562,7 @@ impl Session {
         if let Some(watch) = &mut self.watch {
             watch.take(built.print);
         }
-        let taken = (built.made).and_then(|(chain, copies)| self.put(chain, copies, &built.slots));
+        let taken = (built.made).and_then(|(chain, copies)| self.put(copies, chain, &built.slots));
         let reloaded = Reloaded {
             generation: self.generation,
             result: taken
@@ -577,8 +579,10 @@ impl Session {
 
     fn put(
         &mut self,
-        mut new: Chain,
+        // Before the chain, as parameters drop from the last to the first: Windows removes no
+        // bundle that a refused chain still has open.
         copies: Copies,
+        mut new: Chain,
         opened_with: &[ChainSlot],
     ) -> Result<(), Refused> {
         // What was changed while the build was opened.
@@ -664,7 +668,8 @@ impl Drop for Session {
 /// Tells people once when the input gives nothing but zeros, as a system does that keeps the
 /// microphone from a program.
 fn silent_input(player: &Player, silent: &mut u32) -> Option<String> {
-    if player.settings.source != Choice::Input || *silent > SILENT_CHECKS {
+    let input = player.settings.recorded()?;
+    if *silent > SILENT_CHECKS {
         return None;
     }
     let second = (player.tape).last(player.shape.sample_rate as u64, player.began);
@@ -676,12 +681,12 @@ fn silent_input(player: &Player, silent: &mut u32) -> Option<String> {
     (*silent > SILENT_CHECKS).then(|| {
         use plughost_device::audio::{InputAccess, input_access};
         let why = match input_access() {
-            _ if player.settings.input == Some(crate::devices::SYSTEM_SOUND) => {
+            // It needs no permission there.
+            _ if *input == SYSTEM_SOUND && cfg!(windows) => "no other program plays",
+            _ if *input == SYSTEM_SOUND => {
                 "no other program plays, or the system does not let this program, or the terminal that runs it, record its sound"
             }
-            InputAccess::Denied => {
-                "the system does not let this program, or the terminal that runs it, use the microphone"
-            }
+            InputAccess::Denied => MICROPHONE_DENIED,
             InputAccess::NotAsked => "the system has not asked yet whether it may use the microphone",
             _ => "nothing comes in at the device",
         };
