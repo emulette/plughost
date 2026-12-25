@@ -2754,6 +2754,7 @@ dependencies = [
  "objc2-foundation",
  "plughost-core",
  "plughost-formats",
+ "plughost-thread",
  "rustix",
  "windows-sys 0.101.0",
  "x11rb",
@@ -2878,6 +2879,15 @@ dependencies = [
  "vst3",
  "windows-sys 0.101.0",
  "x11rb",
+]
+
+[[package]]
+name = "plughost-thread"
+version = "0.6.2"
+dependencies = [
+ "libc",
+ "rustix",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

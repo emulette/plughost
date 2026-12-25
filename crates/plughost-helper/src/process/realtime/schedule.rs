@@ -1,10 +1,12 @@
-//! The realtime worker's scheduling, for as long as it runs. On macOS the worker takes the
-//! time-constraint policy for its quantum, joins a workgroup interval of its own, which it starts
-//! and finishes around each quantum, and holds a latency-critical activity that keeps App Nap away
-//! from the helper. On Windows it joins the MMCSS "Pro Audio" task. On Linux it takes a realtime
-//! policy, through rtkit where `RLIMIT_RTPRIO` allows none. Each is undone when the worker
-//! stops. A part the system refuses leaves the worker as it was and is reported in the helper's
-//! diagnostics.
+//! The realtime worker's scheduling, for as long as it runs. The worker takes the system's realtime
+//! scheduling ([`Realtime`]). On macOS it also joins a workgroup interval of its own, which it
+//! starts and finishes around each quantum, and holds a latency-critical activity that keeps App
+//! Nap away from the helper. Each is undone when the worker stops. A part the system refuses leaves
+//! the worker as it was and is reported in the helper's diagnostics.
+//!
+//! Where rtkit gives the worker its scheduling, the limit it needs on the process also ends a
+//! helper whose plugin hangs in a quantum. A worker that completes its quanta blocks on the doorbell
+//! between them and stays within it.
 //!
 //! An Audio Unit whose own realtime threads should join the worker's workgroup learns of it from
 //! the system, which calls the unit's render context observer on the worker before a render in
@@ -13,24 +15,38 @@
 
 use std::time::Duration;
 
-use plughost_core::ipc::shared::clock;
+use plughost_thread::Realtime;
 
 use crate::Responder;
 
 /// The worker's scheduling, undone on drop.
 pub(super) struct Schedule {
-    /// Each quantum's deadline after its submission, in [`clock`] ticks.
+    /// Each quantum's deadline after its submission, in
+    /// [`clock`](plughost_core::ipc::shared::clock) ticks.
     deadline: u64,
     platform: platform::Schedule,
+    /// Declared last, so that the thread returns to its policy after `platform` is undone.
+    _realtime: Option<Realtime>,
 }
 
 impl Schedule {
     /// Schedules the calling thread for quanta of `quantum` that must complete within
     /// `deadline` ticks of their submission.
     pub(super) fn enter(quantum: Duration, deadline: u64, responder: &Responder) -> Schedule {
+        let realtime = Realtime::enter(quantum).ok();
+        if realtime.is_none() {
+            responder.warn(if cfg!(target_os = "macos") {
+                "the realtime worker did not get the time-constraint policy and runs at its default priority"
+            } else if cfg!(windows) {
+                "the realtime worker could not join the MMCSS Pro Audio task and runs at its default priority"
+            } else {
+                "the realtime worker got a realtime policy neither from RLIMIT_RTPRIO nor from rtkit and runs at its default priority"
+            });
+        }
         Schedule {
             deadline,
-            platform: platform::Schedule::enter(clock::ticks(quantum), responder),
+            platform: platform::Schedule::enter(responder),
+            _realtime: realtime,
         }
     }
 
@@ -114,10 +130,7 @@ mod platform {
     }
 
     impl Schedule {
-        pub(super) fn enter(quantum: u64, responder: &Responder) -> Schedule {
-            if !time_constraint(quantum) {
-                responder.warn("the realtime worker did not get the time-constraint policy and runs at its default priority");
-            }
+        pub(super) fn enter(responder: &Responder) -> Schedule {
             let workgroup = join();
             if workgroup.is_none() {
                 responder.warn("the realtime worker could not join a workgroup interval");
@@ -167,46 +180,6 @@ mod platform {
             }
             // SAFETY: the activity came from `beginActivityWithOptions_reason`.
             unsafe { NSProcessInfo::processInfo().endActivity(&self.activity) };
-            default_policy();
-        }
-    }
-
-    /// Takes the time-constraint policy for periods of `quantum` ticks, of which the work may
-    /// take half; whether the system granted it.
-    fn time_constraint(quantum: u64) -> bool {
-        let quantum = u32::try_from(quantum).unwrap_or(u32::MAX);
-        let mut policy = libc::thread_time_constraint_policy {
-            period: quantum,
-            computation: quantum / 2,
-            constraint: quantum,
-            preemptible: 1,
-        };
-        set_policy(
-            libc::THREAD_TIME_CONSTRAINT_POLICY,
-            (&raw mut policy).cast(),
-            libc::THREAD_TIME_CONSTRAINT_POLICY_COUNT,
-        )
-    }
-
-    /// Returns the thread to the standard policy.
-    fn default_policy() {
-        let mut policy = libc::thread_standard_policy { no_data: 0 };
-        set_policy(
-            libc::THREAD_STANDARD_POLICY,
-            (&raw mut policy).cast(),
-            libc::THREAD_STANDARD_POLICY_COUNT as u32,
-        );
-    }
-
-    fn set_policy(flavor: c_int, policy: libc::thread_policy_t, count: u32) -> bool {
-        // SAFETY: `policy` points to `count` words of the flavor's policy, for this thread.
-        unsafe {
-            libc::thread_policy_set(
-                libc::pthread_mach_thread_np(libc::pthread_self()),
-                flavor as u32,
-                policy,
-                count,
-            ) == libc::KERN_SUCCESS
         }
     }
 
@@ -240,170 +213,22 @@ mod platform {
     }
 }
 
-#[cfg(windows)]
+/// Only macOS has workgroup intervals and App Nap.
+#[cfg(not(target_os = "macos"))]
 mod platform {
-    use windows_sys::Win32::Foundation::HANDLE;
-    use windows_sys::Win32::System::Threading::{
-        AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW,
-    };
-
     use crate::Responder;
 
-    pub(super) struct Schedule {
-        task: HANDLE,
-    }
+    pub(super) struct Schedule;
 
     impl Schedule {
-        pub(super) fn enter(_quantum: u64, responder: &Responder) -> Schedule {
-            let name: Vec<u16> = "Pro Audio".encode_utf16().chain([0]).collect();
-            let mut index = 0;
-            // SAFETY: a NUL-terminated task name and a valid index.
-            let task = unsafe { AvSetMmThreadCharacteristicsW(name.as_ptr(), &mut index) };
-            if task.is_null() {
-                responder.warn("the realtime worker could not join the MMCSS Pro Audio task and runs at its default priority");
-            }
-            Schedule { task }
+        pub(super) fn enter(_responder: &Responder) -> Schedule {
+            Schedule
         }
 
-        /// MMCSS has no intervals.
         pub(super) fn start(&self, _start: u64, _deadline: u64) -> bool {
             false
         }
 
         pub(super) fn finish(&self) {}
-    }
-
-    impl Drop for Schedule {
-        fn drop(&mut self) {
-            if !self.task.is_null() {
-                // SAFETY: the task handle this thread joined.
-                unsafe { AvRevertMmThreadCharacteristics(self.task) };
-            }
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-mod rtkit;
-
-#[cfg(target_os = "linux")]
-mod platform {
-    use std::ffi::c_int;
-    use std::io;
-
-    use rustix::process::{Resource, Rlimit, getpid, getrlimit, setrlimit};
-    use rustix::thread::gettid;
-
-    use super::rtkit::Rtkit;
-    use crate::Responder;
-
-    /// The priority PipeWire gives its clients' data threads, whose callbacks the worker serves.
-    /// Lower limits from `RLIMIT_RTPRIO` or rtkit cap it.
-    const PRIORITY: i64 = 83;
-    /// `SCHED_RESET_ON_FORK` from `<linux/sched.h>`: a process the worker forks starts at the
-    /// default policy. Once set it stays unless the thread has `CAP_SYS_NICE`.
-    const RESET_ON_FORK: c_int = 0x4000_0000;
-
-    /// The policy the worker had before it was promoted, restored on drop.
-    pub(super) struct Schedule {
-        previous: Option<(c_int, libc::sched_param)>,
-    }
-
-    impl Schedule {
-        /// Takes `SCHED_FIFO` directly where `RLIMIT_RTPRIO` allows a realtime priority, and
-        /// otherwise asks rtkit, as PipeWire does.
-        pub(super) fn enter(_quantum: u64, responder: &Responder) -> Schedule {
-            let previous = current();
-            let promoted = previous.is_some() && (fifo() || through_rtkit().is_ok());
-            if !promoted {
-                responder.warn("the realtime worker got a realtime policy neither from RLIMIT_RTPRIO nor from rtkit and runs at its default priority");
-            }
-            Schedule {
-                previous: previous.filter(|_| promoted),
-            }
-        }
-
-        /// Linux schedules no intervals.
-        pub(super) fn start(&self, _start: u64, _deadline: u64) -> bool {
-            false
-        }
-
-        pub(super) fn finish(&self) {}
-    }
-
-    impl Drop for Schedule {
-        fn drop(&mut self) {
-            if let Some((policy, parameters)) = self.previous {
-                // A thread may always leave a realtime policy. Promotion set the flag, which
-                // only `CAP_SYS_NICE` could clear.
-                set(policy | RESET_ON_FORK, parameters);
-            }
-        }
-    }
-
-    /// The calling thread's policy and parameters.
-    fn current() -> Option<(c_int, libc::sched_param)> {
-        // SAFETY: 0 names the calling thread; the call writes one sched_param.
-        unsafe {
-            let policy = libc::sched_getscheduler(0);
-            let mut parameters: libc::sched_param = std::mem::zeroed();
-            (policy >= 0 && libc::sched_getparam(0, &mut parameters) == 0)
-                .then_some((policy, parameters))
-        }
-    }
-
-    /// Sets the calling thread's policy; whether the system accepted it.
-    fn set(policy: c_int, parameters: libc::sched_param) -> bool {
-        // SAFETY: 0 names the calling thread, and `parameters` outlives the call.
-        unsafe { libc::sched_setscheduler(0, policy, &parameters) == 0 }
-    }
-
-    /// Takes `SCHED_FIFO` at the priority `RLIMIT_RTPRIO` allows; whether it did.
-    fn fifo() -> bool {
-        let limit = getrlimit(Resource::Rtprio)
-            .current
-            .map_or(PRIORITY, |limit| i64::try_from(limit).unwrap_or(PRIORITY));
-        // SAFETY: takes a plain policy constant.
-        let highest = i64::from(unsafe { libc::sched_get_priority_max(libc::SCHED_FIFO) });
-        let Ok(priority) = c_int::try_from(PRIORITY.min(limit).min(highest)) else {
-            return false;
-        };
-        priority >= 1
-            && set(
-                libc::SCHED_FIFO | RESET_ON_FORK,
-                libc::sched_param {
-                    sched_priority: priority,
-                },
-            )
-    }
-
-    /// Asks rtkit for realtime scheduling of the calling thread.
-    fn through_rtkit() -> io::Result<()> {
-        let invalid = || io::Error::from(io::ErrorKind::InvalidData);
-        let mut rtkit = Rtkit::connect()?;
-        let priority = u32::try_from(PRIORITY.min(rtkit.max_priority()?)).map_err(|_| invalid())?;
-        if priority == 0 {
-            return Err(invalid());
-        }
-        let most = u64::try_from(rtkit.max_realtime_time()?).map_err(|_| invalid())?;
-        // rtkit refuses a process whose RLIMIT_RTTIME is unlimited or above its maximum, soft or
-        // hard. The limit also ends a helper whose realtime thread runs that long without
-        // blocking, as a hung plugin's would; a worker that completes its quanta blocks on the
-        // doorbell between them. Lowering the hard limit cannot be undone, and the limit binds only
-        // threads that run at a realtime policy.
-        let limit = getrlimit(Resource::Rttime);
-        if limit.maximum.is_none_or(|maximum| maximum > most) {
-            setrlimit(
-                Resource::Rttime,
-                Rlimit {
-                    current: Some(limit.current.map_or(most, |current| current.min(most))),
-                    maximum: Some(most),
-                },
-            )?;
-        }
-        let process = getpid().as_raw_pid();
-        let thread = gettid().as_raw_pid();
-        let id = |pid: i32| u64::try_from(pid).map_err(|_| invalid());
-        rtkit.make_realtime(id(process)?, id(thread)?, priority)
     }
 }

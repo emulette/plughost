@@ -34,6 +34,7 @@ realtime-audit = ["plughost-core/realtime-audit", "plughost-formats/realtime-aud
 interprocess.workspace = true
 plughost-core.workspace = true
 plughost-formats.workspace = true
+plughost-thread.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

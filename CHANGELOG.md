@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `plughost-device`, macOS and Windows: `audio::devices` lists the system's audio devices and `audio::StreamRequest` opens one through CoreAudio or WASAPI's shared mode, for its output, its input or both in one callback, also of two devices, whose clocks it brings together.
 - `plughost-device`, macOS and Windows 11: `audio::DeviceChoice::SystemSound` as a stream's input is what other programs play, without what the stream's own process does, and on macOS can mute them meanwhile; `audio::input_access` tells whether the system lets the process record.
 - `plughost-device`: `frame_time` gives the time an output message is due with the audio of its frame.
+- `plughost-thread`, a new crate: `Realtime::enter` gives the calling thread the system's realtime scheduling until the value drops, through the time-constraint policy on macOS, MMCSS on Windows, and `SCHED_FIFO` or rtkit on Linux.
 - `plughost devices` lists the audio devices and the MIDI ports, with `--json` too.
 - `plughost run`: `--output-device` and `--input-device` choose the audio devices, and `--input-device system` plays what other programs play through the plugin on macOS and Windows 11.
 - `plughost run`: `--watch` reloads the plugin without a gap when a build has changed its bundle, and a line `r` on the standard input reloads it at any time.
