@@ -89,11 +89,14 @@ impl Settings {
             return failed;
         }
         let allow = if cfg!(windows) {
-            "allow it in Settings > Privacy & security > Microphone, with \"Let desktop apps access your microphone\""
+            ": allow it in Settings > Privacy & security > Microphone, with \"Let desktop apps access your microphone\""
+        } else if cfg!(target_os = "macos") {
+            ": allow it in System Settings > Privacy & Security > Microphone"
         } else {
-            "allow it in System Settings > Privacy & Security > Microphone"
+            // No setting of the system's denies it.
+            ""
         };
-        ToolError::message(format!("{failed}; {MICROPHONE_DENIED}: {allow}"))
+        ToolError::message(format!("{failed}; {MICROPHONE_DENIED}{allow}"))
     }
 
     /// What people are to know as the settings start to play.

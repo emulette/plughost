@@ -1,18 +1,21 @@
 //! Audio through the system's devices, which plays nothing but silence on those people hear: the
 //! default output, and a loopback device, which gives back what it plays.
-#![cfg(all(feature = "audio", any(target_os = "macos", windows)))]
+#![cfg(all(
+    feature = "audio",
+    any(target_os = "linux", target_os = "macos", windows)
+))]
 
+#[cfg(windows)]
+#[path = "support/held_up.rs"]
+mod held_up;
 mod support;
 
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use plughost_device::AudioError;
-use plughost_device::audio::{
-    AudioBlock, BufferFrames, DeviceChoice, DeviceId, StreamRequest, devices,
-};
+use plughost_device::audio::{AudioBlock, BufferFrames, DeviceChoice, DeviceId, StreamRequest};
 use support::{WAIT, default_output, loopback};
 
 mod loopback_device {
@@ -20,7 +23,8 @@ mod loopback_device {
 
     /// A stream on two devices gets what the other device's input hears, at the time told of it, which
     /// a loopback makes the time it was played. The other output is the system's default, played
-    /// silently. A loopback on Windows adds a delay it does not tell.
+    /// silently. A loopback on Windows, or of a sound server on Linux, adds a delay it does not
+    /// tell.
     #[test]
     #[ignore = "needs a loopback device, named by PLUGHOST_TEST_LOOPBACK"]
     fn the_input_of_another_device_than_the_output_comes_at_the_time_told() {
@@ -32,6 +36,7 @@ mod loopback_device {
             .unwrap();
         let latency = opened.format().input.unwrap().latency;
         let rate = opened.format().sample_rate;
+        let frames = opened.format().frames.max();
         let (heard, back) = mpsc::sync_channel(16);
         // A loopback may keep the end of what an earlier stream played and give it to the next one,
         // so what is loud before the pulse was written is not the pulse.
@@ -88,10 +93,14 @@ mod loopback_device {
         let (arrived, ago, measured, beside) = back.recv_timeout(WAIT).unwrap();
         assert!(measured);
         assert!(beside < 0.01, "{beside} on the channel beside the pulse's");
-        if cfg!(windows) {
+        if !cfg!(target_os = "macos") {
             let after = arrived.saturating_duration_since(played);
             let before = played.saturating_duration_since(arrived);
-            assert!(before.as_secs_f64() * rate < 2.0, "{before:?} too early");
+            // A sound server's loopback hands on a period at once, which its input takes to have
+            // come in while the period before played.
+            let early = if cfg!(target_os = "linux") { frames } else { 0 };
+            let before = before.as_secs_f64() * rate;
+            assert!(before < early as f64 + 2.0, "{before} frames too early");
             assert!(after < Duration::from_millis(100), "{after:?} late");
             assert_eq!(listening.xruns(), 0);
             drop((listening.stop(), playing.stop()));
@@ -110,6 +119,7 @@ mod loopback_device {
     }
 
     /// A sine of `frequency` at a quarter of full scale on every output channel.
+    #[cfg(not(target_os = "linux"))]
     fn play_tone(block: &mut AudioBlock<'_>, frequency: f64) {
         let (position, rate) = (block.position(), block.sample_rate());
         for channel in block.output().unwrap().channels_mut() {
@@ -121,6 +131,7 @@ mod loopback_device {
     }
 
     /// How much of a sine of `frequency` is in `samples`, as its amplitude.
+    #[cfg(not(target_os = "linux"))]
     fn amplitude(samples: &[f32], frequency: f64, rate: f64) -> f64 {
         let (mut sine, mut cosine) = (0.0, 0.0);
         for (frame, sample) in samples.iter().enumerate() {
@@ -133,7 +144,10 @@ mod loopback_device {
 
     /// Waits until half a second of what is `heard` has a tone of `frequency`, or [`WAIT`] is over,
     /// and returns how much of it and of one of `other` is there.
+    #[cfg(not(target_os = "linux"))]
     fn wait_for(heard: &mpsc::Receiver<Vec<f32>>, frequency: f64, other: f64) -> (f64, f64) {
+        use std::time::Instant;
+
         /// The loopback's rate, at which the tones are played.
         const RATE: f64 = 48_000.0;
         let limit = Instant::now() + WAIT;
@@ -154,8 +168,12 @@ mod loopback_device {
     /// The program that records is this test again, which `PLUGHOST_TEST_RECORD` tells to. The one
     /// that plays has to be the first, as Windows leaves out what a process's children play too.
     #[test]
+    #[cfg(not(target_os = "linux"))]
     #[ignore = "needs a loopback device, named by PLUGHOST_TEST_LOOPBACK, and permission to record the system's sound"]
     fn the_system_s_sound_is_what_other_programs_play_without_this_one_s() {
+        use plughost_device::audio::devices;
+        use std::process::Command;
+
         const RECORD: &str = "PLUGHOST_TEST_RECORD";
         const THEIRS: f64 = 1_000.0;
         const OURS: f64 = 3_000.0;
@@ -316,41 +334,12 @@ mod output_device {
     #[cfg(windows)]
     #[ignore = "needs an audio output device"]
     fn a_call_held_up_for_longer_than_a_period_loses_nothing_until_the_device_has_no_more() {
-        /// The call that is held up, and how many are looked at from it on.
-        const HELD: usize = 20;
-        const SEEN: usize = 40;
-        for (periods, loses) in [(1.7, false), (4.0, true)] {
-            let opened = StreamRequest::output(DeviceChoice::Id(default_output().id))
-                .with_frames(256)
-                .open()
-                .unwrap();
-            let period = opened.format().frames.max() as f64 / opened.format().sample_rate;
-            let (seen, blocks) = mpsc::sync_channel(HELD + SEEN);
-            let mut calls = 0;
-            let stream = opened
-                .start(move |block: &mut AudioBlock<'_>| {
-                    // A block's own start is evened out.
-                    let began = Instant::now();
-                    calls += 1;
-                    if calls == HELD {
-                        while began.elapsed().as_secs_f64() < periods * period {
-                            std::hint::spin_loop();
-                        }
-                    }
-                    let _ = seen.try_send((began, block.is_discontinuity()));
-                })
-                .unwrap();
-            let blocks: Vec<_> = (1..HELD + SEEN)
-                .map(|_| blocks.recv_timeout(WAIT).unwrap())
-                .skip(HELD - 1)
-                .collect();
-            drop(stream.stop());
-            let lost = blocks.iter().filter(|(_, lost)| *lost).count();
-            assert_eq!(lost > 0, loses, "{lost} losses after {periods} periods");
-            for pair in blocks.windows(2) {
-                let apart = (pair[1].0 - pair[0].0).as_secs_f64() / period;
-                assert!(apart >= 0.45, "calls {apart} periods apart");
-            }
-        }
+        // The engine holds a period beside those queued, so nearly two are still to play as a call
+        // begins.
+        held_up::loses_only_past_what_is_queued(
+            &DeviceChoice::Id(default_output().id),
+            256,
+            [(1.7, false), (4.0, true)],
+        );
     }
 }

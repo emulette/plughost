@@ -7,7 +7,9 @@ use super::system;
 use crate::AudioError;
 
 /// The name the system keeps for a device from one run to the next, to store and open the same
-/// device again: of a device by its connector or serial number where it has one.
+/// device again: of a device by its connector or serial number where it has one. On Linux it is the
+/// name of an ALSA PCM, and one that [`devices`] does not list opens too, such as `plughw:0` or one
+/// of a person's own configuration.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DeviceId(String);
 
@@ -42,7 +44,8 @@ pub struct DeviceInfo {
     pub inputs: usize,
     /// Output channels; 0 for a device that only records.
     pub outputs: usize,
-    /// The frames per second the device is set to.
+    /// The frames per second the device is set to; on Linux, those it opens at when a stream asks
+    /// for no rate.
     pub sample_rate: f64,
     /// Whether it is the system's default input.
     pub default_input: bool,
@@ -51,6 +54,11 @@ pub struct DeviceInfo {
 }
 
 /// The audio devices the system has now, in its order.
+///
+/// On Linux they are ALSA's `default`, which is the sound server's default device where one runs,
+/// and each device of each sound card by itself, as `hw:CARD=<card>,DEV=<number>`. A stream on one
+/// of these has the device to itself: it does not open while a sound server or another program uses
+/// it.
 ///
 /// # Errors
 ///
@@ -93,7 +101,8 @@ pub enum DeviceChoice {
     /// play it. What this process plays is left out, so that a stream may play what it makes of it.
     /// macOS asks people for their permission once, apart from the microphone's, and gives silence
     /// without it. Windows, which needs none, has it from Windows 11 and Windows Server 2022 (build
-    /// 20348) on, and leaves out what this process's children play too. As an output, no device.
+    /// 20348) on, and leaves out what this process's children play too. Linux does not have it: the
+    /// stream does not open, with [`AudioError::Unsupported`]. As an output, no device.
     SystemSound {
         /// Whether those programs are heard only through the stream while it runs, for one that
         /// plays them processed. Windows cannot: the stream does not open, with
@@ -109,13 +118,15 @@ pub struct StreamRequest {
     /// The input; `None` for a stream that only plays. One of another device than the output comes
     /// at the output's rate and in its calls, however the clocks of the two run, with more
     /// latency, which [`StreamFormat`](super::StreamFormat) tells. On Windows an interface's input
-    /// and output are two devices.
+    /// and output are two devices, and so are those of every device but a sound card's own (`hw:`)
+    /// on Linux.
     pub input: Option<DeviceChoice>,
     /// The output; `None` for a stream that only records.
     pub output: Option<DeviceChoice>,
     /// The frames per second to set the device to, for every program that uses it; `None` leaves
     /// it as it is. A device that does not have the rate keeps its own, as every device does on
-    /// Windows.
+    /// Windows. On Linux, where a device has no rate of its own, one that is asked for none, or for
+    /// one it does not have, opens at 48 kHz or the nearest it has.
     pub sample_rate: Option<f64>,
     /// The frames each call should have, brought within what the device can do; `None` leaves them
     /// to the device.
@@ -168,10 +179,15 @@ impl StreamRequest {
 
     /// Opens the device, which does not run yet.
     ///
+    /// On Linux the threads that call the application take their realtime scheduling as
+    /// `plughost_thread::Realtime` of the crate `plughost-thread` does, which may set a limit on the
+    /// whole process that its documentation describes.
+    ///
     /// # Errors
     ///
     /// [`AudioError::NoDevice`] when a device asked for is not there, [`AudioError::Format`] for one
     /// that reports a format no stream can have or a request for neither direction,
+    /// [`AudioError::Busy`] for one that another stream or program has to itself,
     /// [`AudioError::RateConflict`] for one that refuses its own format,
     /// [`AudioError::Unsupported`] for what the system cannot do, and [`AudioError::System`] when it
     /// refuses.

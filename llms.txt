@@ -32,7 +32,7 @@ docs.rs; this file covers behaviour that spans several types.
 - [plughost-core](https://docs.rs/plughost-core/0.6.2/plughost_core/): shared types and the offline renderer
 - [plughost-formats](https://docs.rs/plughost-formats/0.6.2/plughost_formats/): in-process formats
 - [plughost-helper](https://docs.rs/plughost-helper/0.6.2/plughost_helper/): helper runtime
-- [plughost-device](https://docs.rs/plughost-device/0.6.2/plughost_device/): MIDI devices timed to an audio callback and, with the `audio` feature, audio devices (macOS and Windows), independent of the host
+- [plughost-device](https://docs.rs/plughost-device/0.6.2/plughost_device/): MIDI devices timed to an audio callback and, with the `audio` feature, audio devices, independent of the host
 - [plughost-thread](https://docs.rs/plughost-thread/0.6.2/plughost_thread/): realtime scheduling for an application's own threads, independent of the host
 - [plughost-capture](https://docs.rs/plughost-capture/0.6.2/plughost_capture/): remote editor capture (macOS)
 - [plughost-remote-sender](https://github.com/emulette/plughost/blob/v0.6.2/crates/plughost-remote-sender/README.md): remote editor sessions in a browser over WebRTC (macOS): how a session runs, preparing the Mac, session displays, the management API, network and troubleshooting

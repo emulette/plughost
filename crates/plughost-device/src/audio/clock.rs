@@ -19,7 +19,7 @@ const GIVE_BACK: f64 = 0.0001;
 
 /// How much of the difference from the device's clock each time of [`Evened`] takes over: of the
 /// millisecond that a virtual device's clock is off by, a small part of the shortest period.
-#[cfg(windows)]
+#[cfg(any(target_os = "linux", windows))]
 const FOLLOW: f64 = 1.0 / 16.0;
 
 /// The device's clock, followed from the times the calls come when the device gives none: a
@@ -117,13 +117,13 @@ impl Clock {
 }
 
 /// When the calls of a device play: at an even distance, though its clock is read with a jitter.
-#[cfg(windows)]
+#[cfg(any(target_os = "linux", windows))]
 #[derive(Default)]
 pub(super) struct Evened {
     last: Option<Instant>,
 }
 
-#[cfg(windows)]
+#[cfg(any(target_os = "linux", windows))]
 impl Evened {
     /// The time of the call after the last one, which was `seconds` long, that plays at `measured`
     /// by the device's clock.

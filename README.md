@@ -209,8 +209,8 @@ for a new latency, which `Chain::reprepare_slot` does for the slot `Chain::take_
 the callback without depending on plughost: each callback takes the messages that arrived during
 the previous quantum, places each with `quantum_offset` at the offset where it arrived, and gives
 `produced` to an output port with `message_time`, one quantum later. `plughost run --midi-input`
-joins the two this way. With its `audio` feature it opens audio devices too, on macOS and Windows,
-and calls the application back with their input and output.
+joins the two this way. With its `audio` feature it opens audio devices too and calls the
+application back with their input and output.
 
 ## Shipping an app
 

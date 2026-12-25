@@ -2700,6 +2700,8 @@ dependencies = [
 name = "plughost-device"
 version = "0.6.2"
 dependencies = [
+ "alsa",
+ "alsa-sys",
  "block2",
  "core-foundation-sys",
  "dispatch2",
@@ -2712,6 +2714,7 @@ dependencies = [
  "objc2-foundation",
  "plughost-thread",
  "rubato",
+ "rustix",
  "windows",
  "windows-core",
 ]

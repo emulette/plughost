@@ -29,6 +29,8 @@ repository = "https://github.com/emulette/plughost"
 homepage = "https://plugaudio.org"
 
 [workspace.dependencies]
+alsa = "0.11.0"
+alsa-sys = "0.4.0"
 async-trait = "0.1.92"
 axum = "0.8.9"
 base64 = "0.23.1"

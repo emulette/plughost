@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 ### Added
 
 - `plughost-device`: the `audio` feature, off by default, adds `plughost_device::audio`: a callback that gets the input and output of the same moment with their times and moves from one stream to another, blocks of one size on a device of any (`FixedQuantum`), and a device that tests drive (`VirtualDevice`).
-- `plughost-device`, macOS and Windows: `audio::devices` lists the system's audio devices and `audio::StreamRequest` opens one through CoreAudio or WASAPI's shared mode, for its output, its input or both in one callback, also of two devices, whose clocks it brings together.
+- `plughost-device`: `audio::devices` lists the system's audio devices and `audio::StreamRequest` opens one through CoreAudio, WASAPI's shared mode or ALSA, for its output, its input or both in one callback, also of two devices, whose clocks it brings together.
 - `plughost-device`, macOS and Windows 11: `audio::DeviceChoice::SystemSound` as a stream's input is what other programs play, without what the stream's own process does, and on macOS can mute them meanwhile; `audio::input_access` tells whether the system lets the process record.
 - `plughost-device`: `frame_time` gives the time an output message is due with the audio of its frame.
 - `plughost-thread`, a new crate: `Realtime::enter` gives the calling thread the system's realtime scheduling until the value drops, through the time-constraint policy on macOS, MMCSS on Windows, and `SCHED_FIFO` or rtkit on Linux.

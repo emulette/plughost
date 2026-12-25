@@ -4,7 +4,7 @@ use crate::AudioError;
 
 /// The most channels of one direction a device may have: well beyond the 128 of the largest
 /// interfaces and of an ASIO or Dante driver.
-const MAX_CHANNELS: usize = 1024;
+pub(super) const MAX_CHANNELS: usize = 1024;
 /// The most frames of one call: past PipeWire's largest quantum, 8192, and the second a WASAPI
 /// device may buffer at 48 kHz.
 pub(super) const MAX_FRAMES: usize = 65_536;

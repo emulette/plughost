@@ -21,8 +21,8 @@ pub struct Loopback {
     _alone: MutexGuard<'static, ()>,
 }
 
-/// The loopback whose output `PLUGHOST_TEST_LOOPBACK` names by its ID. On Windows its input is a
-/// device of its own, which `PLUGHOST_TEST_LOOPBACK_INPUT` names.
+/// The loopback whose output `PLUGHOST_TEST_LOOPBACK` names by its ID. On macOS its input is
+/// that device's; elsewhere it is a device of its own, which `PLUGHOST_TEST_LOOPBACK_INPUT` names.
 pub fn loopback() -> Loopback {
     static ALONE: Mutex<()> = Mutex::new(());
     let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -32,10 +32,10 @@ pub fn loopback() -> Loopback {
     };
     Loopback {
         output: device("PLUGHOST_TEST_LOOPBACK"),
-        input: device(if cfg!(windows) {
-            "PLUGHOST_TEST_LOOPBACK_INPUT"
-        } else {
+        input: device(if cfg!(target_os = "macos") {
             "PLUGHOST_TEST_LOOPBACK"
+        } else {
+            "PLUGHOST_TEST_LOOPBACK_INPUT"
         }),
         _alone: alone,
     }

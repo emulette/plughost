@@ -10,7 +10,8 @@ pub enum AudioError {
     Disconnected,
     /// No device is the one asked for, or it has no channels in the direction asked for.
     NoDevice,
-    /// The system's audio service refused, with this code of its own.
+    /// The system's audio service refused, with this code of its own: an `OSStatus` on macOS, an
+    /// `HRESULT` on Windows and an `errno` on Linux.
     System(i32),
     /// The device changed its rate or its buffers since it was opened.
     Changed,
@@ -31,6 +32,9 @@ impl fmt::Display for AudioError {
             // Windows' codes are `HRESULT`s, which its documentation writes this way.
             return if cfg!(windows) {
                 write!(f, "the audio system refused with code {code:#010x}")
+            } else if cfg!(target_os = "linux") {
+                let error = std::io::Error::from_raw_os_error(*code);
+                write!(f, "the audio system refused: {error}")
             } else {
                 write!(f, "the audio system refused with code {code}")
             };

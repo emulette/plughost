@@ -50,9 +50,13 @@ mod coreaudio;
 mod device;
 mod driver;
 mod format;
+#[cfg(target_os = "linux")]
+mod linux;
 mod quantum;
+#[cfg(target_os = "linux")]
+mod sample;
 mod stream;
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 mod unsupported;
 mod virtual_device;
 #[cfg(windows)]
@@ -60,7 +64,9 @@ mod wasapi;
 
 #[cfg(target_os = "macos")]
 use coreaudio as system;
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 use unsupported as system;
 #[cfg(windows)]
 use wasapi as system;

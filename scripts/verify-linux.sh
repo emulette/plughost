@@ -21,6 +21,10 @@ if [ -z "${PLUGHOST_TEST_LOOPBACK:-}" ]; then
     echo "skipped: loopback_device: PLUGHOST_TEST_LOOPBACK is not set"
     set -- "$@" --skip loopback_device::
 fi
+if [ ! -e /proc/asound/Loopback ]; then
+    echo "skipped: aloop_device: the card snd-aloop is not loaded"
+    set -- "$@" --skip aloop_device::
+fi
 if [ ! -c /dev/snd/seq ]; then
     echo "skipped: the tests that make virtual MIDI ports: no ALSA sequencer (/dev/snd/seq)"
     for test in \

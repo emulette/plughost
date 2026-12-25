@@ -51,9 +51,13 @@ missing, and print `skipped:` and why:
   display that is neither built in nor the main one.
 - The tests that hear what they play (`loopback_device::`) run where `PLUGHOST_TEST_LOOPBACK` is the
   ID, as `plughost devices` lists it, of a loopback audio device whose output nobody hears. On
-  Windows, where a virtual cable is two devices, that is its output, and
-  `PLUGHOST_TEST_LOOPBACK_INPUT` is the ID of the input on which what it plays comes back. On macOS
-  the terminal needs permission to record the system's sound for one of them.
+  Windows and Linux, where a virtual cable is two devices, that is its output, and
+  `PLUGHOST_TEST_LOOPBACK_INPUT` is the ID of the input on which what it plays comes back. On Linux
+  with PipeWire and its ALSA plug-in, `pw-loopback` makes a cable, and the IDs are
+  `pipewire:NODE=<name>` with the names of its two nodes. On macOS the terminal needs permission to
+  record the system's sound for one of them.
+- On Linux, the tests of a sound card opened directly (`aloop_device::`) run where the kernel's
+  loopback card is loaded (`sudo modprobe snd-aloop`) and no sound server uses it.
 - On Windows and Linux, the `plughost run` tests that play (`output_device::`) run where there is an
   active audio output device.
 - On Linux, the tests that make virtual MIDI ports run where there is an ALSA sequencer
@@ -97,7 +101,8 @@ Heavier checks run locally when a change touches what they cover:
   whose format changes as its microphone opens, as AirPods do, plays on; and, on macOS, so does a
   run through `sudo killall coreaudiod`. On Windows, the 30 minutes are run on the built-in output,
   on a USB device that uses Windows' own driver and on one with a driver of its own, and a run plays
-  on when the device's format is changed in the sound settings.
+  on when the device's format is changed in the sound settings. On Linux, the 30 minutes are run on
+  `default` and on an interface's `hw:` device for both directions.
 
   ```sh
   cargo build -p plughost-cli --locked

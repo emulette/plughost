@@ -229,6 +229,11 @@ refuse to run both until both are set to one sample rate in the system's sound s
 error then says. `run` shares each device with other programs there, and `--quantum` gets the
 nearest size the device's driver allows, which for many drivers is 10 ms whatever is asked.
 
+On Linux `devices` lists `default`, the device the sound server or ALSA's configuration makes the
+default, which other programs can use too, and each device of a sound card by itself, whose ID begins
+with `hw:`. The latter plays with the least latency, and with its input in the same calls, but only
+while no sound server or other program uses it.
+
 A microphone needs the system's permission. macOS gives it to the application the terminal runs in,
 and without it the input is silent, which `run` reports. Windows gives it to all desktop apps at
 once, with "Let desktop apps access your microphone" in Settings > Privacy & security > Microphone,
