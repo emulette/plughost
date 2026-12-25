@@ -7,29 +7,40 @@
 //! chain definition as a handle and work on it: requests on one handle run in turn, and those on
 //! different handles at once. A handle whose helper ended fails until `recover` opens it again
 //! from the state it last kept.
+//!
+//! A handle plays through an audio device between `play` and `stop`, while the other tools work on
+//! it. A thread of its own looks after it meanwhile, taking the session's lock for a moment at a
+//! time, so a tool that waits, for an editor to draw or for a build to open, waits without the lock.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clap::Parser;
-use plughost::{Chain, ChainSnapshot, ParameterAddress, ParameterSetting};
+use plughost::{ParameterAddress, ParameterSetting, Transport};
+use plughost_device::audio::StreamRequest;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, Implementation, ServerCapabilities, ServerConfig};
 use rmcp::{ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::analyze::Levels;
 use crate::errors::{CHAIN, EDITOR, MCP_SERVE};
 use crate::json::{self, Class, Output};
-use crate::open::Selection;
+use crate::open::{self, Selection};
 use crate::params::{self, Address, Setting};
+use crate::playback::{
+    Choice, Copies, History, MAX_QUANTUM, Measurements, Ports, Reloaded, SECONDS, Session,
+    Settings, Wake, wait,
+};
 use crate::state::Purpose;
-use crate::{Cli, Exit, ToolError, execute, preset, screenshot, state};
+use crate::{Cli, Exit, ToolError, devices, execute, preset, screenshot, state};
 
-/// The schema of the session tools' own output, `open`'s, `close`'s, `recover`'s and `edit`'s,
+/// The schema of the session tools' own output, of those without a command of their name,
 /// counted apart from the commands' schemas, and whether it keeps to it.
 pub(crate) const OUTPUT: Output = Output {
     schema: 1,
@@ -40,14 +51,12 @@ pub(crate) const OUTPUT: Output = Output {
 /// and leaves them open would pile up processes; this bounds the pile.
 const SESSIONS: usize = 8;
 
-/// The rate an open chain is prepared at.
-const RATE: f64 = 48_000.0;
-
 #[derive(clap::Args)]
 pub(crate) struct Arguments {}
 
-/// Serves the tools on stdin and stdout until the client ends the connection, then closes every
-/// chain no call is working on, and ends with the calls still running.
+/// Serves the tools on stdin and stdout until the client ends the connection, then saves the states
+/// of the chains that play, closes every chain no call is working on, and ends with the calls still
+/// running.
 pub(crate) fn serve(helper: &Path) -> Result<Exit, ToolError> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -55,6 +64,7 @@ pub(crate) fn serve(helper: &Path) -> Result<Exit, ToolError> {
         .map_err(|error| ToolError::new(MCP_SERVE, &error))?;
     let served = runtime.block_on(async {
         let server = Server::new(helper.to_owned());
+        let sessions = Arc::clone(&server.sessions);
         let running = server
             .serve(rmcp::transport::stdio())
             .await
@@ -63,18 +73,12 @@ pub(crate) fn serve(helper: &Path) -> Result<Exit, ToolError> {
             .waiting()
             .await
             .map_err(|error| ToolError::new(MCP_SERVE, &error))?;
+        tokio::task::block_in_place(|| end(&sessions));
         Ok(Exit::Passed)
     });
     // Calls still running end with the process; their helpers end when its connections close.
     runtime.shutdown_background();
     served
-}
-
-/// A chain kept open, with each slot's class and the snapshot `recover` opens it from.
-struct Session {
-    chain: Chain,
-    classes: Vec<Class>,
-    snapshot: ChainSnapshot,
 }
 
 impl Session {
@@ -85,15 +89,6 @@ impl Session {
                 self.classes.len()
             ))
         })
-    }
-
-    /// Keeps what the chain now holds for `recover`.
-    fn keep(&mut self) -> Result<(), ToolError> {
-        self.snapshot = self
-            .chain
-            .snapshot()
-            .map_err(|error| ToolError::new(CHAIN, &error))?;
-        Ok(())
     }
 }
 
@@ -224,6 +219,56 @@ struct ScreenshotRequest {
     arguments: Vec<String>,
 }
 
+/// What a chain plays, where it is no file.
+#[derive(Clone, Copy, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum Source {
+    /// A quiet tone
+    Tone,
+    /// A note, held one second of every two
+    Note,
+    /// The input of `input_device`, or of the system's default input
+    Input,
+    /// Silence, for an instrument a MIDI port plays or a plugin that makes its own sound
+    Silence,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct PlayRequest {
+    /// A handle `open` returned
+    handle: u64,
+    /// What the chain plays; an instrument its note and an effect the tone when not given, or
+    /// `input` with an `input_device`, or silence with a `midi_input` for an instrument
+    source: Option<Source>,
+    /// A WAV file the chain plays in place of a `source`, looped
+    file: Option<PathBuf>,
+    /// The audio device to play on, by the name or ID `devices` lists; the system's default when
+    /// not given, which playing follows when it changes
+    output_device: Option<String>,
+    /// The audio device whose input the chain processes, by its name or ID
+    input_device: Option<String>,
+    /// Frames per callback asked of the device; 256 when not given
+    quantum: Option<u32>,
+    /// The MIDI input port that plays the chain
+    midi_input: Option<String>,
+    /// The MIDI output port that the chain's events go to
+    midi_output: Option<String>,
+    /// Reload the plugin on its own when a build has changed its bundle, or no longer
+    watch: Option<bool>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct ListenRequest {
+    /// A handle `play` plays
+    handle: u64,
+    /// How many of the last seconds, up to 20; 3 when not given
+    seconds: Option<f64>,
+    /// The WAV file to write the chain's output to
+    out: Option<PathBuf>,
+    /// The WAV file to write the chain's input to
+    input_out: Option<PathBuf>,
+}
+
 /// How long a closed editor draws before its picture, in milliseconds, when no `wait` is given.
 const WAIT: u64 = 1000;
 
@@ -318,11 +363,96 @@ pub(crate) struct Edited {
     open: bool,
 }
 
+/// How a handle plays, or played until it stopped.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(::schemars::JsonSchema))]
+pub(crate) struct Playing {
+    /// The handle
+    handle: u64,
+    /// Whether the chain plays now.
+    playing: bool,
+    /// The build open, counted from 1, the one opened first; each reload that takes over adds 1.
+    generation: u32,
+    /// Whether a build that changes the bundle is reloaded.
+    watch: bool,
+    /// The name of the device played on, while the system has it.
+    output_device: Option<String>,
+    /// The name of the device whose input the chain processes.
+    input_device: Option<String>,
+    /// The rate, in Hz, that the device and the chain run at.
+    sample_rate: f64,
+    /// The frames the chain processes at once.
+    quantum: usize,
+    /// The most frames a callback of the device has.
+    device_frames: usize,
+    /// The frames from the chain's input to its output: the plugins' latency and the quanta held
+    /// before playing.
+    latency: u32,
+    /// The frames from the output's connector on, and from the input's to the chain, as the device
+    /// reports them, with what the blocks add.
+    device_latency: usize,
+    /// The frames played since the start.
+    position: u64,
+    /// What was measured since the start, unless the chain no longer plays.
+    measurements: Option<Measurements>,
+    /// Helpers replaced by new ones after they failed.
+    recoveries: u32,
+    /// The device's underruns and overruns.
+    xruns: u64,
+    /// The device's changes after which it played on, as texts for people.
+    device_errors: Vec<String>,
+    /// Why the device stopped, which ended playing, as a text for people.
+    device_stopped: Option<String>,
+    /// Why no new helper could replace one that failed, which ended playing, as a text for people.
+    recovery_failed: Option<String>,
+    /// Other things to know, as texts for people.
+    notes: Vec<String>,
+    /// The reloads of the handle, in order.
+    reloads: Vec<Reloaded>,
+    /// The files each slot's state is saved to when the client leaves while the chain plays; none
+    /// once it stopped.
+    state_files: Vec<String>,
+}
+
+/// What played last.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(::schemars::JsonSchema))]
+pub(crate) struct Listened {
+    /// The handle
+    handle: u64,
+    /// The build that played, as `play` counts them. No frames of another are in it.
+    generation: u32,
+    sample_rate: u32,
+    /// The first frame, counted from the start of playing.
+    from: u64,
+    /// The frame after the last.
+    to: u64,
+    /// The chain's input; null for a chain that takes none.
+    input: Option<Levels>,
+    /// The chain's output; null for a chain that gives none.
+    output: Option<Levels>,
+}
+
+/// The result of `reload`.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(::schemars::JsonSchema))]
+pub(crate) struct ReloadedHandle {
+    /// The handle
+    handle: u64,
+    /// The class of each slot of the chain that is now open
+    slots: Vec<Class>,
+    #[serde(flatten)]
+    reloaded: Reloaded,
+}
+
 #[derive(clap::Parser)]
 #[command(no_binary_name = true)]
 struct OpenArguments {
     #[command(flatten)]
     plugin: Selection,
+    /// Open copies of the plugins' bundles, so that a build may write over them meanwhile
+    #[arg(long)]
+    copy: bool,
 }
 
 /// The tool result of a body or a failure, in the frame of `output`.
@@ -390,15 +520,40 @@ impl Server {
         handle: u64,
         work: impl FnOnce(&mut Session) -> Result<T, ToolError> + Send + 'static,
     ) -> CallToolResult {
+        self.with(output, handle, move |shared| on(shared, handle, work))
+            .await
+    }
+
+    /// Runs `work` with the handle's session, not locked, on a thread that may block.
+    async fn with<T: Serialize + Send + 'static>(
+        &self,
+        output: Output,
+        handle: u64,
+        work: impl FnOnce(&Shared) -> Result<T, ToolError> + Send + 'static,
+    ) -> CallToolResult {
         let session = lock(&self.sessions).open.get(&handle).cloned();
         blocking(move || {
-            let mut session = session.as_deref().map(lock);
-            match session.as_mut().and_then(|session| session.as_mut()) {
-                Some(session) => result(output, work(session)),
-                None => failure(Some(output), &no_handle(handle)),
-            }
+            result(
+                output,
+                session
+                    .ok_or_else(|| no_handle(handle))
+                    .and_then(|session| work(&session)),
+            )
         })
         .await
+    }
+}
+
+/// Runs `work` on the session `shared` holds, which is `handle`'s, in turn with the others that
+/// work on it.
+fn on<T>(
+    shared: &Shared,
+    handle: u64,
+    work: impl FnOnce(&mut Session) -> Result<T, ToolError>,
+) -> Result<T, ToolError> {
+    match lock(shared).as_mut() {
+        Some(session) => work(session),
+        None => Err(no_handle(handle)),
     }
 }
 
@@ -460,14 +615,107 @@ impl Server {
     }
 
     #[tool(
-        description = "Play a plugin through the default output device for `--seconds`, as `plughost run --json` does"
+        description = "Play a plugin through an audio device for `--seconds`, as `plughost run --json` does, and return once it ends; `play` plays an open handle while other tools work on it"
     )]
     async fn run(&self, Parameters(request): Parameters<CommandArguments>) -> CallToolResult {
         self.command("run", request.arguments).await
     }
 
     #[tool(
-        description = "Open a plugin, or a chain definition with `--chain`, and keep it open as a handle; takes the arguments that pick the plugin: the target, `--class`, `--chain`, `--folder` and `--cache`"
+        description = "List the audio devices and MIDI ports that `run` and `play` take, as `plughost devices` does"
+    )]
+    async fn devices(&self, Parameters(request): Parameters<CommandArguments>) -> CallToolResult {
+        self.command("devices", request.arguments).await
+    }
+
+    #[tool(
+        description = "Play a handle's chain through an audio device, and return at once: it plays on, with its parameters, state, presets and editor open to the other tools, until `stop`. On a handle that plays, a `source`, a `file` or `watch` alone changes that without a gap, and anything else starts over"
+    )]
+    async fn play(&self, Parameters(request): Parameters<PlayRequest>) -> CallToolResult {
+        let handle = request.handle;
+        self.with(OUTPUT, handle, move |shared| play(shared, &request))
+            .await
+    }
+
+    #[tool(
+        description = "Tell how a handle plays: its devices, latency, measurements, underruns, reloads and failures"
+    )]
+    async fn playing(&self, Parameters(Handle { handle }): Parameters<Handle>) -> CallToolResult {
+        self.on(OUTPUT, handle, move |session| playing(session, handle))
+            .await
+    }
+
+    #[tool(description = "Stop playing a handle's chain, which stays open as it is")]
+    async fn stop(&self, Parameters(Handle { handle }): Parameters<Handle>) -> CallToolResult {
+        self.on(OUTPUT, handle, move |session| {
+            let mut played = playing(session, handle)?;
+            if let Some((history, _)) = session.stop() {
+                played.tell(history);
+            }
+            session.rest()?;
+            session.keep()?;
+            played.playing = false;
+            played.state_files.clear();
+            Ok(played)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Open the bundles of a handle's plugins as they are now, after a build, with the state the plugins have, and put them in the place of the ones open: without a gap where the handle plays. A build that does not open, refuses the state, or crashes or hangs as it begins to play leaves the one before as it is; `result` says which"
+    )]
+    async fn reload(&self, Parameters(Handle { handle }): Parameters<Handle>) -> CallToolResult {
+        self.with(OUTPUT, handle, move |shared| {
+            let rebuild = on(shared, handle, Session::rebuild)?;
+            let built = rebuild.open();
+            on(shared, handle, |session| {
+                let reloaded = session.take(built);
+                Ok(ReloadedHandle {
+                    handle,
+                    slots: session.classes.clone(),
+                    reloaded,
+                })
+            })
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Measure the last seconds a handle played: the loudness and peaks of the chain's input and output, of the build that plays now alone, and save them as WAV files, which `analyze` takes"
+    )]
+    async fn listen(&self, Parameters(request): Parameters<ListenRequest>) -> CallToolResult {
+        let handle = request.handle;
+        self.with(OUTPUT, handle, move |shared| {
+            let seconds = request.seconds.unwrap_or(3.0);
+            if !(seconds > 0.0 && seconds <= f64::from(SECONDS)) {
+                return Err(ToolError::message(format!(
+                    "`seconds` must be above 0 and at most {SECONDS}"
+                )));
+            }
+            let heard = on(shared, handle, |session| {
+                session.heard(seconds).ok_or_else(not_playing)
+            })?;
+            for (input, path) in [(false, &request.out), (true, &request.input_out)] {
+                if let Some(path) = path {
+                    heard.write(input, path)?;
+                }
+            }
+            let (from, to) = heard.frames();
+            Ok(Listened {
+                handle,
+                generation: heard.generation,
+                sample_rate: heard.sample_rate,
+                from,
+                to,
+                input: heard.levels(true)?,
+                output: heard.levels(false)?,
+            })
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Open a plugin, or a chain definition with `--chain`, and keep it open as a handle; takes the arguments that pick the plugin: the target, `--class`, `--chain`, `--folder` and `--cache`, and `--copy` to open copies of the bundles, for a plugin that is built again meanwhile"
     )]
     async fn open(&self, Parameters(request): Parameters<CommandArguments>) -> CallToolResult {
         let helper = Arc::clone(&self.helper);
@@ -486,11 +734,21 @@ impl Server {
     )]
     async fn recover(&self, Parameters(Handle { handle }): Parameters<Handle>) -> CallToolResult {
         self.on(OUTPUT, handle, move |session| {
-            let chain = session
-                .chain
-                .recover(&session.snapshot.slots)
-                .map_err(|error| ToolError::new(CHAIN, &error))?;
-            session.chain = chain;
+            if session.ended() {
+                session.stop();
+                let chain = session
+                    .chain
+                    .recover(&session.snapshot.slots)
+                    .map_err(|error| ToolError::new(CHAIN, &error))?;
+                session.chain = chain;
+            } else {
+                session.recover();
+                if let Some(failed) = (session.player.as_ref())
+                    .and_then(|player| player.history.recovery_failed.clone())
+                {
+                    return Err(ToolError::message(format!("{CHAIN}: {failed}")));
+                }
+            }
             Ok(Opened {
                 handle,
                 slots: session.classes.clone(),
@@ -669,23 +927,235 @@ impl Server {
             Err(refused) => return refused,
         };
         let slot = request.slot.unwrap_or_default();
-        self.on(screenshot::OUTPUT, handle, move |session| {
-            let class = session.slot(slot)?;
+        self.with(screenshot::OUTPUT, handle, move |shared| {
             let out = request.out.ok_or_else(|| {
                 ToolError::message(
                     "a picture of a handle's editor needs `out`, the PNG file to write".to_owned(),
                 )
             })?;
-            let png = screenshot::create(&out)?;
-            screenshot::on_chain(
-                &mut session.chain,
-                slot,
-                class,
-                png,
-                Duration::from_millis(request.wait.unwrap_or(WAIT)),
-            )
+            let (opened, png) = on(shared, handle, |session| {
+                session.slot(slot)?;
+                let png = screenshot::create(&out)?;
+                Ok((screenshot::show(&mut session.chain, slot)?, png))
+            })?;
+            if opened {
+                screenshot::let_draw(Duration::from_millis(request.wait.unwrap_or(WAIT)));
+            }
+            on(shared, handle, |session| {
+                let class = session.slot(slot)?;
+                screenshot::take(&mut session.chain, slot, class, png, opened)
+            })
         })
         .await
+    }
+}
+
+fn not_playing() -> ToolError {
+    ToolError::message("the handle does not play: call `play` first".to_owned())
+}
+
+/// Plays the handle's chain, or changes what it plays.
+fn play(shared: &Shared, request: &PlayRequest) -> Result<Playing, ToolError> {
+    let handle = request.handle;
+    let chosen = match (&request.file, request.source) {
+        (Some(_), Some(_)) => {
+            return Err(ToolError::message(
+                "give a `source` or a `file`, not both".to_owned(),
+            ));
+        }
+        (Some(file), None) => Some(Choice::File(file.clone())),
+        (None, Some(Source::Tone)) => Some(Choice::Tone),
+        (None, Some(Source::Note)) => Some(Choice::Note),
+        (None, Some(Source::Input)) => Some(Choice::Input),
+        (None, Some(Source::Silence)) => Some(Choice::Silence),
+        (None, None) => request.input_device.is_some().then_some(Choice::Input),
+    };
+    if request.input_device.is_some() && chosen != Some(Choice::Input) {
+        return Err(ToolError::message(
+            "an `input_device` is played by the source `input`".to_owned(),
+        ));
+    }
+    let (started, playing) = on(shared, handle, |session| {
+        if let Some(watch) = request.watch {
+            session.watch(watch);
+        }
+        let changes_only = request.output_device.is_none()
+            && request.input_device.is_none()
+            && request.quantum.is_none()
+            && request.midi_input.is_none()
+            && request.midi_output.is_none();
+        let mut wakes = None;
+        match &mut session.player {
+            Some(player) if player.playing() && changes_only => {
+                if let Some(source) = chosen {
+                    player.change_source(&mut session.chain, source)?;
+                }
+            }
+            _ => {
+                let settings = settings(session, request, chosen)?;
+                session.stop();
+                // Opened after the ports of what played before are closed.
+                let ports = Ports::open(
+                    request.midi_input.as_deref(),
+                    request.midi_output.as_deref(),
+                );
+                let played = ports
+                    .and_then(|ports| session.play(settings, Box::new(StreamRequest::open), ports));
+                if played.is_err() {
+                    // The tools that work on a chain that does not play find it as before.
+                    let _ = session.rest();
+                }
+                wakes = Some(played?);
+            }
+        }
+        Ok((wakes, playing(session, handle)?))
+    })?;
+    if let Some(wakes) = started {
+        let shared = Arc::downgrade(shared);
+        std::thread::spawn(move || {
+            look_after(&wakes, |wake| {
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                if let Some(session) = lock(&shared).as_mut() {
+                    session.attend(wake);
+                }
+            });
+        });
+    }
+    Ok(playing)
+}
+
+/// Calls `attend` for each of `wakes` and once a second, until the player that sends them is gone.
+fn look_after(wakes: &Receiver<Wake>, attend: impl Fn(Option<Wake>)) {
+    const SECOND: Duration = Duration::from_secs(1);
+    let mut check = Instant::now() + SECOND;
+    while let Ok(wake) = wait(wakes, check) {
+        if wake.is_none() {
+            check = Instant::now() + SECOND;
+        }
+        attend(wake);
+    }
+}
+
+fn settings(
+    session: &Session,
+    request: &PlayRequest,
+    chosen: Option<Choice>,
+) -> Result<Settings, ToolError> {
+    let quantum = request.quantum.unwrap_or(256);
+    if !(1..=MAX_QUANTUM).contains(&quantum) {
+        return Err(ToolError::message(format!(
+            "`quantum` must be from 1 to {MAX_QUANTUM}"
+        )));
+    }
+    let instrument = (session.classes.first()).is_some_and(|class| class.kind == "instrument");
+    let mut transport = Transport::new(0, true);
+    transport.tempo = Some(120.0);
+    transport.time_signature = Some(plughost::TimeSignature::new(4, 4));
+    transport.beat_position = Some(0.0);
+    transport.bar_position = Some(plughost::BarPosition::new(0.0, 0));
+    Ok(Settings {
+        output: devices::choice(request.output_device.as_deref(), false)?,
+        input: Some(devices::choice(request.input_device.as_deref(), true)?),
+        quantum: quantum as usize,
+        layout: session.layout.clone(),
+        source: chosen.unwrap_or(match (instrument, &request.midi_input) {
+            (false, _) => Choice::Tone,
+            (true, None) => Choice::Note,
+            (true, Some(_)) => Choice::Silence,
+        }),
+        midi_learn: false,
+        mpe: false,
+        transport,
+    })
+}
+
+fn playing(session: &mut Session, handle: u64) -> Result<Playing, ToolError> {
+    let ended = session.ended();
+    let (generation, watch) = (session.generation, session.watches());
+    let state_files = (0..session.classes.len())
+        .map(|slot| state_file(handle, slot).display().to_string())
+        .collect();
+    let status = session.chain.realtime_status();
+    let player = session.player.as_mut().ok_or_else(not_playing)?;
+    let measurements = status
+        .filter(|_| !ended)
+        .map(|status| player.measure.summary(&session.chain, &status));
+    let latency = |direction: Option<plughost_device::audio::ChannelFormat>| {
+        direction.map_or(0, |direction| direction.latency)
+    };
+    let mut playing = Playing {
+        handle,
+        playing: player.playing() && !ended,
+        generation,
+        watch,
+        output_device: devices::name(&player.settings.output, false),
+        input_device: (player.settings.input.as_ref())
+            .filter(|_| player.settings.source == Choice::Input)
+            .and_then(|input| devices::name(input, true)),
+        sample_rate: player.shape.sample_rate,
+        quantum: player.shape.quantum,
+        device_frames: player.format.frames.max(),
+        latency: player.latency,
+        device_latency: latency(player.format.input)
+            + latency(player.format.output)
+            + player.blocks,
+        position: player.position(),
+        measurements,
+        recoveries: 0,
+        xruns: 0,
+        device_errors: Vec::new(),
+        device_stopped: None,
+        recovery_failed: None,
+        notes: Vec::new(),
+        reloads: session.reloads.clone(),
+        state_files,
+    };
+    playing.tell(player.history.clone());
+    Ok(playing)
+}
+
+impl Playing {
+    fn tell(&mut self, history: History) {
+        self.recoveries = history.recoveries;
+        self.xruns = history.xruns;
+        self.device_errors = history.device_errors;
+        self.device_stopped = history.device_stopped;
+        self.recovery_failed = history.recovery_failed;
+        self.notes = history.notes;
+        self.notes.extend(history.dropped);
+    }
+}
+
+/// The file the state of a handle's slot is saved to when the client leaves while it plays.
+fn state_file(handle: u64, slot: usize) -> PathBuf {
+    let name = format!(
+        "plughost-mcp-{}-{handle}-{slot}.plughost-state",
+        std::process::id()
+    );
+    std::env::temp_dir().join(name)
+}
+
+/// Saves the states of the chains that play, as the client left, and closes every chain no call is
+/// working on.
+fn end(sessions: &Mutex<Sessions>) {
+    let open = std::mem::take(&mut lock(sessions).open);
+    for (handle, shared) in open {
+        let Ok(mut session) = shared.try_lock() else {
+            continue;
+        };
+        let Some(mut session) = session.take() else {
+            continue;
+        };
+        if session.player.is_none() {
+            continue;
+        }
+        // A helper that failed leaves the state it last kept.
+        let _ = session.keep();
+        for (slot, kept) in session.snapshot.slots.iter().enumerate() {
+            let _ = state::write(kept.state.as_ref(), &state_file(handle, slot));
+        }
     }
 }
 
@@ -728,19 +1198,29 @@ fn open(
 fn session(helper: &Path, arguments: Vec<String>) -> Result<Session, ToolError> {
     let arguments =
         OpenArguments::try_parse_from(arguments).map_err(|error| arguments_error(&error))?;
-    let found = arguments.plugin.find(helper, None)?;
+    let mut found = arguments.plugin.find(helper, None)?;
     let classes = found.classes().to_vec();
+    let plugins = found.plugins();
+    let copies = (arguments.copy)
+        .then(|| Copies::new(&plugins))
+        .transpose()
+        .map_err(|error| ToolError::new("could not copy the bundle", &error))?;
+    if let Some(copies) = &copies {
+        found = found.with_bundles(&copies.plugins);
+    }
     let mut opened = found.open(helper, None, &[])?;
-    opened.prepare(RATE)?;
-    let snapshot = opened
-        .chain
-        .snapshot()
-        .map_err(|error| ToolError::new(CHAIN, &error))?;
-    Ok(Session {
-        chain: opened.chain,
+    opened.prepare(open::RATE)?;
+    let layout = opened.layout().cloned();
+    let mut session = Session::new(
+        helper.to_owned(),
+        opened.chain,
         classes,
-        snapshot,
-    })
+        plugins,
+        copies,
+        Arc::new(|_| Ok(())),
+    )?;
+    session.layout = layout;
+    Ok(session)
 }
 
 /// Closes the handle's chain once the calls on it before have ended; later ones find it closed.
@@ -762,7 +1242,7 @@ impl ServerHandler for Server {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("plughost", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-            "Hosts VST3, CLAP and Audio Unit plugins: scan and list them, check, render, analyze and play them, and keep plugins or chain definitions open as handles to read and write their parameters, state and presets and to open or picture their editors. Each result is the JSON the command line prints with --json.",
+            "Hosts VST3, CLAP and Audio Unit plugins: scan and list them, check, render, analyze and play them, and keep plugins or chain definitions open as handles to read and write their parameters, state and presets and to open or picture their editors, to play them through an audio device while doing so, listen to what plays, and reload a plugin that was built again without a gap. Each result is the JSON the command line prints with --json.",
         )
     }
 }

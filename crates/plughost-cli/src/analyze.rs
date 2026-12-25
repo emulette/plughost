@@ -201,15 +201,28 @@ fn read(path: &Path) -> Result<Audio, ToolError> {
     })
 }
 
-/// Measures `audio`. Channels past the sixth, which EBU R 128 does not place, count as surround
+/// How loud a stretch of audio is.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub(crate) struct Levels {
+    /// The integrated loudness (EBU R 128) in LUFS; null for audio with no part above the absolute
+    /// gate, as silence and audio shorter than 400 ms.
+    pub loudness: Option<f64>,
+    /// The true peak in dBTP; null for silence.
+    pub true_peak: Option<f64>,
+    /// The highest sample in dBFS; null for silence.
+    pub sample_peak: Option<f64>,
+}
+
+/// Measures planar `channels` at `sample_rate`. Channels past the sixth, which EBU R 128 does not place, count as surround
 /// channels, as the back and side channels of 7.1 are.
-fn measure(audio: &Audio) -> Result<Measured, ToolError> {
+pub(crate) fn levels(channels: &[Vec<f32>], sample_rate: u32) -> Result<Levels, ToolError> {
     let loudness_error = |error: ebur128::Error| {
         ToolError::new("could not measure the loudness or the true peak", &error)
     };
-    let count = audio.channels.len() as u32;
-    let mut meter = EbuR128::new(count, audio.sample_rate, Mode::I | Mode::TRUE_PEAK)
-        .map_err(loudness_error)?;
+    let count = channels.len() as u32;
+    let mut meter =
+        EbuR128::new(count, sample_rate, Mode::I | Mode::TRUE_PEAK).map_err(loudness_error)?;
     for channel in 6..count {
         let surround = if channel % 2 == 0 {
             Channel::LeftSurround
@@ -220,7 +233,7 @@ fn measure(audio: &Audio) -> Result<Measured, ToolError> {
             .set_channel(channel, surround)
             .map_err(loudness_error)?;
     }
-    let planar: Vec<&[f32]> = audio.channels.iter().map(Vec::as_slice).collect();
+    let planar: Vec<&[f32]> = channels.iter().map(Vec::as_slice).collect();
     meter
         .add_frames_planar_f32(&planar)
         .map_err(loudness_error)?;
@@ -229,14 +242,23 @@ fn measure(audio: &Audio) -> Result<Measured, ToolError> {
     for channel in 0..count {
         true_peak = true_peak.max(meter.true_peak(channel).map_err(loudness_error)?);
     }
+    Ok(Levels {
+        loudness: loudness.is_finite().then_some(loudness),
+        true_peak: decibels(true_peak),
+        sample_peak: decibels(peak(channels)),
+    })
+}
+
+fn measure(audio: &Audio) -> Result<Measured, ToolError> {
+    let levels = levels(&audio.channels, audio.sample_rate)?;
     Ok(Measured {
         path: audio.path.display().to_string(),
         sample_rate: audio.sample_rate,
         channels: audio.channels.len(),
         frames: audio.frames,
-        loudness: loudness.is_finite().then_some(loudness),
-        true_peak: decibels(true_peak),
-        sample_peak: decibels(peak(&audio.channels)),
+        loudness: levels.loudness,
+        true_peak: levels.true_peak,
+        sample_peak: levels.sample_peak,
     })
 }
 

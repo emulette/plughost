@@ -1,0 +1,227 @@
+//! `plughost devices`: lists the audio devices and the MIDI ports, and finds the device a command
+//! names.
+
+use std::fmt::Write as _;
+use std::io::Write;
+
+use plughost_device::audio::{self, DeviceChoice, DeviceId};
+use plughost_device::{input_ports, output_ports};
+use serde::Serialize;
+
+use crate::errors::{DEVICES, WRITE};
+use crate::json::{self, Output};
+use crate::{Exit, ToolError};
+
+/// The schema of `devices --json`'s output, counted apart from the other commands' schemas, and
+/// whether it keeps to it.
+pub(crate) const OUTPUT: Output = Output {
+    schema: 1,
+    stable: false,
+};
+
+#[derive(clap::Args)]
+pub(crate) struct Arguments {
+    /// Print the devices as JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// The devices of the system.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub(crate) struct Listing {
+    /// The audio devices, in the system's order.
+    audio: Vec<Device>,
+    /// The MIDI input ports, by the names `run --midi-input` takes.
+    midi_inputs: Vec<String>,
+    /// The MIDI output ports, by the names `run --midi-output` takes.
+    midi_outputs: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+struct Device {
+    /// What names the device from one run to the next.
+    id: String,
+    /// The name the system shows people, which several devices may share.
+    name: String,
+    /// Input channels; 0 for a device that only plays.
+    inputs: usize,
+    /// Output channels; 0 for a device that only records.
+    outputs: usize,
+    /// The rate the device is set to, in Hz.
+    sample_rate: f64,
+    /// Whether it is the system's default input.
+    default_input: bool,
+    /// Whether it is the system's default output.
+    default_output: bool,
+}
+
+/// The devices there are now.
+pub(crate) fn listing() -> Result<Listing, ToolError> {
+    let ports = |ports: Result<Vec<String>, _>| {
+        ports.map_err(|error| ToolError::new("could not list the MIDI ports", &error))
+    };
+    Ok(Listing {
+        audio: devices()?,
+        midi_inputs: ports(input_ports())?,
+        midi_outputs: ports(output_ports())?,
+    })
+}
+
+fn devices() -> Result<Vec<Device>, ToolError> {
+    let devices = audio::devices().map_err(|error| ToolError::new(DEVICES, &error))?;
+    Ok((devices.into_iter())
+        .map(|device| Device {
+            id: device.id.to_string(),
+            name: device.name,
+            inputs: device.inputs,
+            outputs: device.outputs,
+            sample_rate: device.sample_rate,
+            default_input: device.default_input,
+            default_output: device.default_output,
+        })
+        .collect())
+}
+
+pub(crate) fn list(arguments: &Arguments, out: &mut dyn Write) -> Result<Exit, ToolError> {
+    let listing = listing()?;
+    let written = if arguments.json {
+        json::write(OUTPUT, &listing, out)
+    } else {
+        write!(out, "{}", listing.text())
+    };
+    written.map_err(|error| ToolError::new(WRITE, &error))?;
+    Ok(Exit::Passed)
+}
+
+impl Listing {
+    fn text(&self) -> String {
+        let mut text = String::new();
+        for device in &self.audio {
+            let defaults = match (device.default_input, device.default_output) {
+                (true, true) => ", default input and output",
+                (true, false) => ", default input",
+                (false, true) => ", default output",
+                (false, false) => "",
+            };
+            let _ = writeln!(
+                text,
+                "{} | {} in, {} out at {} Hz{defaults} | {}",
+                device.name, device.inputs, device.outputs, device.sample_rate, device.id
+            );
+        }
+        if self.audio.is_empty() {
+            text.push_str("no audio devices\n");
+        }
+        for (direction, ports) in [("input", &self.midi_inputs), ("output", &self.midi_outputs)] {
+            for port in ports {
+                let _ = writeln!(text, "MIDI {direction} {port:?}");
+            }
+        }
+        text
+    }
+}
+
+/// The name of the system's default device where a command takes a device's.
+const DEFAULT: &str = "default";
+
+/// The device `name` names, by its ID or its name, among those that have the direction; the
+/// system's default without one or as `default`.
+pub(crate) fn choice(name: Option<&str>, input: bool) -> Result<DeviceChoice, ToolError> {
+    match name {
+        Some(name) if name != DEFAULT => find(&devices()?, name, input),
+        _ => Ok(DeviceChoice::Default),
+    }
+}
+
+/// The name people know the device of `choice` by, while it is there.
+pub(crate) fn name(choice: &DeviceChoice, input: bool) -> Option<String> {
+    let is = |device: &Device| match choice {
+        DeviceChoice::Id(id) => device.id == id.as_str(),
+        _ if input => device.default_input,
+        _ => device.default_output,
+    };
+    (devices().ok()?.into_iter())
+        .find(is)
+        .map(|device| device.name)
+}
+
+fn find(devices: &[Device], name: &str, input: bool) -> Result<DeviceChoice, ToolError> {
+    let direction = if input { "input" } else { "output" };
+    let there: Vec<&Device> = (devices.iter())
+        .filter(|device| {
+            let channels = if input { device.inputs } else { device.outputs };
+            channels > 0
+        })
+        .collect();
+    let listed = |devices: &[&Device]| {
+        (devices.iter())
+            .map(|device| format!("{:?} ({})", device.name, device.id))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let with = |is: &dyn Fn(&Device) -> bool| -> Vec<&Device> {
+        there.iter().copied().filter(|device| is(device)).collect()
+    };
+    let mut found = with(&|device| device.id == name);
+    if found.is_empty() {
+        found = with(&|device| device.name == name);
+    }
+    Err(ToolError::message(match found.as_slice() {
+        [device] => return Ok(DeviceChoice::Id(DeviceId::new(&device.id))),
+        [] if there.is_empty() => {
+            format!("no {direction} device is named {name:?}; there are none")
+        }
+        [] => format!(
+            "no {direction} device is named {name:?}; the devices are {}",
+            listed(&there)
+        ),
+        several => format!(
+            "several {direction} devices are named {name:?}; give the ID of one: {}",
+            listed(several)
+        ),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn device(id: &str, name: &str, inputs: usize, outputs: usize) -> Device {
+        Device {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            inputs,
+            outputs,
+            sample_rate: 48_000.0,
+            default_input: false,
+            default_output: false,
+        }
+    }
+
+    #[test]
+    fn a_device_is_found_by_its_id_or_by_a_name_it_alone_has_in_the_direction() {
+        let devices = [
+            device("a", "Interface", 2, 2),
+            device("b", "Headset", 1, 0),
+            device("c", "Headset", 0, 2),
+            device("d", "Speakers", 0, 2),
+            device("e", "Speakers", 0, 2),
+        ];
+        let id = |id: &str| DeviceChoice::Id(DeviceId::new(id));
+        for (name, input, found) in [
+            ("Interface", true, Some("a")),
+            ("a", false, Some("a")),
+            ("Headset", true, Some("b")),
+            ("Headset", false, Some("c")),
+            ("e", false, Some("e")),
+            ("Speakers", false, None),
+            ("b", false, None),
+            ("Missing", true, None),
+        ] {
+            let choice = find(&devices, name, input).ok();
+            assert_eq!(choice, found.map(id), "{name}, input {input}");
+        }
+    }
+}

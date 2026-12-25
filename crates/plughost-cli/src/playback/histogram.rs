@@ -13,13 +13,13 @@ const STEP_BITS: u32 = STEPS.trailing_zeros();
 const BUCKETS: usize = ((u64::BITS - STEP_BITS - 1) as usize + 2) * STEPS as usize;
 
 /// The counts of the times in each bucket.
-pub(super) struct Histogram {
+pub(crate) struct Histogram {
     counts: Box<[AtomicU64]>,
 }
 
 /// The counts of a [`Histogram`] at one moment.
 #[derive(Clone)]
-pub(super) struct Counts(Vec<u64>);
+pub(crate) struct Counts(Vec<u64>);
 
 impl Histogram {
     pub(super) fn new() -> Histogram {

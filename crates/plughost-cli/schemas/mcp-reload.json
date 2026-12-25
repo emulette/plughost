@@ -1,0 +1,172 @@
+{
+  "$defs": {
+    "Class": {
+      "description": "A class a command ran, as each command's JSON output names it.",
+      "properties": {
+        "format": {
+          "description": "`\"vst3\"`, `\"clap\"` or `\"audio-unit\"`.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The class ID.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "`\"effect\"`, `\"instrument\"`, `\"midi-effect\"` (a CLAP `note-effect` without `audio-effect`,\nor an Audio Unit MIDI processor, `aumi`) or `\"music-effect\"` (a CLAP `audio-effect` that\nis also a `note-effect`, or an Audio Unit music effect, `aumf`); a VST3 MIDI effect is an\n`\"effect\"`.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "replaces": {
+          "description": "The class IDs of the classes this one replaces, which a VST3 class lists in its module\ninfo or its factory's compatibility class (`Compatibility`), naming earlier VST3 classes\nand VST2 plugins by their VST3 class IDs; empty for other classes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "format",
+        "name",
+        "vendor",
+        "version",
+        "kind",
+        "replaces"
+      ],
+      "type": "object"
+    },
+    "Error": {
+      "properties": {
+        "message": {
+          "description": "The text standard error shows too, for people: any release may word it differently.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "SwapResult": {
+      "description": "How a reload ended.",
+      "oneOf": [
+        {
+          "const": "swapped",
+          "description": "The new build took the place of the old one.",
+          "type": "string"
+        },
+        {
+          "const": "not_opened",
+          "description": "The new build did not open, or not in the layout that plays.",
+          "type": "string"
+        },
+        {
+          "const": "state_refused",
+          "description": "The new build opened, but not with the old one's state.",
+          "type": "string"
+        },
+        {
+          "const": "crashed",
+          "description": "The new build's helper crashed or hung.",
+          "type": "string"
+        },
+        {
+          "const": "not_played",
+          "description": "The new build opened, but no audio of its own came in time.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "description": "The result of `reload`.",
+      "properties": {
+        "from": {
+          "description": "The frame, counted from the start of playing, from which the build plays alone; absent when\nnothing plays.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "generation": {
+          "description": "The build that now plays, counted from 1, the one opened first.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "handle": {
+          "description": "The handle",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "description": "Why the build did not take over, as a text for people.",
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/SwapResult",
+          "description": "How the reload ended; after any but `swapped`, the build before plays on."
+        },
+        "schema": {
+          "const": 1,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
+        },
+        "slots": {
+          "description": "The class of each slot of the chain that is now open",
+          "items": {
+            "$ref": "#/$defs/Class"
+          },
+          "type": "array"
+        },
+        "stable": {
+          "const": false,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "handle",
+        "slots",
+        "generation",
+        "result"
+      ],
+      "title": "ReloadedHandle",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/Error",
+          "description": "What kept the command from running."
+        },
+        "schema": {
+          "const": 1,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
+        },
+        "stable": {
+          "const": false,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "error"
+      ],
+      "title": "Failure",
+      "type": "object"
+    }
+  ],
+  "title": "plughost mcp: reload"
+}

@@ -11,15 +11,18 @@ use std::process::ExitCode;
 use std::sync::mpsc::{self, SyncSender};
 use std::time::{Duration, Instant};
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use plughost::{
     BlockContext, Chain, Error, Event, Events, FallbackReason, Layout, PluginFormat, PluginId,
     PluginKind, PluginRef, RealtimeConfig, RealtimeEndpoint, RealtimeOutput, Scanner, SpawnOptions,
 };
+use plughost_device::audio::{
+    AudioBlock, AudioCallback, BufferFrames, DeviceChoice, FixedQuantum, StreamRequest,
+};
 
 const USAGE: &str = "usage: realtime <helper executable> <bundle.vst3 | bundle.clap | Audio Unit class ID> [class index] [seconds] [quantum]";
 const NO_CLASS: &str = "no plugin class found for that bundle and index or class ID";
-const NO_DEVICE: &str = "no default output device with f32 samples";
+/// The most quanta of latency an endpoint takes, and so the most a device's call may hold.
+const MOST_QUANTA: usize = 3;
 /// The tone effects hear, and the instruments' note.
 const PITCH: f64 = 220.0;
 const KEY: u8 = 57;
@@ -68,17 +71,12 @@ fn find(helper: &Path, target: &Path, index: usize) -> Result<Option<(PluginRef,
     Ok(found)
 }
 
-/// The audio callback's state, all reserved before the stream starts: the endpoint, the
-/// quantum it played last, and the input it is fed.
+/// The audio callback's state, all reserved before the stream starts. It is called with blocks of
+/// one quantum.
 struct Callback {
     endpoint: RealtimeEndpoint,
-    /// Frames per quantum: each endpoint call processes one.
-    quantum: usize,
     instrument: bool,
-    rate: f64,
     output: [Vec<f32>; 2],
-    /// Frames of `output` already given to the device.
-    played: usize,
     tone: [Vec<f32>; 2],
     /// Quanta processed, which time the tone and the notes.
     quanta: u64,
@@ -91,34 +89,18 @@ struct Callback {
     asking: bool,
 }
 
-impl Callback {
-    /// Fills an interleaved device buffer of `channels` channels.
-    fn fill(&mut self, data: &mut [f32], channels: usize) {
-        for frame in data.chunks_mut(channels) {
-            if self.played == self.quantum {
-                self.next();
-            }
-            for (channel, sample) in frame.iter_mut().enumerate() {
-                *sample = self
-                    .output
-                    .get(channel)
-                    .map_or(0.0, |output| output[self.played]);
-            }
-            self.played += 1;
-        }
-    }
-
-    /// Processes the next quantum.
-    fn next(&mut self) {
-        let start = self.quanta * self.quantum as u64;
+impl AudioCallback for Callback {
+    fn process(&mut self, block: &mut AudioBlock<'_>) {
+        let (quantum, rate) = (block.frames(), block.sample_rate());
+        let start = self.quanta * quantum as u64;
         for (frame, sample) in self.tone[0].iter_mut().enumerate() {
-            let time = (start + frame as u64) as f64 / self.rate;
+            let time = (start + frame as u64) as f64 / rate;
             *sample = 0.1 * (time * PITCH * std::f64::consts::TAU).sin() as f32;
         }
         let [left_tone, right_tone] = &mut self.tone;
         right_tone.copy_from_slice(left_tone);
         // Instruments play the note for one second of every two.
-        let second = (self.rate / self.quantum as f64) as u64;
+        let second = ((rate / quantum as f64) as u64).max(1);
         self.notes.clear();
         let note = match self.quanta % (2 * second) {
             0 if self.instrument => Some(Event::note_on(0, 0, KEY, 100)),
@@ -132,17 +114,18 @@ impl Callback {
         let input = if self.instrument { &[][..] } else { &input[..] };
         let [left, right] = &mut self.output;
         let played = self.endpoint.process_audio_f32(
-            &BlockContext::new(self.quantum),
+            &BlockContext::new(quantum),
             input,
             &mut [left, right],
             &[],
             &self.notes,
             &mut self.produced,
         );
-        // Invalid buffers leave the output as it was; play silence instead.
-        if played.is_err() {
-            left.fill(0.0);
-            right.fill(0.0);
+        // The device's output is silent until written, so invalid buffers play silence.
+        if let Some(output) = block.output().filter(|_| played.is_ok()) {
+            for (channel, samples) in output.channels_mut().zip(&self.output) {
+                channel.copy_from_slice(samples);
+            }
         }
         // The endpoint plays its fallback until it is resynchronized. The control thread is woken
         // once for it, through a channel the audio thread never waits on; when that is full, the
@@ -153,7 +136,6 @@ impl Callback {
         }
         self.asking = asking;
         self.quanta += 1;
-        self.played = 0;
     }
 }
 
@@ -168,24 +150,26 @@ fn run(
         out!("{NO_CLASS}");
         return Ok(false);
     };
-    let device = cpal::default_host().default_output_device();
-    let Some((device, device_config)) = device.and_then(|device| {
-        let config = device.default_output_config().ok()?;
-        (config.sample_format() == cpal::SampleFormat::F32).then_some((device, config))
-    }) else {
-        out!("{NO_DEVICE}");
-        return Ok(false);
+    // Opening the device tells what it runs at, which the chain is prepared for.
+    let opened = match StreamRequest::output(DeviceChoice::Default)
+        .with_frames(quantum)
+        .open()
+    {
+        Ok(opened) => opened,
+        Err(error) => {
+            out!("device: {error}");
+            return Ok(false);
+        }
     };
-    let rate = f64::from(device_config.sample_rate());
-    let channels = usize::from(device_config.channels());
-    let mut stream_config = device_config.config();
-    let mut quantum = quantum;
-    // The device calls back with sizes in this range only; WASAPI's shared mode has one, its
-    // period.
-    if let cpal::SupportedBufferSize::Range { min, max } = *device_config.buffer_size() {
-        quantum = quantum.clamp(min as usize, max as usize);
-        stream_config.buffer_size = cpal::BufferSize::Fixed(quantum as u32);
-    }
+    let format = *opened.format();
+    let rate = format.sample_rate;
+    // A device whose calls are all alike is played a quantum a call. A call that holds several needs
+    // as many quanta of latency.
+    let quantum = match format.frames {
+        BufferFrames::Fixed(frames) => frames,
+        frames => quantum.max(frames.max().div_ceil(MOST_QUANTA)),
+    };
+    let quanta = format.frames.quanta(quantum);
 
     let mut chain = Chain::spawn(helper, &[plugin.into()], &SpawnOptions::default())?;
     let input = if instrument {
@@ -196,20 +180,15 @@ fn run(
     let mut config = chain.main_bus_config(rate, quantum, input, &[Layout::Stereo])?;
     config.mode = plughost::ProcessMode::Realtime;
     chain.prepare_audio(&config)?;
-    let endpoint = chain.realtime_endpoint(&RealtimeConfig::new(quantum))?;
+    let endpoint = chain.realtime_endpoint(&RealtimeConfig::new(quantum).with_latency(quanta))?;
     let latency = chain.start_realtime()?;
-    out!(
-        "playing at {rate} Hz in quanta of {quantum} frames, latency {latency} frames plus up to {quantum} for the device's callback size"
-    );
+    out!("playing at {rate} Hz in quanta of {quantum} frames, latency {latency} frames");
 
     let (resync, resyncs) = mpsc::sync_channel(1);
-    let mut callback = Callback {
+    let callback = Callback {
         endpoint,
-        quantum,
         instrument,
-        rate,
         output: [vec![0.0; quantum], vec![0.0; quantum]],
-        played: quantum,
         tone: [vec![0.0; quantum], vec![0.0; quantum]],
         quanta: 0,
         notes: Events::for_block(),
@@ -217,14 +196,10 @@ fn run(
         resync,
         asking: false,
     };
-    let stream = device
-        .build_output_stream::<f32, _, _>(
-            stream_config,
-            move |data, _| callback.fill(data, channels),
-            |error| out!("device: {error}"),
-            None,
-        )
-        .and_then(|stream| stream.play().map(|()| stream));
+    let stream = match FixedQuantum::new(quantum, &format, callback) {
+        Ok(blocks) => opened.start(blocks).map_err(|error| describe(&error)),
+        Err(error) => Err(describe(&error)),
+    };
     let stream = match stream {
         Ok(stream) => stream,
         Err(error) => {
@@ -306,8 +281,8 @@ fn run(
             }
         }
     }
-    // The stream owns the endpoint; dropping it stops the callbacks before the chain stops.
-    drop(stream);
+    // The callback, and the endpoint in it, comes back from the stream, which calls it no more.
+    drop(stream.stop());
     chain.stop_realtime()?;
     Ok(true)
 }

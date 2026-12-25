@@ -69,61 +69,73 @@ pub(crate) struct Opened {
 }
 
 impl Opened {
-    /// Prepares the chain offline at `sample_rate` for blocks of up to [`BLOCK`] frames, in the
-    /// definition's layout, or else with each slot's main buses as its plugin declares them:
-    /// a slot gives its main output when the next slot takes a main input, or it is the last.
-    /// Unlike `check`, which tries a plugin without a main bus as stereo, a slot without one
-    /// takes or gives no audio here, so that a MIDI effect passes its events on in a chain.
-    /// Returns the layout.
-    pub(crate) fn prepare(&mut self, sample_rate: f64) -> Result<ChainLayout, ToolError> {
-        let chain_error = |error: plughost::Error| ToolError::new(CHAIN, &error);
-        let layout = match self
-            .definition
-            .as_ref()
-            .and_then(|definition| definition.chain.layout.clone())
-        {
-            Some(layout) => layout,
-            None => {
-                let slots = self.chain.plugins().len();
-                let mut mains = Vec::with_capacity(slots);
-                for slot in 0..slots {
-                    let instrument = self.chain.plugins()[slot].kind == PluginKind::Instrument;
-                    let buses = self.chain.audio_buses(slot).map_err(chain_error)?;
-                    let main = |direction| {
-                        buses
-                            .iter()
-                            .find(|bus| {
-                                bus.direction == direction && bus.role == AudioBusRole::Main
-                            })
-                            .map(|bus| bus.layout.unwrap_or(Layout::Stereo))
-                    };
-                    let input = main(AudioDirection::Input).filter(|_| !instrument);
-                    mains.push((input, main(AudioDirection::Output)));
-                }
-                let mut layout = ChainLayout::uniform(
-                    mains
-                        .first()
-                        .and_then(|(input, _)| *input)
-                        .unwrap_or(Layout::None),
-                    0,
-                );
-                layout.outputs = (0..slots)
-                    .map(|slot| {
-                        let taken = mains.get(slot + 1).is_none_or(|(input, _)| input.is_some());
-                        mains[slot].1.filter(|_| taken).unwrap_or(Layout::None)
-                    })
-                    .collect();
-                layout
-            }
-        };
-        let mut config = self
-            .chain
-            .main_bus_config(sample_rate, BLOCK, layout.input, &layout.outputs)
-            .map_err(chain_error)?;
-        config.mode = ProcessMode::Offline;
-        self.chain.prepare_audio(&config).map_err(chain_error)?;
-        Ok(layout)
+    /// The layout of the definition the plugin is a slot of.
+    pub(crate) fn layout(&self) -> Option<&ChainLayout> {
+        self.definition.as_ref()?.chain.layout.as_ref()
     }
+
+    /// Prepares the chain offline at `sample_rate` ([`prepare`]) in the definition's layout, or
+    /// else its plugins' own, and returns the layout.
+    pub(crate) fn prepare(&mut self, sample_rate: f64) -> Result<ChainLayout, ToolError> {
+        let layout = self.layout().cloned();
+        prepare(&mut self.chain, sample_rate, layout.as_ref())
+            .map_err(|error| ToolError::new(CHAIN, &error))
+    }
+}
+
+/// The rate a chain that plays nothing is kept prepared at.
+pub(crate) const RATE: f64 = 48_000.0;
+
+/// Prepares `chain` offline at `sample_rate` for blocks of up to [`BLOCK`] frames in `layout`, or
+/// else in [`main_layout`], and returns the layout.
+pub(crate) fn prepare(
+    chain: &mut Chain,
+    sample_rate: f64,
+    layout: Option<&ChainLayout>,
+) -> Result<ChainLayout, plughost::Error> {
+    let layout = match layout {
+        Some(layout) => layout.clone(),
+        None => main_layout(chain)?,
+    };
+    let mut config = chain.main_bus_config(sample_rate, BLOCK, layout.input, &layout.outputs)?;
+    config.mode = ProcessMode::Offline;
+    chain.prepare_audio(&config)?;
+    Ok(layout)
+}
+
+/// The layout of each slot's main buses as its plugin declares them: a slot gives its main output
+/// when the next slot takes a main input, or it is the last. Unlike `check`, which tries a plugin
+/// without a main bus as stereo, a slot without one takes or gives no audio here, so that a MIDI
+/// effect passes its events on in a chain.
+pub(crate) fn main_layout(chain: &mut Chain) -> Result<ChainLayout, plughost::Error> {
+    let slots = chain.plugins().len();
+    let mut mains = Vec::with_capacity(slots);
+    for slot in 0..slots {
+        let instrument = chain.plugins()[slot].kind == PluginKind::Instrument;
+        let buses = chain.audio_buses(slot)?;
+        let main = |direction| {
+            buses
+                .iter()
+                .find(|bus| bus.direction == direction && bus.role == AudioBusRole::Main)
+                .map(|bus| bus.layout.unwrap_or(Layout::Stereo))
+        };
+        let input = main(AudioDirection::Input).filter(|_| !instrument);
+        mains.push((input, main(AudioDirection::Output)));
+    }
+    let mut layout = ChainLayout::uniform(
+        mains
+            .first()
+            .and_then(|(input, _)| *input)
+            .unwrap_or(Layout::None),
+        0,
+    );
+    layout.outputs = (0..slots)
+        .map(|slot| {
+            let taken = mains.get(slot + 1).is_none_or(|(input, _)| input.is_some());
+            mains[slot].1.filter(|_| taken).unwrap_or(Layout::None)
+        })
+        .collect();
+    Ok(layout)
 }
 
 /// The plugin a target or a chain definition names, and the definition that opens it.
@@ -140,6 +152,23 @@ pub(crate) struct Found {
 impl Found {
     pub(crate) fn plugin(&self) -> &PluginRef {
         &self.plugin
+    }
+
+    /// The plugin of each slot of the chain that opens.
+    pub(crate) fn plugins(&self) -> Vec<PluginRef> {
+        match &self.definition {
+            Some(definition) => (definition.chain.slots.iter())
+                .filter_map(|slot| (self.resolve.iter()).find(|plugin| *plugin.id() == slot.plugin))
+                .cloned()
+                .collect(),
+            None => vec![self.plugin.clone()],
+        }
+    }
+
+    /// Opens the slots' plugins from `plugins`, those of [`Found::plugins`] in other bundles.
+    pub(crate) fn with_bundles(mut self, plugins: &[PluginRef]) -> Found {
+        self.resolve = plugins.to_vec();
+        self
     }
 
     /// The class of each slot of the chain that opens.

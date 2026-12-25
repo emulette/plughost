@@ -1,0 +1,155 @@
+{
+  "$defs": {
+    "Error": {
+      "properties": {
+        "message": {
+          "description": "The text standard error shows too, for people: any release may word it differently.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "Levels": {
+      "description": "How loud a stretch of audio is.",
+      "properties": {
+        "loudness": {
+          "description": "The integrated loudness (EBU R 128) in LUFS; null for audio with no part above the absolute\ngate, as silence and audio shorter than 400 ms.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sample_peak": {
+          "description": "The highest sample in dBFS; null for silence.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "true_peak": {
+          "description": "The true peak in dBTP; null for silence.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "loudness",
+        "true_peak",
+        "sample_peak"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "description": "What played last.",
+      "properties": {
+        "from": {
+          "description": "The first frame, counted from the start of playing.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "generation": {
+          "description": "The build that played, as `play` counts them. No frames of another are in it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "handle": {
+          "description": "The handle",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "input": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Levels"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The chain's input; null for a chain that takes none."
+        },
+        "output": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Levels"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The chain's output; null for a chain that gives none."
+        },
+        "sample_rate": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schema": {
+          "const": 1,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
+        },
+        "stable": {
+          "const": false,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
+        },
+        "to": {
+          "description": "The frame after the last.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "handle",
+        "generation",
+        "sample_rate",
+        "from",
+        "to",
+        "input",
+        "output"
+      ],
+      "title": "Listened",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/Error",
+          "description": "What kept the command from running."
+        },
+        "schema": {
+          "const": 1,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
+        },
+        "stable": {
+          "const": false,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "error"
+      ],
+      "title": "Failure",
+      "type": "object"
+    }
+  ],
+  "title": "plughost mcp: listen"
+}

@@ -13,5 +13,10 @@ pub(crate) fn copy(source: &Path, destination: &Path) {
         }
     } else {
         std::fs::copy(source, destination).unwrap();
+        // The system may give a copy the time of its source, where a build has its own.
+        let file = std::fs::File::options().write(true).open(destination);
+        file.unwrap()
+            .set_modified(std::time::SystemTime::now())
+            .unwrap();
     }
 }

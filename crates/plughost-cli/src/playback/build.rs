@@ -1,0 +1,225 @@
+//! The bundles a chain plays: copies of them, so that a build may write over the ones it was
+//! opened from, and what tells that a build did.
+
+use std::collections::hash_map::DefaultHasher;
+use std::fs;
+use std::hash::{Hash, Hasher};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::SystemTime;
+
+use plughost::{PluginFormat, PluginRef};
+
+/// Copies of bundles, removed as it drops: drop it after the chain that has them open.
+pub(crate) struct Copies {
+    folder: PathBuf,
+    /// The slots' plugins, in the copies where they are in a bundle.
+    pub(crate) plugins: Vec<PluginRef>,
+    /// What the bundles were as they were copied.
+    pub(crate) print: Print,
+}
+
+impl Copies {
+    /// Copies the bundles `plugins` are in, each once.
+    pub(crate) fn new(plugins: &[PluginRef]) -> io::Result<Copies> {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let folder = std::env::temp_dir().join(format!(
+            "plughost-build-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        // One left by a process that was ended and had this one's ID is of no use to anyone.
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir(&folder)?;
+        let print = Print::of(plugins);
+        let mut copies = Copies {
+            folder,
+            plugins: Vec::with_capacity(plugins.len()),
+            print,
+        };
+        let mut copied: Vec<(&Path, PathBuf)> = Vec::new();
+        for plugin in plugins {
+            let Some(bundle) = plugin.bundle() else {
+                copies.plugins.push(plugin.clone());
+                continue;
+            };
+            let copy = match copied.iter().find(|(from, _)| *from == bundle) {
+                Some((_, copy)) => copy.clone(),
+                None => {
+                    let name = bundle.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+                    // In a folder of its own, for two bundles of one name.
+                    let folder = copies.folder.join(copied.len().to_string());
+                    fs::create_dir(&folder)?;
+                    let copy = folder.join(name);
+                    copy_all(bundle, &copy)?;
+                    copied.push((bundle, copy.clone()));
+                    copy
+                }
+            };
+            copies.plugins.push(moved(plugin, copy));
+        }
+        if Print::of(plugins) != copies.print {
+            return Err(io::Error::other("it changed while it was copied"));
+        }
+        Ok(copies)
+    }
+}
+
+impl Drop for Copies {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// `plugin`, in the bundle at `bundle`.
+fn moved(plugin: &PluginRef, bundle: PathBuf) -> PluginRef {
+    let class = plugin.id().class_id().as_str();
+    match plugin.id().format() {
+        PluginFormat::Vst3 => PluginRef::vst3(bundle, class),
+        PluginFormat::Clap => PluginRef::clap(bundle, class),
+        _ => PluginRef::audio_unit_bundle(bundle, class),
+    }
+}
+
+/// Copies a file, or a folder with all in it. Links stay links where the system has them, as the
+/// frameworks in a bundle are laid out with.
+fn copy_all(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    if fs::symlink_metadata(from)?.is_symlink() {
+        return std::os::unix::fs::symlink(fs::read_link(from)?, to);
+    }
+    if !fs::metadata(from)?.is_dir() {
+        return fs::copy(from, to).map(drop);
+    }
+    fs::create_dir(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        copy_all(&entry.path(), &to.join(entry.file_name()))?;
+    }
+    Ok(())
+}
+
+/// What tells one state of the bundles from another: their files' names, lengths and times.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Print(u64);
+
+impl Print {
+    pub(crate) fn of(plugins: &[PluginRef]) -> Print {
+        let mut hasher = DefaultHasher::new();
+        for bundle in plugins.iter().filter_map(PluginRef::bundle) {
+            print(bundle, &mut hasher);
+        }
+        Print(hasher.finish())
+    }
+}
+
+/// Adds what is at `path` to `hasher`; what is missing or cannot be read adds that it is.
+fn print(path: &Path, hasher: &mut DefaultHasher) {
+    path.hash(hasher);
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return hasher.write_u8(0);
+    };
+    let changed = metadata.modified().ok();
+    let since = changed.and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok());
+    if !metadata.is_dir() {
+        return (metadata.len(), since).hash(hasher);
+    }
+    let mut entries: Vec<PathBuf> = (fs::read_dir(path).into_iter().flatten())
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .collect();
+    entries.sort();
+    for entry in entries {
+        print(&entry, hasher);
+    }
+}
+
+/// Watches bundles for a build that changes them.
+pub(crate) struct Watch {
+    plugins: Vec<PluginRef>,
+    /// What they were when last taken.
+    taken: Print,
+    /// What they were at the last look.
+    seen: Print,
+}
+
+impl Watch {
+    /// Watches the bundles of `plugins`, last taken as `taken`.
+    pub(crate) fn new(plugins: &[PluginRef], taken: Print) -> Watch {
+        Watch {
+            plugins: plugins.to_vec(),
+            taken,
+            seen: taken,
+        }
+    }
+
+    /// The bundles were taken as `print`.
+    pub(crate) fn take(&mut self, print: Print) {
+        (self.taken, self.seen) = (print, print);
+    }
+
+    /// Whether a build is to be taken: the bundles are there, are not what was last taken, and have
+    /// not changed since the look before, as they do while a build writes them. Each is then taken
+    /// as given out.
+    pub(crate) fn look(&mut self) -> bool {
+        let now = Print::of(&self.plugins);
+        let settled = std::mem::replace(&mut self.seen, now) == now;
+        let there = (self.plugins.iter().filter_map(PluginRef::bundle)).all(Path::exists);
+        let changed = settled && there && now != self.taken;
+        if changed {
+            self.taken = now;
+        }
+        changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bundle(folder: &Path) -> PluginRef {
+        let inside = folder.join("a.clap/Contents");
+        fs::create_dir_all(&inside).unwrap();
+        fs::write(inside.join("code"), b"one").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("code", inside.join("link")).unwrap();
+        PluginRef::clap(folder.join("a.clap"), "class")
+    }
+
+    #[test]
+    fn copies_hold_what_the_bundle_was_and_go_as_they_drop() {
+        let folder = tempfile::tempdir().unwrap();
+        let plugin = bundle(folder.path());
+        let copies = Copies::new(&[plugin.clone(), plugin.clone()]).unwrap();
+        fs::remove_dir_all(plugin.bundle().unwrap()).unwrap();
+        let copy = copies.plugins[0].bundle().unwrap().to_owned();
+        assert_eq!(copies.plugins[1].bundle().unwrap(), copy);
+        assert_eq!(copies.plugins[0].id(), plugin.id());
+        assert_eq!(fs::read(copy.join("Contents/code")).unwrap(), b"one");
+        #[cfg(unix)]
+        assert!(copy.join("Contents/link").is_symlink());
+        drop(copies);
+        assert!(!copy.exists());
+    }
+
+    #[test]
+    fn a_build_is_taken_once_after_it_settled() {
+        let folder = tempfile::tempdir().unwrap();
+        let plugin = bundle(folder.path());
+        let code = plugin.bundle().unwrap().join("Contents/code");
+        let plugins = [plugin.clone()];
+        let mut watch = Watch::new(&plugins, Print::of(&plugins));
+        assert!(!watch.look());
+        // Being written: gone, then there and growing.
+        fs::remove_dir_all(plugin.bundle().unwrap()).unwrap();
+        assert!(!watch.look());
+        assert!(!watch.look());
+        bundle(folder.path());
+        fs::write(&code, b"two, longer").unwrap();
+        assert!(!watch.look());
+        fs::write(&code, b"two, longer still").unwrap();
+        assert!(!watch.look());
+        assert!(watch.look());
+        assert!(!watch.look());
+    }
+}

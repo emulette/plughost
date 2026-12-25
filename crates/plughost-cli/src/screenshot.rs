@@ -461,34 +461,58 @@ fn opened(helper: &Path, arguments: &Arguments) -> Result<crate::open::Opened, T
 /// Takes a picture of the editor of `slot` of `chain` and writes it to `png`. A closed editor
 /// opens without taking the focus, draws for `wait`, and closes after the picture; an open one is
 /// taken as it is.
-pub(crate) fn on_chain(
+fn on_chain(
     chain: &mut plughost::Chain,
     slot: usize,
     class: Class,
     png: Png,
     wait: Duration,
 ) -> Result<Taken, ToolError> {
-    let pictured = (|| {
-        let open = chain
-            .editor_open(slot)
-            .map_err(|error| ToolError::new(CHAIN, &error))?;
-        if open {
-            return picture(chain, slot);
-        }
+    let opened = show(chain, slot)?;
+    if opened {
+        let_draw(wait);
+    }
+    take(chain, slot, class, png, opened)
+}
+
+/// Opens the editor of `slot` of `chain`, without taking the focus, when it is closed, and says
+/// whether it did.
+pub(crate) fn show(chain: &mut plughost::Chain, slot: usize) -> Result<bool, ToolError> {
+    let open = chain
+        .editor_open(slot)
+        .map_err(|error| ToolError::new(CHAIN, &error))?;
+    if !open {
         chain
             .open_editor_without_focus(slot)
             .map_err(|error| ToolError::new(EDITOR, &error))?;
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the editor is given the time asked for to draw; nothing signals that it has"
-        )]
-        std::thread::sleep(wait);
-        let picture = picture(chain, slot);
+    }
+    Ok(!open)
+}
+
+/// Gives an editor that opened `wait` to draw.
+pub(crate) fn let_draw(wait: Duration) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the editor is given the time asked for to draw; nothing signals that it has"
+    )]
+    std::thread::sleep(wait);
+}
+
+/// Takes the picture of the open editor of `slot` and writes it to `png`; an editor that `opened`
+/// for it closes.
+pub(crate) fn take(
+    chain: &mut plughost::Chain,
+    slot: usize,
+    class: Class,
+    png: Png,
+    opened: bool,
+) -> Result<Taken, ToolError> {
+    let picture = picture(chain, slot);
+    if opened {
         // The picture stands without it: an editor that does not close here closes with the chain.
         let _ = chain.close_editor(slot);
-        picture
-    })();
-    let picture = pictured?;
+    }
+    let picture = picture?;
     let path = png.path.display().to_string();
     png.write(&picture)?;
     Ok(Taken {

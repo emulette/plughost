@@ -2,6 +2,7 @@
 //! command serving as its own helper. Build the test plugins with `scripts/build-test-plugins.sh`
 //! (`.ps1` on Windows) first.
 
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -245,6 +246,43 @@ mod output_device {
 
     /// A timed run with `--json` reads no input and prints one JSON object on standard output, with
     /// the lines for people on standard error.
+    #[test]
+    #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
+    fn a_watched_plugin_is_reloaded_at_a_line_and_after_a_build_until_enter() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = directory.path().join("delay.plughost-state");
+        let bundle = directory.path().join("plughost-test-delay.clap");
+        support::copy(&plugins().join("plughost-test-delay.clap"), &bundle);
+        let mut child = Command::new(env!("CARGO_BIN_EXE_plughost"))
+            .arg("run")
+            .arg(&bundle)
+            // The seconds end a run that does not say what is waited for.
+            .args(["--watch", "--no-editor", "--seconds", "60", "--state"])
+            .arg(&state)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut wait_for = |text: &str| {
+            let found = lines.any(|line| line.unwrap().contains(text));
+            assert!(found, "the run ended without {text:?}");
+        };
+        wait_for("playing at");
+        writeln!(input, "r").unwrap();
+        wait_for("build 2 plays");
+        std::fs::remove_dir_all(&bundle)
+            .or_else(|_| std::fs::remove_file(&bundle))
+            .unwrap();
+        support::copy(&plugins().join("plughost-test-delay.clap"), &bundle);
+        wait_for("build 3 plays");
+        writeln!(input).unwrap();
+        wait_for("state saved");
+        assert!(child.wait().unwrap().success());
+        assert!(state.exists());
+    }
+
     #[test]
     #[ignore = "needs the test plugins (.ps1 or .sh build scripts) and an output device"]
     fn a_json_run_prints_what_it_did_on_standard_output() {

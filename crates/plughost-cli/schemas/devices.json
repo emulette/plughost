@@ -1,0 +1,133 @@
+{
+  "$defs": {
+    "Device": {
+      "properties": {
+        "default_input": {
+          "description": "Whether it is the system's default input.",
+          "type": "boolean"
+        },
+        "default_output": {
+          "description": "Whether it is the system's default output.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "What names the device from one run to the next.",
+          "type": "string"
+        },
+        "inputs": {
+          "description": "Input channels; 0 for a device that only plays.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "The name the system shows people, which several devices may share.",
+          "type": "string"
+        },
+        "outputs": {
+          "description": "Output channels; 0 for a device that only records.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sample_rate": {
+          "description": "The rate the device is set to, in Hz.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "inputs",
+        "outputs",
+        "sample_rate",
+        "default_input",
+        "default_output"
+      ],
+      "type": "object"
+    },
+    "Error": {
+      "properties": {
+        "message": {
+          "description": "The text standard error shows too, for people: any release may word it differently.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "description": "The devices of the system.",
+      "properties": {
+        "audio": {
+          "description": "The audio devices, in the system's order.",
+          "items": {
+            "$ref": "#/$defs/Device"
+          },
+          "type": "array"
+        },
+        "midi_inputs": {
+          "description": "The MIDI input ports, by the names `run --midi-input` takes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "midi_outputs": {
+          "description": "The MIDI output ports, by the names `run --midi-output` takes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "const": 1,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
+        },
+        "stable": {
+          "const": false,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "audio",
+        "midi_inputs",
+        "midi_outputs"
+      ],
+      "title": "Listing",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/Error",
+          "description": "What kept the command from running."
+        },
+        "schema": {
+          "const": 1,
+          "description": "The schema the output keeps to, counted apart from the other commands' schemas."
+        },
+        "stable": {
+          "const": false,
+          "description": "Whether the output keeps to its schema: a release changes it only under a new schema. Without it, any release may change the output under the same schema."
+        }
+      },
+      "required": [
+        "schema",
+        "stable",
+        "error"
+      ],
+      "title": "Failure",
+      "type": "object"
+    }
+  ],
+  "title": "plughost devices --json"
+}

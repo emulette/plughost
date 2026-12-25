@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 use objc2_core_audio::{
     AudioConvertHostTimeToNanos, AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID,
     AudioDeviceIOProcID, AudioDeviceStart, AudioDeviceStop, AudioGetCurrentHostTime, AudioObjectID,
@@ -30,7 +31,7 @@ use objc2_core_audio_types::{
 use property::{Property, Range, Watch, check};
 
 use super::backend::{Call, Driver, Feeder, Follower, Opened, Reporter, Running, bridge};
-use super::device::{DeviceChoice, DeviceId, DeviceInfo, StreamRequest};
+use super::device::{DeviceChoice, DeviceId, DeviceInfo, InputAccess, StreamRequest};
 use super::{BufferFrames, ChannelFormat, OpenStream, StreamChange, StreamFormat};
 use crate::AudioError;
 
@@ -292,6 +293,20 @@ pub(super) fn open(request: &StreamRequest) -> Result<OpenStream, AudioError> {
         }
     };
     Ok(OpenStream::new(format, Box::new(device)))
+}
+
+pub(super) fn input_access() -> InputAccess {
+    // SAFETY: a constant of the framework.
+    let Some(audio) = (unsafe { AVMediaTypeAudio }) else {
+        return InputAccess::Unknown;
+    };
+    // SAFETY: the media type is one the method takes.
+    match unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) } {
+        AVAuthorizationStatus::Authorized => InputAccess::Granted,
+        AVAuthorizationStatus::Denied | AVAuthorizationStatus::Restricted => InputAccess::Denied,
+        AVAuthorizationStatus::NotDetermined => InputAccess::NotAsked,
+        _ => InputAccess::Unknown,
+    }
 }
 
 /// The device whose calls are the stream's, and the one its input comes from when that is another.

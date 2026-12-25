@@ -17,6 +17,10 @@ if ! ls /dev/snd/pcmC*D*p > /dev/null 2>&1; then
     echo "skipped: plughost run's tests that play (output_device::): no audio output device"
     set -- "$@" --skip output_device::
 fi
+if [ -z "${PLUGHOST_TEST_LOOPBACK:-}" ]; then
+    echo "skipped: loopback_device: PLUGHOST_TEST_LOOPBACK is not set"
+    set -- "$@" --skip loopback_device::
+fi
 if [ ! -c /dev/snd/seq ]; then
     echo "skipped: the tests that make virtual MIDI ports: no ALSA sequencer (/dev/snd/seq)"
     for test in \

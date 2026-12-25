@@ -1,49 +1,40 @@
-//! `plughost run`: plays a plugin through the default output device, with the plugin in a helper.
-//! Effects process a WAV file, looped, or a tone; instruments play a repeating note, or a MIDI input
-//! port plays either, and a MIDI output port takes the events the plugin outputs. The editor
-//! opens in the helper's window. Enter ends the run and saves the plugin's state to a file, which
-//! the next run with that file restores. A helper that crashes or stalls is replaced by a new one
-//! from the last snapshot while the device keeps playing; one that cannot be replaced ends the
-//! run with the last snapshot's state saved, and the run fails. An output device that stops ends
+//! `plughost run`: plays a plugin through an audio device, with the plugin in a helper. Effects
+//! process a device's input, a WAV file, looped, or a tone; instruments play a repeating note, or a
+//! MIDI input port plays either, and a MIDI output port takes the events the plugin outputs. The
+//! editor opens in the helper's window. Enter ends the run and saves the plugin's state to a file,
+//! which the next run with that file restores; a line `r`, or with `--watch` a build that changes the
+//! bundle, reloads the plugin while it plays. A helper that cannot be replaced once it failed ends
+//! the run with the last snapshot's state saved, and the run fails. An output device that stops ends
 //! the run as Enter does, and the run fails. While it plays, it reports how long the helper takes
 //! to process each quantum and to complete it, and how much CPU time it uses, and on macOS with
 //! `--frames`, how often the editor's window changes. With `--json` the reports go to stderr, the
 //! time alone ends the run, and one JSON object of what the run did follows its end.
 
-#[path = "playback/callback.rs"]
-mod audio;
-#[path = "playback/histogram.rs"]
-mod histogram;
-#[path = "playback/measure.rs"]
-mod measure;
-#[path = "playback/midi.rs"]
-mod midi;
-
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, SyncSender};
 use std::time::{Duration, Instant};
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use plughost::{
-    BarPosition, Chain, ChainDefinition, ChainSlot, ChainSnapshot, Layout, PluginKind, ProcessMode,
-    RealtimeConfig, SlotState, SpawnOptions, TimeSignature, Transport,
+    BarPosition, Chain, ChainDefinition, ChainLayout, ChainSlot, Layout, PluginKind, SlotState,
+    SpawnOptions, TimeSignature, Transport,
 };
+use plughost_device::audio::StreamRequest;
 use serde::Serialize;
 
 use crate::catalog::{Folders, not_found};
 use crate::errors::{
-    CHAIN, CHAIN_FILE, DEVICE, FOLDERS_WITHOUT_CHAIN, NO_CLASS, NO_TARGET_OR_CHAIN, SCAN_FAILED,
+    CHAIN, CHAIN_FILE, FOLDERS_WITHOUT_CHAIN, NO_CLASS, NO_TARGET_OR_CHAIN, SCAN_FAILED,
     TIME_SIGNATURE, WRITE,
 };
 use crate::json::{self, Class, Output};
+use crate::playback::{
+    Choice, Copies, Dress, MAX_QUANTUM, Measurements, Ports, Reloaded, Session, Settings, Wake,
+    wait,
+};
 use crate::target::{Dialogs, Discovery, Target, discover};
-use crate::{Exit, ToolError, describe, state};
-use audio::{Callback, ResyncSignal, Source};
-use histogram::Histogram;
-use measure::{Measure, Measurements};
-use midi::Ports;
+use crate::{Exit, ToolError, describe, devices, state};
 
 /// The schema of `run --json`'s output, counted apart from the other commands'
 /// schemas, and whether it keeps to it.
@@ -52,31 +43,10 @@ pub(crate) const OUTPUT: Output = Output {
     stable: true,
 };
 
-/// Seconds between snapshots of a chain that is well.
-const SNAPSHOT_EVERY: u32 = 3;
 /// Seconds between reports of the measurements.
 const REPORT_EVERY: u32 = 5;
-/// How long the helper may go without completing a quantum before the processing counts as hung:
-/// many quanta, and long enough not to mistake a slow moment for a hang.
-const HANG_AFTER: Duration = Duration::from_millis(500);
-/// How long the helper is given, once the endpoint asks to be resynchronized, to finish the quanta
-/// submitted before: a tenth of [`HANG_AFTER`], the stall a helper that counts as well stays under.
-const DRAIN: Duration = Duration::from_millis(50);
-/// Room for a line from the standard input and a resynchronization: the loop takes each as it
-/// comes, and one that finds no room is taken up by the loop's next check.
-const WAKES: usize = 2;
-/// The largest `--quantum`, in frames, which the callback's buffers are reserved for: as long as
-/// the longest buffers audio devices are commonly asked for.
-const MAX_QUANTUM: u32 = 8192;
-
-/// What wakes the control loop before its next check.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Wake {
-    /// A line on the standard input, which ends the run.
-    Line,
-    /// The endpoint plays its fallback until it is resynchronized.
-    Resync,
-}
+/// The line on the standard input that reloads the plugin.
+const RELOAD: &str = "r";
 
 #[derive(clap::Args)]
 pub(crate) struct Arguments {
@@ -105,11 +75,23 @@ pub(crate) struct Arguments {
     /// WAV file effects process, looped; a tone without one
     #[arg(long, value_name = "WAV")]
     input: Option<PathBuf>,
+    /// Audio device to play on, by the name or the ID `plughost devices` lists; the system's
+    /// default otherwise, which the run follows when it changes
+    #[arg(long, value_name = "DEVICE")]
+    output_device: Option<String>,
+    /// Audio device whose input effects process, by its name or ID, or `default` for the system's
+    /// default input
+    #[arg(long, value_name = "DEVICE", conflicts_with = "input")]
+    input_device: Option<String>,
+    /// Play a copy of the plugin's bundle, and reload it, with its state and without a gap, when a
+    /// build has changed the bundle; a line `r` on the standard input reloads it at any time
+    #[arg(long)]
+    watch: bool,
     /// State file restored when it exists and saved at the end; `<class ID>.plughost-state` in
     /// the current directory by default
     #[arg(long, value_name = "FILE")]
     state: Option<PathBuf>,
-    /// Frames per callback asked of the device, up to 8192
+    /// Frames per callback asked of the device, up to 8192, and the quantum the plugin processes
     #[arg(
         long,
         default_value_t = 256,
@@ -180,8 +162,19 @@ pub(crate) struct Ran {
     state: StateFile,
     /// The device's rate, which the plugin runs at, in Hz.
     sample_rate: u32,
-    /// Frames per callback of the device.
+    /// Frames per callback of the device: of a device whose callbacks differ, the frames the
+    /// plugin processes at once.
     quantum: usize,
+    /// The most frames a callback of the device has.
+    device_frames: usize,
+    /// The name of the device played on, as the run ended, while the system has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
+    output_device: Option<String>,
+    /// The name of the device whose input the plugin processed, with `--input-device`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
+    input_device: Option<String>,
     /// `--layout`: the plugin's main output layout, and an effect's input layout.
     layout: &'static str,
     /// The device's channels, which play the layout's first channels and silence on any more.
@@ -208,9 +201,11 @@ pub(crate) struct Ran {
     measurements: Option<Measurements>,
     /// Helpers replaced by new ones from the last snapshot.
     recoveries: u32,
+    /// The reloads of the plugin's bundle, in order.
+    reloads: Vec<Reloaded>,
     /// The device's underruns and overruns.
     xruns: u64,
-    /// The device's errors after which it played on, as texts for people.
+    /// The device's errors and changes after which it played on, as texts for people.
     device_errors: Vec<String>,
     /// The device's error that stopped it, or that it stopped calling back, and the run with it,
     /// as a text for people.
@@ -362,42 +357,39 @@ pub(crate) fn run(
         _ => state::slot(&plugin, &state_path)?,
     };
 
-    let device = cpal::default_host().default_output_device();
-    let (device, device_config) = device
-        .and_then(|device| {
-            let config = device.default_output_config().ok()?;
-            (config.sample_format() == cpal::SampleFormat::F32).then_some((device, config))
-        })
-        .ok_or_else(|| {
-            ToolError::message("no default output device with 32-bit float samples".to_owned())
-        })?;
-    let rate = device_config.sample_rate();
-    let channels = usize::from(device_config.channels());
-    let mut stream_config = device_config.config();
-    let mut quantum = arguments.quantum as usize;
-    // The device calls back with sizes in this range only; WASAPI's shared mode has one, its
-    // period.
-    if let cpal::SupportedBufferSize::Range { min, max } = *device_config.buffer_size() {
-        quantum = quantum.clamp(min as usize, max as usize);
-        stream_config.buffer_size = cpal::BufferSize::Fixed(quantum as u32);
-    }
-    let (ports, midi) = Ports::open(
+    let source = match (&arguments.input, &arguments.input_device) {
+        (_, Some(_)) if instrument => {
+            return Err(ToolError::message(
+                "an instrument takes no audio: leave --input-device out".to_owned(),
+            ));
+        }
+        _ if instrument && arguments.midi_input.is_some() => Choice::Silence,
+        _ if instrument => Choice::Note,
+        (_, Some(_)) => Choice::Input,
+        (Some(path), _) => Choice::File(path.clone()),
+        (None, None) => Choice::Tone,
+    };
+    let output = devices::choice(arguments.output_device.as_deref(), false)?;
+    let input = (arguments.input_device.as_deref())
+        .map(|name| devices::choice(Some(name), true))
+        .transpose()?;
+    let ports = Ports::open(
         arguments.midi_input.as_deref(),
         arguments.midi_output.as_deref(),
     )?;
-    let source = match &arguments.input {
-        _ if instrument && ports.plays() => Source::Played,
-        _ if instrument => Source::Note,
-        Some(path) => Source::File {
-            audio: audio::read_wav(path, arguments.layout.channels(), rate)?,
-            position: 0,
-        },
-        None => Source::Tone,
-    };
+    let copies = (arguments.watch)
+        .then(|| Copies::new(std::slice::from_ref(&plugin)))
+        .transpose()
+        .map_err(|error| ToolError::new("could not copy the bundle", &error))?;
+    let opened = (copies.as_ref()).map_or(&plugin, |copies| &copies.plugins[0]);
 
     let mut chain = match start {
-        Start::Target => Chain::spawn(helper, &[slot], &SpawnOptions::default())
-            .map_err(|error| chain_error(&error))?,
+        Start::Target => {
+            let mut slot = slot;
+            slot.plugin = opened.clone();
+            Chain::spawn(helper, &[slot], &SpawnOptions::default())
+                .map_err(|error| chain_error(&error))?
+        }
         Start::Definition(mut definition) => {
             // The state file, when it exists, takes the place of the definition's state.
             if let Some(state) = &slot.state {
@@ -406,7 +398,7 @@ pub(crate) fn run(
             definition
                 .open(
                     helper,
-                    |id| (id == plugin.id()).then(|| plugin.clone()),
+                    |id| (id == plugin.id()).then(|| opened.clone()),
                     &SpawnOptions::default(),
                 )
                 .map_err(|error| ToolError::new(CHAIN, &error))?
@@ -416,56 +408,46 @@ pub(crate) fn run(
         .track
         .tell(&mut chain)
         .map_err(|error| chain_error(&error))?;
+    let mut session = Session::new(
+        helper.to_owned(),
+        chain,
+        vec![Class::new(&plugin, &info)],
+        vec![plugin.clone()],
+        copies,
+        dress(arguments),
+    )?;
+    session.watch(arguments.watch);
     let layout = arguments.layout;
-    let input = if instrument { Layout::None } else { layout };
-    let mut config = chain
-        .main_bus_config(f64::from(rate), quantum, input, &[layout])
-        .map_err(|error| chain_error(&error))?;
-    config.mode = ProcessMode::Realtime;
-    chain
-        .prepare_audio(&config)
-        .map_err(|error| chain_error(&error))?;
-    let endpoint = chain
-        .realtime_endpoint(
-            &RealtimeConfig::new(quantum)
-                .with_midi_learn(arguments.midi_learn)
-                .with_mpe(arguments.mpe),
-        )
-        .map_err(|error| chain_error(&error))?;
-    let latency = chain
-        .start_realtime()
-        .map_err(|error| chain_error(&error))?;
-    let processed = Arc::new(Histogram::new());
-    let (wake, wakes) = mpsc::sync_channel(WAKES);
-    let mut callback = Callback::new(
-        endpoint,
-        (Arc::clone(&processed), ResyncSignal::new(wake.clone())),
-        (quantum, f64::from(rate)),
-        layout,
+    let port_lines = ports.0.lines();
+    let settings = Settings {
+        output,
+        input,
+        quantum: arguments.quantum as usize,
+        layout: Some({
+            let mut chain = ChainLayout::uniform(layout, 1);
+            if instrument {
+                chain.input = Layout::None;
+            }
+            chain
+        }),
         source,
-        transport(arguments),
-        midi,
+        midi_learn: arguments.midi_learn,
+        mpe: arguments.mpe,
+        transport: transport(arguments),
+    };
+    let wakes = session.play(settings, Box::new(StreamRequest::open), ports)?;
+    let Some(player) = &mut session.player else {
+        return Err(ToolError::message(CHAIN.to_owned()));
+    };
+    let (rate, quantum, latency) = (
+        player.shape.sample_rate,
+        player.shape.quantum,
+        player.latency,
     );
-    // A device that stops calling back leaves the endpoint's status as it was, so the stream's
-    // callbacks are counted and its errors go to the control loop, which tells those that stopped
-    // the device from those after which it plays on. cpal may call both on the audio thread, so
-    // nothing there allocates or waits: errors other than underruns go through a bounded channel
-    // the control loop empties every second, which drops them when full rather than block.
-    let reports = Arc::new(StreamReports::default());
-    let (called, reporting) = (Arc::clone(&reports), Arc::clone(&reports));
-    let (device_errors, stream_errors) = mpsc::sync_channel(16);
-    let stream = device
-        .build_output_stream::<f32, _, _>(
-            stream_config,
-            move |data, _| {
-                callback.fill(data, channels, Instant::now());
-                called.callbacks.fetch_add(1, Ordering::Relaxed);
-            },
-            move |error: cpal::Error| reporting.error(error, &device_errors),
-            None,
-        )
-        .and_then(|stream| stream.play().map(|()| stream))
-        .map_err(|error| ToolError::new(DEVICE, &error))?;
+    let channels = player.format.output.map_or(0, |output| output.channels);
+    let output_device = devices::name(&player.settings.output, false);
+    let input_device =
+        (player.settings.input.as_ref()).and_then(|input| devices::name(input, true));
 
     let mut ran = Ran {
         target: match (&arguments.chain, &arguments.target) {
@@ -479,8 +461,11 @@ pub(crate) fn run(
             restored,
             saved: false,
         },
-        sample_rate: rate,
+        sample_rate: rate as u32,
         quantum,
+        device_frames: player.format.frames.max(),
+        output_device: output_device.clone(),
+        input_device: input_device.clone(),
         layout: layout.name(),
         device_channels: channels,
         latency,
@@ -493,6 +478,7 @@ pub(crate) fn run(
         editor: None,
         measurements: None,
         recoveries: 0,
+        reloads: Vec::new(),
         xruns: 0,
         device_errors: Vec::new(),
         device_stopped: None,
@@ -519,6 +505,9 @@ pub(crate) fn run(
         arguments.tempo, ran.time_signature
     ));
     let mut layout_line = format!("in {layout}, on {channels} device channels");
+    if let Some(name) = &output_device {
+        layout_line.push_str(&format!(" of {name:?}"));
+    }
     if channels < layout.channels() {
         layout_line.push_str(&format!(
             "; the device plays the first {channels} of the layout's {}",
@@ -526,17 +515,20 @@ pub(crate) fn run(
         ));
     }
     lines.push(layout_line);
-    lines.extend(ports.lines());
+    if let Some(name) = &input_device {
+        lines.push(format!("processing the input of {name:?}"));
+    }
+    lines.extend(port_lines);
     if !arguments.no_editor {
         #[cfg(target_os = "macos")]
-        if (arguments.keep_in_front || arguments.frames)
-            && let Err(error) = chain.keep_editors_in_front()
+        if keeps_in_front(arguments)
+            && let Err(error) = session.chain.keep_editors_in_front()
         {
             let note = format!("{}: {}", crate::errors::NOT_IN_FRONT, describe(&error));
             lines.push(note.clone());
-            ran.notes.push(note);
+            player.history.notes.push(note);
         }
-        let editor = match chain.open_editor(0) {
+        let editor = match session.chain.open_editor(0) {
             Ok(()) => {
                 lines.push("editor open".to_owned());
                 Editor {
@@ -555,29 +547,31 @@ pub(crate) fn run(
         };
         ran.editor = Some(editor);
     }
+    let reloads = if arguments.watch {
+        "; a build that changes the bundle is reloaded"
+    } else {
+        ""
+    };
     lines.push(match arguments.seconds {
         Some(seconds) if arguments.json => format!(
-            "stopping after {seconds} seconds and saving the state to {}",
+            "stopping after {seconds} seconds and saving the state to {}{reloads}",
             state_path.display()
         ),
         Some(seconds) => format!(
-            "stopping after {seconds} seconds, or on Enter, and saving the state to {}",
+            "stopping after {seconds} seconds, or on Enter, and saving the state to {}{reloads}",
             state_path.display()
         ),
         None => format!(
-            "press Enter to stop and save the state to {}",
+            "press Enter to stop and save the state to {}, or type r to reload the plugin{reloads}",
             state_path.display()
         ),
     });
     #[cfg(target_os = "macos")]
-    let frames = arguments.frames;
-    #[cfg(not(target_os = "macos"))]
-    let frames = false;
-    let quantum_time = Duration::from_secs_f64(quantum as f64 / f64::from(rate));
-    let mut notes = Vec::new();
-    let measure = Measure::start(&mut chain, quantum_time, processed, frames, &mut notes);
-    lines.extend(notes.iter().cloned());
-    ran.notes.extend(notes);
+    if arguments.frames {
+        let notes = player.count_frames(&mut session.chain);
+        lines.extend(notes.iter().cloned());
+        player.history.notes.extend(notes);
+    }
     lines.push(format!(
         "reporting every {REPORT_EVERY} seconds; a quantum is late after one quantum"
     ));
@@ -586,25 +580,26 @@ pub(crate) fn run(
     }
     let _ = people.flush();
 
-    let (mut chain, snapshot) = play(
-        chain,
-        measure,
-        (&reports, &stream_errors, &wakes),
-        &ports,
-        (arguments.seconds, (!arguments.json).then_some(wake)),
-        &mut ran,
-        people,
-    )?;
-    for line in ports.dropped() {
-        let _ = writeln!(people, "{line}");
-        ran.notes.push(line);
+    if !arguments.json {
+        listen_for_lines(player.waker(), arguments.seconds.is_some());
     }
-    let recovered = ran.recovery_failed.is_none();
+    attend(&mut session, &wakes, arguments.seconds, people);
+    if let Some(player) = &mut session.player
+        && let Some(status) = session.chain.realtime_status()
+    {
+        let summary = player.measure.summary(&session.chain, &status);
+        let _ = writeln!(people, "{}", summary.summary_line());
+        ran.measurements = Some(summary);
+        ran.latency = player.latency;
+        ran.output_device = devices::name(&player.settings.output, false);
+    }
+    let recovered =
+        (session.player.as_ref()).is_none_or(|player| player.history.recovery_failed.is_none());
     ran.state.saved = if recovered {
-        state::save(&mut chain, &state_path)?
+        state::save(&mut session.chain, &state_path)?
     } else {
         // The chain's helper died or hung, so the state is the one it last saved.
-        let state = snapshot.slots.first().and_then(|slot| slot.state.as_ref());
+        let state = (session.snapshot.slots.first()).and_then(|slot| slot.state.as_ref());
         state::write(state, &state_path)?
     };
     let saved = if ran.state.saved && recovered {
@@ -617,13 +612,20 @@ pub(crate) fn run(
     } else {
         "the plugin saves no state; no state file written".to_owned()
     };
-    let _ = writeln!(people, "{saved}");
-    // The stream owns the endpoint; dropping it stops the callbacks before the chain stops.
-    drop(stream);
-    // A helper that died or hung would fail or hold up the stop; dropping the chain ends it.
-    if recovered {
-        chain.stop_realtime().map_err(|error| chain_error(&error))?;
+    ran.reloads = std::mem::take(&mut session.reloads);
+    if let Some((history, _)) = session.stop() {
+        for line in &history.dropped {
+            let _ = writeln!(people, "{line}");
+        }
+        ran.recoveries = history.recoveries;
+        ran.xruns = history.xruns;
+        ran.device_errors = history.device_errors;
+        ran.device_stopped = history.device_stopped;
+        ran.recovery_failed = history.recovery_failed;
+        ran.notes = history.notes;
+        ran.notes.extend(history.dropped);
     }
+    let _ = writeln!(people, "{saved}");
     ran.passed = ran.device_stopped.is_none() && recovered;
     if arguments.json {
         json::write(OUTPUT, &ran, out).map_err(|error| ToolError::new(WRITE, &error))?;
@@ -635,310 +637,78 @@ pub(crate) fn run(
     })
 }
 
-/// What the output stream reported since the last look, of the errors it plays on after: their
-/// descriptions, and its underruns and overruns.
-#[derive(Debug)]
-struct DeviceReport {
-    errors: Vec<String>,
-    xruns: usize,
+#[cfg(target_os = "macos")]
+fn keeps_in_front(arguments: &Arguments) -> bool {
+    arguments.keep_in_front || arguments.frames
 }
 
-impl DeviceReport {
-    /// The report as lines for people.
-    fn lines(&self) -> Vec<String> {
-        let mut lines: Vec<String> = self
-            .errors
-            .iter()
-            .map(|error| format!("the output device reported: {error}"))
-            .collect();
-        if self.xruns > 0 {
-            lines.push(format!(
-                "output device underruns or overruns in the last second: {}",
-                self.xruns
-            ));
+/// What a chain is told before it plays in place of the one the run opened.
+fn dress(arguments: &Arguments) -> Dress {
+    let track = arguments.track.clone();
+    #[cfg(target_os = "macos")]
+    let in_front = keeps_in_front(arguments);
+    Arc::new(move |chain| {
+        // An editor that cannot be kept in front opens all the same, as the run said of the first.
+        #[cfg(target_os = "macos")]
+        if in_front {
+            let _ = chain.keep_editors_in_front();
         }
-        lines
-    }
-}
-
-/// The kinds of error cpal documents as ending a stream.
-const STOPPING: [cpal::ErrorKind; 2] = [
-    cpal::ErrorKind::DeviceNotAvailable,
-    cpal::ErrorKind::StreamInvalidated,
-];
-
-/// What the output stream's callbacks leave for the control loop: counts and an index, which the
-/// audio thread stores without allocating or waiting.
-#[derive(Debug, Default)]
-struct StreamReports {
-    /// The output callbacks so far.
-    callbacks: AtomicU64,
-    /// Underruns and overruns since the control loop last looked.
-    xruns: AtomicUsize,
-    /// One more than the index in [`STOPPING`] of the first error that stopped the stream; 0
-    /// before one.
-    stopped: AtomicUsize,
-}
-
-impl StreamReports {
-    /// Takes an error of the stream: counts an underrun or overrun, and sends the others through
-    /// `others`, which drops them when full. One that stopped the stream is also recorded apart,
-    /// so that the control loop finds it however many errors came before it.
-    fn error(&self, error: cpal::Error, others: &mpsc::SyncSender<cpal::Error>) {
-        if error.kind() == cpal::ErrorKind::Xrun {
-            self.xruns.fetch_add(1, Ordering::Relaxed);
-            return;
-        }
-        if let Some(index) = STOPPING.iter().position(|kind| *kind == error.kind()) {
-            let _ =
-                self.stopped
-                    .compare_exchange(0, index + 1, Ordering::Relaxed, Ordering::Relaxed);
-        }
-        let _ = others.try_send(error);
-    }
-
-    /// What the stream reported since the last look, `others` being the errors [`Self::error`]
-    /// sent, as [`device_errors`] takes it.
-    fn take(&self, others: &mpsc::Receiver<cpal::Error>) -> Result<DeviceReport, cpal::Error> {
-        let stopped = self
-            .stopped
-            .load(Ordering::Relaxed)
-            .checked_sub(1)
-            .and_then(|index| STOPPING.get(index))
-            .copied();
-        device_errors(
-            self.xruns.swap(0, Ordering::Relaxed),
-            stopped,
-            others.try_iter(),
-        )
-    }
-}
-
-/// The output stream's `xruns`, underruns or overruns, and other `errors` since the last look,
-/// as the run takes them: the first that says the stream stopped, else the kind of the error that
-/// `stopped` it when the errors no longer hold that error, or a report of the others. cpal
-/// documents only an unavailable device and an invalidated stream as ending it. It reports others
-/// after which it plays on, such as a change of default device the stream followed, a refused
-/// real-time priority, and the `Other` errors CoreAudio reports for a buffer it fills with silence
-/// in place of the plugin's audio. After some errors of any kind it stops calling back, as WASAPI
-/// does after one in getting or releasing a buffer, which [`Liveness`] finds instead.
-fn device_errors(
-    xruns: usize,
-    stopped: Option<cpal::ErrorKind>,
-    errors: impl IntoIterator<Item = cpal::Error>,
-) -> Result<DeviceReport, cpal::Error> {
-    let mut reported = Vec::new();
-    for error in errors {
-        if STOPPING.contains(&error.kind()) {
-            return Err(error);
-        }
-        reported.push(describe(&error));
-    }
-    if let Some(kind) = stopped {
-        return Err(cpal::Error::new(kind));
-    }
-    Ok(DeviceReport {
-        errors: reported,
-        xruns,
+        track.tell(chain)
     })
 }
 
-/// How long the output stream may go without calling back before the run takes the device as
-/// stopped. The device calls back every quantum, a fraction of a second even for the largest
-/// quanta at low rates, and a CoreAudio stream that moves to a new default device pauses for
-/// less, so a stream silent this long has stopped.
-const SILENT_AFTER: Duration = Duration::from_secs(2);
-
-/// Watches the count of the output stream's callbacks at the control loop's checks.
-#[derive(Debug)]
-struct Liveness {
-    /// The count at the check that last saw it move.
-    callbacks: u64,
-    /// When that check was.
-    since: Instant,
-    /// The checks since, at which the count stood still.
-    still: u32,
+/// Wakes the run for the lines of the standard input: one that asks for a reload, or any other,
+/// which ends it.
+fn listen_for_lines(wake: SyncSender<Wake>, timed: bool) {
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            let reload = matches!(&line, Ok(line) if line.trim() == RELOAD);
+            let asked = if reload { Wake::Reload } else { Wake::End };
+            if wake.send(asked).is_err() || !reload {
+                return;
+            }
+        }
+        // Input that ends without a line, as from a script, ends only a run with no time set.
+        if !timed {
+            let _ = wake.send(Wake::End);
+        }
+    });
 }
 
-impl Liveness {
-    /// Watching from a check at `now` that saw `callbacks`.
-    fn new(callbacks: u64, now: Instant) -> Liveness {
-        Liveness {
-            callbacks,
-            since: now,
-            still: 0,
-        }
-    }
-
-    /// Whether the stream stopped calling back, given the count of its `callbacks` at a check at
-    /// `now`: the count stood still at this check and the one before, and [`SILENT_AFTER`] or
-    /// more after the check that last saw it move. Two checks keep the first one after the whole
-    /// process was paused, as by the system sleeping, from mistaking the pause for a stop.
-    fn stopped(&mut self, callbacks: u64, now: Instant) -> bool {
-        if callbacks != self.callbacks {
-            *self = Liveness::new(callbacks, now);
-            return false;
-        }
-        self.still += 1;
-        self.still >= 2 && now.saturating_duration_since(self.since) >= SILENT_AFTER
-    }
-}
-
-/// Keeps the chain playing until Enter, when `stdin` gives a sender to wake it with, or for
-/// `seconds`, or until the output device stops, by an error or by no longer calling back:
-/// resynchronizes the endpoint once the callback says through `wakes` that it asks to be and the
-/// helper has finished what was submitted, snapshots the chain while it is well, moves the
-/// endpoint to a new helper from the last snapshot when the helper exits or its processing
-/// stalls, or until no new helper can take its place, and reports the device's `errors` and the MIDI `ports`' changes
-/// each second and the measurements every [`REPORT_EVERY`] seconds and at the end, to `out` and
-/// into `ran`. Returns the chain with the last snapshot taken of it.
-fn play(
-    mut chain: Chain,
-    mut measure: Measure,
-    (reports, errors, wakes): (
-        &StreamReports,
-        &mpsc::Receiver<cpal::Error>,
-        &mpsc::Receiver<Wake>,
-    ),
-    ports: &Ports,
-    (seconds, stdin): (Option<u32>, Option<mpsc::SyncSender<Wake>>),
-    ran: &mut Ran,
+/// Keeps the chain playing until Enter, or for `seconds`, or until it cannot play on, and reports
+/// what [`Session::attend`] says, and the measurements every [`REPORT_EVERY`] seconds, to `out`.
+fn attend(
+    session: &mut Session,
+    wakes: &Receiver<Wake>,
+    seconds: Option<u32>,
     out: &mut dyn Write,
-) -> Result<(Chain, ChainSnapshot), ToolError> {
-    if let Some(wake) = stdin {
-        std::thread::spawn(move || {
-            let read = std::io::stdin().lock().read_line(&mut String::new());
-            // Input that ends without a line, as from a script, ends only a run with no time set.
-            if seconds.is_none() || matches!(read, Ok(length) if length > 0) {
-                let _ = wake.send(Wake::Line);
-            }
-        });
-    }
-    let mut snapshot = chain.snapshot().map_err(|error| chain_error(&error))?;
+) {
+    const SECOND: Duration = Duration::from_secs(1);
     // From the start of playing, however long the checks below take.
-    let end = seconds.map(|seconds| Instant::now() + Duration::from_secs(seconds.into()));
-    let mut liveness = Liveness::new(reports.callbacks.load(Ordering::Relaxed), Instant::now());
+    let end = seconds.map(|seconds| Instant::now() + SECOND * seconds);
+    let mut check = Instant::now() + SECOND;
     let mut second = 0u32;
-    let mut check = Instant::now() + Duration::from_secs(1);
     while end.is_none_or(|end| Instant::now() < end) {
-        let stop = match wait(wakes, end.map_or(check, |end| end.min(check))) {
-            Some(Wake::Line) => true,
-            // The endpoint plays its fallback until then, so this is not left to the next check.
-            // A helper still processing what was submitted may be held up in a plugin, which would
-            // hold up the resynchronization until the control timeout: the check sees to that one.
-            Some(Wake::Resync) => {
-                #[expect(
-                    clippy::disallowed_methods,
-                    reason = "the endpoint is given DRAIN to play out what it holds; nothing signals that"
-                )]
-                std::thread::sleep(DRAIN);
-                if chain
-                    .realtime_status()
-                    .is_some_and(|status| status.resync && status.stalled.is_zero())
-                {
-                    let _ = chain.resync_realtime();
-                }
-                continue;
-            }
-            None => false,
+        let wake = match wait(wakes, end.map_or(check, |end| end.min(check))) {
+            Ok(Some(Wake::End)) | Err(()) => return,
+            Ok(wake) => wake,
         };
-        check = Instant::now() + Duration::from_secs(1);
-        let stopped = match reports.take(errors) {
-            Ok(reported) => {
-                for line in reported.lines() {
-                    let _ = writeln!(out, "{line}");
-                }
-                ran.xruns += reported.xruns as u64;
-                ran.device_errors.extend(reported.errors);
-                liveness
-                    .stopped(reports.callbacks.load(Ordering::Relaxed), Instant::now())
-                    .then(|| "the output device stopped calling for audio".to_owned())
-            }
-            Err(error) => Some(describe(&error)),
-        };
-        for line in ports.changes() {
+        if wake.is_none() {
+            check = Instant::now() + SECOND;
+            second += 1;
+        }
+        for line in session.attend(wake) {
             let _ = writeln!(out, "{line}");
-            ran.notes.push(line);
         }
-        if let Some(stopped) = stopped {
-            let _ = writeln!(out, "{DEVICE}: {stopped}");
-            ran.device_stopped = Some(stopped);
-            break;
+        if session.ended() {
+            return;
         }
-        if stop {
-            break;
-        }
-        second += 1;
-        let exit = chain.helper_monitor().exit_status();
-        let Some(status) = chain.realtime_status() else {
-            break;
-        };
-        let mut recover = exit.is_some() || status.stalled > HANG_AFTER;
-        // A helper that hung or died since the check above fails the resynchronization.
-        if status.resync && !recover && chain.resync_realtime().is_err() {
-            recover = true;
-        }
-        if recover {
-            let _ = writeln!(out, "the helper stopped; recovering from the last snapshot");
-            let mut notes = Vec::new();
-            measure.replacing(&chain, &mut notes);
-            for note in &notes {
-                let _ = writeln!(out, "{note}");
-            }
-            ran.notes.extend(notes);
-            // The endpoint moves to the new chain; the callback keeps it. On a failure it stays
-            // with this chain, playing its fallback.
-            match chain.recover_realtime(&snapshot.slots) {
-                Ok(recovered) => {
-                    chain = recovered;
-                    ran.recoveries += 1;
-                }
-                Err(error) => {
-                    let failed = describe(&error);
-                    let _ = writeln!(
-                        out,
-                        "recovering the plugin in a new helper failed: {failed}"
-                    );
-                    ran.recovery_failed = Some(failed);
-                    break;
-                }
-            }
-        } else if second.is_multiple_of(SNAPSHOT_EVERY)
-            && !status.resync
-            && status.stalled < HANG_AFTER / 10
+        if wake.is_none()
+            && second.is_multiple_of(REPORT_EVERY)
+            && let Some(player) = &mut session.player
+            && let Some(status) = session.chain.realtime_status()
         {
-            // A helper that died since the check above fails the snapshot; the next check finds
-            // its exit and recovers from the previous one.
-            if let Ok(taken) = chain.snapshot() {
-                snapshot = taken;
-            }
-        }
-        if second.is_multiple_of(REPORT_EVERY) {
-            let _ = writeln!(out, "{}", measure.report(&chain, &status));
-        }
-    }
-    if let Some(status) = chain.realtime_status() {
-        let summary = measure.summary(&chain, &status);
-        let _ = writeln!(out, "{}", summary.summary_line());
-        ran.measurements = Some(summary);
-    }
-    Ok((chain, snapshot))
-}
-
-/// Waits until `until` for what wakes the control loop sooner, and answers `None` at `until`.
-fn wait(wakes: &mpsc::Receiver<Wake>, until: Instant) -> Option<Wake> {
-    let wait = until.saturating_duration_since(Instant::now());
-    match wakes.recv_timeout(wait) {
-        Ok(wake) => Some(wake),
-        Err(mpsc::RecvTimeoutError::Timeout) => None,
-        // The callback keeps a sender while the stream plays.
-        Err(mpsc::RecvTimeoutError::Disconnected) => {
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "with the senders gone, the wait goes on as the timeout would have"
-            )]
-            std::thread::sleep(wait);
-            None
+            let _ = writeln!(out, "{}", player.measure.report(&session.chain, &status));
         }
     }
 }
@@ -946,96 +716,13 @@ fn wait(wakes: &mpsc::Receiver<Wake>, until: Instant) -> Option<Wake> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cpal::ErrorKind::{
-        BackendError, DeviceChanged, DeviceNotAvailable, Other, RealtimeDenied, StreamInvalidated,
-        Xrun,
-    };
 
     #[test]
     fn a_resynchronization_ends_the_wait_before_the_next_check() {
-        let (wake, wakes) = mpsc::sync_channel(WAKES);
+        let (wake, wakes) = std::sync::mpsc::sync_channel(1);
         let _ = wake.try_send(Wake::Resync);
         let check = Instant::now() + Duration::from_secs(60);
-        assert_eq!(wait(&wakes, check), Some(Wake::Resync));
+        assert_eq!(wait(&wakes, check), Ok(Some(Wake::Resync)));
         assert!(Instant::now() < check);
-    }
-
-    #[test]
-    fn an_error_that_stopped_the_stream_fails_the_run() {
-        for (errors, stopped) in [
-            (
-                [Other, DeviceNotAvailable, DeviceChanged],
-                DeviceNotAvailable,
-            ),
-            (
-                [DeviceChanged, BackendError, StreamInvalidated],
-                StreamInvalidated,
-            ),
-        ] {
-            let error = device_errors(3, None, errors.map(cpal::Error::new)).unwrap_err();
-            assert_eq!(error.kind(), stopped);
-        }
-    }
-
-    #[test]
-    fn xruns_and_errors_after_which_the_stream_plays_let_the_run_play_on() {
-        let errors = [DeviceChanged, RealtimeDenied, Other].map(cpal::Error::new);
-        let reported = device_errors(2, None, errors).unwrap();
-        assert_eq!((reported.errors.len(), reported.xruns), (3, 2));
-        // A line for each error and one for the xruns.
-        assert_eq!(reported.lines().len(), 4);
-        assert!(device_errors(0, None, []).unwrap().lines().is_empty());
-    }
-
-    #[test]
-    fn a_stop_after_more_errors_than_the_channel_holds_still_fails_the_run() {
-        let reports = StreamReports::default();
-        let (others, received) = mpsc::sync_channel(16);
-        for _ in 0..16 {
-            reports.error(cpal::Error::new(Other), &others);
-        }
-        reports.error(cpal::Error::new(Xrun), &others);
-        reports.error(cpal::Error::new(StreamInvalidated), &others);
-        reports.error(cpal::Error::new(DeviceNotAvailable), &others);
-        let error = reports.take(&received).unwrap_err();
-        assert_eq!(error.kind(), StreamInvalidated);
-        assert!(received.try_iter().next().is_none());
-
-        let reports = StreamReports::default();
-        reports.error(cpal::Error::new(Xrun), &others);
-        reports.error(cpal::Error::new(Other), &others);
-        let reported = reports.take(&received).unwrap();
-        assert_eq!((reported.errors.len(), reported.xruns), (1, 1));
-        assert_eq!(reports.take(&received).unwrap().xruns, 0);
-    }
-
-    #[test]
-    fn a_stream_that_stops_calling_back_fails_the_run_whatever_it_reported() {
-        let start = Instant::now();
-        let at = |seconds: f64| start + Duration::from_secs_f64(seconds);
-        let mut liveness = Liveness::new(10, start);
-        assert!(!liveness.stopped(200, at(1.0)));
-        assert!(!liveness.stopped(200, at(2.0)));
-        assert!(!liveness.stopped(200, at(2.9)));
-        assert!(liveness.stopped(200, at(3.0)));
-    }
-
-    #[test]
-    fn a_stream_that_calls_back_or_paused_with_the_process_lets_the_run_play_on() {
-        let start = Instant::now();
-        let at = |seconds: f64| start + Duration::from_secs_f64(seconds);
-        // A stream that calls back, however few times between checks.
-        let mut liveness = Liveness::new(0, start);
-        for (second, callbacks) in (1..10).zip([1, 2, 3, 3, 4, 4, 5, 5, 6]) {
-            assert!(!liveness.stopped(callbacks, at(f64::from(second))));
-        }
-        // The first check after the process slept, before the stream called back again.
-        let mut liveness = Liveness::new(5, start);
-        assert!(!liveness.stopped(5, at(3600.0)));
-        assert!(!liveness.stopped(6, at(3601.0)));
-        // The first checks of the run, however short the last one.
-        let mut liveness = Liveness::new(0, start);
-        assert!(!liveness.stopped(0, at(1.0)));
-        assert!(!liveness.stopped(0, at(1.1)));
     }
 }

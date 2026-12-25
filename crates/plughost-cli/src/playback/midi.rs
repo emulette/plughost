@@ -13,13 +13,13 @@ use plughost_device::{
 use crate::ToolError;
 
 /// The ports the run opened, on the control thread's side.
-pub(super) struct Ports {
+pub(crate) struct Ports {
     input: Option<MidiInput>,
     output: Option<MidiOutput>,
 }
 
 /// The audio callback's side of the ports.
-pub(super) struct Midi {
+pub(crate) struct Midi {
     receiver: Option<MidiReceiver>,
     sender: Option<MidiSender>,
     /// When the previous quantum started, which places the messages the next one takes.
@@ -28,7 +28,7 @@ pub(super) struct Midi {
 
 impl Ports {
     /// Opens the input and output ports named, if any.
-    pub(super) fn open(
+    pub(crate) fn open(
         input: Option<&str>,
         output: Option<&str>,
     ) -> Result<(Ports, Midi), ToolError> {
@@ -58,13 +58,8 @@ impl Ports {
         Ok((Ports { input, output }, midi))
     }
 
-    /// Whether an input port plays the chain.
-    pub(super) fn plays(&self) -> bool {
-        self.input.is_some()
-    }
-
     /// Lines for people that say what the ports do.
-    pub(super) fn lines(&self) -> Vec<String> {
+    pub(crate) fn lines(&self) -> Vec<String> {
         let input = self.input.iter().map(|input| {
             format!(
                 "playing MIDI from {:?}, a quantum after it arrives",
@@ -180,6 +175,19 @@ impl Midi {
             if let Some(bytes) = event.data.to_midi() {
                 let time = message_time(start, event.offset, quantum, sample_rate);
                 sender.send(time, &bytes[..length(bytes[0])]);
+            }
+        }
+    }
+}
+
+impl Midi {
+    /// Ends the notes the output port was sent, on every channel, at `time`.
+    pub(super) fn release(&mut self, time: Instant) {
+        /// The controller that ends all notes.
+        const ALL_NOTES_OFF: u8 = 123;
+        if let Some(sender) = &mut self.sender {
+            for channel in 0..16 {
+                sender.send(time, &[0xB0 | channel, ALL_NOTES_OFF, 0]);
             }
         }
     }

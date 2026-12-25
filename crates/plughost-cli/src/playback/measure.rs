@@ -1,7 +1,7 @@
-//! What `plughost run` measures from the host's side, alike for any plugin: how long the helper
-//! spent processing each quantum, and how long it took to complete it from its submission, waking
-//! included, the helper's CPU time, and on macOS with `--frames`, how often the editor's window
-//! changed.
+//! What is measured of a chain that plays from the host's side, alike for any plugin: how long the
+//! helper spent processing each quantum, and how long it took to complete it from its submission,
+//! waking included, the helper's CPU time, and on macOS with `--frames`, how often the editor's
+//! window changed.
 
 use std::fmt;
 use std::sync::Arc;
@@ -29,7 +29,7 @@ struct Sample {
 }
 
 /// The measurements of a run, which go on across recoveries.
-pub(super) struct Measure {
+pub(crate) struct Measure {
     quantum: Duration,
     /// The processing times of the quanta the device played, which the audio callback counts.
     processed: Arc<Histogram>,
@@ -37,6 +37,8 @@ pub(super) struct Measure {
     last: Sample,
     /// The CPU time of every helper the run has had.
     cpu: HelperCpu,
+    /// What the endpoints before the one that plays counted.
+    before: Option<RealtimeStatus>,
     #[cfg(target_os = "macos")]
     frames: Option<frames::Frames>,
 }
@@ -78,6 +80,7 @@ impl Measure {
             last: first.clone(),
             first,
             cpu,
+            before: None,
             #[cfg(target_os = "macos")]
             frames,
         }
@@ -104,16 +107,41 @@ impl Measure {
         #[cfg(target_os = "macos")]
         if self.frames.take().is_some() {
             notes.push(
-                "the editor's frames are no longer counted: the recovery closed the editor"
-                    .to_owned(),
+                "the editor's frames are no longer counted: a new helper took over".to_owned(),
             );
         }
         #[cfg(not(target_os = "macos"))]
         let _ = notes;
     }
 
+    /// Goes on with another endpoint, whose quanta take `quantum`, after one whose last status was
+    /// `status`.
+    pub(super) fn moved(&mut self, status: &RealtimeStatus, quantum: Duration) {
+        self.before = Some(self.total(status));
+        self.quantum = quantum;
+    }
+
+    /// `status` with what the endpoints before counted.
+    fn total(&self, status: &RealtimeStatus) -> RealtimeStatus {
+        let mut total = *status;
+        if let Some(before) = &self.before {
+            total.completions += before.completions;
+            total.completion_time += before.completion_time;
+            total.longest_completion = total.longest_completion.max(before.longest_completion);
+            total.processing_time += before.processing_time;
+            total.longest_processing = total.longest_processing.max(before.longest_processing);
+            total.late += before.late;
+            total.missed += before.missed;
+            total.overflows += before.overflows;
+            total.dropped_events += before.dropped_events;
+            total.late_events += before.late_events;
+        }
+        total
+    }
+
     /// What the run measured since the last report.
-    pub(super) fn report(&mut self, chain: &Chain, status: &RealtimeStatus) -> Measurements {
+    pub(crate) fn report(&mut self, chain: &Chain, status: &RealtimeStatus) -> Measurements {
+        let status = &self.total(status);
         let now = self.sample(chain, status);
         let measurements = self.between(&self.last, &now, status);
         self.last = now;
@@ -121,7 +149,8 @@ impl Measure {
     }
 
     /// What the run measured from the start of playing.
-    pub(super) fn summary(&mut self, chain: &Chain, status: &RealtimeStatus) -> Measurements {
+    pub(crate) fn summary(&mut self, chain: &Chain, status: &RealtimeStatus) -> Measurements {
+        let status = &self.total(status);
         let now = self.sample(chain, status);
         self.between(&self.first, &now, status)
     }
@@ -246,7 +275,7 @@ impl HelperCpu {
 /// helpers' CPU time cover the span; the longest times and the counts cover the run so far.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub(super) struct Measurements {
+pub(crate) struct Measurements {
     /// How long the span lasted.
     pub seconds: f64,
     /// The quanta the helper completed in the span.
@@ -279,7 +308,7 @@ pub(super) struct Measurements {
 /// the helper completed a quantum, and the longest.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub(super) struct Times {
+pub(crate) struct Times {
     /// The mean time in milliseconds; absent when no quantum completed.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
@@ -312,7 +341,7 @@ impl Times {
 /// when it played one.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub(super) struct Processing {
+pub(crate) struct Processing {
     #[serde(flatten)]
     pub times: Times,
     /// The 99th percentile in milliseconds; absent when the device played no output.
@@ -358,7 +387,7 @@ impl Time {
 /// The changes of the editor's window a second, or why their counting stopped: one of the two.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub(super) struct EditorFrames {
+pub(crate) struct EditorFrames {
     /// The changes of the editor's window a second.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
@@ -371,7 +400,7 @@ pub(super) struct EditorFrames {
 
 impl Measurements {
     /// The line for people that sums up the whole run.
-    pub(super) fn summary_line(&self) -> String {
+    pub(crate) fn summary_line(&self) -> String {
         format!("over {:.1} s: {self}", self.seconds)
     }
 }

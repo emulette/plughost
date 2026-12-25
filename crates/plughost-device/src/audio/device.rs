@@ -59,6 +59,28 @@ pub fn devices() -> Result<Vec<DeviceInfo>, AudioError> {
     system::devices()
 }
 
+/// Whether the system lets this process record from an audio input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum InputAccess {
+    /// It does.
+    Granted,
+    /// It does not, for the process or the application that started it, as a terminal. An input
+    /// then opens and gives silence.
+    Denied,
+    /// Nobody was asked yet: the system asks as an input first starts, which gives silence until
+    /// it is answered.
+    NotAsked,
+    /// The system does not tell.
+    Unknown,
+}
+
+/// Whether the system lets this process record from an audio input, without asking for it.
+#[must_use]
+pub fn input_access() -> InputAccess {
+    system::input_access()
+}
+
 /// Which device a direction of a stream uses.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]

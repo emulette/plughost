@@ -6,6 +6,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -19,7 +20,8 @@ fn plugins() -> PathBuf {
 /// A client of one `plughost mcp` server.
 struct Client {
     child: Child,
-    input: ChildStdin,
+    /// `None` once the client left.
+    input: Option<ChildStdin>,
     output: BufReader<ChildStdout>,
     next: u64,
 }
@@ -32,7 +34,7 @@ impl Client {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let input = child.stdin.take().unwrap();
+        let input = child.stdin.take();
         let output = BufReader::new(child.stdout.take().unwrap());
         let mut client = Client {
             child,
@@ -54,8 +56,15 @@ impl Client {
     }
 
     fn send(&mut self, message: &Value) {
-        writeln!(self.input, "{message}").unwrap();
-        self.input.flush().unwrap();
+        let input = self.input.as_mut().unwrap();
+        writeln!(input, "{message}").unwrap();
+        input.flush().unwrap();
+    }
+
+    /// Ends the connection and waits until the server has ended.
+    fn leave(&mut self) {
+        self.input = None;
+        assert!(self.child.wait().unwrap().success());
     }
 
     /// The result of the request `method`.
@@ -349,4 +358,89 @@ fn an_agent_scans_checks_sets_renders_measures_and_pictures_plugins_through_mcp_
     );
     assert_eq!(taken["path"], picture.to_str().unwrap());
     assert!(picture.exists());
+}
+
+/// What plays through a loopback device, whose output nobody hears; `PLUGHOST_TEST_LOOPBACK` is its
+/// ID.
+mod loopback_device {
+    use super::*;
+
+    #[test]
+    #[ignore = "needs the test plugins (.sh build script) and a loopback device, named by PLUGHOST_TEST_LOOPBACK"]
+    fn an_agent_plays_changes_reloads_and_hears_a_plugin() {
+        let device = std::env::var("PLUGHOST_TEST_LOOPBACK").expect("the loopback device's ID");
+        let directory = tempfile::tempdir().unwrap();
+        let path = |name: &str| directory.path().join(name);
+        let bundle = path("plughost-test-delay.clap");
+        support::copy(&plugins().join("plughost-test-delay.clap"), &bundle);
+        write_input(&path("in.wav"));
+        let mut client = Client::start();
+        let listed = client.command("devices", &[]);
+        let listed = listed["audio"].as_array().unwrap();
+        assert!(listed.iter().any(|listed| listed["id"] == device));
+
+        let opened = client.call("open", json!({"arguments": [bundle, "--copy"]}));
+        let handle = opened["handle"].clone();
+        client.fail("playing", json!({"handle": handle}), "mcp-play");
+        client.fail("listen", json!({"handle": handle}), "mcp-listen");
+        let play = json!({"handle": handle, "file": path("in.wav"), "output_device": device});
+        let playing = client.session("play", play, "mcp-play");
+        assert_eq!(playing["playing"], true);
+
+        // The peak of a stretch that holds only what plays now.
+        let peak = |client: &mut Client, expected: f64| {
+            let started = Instant::now();
+            loop {
+                let arguments = json!({"handle": handle, "seconds": 0.5, "out": path("out.wav")});
+                let heard = client.session("listen", arguments, "mcp-listen");
+                let peak = heard["output"]["sample_peak"].as_f64();
+                if peak.is_some_and(|peak| (peak - expected).abs() < 0.1) {
+                    return heard;
+                }
+                assert!(started.elapsed() < Duration::from_secs(20), "{heard:#}");
+            }
+        };
+        let quarter = 20.0 * 0.25f64.log10();
+        let heard = peak(&mut client, quarter);
+        assert_eq!(heard["generation"], 1);
+        let written = hound::WavReader::open(path("out.wav")).unwrap();
+        let frames = heard["to"].as_u64().unwrap() - heard["from"].as_u64().unwrap();
+        assert_eq!(u64::from(written.duration()), frames);
+
+        client.call("params", json!({"handle": handle, "set": ["0=0.5"]}));
+        peak(&mut client, quarter - 20.0 * 2f64.log10());
+
+        // The build replaces the bundle, and keeps the gain.
+        let reloaded = client.session("reload", json!({"handle": handle}), "mcp-reload");
+        assert_eq!(reloaded["result"], "swapped", "{reloaded:#}");
+        let heard = peak(&mut client, quarter - 20.0 * 2f64.log10());
+        assert_eq!(heard["generation"], 2);
+
+        client.session("recover", json!({"handle": handle}), "mcp-open");
+        let playing = client.session("playing", json!({"handle": handle}), "mcp-play");
+        assert_eq!(playing["playing"], true, "{playing:#}");
+        assert_eq!(playing["recoveries"], 1);
+
+        // Stopped, the handle is open with its state, and plays again.
+        let stopped = client.session("stop", json!({"handle": handle}), "mcp-play");
+        assert_eq!(stopped["playing"], false);
+        let read = client.call("params", json!({"handle": handle, "get": ["0"]}));
+        assert_eq!(read["parameters"][0]["value"], 0.5);
+        let port = "plughost-test no such port";
+        let play = json!({"handle": handle, "output_device": device, "midi_input": port});
+        client.fail("play", play, "mcp-play");
+        client.call(
+            "state",
+            json!({"handle": handle, "save": path("stopped.state")}),
+        );
+        let play = json!({"handle": handle, "source": "tone", "output_device": device});
+        let playing = client.session("play", play, "mcp-play");
+
+        // The client leaves: the state that played is kept in the file told.
+        let state = PathBuf::from(playing["state_files"][0].as_str().unwrap());
+        assert!(!state.exists());
+        client.leave();
+        assert!(state.exists());
+        std::fs::remove_file(state).unwrap();
+    }
 }

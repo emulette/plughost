@@ -7,12 +7,14 @@
 mod analyze;
 mod catalog;
 mod check;
+mod devices;
 mod edit;
 mod errors;
 mod json;
 mod mcp;
 mod open;
 mod params;
+mod playback;
 mod preset;
 mod render;
 mod report;
@@ -45,9 +47,11 @@ enum Command {
     /// Open a plugin's editor to look at and operate, with nothing playing, until its window
     /// closes, Enter, or `--seconds`; `--state` restores and saves the plugin's state
     Edit(edit::Arguments),
-    /// Play a plugin through the default output device with its editor open, and save its state
-    /// to a file when Enter, or `--seconds`, ends the run
+    /// Play a plugin through an audio device with its editor open, reload it when it is built
+    /// again, and save its state to a file when Enter, or `--seconds`, ends the run
     Run(run::Arguments),
+    /// List the audio devices and the MIDI ports, by the names and IDs `run` takes
+    Devices(devices::Arguments),
     /// Render a WAV file through an effect into another WAV file, converted to the plugin's sample
     /// rate and back, aligned with the input and with the plugin's tail after it, play a MIDI
     /// file through an instrument into a WAV file, or render the files a `--job` file names
@@ -86,6 +90,7 @@ impl Command {
             Command::Mcp(_) => ("mcp", false),
             Command::Edit(arguments) => ("edit", arguments.json),
             Command::Run(arguments) => ("run", arguments.json),
+            Command::Devices(arguments) => ("devices", arguments.json),
             Command::Render(arguments) => ("render", arguments.json),
             Command::Scan(arguments) => ("scan", arguments.json),
             Command::List(arguments) => ("list", arguments.json),
@@ -105,6 +110,7 @@ fn output_of(name: &str) -> Option<json::Output> {
     match name {
         "edit" => Some(edit::OUTPUT),
         "run" => Some(run::OUTPUT),
+        "devices" => Some(devices::OUTPUT),
         "render" => Some(render::OUTPUT),
         "scan" => Some(catalog::SCAN_OUTPUT),
         "list" => Some(catalog::LIST_OUTPUT),
@@ -163,6 +169,7 @@ fn execute(helper: &Path, command: &Command, out: &mut dyn Write) -> Result<Exit
         Command::Check(arguments) => check::run(helper, arguments, out),
         Command::Edit(arguments) => edit::edit(helper, arguments, out),
         Command::Run(arguments) => run::run(helper, arguments, out),
+        Command::Devices(arguments) => devices::list(arguments, out),
         Command::Render(arguments) => render::render(helper, arguments, out),
         Command::Scan(arguments) => catalog::scan(helper, arguments, out),
         Command::List(arguments) => catalog::list(helper, arguments, out),

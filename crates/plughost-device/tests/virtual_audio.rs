@@ -6,8 +6,9 @@
 use std::time::{Duration, Instant};
 
 use plughost_device::audio::{
-    AudioBlock, AudioCallback, BufferFrames, FixedQuantum, Stream, StreamChange, VirtualCall,
-    VirtualDevice,
+    AudioBlock, AudioCallback, BufferFrames, ChannelFormat, FixedQuantum, Stream, StreamChange,
+    StreamFormat, VirtualCall, VirtualDevice,
+    backend::{Call, bridge},
 };
 use plughost_device::{AudioError, quantum_offset};
 
@@ -396,4 +397,52 @@ fn a_call_allocates_nothing() {
         assert_eq!(heap.requests(), 0);
         assert_eq!(stream.xruns(), 1);
     }
+}
+
+/// The input of another device, at another rate, through an input that pauses and comes back.
+#[test]
+fn the_input_of_another_device_uses_no_heap_in_either_device_s_calls() {
+    const FED: usize = 480;
+    const PLAYED: usize = 256;
+    let direction = |frames| Some(ChannelFormat::new(2, frames));
+    let format = |rate, frames, input, output| {
+        StreamFormat::new(rate, BufferFrames::Fixed(frames), input, output).unwrap()
+    };
+    let input = format(44_100.0, FED, direction(FED), None);
+    let output = format(RATE, PLAYED, None, direction(PLAYED));
+    let (mut feeder, mut follower, _) = bridge(&input, &output).unwrap();
+    let base = Instant::now();
+    let call = |frames, seconds: f64| {
+        let now = base + Duration::from_secs_f64(seconds);
+        Call {
+            frames,
+            now,
+            input: Some(now),
+            output: Some(now),
+            lost: None,
+        }
+    };
+    let (mut samples, mut arrived) = ([0.0; PLAYED], 0);
+    let (mut fed, mut played) = (0, 0);
+    let ((), heap) = allocator::measure(|| {
+        while played < 1_000 {
+            let (feeds, plays) = (
+                fed as f64 * FED as f64 / 44_100.0,
+                played as f64 * PLAYED as f64 / RATE,
+            );
+            if feeds <= plays {
+                fed += 1;
+                if !(2.0..2.5).contains(&feeds) {
+                    feeder.feed(&call(FED, feeds), |_, _, samples| samples.fill(0.5));
+                }
+            } else {
+                played += 1;
+                follower.follow(&call(PLAYED, plays));
+                follower.read(1, 0, &mut samples);
+                arrived += usize::from((samples[0] - 0.5).abs() < 0.01);
+            }
+        }
+    });
+    assert_eq!(heap.requests(), 0);
+    assert!(arrived > 500, "{arrived} calls with the input");
 }

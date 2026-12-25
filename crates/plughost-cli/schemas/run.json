@@ -212,6 +212,36 @@
       ],
       "type": "object"
     },
+    "Reloaded": {
+      "description": "A reload, as `--json` and the MCP server say it.",
+      "properties": {
+        "from": {
+          "description": "The frame, counted from the start of playing, from which the build plays alone; absent when\nnothing plays.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "generation": {
+          "description": "The build that now plays, counted from 1, the one opened first.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "description": "Why the build did not take over, as a text for people.",
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/SwapResult",
+          "description": "How the reload ended; after any but `swapped`, the build before plays on."
+        }
+      },
+      "required": [
+        "generation",
+        "result"
+      ],
+      "type": "object"
+    },
     "StateFile": {
       "properties": {
         "path": {
@@ -233,6 +263,36 @@
         "saved"
       ],
       "type": "object"
+    },
+    "SwapResult": {
+      "description": "How a reload ended.",
+      "oneOf": [
+        {
+          "const": "swapped",
+          "description": "The new build took the place of the old one.",
+          "type": "string"
+        },
+        {
+          "const": "not_opened",
+          "description": "The new build did not open, or not in the layout that plays.",
+          "type": "string"
+        },
+        {
+          "const": "state_refused",
+          "description": "The new build opened, but not with the old one's state.",
+          "type": "string"
+        },
+        {
+          "const": "crashed",
+          "description": "The new build's helper crashed or hung.",
+          "type": "string"
+        },
+        {
+          "const": "not_played",
+          "description": "The new build opened, but no audio of its own came in time.",
+          "type": "string"
+        }
+      ]
     },
     "Times": {
       "description": "Times of the quanta, in milliseconds and in percent of a quantum's duration: the mean, when\nthe helper completed a quantum, and the longest.",
@@ -287,11 +347,17 @@
           "type": "integer"
         },
         "device_errors": {
-          "description": "The device's errors after which it played on, as texts for people.",
+          "description": "The device's errors and changes after which it played on, as texts for people.",
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "device_frames": {
+          "description": "The most frames a callback of the device has.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
         },
         "device_stopped": {
           "description": "The device's error that stopped it, or that it stopped calling back, and the run with it,\nas a text for people.",
@@ -300,6 +366,10 @@
         "editor": {
           "$ref": "#/$defs/Editor",
           "description": "Whether the editor opened; absent with `--no-editor`."
+        },
+        "input_device": {
+          "description": "The name of the device whose input the plugin processed, with `--input-device`.",
+          "type": "string"
         },
         "latency": {
           "description": "The whole latency from the device's input to its output, in frames at `sample_rate`: the\nplugin's latency and the quanta the realtime endpoint holds before playing, so a plugin\nwithout latency has one quantum's.",
@@ -322,12 +392,16 @@
           },
           "type": "array"
         },
+        "output_device": {
+          "description": "The name of the device played on, as the run ended, while the system has it.",
+          "type": "string"
+        },
         "passed": {
           "description": "Whether the device played to the end and every helper that failed was replaced, as exit\ncode 0 says.",
           "type": "boolean"
         },
         "quantum": {
-          "description": "Frames per callback of the device.",
+          "description": "Frames per callback of the device: of a device whose callbacks differ, the frames the\nplugin processes at once.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -341,6 +415,13 @@
         "recovery_failed": {
           "description": "Why no new helper could replace one that crashed or stalled, which ended the run, as a\ntext for people.",
           "type": "string"
+        },
+        "reloads": {
+          "description": "The reloads of the plugin's bundle, in order.",
+          "items": {
+            "$ref": "#/$defs/Reloaded"
+          },
+          "type": "array"
         },
         "sample_rate": {
           "description": "The device's rate, which the plugin runs at, in Hz.",
@@ -394,12 +475,14 @@
         "state",
         "sample_rate",
         "quantum",
+        "device_frames",
         "layout",
         "device_channels",
         "latency",
         "tempo",
         "time_signature",
         "recoveries",
+        "reloads",
         "xruns",
         "device_errors",
         "notes",
