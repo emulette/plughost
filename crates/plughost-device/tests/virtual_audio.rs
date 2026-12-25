@@ -194,6 +194,10 @@ fn messages_that_come_evenly_are_placed_evenly_though_the_device_calls_unevenly(
             for call in 0..calls {
                 called.push(device.now() + late(call));
                 device.call(&VirtualCall::new(frames).late(late(call)), &[]);
+                // One that asks for nothing tells nothing of the clock.
+                if call % 1_000 == 0 {
+                    device.call(&VirtualCall::new(0).late(late(call)), &[]);
+                }
             }
             let blocks = stream.stop().into_inner().blocks;
 

@@ -55,13 +55,17 @@ impl Clock {
     }
 
     /// The start of a block of `frames` frames called at `now`, whose first frame passes the device
-    /// at `device` on its own clock. Never after `now`, and never before the start before it.
+    /// at `device` on its own clock. Never after `now`, and never before the start before it. A
+    /// block of no frames tells nothing of the clock and leaves it as it is.
     pub(super) fn start(
         &mut self,
         now: Instant,
         device: Option<Instant>,
         frames: usize,
     ) -> Instant {
+        if frames == 0 {
+            return self.start.map_or(now, |start| start.min(now));
+        }
         let even = device.unwrap_or_else(|| self.follow(now, frames));
         let ahead = seconds_between(now, even);
         let back = match device {

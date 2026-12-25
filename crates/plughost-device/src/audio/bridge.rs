@@ -16,7 +16,7 @@ use rubato::{
 use super::block::shift;
 use super::clock::{Clock, seconds_between};
 use super::driver::Call;
-use super::format::{ChannelFormat, StreamFormat};
+use super::format::{BufferFrames, ChannelFormat, StreamFormat};
 use crate::AudioError;
 use crate::queue::{Reader, Ring, Writer};
 
@@ -34,15 +34,17 @@ const MAX_CORRECTION: f64 = 0.005;
 /// Input calls the queue remembers the times of.
 const MARKS: usize = 256;
 
-/// Where the input was after one of its calls.
+/// One of the input's calls. Its times are those of its first frame, which are even however the
+/// calls differ in length.
 #[derive(Clone, Copy)]
 struct Mark {
-    /// Frames fed since the start.
+    /// The call's first frame, and the one after its last, counted since the start.
+    first: u64,
     fed: u64,
     /// The even time of the call.
     start: Instant,
-    /// When the frame after these comes in, by the device's clock.
-    next: Option<Instant>,
+    /// When the first frame came in, by the device's clock.
+    arrived: Option<Instant>,
     /// Audio was lost before the call.
     lost: bool,
 }
@@ -69,7 +71,6 @@ pub struct Feeder {
     queue: Arc<Queue>,
     marks: Writer<Mark>,
     clock: Clock,
-    sample_rate: f64,
     fed: u64,
     /// Audio was lost that no mark has told of yet.
     lost: bool,
@@ -91,6 +92,8 @@ pub struct Follower {
     nominal: f64,
     /// Input frames between the input's even line and the place the output is at.
     target: f64,
+    /// The most frames of a call of the input.
+    fed: usize,
     resampler: Async<f32>,
     /// The place in the input, in frames since its start, that the next output frame is of; `None`
     /// while there is not enough input to begin.
@@ -135,14 +138,20 @@ pub fn bridge(
     )
     .map_err(|_| AudioError::Format)?;
     // A call takes the input up to half the taps past the place it ends at, and the parts of a frame
-    // on both ends. The input has come in up to its even line, less one call of it that is still to
-    // be made and the time either is late.
+    // on both ends. All of a call of the input is there from the time of its first frame on the even
+    // line, but for the time either is late.
     let length = max_frames as f64 * nominal * (1.0 + MAX_CORRECTION);
     let taken = length.ceil() + (TAPS / 2) as f64 + 2.0;
     let ahead = taken + (MARGIN * input.sample_rate).ceil();
-    let target = fed as f64 + ahead;
+    // The even line runs as if each call were as short as the shortest, so before one as long as the
+    // longest it is ahead of the input by nearly that call.
+    let uneven = match input.frames {
+        BufferFrames::Fixed(_) => 0,
+        BufferFrames::UpTo(most) => most,
+    };
+    let target = uneven as f64 + ahead;
     // Twice what is in use, so that a pause of the output does not lose input at once.
-    let capacity = (2 * (target as usize + fed)).next_power_of_two();
+    let capacity = (2 * (target as usize + 2 * fed)).next_power_of_two();
     let room = resampler.input_frames_max();
     let queue = Arc::new(Queue {
         samples: (0..channels * capacity)
@@ -157,7 +166,6 @@ pub fn bridge(
         queue: Arc::clone(&queue),
         marks: writer,
         clock: Clock::new(input.sample_rate),
-        sample_rate: input.sample_rate,
         fed: 0,
         lost: false,
         channel: vec![0.0; fed],
@@ -171,6 +179,7 @@ pub fn bridge(
         sample_rate: input.sample_rate,
         nominal,
         target,
+        fed,
         resampler,
         at: None,
         taken: 0,
@@ -182,8 +191,7 @@ pub fn bridge(
         output: vec![0.0; channels * max_frames],
         channels,
     };
-    // The even line passes the end of a call's input as the call is made, so the part of the
-    // target that is that input is in the device's latency already.
+    // The device's latency has its longest call in it, which is what `uneven` waits for.
     let latency = ((latency as f64 + ahead) / nominal).round() as usize;
     Ok((feeder, follower, ChannelFormat::new(channels, latency)))
 }
@@ -194,6 +202,9 @@ impl Feeder {
         if call.lost.is_some() {
             self.lost = true;
             self.clock.restart();
+        }
+        if call.frames == 0 {
+            return;
         }
         let start = self.clock.start(call.now, call.input, call.frames);
         let held = self.fed - self.queue.taken.load(Ordering::Acquire);
@@ -218,9 +229,10 @@ impl Feeder {
         // Hands the samples over too: the queue publishes a mark after what was stored before it.
         let fed = self.fed + call.frames as u64;
         let told = self.marks.push(Mark {
+            first: self.fed,
             fed,
             start,
-            next: (call.input).map(|input| shift(input, call.frames as f64, self.sample_rate)),
+            arrived: call.input,
             lost: self.lost,
         });
         if told {
@@ -247,6 +259,12 @@ impl Follower {
         let begun = self.at.is_some();
         if lost {
             self.at = None;
+        }
+        if call.frames == 0 {
+            return Call {
+                input: None,
+                ..*call
+            };
         }
         let input = self.mark.and_then(|mark| self.convert(call, start, &mark));
         if input.is_none() {
@@ -276,14 +294,14 @@ impl Follower {
     /// Resamples a call's input into `output` and returns when its first frame came in, if the
     /// device tells; `None` when the input for it is not there.
     fn convert(&mut self, call: &Call, start: Instant, mark: &Mark) -> Option<Option<Instant>> {
-        if call.frames == 0 || call.frames > self.max_frames {
+        if call.frames > self.max_frames {
             return None;
         }
-        // Where the input would be now if it came in frame by frame.
-        let line = mark.fed as f64 + seconds_between(mark.start, start) * self.sample_rate;
+        // The frame whose time on the input's even line is now.
+        let line = mark.first as f64 + seconds_between(mark.start, start) * self.sample_rate;
         let at = match self.at {
             // Later than the queue is made for, as after one of the clocks jumped.
-            Some(at) if line - at > 2.0 * self.target => return None,
+            Some(at) if line - at > 2.0 * self.target + self.fed as f64 => return None,
             Some(at) => at,
             None => self.begin(line - self.target, call.frames, mark.fed)?,
         };
@@ -321,7 +339,7 @@ impl Follower {
         let length = call.frames as f64;
         self.at = Some(at + length * (self.step + step) / 2.0 + (step - self.step) / 2.0);
         self.step = step;
-        Some((mark.next).map(|next| shift(next, at - mark.fed as f64, self.sample_rate)))
+        Some((mark.arrived).map(|first| shift(first, at - mark.first as f64, self.sample_rate)))
     }
 
     /// Begins a whole number of input frames from the start, within a frame of `at`, with a call of
@@ -353,7 +371,7 @@ impl Follower {
 
 #[cfg(test)]
 mod tests {
-    use std::ops::Range;
+    use std::ops::{Range, RangeInclusive};
     use std::time::Duration;
 
     use super::*;
@@ -367,52 +385,69 @@ mod tests {
         rate: f64,
         /// How fast its clock runs, in parts per million.
         ppm: f64,
-        /// Frames of a call.
-        frames: usize,
-        calls: u64,
+        /// The least and the most frames of a call, and those of the next one.
+        frames: RangeInclusive<usize>,
+        next: usize,
+        /// The time of the next call's first frame, in seconds since the test's start.
+        at: f64,
         noise: u32,
     }
 
     impl Device {
-        fn new(rate: f64, ppm: f64, frames: usize) -> Device {
+        fn new(rate: f64, ppm: f64, frames: RangeInclusive<usize>) -> Device {
             Device {
                 rate,
                 ppm,
+                next: *frames.end(),
                 frames,
-                calls: 0,
+                at: 1.0,
                 noise: 1,
             }
         }
 
         fn format(&self, input: bool) -> StreamFormat {
-            let direction = |on: bool| on.then(|| ChannelFormat::new(2, self.frames));
-            let frames = BufferFrames::Fixed(self.frames);
+            let most = *self.frames.end();
+            let direction = |on: bool| on.then(|| ChannelFormat::new(2, most));
+            let frames = match self.frames.start() == self.frames.end() {
+                true => BufferFrames::Fixed(most),
+                false => BufferFrames::UpTo(most),
+            };
             StreamFormat::new(self.rate, frames, direction(input), direction(!input)).unwrap()
         }
 
-        /// Seconds a call's frames take.
-        fn length(&self) -> f64 {
-            self.frames as f64 / (self.rate * (1.0 + self.ppm / 1e6))
+        /// Seconds `frames` take.
+        fn length(&self, frames: usize) -> f64 {
+            frames as f64 / (self.rate * (1.0 + self.ppm / 1e6))
         }
 
-        /// When the next call is due, in seconds since the test's start.
-        fn due(&self) -> f64 {
-            1.0 + self.calls as f64 * self.length()
-        }
-
-        /// Makes the next call, which has the input before it and the output after it.
-        fn call(&mut self, base: Instant) -> Call {
-            let at = |seconds: f64| base + Duration::from_secs_f64(seconds);
-            let (due, length) = (self.due(), self.length());
+        /// A number from 0 to 1.
+        fn random(&mut self) -> f64 {
             self.noise = (self.noise.wrapping_mul(1_664_525)).wrapping_add(1_013_904_223);
-            self.calls += 1;
-            Call {
-                frames: self.frames,
-                now: at(due + JITTER * f64::from(self.noise) / f64::from(u32::MAX)),
-                input: Some(at(due - length)),
-                output: Some(at(due + length)),
+            f64::from(self.noise) / f64::from(u32::MAX)
+        }
+
+        /// When the next call is due: an input's once its frames came in, and an output's the time
+        /// of its longest call before they play.
+        fn due(&self, input: bool) -> f64 {
+            self.at + if input { self.length(self.next) } else { 0.0 }
+        }
+
+        /// Makes the next call.
+        fn call(&mut self, base: Instant, input: bool) -> Call {
+            let at = |seconds: f64| base + Duration::from_secs_f64(seconds);
+            let (due, first) = (self.due(input), self.at);
+            let call = Call {
+                frames: self.next,
+                now: at(due + JITTER * self.random()),
+                input: Some(at(first)),
+                output: Some(at(first + self.length(*self.frames.end()))),
                 lost: None,
-            }
+            };
+            self.at += self.length(self.next);
+            let range = self.frames.end() - self.frames.start();
+            let more = (range as f64 * self.random()).round() as usize;
+            self.next = self.frames.start() + more;
+            call
         }
     }
 
@@ -441,25 +476,25 @@ mod tests {
         let (mut feeder, mut follower, format) =
             bridge(&input.format(true), &output.format(false)).unwrap();
         let mut heard = Vec::new();
-        while input.due().min(output.due()) < end {
-            if input.due() <= output.due() {
-                let (due, length) = (input.due(), input.length());
-                let call = input.call(base);
+        while input.due(true).min(output.due(false)) < end {
+            if input.due(true) <= output.due(false) {
+                let (due, at) = (input.due(true), input.at);
+                let frame = input.length(1);
+                let call = input.call(base, true);
                 if pause.contains(&due) {
                     continue;
                 }
-                let frame = length / input.frames as f64;
                 feeder.feed(&call, |channel, first, samples| {
-                    for (at, sample) in (first..).zip(samples) {
-                        let sound = sound(due - length + at as f64 * frame);
+                    for (after, sample) in (first..).zip(samples) {
+                        let sound = sound(at + after as f64 * frame);
                         *sample = if channel == 0 { sound } else { -sound };
                     }
                 });
             } else {
-                let due = output.due();
-                let call = follower.follow(&output.call(base));
+                let due = output.due(false);
+                let call = follower.follow(&output.call(base, false));
                 let channels = [0, 1].map(|channel| {
-                    let mut samples = vec![1.0; output.frames];
+                    let mut samples = vec![1.0; call.frames];
                     follower.read(channel, 0, &mut samples);
                     samples
                 });
@@ -477,7 +512,16 @@ mod tests {
 
     /// Runs an input at `from` against an output at `to` with clocks `ppm` apart, and calls of `fed`
     /// and `played` frames, and checks the input's sound against the times told of it.
-    fn drift(from: f64, to: f64, ppm: f64, fed: usize, played: usize) {
+    fn drift(
+        from: f64,
+        to: f64,
+        ppm: f64,
+        fed: RangeInclusive<usize>,
+        played: RangeInclusive<usize>,
+    ) {
+        let even = fed.start() == fed.end();
+        let longest = *fed.end().max(played.end());
+        let started = 1 + TAPS / played.start();
         let input = Device::new(from, ppm / 2.0, fed);
         let output = Device::new(to, -ppm / 2.0, played);
         let (format, heard) = run(input, output, 9.0, 0.0..0.0);
@@ -486,23 +530,31 @@ mod tests {
         assert!(heard[silent].due < 1.2, "began late");
         let mut most = 0.0f64;
         let mut last = 0.0;
-        for (call, heard) in heard.iter().enumerate().skip(silent) {
+        for (call, pair) in heard.windows(2).enumerate().skip(silent) {
+            let (heard, next) = (&pair[0], &pair[1]);
             let arrived = (heard.input).unwrap_or_else(|| panic!("a gap at call {call}"));
             assert_eq!(heard.lost, None, "call {call}");
             last = ((heard.due - arrived) * to - format.latency as f64).abs();
             most = most.max(last);
             // The first calls have the resampler's start, before which there is no input.
-            if call < silent + 1 + TAPS / played {
+            if call < silent + started {
                 continue;
             }
+            // The input's time goes on evenly to that of the next call.
+            let next = next.input.unwrap_or(arrived);
+            let step = (next - arrived) / heard.channels[0].len() as f64;
             for (frame, sample) in heard.channels[0].iter().enumerate() {
-                // A tenth of a frame off the time told is this much of the sound.
-                let off = (sample - sound(arrived + frame as f64 / to)).abs();
+                // A tenth of a frame off the times told is this much of the sound.
+                let off = (sample - sound(arrived + frame as f64 * step)).abs();
                 assert!(off < 0.01, "call {call}, frame {frame}: {off} off");
                 assert_eq!(heard.channels[1][frame], -sample);
             }
         }
-        assert!(most < fed.max(played) as f64, "{most} frames off");
+        assert!(most < longest as f64, "{most} frames off");
+        // The latency told of an uneven input is that of its longest call.
+        if !even {
+            return;
+        }
         // The ratio takes over the difference of the clocks, and the latency returns to the one told.
         assert!(
             last < most / 1.5,
@@ -513,19 +565,23 @@ mod tests {
     #[test]
     fn the_input_of_a_device_with_another_clock_comes_whole_at_the_latency_told() {
         std::thread::scope(|threads| {
-            threads.spawn(|| drift(48_000.0, 48_000.0, 200.0, 256, 256));
-            threads.spawn(|| drift(48_000.0, 48_000.0, -200.0, 512, 64));
-            threads.spawn(|| drift(48_000.0, 48_000.0, 200.0, 64, 480));
-            threads.spawn(|| drift(44_100.0, 48_000.0, -200.0, 441, 256));
-            threads.spawn(|| drift(96_000.0, 44_100.0, 200.0, 128, 512));
+            threads.spawn(|| drift(48_000.0, 48_000.0, 200.0, 256..=256, 256..=256));
+            threads.spawn(|| drift(48_000.0, 48_000.0, -200.0, 512..=512, 64..=64));
+            threads.spawn(|| drift(48_000.0, 48_000.0, 200.0, 64..=64, 480..=480));
+            threads.spawn(|| drift(44_100.0, 48_000.0, -200.0, 441..=441, 256..=256));
+            threads.spawn(|| drift(96_000.0, 44_100.0, 200.0, 128..=128, 512..=512));
+            // Calls of any length, of either device.
+            threads.spawn(|| drift(48_000.0, 48_000.0, 200.0, 256..=512, 256..=256));
+            threads.spawn(|| drift(48_000.0, 48_000.0, -200.0, 1..=512, 256..=256));
+            threads.spawn(|| drift(48_000.0, 48_000.0, 200.0, 256..=256, 64..=512));
         });
     }
 
     #[test]
     fn an_input_that_pauses_is_silent_is_told_of_once_and_comes_back() {
         for pause in [3.0..3.05, 3.0..6.0] {
-            let input = Device::new(48_000.0, 0.0, 256);
-            let output = Device::new(48_000.0, 0.0, 128);
+            let input = Device::new(48_000.0, 0.0, 256..=256);
+            let output = Device::new(48_000.0, 0.0, 128..=128);
             let (format, heard) = run(input, output, 8.0, pause.clone());
             let losses = heard.iter().filter(|heard| heard.lost.is_some());
             assert_eq!(losses.count(), 1, "{pause:?}");
