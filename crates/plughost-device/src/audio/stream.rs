@@ -50,8 +50,8 @@ pub enum StreamChange {
     FormatChanged,
     /// The system's default device of this direction, which the stream opened as
     /// [`DeviceChoice::Default`](super::DeviceChoice::Default), is now another one. The stream goes
-    /// on with the one before. Not told on Linux, where a sound server takes the stream along to the
-    /// new one.
+    /// on with the one before. Not told of ALSA's `default` on Linux, where a sound server takes the
+    /// stream along to the new one.
     DefaultChanged(Direction),
     /// The device stopped calling, for a reason the system does not tell.
     Stopped,

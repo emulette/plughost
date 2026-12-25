@@ -2705,6 +2705,7 @@ dependencies = [
  "block2",
  "core-foundation-sys",
  "dispatch2",
+ "libloading 0.9.1",
  "midir",
  "objc2",
  "objc2-av-foundation",

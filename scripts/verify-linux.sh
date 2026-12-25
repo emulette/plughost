@@ -21,6 +21,10 @@ if [ -z "${PLUGHOST_TEST_LOOPBACK:-}" ]; then
     echo "skipped: loopback_device: PLUGHOST_TEST_LOOPBACK is not set"
     set -- "$@" --skip loopback_device::
 fi
+if ! pw-cli info 0 > /dev/null 2>&1; then
+    echo "skipped: pipewire_device: PipeWire does not answer pw-cli"
+    set -- "$@" --skip pipewire_device::
+fi
 if [ ! -e /proc/asound/Loopback ]; then
     echo "skipped: aloop_device: the card snd-aloop is not loaded"
     set -- "$@" --skip aloop_device::

@@ -53,9 +53,16 @@ missing, and print `skipped:` and why:
   ID, as `plughost devices` lists it, of a loopback audio device whose output nobody hears. On
   Windows and Linux, where a virtual cable is two devices, that is its output, and
   `PLUGHOST_TEST_LOOPBACK_INPUT` is the ID of the input on which what it plays comes back. On Linux
-  with PipeWire and its ALSA plug-in, `pw-loopback` makes a cable, and the IDs are
-  `pipewire:NODE=<name>` with the names of its two nodes. On macOS the terminal needs permission to
-  record the system's sound for one of them.
+  with PipeWire, this makes a cable while it runs, whose IDs are `cable-in` and `cable-out`:
+
+  ```sh
+  pw-loopback --channels 2 --capture-props='media.class=Audio/Sink node.name=cable-in' \
+    --playback-props='media.class=Audio/Source node.name=cable-out'
+  ```
+
+  On macOS the terminal needs permission to record the system's sound for one of them.
+- On Linux, the tests of PipeWire (`pipewire_device::`) run where it answers `pw-cli`. They make
+  devices of their own and leave the session's alone.
 - On Linux, the tests of a sound card opened directly (`aloop_device::`) run where the kernel's
   loopback card is loaded (`sudo modprobe snd-aloop`) and no sound server uses it.
 - On Windows and Linux, the `plughost run` tests that play (`output_device::`) run where there is an

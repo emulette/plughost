@@ -26,7 +26,7 @@ use crate::audio::backend::{Driver, Feeder, Follower, Opened, Running, bridge};
 use crate::audio::device::{DeviceChoice, StreamRequest};
 use crate::audio::{BufferFrames, ChannelFormat, Direction, OpenStream, StreamFormat};
 
-pub(super) use self::devices::devices;
+pub(super) use self::devices::{cards, devices};
 
 /// The PCM that the system or its user made the default of both directions.
 const DEFAULT: &str = "default";

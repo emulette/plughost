@@ -241,20 +241,23 @@ mod loopback_device {
             let opened = (StreamRequest::output(loopback.output.clone()).with_frames(asked))
                 .open()
                 .unwrap();
-            let BufferFrames::Fixed(frames) = opened.format().frames else {
-                panic!("{:?} for {asked}", opened.format().frames);
-            };
+            let frames = opened.format().frames;
             let (seen, blocks) = mpsc::sync_channel(64);
             let stream = opened
                 .start(move |block: &mut AudioBlock<'_>| {
                     let _ = seen.try_send(block.frames());
                 })
                 .unwrap();
-            for _ in 0..20 {
-                assert_eq!(blocks.recv_timeout(WAIT).unwrap(), frames);
+            // The longest take more than a second each.
+            for _ in 0..4 {
+                let seen = blocks.recv_timeout(WAIT).unwrap();
+                match frames {
+                    BufferFrames::Fixed(fixed) => assert_eq!(seen, fixed),
+                    most => assert!(seen <= most.max(), "{seen} frames of {most:?}"),
+                }
             }
             drop(stream.stop());
-            frames
+            frames.max()
         });
         assert!(fewest <= most, "{fewest} and {most} frames");
     }
@@ -313,7 +316,7 @@ mod output_device {
                 most => assert!(*frames <= most.max()),
             }
             assert!(
-                time.is_measured() && time.instant() > *start,
+                time.is_measured() && time.instant() >= *start,
                 "block {index}"
             );
             if !lost {

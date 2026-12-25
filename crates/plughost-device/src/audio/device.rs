@@ -7,9 +7,12 @@ use super::system;
 use crate::AudioError;
 
 /// The name the system keeps for a device from one run to the next, to store and open the same
-/// device again: of a device by its connector or serial number where it has one. On Linux it is the
-/// name of an ALSA PCM, and one that [`devices`] does not list opens too, such as `plughw:0` or one
-/// of a person's own configuration.
+/// device again: of a device by its connector or serial number where it has one.
+///
+/// On Linux it is the name of a PipeWire node, or for a sound card opened by itself that of an ALSA
+/// PCM, which begins with `hw:` or `plughw:` and opens also where [`devices`] does not list it.
+/// Where PipeWire does not serve audio it is the name of any ALSA PCM, such as one of a person's own
+/// configuration.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DeviceId(String);
 
@@ -44,7 +47,7 @@ pub struct DeviceInfo {
     pub inputs: usize,
     /// Output channels; 0 for a device that only records.
     pub outputs: usize,
-    /// The frames per second the device is set to; on Linux, those it opens at when a stream asks
+    /// The frames per second the device is set to; on Linux, those a stream on it has when it asks
     /// for no rate.
     pub sample_rate: f64,
     /// Whether it is the system's default input.
@@ -55,10 +58,10 @@ pub struct DeviceInfo {
 
 /// The audio devices the system has now, in its order.
 ///
-/// On Linux they are ALSA's `default`, which is the sound server's default device where one runs,
-/// and each device of each sound card by itself, as `hw:CARD=<card>,DEV=<number>`. A stream on one
-/// of these has the device to itself: it does not open while a sound server or another program uses
-/// it.
+/// On Linux they are PipeWire's, where version 1.0 or newer serves audio, else ALSA's `default`,
+/// which is the default device of another sound server where one runs. After them comes each device of
+/// each sound card by itself, as `hw:CARD=<card>,DEV=<number>`. A stream on one of these has the
+/// device to itself: it does not open while a sound server or another program uses it.
 ///
 /// # Errors
 ///
@@ -118,18 +121,22 @@ pub struct StreamRequest {
     /// The input; `None` for a stream that only plays. One of another device than the output comes
     /// at the output's rate and in its calls, however the clocks of the two run, with more
     /// latency, which [`StreamFormat`](super::StreamFormat) tells. On Windows an interface's input
-    /// and output are two devices, and so are those of every device but a sound card's own (`hw:`)
-    /// on Linux.
+    /// and output are two devices, and so are those of most devices on Linux, where a sound card's
+    /// own (`hw:`) and one of PipeWire do not open together ([`AudioError::Unsupported`]).
     pub input: Option<DeviceChoice>,
     /// The output; `None` for a stream that only records.
     pub output: Option<DeviceChoice>,
     /// The frames per second to set the device to, for every program that uses it; `None` leaves
     /// it as it is. A device that does not have the rate keeps its own, as every device does on
-    /// Windows. On Linux, where a device has no rate of its own, one that is asked for none, or for
-    /// one it does not have, opens at 48 kHz or the nearest it has.
+    /// Windows.
+    ///
+    /// PipeWire runs its devices at one rate, and a device at another only if its settings allow it
+    /// (`default.clock.allowed-rates`) and no other program uses the device. A device of ALSA has no
+    /// rate of its own: one that is asked for none, or for one it does not have, opens at 48 kHz or
+    /// the nearest it has.
     pub sample_rate: Option<f64>,
     /// The frames each call should have, brought within what the device can do; `None` leaves them
-    /// to the device.
+    /// to the device. PipeWire's calls have fewer while another program asks for fewer.
     pub frames: Option<usize>,
 }
 
@@ -177,11 +184,12 @@ impl StreamRequest {
         self
     }
 
-    /// Opens the device, which does not run yet.
+    /// Opens the device, which does not call yet. One of PipeWire already plays silence.
     ///
-    /// On Linux the threads that call the application take their realtime scheduling as
+    /// On Linux the threads that call the application for ALSA take their realtime scheduling as
     /// `plughost_thread::Realtime` of the crate `plughost-thread` does, which may set a limit on the
-    /// whole process that its documentation describes.
+    /// whole process that its documentation describes. PipeWire's library gives it to its own, as its
+    /// configuration for clients says, and may set the same limit.
     ///
     /// # Errors
     ///

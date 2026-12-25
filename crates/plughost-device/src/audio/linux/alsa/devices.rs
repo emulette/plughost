@@ -16,8 +16,15 @@ type Runs = (usize, f64);
 
 /// The devices of the system, none where it has no sound.
 pub(in crate::audio::linux) fn devices() -> Vec<DeviceInfo> {
-    let _quiet = Quiet::new();
     let mut devices = Vec::from_iter(default());
+    devices.extend(cards());
+    devices
+}
+
+/// The devices of the sound cards, each opened by itself.
+pub(in crate::audio::linux) fn cards() -> Vec<DeviceInfo> {
+    let _quiet = Quiet::new();
+    let mut devices = Vec::new();
     // A card that leaves while it is read is left out.
     for card in card::Iter::new().map_while(Result::ok) {
         let _ = add(&card, &mut devices);
@@ -26,6 +33,7 @@ pub(in crate::audio::linux) fn devices() -> Vec<DeviceInfo> {
 }
 
 fn default() -> Option<DeviceInfo> {
+    let _quiet = Quiet::new();
     let named = || {
         let hints = HintIter::new(None, c"pcm").ok()?;
         let hint = hints

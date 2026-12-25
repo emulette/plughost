@@ -31,8 +31,8 @@ It has no part of a plugin host and does not depend on
   of them only if it runs one there.
 
 - **Audio.** With the feature `audio`, off by default, `audio::StreamRequest` opens an audio device
-  on macOS (CoreAudio), Windows (WASAPI, in shared mode) and Linux (ALSA: the sound server's default
-  device, or a sound card by itself) and calls the application back with planar input and output and
+  on macOS (CoreAudio), Windows (WASAPI, in shared mode) and Linux (PipeWire 1.0 or newer, which is
+  loaded where it is there, or ALSA) and calls the application back with planar input and output and
   the time of each. The input may be of another device than the output, or, on macOS and Windows,
   what other programs play, which macOS can mute meanwhile and Windows cannot.
   `audio::VirtualDevice` is a device for tests, on every system.
