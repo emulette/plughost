@@ -48,8 +48,10 @@ missing, and print `skipped:` and why:
 - On macOS, the test that moves a dialog in from another display runs where
   `PLUGHOST_TEST_DISPLAY` names a display besides the main one, and the remote sender's session
   test where `PLUGHOST_TEST_SESSION_DISPLAY=1` says the Mac has a session display, an active
-  display that is neither built in nor the main one. The test that hears its own output again runs
-  where `PLUGHOST_TEST_LOOPBACK` is the ID of a loopback audio device whose output nobody hears.
+  display that is neither built in nor the main one.
+- The tests that hear what they play (`loopback_device::`) run where `PLUGHOST_TEST_LOOPBACK` is the
+  ID, as `plughost devices` lists it, of a loopback audio device whose output nobody hears. On macOS
+  the terminal needs permission to record the system's sound for one of them.
 - On Windows and Linux, the `plughost run` tests that play (`output_device::`) run where there is an
   active audio output device.
 - On Linux, the tests that make virtual MIDI ports run where there is an ALSA sequencer
@@ -87,6 +89,17 @@ Heavier checks run locally when a change touches what they cover:
 - **Helper audit**, for a change to the helper's processing thread: the
   [realtime audit](crates/plughost/benches/README.md#realtime-audit) with the audit helper, whose
   report names none of the paths changed. CI's `realtime_audit` covers the application side only.
+- **Audio devices**, for a change to a system's audio devices in `plughost-device`: with an effect
+  playing from a USB interface's input to another device, 30 minutes leave `xruns` at 0; unplugging
+  the interface, and changing the default output, do what the command's README says; a headset
+  whose format changes as its microphone opens, as AirPods do, plays on; and, on macOS, so does a
+  run through `sudo killall coreaudiod`.
+
+  ```sh
+  cargo build -p plughost-cli --locked
+  target/debug/plughost run --input-device "<interface>" --output-device "<device>" --no-editor --seconds 1800 --json target/test-plugins/plughost-test-delay.clap
+  ```
+
 - **MIDI devices on Windows**, for a change to `plughost-device`'s or `plughost run`'s MIDI path:
   Windows has no virtual MIDI port, so CI tests devices on macOS alone. With a USB MIDI device that
   has an input and an output, and a silent WAV so that no test tone goes in:

@@ -81,6 +81,7 @@ it fits in CI. A few more:
 ```sh
 plughost render MySynth.clap song.mid out.wav --events out.mid   # an instrument and its MIDI
 plughost run MyPlugin.vst3 --midi-input "My Keyboard"            # play it from a MIDI port
+plughost run MyPlugin.vst3 --watch                               # reload each build as it plays
 plughost scan && plughost list                                   # find installed plugins
 plughost check MyPlugin.vst3 --json                              # the report as JSON
 plughost mcp                                                     # serve the commands over MCP
@@ -208,7 +209,8 @@ for a new latency, which `Chain::reprepare_slot` does for the slot `Chain::take_
 the callback without depending on plughost: each callback takes the messages that arrived during
 the previous quantum, places each with `quantum_offset` at the offset where it arrived, and gives
 `produced` to an output port with `message_time`, one quantum later. `plughost run --midi-input`
-joins the two this way.
+joins the two this way. With its `audio` feature it opens audio devices too, on macOS, and calls the
+application back with their input and output.
 
 ## Shipping an app
 

@@ -161,9 +161,9 @@ plughost run <target> [options]
 plughost run --chain <chain.json> [--folder <dir>]... [--cache <file>] [options]
 ```
 
-Plays the plugin through the default output device, which must take 32-bit float samples, with
-its editor open. Effects process the `--input` WAV file, looped and converted to the device's
-sample rate, or a tone without one; instruments play a note held one second of every two, unless
+Plays the plugin through an audio device, the system's default output unless `--output-device`
+names another, with its editor open. Effects process the `--input` WAV file, looped and converted
+to the device's sample rate, or the input of `--input-device`, or a tone without either; instruments play a note held one second of every two, unless
 `--midi-input` plays them. The transport plays from bar 0 at `--tempo` in `--time-signature`, and
 its position runs on when a WAV file loops.
 
@@ -177,6 +177,9 @@ channel.
 |---|---|---|
 | `--class <ID>` | Class to play | the first class |
 | `--input <file.wav>` | Input for an effect | a tone |
+| `--output-device <device>` | Audio device to play on, by the name or ID [`devices`](#devices) lists | the system's default |
+| `--input-device <device>` | Audio device whose input an effect processes, by its name or ID, `default` for the system's default input, or `system` for what other programs play, on macOS; not with `--input` | none |
+| `--watch` | Reload the plugin when a build has changed its bundle | off |
 | `--state <file>` | State file to restore and save | `<class ID>.plughost-state` in the current directory |
 | `--quantum <frames>` | Frames per callback asked of the device, from 1 to 8192, kept within the range of sizes the device takes when it gives one | 256 |
 | `--layout <name>` | The plugin's main output layout, and an effect's input layout, by the names `render --layout` takes | `stereo` |
@@ -211,6 +214,20 @@ this closes the editor, which ends `--frames` counting. When no new helper can t
 when the plugin refuses the snapshot's state, the run ends with the last snapshot's state saved,
 and the run fails.
 
+**Reloading a build.** With `--watch`, `run` plays a copy of the plugin's bundle, which a build may
+replace meanwhile. Once the bundle has changed and stays as it is for a second, `run` opens the new
+build in a new helper with the state the plugin then has, plays both for a moment, and fades from
+the old to the new without a gap; an open editor opens again. A line `r` on the standard input does
+the same at any time, without `--watch` too, as for a plugin named by `au:<class ID>`, which has no
+bundle to watch. A build that does not open, refuses the state, or crashes or hangs as it begins to
+play leaves the old one playing. `reloads` holds how each went.
+
+**Audio devices.** An input of another device than the output comes at the output's rate and clock,
+with more latency. A microphone, and what other programs play, need the system's permission, which
+macOS gives the application the terminal runs in: without it the input is silent, which `run`
+reports. With `--input-device system` the other programs are heard only through the plugin while
+the run lasts.
+
 **MIDI ports.** `--midi-input` names a MIDI input port, such as a keyboard's, and `--midi-output`
 an output port, as the system names them; a name no port has is an error that lists the ports
 there are. Messages from the input port reach the plugin's first event input in the quantum after
@@ -226,11 +243,11 @@ comes back it is connected again and reported: on macOS the same port, on Window
 first port of its name. Messages that come faster than the plugin or the output port takes them
 are dropped, and their count is reported when the run ends. These reports are in `notes` too.
 
-An output device that stops, as one unplugged does, ends the run like Enter, with the state saved,
-and the run fails. So does a device that stops calling for audio for 2 seconds, whatever error it
-reported, if any. Underruns and the device's other errors are reported and the run plays on. A
-change of default output device ends the run on Windows, whose stream stays on the old device
-until it is rebuilt, and is reported on macOS, whose stream follows the new device and plays on.
+When the system's default output changes or leaves, the run plays on on the new one, unless
+`--output-device` names a device, and a device that changes its format is opened again; both are
+reported. A named device that leaves, or one that does not open again, ends the run like Enter,
+with the state saved, and the run fails. So does a device that stops calling for audio for 2 seconds, whatever error it
+reported, if any. Underruns and overruns are reported and the run plays on.
 The exit code is 0 when the run ended by Enter or `--seconds`, 1 when the output device stopped or
 stopped calling for audio or a helper could not be replaced, and 2 when the command could not run.
 
@@ -255,6 +272,16 @@ A failure that keeps the command from running, exit code 2, prints an object of 
 `stable` and `error`, whose `message` is the text stderr shows too. A usage error, such as a
 missing `--seconds`, prints only its text on stderr. Whitespace and the order of fields are not
 part of the format.
+
+## devices
+
+```sh
+plughost devices [--json]
+```
+
+Lists the audio devices, with their channels, rate and ID, and the MIDI ports. An option that takes
+an audio device takes its ID, or its name where no other device in that direction has it. `--json`
+prints one object, in a schema of its own (1) that is not `stable`.
 
 ## render
 
@@ -575,7 +602,8 @@ plughost mcp
 Serves the commands as the tools of a [Model Context Protocol](https://modelcontextprotocol.io)
 server on stdin and stdout, for an agent to host plugins. A client such as Claude Code starts it as
 a stdio server with the command `plughost mcp`. It ends when the client closes stdin: the chains no
-call is working on close, and calls still running end with the server, their helpers with them.
+call is working on close, once the states of those that play are saved to the `state_files` `play`
+told, and calls still running end with the server, their helpers with them.
 What the plugins and helpers log goes to stderr.
 
 Each tool's result is the JSON the command prints with `--json`, in the same schema, as the
@@ -583,24 +611,36 @@ result's `structuredContent` and as its text. A failure is that JSON's `error` o
 marked as an error; for `check`, which prints none, it is an `error` object alone. A command that
 ends with exit code 1 still gives its result, not marked as an error: a `check` report whose
 `passed` is `false`, or a `run` whose `device_stopped` or `recovery_failed` is there. The command
-tools `scan`, `list`, `check`, `render`, `analyze` and `run` take the command's arguments as a
+tools `scan`, `list`, `devices`, `check`, `render`, `analyze` and `run` take the command's arguments as a
 list, `arguments`, without `--json`; `run` needs `--seconds`, since nothing is typed to it.
 
 The session tools keep plugins open between calls:
 
 | Tool | Does |
 | --- | --- |
-| `open` | Opens a plugin, prepared at 48 kHz, from the arguments that pick it: the target, `--class`, `--chain` for a chain definition, `--folder` and `--cache`. Returns its `handle` and the class of each slot. At most 8 are open or being opened at once |
+| `open` | Opens a plugin, prepared at 48 kHz, from the arguments that pick it: the target, `--class`, `--chain` for a chain definition, `--folder` and `--cache`; with `--copy` it opens a copy of each bundle, which a build may then replace. Returns its `handle` and the class of each slot. At most 8 are open or being opened at once |
 | `close` | Closes a handle's chain once the calls on it that started before have ended |
 | `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`), write values (`set`) and find the parameters that take the place of a replaced class's (`compatible`); restore (`load`) and save (`save`) state files, both of the `purpose` state, `project` by default, or `preset`; select a factory preset (`factory`) or a user preset (`user`), import and export native preset files, and load and save the data of the factory program `program` (`load_program`, `save_program`); save a picture of the editor (`out`, and `wait`, which applies only when the editor is closed and opens for the picture). Without `handle`, they run the command with its `arguments` and take no other field; a call that mixes the two is refused |
 | `edit` | Opens (`open: true`) or closes a slot's editor, for someone to look at and operate; its window comes to the front without taking the keyboard focus |
 | `recover` | Opens a handle's chain again in a new helper, from the state it last kept, at any time: after its helper ended, or to start over |
+| `play` | Plays a handle's chain through an audio device and returns at once. The chain plays a `source` (`tone`, `note`, `input` or `silence`) or a WAV `file`, on `output_device` and from `input_device`, by the names `run` takes, in quanta of `quantum` frames, with `midi_input` and `midi_output`; `watch` reloads its plugins as `run --watch` does. On a handle that plays, a `source`, a `file` or `watch` alone changes that and plays on; any other field starts over |
+| `playing` | How a handle plays: its devices, latency, measurements, `reloads`, and what stopped it |
+| `stop` | Stops playing. The chain stays open, at 48 kHz again |
+| `reload` | Opens the bundles of a handle's plugins as they are now and puts them in place of the old ones, as [`run`](#run) does, playing or not. `result` tells whether they took over: `swapped`, or why the old ones stay |
+| `listen` | Measures the loudness and peaks of the input and output of the last `seconds` played, up to 20, of the build that plays now alone, and saves them as WAV files (`out`, `input_out`) |
 
 Calls on one handle run one after another, and calls on different handles at once. A handle keeps
 the state of its chain after each change through a tool, also one that then fails, and what
 someone changed in its editor when `edit` closes it. When the helper ends, the handle's calls fail
-until `recover`. The output of `open` and `recover`, `close` and `edit` is schema 1 with `stable`
-`false`, in `schemas/mcp-open.json`, `mcp-close.json` and `mcp-edit.json`: the `handle`, with the
+until `recover`; one that plays gets a new helper on its own.
+
+To work on a plugin while it plays: `open` it with `--copy`, `play` it with `watch`, build, look at
+`playing` for the reload, change it with `params` and hear it with `listen`.
+
+The output of these tools is schema 1 with `stable` `false`. `schemas/mcp-play.json` describes that
+of `play`, `playing` and `stop`, `mcp-reload.json` and `mcp-listen.json` that of their tools, and
+`mcp-open.json`, `mcp-close.json` and `mcp-edit.json` that of `open` and `recover`, `close` and
+`edit`: the `handle`, with the
 `slots` of `open` and `recover`, and the `slot` and whether the editor is `open` for `edit`.
 
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.
