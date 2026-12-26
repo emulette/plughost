@@ -274,7 +274,8 @@ mod tests {
             let copies = Copies::new(&plugins).unwrap();
             let mut watch = Watch::new(&plugins, copies.print);
             assert!(!watch.look());
-            fs::write(&code, b"another build").unwrap();
+            // Of another length, as both may be written within one tick of the files' times.
+            fs::write(&code, b"another").unwrap();
             assert!(!watch.look());
             assert!(watch.look(), "{name}");
             let copy = copies.plugins[0].bundle().unwrap().join("Contents/code");
