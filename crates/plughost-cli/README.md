@@ -388,7 +388,7 @@ job, which plays its MIDI files as they are, refuses it.
 | `--track-kind <track \| return \| bus \| master>` | What the track is, which only CLAP plugins are told; needs `--track` | track |
 | `--render-quality <0-127>` | The render quality of the chain's Audio Units, which a unit may trade against CPU; also with `--job`. VST3 and CLAP plugins have none | each unit's own |
 | `--json` | Print what the render wrote as JSON | |
-| `--layout <name>` | Main bus layout of the plugin: `mono`, `stereo`, `lcr`, `quad`, `surround50`, `surround51`, `surround70`, `surround71`, `surround512`, `surround514`, `surround712`, `surround714`, `surround916`, `ambisonics1` to `ambisonics4`, `surround716`, `surround702` (7.0.2 not for Audio Units) | by the input's channels; stereo for MIDI |
+| `--layout <name>` | Main bus layouts include `mono`, `stereo`, `lcr`, `lcrs`, `quad`, `surround50`, `surround51`, `surround60`, `surround61`, `surround70`, `surround71`, `surround70sdds`, `surround71sdds`, `surround502`, `surround504`, `surround512`, `surround514`, `surround702`, `surround704`, `surround706`, `surround712`, `surround714`, `surround716`, `surround904`, `surround906`, `surround914`, `surround916`, `surround916itu`, `ambisonics1` to `ambisonics7`. Availability depends on format and plugin. | by the input's channels; stereo for MIDI |
 
 A missing state file, or one of another plugin, is an error. An instrument has no input to render
 a WAV file through, and a MIDI input plays through an instrument alone: any other kind, a MIDI

@@ -503,7 +503,23 @@ export type LayoutName =
   | "ambisonics3"
   | "ambisonics4"
   | "surround716"
-  | "surround702";
+  | "surround702"
+  | "lcrs"
+  | "surround60"
+  | "surround61"
+  | "surround70sdds"
+  | "surround71sdds"
+  | "surround502"
+  | "surround504"
+  | "surround704"
+  | "surround706"
+  | "surround904"
+  | "surround914"
+  | "surround906"
+  | "ambisonics5"
+  | "ambisonics6"
+  | "ambisonics7"
+  | "surround916itu";
 export type ProblemCode = "START_FAILED";
 
 /**
@@ -628,7 +644,23 @@ export interface Refusal {
     | "ambisonics3"
     | "ambisonics4"
     | "surround716"
-    | "surround702";
+    | "surround702"
+    | "lcrs"
+    | "surround60"
+    | "surround61"
+    | "surround70sdds"
+    | "surround71sdds"
+    | "surround502"
+    | "surround504"
+    | "surround704"
+    | "surround706"
+    | "surround904"
+    | "surround914"
+    | "surround906"
+    | "ambisonics5"
+    | "ambisonics6"
+    | "ambisonics7"
+    | "surround916itu";
   /**
    * The name of a layout with channels, such as `stereo` or `surround51`.
    */
@@ -651,7 +683,23 @@ export interface Refusal {
     | "ambisonics3"
     | "ambisonics4"
     | "surround716"
-    | "surround702";
+    | "surround702"
+    | "lcrs"
+    | "surround60"
+    | "surround61"
+    | "surround70sdds"
+    | "surround71sdds"
+    | "surround502"
+    | "surround504"
+    | "surround704"
+    | "surround706"
+    | "surround904"
+    | "surround914"
+    | "surround906"
+    | "ambisonics5"
+    | "ambisonics6"
+    | "ambisonics7"
+    | "surround916itu";
   /**
    * The slot, counted from 0.
    */

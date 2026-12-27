@@ -12,15 +12,23 @@ fn every_layout_reads_back_from_its_name() {
 
 #[test]
 fn a_channel_count_takes_the_first_layout_with_it() {
+    assert_eq!(Layout::for_channels(0), None);
     assert_eq!(Layout::for_channels(1), Some(Layout::Mono));
     assert_eq!(Layout::for_channels(2), Some(Layout::Stereo));
     assert_eq!(Layout::for_channels(4), Some(Layout::Quad));
     assert_eq!(Layout::for_channels(6), Some(Layout::Surround51));
+    assert_eq!(Layout::for_channels(7), Some(Layout::Surround70));
     assert_eq!(Layout::for_channels(8), Some(Layout::Surround71));
     assert_eq!(Layout::for_channels(9), Some(Layout::Ambisonics2));
+    assert_eq!(Layout::for_channels(11), Some(Layout::Surround704));
+    assert_eq!(Layout::for_channels(13), Some(Layout::Surround706));
     assert_eq!(Layout::for_channels(14), Some(Layout::Surround716));
-    assert_eq!(Layout::for_channels(0), None);
-    assert_eq!(Layout::for_channels(11), None);
+    assert_eq!(Layout::for_channels(15), Some(Layout::Surround906));
+    assert_eq!(Layout::for_channels(16), Some(Layout::Surround916));
+    assert_eq!(Layout::for_channels(17), None);
+    assert_eq!(Layout::for_channels(36), Some(Layout::Ambisonics5));
+    assert_eq!(Layout::for_channels(49), Some(Layout::Ambisonics6));
+    assert_eq!(Layout::for_channels(64), Some(Layout::Ambisonics7));
 }
 
 #[test]

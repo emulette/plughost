@@ -6,6 +6,7 @@ use crate::errors::InputError;
 /// Ls and Rs are the surrounds of layouts without side channels. Layouts that also have side
 /// surrounds (Lss, Rss) list Ls and Rs as the rear surrounds before them. Height channels are
 /// top front (Ltf, Rtf), top middle (Ltm, Rtm) and top rear (Ltr, Rtr); Lw and Rw are the wides.
+/// Cs is centre surround, Lc and Rc are left and right of centre.
 /// A new variant also belongs in [`Layout::ALL`], which formats search to recognize layouts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -48,14 +49,47 @@ pub enum Layout {
     Ambisonics4,
     /// L R C LFE Ls Rs Lss Rss Ltf Rtf Ltr Rtr Ltm Rtm
     Surround716,
-    /// L R C Ls Rs Lss Rss Ltm Rtm. Audio Units have no layout tag for it and refuse it.
+    /// L R C Ls Rs Lss Rss Ltm Rtm
     Surround702,
+    /// L R C Cs
+    Lcrs,
+    /// L R C Ls Rs Cs
+    Surround60,
+    /// L R C LFE Ls Rs Cs
+    Surround61,
+    /// L R C Ls Rs Lc Rc
+    Surround70Sdds,
+    /// L R C LFE Ls Rs Lc Rc
+    Surround71Sdds,
+    /// L R C Ls Rs Ltm Rtm
+    Surround502,
+    /// L R C Ls Rs Ltf Rtf Ltr Rtr
+    Surround504,
+    /// L R C Ls Rs Lss Rss Ltf Rtf Ltr Rtr
+    Surround704,
+    /// L R C Ls Rs Lss Rss Ltf Rtf Ltr Rtr Ltm Rtm
+    Surround706,
+    /// L R C Ls Rs Lss Rss Ltf Rtf Ltr Rtr Lw Rw
+    Surround904,
+    /// L R C LFE Ls Rs Lss Rss Ltf Rtf Ltr Rtr Lw Rw
+    Surround914,
+    /// L R C Ls Rs Lss Rss Ltf Rtf Ltr Rtr Ltm Rtm Lw Rw
+    Surround906,
+    /// Fifth-order ambisonics in ACN order with SN3D normalization.
+    Ambisonics5,
+    /// Sixth-order ambisonics in ACN order with SN3D normalization.
+    Ambisonics6,
+    /// Seventh-order ambisonics in ACN order with SN3D normalization.
+    Ambisonics7,
+    /// L R C LFE Ls Rs Lc Rc Lss Rss Ltf Rtf Ltr Rtr Ltm Rtm (ITU 9.1.6).
+    /// For Audio Units, plughost takes only the wide arrangement, [`Layout::Surround916`].
+    Surround916Itu,
 }
 
 impl Layout {
     /// Every layout, in declaration order. Layouts a release adds come last, so that
     /// [`Layout::for_channels`] keeps its answer for a channel count.
-    pub const ALL: [Layout; 20] = [
+    pub const ALL: [Layout; 36] = [
         Layout::None,
         Layout::Mono,
         Layout::Stereo,
@@ -76,6 +110,22 @@ impl Layout {
         Layout::Ambisonics4,
         Layout::Surround716,
         Layout::Surround702,
+        Layout::Lcrs,
+        Layout::Surround60,
+        Layout::Surround61,
+        Layout::Surround70Sdds,
+        Layout::Surround71Sdds,
+        Layout::Surround502,
+        Layout::Surround504,
+        Layout::Surround704,
+        Layout::Surround706,
+        Layout::Surround904,
+        Layout::Surround914,
+        Layout::Surround906,
+        Layout::Ambisonics5,
+        Layout::Ambisonics6,
+        Layout::Ambisonics7,
+        Layout::Surround916Itu,
     ];
 
     /// Number of planar channels in this layout.
@@ -85,17 +135,26 @@ impl Layout {
             Layout::Mono => 1,
             Layout::Stereo => 2,
             Layout::Lcr => 3,
-            Layout::Quad | Layout::Ambisonics1 => 4,
+            Layout::Quad | Layout::Ambisonics1 | Layout::Lcrs => 4,
             Layout::Surround50 => 5,
-            Layout::Surround51 => 6,
-            Layout::Surround70 => 7,
-            Layout::Surround71 | Layout::Surround512 => 8,
-            Layout::Ambisonics2 | Layout::Surround702 => 9,
+            Layout::Surround51 | Layout::Surround60 => 6,
+            Layout::Surround70
+            | Layout::Surround61
+            | Layout::Surround70Sdds
+            | Layout::Surround502 => 7,
+            Layout::Surround71 | Layout::Surround512 | Layout::Surround71Sdds => 8,
+            Layout::Ambisonics2 | Layout::Surround702 | Layout::Surround504 => 9,
             Layout::Surround514 | Layout::Surround712 => 10,
+            Layout::Surround704 => 11,
             Layout::Surround714 => 12,
-            Layout::Surround716 => 14,
-            Layout::Surround916 | Layout::Ambisonics3 => 16,
+            Layout::Surround706 | Layout::Surround904 => 13,
+            Layout::Surround716 | Layout::Surround914 => 14,
+            Layout::Surround906 => 15,
+            Layout::Surround916 | Layout::Ambisonics3 | Layout::Surround916Itu => 16,
             Layout::Ambisonics4 => 25,
+            Layout::Ambisonics5 => 36,
+            Layout::Ambisonics6 => 49,
+            Layout::Ambisonics7 => 64,
         }
     }
 
@@ -123,6 +182,22 @@ impl Layout {
             Layout::Ambisonics4 => "ambisonics4",
             Layout::Surround716 => "surround716",
             Layout::Surround702 => "surround702",
+            Layout::Lcrs => "lcrs",
+            Layout::Surround60 => "surround60",
+            Layout::Surround61 => "surround61",
+            Layout::Surround70Sdds => "surround70sdds",
+            Layout::Surround71Sdds => "surround71sdds",
+            Layout::Surround502 => "surround502",
+            Layout::Surround504 => "surround504",
+            Layout::Surround704 => "surround704",
+            Layout::Surround706 => "surround706",
+            Layout::Surround904 => "surround904",
+            Layout::Surround914 => "surround914",
+            Layout::Surround906 => "surround906",
+            Layout::Ambisonics5 => "ambisonics5",
+            Layout::Ambisonics6 => "ambisonics6",
+            Layout::Ambisonics7 => "ambisonics7",
+            Layout::Surround916Itu => "surround916itu",
         }
     }
 

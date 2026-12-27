@@ -285,13 +285,24 @@ fn configurable_ports_take_every_layout_clap_expresses() {
     let mut plugin = plugin();
     for layout in Layout::ALL
         .into_iter()
-        .filter(|&layout| layout != Layout::None && layout != Layout::Surround916)
+        .filter(|&layout| layout != Layout::None)
     {
         let request = {
             let mut value = config(SampleFormat::F64, layout, 0);
             value.configuration = None;
             value
         };
+        // CLAP has no left and right wide speakers.
+        if matches!(
+            layout,
+            Layout::Surround904 | Layout::Surround914 | Layout::Surround906 | Layout::Surround916
+        ) {
+            assert_eq!(
+                plugin.prepare_audio(&request).unwrap_err().kind(),
+                FailureKind::Configuration
+            );
+            continue;
+        }
         let buses = plugin
             .prepare_audio(&request)
             .unwrap_or_else(|error| panic!("{layout:?}: {error}"));
@@ -318,17 +329,6 @@ fn configurable_ports_take_every_layout_clap_expresses() {
             "{layout:?}"
         );
     }
-    assert_eq!(
-        plugin
-            .prepare_audio(&{
-                let mut value = config(SampleFormat::F64, Layout::Surround916, 0);
-                value.configuration = None;
-                value
-            })
-            .unwrap_err()
-            .kind(),
-        FailureKind::Configuration
-    );
 }
 
 #[test]

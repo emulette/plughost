@@ -638,14 +638,118 @@ impl Drop for Plugin {
 }
 
 /// The native speaker of each portable channel, for layouts CLAP's surround speakers express.
-/// CLAP has no wide speakers for 9.1.6. Ls and Rs are CLAP's back speakers.
+/// CLAP has no wide speakers. Ls and Rs are CLAP's back speakers.
 fn surround_order(layout: Layout) -> Option<&'static [SurroundChannel]> {
     use SurroundChannel::{
-        BackLeft, BackRight, FrontCenter, FrontLeft, FrontRight, LowFrequency, SideLeft, SideRight,
-        TopBackLeft, TopBackRight, TopFrontLeft, TopFrontRight, TopSideLeft, TopSideRight,
+        BackCenter, BackLeft, BackRight, FrontCenter, FrontLeft, FrontLeftCenter, FrontRight,
+        FrontRightCenter, LowFrequency, SideLeft, SideRight, TopBackLeft, TopBackRight,
+        TopFrontLeft, TopFrontRight, TopSideLeft, TopSideRight,
     };
     match layout {
         Layout::Lcr => Some(&[FrontLeft, FrontRight, FrontCenter]),
+        Layout::Lcrs => Some(&[FrontLeft, FrontRight, FrontCenter, BackCenter]),
+        Layout::Surround60 => Some(&[
+            FrontLeft,
+            FrontRight,
+            FrontCenter,
+            BackLeft,
+            BackRight,
+            BackCenter,
+        ]),
+        Layout::Surround61 => Some(&[
+            FrontLeft,
+            FrontRight,
+            FrontCenter,
+            LowFrequency,
+            BackLeft,
+            BackRight,
+            BackCenter,
+        ]),
+        Layout::Surround70Sdds => Some(&[
+            FrontLeft,
+            FrontRight,
+            FrontCenter,
+            BackLeft,
+            BackRight,
+            FrontLeftCenter,
+            FrontRightCenter,
+        ]),
+        Layout::Surround71Sdds => Some(&[
+            FrontLeft,
+            FrontRight,
+            FrontCenter,
+            LowFrequency,
+            BackLeft,
+            BackRight,
+            FrontLeftCenter,
+            FrontRightCenter,
+        ]),
+        Layout::Surround502 => Some(&[
+            FrontLeft,
+            FrontRight,
+            FrontCenter,
+            BackLeft,
+            BackRight,
+            TopSideLeft,
+            TopSideRight,
+        ]),
+        Layout::Surround504 => Some(&[
+            FrontLeft,
+            FrontRight,
+            FrontCenter,
+            BackLeft,
+            BackRight,
+            TopFrontLeft,
+            TopFrontRight,
+            TopBackLeft,
+            TopBackRight,
+        ]),
+        Layout::Surround704 => Some(&[
+            FrontLeft,
+            FrontRight,
+            FrontCenter,
+            BackLeft,
+            BackRight,
+            SideLeft,
+            SideRight,
+            TopFrontLeft,
+            TopFrontRight,
+            TopBackLeft,
+            TopBackRight,
+        ]),
+        Layout::Surround706 => Some(&[
+            FrontLeft,
+            FrontRight,
+            FrontCenter,
+            BackLeft,
+            BackRight,
+            SideLeft,
+            SideRight,
+            TopFrontLeft,
+            TopFrontRight,
+            TopBackLeft,
+            TopBackRight,
+            TopSideLeft,
+            TopSideRight,
+        ]),
+        Layout::Surround916Itu => Some(&[
+            FrontLeft,
+            FrontRight,
+            FrontCenter,
+            LowFrequency,
+            BackLeft,
+            BackRight,
+            FrontLeftCenter,
+            FrontRightCenter,
+            SideLeft,
+            SideRight,
+            TopFrontLeft,
+            TopFrontRight,
+            TopBackLeft,
+            TopBackRight,
+            TopSideLeft,
+            TopSideRight,
+        ]),
         Layout::Quad => Some(&[FrontLeft, FrontRight, BackLeft, BackRight]),
         Layout::Surround50 => Some(&[FrontLeft, FrontRight, FrontCenter, BackLeft, BackRight]),
         Layout::Surround51 => Some(&[
@@ -758,7 +862,13 @@ fn surround_order(layout: Layout) -> Option<&'static [SurroundChannel]> {
 fn is_ambisonic(layout: Layout) -> bool {
     matches!(
         layout,
-        Layout::Ambisonics1 | Layout::Ambisonics2 | Layout::Ambisonics3 | Layout::Ambisonics4
+        Layout::Ambisonics1
+            | Layout::Ambisonics2
+            | Layout::Ambisonics3
+            | Layout::Ambisonics4
+            | Layout::Ambisonics5
+            | Layout::Ambisonics6
+            | Layout::Ambisonics7
     )
 }
 
@@ -877,6 +987,9 @@ mod layout_tests {
             (kSpeakerLfe, LowFrequency),
             (kSpeakerLs, BackLeft),
             (kSpeakerRs, BackRight),
+            (kSpeakerCs, BackCenter),
+            (kSpeakerLc, FrontLeftCenter),
+            (kSpeakerRc, FrontRightCenter),
             (kSpeakerSl, SideLeft),
             (kSpeakerSr, SideRight),
             (kSpeakerTfl, TopFrontLeft),

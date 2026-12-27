@@ -18,13 +18,19 @@ use objc2_core_audio_types::{
     kAudioChannelLayoutTag_Atmos_7_1_2 as SURROUND_712,
     kAudioChannelLayoutTag_Atmos_7_1_4 as SURROUND_714,
     kAudioChannelLayoutTag_Atmos_9_1_6 as SURROUND_916,
+    kAudioChannelLayoutTag_AudioUnit_6_0 as SURROUND_60,
     kAudioChannelLayoutTag_AudioUnit_7_0 as SURROUND_70,
+    kAudioChannelLayoutTag_AudioUnit_7_0_Front as SURROUND_70_SDDS,
     kAudioChannelLayoutTag_DiscreteInOrder as DISCRETE_IN_ORDER,
     kAudioChannelLayoutTag_HOA_ACN_SN3D as HOA_ACN_SN3D,
     kAudioChannelLayoutTag_Logic_Atmos_7_1_6 as SURROUND_716,
-    kAudioChannelLayoutTag_MPEG_3_0_A as LCR, kAudioChannelLayoutTag_MPEG_5_0_A as SURROUND_50,
-    kAudioChannelLayoutTag_Mono as MONO, kAudioChannelLayoutTag_Quadraphonic as QUAD,
-    kAudioChannelLayoutTag_Stereo as STEREO, kAudioChannelLayoutTag_WAVE_5_1_A as SURROUND_51,
+    kAudioChannelLayoutTag_MPEG_3_0_A as LCR, kAudioChannelLayoutTag_MPEG_4_0_A as LCRS,
+    kAudioChannelLayoutTag_MPEG_5_0_A as SURROUND_50,
+    kAudioChannelLayoutTag_MPEG_6_1_A as SURROUND_61,
+    kAudioChannelLayoutTag_MPEG_7_1_A as SURROUND_71_SDDS, kAudioChannelLayoutTag_Mono as MONO,
+    kAudioChannelLayoutTag_Quadraphonic as QUAD, kAudioChannelLayoutTag_Stereo as STEREO,
+    kAudioChannelLayoutTag_UseChannelDescriptions as DESCRIBED,
+    kAudioChannelLayoutTag_WAVE_5_1_A as SURROUND_51,
     kAudioChannelLayoutTag_WAVE_7_1 as SURROUND_71,
 };
 use objc2_foundation::{NSError, NSOSStatusErrorDomain};
@@ -127,6 +133,20 @@ fn layout(format: &AVAudioFormat, requested: Option<Layout>) -> Option<Layout> {
                     // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                     && layout.channels() == unsafe { format.channelCount() } as usize
             }),
+            DESCRIBED => {
+                // Descriptions carry no channel count in their tag. The same number of
+                // channels can name different speakers, or put them in a different order.
+                // SAFETY: the format lives through the call.
+                let channels = unsafe { format.channelCount() } as usize;
+                Layout::ALL.into_iter().find(|&candidate| {
+                    candidate.channels() == channels
+                        && descriptions(candidate).is_some()
+                        && native_layout(candidate).is_ok_and(|expected| {
+                            // SAFETY: the two live objects are AVAudioChannelLayouts.
+                            unsafe { layout.isEqual(&expected) }
+                        })
+                })
+            }
             tag => Layout::ALL
                 .into_iter()
                 .find(|&layout| self::tag(layout).is_ok_and(|candidate| candidate == tag)),
@@ -335,14 +355,110 @@ fn tag(layout: Layout) -> Result<u32, AuError> {
         Layout::Surround714 => Ok(SURROUND_714),
         Layout::Surround916 => Ok(SURROUND_916),
         Layout::Surround716 => Ok(SURROUND_716),
-        // Core Audio has no 7.0.2 tag, and units take layouts by tag; `Surround702` is refused
-        // here with the layouts no format expresses.
+        Layout::Lcrs => Ok(LCRS),
+        Layout::Surround60 => Ok(SURROUND_60),
+        Layout::Surround61 => Ok(SURROUND_61),
+        Layout::Surround70Sdds => Ok(SURROUND_70_SDDS),
+        Layout::Surround71Sdds => Ok(SURROUND_71_SDDS),
         // The ambisonic tag carries the channel count, not the order.
-        Layout::Ambisonics1 | Layout::Ambisonics2 | Layout::Ambisonics3 | Layout::Ambisonics4 => {
-            Ok(HOA_ACN_SN3D | layout.channels() as u32)
-        }
+        Layout::Ambisonics1
+        | Layout::Ambisonics2
+        | Layout::Ambisonics3
+        | Layout::Ambisonics4
+        | Layout::Ambisonics5
+        | Layout::Ambisonics6
+        | Layout::Ambisonics7 => Ok(HOA_ACN_SN3D | layout.channels() as u32),
         _ => Err(AuError::AudioConfiguration),
     }
+}
+
+/// Speaker labels, in portable order, of layouts without a Core Audio tag.
+fn descriptions(layout: Layout) -> Option<&'static [u32]> {
+    use objc2_core_audio_types::{
+        kAudioChannelLabel_Center as C, kAudioChannelLabel_LFEScreen as LFE,
+        kAudioChannelLabel_Left as L, kAudioChannelLabel_LeftSurround as LS,
+        kAudioChannelLabel_LeftTopMiddle as LTM, kAudioChannelLabel_LeftTopRear as LTR,
+        kAudioChannelLabel_LeftWide as LW, kAudioChannelLabel_RearSurroundLeft as RLS,
+        kAudioChannelLabel_RearSurroundRight as RRS, kAudioChannelLabel_Right as R,
+        kAudioChannelLabel_RightSurround as RS, kAudioChannelLabel_RightTopMiddle as RTM,
+        kAudioChannelLabel_RightTopRear as RTR, kAudioChannelLabel_RightWide as RW,
+        kAudioChannelLabel_VerticalHeightLeft as LTF,
+        kAudioChannelLabel_VerticalHeightRight as RTF,
+    };
+    Some(match layout {
+        Layout::Surround502 => &[L, R, C, LS, RS, LTM, RTM],
+        Layout::Surround504 => &[L, R, C, LS, RS, LTF, RTF, LTR, RTR],
+        Layout::Surround702 => &[L, R, C, RLS, RRS, LS, RS, LTM, RTM],
+        Layout::Surround704 => &[L, R, C, RLS, RRS, LS, RS, LTF, RTF, LTR, RTR],
+        Layout::Surround706 => &[L, R, C, RLS, RRS, LS, RS, LTF, RTF, LTR, RTR, LTM, RTM],
+        Layout::Surround904 => &[L, R, C, RLS, RRS, LS, RS, LTF, RTF, LTR, RTR, LW, RW],
+        Layout::Surround914 => &[L, R, C, LFE, RLS, RRS, LS, RS, LTF, RTF, LTR, RTR, LW, RW],
+        Layout::Surround906 => &[
+            L, R, C, RLS, RRS, LS, RS, LTF, RTF, LTR, RTR, LTM, RTM, LW, RW,
+        ],
+        // Some units accept ITU 9.1.6 by count and process its centre pair as different
+        // speakers. Only the Atmos tag with wides identifies a 9.1.6 order reliably.
+        _ => return None,
+    })
+}
+
+/// Core Audio declares room for one description at the end of its variable-size layout.
+/// The largest layout needing descriptions is 9.0.6.
+#[repr(C)]
+struct NativeLayout {
+    first: AudioChannelLayout,
+    rest: [AudioChannelDescription; Layout::Surround906.channels() - 1],
+}
+
+impl NativeLayout {
+    fn new(layout: Layout) -> Result<Self, AuError> {
+        let labels = descriptions(layout);
+        let empty = AudioChannelDescription {
+            mChannelLabel: 0,
+            mChannelFlags: AudioChannelFlags(0),
+            mCoordinates: [0.0; 3],
+        };
+        let mut native = Self {
+            first: AudioChannelLayout {
+                mChannelLayoutTag: if labels.is_some() {
+                    DESCRIBED
+                } else {
+                    tag(layout)?
+                },
+                mChannelBitmap: AudioChannelBitmap(0),
+                mNumberChannelDescriptions: 0,
+                mChannelDescriptions: [empty],
+            },
+            rest: [empty; Layout::Surround906.channels() - 1],
+        };
+        if let Some(labels) = labels {
+            if labels.len() > native.rest.len() + 1 || labels.len() != layout.channels() {
+                return Err(AuError::AudioConfiguration);
+            }
+            native.first.mNumberChannelDescriptions = labels.len() as u32;
+            let channels = native
+                .first
+                .mChannelDescriptions
+                .iter_mut()
+                .chain(&mut native.rest);
+            for (channel, &label) in channels.zip(labels) {
+                channel.mChannelLabel = label;
+            }
+        }
+        Ok(native)
+    }
+
+    fn size(&self) -> u32 {
+        let extra = self.first.mNumberChannelDescriptions.saturating_sub(1);
+        size_of::<AudioChannelLayout>() as u32 + extra * size_of::<AudioChannelDescription>() as u32
+    }
+}
+
+fn native_layout(layout: Layout) -> Result<Retained<AVAudioChannelLayout>, AuError> {
+    let mut native = NativeLayout::new(layout)?;
+    // SAFETY: this C layout starts with AudioChannelLayout followed by storage for every
+    // additional description. The initializer copies its contents during this call.
+    Ok(unsafe { AVAudioChannelLayout::layoutWithLayout(NonNull::from(&mut native).cast()) })
 }
 
 /// Gives `layout` to element `element` of `scope` of the bridge's version 2 unit, as the bridge
@@ -353,16 +469,7 @@ fn take_layout(
     element: u32,
     layout: Layout,
 ) -> Result<(), AuError> {
-    let channel_layout = AudioChannelLayout {
-        mChannelLayoutTag: tag(layout)?,
-        mChannelBitmap: AudioChannelBitmap(0),
-        mNumberChannelDescriptions: 0,
-        mChannelDescriptions: [AudioChannelDescription {
-            mChannelLabel: 0,
-            mChannelFlags: AudioChannelFlags(0),
-            mCoordinates: [0.0; 3],
-        }],
-    };
+    let channel_layout = NativeLayout::new(layout)?;
     // SAFETY: the bridge's AudioUnit lives as long as the bridge, and the layout is a local of
     // the size given.
     let status = unsafe {
@@ -372,7 +479,7 @@ fn take_layout(
             scope,
             element,
             (&raw const channel_layout).cast(),
-            size_of::<AudioChannelLayout>() as u32,
+            channel_layout.size(),
         )
     };
     match status {
@@ -391,6 +498,10 @@ fn take_layout(
 /// from the portable order.
 fn native_order(layout: Layout) -> Option<&'static [usize]> {
     match layout {
+        // L R Ls Rs C Cs
+        Layout::Surround60 => Some(&[0, 1, 3, 4, 2, 5]),
+        // L R Ls Rs C Lc Rc
+        Layout::Surround70Sdds => Some(&[0, 1, 3, 4, 2, 5, 6]),
         // L R Ls Rs C Rls Rrs
         Layout::Surround70 => Some(&[0, 1, 5, 6, 2, 3, 4]),
         // L R C LFE Ls Rs Rls Rrs Ltm Rtm
@@ -599,7 +710,7 @@ fn take_scratch_format(
                 AVAudioFormat::initStandardFormatWithSampleRate_channelLayout(
                     AVAudioFormat::alloc(),
                     sample_rate,
-                    &AVAudioChannelLayout::layoutWithLayoutTag(tag(layout)?),
+                    &*native_layout(layout)?,
                 ),
             ),
             (None, Some(own)) => Some(
@@ -715,7 +826,7 @@ pub(super) fn configure(
                     AVAudioFormat::initStandardFormatWithSampleRate_channelLayout(
                         AVAudioFormat::alloc(),
                         config.sample_rate,
-                        &AVAudioChannelLayout::layoutWithLayoutTag(tag(request.layout)?),
+                        &*native_layout(request.layout)?,
                     )
                 };
                 let set: Result<(), Retained<NSError>> =
@@ -882,15 +993,16 @@ mod tests {
     #[test]
     fn native_orders_place_every_portable_channel_where_the_tag_has_its_speaker() {
         use objc2_core_audio_types::{
-            kAudioChannelLabel_Center as C, kAudioChannelLabel_HOA_ACN_0 as ACN,
-            kAudioChannelLabel_LFEScreen as LFE, kAudioChannelLabel_Left as L,
+            kAudioChannelLabel_Center as C, kAudioChannelLabel_CenterSurround as CS,
+            kAudioChannelLabel_HOA_ACN_0 as ACN, kAudioChannelLabel_LFEScreen as LFE,
+            kAudioChannelLabel_Left as L, kAudioChannelLabel_LeftCenter as LC,
             kAudioChannelLabel_LeftSurround as LS, kAudioChannelLabel_LeftTopMiddle as LTM,
             kAudioChannelLabel_LeftTopRear as LTR, kAudioChannelLabel_LeftWide as LW,
             kAudioChannelLabel_Mono as M, kAudioChannelLabel_RearSurroundLeft as RLS,
             kAudioChannelLabel_RearSurroundRight as RRS, kAudioChannelLabel_Right as R,
-            kAudioChannelLabel_RightSurround as RS, kAudioChannelLabel_RightTopMiddle as RTM,
-            kAudioChannelLabel_RightTopRear as RTR, kAudioChannelLabel_RightWide as RW,
-            kAudioChannelLabel_VerticalHeightLeft as LTF,
+            kAudioChannelLabel_RightCenter as RC, kAudioChannelLabel_RightSurround as RS,
+            kAudioChannelLabel_RightTopMiddle as RTM, kAudioChannelLabel_RightTopRear as RTR,
+            kAudioChannelLabel_RightWide as RW, kAudioChannelLabel_VerticalHeightLeft as LTF,
             kAudioChannelLabel_VerticalHeightRight as RTF,
         };
         // The system's speaker for each portable channel. Layouts with side surrounds have the
@@ -900,6 +1012,11 @@ mod tests {
                 Layout::Mono => vec![M],
                 Layout::Stereo => vec![L, R],
                 Layout::Lcr => vec![L, R, C],
+                Layout::Lcrs => vec![L, R, C, CS],
+                Layout::Surround60 => vec![L, R, C, LS, RS, CS],
+                Layout::Surround61 => vec![L, R, C, LFE, LS, RS, CS],
+                Layout::Surround70Sdds => vec![L, R, C, LS, RS, LC, RC],
+                Layout::Surround71Sdds => vec![L, R, C, LFE, LS, RS, LC, RC],
                 Layout::Quad => vec![L, R, LS, RS],
                 Layout::Surround50 => vec![L, R, C, LS, RS],
                 Layout::Surround51 => vec![L, R, C, LFE, LS, RS],
@@ -920,15 +1037,41 @@ mod tests {
                 Layout::Ambisonics1
                 | Layout::Ambisonics2
                 | Layout::Ambisonics3
-                | Layout::Ambisonics4 => (0..layout.channels() as u32).map(|n| ACN | n).collect(),
+                | Layout::Ambisonics4
+                | Layout::Ambisonics5
+                | Layout::Ambisonics6
+                | Layout::Ambisonics7 => (0..layout.channels() as u32).map(|n| ACN | n).collect(),
                 _ => Vec::new(),
             }
         };
-        assert!(tag(Layout::Surround702).is_err());
         for layout in Layout::ALL
             .into_iter()
-            .filter(|&layout| layout != Layout::None && layout != Layout::Surround702)
+            .filter(|layout| !matches!(layout, Layout::None | Layout::Surround916Itu))
         {
+            // A described layout keeps the order of the corresponding Atmos layout
+            // with the missing speakers removed.
+            let described: Option<(Layout, &[u32])> = match layout {
+                Layout::Surround502 => Some((Layout::Surround512, &[LFE])),
+                Layout::Surround504 => Some((Layout::Surround514, &[LFE])),
+                Layout::Surround702 => Some((Layout::Surround712, &[LFE])),
+                Layout::Surround704 => Some((Layout::Surround714, &[LFE])),
+                Layout::Surround706 => Some((Layout::Surround716, &[LFE])),
+                Layout::Surround904 => Some((Layout::Surround916, &[LFE, LTM, RTM])),
+                Layout::Surround914 => Some((Layout::Surround916, &[LTM, RTM])),
+                Layout::Surround906 => Some((Layout::Surround916, &[LFE])),
+                _ => None,
+            };
+            if let Some((full, omitted)) = described {
+                let mut expected = portable(full);
+                expected.retain(|speaker| !omitted.contains(speaker));
+                assert_eq!(
+                    descriptions(layout),
+                    Some(expected.as_slice()),
+                    "{layout:?}"
+                );
+                assert_eq!(native_order(layout), None);
+                continue;
+            }
             let expected = portable(layout);
             assert_eq!(expected.len(), layout.channels(), "{layout:?}");
             let labels = system_labels(tag(layout).unwrap());
@@ -938,6 +1081,42 @@ mod tests {
                 .collect();
             assert_eq!(placed, labels, "{layout:?}");
         }
+    }
+
+    #[test]
+    fn layouts_without_a_tag_are_identified_by_their_speakers_in_order() {
+        assert!(native_layout(Layout::Surround916Itu).is_err());
+        for wanted in Layout::ALL
+            .into_iter()
+            .filter(|&layout| descriptions(layout).is_some())
+        {
+            let native = native_layout(wanted).unwrap();
+            // SAFETY: the allocation is fresh and native is a live channel layout.
+            let format = unsafe {
+                AVAudioFormat::initStandardFormatWithSampleRate_channelLayout(
+                    AVAudioFormat::alloc(),
+                    48_000.0,
+                    &native,
+                )
+            };
+            assert_eq!(layout(&format, None), Some(wanted));
+            // A request of the same length must not relabel the supplied speakers.
+            assert_eq!(
+                layout(&format, Layout::for_channels(wanted.channels())),
+                Some(wanted)
+            );
+        }
+        let mut reordered = NativeLayout::new(Layout::Surround702).unwrap();
+        reordered.rest.swap(2, 3);
+        // SAFETY: reordered still holds all the descriptions its count names.
+        let format = unsafe {
+            AVAudioFormat::initStandardFormatWithSampleRate_channelLayout(
+                AVAudioFormat::alloc(),
+                48_000.0,
+                &AVAudioChannelLayout::layoutWithLayout(NonNull::from(&mut reordered).cast()),
+            )
+        };
+        assert_eq!(layout(&format, Some(Layout::Surround702)), None);
     }
 
     #[test]

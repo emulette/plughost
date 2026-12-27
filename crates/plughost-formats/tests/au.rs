@@ -220,13 +220,19 @@ fn audio_config(layout: Layout) -> plughost_core::AudioConfig {
 
 #[test]
 fn layouts_pass_each_channel_through_in_speaker_order_and_reject_f64() {
-    // Stereo, 5.1 and the largest layout stand for the rest; the unit tests check every layout's
-    // native channel order.
+    // Exercise ordinary tags, two different nine-channel descriptions and the largest layout.
+    // The unit tests check each tag's native channel order.
     let largest = Layout::ALL
         .into_iter()
         .max_by_key(|layout| layout.channels())
         .unwrap();
-    for layout in [Layout::Stereo, Layout::Surround51, largest] {
+    for layout in [
+        Layout::Stereo,
+        Layout::Surround51,
+        Layout::Surround702,
+        Layout::Surround504,
+        largest,
+    ] {
         // SAFETY: the tests load only the repository's fixtures and Apple's own units.
         let mut plugin = unsafe { Plugin::new(AU_DELAY) }.unwrap();
         plugin
@@ -297,7 +303,8 @@ fn layouts_pass_each_channel_through_in_speaker_order_and_reject_f64() {
         let input: Vec<Vec<f32>> = (0..layout.channels())
             .map(|channel| {
                 let mut samples = vec![0.0; 512];
-                samples[channel * 16] = (channel + 1) as f32 / 10.0;
+                let at = channel * samples.len() / layout.channels();
+                samples[at] = (channel + 1) as f32 / 10.0;
                 samples
             })
             .collect();

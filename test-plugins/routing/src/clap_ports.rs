@@ -236,10 +236,10 @@ fn requested(requests: &[AudioPortRequest<'_>]) -> Option<Requested> {
                 .collect::<Option<Vec<_>>>()?;
             Requested::Main(Main::Surround(map))
         } else if let Some(ambisonic) = details.downcast::<AmbisonicLayout>() {
-            // First to fourth order: (order + 1)² channels.
+            // First to seventh order: (order + 1)² channels.
             let side = ambisonic.channel_count.isqrt();
             if *ambisonic.config != ACN_SN3D
-                || !(2..=5).contains(&side)
+                || !(2..=8).contains(&side)
                 || side * side != ambisonic.channel_count
             {
                 return None;

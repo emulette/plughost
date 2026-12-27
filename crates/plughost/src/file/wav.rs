@@ -100,6 +100,8 @@ pub(super) fn speaker_mask(layout: Layout) -> u32 {
     const CENTER: u32 = 0x4;
     const LFE: u32 = 0x8;
     const BACK: u32 = 0x10 | 0x20;
+    const FRONT_CENTERS: u32 = 0x40 | 0x80;
+    const BACK_CENTER: u32 = 0x100;
     const SIDE: u32 = 0x200 | 0x400;
     const TOP_FRONT: u32 = 0x1000 | 0x4000;
     const TOP_BACK: u32 = 0x8000 | 0x20000;
@@ -107,7 +109,14 @@ pub(super) fn speaker_mask(layout: Layout) -> u32 {
         Layout::Mono => CENTER,
         Layout::Stereo => FRONT,
         Layout::Lcr => FRONT | CENTER,
+        Layout::Lcrs => FRONT | CENTER | BACK_CENTER,
         Layout::Quad => FRONT | BACK,
+        Layout::Surround60 => FRONT | CENTER | BACK | BACK_CENTER,
+        Layout::Surround61 => FRONT | CENTER | LFE | BACK | BACK_CENTER,
+        Layout::Surround70Sdds => FRONT | CENTER | BACK | FRONT_CENTERS,
+        Layout::Surround71Sdds => FRONT | CENTER | LFE | BACK | FRONT_CENTERS,
+        Layout::Surround504 => FRONT | CENTER | BACK | TOP_FRONT | TOP_BACK,
+        Layout::Surround704 => FRONT | CENTER | BACK | SIDE | TOP_FRONT | TOP_BACK,
         Layout::Surround50 => FRONT | CENTER | BACK,
         Layout::Surround51 => FRONT | CENTER | LFE | BACK,
         Layout::Surround70 => FRONT | CENTER | BACK | SIDE,
@@ -935,6 +944,20 @@ mod tests {
                 written(8, Some(Layout::Surround71), WavFormat::Float32, rf64),
                 (Some(0x63f), Some(Layout::Surround71))
             );
+            for (layout, mask) in [
+                (Layout::Lcrs, 0x107),
+                (Layout::Surround60, 0x137),
+                (Layout::Surround61, 0x13f),
+                (Layout::Surround70Sdds, 0xf7),
+                (Layout::Surround71Sdds, 0xff),
+                (Layout::Surround504, 0x2d037),
+                (Layout::Surround704, 0x2d637),
+            ] {
+                assert_eq!(
+                    written(layout.channels(), Some(layout), WavFormat::Float32, rf64),
+                    (Some(mask), Some(layout))
+                );
+            }
             assert_eq!(
                 written(1, Some(Layout::Mono), WavFormat::Int24, rf64),
                 (Some(0x4), Some(Layout::Mono))
@@ -944,6 +967,10 @@ mod tests {
 
     #[test]
     fn a_layout_of_channels_no_speakers_name_writes_none_and_reads_as_no_layout() {
+        assert_eq!(
+            written(64, Some(Layout::Ambisonics7), WavFormat::Float32, false),
+            (Some(0), None)
+        );
         assert_eq!(
             written(4, Some(Layout::Ambisonics1), WavFormat::Int24, false),
             (Some(0), None)

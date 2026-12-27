@@ -19,7 +19,7 @@ use super::source::Source;
 use super::tape::Tape;
 
 /// The channels the callback passes a chain, in each direction: the most any layout has.
-const MOST_CHANNELS: usize = 25;
+const MOST_CHANNELS: usize = Layout::Ambisonics7.channels();
 const _: () = {
     let mut index = 0;
     while index < Layout::ALL.len() {
