@@ -408,7 +408,9 @@ pub(crate) struct Playing {
     recoveries: u32,
     /// The device's underruns and overruns.
     xruns: u64,
-    /// The device's changes after which it played on, as texts for people.
+    /// Changes of default device or format after which it played on, as texts for people.
+    device_changes: Vec<String>,
+    /// The device's errors after which it played on, as texts for people.
     device_errors: Vec<String>,
     /// Why the device stopped, which ended playing, as a text for people.
     device_stopped: Option<String>,
@@ -1158,9 +1160,6 @@ fn playing(session: &mut Session, handle: u64) -> Result<Playing, ToolError> {
     let measurements = status
         .filter(|_| !ended)
         .map(|status| player.measure.summary(&session.chain, &status));
-    let latency = |direction: Option<plughost_device::audio::ChannelFormat>| {
-        direction.map_or(0, |direction| direction.latency)
-    };
     let mut playing = Playing {
         handle,
         playing: !ended,
@@ -1172,13 +1171,12 @@ fn playing(session: &mut Session, handle: u64) -> Result<Playing, ToolError> {
         quantum: player.shape.quantum,
         device_frames: player.format.frames.max(),
         latency: player.latency,
-        device_latency: latency(player.format.input)
-            + latency(player.format.output)
-            + player.blocks,
+        device_latency: player.device_latency(),
         position: player.position(),
         measurements,
         recoveries: 0,
         xruns: 0,
+        device_changes: Vec::new(),
         device_errors: Vec::new(),
         device_stopped: None,
         recovery_failed: None,
@@ -1194,6 +1192,7 @@ impl Playing {
     fn tell(&mut self, history: History) {
         self.recoveries = history.recoveries;
         self.xruns = history.xruns;
+        self.device_changes = history.device_changes;
         self.device_errors = history.device_errors;
         self.device_stopped = history.device_stopped;
         self.recovery_failed = history.recovery_failed;

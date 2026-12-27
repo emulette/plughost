@@ -15,6 +15,7 @@ Upgrading from 0.6:
 
 ### Added
 
+- `run --json` adds `processing_quantum` and `device_latency`, and CLI and MCP playback reports separate `device_changes` from `device_errors`.
 - `MidiOutput::release_notes` cancels queued messages and releases notes and hold pedals sent to the connected port.
 - On macOS, `remote::Session::try_sender` reports writer startup failures before sending a command.
 - Audio Unit generators, opt-in per-channel negotiation and native parameter ramps are supported for compatible Audio Units.
@@ -53,6 +54,7 @@ Upgrading from 0.6:
 
 ### Fixed
 
+- A fixed device callback size remains the `run` report’s `quantum`, and the reopen deadline accounts for time spent in previous attempts.
 - CLI and MCP reloads keep last-minute edits and bypass changes, reject stale builds and failed state captures, and refresh VST3 replacement metadata.
 - Live playback releases MIDI notes on stop and device loss, and replay starts its source without stale notes.
 - `Chain::parameter_details` rejects mismatched parameter IDs, invalid numeric data and out-of-range AU metadata returned by a helper.

@@ -90,7 +90,7 @@ pub(crate) struct Arguments {
     /// the current directory by default
     #[arg(long, value_name = "FILE")]
     state: Option<PathBuf>,
-    /// Frames per callback asked of the device, up to 8192, and the quantum the plugin processes
+    /// Frames per callback asked of the device, up to 8192
     #[arg(
         long,
         default_value_t = 256,
@@ -161,9 +161,10 @@ pub(crate) struct Ran {
     /// The device's rate, which the plugin runs at, in Hz. This and what follows of the device is
     /// as the run ended.
     sample_rate: u32,
-    /// Frames per callback of the device: of a device whose callbacks differ, the frames the
-    /// plugin processes at once.
+    /// Frames per device callback. For variable callbacks, the processing quantum.
     quantum: usize,
+    /// Frames the plugin processes at once, including when a callback spans several blocks.
+    processing_quantum: usize,
     /// The most frames a callback of the device has.
     device_frames: usize,
     /// The name of the device played on, as the run ended, while the system has it.
@@ -178,10 +179,12 @@ pub(crate) struct Ran {
     layout: &'static str,
     /// The device's channels, which play the layout's first channels and silence on any more.
     device_channels: usize,
-    /// The whole latency from the device's input to its output, in frames at `sample_rate`: the
-    /// plugin's latency and the quanta the realtime endpoint holds before playing, so a plugin
-    /// without latency has one quantum's.
+    /// Chain latency in frames at `sample_rate`, including the plugin and the processing
+    /// quanta held by the realtime endpoint.
     latency: u32,
+    /// Additional frames from the device's reported input and output latencies and the
+    /// buffering needed for fixed processing blocks.
+    device_latency: usize,
     /// `--tempo`.
     tempo: f64,
     /// `--time-signature`, as `"<beats>/<note value>"`.
@@ -204,7 +207,9 @@ pub(crate) struct Ran {
     reloads: Vec<Reloaded>,
     /// The device's underruns and overruns.
     xruns: u64,
-    /// The device's errors and changes after which it played on, as texts for people.
+    /// Changes of default device or format after which it played on, as texts for people.
+    device_changes: Vec<String>,
+    /// The device's errors after which it played on, as texts for people.
     device_errors: Vec<String>,
     /// The device's error that stopped it, or that it stopped calling back, and the run with it,
     /// as a text for people.
@@ -471,13 +476,15 @@ fn run_on(
             saved: false,
         },
         sample_rate: rate as u32,
-        quantum,
+        quantum: player.callback_frames(),
+        processing_quantum: quantum,
         device_frames: player.format.frames.max(),
         output_device: output_device.clone(),
         input_device: input_device.clone(),
         layout: layout.name(),
         device_channels: channels,
         latency,
+        device_latency: player.device_latency(),
         tempo: arguments.tempo,
         time_signature: format!(
             "{}/{}",
@@ -489,6 +496,7 @@ fn run_on(
         recoveries: 0,
         reloads: Vec::new(),
         xruns: 0,
+        device_changes: Vec::new(),
         device_errors: Vec::new(),
         device_stopped: None,
         recovery_failed: None,
@@ -510,8 +518,8 @@ fn run_on(
         lines.push(format!("state restored from {}", state_path.display()));
     }
     lines.push(format!(
-        "playing at {rate} Hz in quanta of {quantum} frames, latency {latency} frames, at {} BPM in {}",
-        arguments.tempo, ran.time_signature
+        "playing at {rate} Hz in quanta of {quantum} frames, chain latency {latency} frames, device latency {} frames, at {} BPM in {}",
+        ran.device_latency, arguments.tempo, ran.time_signature
     ));
     let mut layout_line = format!("in {layout}, on {channels} device channels");
     if let Some(name) = &output_device {
@@ -603,7 +611,9 @@ fn run_on(
         // The devices may be others than those it began on, or have another format.
         ran.latency = player.latency;
         ran.sample_rate = player.shape.sample_rate as u32;
-        ran.quantum = player.shape.quantum;
+        ran.quantum = player.callback_frames();
+        ran.processing_quantum = player.shape.quantum;
+        ran.device_latency = player.device_latency();
         ran.device_frames = player.format.frames.max();
         ran.device_channels = player.format.output.map_or(0, |output| output.channels);
         ran.output_device = devices::name(&player.settings.output, false);
@@ -636,6 +646,7 @@ fn run_on(
         }
         ran.recoveries = history.recoveries;
         ran.xruns = history.xruns;
+        ran.device_changes = history.device_changes;
         ran.device_errors = history.device_errors;
         ran.device_stopped = history.device_stopped;
         ran.recovery_failed = history.recovery_failed;
@@ -750,7 +761,7 @@ mod tests {
         use clap::Parser;
         use plughost_device::audio::BufferFrames;
 
-        let (running, folder) = (Running::new(), tempfile::tempdir().unwrap());
+        let folder = tempfile::tempdir().unwrap();
         let plugin = target().join("test-plugins/plughost-test-delay.clap");
         let line = [
             "plughost".as_ref(),
@@ -766,21 +777,35 @@ mod tests {
         let crate::Command::Run(arguments) = crate::Cli::parse_from(line).command else {
             unreachable!("the line is a run's");
         };
-        let mut out = Vec::new();
-        std::thread::scope(|threads| {
-            threads.spawn(|| {
-                running.wait_for(QUANTUM, |_| true);
-                let frames = BufferFrames::Fixed(2 * QUANTUM);
-                running.device.set_format(44_100.0, frames).unwrap();
+        // An oversized device callback spans several processing quanta.
+        for callback_frames in [MAX_QUANTUM as usize + 1, 2 * QUANTUM] {
+            let running = Running::new();
+            let mut out = Vec::new();
+            std::thread::scope(|threads| {
+                threads.spawn(|| {
+                    running.wait_for(QUANTUM, |_| true);
+                    let frames = BufferFrames::Fixed(callback_frames);
+                    running.device.set_format(44_100.0, frames).unwrap();
+                });
+                run_on(running.opener(), &helper(), &arguments, &mut out).unwrap();
             });
-            run_on(running.opener(), &helper(), &arguments, &mut out).unwrap();
-        });
-        let ran: serde_json::Value = serde_json::from_slice(&out).unwrap();
-        assert_eq!(ran["passed"], true, "{ran:#}");
-        assert_eq!(ran["sample_rate"], 44_100);
-        assert_eq!(
-            (&ran["quantum"], &ran["device_frames"]),
-            (&(2 * QUANTUM).into(), &(2 * QUANTUM).into())
-        );
+            let ran: serde_json::Value = serde_json::from_slice(&out).unwrap();
+            assert_eq!(ran["passed"], true, "{ran:#}");
+            assert_eq!(ran["sample_rate"], 44_100);
+            assert_eq!(
+                (&ran["quantum"], &ran["device_frames"]),
+                (&callback_frames.into(), &callback_frames.into())
+            );
+            assert_eq!(ran["schema"], 2);
+            assert_eq!(ran["device_latency"], callback_frames);
+            assert_eq!(ran["device_errors"], serde_json::json!([]));
+            assert_eq!(ran["device_changes"].as_array().unwrap().len(), 1);
+            let block = ran["processing_quantum"].as_u64().unwrap() as usize;
+            if callback_frames > MAX_QUANTUM as usize {
+                assert!(block < callback_frames);
+            } else {
+                assert_eq!(block, callback_frames);
+            }
+        }
     }
 }

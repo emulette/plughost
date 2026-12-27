@@ -293,12 +293,14 @@ Losing a MIDI input releases its keys and hold pedals in the chain.
 When playback stops or its audio device closes, the output cancels pending messages and releases
 the notes and pedals it sent. Playing again after a device failure starts the source anew.
 
-When the system's default output changes or leaves, the run plays on on the new one, unless
-`--output-device` names a device, and so with the default input of `--input-device default`. A
-device that changes its format is opened again; each is reported. A named device that leaves and is
-not back within 2 seconds, or one that does not open again in that time, ends the run like Enter,
-with the state saved, and the run fails. So does a device that stops calling for audio for 2 seconds, whatever error it
-reported, if any. Underruns and overruns are reported and the run plays on.
+When the default output changes, playback follows it unless `--output-device` names a device.
+The same applies to the input with `--input-device default`. A format change reopens the device.
+The run reports these changes for the devices in use. To see other devices that have appeared or
+left, run [`devices`](#devices) again.
+
+After a change or disconnect, `run` tries to reopen the device for up to 2 seconds. An attempt
+already in progress may take longer. If reopening fails, or if the device stops calling for audio
+for 2 seconds, `run` saves the state and fails. It reports underruns and overruns and keeps playing.
 The exit code is 0 when the run ended by Enter or `--seconds`, 1 when an audio device stopped or
 stopped calling for audio or a helper could not be replaced, and 2 when the command could not run.
 
@@ -318,6 +320,14 @@ means and the longest times count missed quanta too.
 It does not read stdin, so `--seconds` alone ends the run, and a run without `--seconds` is a
 usage error. [`schemas/run.json`](schemas/run.json) describes its fields. The lines
 for people round the measurements; the JSON does not.
+
+In the report, `quantum` gives the device callback size when fixed, and the processing block
+size when callbacks vary. `device_frames` is the largest callback and `processing_quantum` the
+block size used for the timing measurements. `latency` is the chain delay including the
+realtime endpoint. Add `device_latency` for the reported input and output delays and any
+buffering needed to process fixed blocks. All these sizes and delays are in frames.
+`device_changes` lists successful changes of default device or format. `device_errors` lists
+errors the run recovered from, including disconnects.
 
 A failure that keeps the command from running, exit code 2, prints an object of `schema`,
 `stable` and `error`, whose `message` is the text stderr shows too. A usage error, such as a
@@ -702,6 +712,10 @@ until `recover`; one that plays gets a new helper on its own.
 
 To work on a plugin while it plays: `open` it with `--copy`, `play` it with `watch`, build, look at
 `playing` for the reload, change it with `params` and hear it with `listen`.
+
+In the session tools' playback reports, `quantum` is the processing block size
+(`processing_quantum` in [`run`](#run)). `device_frames`, `latency`, `device_latency`,
+`device_changes` and `device_errors` have the same meanings as in `run`.
 
 The output of these tools is schema 1 with `stable` `false`. `schemas/mcp-play.json` describes that
 of `play`, `playing` and `stop`, `mcp-reload.json` and `mcp-listen.json` that of their tools, and

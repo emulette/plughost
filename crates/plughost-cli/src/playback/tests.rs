@@ -450,7 +450,10 @@ fn a_device_that_changes_its_format_is_opened_again_and_plays_on() {
     let lines = session.attend(None);
     let player = session.player.as_ref().unwrap();
     assert_eq!(player.history.device_stopped, None, "{lines:?}");
-    assert_eq!(player.history.device_errors.len(), 1);
+    assert!(player.history.device_errors.is_empty());
+    assert_eq!(player.callback_frames(), QUANTUM);
+    assert_eq!(player.format.frames.max(), 2 * QUANTUM);
+    assert_eq!(player.history.device_changes.len(), 1);
     assert_eq!(
         (player.shape.sample_rate, player.shape.quantum),
         (44_100.0, QUANTUM)
@@ -461,13 +464,23 @@ fn a_device_that_changes_its_format_is_opened_again_and_plays_on() {
     let lines = session.attend(None);
     let player = session.player.as_ref().unwrap();
     assert_eq!(player.history.device_stopped, None, "{lines:?}");
-    assert_eq!(player.history.device_errors.len(), 2);
+    assert!(player.history.device_errors.is_empty());
+    assert_eq!(player.history.device_changes.len(), 2);
     running.wait_on(&mut session, QUANTUM, level(LEVEL));
     // The counts of the endpoint before stay in the measurements.
     let status = session.chain.realtime_status().unwrap();
     let player = session.player.as_mut().unwrap();
     let measured = player.measure.summary(&session.chain, &status);
     assert!(measured.quanta > status.completions);
+
+    // A disconnect recovered before the next check is still an error.
+    running.device.disconnect();
+    running.device.connect();
+    session.attend(None);
+    let player = session.player.as_ref().unwrap();
+    assert_eq!(player.history.device_errors.len(), 1);
+    assert_eq!(player.history.device_changes.len(), 2);
+    running.wait_on(&mut session, QUANTUM, level(LEVEL));
 
     running.device.disconnect();
     session.attend(None);

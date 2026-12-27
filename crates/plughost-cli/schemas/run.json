@@ -365,6 +365,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "device_changes": {
+          "description": "Changes of default device or format after which it played on, as texts for people.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "device_channels": {
           "description": "The device's channels, which play the layout's first channels and silence on any more.",
           "format": "uint",
@@ -372,7 +379,7 @@
           "type": "integer"
         },
         "device_errors": {
-          "description": "The device's errors and changes after which it played on, as texts for people.",
+          "description": "The device's errors after which it played on, as texts for people.",
           "items": {
             "type": "string"
           },
@@ -380,6 +387,12 @@
         },
         "device_frames": {
           "description": "The most frames a callback of the device has.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "device_latency": {
+          "description": "Additional frames from the device's reported input and output latencies and the\nbuffering needed for fixed processing blocks.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -397,7 +410,7 @@
           "type": "string"
         },
         "latency": {
-          "description": "The whole latency from the device's input to its output, in frames at `sample_rate`: the\nplugin's latency and the quanta the realtime endpoint holds before playing, so a plugin\nwithout latency has one quantum's.",
+          "description": "Chain latency in frames at `sample_rate`, including the plugin and the processing\nquanta held by the realtime endpoint.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -425,8 +438,14 @@
           "description": "Whether the device played to the end and every helper that failed was replaced, as exit\ncode 0 says.",
           "type": "boolean"
         },
+        "processing_quantum": {
+          "description": "Frames the plugin processes at once, including when a callback spans several blocks.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "quantum": {
-          "description": "Frames per callback of the device: of a device whose callbacks differ, the frames the\nplugin processes at once.",
+          "description": "Frames per device callback. For variable callbacks, the processing quantum.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -500,15 +519,18 @@
         "state",
         "sample_rate",
         "quantum",
+        "processing_quantum",
         "device_frames",
         "layout",
         "device_channels",
         "latency",
+        "device_latency",
         "tempo",
         "time_signature",
         "recoveries",
         "reloads",
         "xruns",
+        "device_changes",
         "device_errors",
         "notes",
         "passed"

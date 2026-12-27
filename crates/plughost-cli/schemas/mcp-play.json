@@ -249,8 +249,15 @@
     {
       "description": "How a handle plays, or played until it stopped.",
       "properties": {
+        "device_changes": {
+          "description": "Changes of default device or format after which it played on, as texts for people.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "device_errors": {
-          "description": "The device's changes after which it played on, as texts for people.",
+          "description": "The device's errors after which it played on, as texts for people.",
           "items": {
             "type": "string"
           },
@@ -410,6 +417,7 @@
         "measurements",
         "recoveries",
         "xruns",
+        "device_changes",
         "device_errors",
         "device_stopped",
         "recovery_failed",

@@ -37,13 +37,11 @@ const WAKES: usize = 4;
 const ORDERS: usize = 4;
 /// Room for what the callback gives back: two for each order, taken before the next is sent.
 const KEPT: usize = 4 * ORDERS;
-/// How long a device that changes may take until it opens again: a headset goes through more than
-/// one format as its microphone opens, and the system's audio service takes a moment to start over.
+/// How long to keep trying after a device change. A headset may switch formats several times
+/// as its microphone opens. An open already in progress can outlast this interval.
 const SETTLES: Duration = Duration::from_secs(2);
-/// The time between two tries to open it, and the least number of them, on a machine so busy that
-/// one takes long.
+/// Time to let the driver settle between opening attempts.
 const RETRY: Duration = Duration::from_millis(50);
-const TRIES: u32 = 5;
 /// How long the callback is given to take an order beyond the time the order needs: many of the
 /// longest calls.
 const ANSWER: Duration = Duration::from_secs(2);
@@ -202,7 +200,9 @@ pub(crate) struct History {
     pub(crate) recoveries: u32,
     /// The device's underruns and overruns.
     pub(crate) xruns: u64,
-    /// The device's changes after which it played on.
+    /// Changes of default device or format after which it played on.
+    pub(crate) device_changes: Vec<String>,
+    /// Errors, including disconnects, after which it played on.
     pub(crate) device_errors: Vec<String>,
     /// Why the device plays no more.
     pub(crate) device_stopped: Option<String>,
@@ -228,7 +228,7 @@ pub(crate) struct Player {
     idle: Option<Callback>,
     pub(crate) format: StreamFormat,
     /// Frames the blocks add to the device's latencies.
-    pub(crate) blocks: usize,
+    blocks: usize,
     pub(crate) shape: Shape,
     /// The chain's whole latency in frames.
     pub(crate) latency: u32,
@@ -348,6 +348,24 @@ impl Player {
         notes
     }
 
+    /// The device callback size where fixed, or the processing size where calls vary.
+    pub(crate) fn callback_frames(&self) -> usize {
+        match self.format.frames {
+            plughost_device::audio::BufferFrames::Fixed(frames) => frames,
+            _ => self.shape.quantum,
+        }
+    }
+
+    /// Delay outside the chain, in frames, including buffering to assemble fixed blocks.
+    pub(crate) fn device_latency(&self) -> usize {
+        [self.format.input, self.format.output]
+            .into_iter()
+            .flatten()
+            .fold(self.blocks, |frames, side| {
+                frames.saturating_add(side.latency)
+            })
+    }
+
     /// Frames played.
     pub(crate) fn position(&self) -> u64 {
         self.tape.position()
@@ -428,17 +446,15 @@ impl Player {
     /// that is gone too where it `returns`.
     fn open_again(&mut self, chain: &mut Chain, returns: bool) -> Result<(), ToolError> {
         let until = Instant::now() + SETTLES;
-        let mut tries = 0;
         loop {
-            tries += 1;
             match self.open_once(chain) {
-                Err(Unopened::Device(error))
-                    if (returns || error == AudioError::Changed)
-                        && (tries < TRIES || Instant::now() < until) =>
-                {
-                    std::thread::park_timeout(RETRY);
-                }
                 Err(Unopened::Device(error)) => {
+                    if retry_device(&error, returns, Instant::now(), until) {
+                        std::thread::park_timeout(RETRY);
+                        if Instant::now() < until {
+                            continue;
+                        }
+                    }
                     return Err(self.settings.not_opened(&error, input_access()));
                 }
                 Err(Unopened::Chain(error)) => return Err(error),
@@ -524,7 +540,7 @@ impl Player {
             ));
             self.history.xruns = xruns;
         }
-        let (mut opens, mut stopped) = (None, None);
+        let (mut opens, mut disconnected, mut stopped) = (None, None, None);
         while let Some(change) = stream.next_change(Duration::ZERO) {
             match change {
                 StreamChange::DefaultChanged(Direction::Input) => {
@@ -537,14 +553,16 @@ impl Player {
                 // The system has another default by now, if it has one, and a device that was named
                 // is back if it only started over.
                 StreamChange::Disconnected(Direction::Input) => {
-                    opens = Some("the input device was disconnected");
+                    disconnected = Some("the input device was disconnected");
                 }
                 StreamChange::Disconnected(Direction::Output) => {
-                    opens = Some("the output device was disconnected");
+                    disconnected = Some("the output device was disconnected");
                 }
                 _ => stopped = Some("the output device stopped".to_owned()),
             }
         }
+        // A new default may be reported alongside a disconnect. Keep the error in that case.
+        let opens = disconnected.or(opens);
         if stopped.is_none() && opens.is_none() {
             let callbacks = stream.callbacks();
             stopped = (self.liveness.stopped(callbacks, Instant::now()))
@@ -554,11 +572,18 @@ impl Player {
             match self.open_again(chain, true) {
                 Ok(()) => {
                     let line = format!(
-                        "{why}: playing on at {} Hz in quanta of {} frames, latency {} frames",
-                        self.shape.sample_rate, self.shape.quantum, self.latency
+                        "{why}: playing on at {} Hz in quanta of {} frames, chain latency {} frames, device latency {} frames",
+                        self.shape.sample_rate,
+                        self.shape.quantum,
+                        self.latency,
+                        self.device_latency()
                     );
                     lines.push(line.clone());
-                    self.history.device_errors.push(line);
+                    if disconnected.is_some() {
+                        self.history.device_errors.push(line);
+                    } else {
+                        self.history.device_changes.push(line);
+                    }
                 }
                 Err(error) => stopped = Some(format!("{why}, and it did not open again: {error}")),
             }
@@ -699,6 +724,12 @@ impl Player {
     }
 }
 
+/// A source switch retries only a format still in flux. After losing the running stream,
+/// allow the device to come back, but only while a retry fits before the deadline.
+fn retry_device(error: &AudioError, returns: bool, now: Instant, until: Instant) -> bool {
+    (returns || *error == AudioError::Changed) && until.saturating_duration_since(now) > RETRY
+}
+
 /// Whether an endpoint of `status` is to be resynchronized. One whose helper is still at what was
 /// submitted waits: a helper that hangs in it would hold up the resynchronization until the control
 /// timeout.
@@ -773,6 +804,19 @@ mod tests {
             let error = settings.not_opened(&AudioError::Busy, access).to_string();
             assert!(error.contains(&AudioError::Busy.to_string()), "{error}");
             assert_eq!(error.contains(MICROPHONE_DENIED), blamed, "{error}");
+        }
+    }
+
+    #[test]
+    fn a_slow_device_open_takes_the_time_of_the_retries() {
+        let start = Instant::now();
+        let until = start + SETTLES;
+        assert!(retry_device(&AudioError::Changed, false, start, until));
+        assert!(!retry_device(&AudioError::NoDevice, false, start, until));
+        assert!(retry_device(&AudioError::NoDevice, true, start, until));
+        for now in [until - RETRY, until, until + RETRY] {
+            assert!(!retry_device(&AudioError::Changed, false, now, until));
+            assert!(!retry_device(&AudioError::NoDevice, true, now, until));
         }
     }
 
