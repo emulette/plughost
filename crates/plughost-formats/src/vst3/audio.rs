@@ -6,8 +6,8 @@ use plughost_core::{
     ProcessConfig, Support,
 };
 use vst3::Steinberg::Vst::{
-    BusDirections_, BusInfo, BusTypes_, IAudioProcessorTrait, IComponentTrait, MediaTypes_,
-    SpeakerArr, SpeakerArrangement, SymbolicSampleSizes_,
+    BusDirections_, BusInfo, BusInfo_, BusTypes_, IAudioProcessorTrait, IComponentTrait,
+    MediaTypes_, SpeakerArr, SpeakerArrangement, SymbolicSampleSizes_,
 };
 use vst3::Steinberg::{kResultFalse, kResultOk};
 
@@ -104,6 +104,27 @@ impl Instance {
         })
     }
 
+    /// The component's descriptor, read on the owning thread between blocks. A titles change
+    /// only needs its name, leaving negotiated layouts and activation intact.
+    pub(crate) fn bus_info(
+        &self,
+        media: i32,
+        dir: AudioDirection,
+        index: i32,
+    ) -> Result<BusInfo, Vst3Error> {
+        // SAFETY: BusInfo is plain C data the component fills in.
+        let mut info: BusInfo = unsafe { std::mem::zeroed() };
+        // SAFETY: a ComPtr keeps the interface alive, and the output is a local.
+        if unsafe {
+            self.component
+                .getBusInfo(media, direction(dir), index, &mut info)
+        } != kResultOk
+        {
+            return Err(Vst3Error::AudioBusMetadata);
+        }
+        Ok(info)
+    }
+
     /// The audio buses. Call it while the processor does not process.
     pub(crate) fn audio_buses(&self) -> Result<Vec<AudioBusInfo>, Vst3Error> {
         let f32 = self.precision(int32(SymbolicSampleSizes_::kSample32));
@@ -119,24 +140,13 @@ impl Instance {
                 return Err(Vst3Error::AudioBusMetadata);
             }
             for index in 0..count {
-                // SAFETY: BusInfo is plain C data the component fills in.
-                let mut info: BusInfo = unsafe { std::mem::zeroed() };
+                let info = self.bus_info(int32(MediaTypes_::kAudio), dir, index)?;
                 let mut speakers = SpeakerArr::kEmpty;
-                // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
+                // SAFETY: a ComPtr keeps the interface alive, and the output is a local.
                 if unsafe {
-                    self.component.getBusInfo(
-                        int32(MediaTypes_::kAudio),
-                        direction(dir),
-                        index,
-                        &mut info,
-                    )
+                    self.processor
+                        .getBusArrangement(direction(dir), index, &mut speakers)
                 } != kResultOk
-                    // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are
-                    // locals.
-                    || unsafe {
-                        self.processor
-                            .getBusArrangement(direction(dir), index, &mut speakers)
-                    } != kResultOk
                     || !(0..=MAX_BUS_CHANNELS).contains(&info.channelCount)
                 {
                     return Err(Vst3Error::AudioBusMetadata);
@@ -160,6 +170,11 @@ impl Instance {
                     audio_bus_info.layout = layout(speakers);
                     // kDefaultActive is a default, not the current activation state.
                     audio_bus_info.active = None;
+                    audio_bus_info.default_active =
+                        Some(info.flags & super::uint32(BusInfo_::BusFlags_::kDefaultActive) != 0);
+                    audio_bus_info.control_voltage = Some(
+                        info.flags & super::uint32(BusInfo_::BusFlags_::kIsControlVoltage) != 0,
+                    );
                     audio_bus_info.f32 = f32;
                     audio_bus_info.f64 = f64;
                     audio_bus_info

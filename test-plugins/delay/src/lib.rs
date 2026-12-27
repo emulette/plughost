@@ -506,31 +506,47 @@ impl<L: Learn> IComponentTrait for Delay<L> {
         kResultOk
     }
 
-    unsafe fn getBusCount(&self, media: i32, _dir: i32) -> int32 {
+    unsafe fn getBusCount(&self, media: i32, dir: i32) -> int32 {
         self.queried();
-        i32::from(media == int32(MediaTypes_::kAudio))
+        i32::from(
+            media == int32(MediaTypes_::kAudio)
+                || (media == int32(MediaTypes_::kEvent)
+                    && dir == int32(BusDirections_::kOutput)
+                    && variant() == Variant::Semantics),
+        )
     }
 
     unsafe fn getBusInfo(&self, media: i32, dir: i32, index: int32, bus: *mut BusInfo) -> tresult {
         self.queried();
-        if media != int32(MediaTypes_::kAudio) || index != 0 {
+        // The semantics variant's event probe renames both outputs. Its input remains a
+        // controller-only port, with no native event bus.
+        let output = dir == int32(BusDirections_::kOutput) && variant() == Variant::Semantics;
+        let event = media == int32(MediaTypes_::kEvent) && output;
+        if (!event && media != int32(MediaTypes_::kAudio)) || index != 0 {
             return kInvalidArgument;
         }
         // SAFETY: the host passes a valid BusInfo to fill.
         let bus = unsafe { &mut *bus };
         bus.mediaType = media;
         bus.direction = dir;
-        bus.channelCount = 2;
+        bus.channelCount = if event { 16 } else { 2 };
+        let renamed = output && lock(&self.values)[EVENT_PROBE as usize] > 0.5;
         copy_wide(
-            if dir == int32(BusDirections_::kInput) {
-                "Input"
-            } else {
-                "Output"
+            match (event, renamed) {
+                (true, true) => "Triggers",
+                (true, false) => "Notes",
+                (false, true) => "Envelope",
+                (false, false) if dir == int32(BusDirections_::kInput) => "Input",
+                _ => "Output",
             },
             &mut bus.name,
         );
         bus.busType = int32(BusTypes_::kMain);
-        bus.flags = uint32(BusInfo_::BusFlags_::kDefaultActive);
+        bus.flags = if output && !event {
+            uint32(BusInfo_::BusFlags_::kIsControlVoltage)
+        } else {
+            uint32(BusInfo_::BusFlags_::kDefaultActive)
+        };
         kResultOk
     }
 
@@ -954,13 +970,51 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
             // SAFETY: `handler` is the live handler the host set, and the cast gives a live
             // interface or `None`.
             unsafe {
+                let extended = handler.cast::<IComponentHandler2>();
+                let group = extended
+                    .as_ref()
+                    .filter(|_| variant() == Variant::Semantics);
                 if value > 0.5 {
+                    if let Some(group) = group {
+                        group.startGroupEdit();
+                    }
                     handler.beginEdit(GAIN);
                     handler.performEdit(GAIN, 0.25);
                     handler.endEdit(GAIN);
+                    if let Some(group) = group {
+                        group.finishGroupEdit();
+                    }
+                }
+                if variant() == Variant::Semantics {
+                    use vst3::Steinberg::Vst::{
+                        IComponentHandlerBusActivation, IComponentHandlerBusActivationTrait,
+                        IProgress, IProgress_, IProgressTrait, RestartFlags_,
+                    };
+                    handler.restartComponent(RestartFlags_::kIoTitlesChanged);
+                    if let Some(bus) = handler.cast::<IComponentHandlerBusActivation>() {
+                        bus.requestBusActivation(
+                            int32(MediaTypes_::kAudio),
+                            int32(BusDirections_::kOutput),
+                            0,
+                            TBool::from(value < 0.5),
+                        );
+                    }
+                    if let Some(progress) = handler.cast::<IProgress>() {
+                        let description: Vec<_> = "Envelope Δ".encode_utf16().chain([0]).collect();
+                        let mut task = 0;
+                        if progress.start(
+                            IProgress_::ProgressType_::UIBackgroundTask,
+                            description.as_ptr(),
+                            &mut task,
+                        ) == kResultOk
+                        {
+                            progress.update(task, 0.5);
+                            progress.finish(task);
+                        }
+                    }
                 }
                 handler.restartComponent(kParamTitlesChanged | kParamValuesChanged);
-                if let Some(extended) = handler.cast::<IComponentHandler2>() {
+                if let Some(extended) = extended {
                     extended.setDirty(1);
                 }
             }
@@ -969,8 +1023,12 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
             && changed
             && let Some(handler) = &handler
         {
+            let mut flags = kMidiCCAssignmentChanged;
+            if variant() == Variant::ThreadCheck {
+                flags |= vst3::Steinberg::Vst::RestartFlags_::kIoTitlesChanged;
+            }
             // SAFETY: `handler` is the live handler the host set.
-            unsafe { handler.restartComponent(kMidiCCAssignmentChanged) };
+            unsafe { handler.restartComponent(flags) };
         }
         if id == LOW_LATENCY_MODE
             && changed

@@ -60,6 +60,12 @@ pub struct AudioBusInfo {
     /// In VST3 a set bit marks silence. In CLAP it marks a constant value, which can be
     /// nonzero. Bit zero is the first channel. Other formats and inputs report `None`.
     pub output_mask: Option<u64>,
+    /// Whether the plugin suggests activating this bus by default (VST3 `kDefaultActive`).
+    /// Independent of the negotiated activation. Other formats report `None`.
+    pub default_active: Option<bool>,
+    /// Whether this bus carries control voltage (VST3 `kIsControlVoltage`).
+    /// Other formats report `None`.
+    pub control_voltage: Option<bool>,
     /// Whether this bus supports single-precision processing.
     pub f32: Support,
     /// Whether this bus supports double-precision processing.
@@ -87,6 +93,8 @@ impl AudioBusInfo {
             channels,
             active: None,
             output_mask: None,
+            default_active: None,
+            control_voltage: None,
             f32: Support::Unknown,
             f64: Support::Unknown,
         }

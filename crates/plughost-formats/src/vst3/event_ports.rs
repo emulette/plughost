@@ -5,10 +5,9 @@ use super::int32;
 use super::{errors::Vst3Error, host::wide_string, instance::Instance};
 use plughost_core::{AudioDirection, EventConfig, EventPortInfo, Support};
 use vst3::Steinberg::Vst::{
-    BusInfo, IComponentTrait, IMidiMapping, INoteExpressionController,
-    INoteExpressionControllerTrait, MediaTypes_,
+    IComponentTrait, IMidiMapping, INoteExpressionController, INoteExpressionControllerTrait,
+    MediaTypes_,
 };
-use vst3::Steinberg::kResultOk;
 
 const EVENT: i32 = int32(MediaTypes_::kEvent);
 
@@ -68,16 +67,7 @@ impl Instance {
         }
         for dir in [AudioDirection::Input, AudioDirection::Output] {
             for index in 0..self.event_count(dir) {
-                // SAFETY: BusInfo is plain C data the component fills in.
-                let mut info: BusInfo = unsafe { std::mem::zeroed() };
-                // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
-                let result = unsafe {
-                    self.component
-                        .getBusInfo(EVENT, direction(dir), index as i32, &mut info)
-                };
-                if result != kResultOk {
-                    return Err(Vst3Error::AudioBusMetadata);
-                }
+                let info = self.bus_info(EVENT, dir, index as i32)?;
                 ports.push({
                     let mut event_port_info =
                         EventPortInfo::new(index, index as u32, wide_string(&info.name), dir);

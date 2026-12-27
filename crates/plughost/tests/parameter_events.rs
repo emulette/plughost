@@ -212,3 +212,65 @@ fn a_preparation_that_fails_keeps_the_parameter_events_of_activation() {
         "{batch:?}"
     );
 }
+
+#[test]
+#[ignore = "needs helper and semantics VST3 fixture"]
+fn vst3_controller_notices_refresh_names_without_changing_live_routing() {
+    let mut chain = support::spawn(&[support::delay_variant(PluginFormat::Vst3, "semantics")]);
+    let buses = chain.audio_buses(0).unwrap();
+    assert_eq!(buses[0].default_active, Some(true));
+    assert_eq!(buses[0].control_voltage, Some(false));
+    assert_eq!(buses[1].default_active, Some(false));
+    assert_eq!(buses[1].control_voltage, Some(true));
+    assert_eq!(buses[1].active, None);
+    support::prepare(&mut chain);
+    let mut prepared = chain.audio_buses(0).unwrap();
+    assert_eq!(prepared[1].name, "Output");
+    assert_eq!(prepared[1].active, Some(true));
+    let mut ports = chain.event_ports(0).unwrap();
+    assert_eq!(ports[1].name, "Notes");
+    let _ = chain.take_parameter_events(0).unwrap();
+
+    chain.set_parameter(0, 7, 1.0).unwrap();
+    // Process before reading the notification to exercise independent restart-flag consumers.
+    block(&mut chain, 4, 1.0);
+    let batch = chain.take_parameter_events(0).unwrap();
+    assert!(!batch.resync_required);
+    assert!(batch.events.windows(5).any(|group| group
+        == [
+            ParameterEvent::BeginGroupEdit,
+            ParameterEvent::BeginEdit { id: 0 },
+            ParameterEvent::Value {
+                id: 0,
+                normalized: 0.25
+            },
+            ParameterEvent::EndEdit { id: 0 },
+            ParameterEvent::EndGroupEdit,
+        ]));
+    assert!(batch.events.windows(3).any(|task| matches!(task, [
+        ParameterEvent::ProgressStarted { id, state_restoration: false, description },
+        ParameterEvent::ProgressUpdated { id: updated, normalized: 0.5 },
+        ParameterEvent::ProgressFinished { id: finished },
+    ] if id == updated && id == finished && description == "Envelope Δ")));
+    assert!(
+        batch
+            .events
+            .contains(&ParameterEvent::BusActivationRequested {
+                direction: AudioDirection::Output,
+                id: 0,
+                active: false,
+                event_bus: false,
+            })
+    );
+    assert!(batch.events.contains(&ParameterEvent::BusTitlesChanged));
+    // The controller-only MIDI input has no native event bus whose name could be queried.
+    ports[1].name = "Triggers".into();
+    assert_eq!(chain.event_ports(0).unwrap(), ports);
+    prepared[1].name = "Envelope".into();
+    assert_eq!(chain.audio_buses(0).unwrap(), prepared);
+    chain.set_parameter(0, 7, 0.0).unwrap();
+    prepared[1].name = "Output".into();
+    assert_eq!(chain.audio_buses(0).unwrap(), prepared);
+    ports[1].name = "Notes".into();
+    assert_eq!(chain.event_ports(0).unwrap(), ports);
+}

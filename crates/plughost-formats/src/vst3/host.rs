@@ -8,18 +8,20 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use crate::undelivered::Undelivered;
-use plughost_core::ParameterEvent;
 use plughost_core::internal::ParameterEventBuffer;
+use plughost_core::{AudioDirection, ParameterEvent};
 use vst3::Steinberg::Vst::IAttributeList_::AttrID;
+use vst3::Steinberg::Vst::{
+    BusDirections_, IComponentHandler2, IComponentHandler2Trait, IComponentHandlerBusActivation,
+    IComponentHandlerBusActivationTrait, IPlugInterfaceSupport, IPlugInterfaceSupportTrait,
+    IProgress, IProgress_, IProgressTrait, MediaTypes_,
+};
 use vst3::Steinberg::Vst::{
     Event, IAttributeList, IAttributeListTrait, IComponentHandler, IComponentHandlerTrait,
     IConnectionPoint, IConnectionPointTrait, IEventList, IEventListTrait, IHostApplication,
     IHostApplicationTrait, IMessage, IMessageTrait, IParamValueQueue, IParamValueQueueTrait,
     IParameterChanges, IParameterChangesTrait, IStreamAttributes, IStreamAttributesTrait, ParamID,
     ParamValue, PresetAttributes, RestartFlags_, StateType, String128, TChar,
-};
-use vst3::Steinberg::Vst::{
-    IComponentHandler2, IComponentHandler2Trait, IPlugInterfaceSupport, IPlugInterfaceSupportTrait,
 };
 use vst3::Steinberg::{
     FIDString, IBStream, IBStream_, IBStreamTrait, TUID, int32, int64, kInvalidArgument,
@@ -609,11 +611,21 @@ struct PendingEdit {
     flushed: bool,
 }
 
+/// Active UI tasks. IDs are never reused within one controller's lifetime.
+#[derive(Default)]
+struct Progress {
+    last: u64,
+    active: Vec<u64>,
+}
+
 /// Receives edits the controller reports with performEdit, the way a GUI edit reaches the host.
 pub(crate) struct ComponentHandler {
     pub events: ParameterEventBuffer,
     pending: Mutex<Vec<PendingEdit>>,
     restart_flags: AtomicI32,
+    /// The processing path can drain restart flags before either port list is read.
+    bus_titles_generation: AtomicU32,
+    progress: Mutex<Progress>,
     /// The controller changed its MIDI controller assignments; kept apart from the restart
     /// flags the processing path takes.
     midi_mapping_changed: AtomicBool,
@@ -638,6 +650,8 @@ impl Default for ComponentHandler {
             events: ParameterEventBuffer::default(),
             pending: Mutex::new(Vec::with_capacity(plughost_core::MAX_BLOCK_EVENTS)),
             restart_flags: AtomicI32::new(0),
+            bus_titles_generation: AtomicU32::new(0),
+            progress: Mutex::new(Progress::default()),
             midi_mapping_changed: AtomicBool::new(false),
             note_expressions_changed: AtomicBool::new(false),
             editor_requested: AtomicBool::new(false),
@@ -650,7 +664,12 @@ impl Default for ComponentHandler {
 }
 
 impl Class for ComponentHandler {
-    type Interfaces = (IComponentHandler, IComponentHandler2);
+    type Interfaces = (
+        IComponentHandler,
+        IComponentHandler2,
+        IComponentHandlerBusActivation,
+        IProgress,
+    );
 }
 
 impl ComponentHandler {
@@ -752,6 +771,10 @@ impl ComponentHandler {
         self.parameters_changed.swap(false, Ordering::Relaxed)
     }
 
+    pub(crate) fn bus_titles_generation(&self) -> u32 {
+        self.bus_titles_generation.load(Ordering::Acquire)
+    }
+
     pub(crate) fn values_generation(&self) -> u32 {
         self.values_generation.load(Ordering::Relaxed)
     }
@@ -838,6 +861,10 @@ impl IComponentHandlerTrait for ComponentHandler {
         if flags & RestartFlags_::kNoteExpressionChanged as int32 != 0 {
             self.note_expressions_changed.store(true, Ordering::Relaxed);
         }
+        if flags & RestartFlags_::kIoTitlesChanged != 0 {
+            self.bus_titles_generation.fetch_add(1, Ordering::Release);
+            self.events.record(ParameterEvent::BusTitlesChanged);
+        }
         self.restart_flags.fetch_or(flags, Ordering::Relaxed);
         // After the flag, so that whoever drains the event also sees the pending latency.
         if flags & RestartFlags_::kLatencyChanged as int32 != 0 {
@@ -872,11 +899,129 @@ impl IComponentHandler2Trait for ComponentHandler {
     }
     unsafe fn startGroupEdit(&self) -> tresult {
         let _audit = plughost_core::audit::callback();
-        kResultFalse
+        self.events.record(ParameterEvent::BeginGroupEdit);
+        kResultOk
     }
+
     unsafe fn finishGroupEdit(&self) -> tresult {
         let _audit = plughost_core::audit::callback();
-        kResultFalse
+        self.events.record(ParameterEvent::EndGroupEdit);
+        kResultOk
+    }
+}
+
+impl IComponentHandlerBusActivationTrait for ComponentHandler {
+    unsafe fn requestBusActivation(
+        &self,
+        media: int32,
+        dir: int32,
+        index: int32,
+        state: vst3::Steinberg::TBool,
+    ) -> tresult {
+        let _audit = plughost_core::audit::callback();
+        let (event_bus, limit) = if media == super::int32(MediaTypes_::kAudio) {
+            (false, plughost_core::MAX_AUDIO_BUSES)
+        } else if media == super::int32(MediaTypes_::kEvent) {
+            (true, plughost_core::MAX_EVENT_PORTS)
+        } else {
+            return kInvalidArgument;
+        };
+        let direction = if dir == super::int32(BusDirections_::kInput) {
+            AudioDirection::Input
+        } else if dir == super::int32(BusDirections_::kOutput) {
+            AudioDirection::Output
+        } else {
+            return kInvalidArgument;
+        };
+        if !(0..limit as i32).contains(&index) {
+            return kInvalidArgument;
+        }
+        // The application owns the routing. Never enter the component or resize live buffers
+        // from a callback, which can itself be made during preparation.
+        self.events.record(ParameterEvent::BusActivationRequested {
+            direction,
+            id: index as u64,
+            active: state != 0,
+            event_bus,
+        });
+        kResultOk
+    }
+}
+
+impl IProgressTrait for ComponentHandler {
+    unsafe fn start(
+        &self,
+        kind: IProgress_::ProgressType,
+        description: *const TChar,
+        id: *mut IProgress_::ID,
+    ) -> tresult {
+        let _audit = plughost_core::audit::callback();
+        if id.is_null() {
+            return kInvalidArgument;
+        }
+        let state_restoration = match kind {
+            IProgress_::ProgressType_::AsyncStateRestoration => true,
+            IProgress_::ProgressType_::UIBackgroundTask => false,
+            _ => return kInvalidArgument,
+        };
+        // One UTF-16 code unit needs at most three bytes in the UTF-8 display, even when
+        // decoded as a replacement character.
+        const DESCRIPTION_UNITS: usize = plughost_core::PARAMETER_TEXT_BYTES / 3;
+        let mut text = [0; DESCRIPTION_UNITS];
+        if !description.is_null() {
+            for (index, unit) in text.iter_mut().enumerate() {
+                // SAFETY: VST3 supplies a NUL-terminated UTF-16 description when non-null.
+                // Read one unit at a time, stopping at the terminator or our display limit.
+                *unit = unsafe { *description.add(index) };
+                if *unit == 0 {
+                    break;
+                }
+            }
+        }
+        let mut progress = lock(&self.progress);
+        if progress.active.len() >= plughost_core::PARAMETER_EVENT_CAPACITY {
+            return kResultFalse;
+        }
+        let Some(next) = progress.last.checked_add(1) else {
+            return kResultFalse;
+        };
+        progress.last = next;
+        progress.active.push(next);
+        // SAFETY: the non-null output points to the caller's writable ID.
+        unsafe { *id = next };
+        self.events.record(ParameterEvent::ProgressStarted {
+            id: next,
+            state_restoration,
+            description: wide_string(&text),
+        });
+        kResultOk
+    }
+
+    unsafe fn update(&self, id: IProgress_::ID, done: ParamValue) -> tresult {
+        let _audit = plughost_core::audit::callback();
+        if plughost_core::internal::validate_normalized(done).is_err() {
+            return kInvalidArgument;
+        }
+        let progress = lock(&self.progress);
+        if !progress.active.contains(&id) {
+            return kResultFalse;
+        }
+        self.events.record(ParameterEvent::ProgressUpdated {
+            id,
+            normalized: done,
+        });
+        kResultOk
+    }
+
+    unsafe fn finish(&self, id: IProgress_::ID) -> tresult {
+        let _audit = plughost_core::audit::callback();
+        let mut progress = lock(&self.progress);
+        let Some(index) = progress.active.iter().position(|&active| active == id) else {
+            return kResultFalse;
+        };
+        progress.active.swap_remove(index);
+        self.events.record(ParameterEvent::ProgressFinished { id });
+        kResultOk
     }
 }
 

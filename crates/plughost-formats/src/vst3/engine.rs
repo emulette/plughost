@@ -12,7 +12,8 @@
 //! asks for the timing, under this mutex so not while a block processes, and the processing
 //! thread reads both from [`Prepared`]. The bus, event bus and sample size queries VST3 allows
 //! only while the processor does not process are read before the plugin activates and answered
-//! from [`Prepared`] while it is prepared.
+//! from [`Prepared`] while it is prepared. When `kIoTitlesChanged` invalidates bus names, the
+//! owning thread rereads only their descriptors under this lock between blocks.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -90,6 +91,8 @@ pub(crate) struct Prepared {
     pub config: ProcessConfig,
     pub audio_config: AudioConfig,
     pub audio_buses: Vec<AudioBusInfo>,
+    pub audio_titles_generation: u32,
+    pub event_titles_generation: u32,
     /// The other queries, read before the plugin activated.
     pub queried: Queried,
     pub context_requirements: Option<u32>,
@@ -267,6 +270,7 @@ impl Engine {
         }
         self.unprepare();
         let instance = self.instance()?;
+        let titles_generation = instance.handler.bus_titles_generation();
         let queried = instance.queried()?;
         instance.handler.take_restart_flags();
         let processor = &instance.processor;
@@ -341,6 +345,8 @@ impl Engine {
             .with_mode(config.mode),
             audio_config: config.clone(),
             audio_buses: audio_buses.clone(),
+            audio_titles_generation: titles_generation,
+            event_titles_generation: titles_generation,
             queried,
             context_requirements: {
                 use vst3::Steinberg::Vst::{

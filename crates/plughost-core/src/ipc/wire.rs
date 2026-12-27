@@ -54,6 +54,8 @@ pub(super) struct AudioBusInfoDef {
     channels: u32,
     active: Option<bool>,
     output_mask: Option<u64>,
+    default_active: Option<bool>,
+    control_voltage: Option<bool>,
     #[serde_as(as = "SupportDef")]
     f32: Support,
     #[serde_as(as = "SupportDef")]
@@ -1107,15 +1109,46 @@ remote!(ParameterInfoDef, crate::ParameterInfo);
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "crate::ParameterEvent")]
 pub(super) enum ParameterEventDef {
-    Value { id: u64, normalized: f64 },
-    BeginEdit { id: u64 },
-    EndEdit { id: u64 },
+    Value {
+        id: u64,
+        normalized: f64,
+    },
+    BeginEdit {
+        id: u64,
+    },
+    EndEdit {
+        id: u64,
+    },
     MetadataChanged,
     ValuesChanged,
-    Dirty { dirty: bool },
+    Dirty {
+        dirty: bool,
+    },
     LatencyChanged,
     TailChanged,
     RemoteControlsChanged,
+    BeginGroupEdit,
+    EndGroupEdit,
+    BusActivationRequested {
+        #[serde_as(as = "AudioDirectionDef")]
+        direction: AudioDirection,
+        id: u64,
+        active: bool,
+        event_bus: bool,
+    },
+    BusTitlesChanged,
+    ProgressStarted {
+        id: u64,
+        state_restoration: bool,
+        description: String,
+    },
+    ProgressUpdated {
+        id: u64,
+        normalized: f64,
+    },
+    ProgressFinished {
+        id: u64,
+    },
 }
 remote!(ParameterEventDef, crate::ParameterEvent);
 

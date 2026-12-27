@@ -107,3 +107,92 @@ fn edits_a_call_without_audio_carried_leave_room_for_new_ones() {
     assert_eq!(edit(capacity), kResultOk);
     assert_eq!(deliver(&owner, false), [(capacity, 0.5)]);
 }
+
+#[test]
+fn progress_ids_are_independent_and_only_live_tasks_accept_updates() {
+    let owner = ComWrapper::new(ComponentHandler::default());
+    let handler = owner.as_com_ref::<IProgress>().unwrap();
+    let kind = IProgress_::ProgressType_::AsyncStateRestoration;
+    let mut first = 0;
+    let mut second = 0;
+    // SAFETY: null means an omitted description. Valid output slots are locals. The handler
+    // checks the null output before writing it.
+    unsafe {
+        assert_eq!(
+            handler.start(kind, std::ptr::null(), std::ptr::null_mut()),
+            kInvalidArgument
+        );
+        assert_eq!(handler.start(kind, std::ptr::null(), &mut first), kResultOk);
+        assert_eq!(
+            handler.start(kind, std::ptr::null(), &mut second),
+            kResultOk
+        );
+        assert_ne!(first, second);
+        assert_eq!(handler.update(first, f64::NAN), kInvalidArgument);
+        assert_eq!(handler.update(first, 1.01), kInvalidArgument);
+        assert_eq!(handler.finish(first), kResultOk);
+        assert_eq!(handler.finish(first), kResultFalse);
+        assert_eq!(handler.update(first, 0.25), kResultFalse);
+        for _ in 0..plughost_core::PARAMETER_EVENT_CAPACITY {
+            assert_eq!(handler.update(second, 0.25), kResultOk);
+        }
+        assert_eq!(handler.update(second, 1.0), kResultOk);
+        assert_eq!(handler.finish(second), kResultOk);
+    }
+    let batch = owner.events.take();
+    assert!(!batch.resync_required);
+    let start = |id| ParameterEvent::ProgressStarted {
+        id,
+        state_restoration: true,
+        description: String::new(),
+    };
+    assert_eq!(
+        batch.events,
+        [
+            start(first),
+            start(second),
+            ParameterEvent::ProgressFinished { id: first },
+            ParameterEvent::ProgressUpdated {
+                id: second,
+                normalized: 1.0
+            },
+            ParameterEvent::ProgressFinished { id: second },
+        ]
+    );
+}
+
+#[test]
+fn invalid_bus_activation_requests_never_reach_the_application() {
+    let owner = ComWrapper::new(ComponentHandler::default());
+    let handler = owner
+        .as_com_ref::<IComponentHandlerBusActivation>()
+        .unwrap();
+    let input = super::super::int32(BusDirections_::kInput);
+    let event = super::super::int32(MediaTypes_::kEvent);
+    let audio = super::super::int32(MediaTypes_::kAudio);
+    // SAFETY: the calls take plain values.
+    unsafe {
+        for (media, direction, index) in [
+            (-1, input, 0),
+            (event, -1, 0),
+            (audio, input, -1),
+            (event, input, plughost_core::MAX_EVENT_PORTS as i32),
+            (audio, input, plughost_core::MAX_AUDIO_BUSES as i32),
+        ] {
+            assert_eq!(
+                handler.requestBusActivation(media, direction, index, 1),
+                kInvalidArgument
+            );
+        }
+        assert_eq!(handler.requestBusActivation(event, input, 1, 1), kResultOk);
+    }
+    assert_eq!(
+        owner.events.take().events,
+        [ParameterEvent::BusActivationRequested {
+            direction: AudioDirection::Input,
+            id: 1,
+            active: true,
+            event_bus: true,
+        }]
+    );
+}

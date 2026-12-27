@@ -1319,7 +1319,10 @@ fn owning_thread_avoids_forbidden_queries_during_processing() {
                 .unwrap();
         }
     });
-    for _ in 0..200 {
+    for index in 0..200 {
+        // Changing the assignment also invalidates the bus titles on this fixture. The
+        // component descriptor reads must be serialized with the processing thread.
+        plugin.set_parameter(2, f64::from(index % 2)).unwrap();
         plugin.audio_buses().unwrap();
         plugin.event_ports().unwrap();
         plugin.capabilities().unwrap();

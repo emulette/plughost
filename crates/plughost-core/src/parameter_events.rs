@@ -1,16 +1,16 @@
+use crate::AudioDirection;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Maximum queued parameter notifications. Past it the oldest record is dropped, but not a
-/// metadata, latency, tail or remote controls change.
+/// metadata, latency, tail, bus titles or remote controls change.
 pub const PARAMETER_EVENT_CAPACITY: usize = 256;
 
-/// Notifications reported by the plugin, in observed order, but for three merges: a value reported
-/// for an ID replaces the one queued for it when no gesture of that ID or metadata change came
-/// between them, a values change replaces the one queued before it, and a metadata, latency, tail
-/// or remote controls change already queued stands for a later one. Values are normalized to
-/// 0..=1.
+/// Notifications reported by the plugin in observed order. A value may replace one queued
+/// for its ID until the next gesture of that ID, edit group boundary or metadata change.
+/// The latest values change and progress update per task replace earlier ones. A queued
+/// metadata, latency, tail, bus titles or remote controls change stands for later ones.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ParameterEvent {
@@ -64,6 +64,47 @@ pub enum ParameterEvent {
     /// replaced its instance, as a state restored into a fresh instance does: what the plugin
     /// recorded meanwhile is not kept.
     RemoteControlsChanged,
+    /// The VST3 controller began a group of simultaneous edits.
+    BeginGroupEdit,
+    /// The VST3 controller finished its group of simultaneous edits.
+    EndGroupEdit,
+    /// The VST3 controller suggested a change to the routing. Check the bus against the
+    /// current list and apply accepted changes at the next preparation. Processing continues
+    /// with the negotiated buses until then.
+    BusActivationRequested {
+        /// Direction relative to the plugin.
+        direction: AudioDirection,
+        /// Native bus index within this direction and media type.
+        id: u64,
+        /// Whether the plugin wants the bus enabled.
+        active: bool,
+        /// True for an event bus, false for an audio bus.
+        event_bus: bool,
+    },
+    /// VST3 `kIoTitlesChanged`. Read the audio buses and event ports again for their new names.
+    BusTitlesChanged,
+    /// The VST3 controller began a task through `IProgress`.
+    ProgressStarted {
+        /// The host's identifier for this task, scoped to the plugin instance.
+        id: u64,
+        /// True for asynchronous state restoration, false for a UI background task.
+        state_restoration: bool,
+        /// Plugin-provided description, empty when omitted. The host reads up to
+        /// [`crate::PARAMETER_TEXT_BYTES`] / 3 UTF-16 code units.
+        description: String,
+    },
+    /// The VST3 controller updated a running task.
+    ProgressUpdated {
+        /// The identifier from [`Self::ProgressStarted`].
+        id: u64,
+        /// Finite fraction complete in `0..=1`.
+        normalized: f64,
+    },
+    /// The VST3 controller ended a task.
+    ProgressFinished {
+        /// The identifier from [`Self::ProgressStarted`].
+        id: u64,
+    },
 }
 
 impl ParameterEvent {
@@ -77,19 +118,20 @@ impl ParameterEvent {
                 | ParameterEvent::LatencyChanged
                 | ParameterEvent::TailChanged
                 | ParameterEvent::RemoteControlsChanged
+                | ParameterEvent::BusTitlesChanged
         )
     }
 }
 
-/// Overflow loses ordering continuity: cancel open gestures and requery metadata, values and
-/// remote controls pages.
+/// Overflow loses ordering continuity. Cancel open gestures, edit groups and progress displays,
+/// then requery metadata, values, buses, ports and remote controls pages.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 #[must_use]
 pub struct ParameterEventBatch {
     /// Notifications retained in observed order, merged as [`ParameterEvent`] says.
     pub events: Vec<ParameterEvent>,
-    /// Cancel open gestures and requery metadata, values and remote controls pages when true.
+    /// Whether to discard transient UI state and resync after lost notifications.
     pub resync_required: bool,
     /// Number of lost records since the previous drain, including upstream loss.
     pub dropped: u64,
@@ -128,21 +170,25 @@ impl Default for Pending {
 }
 
 impl Pending {
-    /// Appends `event`. A full queue drops its oldest record, but not a metadata, latency, tail or
-    /// remote controls change ([`ParameterEvent::is_kept`]), which outlive the values a flood
-    /// drops. Such a change already queued stands for another of its kind: none carries data, and a
-    /// plugin that announces its latency every block would otherwise fill the queue. A values
-    /// change replaces the one queued before it: the values are read again after every record
-    /// before it.
+    /// A full queue drops its oldest record other than a [`ParameterEvent::is_kept`] change.
+    /// One such change stands for another of its kind. A plugin announcing its latency every
+    /// block would otherwise fill the queue. Move values changes and task updates to the
+    /// position of the latest report.
     fn push(&mut self, event: ParameterEvent) {
         match event {
             _ if event.is_kept() && self.events.contains(&event) => return,
             ParameterEvent::ValuesChanged => self.events.retain(|queued| *queued != event),
+            ParameterEvent::ProgressUpdated { id, .. } => {
+                self.events.retain(|queued| {
+                    !matches!(queued,
+                    ParameterEvent::ProgressUpdated { id: previous, .. } if *previous == id)
+                });
+            }
             _ => {}
         }
         if self.events.len() == PARAMETER_EVENT_CAPACITY {
             // At most one change of each kept kind is queued, so the oldest other record is
-            // among the first five.
+            // among the first six.
             let oldest = self
                 .events
                 .iter()
@@ -155,14 +201,19 @@ impl Pending {
     }
 
     /// Appends a value reported for `id`, replacing the one queued for it when no gesture of
-    /// `id` or metadata change came after.
+    /// `id`, edit group boundary or metadata change came after.
     fn push_value(&mut self, id: u64, normalized: f64) {
         let last = self.events.iter_mut().rev().find(|event| {
             matches!(event,
                 ParameterEvent::Value { id: other, .. }
                 | ParameterEvent::BeginEdit { id: other }
                 | ParameterEvent::EndEdit { id: other } if *other == id)
-                || **event == ParameterEvent::MetadataChanged
+                || matches!(
+                    event,
+                    ParameterEvent::MetadataChanged
+                        | ParameterEvent::BeginGroupEdit
+                        | ParameterEvent::EndGroupEdit
+                )
         });
         if let Some(ParameterEvent::Value {
             normalized: queued, ..
@@ -186,6 +237,12 @@ const DIRTY: u8 = 6;
 const LATENCY_CHANGED: u8 = 7;
 const TAIL_CHANGED: u8 = 8;
 const REMOTE_CONTROLS_CHANGED: u8 = 9;
+const BEGIN_GROUP_EDIT: u8 = 100;
+const END_GROUP_EDIT: u8 = 101;
+const BUS_ACTIVATION_REQUESTED: u8 = 102;
+const BUS_TITLES_CHANGED: u8 = 103;
+const PROGRESS_UPDATED: u8 = 104;
+const PROGRESS_FINISHED: u8 = 105;
 
 /// The value of a record that was taken. It is not a finite value's bits, so a producer that
 /// finds it knows the record is no longer queued.
@@ -203,8 +260,8 @@ struct Record {
 }
 
 /// The kind, ID and value bits a record holds for `event`.
-fn encode(event: &ParameterEvent) -> (u8, u64, u64) {
-    match *event {
+fn encode(event: &ParameterEvent) -> Option<(u8, u64, u64)> {
+    Some(match *event {
         ParameterEvent::Value { id, normalized } => (VALUE, id, normalized.to_bits()),
         ParameterEvent::BeginEdit { id } => (BEGIN_EDIT, id, 0),
         ParameterEvent::EndEdit { id } => (END_EDIT, id, 0),
@@ -215,7 +272,28 @@ fn encode(event: &ParameterEvent) -> (u8, u64, u64) {
         ParameterEvent::LatencyChanged => (LATENCY_CHANGED, 0, 0),
         ParameterEvent::TailChanged => (TAIL_CHANGED, 0, 0),
         ParameterEvent::RemoteControlsChanged => (REMOTE_CONTROLS_CHANGED, 0, 0),
-    }
+        ParameterEvent::BeginGroupEdit => (BEGIN_GROUP_EDIT, 0, 0),
+        ParameterEvent::EndGroupEdit => (END_GROUP_EDIT, 0, 0),
+        ParameterEvent::BusActivationRequested {
+            direction,
+            id,
+            active,
+            event_bus,
+        } => (
+            BUS_ACTIVATION_REQUESTED,
+            id,
+            u64::from(direction == AudioDirection::Output)
+                | (u64::from(active) << 1)
+                | (u64::from(event_bus) << 2),
+        ),
+        ParameterEvent::BusTitlesChanged => (BUS_TITLES_CHANGED, 0, 0),
+        // This UI-thread callback owns text, which never goes through the numeric ring.
+        ParameterEvent::ProgressStarted { .. } => return None,
+        ParameterEvent::ProgressUpdated { id, normalized } => {
+            (PROGRESS_UPDATED, id, normalized.to_bits())
+        }
+        ParameterEvent::ProgressFinished { id } => (PROGRESS_FINISHED, id, 0),
+    })
 }
 
 /// The event a record of `kind`, `id` and `value` bits holds.
@@ -233,6 +311,24 @@ fn decode(kind: u8, id: u64, value: u64) -> ParameterEvent {
         DIRTY => ParameterEvent::Dirty { dirty: true },
         LATENCY_CHANGED => ParameterEvent::LatencyChanged,
         REMOTE_CONTROLS_CHANGED => ParameterEvent::RemoteControlsChanged,
+        BEGIN_GROUP_EDIT => ParameterEvent::BeginGroupEdit,
+        END_GROUP_EDIT => ParameterEvent::EndGroupEdit,
+        BUS_ACTIVATION_REQUESTED => ParameterEvent::BusActivationRequested {
+            direction: if value & 1 == 0 {
+                AudioDirection::Input
+            } else {
+                AudioDirection::Output
+            },
+            id,
+            active: value & 2 != 0,
+            event_bus: value & 4 != 0,
+        },
+        BUS_TITLES_CHANGED => ParameterEvent::BusTitlesChanged,
+        PROGRESS_UPDATED => ParameterEvent::ProgressUpdated {
+            id,
+            normalized: f64::from_bits(value),
+        },
+        PROGRESS_FINISHED => ParameterEvent::ProgressFinished { id },
         _ => ParameterEvent::TailChanged,
     }
 }
@@ -249,13 +345,14 @@ struct Ring {
     writing: AtomicBool,
     /// Records a full ring dropped.
     dropped: AtomicU64,
-    /// A metadata, latency, tail and remote controls change the ring did not keep, as the position
+    /// A kept change the ring could not store, as the position
     /// it held or would have held plus one, or 0 for none. The consumer queues each where that
     /// position falls among the records: none may be lost.
     metadata_lost: AtomicUsize,
     latency_lost: AtomicUsize,
     tail_lost: AtomicUsize,
     remote_controls_lost: AtomicUsize,
+    bus_titles_lost: AtomicUsize,
 }
 
 impl Default for Ring {
@@ -277,6 +374,7 @@ impl Default for Ring {
             latency_lost: AtomicUsize::new(0),
             tail_lost: AtomicUsize::new(0),
             remote_controls_lost: AtomicUsize::new(0),
+            bus_titles_lost: AtomicUsize::new(0),
         }
     }
 }
@@ -293,17 +391,17 @@ impl Ring {
             LATENCY_CHANGED => Some(&self.latency_lost),
             TAIL_CHANGED => Some(&self.tail_lost),
             REMOTE_CONTROLS_CHANGED => Some(&self.remote_controls_lost),
+            BUS_TITLES_CHANGED => Some(&self.bus_titles_lost),
             _ => None,
         }
     }
 
-    /// Appends `event`, as the one producer writing. A metadata, latency, tail or remote controls
-    /// change already queued stands for it, as does a values change written last. A full ring
+    /// Appends a record as the sole producer. A kept change already queued stands for it,
+    /// as does a values change written last. A full ring
     /// replaces the value queued last for a value's ID when no gesture of that ID or metadata
     /// change came after it; otherwise it takes its oldest record out, which is counted as dropped,
-    /// but a metadata, latency, tail or remote controls change keeps its place.
-    fn write(&self, event: &ParameterEvent) {
-        let (kind, id, value) = encode(event);
+    /// but a kept change retains its position.
+    fn write(&self, (kind, id, value): (u8, u64, u64)) {
         let lost = self.lost(kind);
         if lost.is_some_and(|lost| lost.load(Ordering::Acquire) != 0)
             || (lost.is_some() && self.queued().any(|(record, ..)| record == kind))
@@ -371,7 +469,7 @@ impl Ring {
     }
 
     /// Replaces the value queued last for `id` with `value`, unless a gesture of `id` or a
-    /// metadata change came after it or it was taken.
+    /// group boundary or metadata change came after it or it was taken.
     fn replace(&self, id: u64, value: u64) -> bool {
         // A metadata change the ring did not keep still comes after the records before it.
         let metadata = self.metadata_lost.load(Ordering::Acquire);
@@ -381,7 +479,7 @@ impl Ring {
             }
             let same = record.id.load(Ordering::Relaxed) == id;
             match kind {
-                METADATA_CHANGED => return false,
+                METADATA_CHANGED | BEGIN_GROUP_EDIT | END_GROUP_EDIT => return false,
                 BEGIN_EDIT | END_EDIT if same => return false,
                 VALUE if same => {
                     let current = record.value.load(Ordering::Acquire);
@@ -429,8 +527,8 @@ impl Ring {
         }
     }
 
-    /// Moves the records written before the drain began, and the metadata, latency, tail and
-    /// remote controls changes the ring did not keep among them, into `pending`, as the one consumer. Records the
+    /// Moves the records written before the drain began, including any kept changes that
+    /// the ring could not store, into `pending`, as the one consumer. Records the
     /// producer writes meanwhile wait for the next drain, so that a drain under the lock ends.
     fn drain(&self, pending: &mut Pending) {
         let end = self.written.load(Ordering::Acquire);
@@ -446,13 +544,14 @@ impl Ring {
         pending.dropped = pending.dropped.saturating_add(dropped);
     }
 
-    /// Queues the metadata, latency, tail and remote controls changes the ring did not keep that
-    /// came before the record at `position`, in their order.
+    /// Queues the kept changes that could not be stored and came before the record at
+    /// `position`, in their order.
     fn queue_lost(&self, pending: &mut Pending, position: usize) {
         let mut lost = [
             (&self.metadata_lost, ParameterEvent::MetadataChanged),
             (&self.latency_lost, ParameterEvent::LatencyChanged),
             (&self.tail_lost, ParameterEvent::TailChanged),
+            (&self.bus_titles_lost, ParameterEvent::BusTitlesChanged),
             (
                 &self.remote_controls_lost,
                 ParameterEvent::RemoteControlsChanged,
@@ -531,9 +630,14 @@ impl ParameterEventBuffer {
     /// records wait in a ring of [`PARAMETER_EVENT_CAPACITY`]. A full ring replaces the value
     /// queued last for a value's ID when no gesture of that ID or metadata change came after it;
     /// otherwise it drops its oldest record, which the batch counts as lost and answers with a
-    /// resync, but a metadata, latency, tail or remote controls change in the way keeps its place.
+    /// resync, but a metadata, bus titles, latency, tail or remote controls change keeps its place.
     /// A record made while another thread records this way goes through the lock instead.
+    /// The UI-only [`ParameterEvent::ProgressStarted`] also uses the lock for its owned text.
     pub fn record_from_processing(&self, event: ParameterEvent) {
+        let Some(record) = encode(&event) else {
+            self.record(event);
+            return;
+        };
         let ring = &self.0.ring;
         if ring.writing.swap(true, Ordering::Acquire) {
             match event {
@@ -542,7 +646,7 @@ impl ParameterEventBuffer {
             }
             return;
         }
-        ring.write(&event);
+        ring.write(record);
         ring.writing.store(false, Ordering::Release);
     }
 
@@ -655,6 +759,7 @@ mod tests {
         buffer.record(ParameterEvent::TailChanged);
         buffer.record(ParameterEvent::MetadataChanged);
         buffer.record(ParameterEvent::RemoteControlsChanged);
+        buffer.record(ParameterEvent::BusTitlesChanged);
         for id in 0..2 * PARAMETER_EVENT_CAPACITY as u64 {
             buffer.record(ParameterEvent::Value {
                 id,
@@ -664,18 +769,19 @@ mod tests {
         let batch = buffer.take();
         assert_eq!(batch.events.len(), PARAMETER_EVENT_CAPACITY);
         assert_eq!(
-            batch.events[..4],
+            batch.events[..5],
             [
                 ParameterEvent::LatencyChanged,
                 ParameterEvent::TailChanged,
                 ParameterEvent::MetadataChanged,
-                ParameterEvent::RemoteControlsChanged
+                ParameterEvent::RemoteControlsChanged,
+                ParameterEvent::BusTitlesChanged
             ]
         );
         assert_eq!(
-            batch.events[4],
+            batch.events[5],
             ParameterEvent::Value {
-                id: PARAMETER_EVENT_CAPACITY as u64 + 4,
+                id: PARAMETER_EVENT_CAPACITY as u64 + 5,
                 normalized: 0.5
             }
         );
@@ -752,6 +858,34 @@ mod tests {
 
     fn value(id: u64, normalized: f64) -> ParameterEvent {
         ParameterEvent::Value { id, normalized }
+    }
+
+    #[test]
+    fn group_boundaries_keep_values_distinct_across_ring_and_pending_queues() {
+        let buffer = ParameterEventBuffer::default();
+        let events = [
+            value(3, 0.25),
+            ParameterEvent::BeginGroupEdit,
+            value(3, 0.5),
+            ParameterEvent::EndGroupEdit,
+            value(3, 0.75),
+            ParameterEvent::BusTitlesChanged,
+            ParameterEvent::BusActivationRequested {
+                direction: AudioDirection::Output,
+                id: 4,
+                active: true,
+                event_bus: true,
+            },
+            ParameterEvent::ProgressUpdated {
+                id: 5,
+                normalized: 0.25,
+            },
+            ParameterEvent::ProgressFinished { id: 5 },
+        ];
+        for event in &events {
+            buffer.record_from_processing(event.clone());
+        }
+        assert_eq!(buffer.take().events, events);
     }
 
     #[test]
@@ -870,15 +1004,15 @@ mod tests {
     fn a_ring_whose_oldest_record_is_still_being_taken_keeps_a_metadata_change_in_its_place() {
         let ring = Ring::default();
         for id in 0..PARAMETER_EVENT_CAPACITY as u64 - 1 {
-            ring.write(&ParameterEvent::BeginEdit { id });
+            ring.write(encode(&ParameterEvent::BeginEdit { id }).unwrap());
         }
-        ring.write(&value(1, 0.25));
+        ring.write(encode(&value(1, 0.25)).unwrap());
         // The consumer claimed the oldest record and has not freed its slot yet.
         ring.taken.store(1, Ordering::Release);
-        ring.write(&ParameterEvent::MetadataChanged);
+        ring.write(encode(&ParameterEvent::MetadataChanged).unwrap());
         // The value queued for ID 1 before the metadata change does not take this one, which
         // finds no room.
-        ring.write(&value(1, 0.5));
+        ring.write(encode(&value(1, 0.5)).unwrap());
         ring.record(0)
             .sequence
             .store(PARAMETER_EVENT_CAPACITY, Ordering::Release);
@@ -895,8 +1029,8 @@ mod tests {
     #[test]
     fn a_take_stops_at_the_end_it_is_given() {
         let ring = Ring::default();
-        ring.write(&ParameterEvent::BeginEdit { id: 1 });
-        ring.write(&ParameterEvent::EndEdit { id: 1 });
+        ring.write(encode(&ParameterEvent::BeginEdit { id: 1 }).unwrap());
+        ring.write(encode(&ParameterEvent::EndEdit { id: 1 }).unwrap());
         let taken = |end| ring.take(end).map(|(position, kind, ..)| (position, kind));
         assert_eq!(taken(1), Some((0, BEGIN_EDIT)));
         assert_eq!(taken(1), None);

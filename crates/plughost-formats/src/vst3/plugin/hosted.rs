@@ -5,7 +5,7 @@ use plughost_core::{
 };
 use vst3::Steinberg::Vst::{
     IComponentHandlerTrait, IEditControllerTrait, IProgramListDataTrait, IUnitInfo, IUnitInfoTrait,
-    String128,
+    MediaTypes_, String128,
 };
 use vst3::Steinberg::kResultOk;
 
@@ -88,11 +88,24 @@ impl HostedPlugin for Plugin {
     /// Full native bus order. Current activation is only known after host preparation.
     fn audio_buses(&mut self) -> Result<Vec<plughost_core::AudioBusInfo>, Error> {
         let instance = {
-            let engine = lock(&self.engine);
-            if let Some(prepared) = &engine.prepared {
+            let mut engine = lock(&self.engine);
+            let instance = engine.handle()?;
+            if let Some(prepared) = &mut engine.prepared {
+                let generation = self.handler.bus_titles_generation();
+                if generation != prepared.audio_titles_generation {
+                    for bus in &mut prepared.audio_buses {
+                        let info = instance.bus_info(
+                            super::super::int32(MediaTypes_::kAudio),
+                            bus.direction,
+                            bus.index as i32,
+                        )?;
+                        bus.name = super::super::host::wide_string(&info.name);
+                    }
+                    prepared.audio_titles_generation = generation;
+                }
                 return Ok(prepared.audio_buses.clone());
             }
-            engine.handle()?
+            instance
         };
         Ok(instance.audio_buses()?)
     }
@@ -101,10 +114,30 @@ impl HostedPlugin for Plugin {
     /// expressions are the controller's, asked now without the engine lock.
     fn event_ports(&mut self) -> Result<Vec<plughost_core::EventPortInfo>, Error> {
         let (mut ports, instance) = {
-            let engine = lock(&self.engine);
-            match &engine.prepared {
-                Some(prepared) => (Some(prepared.queried.event_ports.clone()), engine.handle()?),
-                None => (None, engine.handle()?),
+            let mut engine = lock(&self.engine);
+            let instance = engine.handle()?;
+            if let Some(prepared) = &mut engine.prepared {
+                let generation = self.handler.bus_titles_generation();
+                if generation != prepared.event_titles_generation {
+                    for port in &mut prepared.queried.event_ports {
+                        // A controller-only input has no component bus to query.
+                        if port.direction == plughost_core::AudioDirection::Input
+                            && prepared.event_buses == 0
+                        {
+                            continue;
+                        }
+                        let info = instance.bus_info(
+                            super::super::int32(MediaTypes_::kEvent),
+                            port.direction,
+                            port.index as i32,
+                        )?;
+                        port.name = super::super::host::wide_string(&info.name);
+                    }
+                    prepared.event_titles_generation = generation;
+                }
+                (Some(prepared.queried.event_ports.clone()), instance)
+            } else {
+                (None, instance)
             }
         };
         let Some(ports) = ports.as_mut() else {

@@ -1,10 +1,33 @@
 //! State contexts and native preset files share the staged helper replacement path.
 use super::*;
-use plughost_core::PluginState;
+use plughost_core::{ParameterEvent, PluginState};
+
+/// The helper runs plugin code, so its requests must still fit the host's port and display limits.
+fn valid_notification(event: &ParameterEvent) -> bool {
+    match event {
+        ParameterEvent::BusActivationRequested { event_bus, id, .. } => {
+            let limit = if *event_bus {
+                plughost_core::MAX_EVENT_PORTS
+            } else {
+                plughost_core::MAX_AUDIO_BUSES
+            };
+            *id < limit as u64
+        }
+        ParameterEvent::ProgressStarted { description, .. } => {
+            validate_parameter_text(description).is_ok()
+        }
+        ParameterEvent::ProgressUpdated { normalized, .. } => {
+            plughost_core::internal::validate_normalized(*normalized).is_ok()
+        }
+        _ => true,
+    }
+}
 
 impl Chain {
-    /// Drains plugin notifications. On overflow, cancel gestures and requery metadata, values and
-    /// remote controls pages.
+    /// Drains plugin notifications, including edit groups, bus requests and task progress.
+    /// VST3 activation requests are advisory. Apply accepted routing at the next preparation.
+    /// On overflow, cancel gestures, groups and progress displays and requery metadata, values,
+    /// audio buses, event ports and remote controls pages.
     ///
     /// # Errors
     ///
@@ -16,7 +39,12 @@ impl Chain {
         slot: usize,
     ) -> Result<plughost_core::ParameterEventBatch, Error> {
         match self.request(Request::ParameterEvents { slot }, self.timeouts.control)? {
-            Response::ParameterEvents(batch) => Ok(batch),
+            Response::ParameterEvents(batch)
+                if batch.events.len() <= plughost_core::PARAMETER_EVENT_CAPACITY
+                    && batch.events.iter().all(valid_notification) =>
+            {
+                Ok(batch)
+            }
             _ => Err(self.protocol_error()),
         }
     }
