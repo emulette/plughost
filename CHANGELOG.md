@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Added
 
+- `plughost state --purpose duplicate` and the MCP state tool transfer CLAP duplicate state, and the command uses the chosen purpose on load as well as save.
+- `Chain::import_preset_file` and `export_preset_file` pass VST3 the preset file path, and file imports apply the preset after project state on a fresh instance, including for Audio Units.
 - `plughost-device`: the `audio` feature, off by default, adds `plughost_device::audio`: a callback that gets the input and output of the same moment with their times and moves from one stream to another, blocks of one size on a device of any (`FixedQuantum`), and a device that tests drive (`VirtualDevice`).
 - `plughost-device`: `audio::devices` lists the system's audio devices and `audio::StreamRequest` opens one through CoreAudio, WASAPI's shared mode, PipeWire (1.0 or newer) or ALSA, for its output, its input or both in one callback, also of two devices, whose clocks it brings together.
 - `plughost-device`, macOS, Windows 11 and Linux with PipeWire: `audio::DeviceChoice::SystemSound` as a stream's input is what other programs play, without what the stream's own process does, and on macOS and Linux can mute them meanwhile; `audio::input_access` tells whether the system lets the process record.
@@ -24,6 +26,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Changed
 
+- The application and helper check the wire revision as well as the package version, so rebuild them together.
 - `plughost run` follows the system's default output device when it changes, and opens a device again that changed its format, on every system; `run --json` gives the rate and sizes of the device as the run ended.
 - `plughost run` applies a latency the plugin changes while it plays.
 - `plughost run --midi-output` sends each event as the device plays the audio it comes with, no longer a quantum after the plugin output it.

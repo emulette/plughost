@@ -140,6 +140,8 @@ pub enum Purpose {
     Project,
     /// The state a preset holds, which a plugin may keep smaller than its project state
     Preset,
+    /// A copy of this instance, for CLAP plugins with state-context
+    Duplicate,
 }
 
 impl From<Purpose> for StatePurpose {
@@ -147,6 +149,7 @@ impl From<Purpose> for StatePurpose {
         match purpose {
             Purpose::Project => StatePurpose::Project,
             Purpose::Preset => StatePurpose::Preset,
+            Purpose::Duplicate => StatePurpose::Duplicate,
         }
     }
 }
@@ -224,7 +227,18 @@ pub(crate) fn state(
         Some(path) => Some(load(found.plugin(), path)?),
         None => None,
     };
-    let mut opened = found.open(helper, loaded, &[])?;
+    let (project, other) = if matches!(arguments.purpose, Purpose::Project) {
+        (loaded, None)
+    } else {
+        (None, loaded)
+    };
+    let mut opened = found.open(helper, project, &[])?;
+    if let Some(state) = other {
+        opened
+            .chain
+            .restore_state(opened.slot, &state, arguments.purpose.into())
+            .map_err(|error| ToolError::new("the plugin could not restore the state", &error))?;
+    }
     let stated = stated(
         &mut opened.chain,
         opened.slot,

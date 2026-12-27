@@ -18,10 +18,10 @@ use crate::render::Tail;
 use crate::state::{PluginState, PresetInfo, StatePurpose};
 use crate::{CapabilityReport, DiagnosticBatch, Failure, HostIdentity};
 
-/// The plughost version the application and the helper were built with. The messages may change
+/// The plughost version and wire revision the application and the helper were built with. The messages may change
 /// in any release, patch releases included, so an application talks only to a helper of its own
 /// version.
-pub const PROTOCOL_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const PROTOCOL_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "/2");
 /// The environment variable the application sets in each helper it starts, and in no other
 /// process, so an executable that is also the helper can tell how it was started.
 pub const HELPER_VARIABLE: &str = "PLUGHOST_HELPER";
@@ -252,6 +252,15 @@ pub enum Request<'a> {
         slot: usize,
         bytes: Cow<'a, [u8]>,
     },
+    ExportPresetFile {
+        slot: usize,
+        path: String,
+    },
+    ImportPresetFile {
+        slot: usize,
+        path: String,
+        bytes: Cow<'a, [u8]>,
+    },
     ExportPreset {
         slot: usize,
     },
@@ -440,6 +449,8 @@ impl Request<'_> {
             | Self::ParameterToNormalized { slot, .. }
             | Self::SetParameterText { slot, .. }
             | Self::InspectPreset { slot, .. }
+            | Self::ExportPresetFile { slot, .. }
+            | Self::ImportPresetFile { slot, .. }
             | Self::ExportPreset { slot }
             | Self::ImportPreset { slot, .. }
             | Self::ProgramData { slot, .. }

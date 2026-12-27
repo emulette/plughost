@@ -335,6 +335,46 @@ impl Chain {
         }
     }
 
+    /// Exports a native preset for `path`, which VST3 plugins receive as a stream attribute.
+    /// The caller writes the bytes.
+    ///
+    /// # Errors
+    ///
+    /// As [`Chain::export_preset`], and with [`Error::Input`] for a path that is empty,
+    /// contains NUL, is not Unicode or exceeds the preset text budget.
+    pub fn export_preset_file(&mut self, slot: usize, path: &Path) -> Result<Vec<u8>, Error> {
+        let path = preset_path(slot, path)?;
+        match self.request(
+            Request::ExportPresetFile { slot, path },
+            self.timeouts.control,
+        )? {
+            Response::Preset(bytes) => Ok(bytes),
+            _ => Err(self.protocol_error()),
+        }
+    }
+
+    /// Applies native preset bytes read by the caller from `path`. VST3 receives the path.
+    /// The replacement starts with the slot's project state when the plugin supports it,
+    /// so a preset can leave project-only settings alone.
+    ///
+    /// # Errors
+    ///
+    /// As [`Chain::import_preset`], and for an invalid path as [`Chain::export_preset_file`],
+    /// or when the plugin fails to save or restore its project state.
+    pub fn import_preset_file(
+        &mut self,
+        slot: usize,
+        path: &Path,
+        bytes: &[u8],
+    ) -> Result<(), Error> {
+        check_preset_size(slot, bytes)?;
+        self.accept_restored(Request::ImportPresetFile {
+            slot,
+            path: preset_path(slot, path)?,
+            bytes: bytes.into(),
+        })
+    }
+
     /// Validates the native container and class, then uses the same staged replacement as restore_state.
     ///
     /// # Errors
@@ -350,6 +390,23 @@ impl Chain {
     }
 }
 
+fn preset_path(slot: usize, path: &Path) -> Result<String, Error> {
+    let invalid = |error| Error::Input {
+        slot: Some(slot),
+        error,
+    };
+    let text = path
+        .to_str()
+        .ok_or_else(|| invalid(plughost_core::InputError::PathEncoding))?;
+    if text.is_empty()
+        || text.contains('\0')
+        || text.len() > plughost_core::PRESET_DISCOVERY_TEXT_BYTES
+    {
+        return Err(invalid(plughost_core::InputError::PresetPath));
+    }
+    Ok(text.to_owned())
+}
+
 fn check_preset_size(slot: usize, bytes: &[u8]) -> Result<(), Error> {
     if bytes.len() > plughost_core::MAX_PRESET_BYTES {
         Err(Error::Input {
@@ -358,5 +415,31 @@ fn check_preset_size(slot: usize, bytes: &[u8]) -> Result<(), Error> {
         })
     } else {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preset_paths_preserve_unicode_and_reject_unrepresentable_attributes() {
+        assert_eq!(
+            preset_path(1, Path::new("曲.vstpreset")).unwrap(),
+            "曲.vstpreset"
+        );
+        for path in [
+            "",
+            "a\0b",
+            &"x".repeat(plughost_core::PRESET_DISCOVERY_TEXT_BYTES + 1),
+        ] {
+            assert!(matches!(
+                preset_path(1, Path::new(path)),
+                Err(Error::Input {
+                    slot: Some(1),
+                    error: plughost_core::InputError::PresetPath
+                })
+            ));
+        }
     }
 }

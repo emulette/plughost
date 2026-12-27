@@ -513,7 +513,7 @@ the other bundles as not inspected. `render --job` and `run --chain` take `--fol
 ```sh
 plughost params (<target> [--class <ID>] [--state <file>] | --chain <file> [--slot <index>]) [--get <parameter>]... [--set <parameter>=<value>]...
                 [--compatible <class ID>:<parameter ID>]... [--json]
-plughost state  (<target> [--class <ID>] | --chain <file> [--slot <index>]) [--load <file>] [--save <file>] [--purpose project|preset] [--json]
+plughost state  (<target> [--class <ID>] | --chain <file> [--slot <index>]) [--load <file>] [--save <file>] [--purpose project|preset|duplicate] [--json]
 plughost preset (<target> [--class <ID>] | --chain <file> [--slot <index>]) [--factory <name>] [--user <name>] [--import <file>]
                 [--program <name> [--load-program <file>] [--save-program <file>]] [--export <file>] [--state <file>] [--json]
 ```
@@ -539,6 +539,10 @@ names it through `IRemapParamID`; other plugins name none.
 
 `state` restores the plugin from the `--load` state file and saves its state, the project state
 or with `--purpose preset` the preset state, to the `--save` state file, and reports its size.
+`--purpose duplicate` transfers state to a copy of a CLAP instance through state-context.
+The purpose applies both to loading and to saving. VST3 plugins receive the path on native
+preset imports and exports. File imports restore the project on the candidate before the preset
+when the plugin supports project state.
 
 `preset` lists the plugin's factory presets or programs (VST3 and Audio Units; CLAP plugins have
 none) and the user presets an Audio Unit that supports them keeps itself, selects the factory
@@ -663,7 +667,7 @@ The session tools keep plugins open between calls:
 | --- | --- |
 | `open` | Opens a plugin, prepared at 48 kHz, from the arguments that pick it: the target, `--class`, `--chain` for a chain definition, `--folder` and `--cache`; with `--copy` it opens a copy of each bundle, which a build may then replace. Returns its `handle` and the class of each slot. At most 8 are open or being opened at once |
 | `close` | Closes a handle's chain once the calls on it that started before have ended |
-| `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`), write values (`set`) and find the parameters that take the place of a replaced class's (`compatible`); restore (`load`) and save (`save`) state files, both of the `purpose` state, `project` by default, or `preset`; select a factory preset (`factory`) or a user preset (`user`), import and export native preset files, and load and save the data of the factory program `program` (`load_program`, `save_program`); save a picture of the editor (`out`, and `wait`, which applies only when the editor is closed and opens for the picture). Without `handle`, they run the command with its `arguments` and take no other field; a call that mixes the two is refused |
+| `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`), write values (`set`) and find the parameters that take the place of a replaced class's (`compatible`); restore (`load`) and save (`save`) state files, both of the `purpose` state, `project` by default, `preset` or `duplicate`; select a factory preset (`factory`) or a user preset (`user`), import and export native preset files, and load and save the data of the factory program `program` (`load_program`, `save_program`); save a picture of the editor (`out`, and `wait`, which applies only when the editor is closed and opens for the picture). Without `handle`, they run the command with its `arguments` and take no other field; a call that mixes the two is refused |
 | `edit` | Opens (`open: true`) or closes a slot's editor, for someone to look at and operate; its window comes to the front without taking the keyboard focus |
 | `recover` | Opens a handle's chain again in a new helper, from the state it last kept, at any time: after its helper ended, or to start over |
 | `play` | Plays a handle's chain through an audio device and returns at once. The chain plays a `source` (`tone`, `note`, `input` or `silence`) or a WAV `file`, on `output_device` and from `input_device`, by the names `run` takes, in quanta of `quantum` frames, with `midi_input` and `midi_output`; `watch` reloads its plugins as `run --watch` does. On a handle that plays, a `source`, a `file` or `watch` alone changes that and plays on, after a moment without sound where the source is or was `input`; any other field starts over. On one whose device stopped, they or no field at all play again on the same devices |

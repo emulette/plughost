@@ -14,7 +14,7 @@ use crate::errors::Error;
 use crate::hosted::{BlockProcessor, EditorRequest, EditorView, HostedPlugin, ResizeRequest};
 
 impl Plugin {
-    fn save(&mut self, kind: StateKind) -> Result<PluginState, Error> {
+    fn save(&mut self, kind: StateKind<'_>) -> Result<PluginState, Error> {
         let component = MemoryStream::from_bytes(&[], kind);
         self.deliver_edits_with_audio()?;
         let instance = lock(&self.engine).handle()?;
@@ -559,6 +559,14 @@ impl HostedPlugin for Plugin {
     /// with a process call that carries audio, as some plugins read edits from no other.
     fn save_state(&mut self, purpose: plughost_core::StatePurpose) -> Result<PluginState, Error> {
         self.save(state_kind(purpose)?)
+    }
+
+    fn save_file_preset(&mut self, path: &str) -> Result<PluginState, Error> {
+        self.save(StateKind::File(path))
+    }
+
+    fn restore_file_preset(&mut self, state: &PluginState, path: &str) -> Result<(), Error> {
+        Ok(self.restore(state, StateKind::File(path))?)
     }
 
     /// Restores a state saved from this plugin class. Edits not yet delivered are discarded.

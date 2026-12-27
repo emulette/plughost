@@ -98,3 +98,25 @@ fn state_stream_moves_large_payloads_within_budget() {
     assert!(controller.exceeded());
     assert!(controller.take_bytes().is_empty());
 }
+
+#[test]
+fn only_a_file_preset_names_its_path_and_sets_no_state_type() {
+    let path = "/test/솔.vstpreset";
+    for kind in [StateKind::File(path), StateKind::Preset] {
+        let stream = MemoryStream::from_bytes(&[], kind);
+        let attributes = stream.attributes.as_com_ref::<IAttributeList>().unwrap();
+        let mut value = [0; 64];
+        let mut read = |name| {
+            // SAFETY: each name is a static SDK key and the local buffer has the size given.
+            unsafe { attributes.getString(name, value.as_mut_ptr(), size_of_val(&value) as u32) }
+        };
+        assert_eq!(read(PresetAttributes::kStateType), kResultFalse);
+        let status = read(PresetAttributes::kFilePathStringType);
+        if kind == StateKind::Preset {
+            assert_eq!(status, kResultFalse);
+        } else {
+            assert_eq!(status, kResultOk);
+            assert_eq!(wide_string(&value), path);
+        }
+    }
+}

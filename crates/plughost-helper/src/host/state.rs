@@ -10,7 +10,12 @@ use crate::process::{Replace, Retime};
 use plughost_core::{AudioBusInfo, PluginId, PluginInfo, PluginState, SampleFormat};
 
 impl Host {
-    pub(super) fn import_preset(&mut self, slot: usize, bytes: &[u8]) -> Response {
+    pub(super) fn import_preset(
+        &mut self,
+        slot: usize,
+        bytes: &[u8],
+        path: Option<&str>,
+    ) -> Response {
         let info = self.slots[slot].info();
         let preset = match plughost_formats::preset::decode(info.id.format(), bytes) {
             Ok(preset) => preset,
@@ -21,7 +26,22 @@ impl Host {
         }
         // The identity is the loaded plugin's: a preset holds none but its class ID.
         let state = PluginState::new(info, preset.component, preset.controller);
-        self.restore_state(slot, &state, plughost_core::StatePurpose::Preset)
+        let Some(path) = path else {
+            return self.restore_state(slot, &state, plughost_core::StatePurpose::Preset);
+        };
+        // Seed the replacement with the session before loading the preset. This preserves
+        // project-only settings and lets an AU distinguish ClassInfo following a document.
+        let project = match self.slots[slot].save_state(StatePurpose::Project) {
+            Ok(saved) => Some(saved),
+            Err(error) if error.failure().kind == FailureKind::Unsupported => None,
+            Err(error) => return failed(slot, &error),
+        };
+        self.replace_candidate(slot, false, |candidate| {
+            if let Some(project) = &project {
+                candidate.restore_state(project, StatePurpose::Project)?;
+            }
+            candidate.restore_file_preset(&state, path)
+        })
     }
 
     pub(super) fn restore_state(

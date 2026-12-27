@@ -158,6 +158,8 @@ pub enum InputError {
     ParameterChoicePage,
     /// Native preset bytes exceed `MAX_PRESET_BYTES`.
     PresetSize,
+    /// A preset file path is empty, contains NUL or exceeds the preset text budget.
+    PresetPath,
     /// Transport contains a non-finite, unrepresentable, or inconsistent value.
     Transport,
     /// Automation is unordered, out of range, outside the block, or names a missing slot.
@@ -308,6 +310,7 @@ impl fmt::Display for InputError {
                 "parameter choice pages need a valid start index and a nonzero entry count within the maximum ({})",
                 crate::PARAMETER_CHOICE_PAGE_SIZE
             ),
+            Self::PresetPath => write!(f, "a preset file path must be nonempty, without NUL, and at most {} bytes", crate::PRESET_DISCOVERY_TEXT_BYTES),
             Self::PresetSize => write!(f, "the preset file exceeds the maximum size ({} MiB)", crate::MAX_PRESET_BYTES >> 20),
             Self::Automation => f.write_str("automation must be ordered, normalized, inside the block and address a loaded slot"),
             Self::NotAutomatable { id } => write!(f, "parameter cannot be automated ({id})"),

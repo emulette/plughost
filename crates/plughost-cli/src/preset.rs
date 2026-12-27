@@ -201,7 +201,7 @@ pub(crate) fn on_chain(
         let bytes = plughost::read_within(path, MAX_PRESET_BYTES)
             .map_err(|error| ToolError::new("could not read the preset file", &error))?;
         chain
-            .import_preset(slot, &bytes)
+            .import_preset_file(slot, path, &bytes)
             .map_err(|error| ToolError::new("the plugin could not load the preset file", &error))?;
     }
     if let (Some(name), Some(path)) = (request.program, request.load_program) {
@@ -230,7 +230,7 @@ pub(crate) fn on_chain(
     };
     let exported =
         match request.export {
-            Some(_) => Some(chain.export_preset(slot).map_err(|error| {
+            Some(path) => Some(chain.export_preset_file(slot, path).map_err(|error| {
                 ToolError::new("the plugin could not save a preset file", &error)
             })?),
             None => None,

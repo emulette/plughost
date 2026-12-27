@@ -403,6 +403,25 @@ pub trait HostedPlugin: sealed::Sealed {
         state: &PluginState,
         purpose: plughost_core::StatePurpose,
     ) -> Result<(), Error>;
+    /// Saves preset state for a file. VST3 gives the plugin the path as a stream attribute.
+    /// The caller owns file I/O.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::save_state`] for [`plughost_core::StatePurpose::Preset`].
+    fn save_file_preset(&mut self, _path: &str) -> Result<PluginState, Error> {
+        self.save_state(plughost_core::StatePurpose::Preset)
+    }
+
+    /// Applies a preset read by the caller. VST3 gives the plugin the source path.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::restore_state`] for [`plughost_core::StatePurpose::Preset`].
+    fn restore_file_preset(&mut self, state: &PluginState, _path: &str) -> Result<(), Error> {
+        self.restore_state(state, plughost_core::StatePurpose::Preset)
+    }
+
     /// Clears internal audio state (tails, delay lines), keeping settings.
     ///
     /// # Errors

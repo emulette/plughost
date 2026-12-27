@@ -357,11 +357,13 @@ impl IAttributeListTrait for AttributeList {
 
 /// What a state stream holds, as the plugin sees it through the stream attributes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StateKind {
+pub(crate) enum StateKind<'a> {
     /// State saved in or restored from a project.
     Project,
     /// A normal preset, which VST3 marks by leaving the state type out.
     Preset,
+    /// A preset with a file path and no state type.
+    File(&'a str),
     /// The state kept as the plugin's default.
     Default,
     /// State saved in or restored from a track preset.
@@ -401,19 +403,30 @@ impl MemoryStream {
         MemoryStream::from_bytes(&[], StateKind::Project)
     }
 
-    pub(super) fn from_bytes(bytes: &[u8], kind: StateKind) -> ComWrapper<MemoryStream> {
+    pub(super) fn from_bytes(bytes: &[u8], kind: StateKind<'_>) -> ComWrapper<MemoryStream> {
         Self::with_bytes(bytes, kind, plughost_core::MAX_STATE_BYTES)
     }
 
-    pub(super) fn bounded(kind: StateKind, limit: usize) -> ComWrapper<MemoryStream> {
+    pub(super) fn bounded(kind: StateKind<'_>, limit: usize) -> ComWrapper<MemoryStream> {
         Self::with_bytes(&[], kind, limit)
     }
 
-    fn with_bytes(bytes: &[u8], kind: StateKind, limit: usize) -> ComWrapper<MemoryStream> {
+    fn with_bytes(bytes: &[u8], kind: StateKind<'_>, limit: usize) -> ComWrapper<MemoryStream> {
         let attributes = ComWrapper::new(AttributeList::default());
         let state_type = match kind {
             StateKind::Project => Some(StateType::kProject),
             StateKind::Preset => None,
+            StateKind::File(path) => {
+                // SAFETY: the SDK defines this key as a NUL-terminated string. The attribute
+                // owns the UTF-16 value even if the plugin keeps a reference to this stream.
+                unsafe {
+                    attributes.set(
+                        PresetAttributes::kFilePathStringType,
+                        Attribute::String(path.encode_utf16().collect()),
+                    );
+                }
+                None
+            }
             StateKind::Default => Some(StateType::kDefault),
             StateKind::TrackPreset => Some(StateType::kTrackPreset),
         };

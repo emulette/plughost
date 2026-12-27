@@ -368,7 +368,15 @@ impl Host {
                 let state = plugin.save_state(plughost_core::StatePurpose::Preset)?;
                 plughost_formats::preset::encode(&state).map(Response::Preset)
             }),
-            Request::ImportPreset { slot, bytes } => self.import_preset(slot, &bytes),
+            Request::ExportPresetFile { slot, path } => self.with_slot(slot, |plugin| {
+                plughost_formats::preset::supported(plugin.info().id.format())?;
+                let state = plugin.save_file_preset(&path)?;
+                plughost_formats::preset::encode(&state).map(Response::Preset)
+            }),
+            Request::ImportPresetFile { slot, path, bytes } => {
+                self.import_preset(slot, &bytes, Some(&path))
+            }
+            Request::ImportPreset { slot, bytes } => self.import_preset(slot, &bytes, None),
             Request::ProgramData { slot, program } => self.program_data(slot, &program),
             Request::SetProgramData {
                 slot,

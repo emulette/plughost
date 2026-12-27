@@ -877,6 +877,7 @@ pub(super) enum InputErrorDef {
     StateBytes,
     ParameterChoicePage,
     PresetSize,
+    PresetPath,
     Transport,
     Automation,
     NotAutomatable {

@@ -344,7 +344,7 @@ impl Plugin {
         });
     }
 
-    fn restore(&mut self, state: &PluginState, kind: StateKind) -> Result<(), Vst3Error> {
+    fn restore(&mut self, state: &PluginState, kind: StateKind<'_>) -> Result<(), Vst3Error> {
         state.validate().map_err(Vst3Error::Input)?;
         if state.id() != &self.info.id {
             return Err(Vst3Error::StateMismatch);
@@ -618,7 +618,7 @@ pub(super) fn parameter_info(info: &Vst3ParameterInfo) -> ParameterInfo {
     }
 }
 
-fn state_kind(purpose: plughost_core::StatePurpose) -> Result<StateKind, Vst3Error> {
+fn state_kind(purpose: plughost_core::StatePurpose) -> Result<StateKind<'static>, Vst3Error> {
     match purpose {
         plughost_core::StatePurpose::Project => Ok(StateKind::Project),
         plughost_core::StatePurpose::Preset => Ok(StateKind::Preset),
