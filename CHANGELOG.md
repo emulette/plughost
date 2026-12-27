@@ -51,6 +51,8 @@ Upgrading from 0.6:
 
 ### Fixed
 
+- Remote command senders can retry after a writer thread fails to start.
+- Cancelling an MCP open releases the reserved session and its helper, and cancelling a pending screenshot leaves the previous image in place.
 - CLAP releases targeting a note ID alone free the matching held-note reservation across slots.
 - Bus, progress and playback requests from a successful prepare, reset or state restore survive parameter resynchronization.
 - An Audio Unit can change the names of its buses while it plays, including when the AUv2 bridge cached the original names.
