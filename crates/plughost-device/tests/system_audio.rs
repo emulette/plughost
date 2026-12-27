@@ -14,7 +14,7 @@ use std::sync::mpsc;
 
 use plughost_device::AudioError;
 use plughost_device::audio::{AudioBlock, BufferFrames, DeviceChoice, DeviceId, StreamRequest};
-use support::{WAIT, default_output, loopback};
+use support::{WAIT, alone, default_output, loopback};
 
 mod loopback_device {
     use super::*;
@@ -176,6 +176,9 @@ mod output_device {
     #[test]
     #[ignore = "needs an audio output device"]
     fn the_default_output_calls_at_the_format_it_was_opened_with_and_follows_its_clock() {
+        // With PipeWire, the times of an output shift as another stream starts to record what the
+        // system plays.
+        let _alone = alone();
         let default = default_output();
         let opened = StreamRequest::output(DeviceChoice::Id(default.id))
             .with_frames(256)
