@@ -284,6 +284,32 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn a_link_switched_between_builds_of_the_same_length_and_time_is_seen_once() {
+        use std::os::unix::fs::symlink;
+
+        let folder = tempfile::tempdir().unwrap();
+        let link = folder.path().join("installed.clap");
+        for (name, contents) in [("first", b"one"), ("next", b"two")] {
+            let build = folder.path().join(name);
+            fs::create_dir(&build).unwrap();
+            let path = build.join("a.clap");
+            fs::write(&path, contents).unwrap();
+            let file = File::options().write(true).open(path).unwrap();
+            file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        }
+        symlink("first/a.clap", &link).unwrap();
+        let plugins = [PluginRef::clap(&link, "class")];
+        let mut watch = Watch::new(&plugins, Print::of(&plugins));
+        let staged = folder.path().join("staged");
+        symlink("next/a.clap", &staged).unwrap();
+        fs::rename(staged, &link).unwrap();
+        assert!(!watch.look());
+        assert!(watch.look());
+        assert!(!watch.look());
+    }
+
+    #[test]
     fn copies_are_cleared_once_their_process_is_gone() {
         let folder = tempfile::tempdir().unwrap();
         let copies = |name: &str| {
