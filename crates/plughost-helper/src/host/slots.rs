@@ -22,7 +22,7 @@ impl Host {
                 error: InputError::Slot,
             };
         }
-        let candidate = match self.candidate(slot, plugin, state, bypass) {
+        let (candidate, requests) = match self.candidate(slot, plugin, state, bypass) {
             Ok(candidate) => candidate,
             Err(response) => return *response,
         };
@@ -33,6 +33,7 @@ impl Host {
         self.host_bypass.insert(slot, host_bypass);
         self.editors.insert(slot, None);
         self.parameter_events.insert(slot, Default::default());
+        self.parameter_events[slot].append(requests);
         self.renumber(|index| Some(if index >= slot { index + 1 } else { index }));
         self.publish_processors();
         self.slot_infos()
@@ -46,7 +47,7 @@ impl Host {
         bypass: Option<bool>,
         host_bypass: bool,
     ) -> Response {
-        let candidate = match self.candidate(slot, plugin, state, bypass) {
+        let (candidate, requests) = match self.candidate(slot, plugin, state, bypass) {
             Ok(candidate) => candidate,
             Err(response) => return *response,
         };
@@ -62,6 +63,7 @@ impl Host {
         self.publish_processors();
         self.retain_diagnostics(slot, old.as_ref());
         self.invalidate_parameters(slot);
+        self.parameter_events[slot].append(requests);
         drop(old);
         self.slot_infos()
     }
@@ -144,7 +146,7 @@ impl Host {
         plugin: &PluginRef,
         state: Option<&PluginState>,
         bypass: Option<bool>,
-    ) -> Result<Box<dyn HostedPlugin>, Box<Response>> {
+    ) -> Result<(Box<dyn HostedPlugin>, plughost_core::ParameterEventBatch), Box<Response>> {
         let calls = self.calls.clone();
         let _call = calls.enter(Caller::Main, slot);
         let mut candidate = self
@@ -169,8 +171,8 @@ impl Host {
             return Err(Box::new(failed(slot, &error)));
         }
         // The first parameter read replaces what the plugin reported while loading.
-        let _ = candidate.take_parameter_events();
-        Ok(candidate)
+        let requests = staged_requests(candidate.as_mut());
+        Ok((candidate, requests))
     }
 
     fn close_slot_editor(&mut self, slot: usize) {

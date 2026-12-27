@@ -274,3 +274,65 @@ fn vst3_controller_notices_refresh_names_without_changing_live_routing() {
     ports[1].name = "Notes".into();
     assert_eq!(chain.event_ports(0).unwrap(), ports);
 }
+
+#[test]
+#[ignore = "needs helper and semantics VST3 fixture"]
+fn resynchronization_preserves_requests_from_the_activated_instance() {
+    let check = |chain: &mut Chain| {
+        let batch = chain.take_parameter_events(0).unwrap();
+        assert!(batch.resync_required);
+        assert!(batch.events.contains(&ParameterEvent::MetadataChanged));
+        assert!(
+            batch
+                .events
+                .contains(&ParameterEvent::BusActivationRequested {
+                    direction: AudioDirection::Output,
+                    id: 0,
+                    active: true,
+                    event_bus: true,
+                })
+        );
+        assert!(batch.events.windows(3).any(|events| matches!(events, [
+            ParameterEvent::ProgressStarted { id, state_restoration: true, .. },
+            ParameterEvent::ProgressUpdated { id: updated, normalized: 0.25 },
+            ParameterEvent::ProgressFinished { id: finished },
+        ] if id == updated && id == finished)));
+        assert!(chain.take_parameter_events(0).unwrap().events.is_empty());
+    };
+    let mut chain = support::spawn(&[support::delay_variant(PluginFormat::Vst3, "semantics")]);
+    support::prepare(&mut chain);
+    check(&mut chain);
+    chain.reset().unwrap();
+    check(&mut chain);
+    let state = chain.save_state(0, StatePurpose::Project).unwrap();
+    chain
+        .restore_state(0, &state, StatePurpose::Project)
+        .unwrap();
+    check(&mut chain);
+
+    // Selecting a program activates the candidate before the plugin can refuse the program.
+    // A refused candidate's requests must not displace or join the live instance's edit.
+    chain.set_parameter(0, 7, 1.0).unwrap();
+    let invalid = FactoryPresetId::Vst3 {
+        unit_id: 0,
+        list_id: 100,
+        program_index: 1,
+    };
+    assert_eq!(
+        chain.select_factory_preset(0, &invalid).unwrap_err().kind(),
+        FailureKind::InvalidInput
+    );
+    let batch = chain.take_parameter_events(0).unwrap();
+    assert!(!batch.resync_required);
+    assert!(batch.events.contains(&ParameterEvent::EndGroupEdit));
+    assert!(!batch.events.iter().any(|event| matches!(
+        event,
+        ParameterEvent::BusActivationRequested {
+            event_bus: true,
+            ..
+        } | ParameterEvent::ProgressStarted {
+            state_restoration: true,
+            ..
+        }
+    )));
+}

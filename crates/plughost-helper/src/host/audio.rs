@@ -391,9 +391,10 @@ impl Host {
         // Preparation's reports give way to the resynchronization published once it succeeds,
         // so they are taken only once nothing can fail: a failed preparation publishes none, and
         // its reports reach the application.
+        let mut requests = Vec::with_capacity(next.len());
         for (slot, plugin) in next.iter_mut().enumerate() {
             let _call = calls.enter(Caller::Main, slot);
-            let _ = plugin.take_parameter_events();
+            requests.push(staged_requests(*plugin));
         }
         let editors = if staged {
             self.detach_editors()
@@ -461,8 +462,9 @@ impl Host {
             let _call = calls.enter(Caller::Main, slot);
             drop(plugin);
         }
-        for slot in 0..self.slots.len() {
+        for (slot, requests) in requests.into_iter().enumerate() {
             self.invalidate_parameters(slot);
+            self.parameter_events[slot].append(requests);
         }
         for (slot, window) in editors.into_iter().enumerate() {
             if let Some(window) = window {

@@ -30,6 +30,26 @@ use crate::process::audio_timing::{self, AudioTiming};
 use crate::process::prepared::DryPath;
 use crate::process::{AudioThread, Command, Pipeline, Processing};
 
+/// A successful lifecycle change supersedes intermediate parameter values and gestures.
+/// Keep requests from the instance being installed that the application cannot reconstruct
+/// by reading parameters and buses again. Only publish them after the change commits.
+fn staged_requests(plugin: &mut dyn HostedPlugin) -> plughost_core::ParameterEventBatch {
+    use plughost_core::ParameterEvent;
+    let mut batch = plugin.take_parameter_events();
+    batch.events.retain(|event| {
+        matches!(
+            event,
+            ParameterEvent::BusActivationRequested { .. }
+                | ParameterEvent::TransportRequested(_)
+                | ParameterEvent::BusTitlesChanged
+                | ParameterEvent::ProgressStarted { .. }
+                | ParameterEvent::ProgressUpdated { .. }
+                | ParameterEvent::ProgressFinished { .. }
+        )
+    });
+    batch
+}
+
 pub(crate) struct Host {
     slots: Vec<Box<dyn HostedPlugin>>,
     parameter_events: Vec<ParameterEventBuffer>,
@@ -903,11 +923,11 @@ impl Host {
                 return self.failed_reset(slot, &error);
             }
             let parameters = parameter_infos(plugin.as_mut());
-            // The resynchronization below replaces what the plugin reported while resetting.
-            let _ = plugin.take_parameter_events();
+            let requests = staged_requests(plugin.as_mut());
             self.processing
                 .request(Command::Parameters(slot, parameters));
             self.invalidate_parameters(slot);
+            self.parameter_events[slot].append(requests);
         }
         let Some(config) = &self.audio_config else {
             // Native reset ended every note the chain forwarded.

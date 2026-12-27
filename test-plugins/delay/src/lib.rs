@@ -589,6 +589,40 @@ impl<L: Learn> IComponentTrait for Delay<L> {
                 line.clear();
                 line.resize(latency.0, 0.0);
             }
+            // The host cannot reconstruct either of these from the negotiated bus or
+            // parameter lists when it resynchronizes after activation.
+            if variant() == Variant::Semantics
+                && let Some(handler) = lock(&self.handler).clone()
+            {
+                use vst3::Steinberg::Vst::{
+                    IComponentHandlerBusActivation, IComponentHandlerBusActivationTrait, IProgress,
+                    IProgress_, IProgressTrait,
+                };
+                // SAFETY: the host owns the live interfaces, the description is optional and
+                // the task ID is a local.
+                unsafe {
+                    if let Some(bus) = handler.cast::<IComponentHandlerBusActivation>() {
+                        bus.requestBusActivation(
+                            int32(MediaTypes_::kEvent),
+                            int32(BusDirections_::kOutput),
+                            0,
+                            1,
+                        );
+                    }
+                    if let Some(progress) = handler.cast::<IProgress>() {
+                        let mut task = 0;
+                        if progress.start(
+                            IProgress_::ProgressType_::AsyncStateRestoration,
+                            std::ptr::null(),
+                            &mut task,
+                        ) == kResultOk
+                        {
+                            progress.update(task, 0.25);
+                            progress.finish(task);
+                        }
+                    }
+                }
+            }
             // Some plugins announce the buses they settle on as they activate.
             if variant() == Variant::RestartOnActivate
                 && let Some(handler) = lock(&self.handler).clone()

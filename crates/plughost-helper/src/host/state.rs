@@ -412,7 +412,7 @@ impl Host {
         let parameters = parameter_infos(next(&mut self.slots, &mut candidate, slot));
         // Initialization and staging callbacks may describe intermediate values. Replacement
         // publishes one resynchronization boundary after the final candidate has been installed.
-        let _ = next(&mut self.slots, &mut candidate, slot).take_parameter_events();
+        let requests = staged_requests(next(&mut self.slots, &mut candidate, slot));
         let mut timing = None;
         let retime = retimed.map(|((delays32, delays64, plan, tail, events), current)| {
             timing = Some((plan.latency(), tail));
@@ -459,6 +459,7 @@ impl Host {
             self.retain_diagnostics(slot, old.as_ref());
         }
         self.invalidate_parameters(slot);
+        self.parameter_events[slot].append(requests);
         if let Some(old) = old {
             #[cfg(target_os = "macos")]
             crate::remote::panel::give_up(Some(slot));
