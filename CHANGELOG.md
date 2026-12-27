@@ -52,6 +52,7 @@ Upgrading from 0.6:
 
 ### Fixed
 
+- `Chain::parameter_details` rejects mismatched parameter IDs, invalid numeric data and out-of-range AU metadata returned by a helper.
 - A failed macOS command writer start returns `RemoteChannel` and leaves the session available for retry.
 - `FixedQuantum` spaces blocks from the first device callback and discards stale input and output across losses and stream restarts.
 - Invalid AU MIDI status bytes are rejected before they can replace a working mapping table.

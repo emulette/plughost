@@ -587,11 +587,28 @@ impl Chain {
         slot: usize,
         id: u64,
     ) -> Result<plughost_core::ParameterDetails, Error> {
+        use plughost_core::internal::{AU_MAX_RECORDS, validate_normalized};
+
         match self.request(
             Request::ParameterDetails { slot, id },
             self.timeouts.control,
         )? {
-            Response::ParameterDetails(details) => Ok(details),
+            Response::ParameterDetails(details)
+                if details.info.id == id
+                    && details.dependents.len() <= AU_MAX_RECORDS
+                    && details
+                        .overview_index
+                        .is_none_or(|index| (index as usize) < AU_MAX_RECORDS)
+                    && details
+                        .info
+                        .default_value
+                        .is_none_or(|value| validate_normalized(value).is_ok())
+                    && details.plain_at_zero.is_finite()
+                    && details.plain_at_one.is_finite()
+                    && details.value.is_none_or(f64::is_finite) =>
+            {
+                Ok(details)
+            }
             _ => Err(self.protocol_error()),
         }
     }

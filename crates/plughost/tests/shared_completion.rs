@@ -39,6 +39,12 @@ fn main() {
         // chain gives it, the slot's ports and the count in the helper's answer.
         "event-port",
         "event-count",
+        "details-address",
+        "details-dependents",
+        "details-overview",
+        "details-default",
+        "details-range",
+        "details-value",
         "control-response",
         "control-crash",
         "control-hang",
@@ -223,6 +229,27 @@ fn peer(name: &str, token: u64) {
                     })
                     .unwrap();
             }
+            Request::ParameterDetails { id, .. } => {
+                use plughost_core::{ParameterDetails, ParameterInfo};
+                let mut details = ParameterDetails::new(ParameterInfo::new(id, "Gain"), 0.0, 1.0);
+                if id == 0 {
+                    details.dependents = vec![1; 65_536];
+                    details.overview_index = Some(65_535);
+                    // A finite native value can lie outside the range.
+                    details.value = Some(1.5);
+                } else {
+                    match fault.as_str() {
+                        "details-address" => details.info.id = 0,
+                        "details-dependents" => details.dependents = vec![1; 65_537],
+                        "details-overview" => details.overview_index = Some(65_536),
+                        "details-default" => details.info.default_value = Some(1.5),
+                        "details-range" => details.plain_at_zero = f64::NAN,
+                        "details-value" => details.value = Some(f64::INFINITY),
+                        _ => unreachable!(),
+                    }
+                }
+                write.write(&Response::ParameterDetails(details)).unwrap();
+            }
             Request::Parameters { .. } => {
                 assert_ne!(fault, "render-targets", "render must not download metadata");
                 let response = match fault.as_str() {
@@ -392,6 +419,14 @@ fn caller(fault: &str) {
         let mut produced = previous_events.clone();
         let error = if fault.starts_with("control-") || fault.ends_with("-slot") {
             chain.parameters(0).map(|_| ())
+        } else if fault.starts_with("details-") {
+            if fault == "details-dependents" {
+                let details = chain.parameter_details(0, 0).unwrap();
+                assert_eq!(details.dependents.len(), 65_536);
+                assert_eq!(details.overview_index, Some(65_535));
+                assert_eq!(details.value, Some(1.5));
+            }
+            chain.parameter_details(0, 1).map(|_| ())
         } else {
             chain.process_audio_f32(
                 &BlockContext::new(32),

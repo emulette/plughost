@@ -34,7 +34,7 @@ pub struct AuMigrationSource {
     pub manufacturer: u32,
 }
 
-/// At most 2 MiB of native mappings or 1 MiB of migration source records per call.
+/// Limit per list of parameter addresses (512 KiB), mappings (2 MiB) or migration sources (1 MiB).
 pub const AU_MAX_RECORDS: usize = 65_536;
 /// A control string, including an icon URL, has a separate 64 KiB UTF-8 budget.
 pub const AU_MAX_TEXT_BYTES: usize = 65_536;

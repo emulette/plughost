@@ -1,6 +1,6 @@
 use super::{AUParameter, AuError, Plugin, Retained, parameter_info};
 use plughost_core::InputError;
-use plughost_core::internal::validate_normalized;
+use plughost_core::internal::{AU_MAX_RECORDS, validate_normalized};
 
 impl Plugin {
     pub(super) fn parameter(&self, id: u64) -> Result<Retained<AUParameter>, AuError> {
@@ -64,15 +64,12 @@ pub(super) fn listed_info(parameter: &AUParameter) -> plughost_core::ParameterIn
     info
 }
 
-/// Like the CLAP parameter listing, bound how many addresses one request can return.
-const MAX_PARAMETER_ADDRESSES: usize = 1 << 16;
-
 pub(super) fn dependents(parameter: &AUParameter) -> Vec<u64> {
     // SAFETY: the parameter is live and the getter takes no arguments.
     let Some(addresses) = (unsafe { parameter.dependentParameters() }) else {
         return Vec::new();
     };
-    (0..addresses.count().min(MAX_PARAMETER_ADDRESSES))
+    (0..addresses.count().min(AU_MAX_RECORDS))
         .map(|i| addresses.objectAtIndex(i).unsignedLongLongValue())
         .collect()
 }
@@ -83,9 +80,7 @@ pub(super) fn overview_index(
     id: u64,
 ) -> Option<u32> {
     // SAFETY: the tree is live and the getter takes no arguments.
-    let count = unsafe { tree.allParameters() }
-        .count()
-        .min(MAX_PARAMETER_ADDRESSES);
+    let count = unsafe { tree.allParameters() }.count().min(AU_MAX_RECORDS);
     // SAFETY: the unit is live and the call takes a bounded count.
     let addresses = unsafe { unit.parametersForOverviewWithCount(count as isize) };
     (0..addresses.count().min(count))
