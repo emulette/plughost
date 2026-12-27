@@ -560,6 +560,24 @@ unsafe extern "C-unwind" fn schedule_parameters(
             RAMP => f32::from_bits(event.values[3]),
             _ => continue,
         };
+        // A deliberately stepped native ramp makes its delivery distinguishable from both
+        // immediate endpoints and a ramp expanded to one point per sample by the host.
+        if event.kind == RAMP && event.scope == kAudioUnitScope_Global && event.parameter == GAIN {
+            let [start, duration, from, to] = event.values;
+            let (from, to) = (f32::from_bits(from), f32::from_bits(to));
+            // SAFETY: the component manager passes the instance `new` made.
+            let mut state = unsafe { state(this) };
+            state.scheduled_gains.push((start, from));
+            if duration > 1 {
+                state
+                    .scheduled_gains
+                    .push((start.saturating_add(duration / 2), (from + to) / 2.0));
+            }
+            state
+                .scheduled_gains
+                .push((start.saturating_add(duration), to));
+            continue;
+        }
         // An immediate gain change takes effect at its offset into the next render.
         if event.kind == IMMEDIATE
             && event.scope == kAudioUnitScope_Global

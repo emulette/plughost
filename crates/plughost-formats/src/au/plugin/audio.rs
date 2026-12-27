@@ -624,6 +624,18 @@ pub(super) fn validate_configuration(
                 .sum();
             (main, total)
         };
+        if outputs.is_none()
+            && config.au_per_channel
+            && !input_optional(unit)
+            && capabilities.count() == 2
+            && capabilities.objectAtIndex(0).longLongValue() == 1
+            && capabilities.objectAtIndex(1).longLongValue() == 1
+            && per_channel_buses(&config.inputs, &config.outputs)
+        {
+            // Some mono effects allocate independent processors per channel. Still negotiate
+            // the requested formats and verify the actual layouts.
+            return true;
+        }
         let input = counts(&config.inputs);
         let output = outputs.unwrap_or_else(|| counts(&config.outputs));
         // Instruments, generators and MIDI processors may leave their input off whatever channel
@@ -659,6 +671,16 @@ pub(super) fn validate_configuration(
         })
         .map(Some)
         .ok_or(AuError::AudioConfiguration)
+}
+
+/// Only a single active, equally laid-out pair of multichannel main buses is eligible.
+fn per_channel_buses(inputs: &[AudioBusConfig], outputs: &[AudioBusConfig]) -> bool {
+    fn main(buses: &[AudioBusConfig]) -> Option<&Layout> {
+        let mut active = buses.iter().filter(|bus| bus.active);
+        let bus = active.next()?;
+        (bus.id == 0 && active.next().is_none() && bus.layout.channels() > 1).then_some(&bus.layout)
+    }
+    main(inputs).is_some_and(|layout| main(outputs) == Some(layout))
 }
 
 /// Whether the unit's type makes audio input optional.
@@ -922,6 +944,20 @@ pub(super) fn configure(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn per_channel_requires_a_matching_main_pair() {
+        let mono = AudioBusConfig::new(0, Layout::Mono, true);
+        let stereo = AudioBusConfig::new(0, Layout::Stereo, true);
+        let aux = AudioBusConfig::new(1, Layout::Stereo, true);
+        let off = AudioBusConfig::new(1, Layout::Stereo, false);
+        assert!(per_channel_buses(&[stereo, off], &[stereo]));
+        assert!(!per_channel_buses(&[mono], &[mono]));
+        assert!(!per_channel_buses(&[mono], &[stereo]));
+        assert!(!per_channel_buses(&[stereo, aux], &[stereo]));
+        assert!(!per_channel_buses(&[aux], &[aux]));
+        assert!(!per_channel_buses(&[], &[]));
+    }
 
     #[test]
     fn discrete_order_retains_only_explicit_matching_channel_labels() {

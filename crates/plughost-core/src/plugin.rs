@@ -196,8 +196,8 @@ pub enum PluginKind {
     /// An audio effect. VST3 has no sub-category for MIDI effects, so a VST3 MIDI effect is an
     /// `Effect` too.
     Effect,
-    /// A sound-generating instrument. A CLAP plugin with the `instrument` feature is one whatever
-    /// other features it has.
+    /// A sound-generating instrument, including Audio Unit music devices (`aumu`) and generators
+    /// (`augn`). A CLAP plugin with the `instrument` feature is one whatever other features it has.
     Instrument,
     /// An effect that processes notes or MIDI rather than audio: a CLAP plugin with the
     /// `note-effect` feature and without `audio-effect`, or an Audio Unit MIDI processor

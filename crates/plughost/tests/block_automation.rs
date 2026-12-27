@@ -387,3 +387,77 @@ fn a_vst3_plugin_takes_a_ramp_as_one_segment_per_block_and_follows_it_exactly() 
         assert_eq!(points, expected, "native {native}");
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs helper and AU test bundle fixture"]
+fn au_schedules_native_segments_only_for_parameters_that_can_ramp() {
+    let mut chain = spawn(&[PluginRef::audio_unit_bundle(
+        support::plugins().join("plughost-test-au.component"),
+        "6175667870746175506C6768",
+    )]);
+    support::prepare(&mut chain);
+    let gain = AutomationRamp::new(0, 0, 2, 10, 0.25, 0.75);
+    let latency = AutomationRamp::new(0, 1, 2, 10, 0.25, 0.75);
+    let mut taken = [false; 2];
+    Process::<f32>::take_ramps(&mut chain, &[gain, latency], &mut taken).unwrap();
+    assert_eq!(taken, [true, false]);
+    let input = [0.5f32; 12];
+    let mut process = |points: &[AutomationEvent], ramps: &[AutomationRamp]| {
+        let (mut left, mut right) = ([0.0f32; 12], [0.0f32; 12]);
+        Process::<f32>::process_ramped(
+            &mut chain,
+            &BlockContext::new(12),
+            &[&input, &input],
+            &mut [&mut left, &mut right],
+            BlockAutomation::new(points, ramps),
+            &Events::new(),
+            &mut Events::for_block(),
+        )?;
+        assert_eq!(left, right);
+        Ok::<_, Error>(left)
+    };
+    assert!(matches!(
+        process(&[], &[latency]),
+        Err(Error::Input {
+            slot: Some(0),
+            error: InputError::Automation
+        })
+    ));
+    // The unit interpolates in two steps. With gain ranging from 0 to 2, an input of 0.5
+    // produces the normalized gain itself. An immediate change follows the ramp.
+    let samples = process(&[point(0, 0, 11, 0.125)], &[gain]).unwrap();
+    assert_eq!(&samples[..2], &[0.5; 2]);
+    assert_eq!(&samples[2..6], &[0.25; 4]);
+    assert_eq!(&samples[6..10], &[0.5; 4]);
+    assert_eq!(&samples[10..], &[0.75, 0.125]);
+    assert_eq!(process(&[], &[]).unwrap(), [0.125; 12]);
+    let single = AutomationRamp::new(0, 0, 4, 4, 0.375, 0.375);
+    let samples = process(&[], &[single]).unwrap();
+    assert_eq!(&samples[..4], &[0.125; 4]);
+    assert_eq!(&samples[4..], &[0.375; 8]);
+
+    // Split a ramp across the 512-frame boundary. A native continuation must start at
+    // the value on frame 512, not the value left by the first segment on frame 511.
+    let input = [0.5f32; 520];
+    for native in [true, false] {
+        let result = render_with_schedule(
+            &mut chain,
+            &[&input, &input],
+            input.len(),
+            &Events::new(),
+            &RenderOptions::new(TailPolicy::Reported, 0.0),
+            &RenderSchedule::default()
+                .with_ramps(&[AutomationRamp::new(0, 0, 508, 516, 0.25, 0.75)])
+                .with_native_ramps(native),
+        )
+        .unwrap();
+        for channel in result.channels {
+            assert_eq!(channel[508], 0.25);
+            assert_eq!(channel[511], 0.4375);
+            assert_eq!(channel[512], 0.5);
+            assert_eq!(channel[513], if native { 0.5 } else { 0.5625 });
+            assert_eq!(channel[516], 0.75);
+        }
+    }
+}

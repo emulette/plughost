@@ -31,11 +31,12 @@ use objc2::runtime::Bool;
 use objc2::{Message, msg_send};
 use objc2_audio_toolbox::{
     AUAudioFrameCount, AUAudioUnit, AUAudioUnitStatus, AUAudioUnitV2Bridge, AUEventSampleTime,
-    AUHostTransportStateFlags, AUParameter, AUParameterAddress, AUParameterListenerNotify, AUValue,
-    AudioComponentDescription, AudioComponentInstantiationOptions, AudioUnitGetParameter,
-    AudioUnitGetPropertyInfo, AudioUnitParameter, AudioUnitParameterOptions,
-    AudioUnitParameterUnit, AudioUnitRenderActionFlags, AudioUnitSetParameter,
-    AudioUnitSetProperty, kAudioUnitErr_Uninitialized, kAudioUnitProperty_ClassInfo,
+    AUHostTransportStateFlags, AUParameter, AUParameterAddress, AUParameterEventType,
+    AUParameterListenerNotify, AUValue, AudioComponentDescription,
+    AudioComponentInstantiationOptions, AudioUnit, AudioUnitGetParameter, AudioUnitGetPropertyInfo,
+    AudioUnitParameter, AudioUnitParameterOptions, AudioUnitParameterUnit,
+    AudioUnitRenderActionFlags, AudioUnitSetParameter, AudioUnitSetProperty,
+    kAudioUnitErr_Uninitialized, kAudioUnitProperty_ClassInfo,
     kAudioUnitProperty_ClassInfoFromDocument, kAudioUnitScope_Global,
 };
 use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp};
@@ -117,6 +118,59 @@ struct Engine {
 // thread; the engine mutex serializes the calls this crate makes.
 unsafe impl Send for Engine {}
 
+struct Segment {
+    id: u64,
+    start: usize,
+    end: usize,
+    from: f32,
+    to: f32,
+}
+
+/// The ramp variant of AudioUnitParameterEvent from AUComponent.h. The immediate variant
+/// occupies only the first eight bytes of the same sixteen-byte union.
+#[repr(C)]
+struct RampEvent {
+    scope: u32,
+    element: u32,
+    parameter: u32,
+    kind: AUParameterEventType,
+    start_buffer_offset: i32,
+    duration_in_frames: u32,
+    start_value: f32,
+    end_value: f32,
+}
+
+impl Segment {
+    /// The v2 bridge derives the start from the unit's *current* value, which need not be
+    /// the value scheduled for this offset. Pass both endpoints explicitly to a v2 unit.
+    fn schedule_v2(&self, bridge: &AUAudioUnitV2Bridge, parameter: u32) -> Result<(), AuError> {
+        unsafe extern "C-unwind" {
+            #[link_name = "AudioUnitScheduleParameters"]
+            fn schedule_parameters(unit: AudioUnit, event: *const RampEvent, count: u32) -> i32;
+        }
+        // The offsets fit the validated maximum block size, bounded by i32::MAX.
+        let event = RampEvent {
+            scope: kAudioUnitScope_Global,
+            element: 0,
+            parameter,
+            kind: AUParameterEventType::ParameterEvent_Ramped,
+            start_buffer_offset: self.start as i32,
+            duration_in_frames: (self.end - self.start) as u32,
+            start_value: self.from,
+            end_value: self.to,
+        };
+        let _call = crate::float_mode::PluginCall::enter();
+        // SAFETY: the retained bridge owns the live unit for this call. The pointer names one
+        // complete AudioUnitParameterEvent with its ramp member active.
+        let status = unsafe { schedule_parameters(bridge.audioUnit(), &event, 1) };
+        if status == 0 {
+            Ok(())
+        } else {
+            Err(AuError::SetParameter(status))
+        }
+    }
+}
+
 struct Prepared {
     config: plughost_core::AudioConfig,
     buffers: render_audio::Buffers,
@@ -137,6 +191,8 @@ struct Prepared {
     ranges: HashMap<u64, (f32, f32, ParameterInfo)>,
     /// Validated parameter addresses, offsets and plain values for the whole next block.
     automation: Vec<(u64, usize, f32)>,
+    /// Native segments for the next block, ordered by start, with plain endpoints.
+    segments: Vec<Segment>,
     /// Samples rendered so far: the render timestamp of the next block.
     position: f64,
     timeline: Arc<Mutex<Option<plughost_core::Transport>>>,
@@ -542,6 +598,7 @@ impl Plugin {
                 midi_output.reset();
             }
             prepared.to_midi2.clear();
+            prepared.segments.clear();
             engine.take_latency()?;
         }
         Ok(())
@@ -750,6 +807,10 @@ impl Engine {
             configured.scratch,
             audio_config.max_block_size,
         )?;
+        let mut segments = Vec::new();
+        segments
+            .try_reserve_exact(plughost_core::MAX_BLOCK_EVENTS / 2)
+            .map_err(|_| AuError::ProcessingStorage)?;
         let mut automation = Vec::new();
         automation
             .try_reserve_exact(plughost_core::MAX_BLOCK_EVENTS)
@@ -928,6 +989,7 @@ impl Engine {
             to_midi2: ToMidi2::default(),
             ranges,
             automation,
+            segments,
             position: 0.0,
             timeline,
             transport_changed,
@@ -1006,6 +1068,57 @@ impl Engine {
         }
     }
 
+    /// Validate and translate the whole batch before the next render can consume any of it.
+    fn stage_ramps(
+        &mut self,
+        ramps: &[plughost_core::render::AutomationRamp],
+    ) -> Result<(), AuError> {
+        let Some(prepared) = &mut self.prepared else {
+            return if ramps.is_empty() {
+                Ok(())
+            } else {
+                Err(AuError::NotPrepared)
+            };
+        };
+        prepared.segments.clear();
+        if ramps.len() > plughost_core::MAX_BLOCK_EVENTS / 2 {
+            return Err(AuError::Input(plughost_core::InputError::EventCapacity));
+        }
+        let staged = ramps.iter().try_for_each(|ramp| {
+            let (min, max, info) = prepared.ranges.get(&ramp.id).ok_or(AuError::Input(
+                plughost_core::InputError::UnknownParameter { id: ramp.id },
+            ))?;
+            if !info.flags.can_ramp
+                || info.flags.discrete
+                || info.step_count != 0
+                || ramp.start > ramp.end
+                || ramp.end >= prepared.config.max_block_size
+                || prepared
+                    .segments
+                    .last()
+                    .is_some_and(|last| last.start > ramp.start)
+            {
+                return Err(AuError::Input(plughost_core::InputError::Automation));
+            }
+            let value = |value| {
+                let value = info.automation_value(value).map_err(AuError::Input)?;
+                plain(*min, *max, info, value).ok_or(AuError::ParameterResult)
+            };
+            prepared.segments.push(Segment {
+                id: ramp.id,
+                start: ramp.start,
+                end: ramp.end,
+                from: value(ramp.from)?,
+                to: value(ramp.to)?,
+            });
+            Ok(())
+        });
+        if staged.is_err() {
+            prepared.segments.clear();
+        }
+        staged
+    }
+
     fn process(
         &mut self,
         context: &plughost_core::BlockContext,
@@ -1021,7 +1134,7 @@ impl Engine {
         plughost_core::internal::validate_block(
             context,
             prepared.config.sample_rate,
-            automation.len(),
+            automation.len().saturating_add(2 * prepared.segments.len()),
             events,
             |port| port == 0 && midi_input,
         )
@@ -1056,7 +1169,12 @@ impl Engine {
         ) {
             return Err(AuError::Input(plughost_core::InputError::AudioBuffers));
         }
-        if !plughost_core::internal::changes_fit(automation, frames) {
+        if !plughost_core::internal::changes_fit(automation, frames)
+            || prepared
+                .segments
+                .iter()
+                .any(|segment| segment.end >= frames)
+        {
             return Err(AuError::Input(plughost_core::InputError::Automation));
         }
         if frames == 0 {
@@ -1075,14 +1193,42 @@ impl Engine {
                 plain(*min, *max, info, value).ok_or(AuError::ParameterResult)?,
             ));
         }
-        for &(id, offset, value) in &prepared.automation {
+        // Merge the two ordered streams without allocating or disturbing equal-offset points.
+        let schedule = |id, offset, duration, value| {
             let _call = crate::float_mode::PluginCall::enter();
             prepared.schedule.call((
                 prepared.position as AUEventSampleTime + offset as AUEventSampleTime,
-                0,
+                duration,
                 id,
                 value,
             ));
+        };
+        let bridge = if prepared.segments.is_empty() {
+            None
+        } else {
+            self.unit
+                .as_deref()
+                .and_then(|unit| unit.downcast_ref::<AUAudioUnitV2Bridge>())
+        };
+        let mut points = prepared.automation.iter().copied().peekable();
+        for segment in &prepared.segments {
+            while let Some((id, offset, value)) = points.next_if(|point| point.1 <= segment.start) {
+                schedule(id, offset, 0, value);
+            }
+            let duration = (segment.end - segment.start) as AUAudioFrameCount;
+            if duration == 0 {
+                schedule(segment.id, segment.start, 0, segment.to);
+            } else if let (Some(bridge), Ok(parameter)) = (bridge, u32::try_from(segment.id)) {
+                segment.schedule_v2(bridge, parameter)?;
+            } else {
+                // A v3 ramp starts from the current value. Set the exact first sample also
+                // for a continuation after a block boundary.
+                schedule(segment.id, segment.start, 0, segment.from);
+                schedule(segment.id, segment.start, duration, segment.to);
+            }
+        }
+        for (id, offset, value) in points {
+            schedule(id, offset, 0, value);
         }
         {
             let mut timeline = prepared.timeline.lock().unwrap_or_else(|p| p.into_inner());
@@ -1227,7 +1373,12 @@ impl Processor {
         produced: &mut plughost_core::Events,
     ) -> Result<(), AuError> {
         produced.clear();
-        lock(&self.engine).process(context, input, output, automation, events, produced)
+        let mut engine = lock(&self.engine);
+        let result = engine.process(context, input, output, automation, events, produced);
+        if let Some(prepared) = &mut engine.prepared {
+            prepared.segments.clear();
+        }
+        result
     }
 
     /// Schedules normalized parameter changes for the next block.

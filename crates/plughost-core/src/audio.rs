@@ -169,6 +169,9 @@ pub struct AudioConfig {
     pub mode: ProcessMode,
     /// Native named configuration to select, or `None` to retain the current selection.
     pub configuration: Option<u64>,
+    /// Try equal multichannel main buses on a mono AU that can process channels independently.
+    /// Off by default. The AU must accept the requested formats and allocate its own processors.
+    pub au_per_channel: bool,
     /// Requested input buses; omitted buses are inactive.
     pub inputs: Vec<AudioBusConfig>,
     /// Requested output buses; omitted buses are inactive.
@@ -263,6 +266,9 @@ impl AudioInputRoute {
 pub struct SlotAudioConfig {
     /// Native named configuration to select, or `None` to retain the current selection.
     pub configuration: Option<u64>,
+    /// Try equal multichannel main buses on a mono AU that can process channels independently.
+    /// Off by default. The AU must accept the requested formats and allocate its own processors.
+    pub au_per_channel: bool,
     /// Input bus requests in caller order; native processing retains native bus order.
     pub inputs: Vec<AudioInputRoute>,
     /// Requested output buses; omitted buses are inactive.
@@ -278,10 +284,20 @@ impl SlotAudioConfig {
     pub fn new(inputs: Vec<AudioInputRoute>, outputs: Vec<AudioBusConfig>) -> SlotAudioConfig {
         SlotAudioConfig {
             configuration: None,
+            au_per_channel: false,
             inputs,
             outputs,
             events: crate::SlotEventConfig::default(),
         }
+    }
+
+    /// Allows a mono-only Audio Unit to negotiate identical multichannel main buses without
+    /// active sidechains. The host never mixes channels or duplicates instances. Ignored for
+    /// other formats.
+    #[must_use]
+    pub fn with_au_per_channel(mut self, enabled: bool) -> Self {
+        self.au_per_channel = enabled;
+        self
     }
 
     /// Selects the native named configuration `configuration` first.
@@ -347,6 +363,7 @@ impl AudioConfig {
             sample_format,
             mode: ProcessMode::Offline,
             configuration: None,
+            au_per_channel: false,
             inputs,
             outputs,
             events: crate::EventConfig::default(),
@@ -357,6 +374,15 @@ impl AudioConfig {
     #[must_use]
     pub fn with_mode(mut self, mode: ProcessMode) -> AudioConfig {
         self.mode = mode;
+        self
+    }
+
+    /// Allows a mono-only Audio Unit to negotiate identical multichannel main buses without
+    /// active sidechains. The host never mixes channels or duplicates instances. Ignored for
+    /// other formats.
+    #[must_use]
+    pub fn with_au_per_channel(mut self, enabled: bool) -> Self {
+        self.au_per_channel = enabled;
         self
     }
 
@@ -550,6 +576,7 @@ impl RoutedChainConfig {
             sample_format: self.sample_format,
             mode: self.mode,
             configuration: config.configuration,
+            au_per_channel: config.au_per_channel,
             inputs: config.inputs.iter().map(|route| route.bus).collect(),
             outputs: config.outputs.clone(),
             events: config.events.native(),

@@ -5,20 +5,21 @@ use std::ptr::NonNull;
 use objc2_audio_toolbox::{
     AudioComponent, AudioComponentCopyName, AudioComponentDescription, AudioComponentFindNext,
     AudioComponentFlags, AudioComponentGetDescription, AudioComponentGetVersion,
-    kAudioUnitType_Effect, kAudioUnitType_MIDIProcessor, kAudioUnitType_MusicDevice,
-    kAudioUnitType_MusicEffect,
+    kAudioUnitType_Effect, kAudioUnitType_Generator, kAudioUnitType_MIDIProcessor,
+    kAudioUnitType_MusicDevice, kAudioUnitType_MusicEffect,
 };
 use objc2_core_foundation::CFString;
 use plughost_core::{PluginFormat, PluginId, PluginInfo, PluginKind};
 
 use super::errors::AuError;
 
-/// Audio effects, MIDI-controlled audio effects, instruments, and MIDI-only effects.
-const TYPES: [u32; 4] = [
+/// Audio effects, MIDI-controlled audio effects, instruments, MIDI-only effects and generators.
+const TYPES: [u32; 5] = [
     kAudioUnitType_Effect,
     kAudioUnitType_MusicEffect,
     kAudioUnitType_MusicDevice,
     kAudioUnitType_MIDIProcessor,
+    kAudioUnitType_Generator,
 ];
 
 /// The registered Audio Units the host can use.
@@ -98,6 +99,7 @@ pub(crate) fn plugin_info(
             (v.to_owned(), n.to_owned())
         });
     let kind = [
+        (kAudioUnitType_Generator, PluginKind::Instrument),
         (kAudioUnitType_MusicDevice, PluginKind::Instrument),
         (kAudioUnitType_MIDIProcessor, PluginKind::MidiEffect),
         (kAudioUnitType_MusicEffect, PluginKind::MusicEffect),
@@ -171,6 +173,15 @@ pub(crate) fn parse_class_id(class_id: &str) -> Result<AudioComponentDescription
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generator_is_supported_as_an_instrument() {
+        let desc = description(u32::from_be_bytes(*b"augn"), 1, 2);
+        assert!(supported(desc.componentType));
+        let info = plugin_info(&desc, "Test: Tone", 0, false);
+        assert_eq!(info.kind, PluginKind::Instrument);
+        assert_eq!(info.id.class_id().as_str(), class_id(&desc));
+    }
 
     #[test]
     fn midi_processor_registration_is_visible_without_instantiation() {

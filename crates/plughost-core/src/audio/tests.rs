@@ -21,6 +21,7 @@ fn config() -> RoutedChainConfig {
             SlotAudioConfig {
                 events: Default::default(),
                 configuration: Some(3),
+                au_per_channel: false,
                 inputs: vec![
                     AudioInputRoute {
                         bus: bus(8, Layout::Stereo),
@@ -38,6 +39,7 @@ fn config() -> RoutedChainConfig {
             SlotAudioConfig {
                 events: Default::default(),
                 configuration: None,
+                au_per_channel: true,
                 inputs: vec![
                     AudioInputRoute {
                         bus: bus(0, Layout::Stereo),
@@ -65,6 +67,8 @@ fn routed_chain_checks_sources_and_keeps_native_configuration_and_precision() {
     assert_eq!(config.output_channels(), 3);
     let native = config.slot_config(0).unwrap();
     assert_eq!(native.configuration, Some(3));
+    assert!(!native.au_per_channel);
+    assert!(config.slot_config(1).unwrap().au_per_channel);
     assert_eq!(native.sample_format, SampleFormat::F64);
     assert_eq!(native.input_channels(), 3);
     assert_eq!(native.output_channels(), 3);

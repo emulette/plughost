@@ -846,6 +846,12 @@ pub trait BlockProcessor: sealed::Sealed + Send {
     fn takes_ramps(&self) -> bool {
         false
     }
+    /// Whether this processor takes native segments for this specific continuous parameter.
+    /// For the plughost helper only, outside semver.
+    #[doc(hidden)]
+    fn takes_parameter_ramps(&self, _info: &plughost_core::ParameterInfo) -> bool {
+        self.takes_ramps()
+    }
     /// Gives the next block, the next call of [`Self::process_audio_f32`] or
     /// [`Self::process_audio_f64`], ramp segments beside its points, as a render gives them to
     /// [`plughost_core::render::Process::process_ramped`]; each segment's slot is ignored. That
@@ -855,7 +861,7 @@ pub trait BlockProcessor: sealed::Sealed + Send {
     /// # Errors
     ///
     /// Fails with `FailureKind::InvalidInput` for segments a processor that does not
-    /// [take them](Self::takes_ramps) is given.
+    /// [take them](Self::takes_parameter_ramps) is given.
     #[doc(hidden)]
     fn stage_ramps(&self, ramps: &[plughost_core::render::AutomationRamp]) -> Result<(), Error> {
         if ramps.is_empty() {

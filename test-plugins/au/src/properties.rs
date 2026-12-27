@@ -203,7 +203,9 @@ fn parameter_info(id: u32) -> AudioUnitParameterInfo {
         ),
         _ => unreachable!("the unit has no parameter {id}"),
     };
-    let flags = if id == GAIN || id == LATENCY {
+    let flags = if id == GAIN {
+        AudioUnitParameterOptions::Flag_IsWritable | AudioUnitParameterOptions::Flag_CanRamp
+    } else if id == LATENCY {
         AudioUnitParameterOptions::Flag_IsWritable
     } else {
         AudioUnitParameterOptions::empty()

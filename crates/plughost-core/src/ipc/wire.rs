@@ -161,6 +161,8 @@ remote!(RoutedChainConfigDef, crate::RoutedChainConfig);
 #[serde(remote = "crate::SlotAudioConfig")]
 pub(super) struct SlotAudioConfigDef {
     configuration: Option<u64>,
+    #[serde(default)]
+    au_per_channel: bool,
     #[serde_as(as = "Vec<AudioInputRouteDef>")]
     inputs: Vec<AudioInputRoute>,
     #[serde_as(as = "Vec<AudioBusConfigDef>")]

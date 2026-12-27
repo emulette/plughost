@@ -105,15 +105,17 @@ pub(super) fn takes_ramps(
     slot: usize,
     id: u64,
 ) -> bool {
-    processors
+    parameters
         .get(slot)
-        .is_some_and(|processor| processor.takes_ramps())
-        && parameters
-            .get(slot)
-            .and_then(|parameters| parameters.get(id).ok())
-            .is_some_and(|info| {
-                info.flags.automatable && !info.flags.discrete && info.step_count == 0
-            })
+        .and_then(|parameters| parameters.get(id).ok())
+        .is_some_and(|info| {
+            info.flags.automatable
+                && !info.flags.discrete
+                && info.step_count == 0
+                && processors
+                    .get(slot)
+                    .is_some_and(|processor| processor.takes_parameter_ramps(info))
+        })
 }
 
 /// Checks a block's automation before any slot advances: each point's slot, parameter and value,

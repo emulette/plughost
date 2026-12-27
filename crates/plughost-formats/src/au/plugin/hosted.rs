@@ -520,6 +520,14 @@ impl HostedPlugin for Plugin {
 }
 
 impl BlockProcessor for Processor {
+    fn takes_parameter_ramps(&self, info: &ParameterInfo) -> bool {
+        info.flags.can_ramp
+    }
+
+    fn stage_ramps(&self, ramps: &[plughost_core::render::AutomationRamp]) -> Result<(), Error> {
+        Ok(lock(&self.engine).stage_ramps(ramps)?)
+    }
+
     fn take_refused_events(&self) -> u64 {
         lock(&self.engine)
             .prepared
@@ -557,6 +565,9 @@ impl BlockProcessor for Processor {
         produced: &mut plughost_core::Events,
     ) -> Result<(), Error> {
         let _ = (context, input, output, automation, events, produced);
+        if let Some(prepared) = &mut lock(&self.engine).prepared {
+            prepared.segments.clear();
+        }
         Err(AuError::SampleFormatUnsupported(plughost_core::SampleFormat::F64).into())
     }
 

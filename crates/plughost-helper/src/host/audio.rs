@@ -424,6 +424,7 @@ impl Host {
                 .with_mode(config.mode)
                 .with_events(slot.events.native());
                 audio.configuration = slot.configuration;
+                audio.au_per_channel = slot.au_per_channel;
                 audio
             })
             .collect();

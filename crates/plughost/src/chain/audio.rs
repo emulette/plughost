@@ -449,9 +449,8 @@ impl Chain {
         }
     }
 
-    /// Asks the helper which ramps the slots take as segments: those of a VST3 plugin's
-    /// automatable continuous parameters. A ramp of a slot the chain does not have is not taken,
-    /// and the automation check refuses it.
+    /// Asks the helper which ramps the slots take as segments. A ramp of a slot the chain
+    /// does not have is not taken, and the automation check refuses it.
     fn take_render_ramps(
         &mut self,
         ramps: &[AutomationRamp],
@@ -600,8 +599,8 @@ macro_rules! render_process {
             fn validate_events(&mut self, events: &Events) -> Result<(), Error> {
                 self.validate_render_events(events)
             }
-            /// Takes the ramps of a VST3 plugin's automatable continuous parameters, which the
-            /// plugin interpolates between the points of its parameter queue, as VST3 has it.
+            /// Takes ramps of automatable continuous parameters for VST3 and, when the parameter
+            /// advertises `CanRamp`, Audio Units. The plugin interpolates the segment endpoints.
             fn take_ramps(
                 &mut self,
                 ramps: &[AutomationRamp],
