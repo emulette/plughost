@@ -1,6 +1,8 @@
 //! The bundles a chain plays: copies of them, so that a build may write over the ones it was
 //! opened from, and what tells that a build did.
 
+mod image;
+
 use std::collections::hash_map::DefaultHasher;
 use std::fs::{self, File};
 use std::hash::{Hash, Hasher};
@@ -8,7 +10,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Once;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::SystemTime;
 
 use plughost::{PluginFormat, PluginRef};
 
@@ -137,46 +138,114 @@ fn copy_all(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// What tells one state of the bundles from another: their files' names, lengths and times.
+/// Identifies a build even when a copy tool restores file lengths and modification times.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Print(u64);
 
 impl Print {
     pub(crate) fn of(plugins: &[PluginRef]) -> Print {
+        Self::scan(plugins, false).0
+    }
+
+    /// Check headers only when the watch has already seen a change that might have settled.
+    fn scan(plugins: &[PluginRef], check: bool) -> (Print, bool) {
         let mut hasher = DefaultHasher::new();
+        let mut partial = false;
         for bundle in plugins.iter().filter_map(PluginRef::bundle) {
             // Of what a bundle that is a link leads to, which is what a build changes.
             let found = fs::canonicalize(bundle);
-            print(found.as_deref().unwrap_or(bundle), &mut hasher);
+            let root = found.as_deref().unwrap_or(bundle);
+            partial |= print(root, root, &mut hasher, check);
         }
-        Print(hasher.finish())
+        (Print(hasher.finish()), partial)
     }
 }
 
-/// Adds what is at `path` to `hasher`; what is missing or cannot be read adds that it is.
-fn print(path: &Path, hasher: &mut DefaultHasher) {
+/// Adds what is at `path` to `hasher` and reports a visibly truncated module.
+fn print(root: &Path, path: &Path, hasher: &mut DefaultHasher, check: bool) -> bool {
     path.hash(hasher);
     let Ok(metadata) = fs::symlink_metadata(path) else {
-        return hasher.write_u8(0);
+        hasher.write_u8(0);
+        return false;
     };
-    let changed = metadata.modified().ok();
-    let since = changed.and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok());
     if !metadata.is_dir() {
-        return (metadata.len(), since).hash(hasher);
+        (metadata.len(), metadata.modified().ok()).hash(hasher);
+        // Keep resource tracking independent of permissions and other metadata-only changes.
+        if !metadata.is_file() || !module(root, path) {
+            return false;
+        }
+        // Copy tools can restore mtime, even on an in-place overwrite.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            (
+                metadata.dev(),
+                metadata.ino(),
+                metadata.ctime(),
+                metadata.ctime_nsec(),
+            )
+                .hash(hasher);
+        }
+        #[cfg(windows)]
+        metadata.created().ok().hash(hasher);
+
+        return sample(path, metadata.len(), hasher, check).unwrap_or(false);
     }
     let mut entries: Vec<PathBuf> = (fs::read_dir(path).into_iter().flatten())
         .filter_map(|entry| Some(entry.ok()?.path()))
         .collect();
     entries.sort();
+    let mut partial = false;
     for entry in entries {
-        print(&entry, hasher);
+        partial |= print(root, &entry, hasher, check);
     }
+    partial
+}
+
+/// The single-file module or a binary directly in a bundle's platform folder.
+fn module(root: &Path, path: &Path) -> bool {
+    if root == path {
+        return true;
+    }
+    let Some(folder) = path.strip_prefix(root).ok().and_then(Path::parent) else {
+        return false;
+    };
+    if folder.parent() != Some(Path::new("Contents")) {
+        return false;
+    }
+    let platform = folder
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    platform == "MacOS"
+        || (platform.ends_with("-linux") && path.extension().is_some_and(|ext| ext == "so"))
+        || (platform.ends_with("-win")
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("vst3")))
+}
+
+/// A single header page often includes a build ID even where file times have coarse resolution.
+/// Missing or unrecognized headers are for the loader to diagnose.
+fn sample(path: &Path, length: u64, hasher: &mut DefaultHasher, check: bool) -> io::Result<bool> {
+    use std::io::Read;
+
+    const HEADER_BYTES: usize = 4096;
+    let mut page = [0; HEADER_BYTES];
+    let size = usize::try_from(length)
+        .unwrap_or(usize::MAX)
+        .min(page.len());
+    let header = &mut page[..size];
+    File::open(path)?.read_exact(header)?;
+    header.hash(hasher);
+    Ok(check && image::truncated(header, length).unwrap_or(false))
 }
 
 /// Watches bundles for a build that changes them.
 pub(crate) struct Watch {
     plugins: Vec<PluginRef>,
-    /// What they were when last taken.
+    /// Last settled build considered. A visibly short image must grow or change its header
+    /// before another attempt can succeed.
     taken: Print,
     /// What they were at the last look.
     seen: Print,
@@ -197,24 +266,23 @@ impl Watch {
         (self.taken, self.seen) = (print, print);
     }
 
-    /// Whether a build is to be taken: the bundles are there, are not what was last taken, and have
-    /// not changed since the look before, as they do while a build writes them. Each is then taken
-    /// as given out.
+    /// Offer a new build once, after two matching looks with no sign of a short image.
     pub(crate) fn look(&mut self) -> bool {
-        let now = Print::of(&self.plugins);
+        let (now, partial) = Print::scan(&self.plugins, self.seen != self.taken);
         let settled = std::mem::replace(&mut self.seen, now) == now;
         let there = (self.plugins.iter().filter_map(PluginRef::bundle)).all(Path::exists);
         let changed = settled && there && now != self.taken;
         if changed {
             self.taken = now;
         }
-        changed
+        changed && !partial
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::SystemTime;
 
     fn bundle(folder: &Path) -> PluginRef {
         let inside = folder.join("a.clap/Contents");
@@ -324,6 +392,78 @@ mod tests {
         clear(folder.path());
         assert!(!left.exists() && !left.with_extension(LOCK).exists());
         assert!(used.exists() && other.exists());
+    }
+
+    #[test]
+    fn a_build_can_keep_the_size_and_modification_time_of_the_previous_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.clap");
+        let write = |file: &Path, bytes: &[u8]| {
+            fs::write(file, bytes).unwrap();
+            let file = File::options().write(true).open(file).unwrap();
+            file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        };
+        write(&path, b"one");
+        let plugins = [PluginRef::clap(&path, "class")];
+        let mut watch = Watch::new(&plugins, Print::of(&plugins));
+        write(&path, b"two");
+        assert!(!watch.look());
+        assert!(watch.look());
+        assert!(!watch.look());
+
+        let next = folder.path().join("next");
+        write(&next, b"six");
+        fs::rename(next, &path).unwrap();
+        assert!(!watch.look());
+        assert!(watch.look());
+        assert!(!watch.look());
+    }
+
+    #[test]
+    fn a_pause_before_the_last_segment_of_a_build_does_not_open_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let contents = folder.path().join("a.clap/Contents");
+        fs::create_dir_all(contents.join("MacOS")).unwrap();
+        let code = contents.join("MacOS/a");
+        fs::write(&code, b"earlier").unwrap();
+        let plugins = [PluginRef::clap(folder.path().join("a.clap"), "class")];
+        let mut watch = Watch::new(&plugins, Print::of(&plugins));
+
+        // A 64-bit Mach-O with one LC_SEGMENT_64 at offset 32, whose last 32 bytes are still to come.
+        let mut image = [0u8; 136];
+        image[..4].copy_from_slice(&0xfeed_facfu32.to_le_bytes());
+        image[16..20].copy_from_slice(&1u32.to_le_bytes());
+        image[20..24].copy_from_slice(&72u32.to_le_bytes());
+        image[32..36].copy_from_slice(&0x19u32.to_le_bytes());
+        image[36..40].copy_from_slice(&72u32.to_le_bytes());
+        image[72..80].copy_from_slice(&104u64.to_le_bytes());
+        image[80..88].copy_from_slice(&32u64.to_le_bytes());
+        fs::write(&code, &image[..104]).unwrap();
+        for _ in 0..4 {
+            assert!(!watch.look());
+        }
+        fs::write(&code, image).unwrap();
+        assert!(!watch.look());
+        assert!(watch.look());
+        assert!(!watch.look());
+
+        // Only the module is loaded. A resource with the same prefix can be of any length.
+        fs::create_dir(contents.join("Resources")).unwrap();
+        fs::write(contents.join("Resources/a.clap"), &image[..104]).unwrap();
+        fs::write(contents.join("MacOS/empty"), []).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("../Resources/a.clap", contents.join("MacOS/link")).unwrap();
+        assert!(!watch.look());
+        assert!(watch.look());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let resource = contents.join("Resources/a.clap");
+            fs::set_permissions(resource, fs::Permissions::from_mode(0o600)).unwrap();
+            assert!(!watch.look());
+            assert!(!watch.look());
+        }
     }
 
     #[test]

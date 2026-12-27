@@ -28,6 +28,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `plughost run` applies a latency the plugin changes while it plays.
 - `plughost run --midi-output` sends each event as the device plays the audio it comes with, no longer a quantum after the plugin output it.
 
+### Fixed
+
+- `plughost run --watch` and MCP `play` with `watch` detect more builds that keep the same file size and modification time and wait for missing bytes indicated by a module's header.
+
 ## [0.6.2] - 2026-12-23
 
 ### Added

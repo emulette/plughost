@@ -223,6 +223,12 @@ the same at any time, without `--watch` too, as for a plugin named by `au:<class
 bundle to watch. A build that does not open, refuses the state, or crashes or hangs as it begins to
 play leaves the old one playing. `reloads` holds how each went.
 
+The watch compares file metadata and up to the first 4 KiB of each module. It waits if a header
+places part of the module past the end of the file. A pause in a build can still look like a
+finished build. For a slow copy, finish the bundle in a separate folder and switch a link to it
+in one step. If both the metadata and the sampled bytes stay the same, reload with `r` or the
+MCP server's `reload`.
+
 **Audio devices.** An input of another device than the output comes at the output's rate and clock,
 with more latency. Windows makes an interface's input and output two devices, and some interfaces
 refuse to run both until both are set to one sample rate in the system's sound settings, which the
