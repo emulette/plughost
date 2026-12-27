@@ -51,6 +51,7 @@ if [ ! -c /dev/snd/seq ]; then
         input_and_output_leave_a_port_that_took_the_place_of_theirs_alone \
         input_takes_a_source_s_messages_with_their_arrival \
         input_tells_when_its_port_leaves_and_comes_back \
+        losing_the_keyboard_ends_its_note_while_the_audio_device_plays_on \
         midi_from_an_input_port_plays_the_plugin_and_its_output_goes_to_an_output_port \
         output_sends_each_message_once_it_is_due \
         output_tells_when_its_port_leaves_and_comes_back; do
