@@ -256,6 +256,26 @@ pub(super) struct Process {
 
 impl Process {
     pub(super) fn spawn(command: &mut Command) -> io::Result<Self> {
+        let (mut process, exit) = Self::start(command)?;
+        // Keeps the child, and so the handle `exit` waits on, alive while the watcher runs.
+        let watched = process.state.clone();
+        let worker = thread::Builder::new().spawn(move || {
+            // An error means the owner already reaped the child.
+            while exit.wait().is_ok() {
+                if !matches!(
+                    watched.lock().unwrap_or_else(|e| e.into_inner()).poll(),
+                    Ok(None)
+                ) {
+                    break;
+                }
+            }
+        })?;
+        process.worker = Some(worker);
+        Ok(process)
+    }
+
+    // Own the child before starting its watcher so a failed thread start also reaps it.
+    fn start(command: &mut Command) -> io::Result<(Self, scope::Exit)> {
         scope::configure(command);
         let mut child = command.spawn()?;
         let scope = match scope::Scope::attach(&child) {
@@ -278,24 +298,14 @@ impl Process {
             reason: None,
             monitor: monitor.clone(),
         }));
-        // Keeps the child, and so the handle `exit` waits on, alive while the watcher runs.
-        let watched = state.clone();
-        let worker = thread::spawn(move || {
-            // An error means the owner already reaped the child.
-            while exit.wait().is_ok() {
-                if !matches!(
-                    watched.lock().unwrap_or_else(|e| e.into_inner()).poll(),
-                    Ok(None)
-                ) {
-                    break;
-                }
-            }
-        });
-        Ok(Self {
-            state,
-            monitor,
-            worker: Some(worker),
-        })
+        Ok((
+            Self {
+                state,
+                monitor,
+                worker: None,
+            },
+            exit,
+        ))
     }
 
     pub(super) fn monitor(&self) -> HelperMonitor {
@@ -351,4 +361,14 @@ impl Drop for Process {
             let _ = worker.join();
         }
     }
+}
+
+#[test]
+fn a_helper_is_reaped_even_when_its_watcher_did_not_start() {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command.arg("--list").stdout(std::process::Stdio::null());
+    let (process, _exit) = Process::start(&mut command).unwrap();
+    let monitor = process.monitor();
+    drop(process);
+    assert!(monitor.exit_status().is_some());
 }
