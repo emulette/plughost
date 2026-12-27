@@ -46,6 +46,10 @@ open, render files through a chain of plugins, or serve all of that to an agent 
   whether to play, record, locate or change a loop.
 - VST3 system time and chords in `Transport`, and orchestral variations per event bus and
   MIDI channel through `Chain::articulations`.
+- CLAP voice counts, project location, middle C octave and the parameter under the pointer.
+- Audio Unit generators, native ramps on parameters that support them and opt-in per-channel
+  processing with `AudioConfig::with_au_per_channel`. For Audio Units v2, start and stop notes
+  by ID, learn MIDI mappings, name the instance or translate automation from a previous plugin.
 - A plugin scanner that reads metadata without loading plugin code, and caches what it finds.
 
 ## Supported platforms

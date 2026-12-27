@@ -90,6 +90,12 @@ its arguments, starting with the helper executable.
   (`ParameterEvent::LatencyChanged`, `PluginTiming::latency_changed`), arrives at a later turn:
   call `take_parameter_events` or `take_changes` again until it does or a deadline passes. No API
   runs the helper's events.
+- **Plugin requests.** Read `Chain::take_parameter_events` for transport and bus requests,
+  grouped edits, progress and changes to CLAP voice information or VST3 articulations.
+  The application decides which requests to apply. On `resync_required`, cancel open gestures,
+  groups and progress displays and refresh metadata, values, routing and catalogs.
+- **Output flags.** After processing, `AudioBusInfo::output_mask` reports VST3 silence or
+  CLAP constant channels. A constant channel can be nonzero.
 - **Errors.** Match `Error` variants or `Error::kind()`; do not parse display text. Rejected
   caller input is always `Error::Input` with an `InputError`. `Error::source()` exposes the cause
   chain.

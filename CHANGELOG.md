@@ -7,10 +7,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+Upgrading from 0.6:
+
+- Rebuild the application and its helper together. The helper handshake distinguishes this wire revision even when two development builds use the same crate version.
+- Iterate over `Layout::ALL` or take a slice instead of naming its array length, which grows from 20 to 36.
+- Expect a fresh scan the first time the scanner opens an older cache.
+
 ### Added
 
 - Audio Unit generators, opt-in per-channel negotiation and native parameter ramps are supported for compatible Audio Units.
-- Plugin contact links, factory preset attributes, wrapping and native Audio Unit parameter details are exposed through Rust and CLI JSON. The scan cache refreshes on first use.
+- Plugin contact links, factory preset attributes, wrapping and native Audio Unit parameter details are exposed through Rust and CLI JSON.
 - Sixteen more layout choices include separate ITU 9.1.6 routing and fifth through seventh order ambisonics. Audio Units support 7.0.2 by speaker description.
 - CLAP voice information, hovered parameter, project location, middle C octave and closed-editor show requests are available to the host.
 - Live events, VST3 chord, scale and note articulation events, and CLAP wildcard targeting travel through the processing path.
@@ -36,8 +42,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Changed
 
-- Bus queries distinguish an unprocessed output from a processed block with no silent channels.
-- Scanner snapshots use schema 7 to retain plugin metadata. An older cache is rebuilt on discovery.
+- `Layout::ALL` includes 36 entries, with the existing 20 first, and `Layout::for_channels` can infer layouts for 11, 13, 15, 36, 49 and 64 channels.
+- Audio Unit parameter listings prefer the short name the unit supplies for an eight-character display.
 - The application and helper check the wire revision as well as the package version, so rebuild them together.
 - `plughost run` follows the system's default output device when it changes, and opens a device again that changed its format, on every system; `run --json` gives the rate and sizes of the device as the run ended.
 - `plughost run` applies a latency the plugin changes while it plays.
@@ -45,7 +51,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Fixed
 
-- CLAP voice notifications keep their own event tag when transport commands share the same processing queue.
 - CLAP releases targeting a note ID alone free the matching held-note reservation across slots.
 - Bus, progress and playback requests from a successful prepare, reset or state restore survive parameter resynchronization.
 - An Audio Unit can change the names of its buses while it plays, including when the AUv2 bridge cached the original names.
