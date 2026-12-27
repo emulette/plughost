@@ -255,7 +255,7 @@ const BUS_TITLES_CHANGED: u8 = 103;
 const PROGRESS_UPDATED: u8 = 104;
 const PROGRESS_FINISHED: u8 = 105;
 const ARTICULATIONS_CHANGED: u8 = 64;
-/// Each transport action has its own tag from here up.
+/// Transport actions occupy tags 65 through 86, below the voice and bus notifications.
 const FIRST_TRANSPORT_REQUEST: u8 = 65;
 const VOICE_INFO_CHANGED: u8 = 90;
 
@@ -351,7 +351,7 @@ fn decode(kind: u8, id: u64, value: u64) -> ParameterEvent {
         },
         PROGRESS_FINISHED => ParameterEvent::ProgressFinished { id },
         ARTICULATIONS_CHANGED => ParameterEvent::ArticulationsChanged,
-        FIRST_TRANSPORT_REQUEST.. => ParameterEvent::TransportRequested(
+        FIRST_TRANSPORT_REQUEST..VOICE_INFO_CHANGED => ParameterEvent::TransportRequested(
             crate::TransportRequest::from_record(kind - FIRST_TRANSPORT_REQUEST, id, value),
         ),
         VOICE_INFO_CHANGED => ParameterEvent::VoiceInfoChanged,
