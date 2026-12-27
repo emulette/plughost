@@ -382,11 +382,19 @@ pub(crate) fn create(path: &Path) -> Result<Png, ToolError> {
 
 impl Png {
     /// Writes `picture` as an 8-bit RGBA PNG file, which then takes the path.
-    fn write(mut self, picture: &Picture) -> Result<(), ToolError> {
+    fn write(
+        mut self,
+        picture: &Picture,
+        cancelled: impl FnOnce() -> bool,
+    ) -> Result<(), ToolError> {
         let Some(file) = self.file.take() else {
             return Err(ToolError::message(PNG_WRITE.to_owned()));
         };
         encode(picture, file)?;
+        // Cancellation during capture or encoding must leave any earlier picture in place.
+        if cancelled() {
+            return Err(cancelled_picture());
+        }
         fs::rename(&self.partial, &self.path).map_err(|error| ToolError::new(PNG_WRITE, &error))
     }
 }
@@ -419,15 +427,7 @@ pub(crate) fn screenshot(
     arguments: &Arguments,
     out: &mut dyn Write,
 ) -> Result<Exit, ToolError> {
-    let png = create(&arguments.out)?;
-    let mut opened = opened(helper, arguments)?;
-    let taken = on_chain(
-        &mut opened.chain,
-        opened.slot,
-        opened.class.clone(),
-        png,
-        Duration::from_millis(arguments.wait),
-    )?;
+    let taken = from_arguments(helper, arguments, let_draw, || false)?;
     let written = if arguments.json {
         json::write(OUTPUT, &taken, out)
     } else {
@@ -458,21 +458,31 @@ fn opened(helper: &Path, arguments: &Arguments) -> Result<crate::open::Opened, T
     Ok(opened)
 }
 
-/// Takes a picture of the editor of `slot` of `chain` and writes it to `png`. A closed editor
-/// opens without taking the focus, draws for `wait`, and closes after the picture; an open one is
-/// taken as it is.
-fn on_chain(
-    chain: &mut plughost::Chain,
-    slot: usize,
-    class: Class,
-    png: Png,
-    wait: Duration,
+/// Takes a picture without a persistent handle, for the command or an MCP call.
+pub(crate) fn from_arguments(
+    helper: &Path,
+    arguments: &Arguments,
+    wait: impl FnOnce(Duration),
+    cancelled: impl Fn() -> bool,
 ) -> Result<Taken, ToolError> {
-    let opened = show(chain, slot)?;
+    let png = create(&arguments.out)?;
+    let mut plugin = opened(helper, arguments)?;
+    let opened = show(&mut plugin.chain, plugin.slot)?;
     if opened {
-        let_draw(wait);
+        wait(Duration::from_millis(arguments.wait));
     }
-    take(chain, slot, class, png, opened)
+    take(
+        &mut plugin.chain,
+        plugin.slot,
+        plugin.class.clone(),
+        png,
+        opened,
+        cancelled,
+    )
+}
+
+fn cancelled_picture() -> ToolError {
+    ToolError::message("the screenshot was cancelled".to_owned())
 }
 
 /// Opens the editor of `slot` of `chain`, without taking the focus, when it is closed, and says
@@ -490,7 +500,7 @@ pub(crate) fn show(chain: &mut plughost::Chain, slot: usize) -> Result<bool, Too
 }
 
 /// Gives an editor that opened `wait` to draw.
-pub(crate) fn let_draw(wait: Duration) {
+fn let_draw(wait: Duration) {
     #[expect(
         clippy::disallowed_methods,
         reason = "the editor is given the time asked for to draw; nothing signals that it has"
@@ -506,15 +516,20 @@ pub(crate) fn take(
     class: Class,
     png: Png,
     opened: bool,
+    cancelled: impl Fn() -> bool,
 ) -> Result<Taken, ToolError> {
-    let picture = picture(chain, slot);
+    let picture = if cancelled() {
+        Err(cancelled_picture())
+    } else {
+        picture(chain, slot)
+    };
     if opened {
         // The picture stands without it: an editor that does not close here closes with the chain.
         let _ = chain.close_editor(slot);
     }
     let picture = picture?;
     let path = png.path.display().to_string();
-    png.write(&picture)?;
+    png.write(&picture, cancelled)?;
     Ok(Taken {
         class,
         slot,
@@ -522,4 +537,21 @@ pub(crate) fn take(
         width: picture.width,
         height: picture.height,
     })
+}
+
+#[test]
+fn cancelling_a_picture_keeps_the_previous_file_and_removes_the_partial_one() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("editor.png");
+    fs::write(&path, b"previous").unwrap();
+    let png = create(&path).unwrap();
+    let partial = png.partial.clone();
+    let picture = Picture {
+        width: 1,
+        height: 1,
+        rgba: vec![0, 0, 0, 255],
+    };
+    assert!(png.write(&picture, || true).is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"previous");
+    assert!(!partial.exists());
 }

@@ -492,6 +492,21 @@ fn parsed(written: &[u8]) -> Value {
     serde_json::from_slice(written).unwrap_or(Value::Null)
 }
 
+fn command_line(name: &str, arguments: Vec<String>) -> Result<Cli, ToolError> {
+    let line = ["plughost", name, "--json"]
+        .into_iter()
+        .map(OsString::from)
+        .chain(arguments.into_iter().map(OsString::from));
+    Cli::try_parse_from(line).map_err(|error| arguments_error(&error))
+}
+
+/// Let a newly opened editor draw until the requested time passes or the client cancels.
+fn wait_for_draw(context: &RequestContext<RoleServer>, wait: Duration) {
+    tokio::runtime::Handle::current().block_on(async {
+        let _ = tokio::time::timeout(wait, context.ct.cancelled()).await;
+    });
+}
+
 impl Server {
     fn new(helper: PathBuf) -> Server {
         Server {
@@ -504,13 +519,9 @@ impl Server {
     async fn command(&self, name: &'static str, arguments: Vec<String>) -> CallToolResult {
         let helper = Arc::clone(&self.helper);
         blocking(move || {
-            let line = ["plughost", name, "--json"]
-                .into_iter()
-                .map(OsString::from)
-                .chain(arguments.into_iter().map(OsString::from));
-            let cli = match Cli::try_parse_from(line) {
+            let cli = match command_line(name, arguments) {
                 Ok(cli) => cli,
-                Err(error) => return failure(crate::output_of(name), &arguments_error(&error)),
+                Err(error) => return failure(crate::output_of(name), &error),
             };
             let output = cli.command.json_output();
             let mut written = Vec::new();
@@ -953,6 +964,7 @@ impl Server {
     async fn screenshot(
         &self,
         Parameters(request): Parameters<ScreenshotRequest>,
+        context: RequestContext<RoleServer>,
     ) -> CallToolResult {
         let handle = match handle_of(
             screenshot::OUTPUT,
@@ -961,7 +973,24 @@ impl Server {
             &request.arguments,
         ) {
             Ok(Some(handle)) => handle,
-            Ok(None) => return self.command("screenshot", request.arguments).await,
+            Ok(None) => {
+                let helper = Arc::clone(&self.helper);
+                return blocking(move || {
+                    let taken = command_line("screenshot", request.arguments).and_then(|cli| {
+                        let crate::Command::Screenshot(arguments) = cli.command else {
+                            unreachable!("parsed the screenshot command")
+                        };
+                        screenshot::from_arguments(
+                            &helper,
+                            &arguments,
+                            |wait| wait_for_draw(&context, wait),
+                            || context.ct.is_cancelled(),
+                        )
+                    });
+                    result(screenshot::OUTPUT, taken)
+                })
+                .await;
+            }
             Err(refused) => return refused,
         };
         let slot = request.slot.unwrap_or_default();
@@ -977,11 +1006,16 @@ impl Server {
                 Ok((screenshot::show(&mut session.chain, slot)?, png))
             })?;
             if opened {
-                screenshot::let_draw(Duration::from_millis(request.wait.unwrap_or(WAIT)));
+                wait_for_draw(
+                    &context,
+                    Duration::from_millis(request.wait.unwrap_or(WAIT)),
+                );
             }
             on(shared, handle, |session| {
                 let class = session.slot(slot)?;
-                screenshot::take(&mut session.chain, slot, class, png, opened)
+                screenshot::take(&mut session.chain, slot, class, png, opened, || {
+                    context.ct.is_cancelled()
+                })
             })
         })
         .await
