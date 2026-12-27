@@ -90,6 +90,12 @@ impl HostedPlugin for Plugin {
         Ok(self.restore_legacy_state(bytes)?)
     }
 
+    fn frequency_response(&mut self, frequencies_hz: &[f64]) -> Result<Vec<f64>, Error> {
+        plughost_core::internal::validate_response_frequencies(frequencies_hz)?;
+        let unit = self.shared_unit()?;
+        frequency_response::read(&unit, frequencies_hz)
+    }
+
     /// Reports MIDI output messages that have no MIDI 1.0 event form and output packets that are
     /// not whole or valid, which are not delivered, and the Universal MIDI Packets that reached a
     /// unit in no form.

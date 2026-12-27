@@ -327,6 +327,28 @@ impl Plugin {
         })
     }
 
+    fn curve_display(&self) -> Result<super::meters::PluginDisplay, crate::Error> {
+        self.shared()
+            .extensions()
+            .display
+            .ok_or_else(|| crate::Error::new(crate::errors::Repr::CurvesUnsupported))
+    }
+
+    /// A parameter edit can trigger a main-thread callback to invalidate static curves.
+    /// Serve it before answering a query, even when no editor or idle loop is running.
+    fn serve_curve_changes(&mut self) {
+        if self.shared().has_pending() || self.shared().flush_requested.load(Ordering::Relaxed) {
+            self.flush();
+        }
+        if self
+            .shared()
+            .callback_requested
+            .swap(false, Ordering::Relaxed)
+        {
+            self.instance.call_on_main_thread_callback();
+        }
+    }
+
     /// Stops processing on the audio thread (`stop_processing` is an audio-thread function),
     /// then deactivates on the main thread.
     fn deactivate(&mut self) {
@@ -605,6 +627,7 @@ impl Plugin {
 
 impl Drop for Plugin {
     fn drop(&mut self) {
+        let _ = crate::HostedPlugin::stop_observing_mini_curves(self);
         self.close_editor();
         self.deactivate();
         lock(&self.engine).reactivating = None;

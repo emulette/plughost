@@ -335,6 +335,22 @@ mod tests {
     }
 
     #[test]
+    fn display_readings_keep_signed_values_axis_labels_and_undrawn_points() {
+        let curve = crate::MiniCurve::new(1, vec![0, 1, 65534, 65535], "Hz".into(), "dB".into());
+        for response in [
+            Response::GainAdjustment(-6.0),
+            Response::MiniCurves(vec![curve]),
+            Response::MiniCurvesChanged(true),
+            Response::FrequencyResponse(vec![-6.0, 0.0, 3.0]),
+        ] {
+            let mut wire = Vec::new();
+            write_message(&mut wire, &response).unwrap();
+            let read: Response = MessageReader::new(wire.as_slice()).read().unwrap();
+            assert_eq!(read, response);
+        }
+    }
+
+    #[test]
     fn slot_changes_round_trip_with_and_without_a_state() {
         use crate::plugin::{PluginFormat, PluginId, PluginInfo, PluginKind, PluginRef};
         use crate::state::PluginState;

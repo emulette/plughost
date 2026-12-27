@@ -21,6 +21,68 @@ use crate::hosted::{
 const MAX_AUDIO_CONFIGURATIONS: u32 = 1024;
 
 impl HostedPlugin for Plugin {
+    fn gain_adjustment_db(&mut self) -> Result<f64, Error> {
+        let gain = self
+            .shared()
+            .extensions()
+            .gain
+            .ok_or_else(|| Error::new(crate::errors::Repr::GainMeterUnsupported))?;
+        let engine = Arc::clone(&self.engine);
+        self.audio.run(move || {
+            let mut engine = lock(&engine);
+            let Some(processor) = &mut engine.processor else {
+                // CLAP defines the meter as zero when the plugin is not processing.
+                return Ok(0.0);
+            };
+            let _call = crate::float_mode::PluginCall::enter();
+            in_audio_context(|| gain.read(processor.plugin_handle()))
+        })
+    }
+
+    fn mini_curves(&mut self, points: u32) -> Result<Vec<plughost_core::MiniCurve>, Error> {
+        plughost_core::internal::validate_curve_points(points)?;
+        let display = self.curve_display()?;
+        self.serve_curve_changes();
+        if !self
+            .instance
+            .access_handler(|main| main.display.observed.get())
+        {
+            display.observe(self.instance.plugin_handle(), true)?;
+            self.instance
+                .access_handler(|main| main.display.observed.set(true));
+        }
+        // Clear before the call so that a callback during rendering stays pending.
+        self.instance
+            .access_handler(|main| main.display.stale.set(false));
+        let result = display.render(self.instance.plugin_handle(), points);
+        if result.is_err() {
+            self.instance
+                .access_handler(|main| main.display.stale.set(true));
+        }
+        result
+    }
+
+    fn mini_curves_changed(&mut self) -> Result<bool, Error> {
+        self.curve_display()?;
+        self.serve_curve_changes();
+        Ok(self
+            .instance
+            .access_handler(|main| main.display.needs_render()))
+    }
+
+    fn stop_observing_mini_curves(&mut self) -> Result<(), Error> {
+        let display = self.curve_display()?;
+        if self
+            .instance
+            .access_handler(|main| main.display.observed.get())
+        {
+            display.observe(self.instance.plugin_handle(), false)?;
+            self.instance
+                .access_handler(|main| main.display.observed.set(false));
+        }
+        Ok(())
+    }
+
     /// The audio ports; a prepared plugin's are those it was prepared with, under the names it
     /// gave them since.
     fn audio_buses(&mut self) -> Result<Vec<plughost_core::AudioBusInfo>, Error> {

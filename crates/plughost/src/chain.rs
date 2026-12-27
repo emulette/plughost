@@ -3,6 +3,7 @@
 mod au_special;
 mod audio;
 pub(crate) mod definition;
+mod meters;
 mod realtime;
 mod recovery;
 mod shared;

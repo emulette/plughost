@@ -199,6 +199,28 @@ impl Host {
                 self.collect_parameter_events();
                 Response::ParameterEvents(self.parameter_events[slot].take())
             }
+            Request::GainAdjustment { slot } => self.with_slot(slot, |plugin| {
+                plugin.gain_adjustment_db().map(Response::GainAdjustment)
+            }),
+            Request::MiniCurves { slot, points } => self.with_slot(slot, |plugin| {
+                plugin.mini_curves(points).map(Response::MiniCurves)
+            }),
+            Request::MiniCurvesChanged { slot } => self.with_slot(slot, |plugin| {
+                plugin
+                    .mini_curves_changed()
+                    .map(Response::MiniCurvesChanged)
+            }),
+            Request::StopObservingMiniCurves { slot } => self.with_slot(slot, |plugin| {
+                plugin.stop_observing_mini_curves().map(|()| Response::Done)
+            }),
+            Request::FrequencyResponse {
+                slot,
+                frequencies_hz,
+            } => self.with_slot(slot, |plugin| {
+                plugin
+                    .frequency_response(&frequencies_hz)
+                    .map(Response::FrequencyResponse)
+            }),
             Request::FactoryPresets { slot } => self.with_slot(slot, |plugin| {
                 plugin.factory_presets().map(Response::FactoryPresets)
             }),

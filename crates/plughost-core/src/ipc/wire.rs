@@ -933,8 +933,20 @@ pub(super) enum InputErrorDef {
         id: u64,
     },
     AuControl,
+    MiniCurvePoints,
+    ResponseFrequencies,
 }
 remote!(InputErrorDef, crate::InputError);
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::MiniCurve")]
+pub(super) struct MiniCurveDef {
+    kind: i32,
+    values: Vec<u16>,
+    x_name: String,
+    y_name: String,
+}
+remote!(MiniCurveDef, crate::MiniCurve);
 
 #[serde_as]
 #[derive(Serialize, Deserialize)]

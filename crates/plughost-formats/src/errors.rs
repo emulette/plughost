@@ -76,6 +76,15 @@ pub struct Error(Repr);
 /// What failed: the shared failures, or a format host's own. Each format's enum stays inside the
 /// crate, so its variants can change without changing the public API.
 pub(crate) enum Repr {
+    GainMeterUnsupported,
+    CurvesUnsupported,
+    FrequencyResponseUnsupported,
+    #[cfg(any(
+        feature = "clap",
+        feature = "vst3",
+        all(target_os = "macos", feature = "au")
+    ))]
+    InvalidReading,
     ContinuousParameter,
     PresetUnsupported,
     AuV2Unsupported,
@@ -103,7 +112,16 @@ impl Error {
     pub fn kind(&self) -> FailureKind {
         match &self.0 {
             Repr::Input(_) => FailureKind::InvalidInput,
-            Repr::UnsupportedFormat(_)
+            #[cfg(any(
+                feature = "clap",
+                feature = "vst3",
+                all(target_os = "macos", feature = "au")
+            ))]
+            Repr::InvalidReading => FailureKind::Processing,
+            Repr::GainMeterUnsupported
+            | Repr::CurvesUnsupported
+            | Repr::FrequencyResponseUnsupported
+            | Repr::UnsupportedFormat(_)
             | Repr::PresetUnsupported
             | Repr::ContinuousParameter
             | Repr::AuV2Unsupported
@@ -191,6 +209,19 @@ impl fmt::Debug for Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0 {
+            Repr::GainMeterUnsupported => f.write_str("the plugin has no gain adjustment meter"),
+            Repr::CurvesUnsupported => f.write_str("the plugin has no mini curve display"),
+            Repr::FrequencyResponseUnsupported => {
+                f.write_str("the plugin has no Audio Unit frequency response property")
+            }
+            #[cfg(any(
+                feature = "clap",
+                feature = "vst3",
+                all(target_os = "macos", feature = "au")
+            ))]
+            Repr::InvalidReading => {
+                f.write_str("the plugin returned an invalid meter or display reading")
+            }
             Repr::ContinuousParameter => {
                 f.write_str("continuous parameters do not expose a discrete choice list")
             }

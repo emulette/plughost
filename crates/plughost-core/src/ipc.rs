@@ -481,6 +481,23 @@ pub enum Request<'a> {
         slot: usize,
         bytes: Cow<'a, [u8]>,
     },
+    GainAdjustment {
+        slot: usize,
+    },
+    MiniCurves {
+        slot: usize,
+        points: u32,
+    },
+    MiniCurvesChanged {
+        slot: usize,
+    },
+    StopObservingMiniCurves {
+        slot: usize,
+    },
+    FrequencyResponse {
+        slot: usize,
+        frequencies_hz: Vec<f64>,
+    },
 }
 
 impl Request<'_> {
@@ -490,6 +507,11 @@ impl Request<'_> {
             Self::AudioBuses { slot }
             | Self::EventPorts { slot }
             | Self::AudioConfigurations { slot }
+            | Self::GainAdjustment { slot }
+            | Self::MiniCurves { slot, .. }
+            | Self::MiniCurvesChanged { slot }
+            | Self::StopObservingMiniCurves { slot }
+            | Self::FrequencyResponse { slot, .. }
             | Self::Bypass { slot }
             | Self::SetBypass { slot, .. }
             | Self::HostBypass { slot }
@@ -679,6 +701,10 @@ pub enum Response {
         #[serde_as(as = "Vec<wire::AuMigrationSourceDef>")] Vec<crate::AuMigrationSource>,
     ),
     AuTranslateAutomation((u32, f32)),
+    GainAdjustment(f64),
+    MiniCurves(#[serde_as(as = "Vec<wire::MiniCurveDef>")] Vec<crate::MiniCurve>),
+    MiniCurvesChanged(bool),
+    FrequencyResponse(Vec<f64>),
 }
 
 impl Response {

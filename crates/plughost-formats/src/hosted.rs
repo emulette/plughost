@@ -89,6 +89,51 @@ mod sealed {
 /// A plugin instance, used on the thread that created it. It is sealed: the format plugins of
 /// this crate implement it.
 pub trait HostedPlugin: sealed::Sealed {
+    /// Reads the plugin's native gain adjustment in dB, negative for gain reduction.
+    /// VST3 uses the PreSonus controller interface and CLAP the audio-thread meter.
+    ///
+    /// # Errors
+    ///
+    /// Fails for an unsupported or non-finite reading.
+    fn gain_adjustment_db(&mut self) -> Result<f64, Error> {
+        Err(Error::new(Repr::GainMeterUnsupported))
+    }
+    /// Begins observing and renders a CLAP mini curve display at the requested width.
+    ///
+    /// # Errors
+    ///
+    /// Fails for an unsupported display, a width outside 1 through
+    /// [`plughost_core::MAX_MINI_CURVE_POINTS`], too many curves or a failed render.
+    fn mini_curves(&mut self, _points: u32) -> Result<Vec<plughost_core::MiniCurve>, Error> {
+        Err(Error::new(Repr::CurvesUnsupported))
+    }
+    /// Whether to render the CLAP mini curves again, including their labels. True on a new
+    /// instance and always for dynamic displays. A successful render clears a static change.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the plugin has no mini curve display.
+    fn mini_curves_changed(&mut self) -> Result<bool, Error> {
+        Err(Error::new(Repr::CurvesUnsupported))
+    }
+    /// Ends observation of a CLAP mini curve display until its next render.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the plugin has no mini curve display.
+    fn stop_observing_mini_curves(&mut self) -> Result<(), Error> {
+        Err(Error::new(Repr::CurvesUnsupported))
+    }
+    /// Reads an Audio Unit v2's native response magnitudes in requested frequency order.
+    ///
+    /// # Errors
+    ///
+    /// Fails for an unsupported property, a failed read, an empty list, more than
+    /// [`plughost_core::MAX_RESPONSE_FREQUENCIES`] bins, or negative or non-finite Hz.
+    fn frequency_response(&mut self, _frequencies_hz: &[f64]) -> Result<Vec<f64>, Error> {
+        Err(Error::new(Repr::FrequencyResponseUnsupported))
+    }
+
     /// Drains the plugin's log messages, where its format has a log callback, and the host's
     /// warnings about events it could not deliver, such as output events without a MIDI 1.0
     /// form.

@@ -26,6 +26,8 @@ mod event_routing;
 mod host;
 #[doc(hidden)]
 pub mod ipc;
+mod meters;
+pub use meters::{MAX_MINI_CURVE_POINTS, MAX_MINI_CURVES, MAX_RESPONSE_FREQUENCIES, MiniCurve};
 mod parameter;
 mod programs;
 pub use programs::{FactoryPreset, FactoryPresetId, MAX_FACTORY_PRESETS, UserPreset};
@@ -72,6 +74,9 @@ pub mod internal {
         Midi1, SYSEX_PACKET_BYTES, ToMidi2, to_midi1, to_note_event, ump_group, ump_words,
     };
     pub use crate::event::{NoteLedger, midi_length, sent_events, validate_event_budget};
+    pub use crate::meters::{
+        AXIS_NAME_BYTES, validate_curve_points, validate_response_frequencies,
+    };
     pub use crate::parameter::{
         changes_fit, validate_choice_page, validate_normalized, validate_parameter_text,
     };

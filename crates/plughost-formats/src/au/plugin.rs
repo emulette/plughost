@@ -4,6 +4,7 @@ mod audio;
 mod bypass;
 mod editor;
 mod events;
+mod frequency_response;
 mod hosted;
 mod invalidation;
 mod midi2;

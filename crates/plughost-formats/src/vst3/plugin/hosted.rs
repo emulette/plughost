@@ -51,6 +51,11 @@ impl Plugin {
 }
 
 impl HostedPlugin for Plugin {
+    fn gain_adjustment_db(&mut self) -> Result<f64, Error> {
+        self.sync_controller();
+        reduction::read(&self.controller)
+    }
+
     /// Reports output events the plugin produced that have no MIDI 1.0 form, the MIDI system
     /// messages it was sent, which VST3 has no event for, the packets it was sent that reached it
     /// in no form, and the live MIDI controllers its MIDI learn had no room for; none is

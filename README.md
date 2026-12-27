@@ -40,6 +40,8 @@ open, render files through a chain of plugins, or serve all of that to an agent 
 - Sidechains, multiple output buses, channel layouts up to 7.1.6 and 9.1.6, and ambisonics up to
   fourth order.
 - Parameters, automation, transport, plugin state, presets and native plugin editors.
+- From Rust, read VST3 and CLAP gain meters, observe CLAP mini curves and their changes,
+  and query Audio Unit v2 frequency responses on plugins that provide them.
 - A plugin scanner that reads metadata without loading plugin code, and caches what it finds.
 
 ## Supported platforms

@@ -271,6 +271,10 @@ pub enum InputError {
     RenderQuality,
     /// An AUv2 control argument is outside its native range or exceeds the control payload limit.
     AuControl,
+    /// A mini curve needs from one through [`crate::MAX_MINI_CURVE_POINTS`] points.
+    MiniCurvePoints,
+    /// The requested Audio Unit frequencies exceed the bin limit, are empty or invalid.
+    ResponseFrequencies,
 }
 
 impl fmt::Display for InputError {
@@ -322,6 +326,8 @@ impl fmt::Display for InputError {
             Self::Transport => f.write_str("transport values must be finite, representable, and describe a valid tempo, meter and loop"),
             Self::HostIdentity => f.write_str("host identity must be NUL-free, with a non-empty name of at most 127 UTF-16 code units"),
             Self::TrackName => f.write_str("a track name must be NUL-free and at most 255 UTF-8 bytes"),
+            Self::MiniCurvePoints => write!(f, "a mini curve needs 1 through {} points", crate::MAX_MINI_CURVE_POINTS),
+            Self::ResponseFrequencies => write!(f, "a response needs 1 through {} finite, non-negative frequencies", crate::MAX_RESPONSE_FREQUENCIES),
             Self::RenderQuality => f.write_str("a render quality must be at most 127"),
             Self::PresetDiscoveryTarget => f.write_str("a preset discovery target needs a non-empty, NUL-free provider \
      ID and, for a file location, an absolute, NUL-free Unicode path, each within the text limit"),

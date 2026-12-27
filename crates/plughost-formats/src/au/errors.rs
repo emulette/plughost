@@ -66,6 +66,7 @@ pub(crate) enum AuError {
         /// The maximum the unit kept.
         accepted: u64,
     },
+    FrequencyResponse(i32),
     SetParameter(i32),
     NotPrepared,
     ProcessingStorage,
@@ -142,6 +143,10 @@ impl fmt::Display for AuError {
                 "the Audio Unit bundle does not have the factory function it names: {name}"
             ),
             AuError::Instantiate(_) => f.write_str("the Audio Unit could not be instantiated"),
+            AuError::FrequencyResponse(status) => write!(
+                f,
+                "the Audio Unit frequency response query failed (OSStatus {status})"
+            ),
             AuError::SetParameter(status) => write!(
                 f,
                 "the Audio Unit rejected the parameter change (OSStatus {status})"
@@ -219,6 +224,7 @@ impl AuError {
     pub(crate) fn native_code(&self) -> Option<i32> {
         match self {
             Self::ControlStatus(status)
+            | Self::FrequencyResponse(status)
             | Self::Render(status)
             | Self::SetParameter(status)
             | Self::StateRefused(status) => Some(*status),
@@ -276,7 +282,9 @@ impl AuError {
             Self::Invalidated => FailureKind::RestartRequired,
             Self::StateMismatch => FailureKind::StateMismatch,
             Self::State | Self::StateRefused(_) => FailureKind::State,
-            Self::Render(_) | Self::RenderOutput => FailureKind::Processing,
+            Self::FrequencyResponse(_) | Self::Render(_) | Self::RenderOutput => {
+                FailureKind::Processing
+            }
         }
     }
 }

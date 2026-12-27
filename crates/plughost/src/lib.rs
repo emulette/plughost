@@ -116,6 +116,9 @@ pub use plughost_core::{
     StatePurpose, Support, TRACK_NAME_BYTES, TimeSignature, TrackColor, TrackInfo, TrackKind,
     Transport, UserPreset,
 };
+pub use plughost_core::{
+    MAX_MINI_CURVE_POINTS, MAX_MINI_CURVES, MAX_RESPONSE_FREQUENCIES, MiniCurve,
+};
 pub use preset_paths::{
     PresetDirectory, PresetFile, PresetSearchError, discover_preset_files,
     standard_preset_directories,

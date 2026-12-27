@@ -283,3 +283,54 @@ fn a_parameter_of_a_replaced_class_maps_to_the_one_the_plugin_names() {
     assert_eq!(chain.compatible_parameter(0, &first, 8).unwrap(), None);
     assert_eq!(chain.compatible_parameter(0, &second, 7).unwrap(), None);
 }
+
+#[test]
+#[ignore = "needs helper and test plugins"]
+fn optional_meter_queries_distinguish_missing_features_and_bad_arguments() {
+    let mut chain = spawn(&[reference(PluginFormat::Vst3), reference(PluginFormat::Clap)]);
+    for slot in 0..2 {
+        for error in [
+            chain.gain_adjustment_db(slot).unwrap_err(),
+            chain.mini_curves(slot, MAX_MINI_CURVE_POINTS).unwrap_err(),
+            chain.mini_curves_changed(slot).unwrap_err(),
+            chain.stop_observing_mini_curves(slot).unwrap_err(),
+            chain
+                .frequency_response(slot, &[0.0; MAX_RESPONSE_FREQUENCIES])
+                .unwrap_err(),
+        ] {
+            assert_eq!(error.kind(), FailureKind::Unsupported);
+        }
+    }
+    for points in [0, MAX_MINI_CURVE_POINTS + 1] {
+        assert!(matches!(
+            chain.mini_curves(0, points),
+            Err(Error::Input {
+                slot: Some(0),
+                error: InputError::MiniCurvePoints
+            })
+        ));
+    }
+    for hz in [
+        &[][..],
+        &[-1.0],
+        &[f64::NAN],
+        &[f64::INFINITY],
+        &[100.0; MAX_RESPONSE_FREQUENCIES + 1],
+    ] {
+        assert!(matches!(
+            chain.frequency_response(0, hz),
+            Err(Error::Input {
+                slot: Some(0),
+                error: InputError::ResponseFrequencies
+            })
+        ));
+    }
+    assert!(matches!(
+        chain.mini_curves_changed(2),
+        Err(Error::Input {
+            slot: Some(2),
+            error: InputError::Slot
+        })
+    ));
+    assert!(!chain.parameters(0).unwrap().is_empty());
+}

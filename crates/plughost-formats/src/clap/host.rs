@@ -50,6 +50,7 @@ use plughost_core::{Diagnostic, DiagnosticSeverity, ParameterEvent, PluginId};
 use super::host_note_ports::HostNotePorts;
 use super::host_thread_pool::{HostThreadPool, PluginThreadPool};
 use super::host_track_info::HostTrackInfo;
+use super::meters::{Display, Gain, HostDisplay, PluginDisplay};
 
 thread_local! {
     /// Set while this thread calls into the plugin's audio processor under the engine lock, which
@@ -77,6 +78,7 @@ impl HostHandlers for Host {
             .register::<HostAmbisonic>()
             .register::<HostAudioPorts>()
             .register::<HostAudioPortsConfig>()
+            .register::<HostDisplay>()
             .register::<HostGui>()
             .register::<HostLatency>()
             .register::<HostTail>()
@@ -106,6 +108,8 @@ pub(super) struct Extensions {
     pub audio_activation: Option<PluginAudioPortsActivation>,
     pub ambisonic: Option<PluginAmbisonic>,
     pub configurable_audio: Option<PluginConfigurableAudioPorts>,
+    pub gain: Option<Gain>,
+    pub display: Option<PluginDisplay>,
     pub gui: Option<PluginGui>,
     pub latency: Option<PluginLatency>,
     pub note_ports: Option<PluginNotePorts>,
@@ -347,6 +351,8 @@ impl<'a> SharedHandler<'a> for Shared {
             audio_activation: instance.get_extension(),
             ambisonic: instance.get_extension(),
             configurable_audio: instance.get_extension(),
+            gain: instance.get_extension(),
+            display: instance.get_extension(),
             gui: instance.get_extension(),
             latency: instance.get_extension(),
             note_ports: instance.get_extension(),
@@ -517,6 +523,7 @@ pub(super) struct Timer {
 
 pub(super) struct MainThread<'a> {
     pub shared: &'a Shared,
+    pub display: Display,
     pub timers: RefCell<Vec<Timer>>,
     next_timer: Cell<u32>,
     /// The descriptors the plugin waits on, each registered once.
@@ -528,6 +535,7 @@ impl<'a> MainThread<'a> {
     pub(super) fn new(shared: &'a Shared) -> MainThread<'a> {
         MainThread {
             shared,
+            display: Display::default(),
             timers: RefCell::new(Vec::new()),
             next_timer: Cell::new(1),
             #[cfg(target_os = "linux")]

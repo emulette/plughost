@@ -4,6 +4,7 @@ mod audio;
 mod hosted;
 mod parameters;
 mod programs;
+mod reduction;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
