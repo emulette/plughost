@@ -204,8 +204,16 @@ mod output_device {
             .collect();
         drop(stream.stop());
         // ALSA's plug-in for PulseAudio may tell a period too much delay in the first call, which the
-        // times give back bit by bit in those that follow.
-        let settled = if cfg!(target_os = "linux") { 16 } else { 0 };
+        // times give back bit by bit in those that follow. On Windows a driver's clock may run ahead as
+        // the stream starts and slow until it is right: a Focusrite interface's was within 5% after
+        // some 40 calls and within about 2% after 100.
+        let settled = if cfg!(target_os = "linux") {
+            16
+        } else if cfg!(windows) {
+            100
+        } else {
+            0
+        };
         for (index, pair) in blocks.windows(2).enumerate() {
             let [
                 (frames, position, _, start, time),
