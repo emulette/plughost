@@ -44,6 +44,11 @@ unsafe impl ExtensionImplementation<Host> for HostParamHovered {
         });
 }
 
+/// Records the parameter the pointer is over, or the invalid ID when it leaves.
+///
+/// # Safety
+///
+/// The plugin must pass its live host and call on the host's main thread.
 unsafe extern "C" fn hovered(host: *const clap_host, id: u32) {
     // SAFETY: the plugin uses its live host on the main thread for this callback.
     unsafe {
