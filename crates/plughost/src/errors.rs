@@ -75,8 +75,7 @@ pub enum Error {
     RemoteSessionEnded,
     /// A remote session's commands back up past what it holds; this one was not sent.
     RemoteBacklog,
-    /// A remote session's channel could not be made, as when the process has no file
-    /// descriptors left.
+    /// A remote session's channel could not be made or its writer thread could not start.
     RemoteChannel(std::io::Error),
 }
 

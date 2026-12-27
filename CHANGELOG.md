@@ -15,6 +15,7 @@ Upgrading from 0.6:
 
 ### Added
 
+- On macOS, `remote::Session::try_sender` reports writer startup failures before sending a command.
 - Audio Unit generators, opt-in per-channel negotiation and native parameter ramps are supported for compatible Audio Units.
 - Plugin contact links, factory preset attributes, wrapping and native Audio Unit parameter details are exposed through Rust and CLI JSON.
 - Sixteen more layout choices include separate ITU 9.1.6 routing and fifth through seventh order ambisonics. Audio Units support 7.0.2 by speaker description.
@@ -51,9 +52,9 @@ Upgrading from 0.6:
 
 ### Fixed
 
+- A failed macOS command writer start returns `RemoteChannel` and leaves the session available for retry.
 - `FixedQuantum` spaces blocks from the first device callback and discards stale input and output across losses and stream restarts.
 - Invalid AU MIDI status bytes are rejected before they can replace a working mapping table.
-- Remote command senders can retry after a writer thread fails to start.
 - Cancelling an MCP open releases the reserved session and its helper, and cancelling a pending screenshot leaves the previous image in place.
 - CLAP releases targeting a note ID alone free the matching held-note reservation across slots.
 - Bus, progress and playback requests from a successful prepare, reset or state restore survive parameter resynchronization.

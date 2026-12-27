@@ -523,7 +523,7 @@ impl RemoteSession {
         }
 
         let remote = chain.remote_session()?;
-        let sender = remote.sender();
+        let sender = remote.try_sender()?;
         let latest = Arc::new(Mutex::new(Latest::default()));
         // Set when a window lies outside the region; the chain's thread grows it to the tile.
         let grow = Arc::new(AtomicBool::new(false));

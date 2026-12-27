@@ -67,25 +67,36 @@ mod session {
     /// writer thread hands them to the helper in order.
     #[derive(Clone, Debug)]
     pub struct Sender {
-        queue: SyncSender<Command>,
+        queue: Result<SyncSender<Command>, io::ErrorKind>,
     }
 
     impl Sender {
+        fn queue(&self) -> Result<&SyncSender<Command>, Error> {
+            self.queue
+                .as_ref()
+                .map_err(|&kind| Error::RemoteChannel(kind.into()))
+        }
+
         /// Queues `command` for the helper. The helper takes commands as they come and runs them
         /// on its main thread; while that thread is held up outside any loop it keeps 1024,
         /// merging moves and dropping the oldest moves and wheel commands first.
         ///
         /// # Errors
         ///
+        /// Fails with [`Error::RemoteChannel`] if the writer could not start. Ask the session
+        /// for a new sender to try again.
+        ///
         /// Fails with [`Error::RemoteBacklog`] when the helper has not taken the commands before
         /// it, and with [`Error::RemoteSessionEnded`] once the writer found the session ended:
         /// the command queued first after the end is accepted and dropped, and the ones after it
         /// fail.
         pub fn send(&self, command: Command) -> Result<(), Error> {
-            self.queue.try_send(command).map_err(|error| match error {
-                TrySendError::Full(_) => Error::RemoteBacklog,
-                TrySendError::Disconnected(_) => Error::RemoteSessionEnded,
-            })
+            self.queue()?
+                .try_send(command)
+                .map_err(|error| match error {
+                    TrySendError::Full(_) => Error::RemoteBacklog,
+                    TrySendError::Disconnected(_) => Error::RemoteSessionEnded,
+                })
         }
     }
 
@@ -133,6 +144,8 @@ mod session {
         }
 
         /// A sender of commands to the helper; its clones send on the same session.
+        /// If the writer cannot start, this sender reports the failure on [`Sender::send`].
+        /// Use [`Self::try_sender`] to handle the failure immediately.
         pub fn sender(&self) -> Sender {
             self.sender_with(|mut writer, commands| {
                 std::thread::Builder::new()
@@ -147,6 +160,18 @@ mod session {
             })
         }
 
+        /// A sender of commands to the helper, sharing the writer with other senders.
+        ///
+        /// # Errors
+        ///
+        /// Fails with [`Error::RemoteChannel`] if the writer thread cannot start. The session
+        /// remains open and a later call retries starting the writer.
+        pub fn try_sender(&self) -> Result<Sender, Error> {
+            let sender = self.sender();
+            sender.queue()?;
+            Ok(sender)
+        }
+
         fn sender_with(
             &self,
             start: impl FnOnce(MessageWriter<Commands>, mpsc::Receiver<Command>) -> io::Result<()>,
@@ -157,10 +182,12 @@ mod session {
             }
             let writer = MessageWriter::new(Commands(Arc::clone(&self.commands)));
             let (queue, commands) = mpsc::sync_channel(BACKLOG);
-            let sender = Sender { queue };
-            // A failed start drops the receiver: this sender reports a disconnected writer,
-            // and the next call can try to start one again.
-            if start(writer, commands).is_ok() {
+            let sender = Sender {
+                queue: start(writer, commands)
+                    .map(|()| queue)
+                    .map_err(|error| error.kind()),
+            };
+            if sender.queue.is_ok() {
                 *shared = Some(sender.clone());
             }
             sender
@@ -220,7 +247,7 @@ mod session {
         use super::*;
 
         #[test]
-        fn a_failed_writer_start_disconnects_only_the_sender_that_asked_for_it() {
+        fn a_failed_writer_start_leaves_the_session_open_for_another_attempt() {
             let (notices, _helper_notices) = pipe().unwrap();
             let (_helper_commands, commands) = pipe().unwrap();
             let session = Session::new(notices, commands);
@@ -228,9 +255,9 @@ mod session {
             let release = || Command::ReleaseAll(crate::remote::EditorId(1));
             assert!(matches!(
                 failed.send(release()),
-                Err(Error::RemoteSessionEnded)
+                Err(Error::RemoteChannel(error)) if error.kind() == io::ErrorKind::WouldBlock
             ));
-            session.sender().send(release()).unwrap();
+            session.try_sender().unwrap().send(release()).unwrap();
         }
 
         #[test]
