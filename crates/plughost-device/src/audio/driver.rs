@@ -72,6 +72,8 @@ pub struct Driver {
     clock: Clock,
     generation: u64,
     position: u64,
+    /// A loss can be reported in a call without frames to deliver.
+    discontinuity: bool,
     counters: Arc<Counters>,
     changes: SyncSender<StreamChange>,
 }
@@ -93,6 +95,7 @@ impl Driver {
             clock: Clock::new(format.sample_rate),
             generation: GENERATIONS.fetch_add(1, Ordering::Relaxed) + 1,
             position: 0,
+            discontinuity: false,
             counters: Arc::clone(&counters),
             changes,
         };
@@ -128,6 +131,7 @@ impl Driver {
         if let Some(frames) = lost {
             self.counters.xruns.fetch_add(1, Ordering::Relaxed);
             self.position = self.position.saturating_add(frames);
+            self.discontinuity = true;
             self.clock.restart();
         }
         let start = self
@@ -161,7 +165,7 @@ impl Driver {
                     position: self.position,
                     start: shift(start, after, rate),
                     sample_rate: rate,
-                    discontinuity: lost.is_some() && first == 0,
+                    discontinuity: std::mem::take(&mut self.discontinuity),
                 },
                 input: (self.input.as_ref())
                     .map(|input| input.input(frames, arrived.after(after, rate))),

@@ -152,6 +152,10 @@ fn a_fixed_quantum_gets_whole_quanta_and_loses_no_frame_whatever_the_device_asks
                     (quantum, position as u64),
                     "{case}"
                 );
+                if index > 0 && (matches!(frames, BufferFrames::Fixed(_)) || position < sizes[0]) {
+                    let before = recorder.blocks[index - 1].start;
+                    assert!(same(seen.start, before + time(quantum as f64)), "{case}");
+                }
                 if let (Some(plays), Some(before)) = (
                     seen.plays,
                     index.checked_sub(1).and_then(|i| recorder.blocks[i].plays),
@@ -317,14 +321,14 @@ fn lost_audio_shows_on_the_next_block_alone_and_moves_its_place() {
     let layer = FixedQuantum::new(128, &device.format(), Recorder::default()).unwrap();
     let stream = start(&device, layer);
     // Nothing comes before a stream's first call to lose.
-    for lost in [Some(64), None, Some(1000), None] {
+    for lost in [Some(64), None, Some(1000), None, Some(u64::MAX)] {
         let call = match lost {
             Some(frames) => VirtualCall::new(256).after_losing(frames),
             None => VirtualCall::new(256),
         };
         device.call(&call, &[]).unwrap();
     }
-    assert_eq!((stream.xruns(), stream.callbacks()), (1, 4));
+    assert_eq!((stream.xruns(), stream.callbacks()), (2, 5));
     let blocks = stream.stop().into_inner().blocks;
     let places: Vec<_> = (blocks.iter())
         .map(|seen| (seen.position, seen.discontinuity))
@@ -339,9 +343,84 @@ fn lost_audio_shows_on_the_next_block_alone_and_moves_its_place() {
             (1512, true),
             (1640, false),
             (1768, false),
-            (1896, false)
+            (1896, false),
+            (u64::MAX, true),
+            (u64::MAX, false)
         ]
     );
+}
+
+#[test]
+fn a_loss_discards_partial_input_and_queued_output() {
+    for (inputs, outputs) in [(1, 0), (0, 1), (1, 1)] {
+        let device = VirtualDevice::new(RATE, BufferFrames::Fixed(64), inputs, outputs).unwrap();
+        let layer = FixedQuantum::new(128, &device.format(), Recorder::default()).unwrap();
+        let delay = layer.latency();
+        let stream = start(&device, layer);
+        let mut played = Vec::new();
+        for first in [0, 64, 128, 256, 320, 384] {
+            let call = if first == 256 {
+                VirtualCall::new(64).after_losing(64)
+            } else {
+                VirtualCall::new(64)
+            };
+            let input: Vec<_> = (first..first + 64).map(sample).collect();
+            let output = device.call(&call, &[&input]).unwrap();
+            if first >= 256 && outputs > 0 {
+                played.extend_from_slice(&output[0]);
+            }
+        }
+        let recorder = stream.stop().into_inner();
+        let lost: Vec<_> = recorder
+            .blocks
+            .iter()
+            .filter(|block| block.discontinuity)
+            .map(|block| block.position)
+            .collect();
+        assert_eq!(lost, [256]);
+        if inputs > 0 {
+            let expected: Vec<_> = (0..128).chain(256..384).map(sample).collect();
+            assert_eq!(recorder.heard, expected);
+        }
+        if outputs > 0 {
+            let expected: Vec<_> = std::iter::repeat_n(0.0, delay)
+                .chain((256..).map(sample))
+                .take(192)
+                .collect();
+            assert_eq!(played, expected);
+        }
+    }
+}
+
+#[test]
+fn a_loss_on_an_empty_call_is_carried_to_the_next_block() {
+    let device = VirtualDevice::new(RATE, BufferFrames::Fixed(64), 0, 1).unwrap();
+    let stream = start(&device, Recorder::default());
+    device.call(&VirtualCall::new(64), &[]).unwrap();
+    device
+        .call(&VirtualCall::new(0).after_losing(10), &[])
+        .unwrap();
+    device.call(&VirtualCall::new(64), &[]).unwrap();
+    device.call(&VirtualCall::new(64), &[]).unwrap();
+    let blocks = stream.stop().blocks;
+    assert_eq!(blocks[1].position, 74);
+    assert!(blocks[1].discontinuity);
+    assert!(!blocks[2].discontinuity);
+}
+
+#[test]
+fn a_restarted_quantum_stream_has_no_audio_from_the_previous_one() {
+    let device = VirtualDevice::new(RATE, BufferFrames::Fixed(64), 1, 1).unwrap();
+    let layer = FixedQuantum::new(128, &device.format(), Recorder::default()).unwrap();
+    let stream = start(&device, layer);
+    play(&device, [64; 2]);
+    let stream = start(&device, stream.stop());
+    let played = play(&device, [64; 2]);
+    let blocks = stream.stop().into_inner().blocks;
+    assert_eq!(blocks[1].position, 0);
+    assert!(!blocks[1].discontinuity);
+    assert_eq!(played[..64], [0.0; 64]);
+    assert_eq!(played[64..], (0..64).map(sample).collect::<Vec<_>>());
 }
 
 #[test]

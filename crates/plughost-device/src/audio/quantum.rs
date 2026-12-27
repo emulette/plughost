@@ -16,6 +16,8 @@ use crate::AudioError;
 ///
 /// One call of the device may run several blocks ([`BufferFrames::quanta`]). Each has its own
 /// times and position, as if it had been called alone, and [`AudioBlock::start`]s a block apart.
+/// A loss of audio or a new stream discards partial input and queued output. The output waits
+/// the same latency again, with silence until it plays the new input.
 pub struct FixedQuantum<C> {
     callback: C,
     quantum: usize,
@@ -27,8 +29,8 @@ pub struct FixedQuantum<C> {
     output: Option<Planes>,
     /// Output the device has not taken yet.
     queue: Option<Queue>,
-    /// The latest frame of a call at which a block ran: how much later than its call a block may be
-    /// due, which is taken off every start so that none is after its call.
+    /// The latest offset at which a block can run, subtracted from every start so that none is
+    /// after its call, even when the first call already runs several blocks.
     latest: usize,
     start: Option<Instant>,
     /// Audio was lost since the last block.
@@ -52,11 +54,18 @@ impl<C: AudioCallback> FixedQuantum<C> {
         }
         // Output runs out by at most the input frames that wait for their block to fill: the most
         // the calls so far can leave over from whole blocks.
-        let latency = match (format.input, format.output, format.frames) {
-            (Some(_), Some(_), BufferFrames::Fixed(frames)) => quantum - common(quantum, frames),
-            (Some(_), Some(_), BufferFrames::UpTo(_)) => quantum - 1,
-            _ => 0,
+        let step = match format.frames {
+            BufferFrames::Fixed(frames) => common(quantum, frames),
+            BufferFrames::UpTo(_) => 1,
         };
+        let latency = if format.input.is_some() && format.output.is_some() {
+            quantum - step
+        } else {
+            0
+        };
+        // With input a block may complete right at the end of a call. Without it, a block
+        // starts strictly before the end and at a multiple of the common step.
+        let latest = format.frames.max() - if format.input.is_some() { 0 } else { step };
         // The queue holds the latency and what one call adds, and twice the latency when a device
         // of fixed calls breaks its word.
         let room = 2 * quantum + quantum + format.frames.max();
@@ -70,7 +79,7 @@ impl<C: AudioCallback> FixedQuantum<C> {
             filled: 0,
             output: (format.output).map(|output| Planes::new(output.channels, quantum)),
             queue: (format.output).map(|output| Queue::new(output.channels, room, latency)),
-            latest: 0,
+            latest,
             start: None,
             discontinuity: false,
         })
@@ -97,28 +106,25 @@ impl<C: AudioCallback> FixedQuantum<C> {
         let start = shift(call.place.start, at as f64 - self.latest as f64, rate);
         let start = self.start.map_or(start, |before| start.max(before));
         self.start = Some(start);
-        let first = call
-            .arrived
-            .map_or(at as f64, |_| at as f64 - quantum as f64);
+        let first = at as i64
+            - if call.arrived.is_some() {
+                quantum as i64
+            } else {
+                0
+            };
         if let Some(output) = &mut self.output {
             output.silence();
         }
         self.callback.process(&mut AudioBlock {
             frames: quantum,
             place: Place {
-                position: (call.place.position + at as u64).saturating_sub(
-                    if call.arrived.is_some() {
-                        quantum as u64
-                    } else {
-                        0
-                    },
-                ),
+                position: call.place.position.saturating_add_signed(first),
                 start,
                 discontinuity: std::mem::take(&mut self.discontinuity),
                 ..call.place
             },
             input: (self.input.as_ref().zip(call.arrived))
-                .map(|(input, arrived)| input.input(quantum, arrived.after(first, rate))),
+                .map(|(input, arrived)| input.input(quantum, arrived.after(first as f64, rate))),
             output: (self.output.as_mut().zip(plays))
                 .map(|(output, plays)| output.output(quantum, plays)),
         });
@@ -182,7 +188,16 @@ impl<C: AudioCallback> AudioCallback for FixedQuantum<C> {
             arrived: block.input.map(|input| input.time()),
             plays: block.output.as_ref().map(AudioOutput::time),
         };
-        self.discontinuity |= block.place.discontinuity;
+        if block.place.discontinuity || block.place.position == 0 {
+            if block.place.position == 0 {
+                self.start = None;
+            }
+            self.discontinuity = self.start.is_some();
+            self.filled = 0;
+            if let Some(queue) = &mut self.queue {
+                queue.restart(self.latency);
+            }
+        }
         if let Some(input) = block.input {
             self.duplex(&call, frames, input);
             if let (Some(queue), Some(output)) = (&mut self.queue, &mut block.output) {
@@ -221,6 +236,15 @@ impl Queue {
             room,
             first: 0,
             length: silent,
+        }
+    }
+
+    /// Leaves only the silence needed before the next block can play.
+    fn restart(&mut self, silent: usize) {
+        self.first = 0;
+        self.length = silent;
+        for channel in 0..self.planes.channels() {
+            self.planes.channel_mut(channel)[..silent].fill(0.0);
         }
     }
 
