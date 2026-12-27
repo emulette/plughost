@@ -13,6 +13,43 @@ use super::*;
 use crate::errors::Error;
 use crate::hosted::{BlockProcessor, EditorRequest, EditorView, HostedPlugin, ResizeRequest};
 
+impl Plugin {
+    fn save(&mut self, kind: StateKind) -> Result<PluginState, Error> {
+        let component = MemoryStream::from_bytes(&[], kind);
+        self.deliver_edits_with_audio()?;
+        let instance = lock(&self.engine).handle()?;
+        // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
+        // across the call.
+        let result = unsafe { instance.component.getState(stream_ptr(&component)) };
+        if component.exceeded() {
+            return Err(Vst3Error::StateTooLarge.into());
+        }
+        if result != kResultOk {
+            return Err(Vst3Error::GetState(result).into());
+        }
+        self.sync_controller();
+        let component = component.take_bytes();
+        let controller =
+            MemoryStream::bounded(kind, plughost_core::MAX_STATE_BYTES - component.len());
+        // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
+        // across the call.
+        let result = unsafe { self.controller.getState(stream_ptr(&controller)) };
+        if controller.exceeded() {
+            return Err(Vst3Error::StateTooLarge.into());
+        }
+        // As on restore, a controller without state of its own may not implement it; it then
+        // has none, which differs from an empty state.
+        let controller = if result == kResultOk {
+            Some(controller.take_bytes())
+        } else if result == kNotImplemented {
+            None
+        } else {
+            return Err(Vst3Error::GetState(result).into());
+        };
+        Ok(PluginState::new(&self.info, component, controller))
+    }
+}
+
 impl HostedPlugin for Plugin {
     /// Reports output events the plugin produced that have no MIDI 1.0 form, the MIDI system
     /// messages it was sent, which VST3 has no event for, the packets it was sent that reached it
@@ -521,39 +558,7 @@ impl HostedPlugin for Plugin {
     /// Saves the component and controller state, after delivering pending edits to the processor
     /// with a process call that carries audio, as some plugins read edits from no other.
     fn save_state(&mut self, purpose: plughost_core::StatePurpose) -> Result<PluginState, Error> {
-        let kind = state_kind(purpose)?;
-        let component = MemoryStream::from_bytes(&[], kind);
-        self.deliver_edits_with_audio()?;
-        let instance = lock(&self.engine).handle()?;
-        // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
-        // across the call.
-        let result = unsafe { instance.component.getState(stream_ptr(&component)) };
-        if component.exceeded() {
-            return Err(Vst3Error::StateTooLarge.into());
-        }
-        if result != kResultOk {
-            return Err(Vst3Error::GetState(result).into());
-        }
-        self.sync_controller();
-        let component = component.take_bytes();
-        let controller =
-            MemoryStream::bounded(kind, plughost_core::MAX_STATE_BYTES - component.len());
-        // SAFETY: a ComPtr keeps the interface alive, and the stream is this host's own, alive
-        // across the call.
-        let result = unsafe { self.controller.getState(stream_ptr(&controller)) };
-        if controller.exceeded() {
-            return Err(Vst3Error::StateTooLarge.into());
-        }
-        // As on restore, a controller without state of its own may not implement it; it then
-        // has none, which differs from an empty state.
-        let controller = if result == kResultOk {
-            Some(controller.take_bytes())
-        } else if result == kNotImplemented {
-            None
-        } else {
-            return Err(Vst3Error::GetState(result).into());
-        };
-        Ok(PluginState::new(&self.info, component, controller))
+        self.save(state_kind(purpose)?)
     }
 
     /// Restores a state saved from this plugin class. Edits not yet delivered are discarded.
