@@ -34,6 +34,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Fixed
 
+- An Audio Unit can change the names of its buses while it plays, including when the AUv2 bridge cached the original names.
 - VST3 output notes in the plugin's reserved ID range keep distinct IDs through their expressions and releases, including overlapping notes on the same key.
 
 - `plughost run --watch` and MCP `play` with `watch` detect more builds that keep the same file size and modification time and wait for missing bytes indicated by a module's header.

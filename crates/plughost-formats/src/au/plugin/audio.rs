@@ -151,6 +151,39 @@ fn arrays(unit: &AUAudioUnit) -> [(AudioDirection, Retained<AUAudioUnitBusArray>
     }
 }
 
+/// The AUv2 bridge caches bus names when the unit is opened. Query the element itself so
+/// that a rename is visible while the instance is running.
+fn element_name(unit: &AUAudioUnit, direction: AudioDirection, index: u32) -> Option<String> {
+    use objc2_audio_toolbox::{AudioUnitGetProperty, kAudioUnitProperty_ElementName};
+    use objc2_core_foundation::{CFRetained, CFString};
+    let bridge = unit.downcast_ref::<AUAudioUnitV2Bridge>()?;
+    let scope = match direction {
+        AudioDirection::Input => kAudioUnitScope_Input,
+        AudioDirection::Output => kAudioUnitScope_Output,
+        _ => return None,
+    };
+    let mut name: *const CFString = std::ptr::null();
+    let mut size = size_of_val(&name) as u32;
+    // SAFETY: the bridge owns its AudioUnit. Both output pointers are live for the call
+    // and the property returns one retained CFString reference on success.
+    let status = unsafe {
+        AudioUnitGetProperty(
+            bridge.audioUnit(),
+            kAudioUnitProperty_ElementName,
+            scope,
+            index,
+            NonNull::from(&mut name).cast(),
+            NonNull::from(&mut size),
+        )
+    };
+    if status != 0 || size as usize != size_of_val(&name) {
+        return None;
+    }
+    let name = NonNull::new(name.cast_mut())?;
+    // SAFETY: the host owns the returned reference.
+    Some(unsafe { CFRetained::from_raw(name) }.to_string())
+}
+
 pub(super) fn buses(
     unit: &AUAudioUnit,
     config: Option<&AudioConfig>,
@@ -179,10 +212,12 @@ pub(super) fn buses(
                 let mut audio_bus_info = AudioBusInfo::new(
                     index as u64,
                     index as u32,
-                    // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-                    unsafe { bus.name() }
-                        .map(|name| super::text(&name))
-                        .unwrap_or_default(),
+                    element_name(unit, direction, index as u32).unwrap_or_else(|| {
+                        // SAFETY: the bus stays alive for the getter.
+                        unsafe { bus.name() }
+                            .map(|name| super::text(&name))
+                            .unwrap_or_default()
+                    }),
                     direction,
                     if index == 0 {
                         AudioBusRole::Main
