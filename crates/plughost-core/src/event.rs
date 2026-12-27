@@ -34,7 +34,9 @@ pub const MAX_BLOCK_EVENTS: usize = 4096;
 /// event records.
 pub const MAX_BLOCK_SYSEX_BYTES: usize = 64 << 10;
 
-/// The largest note ID. IDs are the non-negative 32-bit integers CLAP and VST3 use.
+/// The largest portable note ID. VST3 output IDs in the plugin's reserved negative range
+/// receive a non-negative ID for the lifetime of the note on its bus. A passed-through ID
+/// already in use on that bus is remapped too. The sentinel -1 remains an absent ID.
 pub const MAX_NOTE_ID: u32 = i32::MAX as u32;
 
 /// Checks the combined input count without overflowing while adding untrusted lengths.

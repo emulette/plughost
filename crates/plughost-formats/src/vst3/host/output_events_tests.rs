@@ -108,7 +108,8 @@ fn past_the_budget_new_notes_are_refused_and_releases_keep_their_room() {
     // A refused note's expression has no note to name.
     assert_eq!(add(tuning(9999)), kResultOk);
     assert_eq!(add(note_off(60, 5)), kResultOk);
-    assert!(list.output.claim_as_host().sounding.is_empty());
+    assert!(list.output.claim_as_host().sounding.notes.is_empty());
+    assert!(list.output.claim_as_host().sounding.used.is_empty());
     let mut taken = Events::for_block();
     list.take(&mut taken, 1);
     assert_eq!(taken.len(), MAX_BLOCK_EVENTS / 2 + 1);
@@ -136,15 +137,64 @@ fn an_event_added_while_the_host_takes_the_block_is_refused_without_waiting() {
 }
 
 #[test]
-fn notes_with_ids_from_the_plugins_own_range_take_their_expressions_by_key() {
+fn plugin_note_ids_stay_distinct_on_the_same_key_across_blocks_and_buses() {
     let list = OutputEventList::new().unwrap();
-    let (taken, unconvertible) = block(&list, &[note_on(60, -5000, 0.0), tuning(-5000)]);
-    assert_eq!(unconvertible, 0);
+    let (taken, lost) = block(&list, &[note_on(60, -5000, 0.0), note_on(60, -5001, 0.0)]);
+    assert_eq!(lost, 0);
+    let id = |event: EventData<'_>| match event {
+        EventData::NoteOn(note) => note.id.unwrap(),
+        _ => unreachable!(),
+    };
+    let ids = data(&taken);
+    let (first, second) = (id(ids[0]), id(ids[1]));
+    assert_ne!(first, second);
+    let mut another = note_on(65, -5000, 0.0);
+    another.busIndex = 1;
+    let (taken, lost) = block(
+        &list,
+        &[
+            another,
+            note_on(64, first as i32, 0.0),
+            tuning(-5000),
+            tuning(first as i32),
+        ],
+    );
+    assert_eq!(lost, 0);
+    let notes = data(&taken);
+    let third = id(notes[1]);
+    assert_ne!(third, first);
+    assert_ne!(third, second);
+    assert_eq!(notes[2], five_octaves_up(60, Some(first)));
+    assert_eq!(notes[3], five_octaves_up(64, Some(third)));
+    let (taken, lost) = block(
+        &list,
+        &[
+            note_off(60, -5001),
+            tuning(-5000),
+            note_off(60, -5000),
+            tuning(-5000),
+        ],
+    );
+    assert_eq!(lost, 1);
     assert_eq!(
         data(&taken),
         [
+            EventData::NoteOff(Note::new(0, 60, 0.0).with_id(second)),
+            five_octaves_up(60, Some(first)),
+            EventData::NoteOff(Note::new(0, 60, 0.0).with_id(first)),
+        ]
+    );
+    list.forget_notes();
+    let (taken, lost) = block(
+        &list,
+        &[note_on(64, first as i32, 0.0), note_on(60, -1, 0.0)],
+    );
+    assert_eq!(lost, 0);
+    assert_eq!(
+        data(&taken),
+        [
+            EventData::NoteOn(Note::new(0, 64, 0.5).with_id(first)),
             EventData::NoteOn(Note::new(0, 60, 0.5)),
-            five_octaves_up(60, None)
         ]
     );
 }

@@ -17,17 +17,42 @@ use plughost_core::{
     Event as PortEvent, EventData, Events, ExpressionKind, MAX_BLOCK_EVENTS, MAX_BLOCK_SYSEX_BYTES,
     MAX_NOTE_ID, Note, NoteExpression,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use vst3::Steinberg::Vst::ControllerNumbers_::{
     kAfterTouch, kCtrlPolyPressure, kCtrlProgramChange, kPitchBend,
 };
 use vst3::Steinberg::Vst::DataEvent_::DataTypes_::kMidiSysEx;
 use vst3::Steinberg::Vst::Event_::EventTypes_;
 
-/// Where an output note with an ID plays, by its native ID: its bus, channel and key. A note
-/// expression value names its note by ID alone. IDs in the range VST3 reserves for plugins have no
-/// portable form, so their notes and expressions leave the plugin without one.
-type Sounding = HashMap<i32, (usize, u8, u8)>;
+/// A native id belongs to one bus. Keep the portable id until that note ends so that its
+/// expression, even in a later block, cannot reach another note playing the same key.
+#[derive(Default)]
+struct Sounding {
+    notes: HashMap<(usize, i32), (u8, u8, u32)>,
+    used: HashSet<(usize, u32)>,
+}
+
+impl Sounding {
+    fn portable(&self, bus: usize, id: i32) -> Option<u32> {
+        use vst3::Steinberg::Vst::NoteIDUserRange_::{
+            kNoteIDUserRangeLowerBound, kNoteIDUserRangeUpperBound,
+        };
+        if let Some(&(_, _, mapped)) = self.notes.get(&(bus, id)) {
+            return Some(mapped);
+        }
+        let preferred = if (kNoteIDUserRangeLowerBound..=kNoteIDUserRangeUpperBound).contains(&id) {
+            // Use the high end of the portable space, away from ordinary keyboard note ids.
+            MAX_NOTE_ID - (id - kNoteIDUserRangeLowerBound) as u32
+        } else {
+            u32::try_from(id).ok()?
+        };
+        // A host id passed through by the plugin can occupy the preferred id, or vice versa.
+        // The table holds at most MAX_BLOCK_EVENTS ids, so one of these candidates is free.
+        (0..=self.used.len() as u32)
+            .map(|step| preferred.wrapping_sub(step) & MAX_NOTE_ID)
+            .find(|candidate| !self.used.contains(&(bus, *candidate)))
+    }
+}
 
 struct Output {
     /// One block's room, reserved: adding an event allocates nothing.
@@ -65,8 +90,13 @@ impl OutputEventList {
     pub(crate) fn new() -> Result<Self, Vst3Error> {
         // Room for twice the notes it follows, so that it does not grow on the processing thread
         // after notes come and go.
-        let mut sounding = HashMap::new();
+        let mut sounding = Sounding::default();
         sounding
+            .used
+            .try_reserve(2 * MAX_BLOCK_EVENTS)
+            .map_err(|_| Vst3Error::EventStorage)?;
+        sounding
+            .notes
             .try_reserve(2 * MAX_BLOCK_EVENTS)
             .map_err(|_| Vst3Error::EventStorage)?;
         Ok(Self {
@@ -99,7 +129,8 @@ impl OutputEventList {
     /// Forgets the plugin's notes and pedals, which a reset ended.
     pub(crate) fn forget_notes(&self) {
         let mut output = self.output.claim_as_host();
-        output.sounding.clear();
+        output.sounding.notes.clear();
+        output.sounding.used.clear();
         output.ledger.clear();
     }
     /// Events the blocks' room could not take, since the last call.
@@ -125,17 +156,12 @@ const DATA: u32 = uint32(EventTypes_::kDataEvent);
 const LEGACY_MIDI_CC_OUT: u32 = uint32(EventTypes_::kLegacyMIDICCOutEvent);
 const SYSEX: u32 = uint32(kMidiSysEx);
 
-/// The portable ID of a VST3 note ID; -1 means none.
-fn note_id(id: i32) -> Option<u32> {
-    u32::try_from(id).ok().filter(|id| *id <= MAX_NOTE_ID)
-}
-
-fn note(channel: i16, pitch: i16, velocity: f32, id: i32) -> Option<Note> {
+fn note(channel: i16, pitch: i16, velocity: f32, id: Option<u32>) -> Option<Note> {
     let channel = u8::try_from(channel).ok()?;
     let key = u8::try_from(pitch).ok()?;
     // Plugins compute velocities; one slightly out of range is not a different note.
     let mut note = Note::new(channel, key, f64::from(velocity).clamp(0.0, 1.0));
-    note.id = note_id(id);
+    note.id = id;
     Some(note)
 }
 
@@ -144,11 +170,11 @@ fn expression(
     key: u8,
     kind: ExpressionKind,
     value: f64,
-    id: i32,
+    id: Option<u32>,
 ) -> EventData<'static> {
     let value = value.clamp(*kind.range().start(), *kind.range().end());
     let mut expression = NoteExpression::new(channel, key, kind, value);
-    expression.id = note_id(id);
+    expression.id = id;
     EventData::Expression(expression)
 }
 
@@ -160,6 +186,7 @@ fn convert<'a>(
     sounding: &Sounding,
 ) -> Option<(usize, EventData<'a>, Option<EventData<'a>>)> {
     let port = usize::try_from(event.busIndex).ok()?;
+    let note_id = |id| sounding.portable(port, id);
     let channel_message = |status: u8, channel: i32, first: i32, second: u8| {
         let channel = u8::try_from(channel).ok().filter(|c| *c < 16)?;
         let first = u8::try_from(first).ok().filter(|b| *b < 0x80)?;
@@ -170,12 +197,12 @@ fn convert<'a>(
             // SAFETY: the plugin declared this event a note on, so this union field is the one
             // set.
             let on = unsafe { event.__field0.noteOn };
-            let note = note(on.channel, on.pitch, on.velocity, on.noteId)?;
+            let note = note(on.channel, on.pitch, on.velocity, note_id(on.noteId))?;
             // The tuning of a note on is in cents; one that is not a number is none.
             let tuning = (on.tuning.is_finite() && on.tuning != 0.0).then(|| {
                 let semitones = f64::from(on.tuning) / 100.0;
                 let kind = ExpressionKind::Tuning;
-                expression(note.channel, note.key, kind, semitones, on.noteId)
+                expression(note.channel, note.key, kind, semitones, note_id(on.noteId))
             });
             (EventData::NoteOn(note), tuning)
         }
@@ -183,7 +210,7 @@ fn convert<'a>(
             // SAFETY: the plugin declared this event a note off, so this union field is the one
             // set.
             let off = unsafe { event.__field0.noteOff };
-            let note = note(off.channel, off.pitch, off.velocity, off.noteId)?;
+            let note = note(off.channel, off.pitch, off.velocity, note_id(off.noteId))?;
             (EventData::NoteOff(note), None)
         }
         POLY_PRESSURE => {
@@ -194,19 +221,19 @@ fn convert<'a>(
             let key = u8::try_from(pressure.pitch).ok()?;
             let value = f64::from(pressure.pressure);
             let kind = ExpressionKind::Pressure;
-            (expression(channel, key, kind, value, pressure.noteId), None)
+            (
+                expression(channel, key, kind, value, note_id(pressure.noteId)),
+                None,
+            )
         }
         NOTE_EXPRESSION_VALUE => {
             // SAFETY: the plugin declared this event a note expression value, so this union
             // field is the one set.
             let value = unsafe { event.__field0.noteExpressionValue };
             let kind = note_expression::kind(value.typeId)?;
-            let &(bus, channel, key) = sounding.get(&value.noteId)?;
-            if bus != port {
-                return None;
-            }
+            let &(channel, key, mapped) = sounding.notes.get(&(port, value.noteId))?;
             let plain = note_expression::plain(kind, value.value);
-            (expression(channel, key, kind, plain, value.noteId), None)
+            (expression(channel, key, kind, plain, Some(mapped)), None)
         }
         DATA => {
             // SAFETY: the plugin declared this event a data event, so this union field is the
@@ -277,10 +304,14 @@ fn follow(sounding: &mut Sounding, event: &Event, delivered: Option<&EventData>)
             // SAFETY: the plugin declared this event a note on, so this union field is the one set.
             let id = unsafe { event.__field0.noteOn.noteId };
             if let Some(EventData::NoteOn(note)) = delivered
-                && id != -1
-                && (sounding.len() < MAX_BLOCK_EVENTS || sounding.contains_key(&id))
+                && let Some(mapped) = note.id
+                && (sounding.notes.len() < MAX_BLOCK_EVENTS
+                    || sounding.notes.contains_key(&(port, id)))
             {
-                sounding.insert(id, (port, note.channel, note.key));
+                sounding
+                    .notes
+                    .insert((port, id), (note.channel, note.key, mapped));
+                sounding.used.insert((port, mapped));
             }
         }
         NOTE_OFF => {
@@ -288,11 +319,20 @@ fn follow(sounding: &mut Sounding, event: &Event, delivered: Option<&EventData>)
             // set.
             let off = unsafe { event.__field0.noteOff };
             if off.noteId != -1 {
-                sounding.remove(&off.noteId);
-            } else if !sounding.is_empty() {
-                sounding.retain(|_, &mut (bus, channel, key)| {
-                    (bus, i16::from(channel), i16::from(key)) != (port, off.channel, off.pitch)
-                });
+                if let Some((_, _, mapped)) = sounding.notes.remove(&(port, off.noteId)) {
+                    sounding.used.remove(&(port, mapped));
+                }
+            } else if !sounding.notes.is_empty() {
+                sounding
+                    .notes
+                    .retain(|&(bus, _), &mut (channel, key, mapped)| {
+                        let ends = (bus, i16::from(channel), i16::from(key))
+                            == (port, off.channel, off.pitch);
+                        if ends {
+                            sounding.used.remove(&(bus, mapped));
+                        }
+                        !ends
+                    });
             }
         }
         _ => {}
