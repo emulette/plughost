@@ -178,3 +178,58 @@ fn a_wildcard_release_keeps_its_place_and_only_clears_matching_keys() {
         assert_eq!(ledger.owed(), remaining);
     }
 }
+
+#[test]
+fn a_release_by_id_alone_keeps_its_place_on_the_right_port() {
+    let mut ledger = NoteLedger::new();
+    let mut into = Events::for_block();
+    let on = |id, port| {
+        Event::new(0, EventData::NoteOn(Note::new(1, 60, 0.8).with_id(id))).on_port(port)
+    };
+    let release = |id, channel| {
+        Event::new(
+            0,
+            EventData::NoteOff(Note::new(channel, Note::ANY, 0.0).with_id(id)),
+        )
+    };
+    ledger.record(&on(4, 1));
+    ledger.record(&on(4, 0));
+    ledger.record(&on(5, 0));
+    assert!(!ledger.admit(release(4, 2), &mut into, 3));
+    assert!(ledger.admit(release(4, Note::ANY), &mut into, 3));
+    assert!(!ledger.admit(release(4, Note::ANY), &mut into, 3));
+    assert!(ledger.admit(release(5, 1), &mut into, 3));
+    assert_eq!(ledger.owed(), 1);
+    let mut another = NoteLedger::new();
+    another.record(&midi(0, [0x90, 60, 90]));
+    another.absorb(&mut ledger);
+    assert!(another.admit(release(4, Note::ANY).on_port(1), &mut into, 4));
+    assert_eq!(another.owed(), 1);
+    assert!(ledger.is_empty());
+}
+
+#[test]
+fn old_ids_cannot_release_a_new_note_on_the_same_key() {
+    let mut ledger = NoteLedger::new();
+    let on = |id| Event::new(0, EventData::NoteOn(Note::new(1, 60, 0.8).with_id(id)));
+    let release = |id| {
+        Event::new(
+            0,
+            EventData::Choke(Note::new(Note::ANY, Note::ANY, 0.0).with_id(id)),
+        )
+    };
+    for end in [
+        midi(0, [0xB1, 123, 0]),
+        midi(0, [0x81, 60, 0]),
+        Event::new(0, EventData::NoteOff(Note::new(1, 60, 0.0).with_id(7))),
+        Event::new(0, EventData::Choke(Note::new(1, Note::ANY, 0.0))),
+    ] {
+        ledger.record(&on(7));
+        ledger.record(&end);
+        ledger.record(&on(8));
+        ledger.record(&release(7));
+        assert_eq!(ledger.owed(), 1);
+        ledger.record(&release(8));
+        assert!(ledger.is_empty());
+    }
+}

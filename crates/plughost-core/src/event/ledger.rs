@@ -41,6 +41,16 @@ enum Form {
     Ump,
 }
 
+/// The key of a note a CLAP release may later name by ID alone. The port is the
+/// ledger's index into its table of at most MAX_EVENT_PORTS entries.
+#[derive(Clone, Copy)]
+struct Named {
+    id: u32,
+    port: u8,
+    channel: u8,
+    key: u8,
+}
+
 /// The notes and pedals held on one port.
 struct Port {
     port: usize,
@@ -93,6 +103,8 @@ impl Port {
 /// It follows up to [`MAX_EVENT_PORTS`] ports; events on further ports pass as other events.
 pub struct NoteLedger {
     ports: Vec<Port>,
+    /// Up to a block of IDs. Releases the ledger generates itself remain key-based.
+    named: Vec<Named>,
     used: usize,
     /// Releases owed: held notes and pressed pedals.
     owed: usize,
@@ -119,6 +131,7 @@ impl NoteLedger {
     pub fn new() -> NoteLedger {
         NoteLedger {
             ports: (0..MAX_EVENT_PORTS).map(|_| Port::new()).collect(),
+            named: Vec::with_capacity(MAX_BLOCK_EVENTS),
             used: 0,
             owed: 0,
         }
@@ -145,19 +158,20 @@ impl NoteLedger {
             port.channel_notes = [0; GROUPS * CHANNELS];
             port.port = usize::MAX;
         }
+        self.named.clear();
         self.used = 0;
         self.owed = 0;
     }
 
     /// Follows `event`, which went out.
     pub fn record(&mut self, event: &Event<'_>) {
-        self.apply(event);
+        self.apply(event, self.resolve(event));
     }
 
     /// Follows every event of `events`, which went out.
     pub fn record_all(&mut self, events: &Events) {
         for event in events {
-            self.apply(&event);
+            self.record(&event);
         }
     }
 
@@ -167,7 +181,8 @@ impl NoteLedger {
     /// its place. Returns whether it pushed the event; one beyond the room `into` reserved is
     /// refused alike.
     pub fn admit(&mut self, event: Event<'_>, into: &mut Events, limit: usize) -> bool {
-        let needed = match self.kind(&event) {
+        let change = self.resolve(&event);
+        let needed = match self.kind(event.port, change) {
             Kind::Release => 1,
             Kind::Start => self.owed + 2,
             Kind::Other => self.owed + 1,
@@ -175,7 +190,7 @@ impl NoteLedger {
         if limit.saturating_sub(into.len()) < needed || !into.push_within_capacity(event) {
             return false;
         }
-        self.apply(&event);
+        self.apply(&event, change);
         true
     }
 
@@ -239,7 +254,7 @@ impl NoteLedger {
     /// Takes over what `other` holds on top of what this ledger holds, and empties `other`. A
     /// key's presses beyond 255 are not kept, and ports beyond [`MAX_EVENT_PORTS`] neither.
     pub fn absorb(&mut self, other: &mut NoteLedger) {
-        for from in &other.ports[..other.used] {
+        for (source, from) in other.ports[..other.used].iter().enumerate() {
             let index = match self.port(from.port) {
                 Some(index) => index,
                 None if self.used < self.ports.len() => {
@@ -249,6 +264,17 @@ impl NoteLedger {
                 }
                 None => continue,
             };
+            for note in &other.named {
+                if self.named.len() == MAX_BLOCK_EVENTS {
+                    break;
+                }
+                if usize::from(note.port) == source {
+                    self.named.push(Named {
+                        port: index as u8,
+                        ..*note
+                    });
+                }
+            }
             let into = &mut self.ports[index];
             for (index, &count) in from.counts.iter().enumerate() {
                 let added = count.min(u8::MAX - into.counts[index]);
@@ -277,13 +303,37 @@ impl NoteLedger {
             .position(|held| held.port == port)
     }
 
-    fn kind(&self, event: &Event<'_>) -> Kind {
-        let held = self.port(event.port).map(|index| &self.ports[index]);
+    /// Resolve only a missing key or channel. The event delivered to the plugin
+    /// keeps its original address.
+    fn resolve(&self, event: &Event<'_>) -> Option<Change> {
+        if let EventData::NoteOff(note) | EventData::Choke(note) = event.data
+            && let Some(id) = note.id
+            && event.data.has_wildcard()
+        {
+            let index = self.port(event.port)?;
+            let named = self.named.iter().find(|named| {
+                usize::from(named.port) == index
+                    && named.id == id
+                    && (note.channel == Note::ANY || named.channel == note.channel)
+                    && (note.key == Note::ANY || named.key == note.key)
+            })?;
+            return Some(Change::Off {
+                form: Form::Note,
+                group: 0,
+                channel: named.channel,
+                key: named.key,
+            });
+        }
+        change(event)
+    }
+
+    fn kind(&self, port: usize, change: Option<Change>) -> Kind {
+        let held = self.port(port).map(|index| &self.ports[index]);
         let at = |group: u8, channel: u8| usize::from(group) * CHANNELS + usize::from(channel);
         let pressed = |group: u8, channel: u8, bit: u8| {
             held.is_some_and(|port| port.pedals[at(group, channel)] & bit != 0)
         };
-        match change(event) {
+        match change {
             Some(Change::On { .. }) => Kind::Start,
             Some(Change::Press {
                 group,
@@ -329,8 +379,8 @@ impl NoteLedger {
         }
     }
 
-    fn apply(&mut self, event: &Event<'_>) {
-        let Some(change) = change(event) else {
+    fn apply(&mut self, event: &Event<'_>, change: Option<Change>) {
+        let Some(change) = change else {
             return;
         };
         let index = match self.port(event.port) {
@@ -369,6 +419,17 @@ impl NoteLedger {
                 let count = port.count(form, channel, key);
                 if *count < u8::MAX {
                     *count += 1;
+                    if let EventData::NoteOn(note) = event.data
+                        && let Some(id) = note.id
+                        && self.named.len() < MAX_BLOCK_EVENTS
+                    {
+                        self.named.push(Named {
+                            id,
+                            port: index as u8,
+                            channel,
+                            key,
+                        });
+                    }
                     port.channel_notes[usize::from(channel)] += 1;
                     self.owed += 1;
                 }
@@ -397,6 +458,24 @@ impl NoteLedger {
                     let count = port.count(form, channel, key);
                     if *count > 0 {
                         *count -= 1;
+                        if form == Form::Note {
+                            let id = match event.data {
+                                EventData::NoteOff(note) | EventData::Choke(note) => note.id,
+                                _ => None,
+                            };
+                            let same_key = |named: &Named| {
+                                usize::from(named.port) == index
+                                    && named.channel == channel
+                                    && named.key == key
+                            };
+                            if *count == 0 {
+                                self.named.retain(|named| !same_key(named));
+                            } else if let Some(position) = self.named.iter().position(|named| {
+                                same_key(named) && id.is_none_or(|id| named.id == id)
+                            }) {
+                                self.named.swap_remove(position);
+                            }
+                        }
                         port.channel_notes[usize::from(channel)] -= 1;
                         self.owed -= 1;
                         break;
@@ -426,6 +505,11 @@ impl NoteLedger {
                 }
             }
             Change::Wildcard { channel, key } => {
+                self.named.retain(|named| {
+                    usize::from(named.port) != index
+                        || (channel != Note::ANY && named.channel != channel)
+                        || (key != Note::ANY && named.key != key)
+                });
                 for channel in channels(channel) {
                     if port.channel_notes[channel] == 0 {
                         continue;
@@ -449,6 +533,9 @@ impl NoteLedger {
                 let notes = std::mem::take(&mut port.channel_notes[at(group, channel)]);
                 if notes > 0 {
                     if group == 0 {
+                        self.named.retain(|named| {
+                            usize::from(named.port) != index || named.channel != channel
+                        });
                         for table in [0, CHANNELS * KEYS] {
                             let start = table + usize::from(channel) * KEYS;
                             port.counts[start..start + KEYS].fill(0);
@@ -514,8 +601,6 @@ fn change(event: &Event<'_>) -> Option<Change> {
             channel: note.channel,
             key: note.key,
         }),
-        // A release by ID alone gives a key-based ledger no key to clear. CLAP output
-        // resolves those IDs to their sounding keys before admission.
         EventData::NoteOff(note) | EventData::Choke(note)
             if note.id.is_none() && event.data.has_wildcard() && event.is_valid() =>
         {

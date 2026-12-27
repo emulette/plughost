@@ -43,6 +43,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Fixed
 
+- CLAP releases targeting a note ID alone free the matching held-note reservation across slots.
 - Bus, progress and playback requests from a successful prepare, reset or state restore survive parameter resynchronization.
 - An Audio Unit can change the names of its buses while it plays, including when the AUv2 bridge cached the original names.
 - VST3 output notes in the plugin's reserved ID range keep distinct IDs through their expressions and releases, including overlapping notes on the same key.
