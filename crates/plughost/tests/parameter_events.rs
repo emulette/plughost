@@ -266,6 +266,9 @@ fn vst3_controller_notices_refresh_names_without_changing_live_routing() {
     // The controller-only MIDI input has no native event bus whose name could be queried.
     ports[1].name = "Triggers".into();
     assert_eq!(chain.event_ports(0).unwrap(), ports);
+    // The first block also publishes the output's silence flags.
+    assert_eq!(prepared[1].output_mask, None);
+    prepared[1].output_mask = Some(0);
     prepared[1].name = "Envelope".into();
     assert_eq!(chain.audio_buses(0).unwrap(), prepared);
     chain.set_parameter(0, 7, 0.0).unwrap();

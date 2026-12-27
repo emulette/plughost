@@ -36,6 +36,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Changed
 
+- Bus queries distinguish an unprocessed output from a processed block with no silent channels.
 - Scanner snapshots use schema 7 to retain plugin metadata. An older cache is rebuilt on discovery.
 - The application and helper check the wire revision as well as the package version, so rebuild them together.
 - `plughost run` follows the system's default output device when it changes, and opens a device again that changed its format, on every system; `run --json` gives the rate and sizes of the device as the run ended.
