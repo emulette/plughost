@@ -18,7 +18,7 @@ mod session {
     use std::io::{self, Read, Write};
     use std::os::fd::{AsRawFd, OwnedFd};
     use std::sync::mpsc::{self, SyncSender, TrySendError};
-    use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+    use std::sync::{Arc, Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
     use plughost_core::ipc::{CommandMessage, FrameDecoder, MessageWriter, NoticeMessage};
@@ -60,7 +60,7 @@ mod session {
         /// still held.
         commands: Arc<Mutex<Option<File>>>,
         decoder: FrameDecoder,
-        sender: OnceLock<Sender>,
+        sender: Mutex<Option<Sender>>,
     }
 
     /// Sends commands on a remote session, from any thread, without waiting for the helper. A
@@ -128,26 +128,42 @@ mod session {
                 notices: File::from(notices),
                 commands: Arc::new(Mutex::new(Some(File::from(commands)))),
                 decoder: FrameDecoder::default(),
-                sender: OnceLock::new(),
+                sender: Mutex::new(None),
             }
         }
 
         /// A sender of commands to the helper; its clones send on the same session.
         pub fn sender(&self) -> Sender {
-            self.sender
-                .get_or_init(|| {
-                    let mut writer = MessageWriter::new(Commands(Arc::clone(&self.commands)));
-                    let (queue, commands) = mpsc::sync_channel::<Command>(BACKLOG);
-                    std::thread::spawn(move || {
+            self.sender_with(|mut writer, commands| {
+                std::thread::Builder::new()
+                    .spawn(move || {
                         for command in commands {
                             if writer.write(&CommandMessage(command)).is_err() {
                                 break;
                             }
                         }
-                    });
-                    Sender { queue }
-                })
-                .clone()
+                    })
+                    .map(drop)
+            })
+        }
+
+        fn sender_with(
+            &self,
+            start: impl FnOnce(MessageWriter<Commands>, mpsc::Receiver<Command>) -> io::Result<()>,
+        ) -> Sender {
+            let mut shared = self.sender.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(sender) = shared.as_ref() {
+                return sender.clone();
+            }
+            let writer = MessageWriter::new(Commands(Arc::clone(&self.commands)));
+            let (queue, commands) = mpsc::sync_channel(BACKLOG);
+            let sender = Sender { queue };
+            // A failed start drops the receiver: this sender reports a disconnected writer,
+            // and the next call can try to start one again.
+            if start(writer, commands).is_ok() {
+                *shared = Some(sender.clone());
+            }
+            sender
         }
 
         /// The next notice, waiting up to `timeout` for it; `None` when none came in time.
@@ -202,6 +218,20 @@ mod session {
         use plughost_core::ipc::{MessageWriter, NoticeMessage};
 
         use super::*;
+
+        #[test]
+        fn a_failed_writer_start_disconnects_only_the_sender_that_asked_for_it() {
+            let (notices, _helper_notices) = pipe().unwrap();
+            let (_helper_commands, commands) = pipe().unwrap();
+            let session = Session::new(notices, commands);
+            let failed = session.sender_with(|_, _| Err(io::ErrorKind::WouldBlock.into()));
+            let release = || Command::ReleaseAll(crate::remote::EditorId(1));
+            assert!(matches!(
+                failed.send(release()),
+                Err(Error::RemoteSessionEnded)
+            ));
+            session.sender().send(release()).unwrap();
+        }
 
         #[test]
         fn a_wait_past_any_instant_or_any_poll_takes_the_notice_that_came() {
