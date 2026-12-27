@@ -304,7 +304,8 @@ impl Chain {
     /// ([`Chain::set_mpe`]), track ([`Chain::set_track_info`]) and render quality
     /// ([`Chain::set_render_quality`]), as [`Chain::spawn`] does. Reapplies the CLAP
     /// [project path](Self::set_project_location) and [octave](Self::set_middle_c_octave) by
-    /// slot index, then prepares it with this chain's configuration when this chain has one.
+    /// slot index, and the [AU nickname](Self::au_set_nickname) for the same class at that
+    /// index, then prepares it with this chain's configuration when this chain has one.
     /// Take the slots from [`Chain::snapshot`]. Each holds
     /// the slot's plugin, its state saved with [`plughost_core::StatePurpose::Project`], its
     /// native bypass and its host bypass; for the plugins' initial states, take

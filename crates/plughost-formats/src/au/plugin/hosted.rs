@@ -588,6 +588,11 @@ impl Plugin {
         let engine = lock(&self.engine);
         let unit = engine.unit()?;
         let before = engine.prepared.is_none().then(|| snapshot(unit, purpose));
+        let project = self
+            .restored_unprepared
+            .as_ref()
+            .filter(|_| purpose == plughost_core::StatePurpose::Preset)
+            .and_then(|pending| pending.document(unit));
         // A unit that takes a state only once initialized is given it again after allocation,
         // and a refusal then fails the preparation.
         let deferred = match apply_state(unit, &dictionary, purpose) {
@@ -602,7 +607,7 @@ impl Plugin {
             }
         };
         self.restored_unprepared = before.map(|before| {
-            let mut restored = Restored::new(unit, before, dictionary, purpose);
+            let mut restored = Restored::new(unit, before, dictionary, purpose, project);
             restored.taken &= !deferred;
             restored
         });

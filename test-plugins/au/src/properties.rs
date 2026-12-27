@@ -33,8 +33,8 @@ use crate::{Variant, state as class_info, view};
 
 // Property IDs under names that can be matched on.
 const CLASS_INFO: AudioUnitPropertyID = kAudioUnitProperty_ClassInfo;
-/// The state for a document, which `AUAudioUnit`'s `fullStateForDocument` reads and writes; this
-/// unit keeps no other state there.
+const NICKNAME: AudioUnitPropertyID = objc2_audio_toolbox::kAudioUnitProperty_NickName;
+/// The headless unit restores its latency only from a document.
 const DOCUMENT_CLASS_INFO: AudioUnitPropertyID = kAudioUnitProperty_ClassInfoFromDocument;
 const LAST_RENDER_ERROR: AudioUnitPropertyID = kAudioUnitProperty_LastRenderError;
 const MAKE_CONNECTION: AudioUnitPropertyID = kAudioUnitProperty_MakeConnection;
@@ -92,6 +92,7 @@ fn property_size(
         MIDI_OUTPUT_CALLBACK_INFO if global && midi => size_of::<*const CFArray>(),
         MIDI_OUTPUT_CALLBACK if global && midi => size_of::<MidiOutput>(),
         CLASS_INFO | DOCUMENT_CLASS_INFO if global => size_of::<*const c_void>(),
+        NICKNAME if global && variant == Variant::WithoutView => size_of::<*const CFString>(),
         LAST_RENDER_ERROR if global => size_of::<OsStatus>(),
         MAKE_CONNECTION if input => size_of::<AudioUnitConnection>(),
         SET_RENDER_CALLBACK if input => size_of::<RenderCallback>(),
@@ -125,7 +126,7 @@ fn property_size(
 /// Whether a property can be set; formats and the block size only while uninitialized.
 fn writable(id: AudioUnitPropertyID, initialized: bool) -> bool {
     match id {
-        CLASS_INFO | DOCUMENT_CLASS_INFO | MAKE_CONNECTION | SET_RENDER_CALLBACK
+        CLASS_INFO | DOCUMENT_CLASS_INFO | NICKNAME | MAKE_CONNECTION | SET_RENDER_CALLBACK
         | PRESENT_PRESET | MIDI_OUTPUT_CALLBACK | BYPASS_EFFECT | QUALITY => true,
         SAMPLE_RATE | STREAM_FORMAT | MAXIMUM_FRAMES_PER_SLICE => !initialized,
         _ => false,
@@ -273,6 +274,14 @@ pub(crate) unsafe extern "C-unwind" fn get_property(
     unsafe {
         match id {
             CLASS_INFO | DOCUMENT_CLASS_INFO => put(data, size, class_info::save(&state)),
+            NICKNAME => {
+                let nickname = state.nickname.as_deref().map_or(std::ptr::null(), |name| {
+                    CFRetained::into_raw(CFString::from_str(name))
+                        .as_ptr()
+                        .cast_const()
+                });
+                put(data, size, nickname)
+            }
             // Read once, as the component API has it.
             LAST_RENDER_ERROR => put(data, size, std::mem::take(&mut state.last_render_error)),
             SAMPLE_RATE => put(data, size, format(&state, scope).mSampleRate),
@@ -386,14 +395,25 @@ pub(crate) unsafe extern "C-unwind" fn set_property(
     // SAFETY: the component manager passes the instance `new` made.
     let mut state = unsafe { state(this) };
     let expected = property_size(state.variant, id, scope, element);
+    if id == NICKNAME && expected.is_some() && data.is_null() && size == 0 {
+        state.nickname = None;
+        return 0;
+    }
     if expected.is_some_and(|expected| (size as usize) < expected) {
         return kAudioUnitErr_InvalidProperty;
     }
     // SAFETY: the caller passes `size` readable bytes, at least the property's size.
     unsafe {
         match (id, expected) {
-            (CLASS_INFO | DOCUMENT_CLASS_INFO, Some(_)) => {
-                class_info::restore(state, data.cast::<*const c_void>().read_unaligned())
+            (CLASS_INFO | DOCUMENT_CLASS_INFO, Some(_)) => class_info::restore(
+                state,
+                data.cast::<*const c_void>().read_unaligned(),
+                id == DOCUMENT_CLASS_INFO,
+            ),
+            (NICKNAME, Some(_)) => {
+                let name = data.cast::<*const CFString>().read_unaligned();
+                state.nickname = name.as_ref().map(CFString::to_string);
+                0
             }
             (MAKE_CONNECTION, Some(_)) => {
                 let connection = data.cast::<AudioUnitConnection>().read_unaligned();

@@ -35,6 +35,7 @@ pub(crate) enum Vst3Error {
     FactoryPresetsUnsupported,
     InvalidFactoryPreset,
     FactoryPresetMetadata,
+    FactoryPresetSelection(i32),
     ParameterGroups,
     Input(InputError),
     StatePurposeUnsupported,
@@ -109,6 +110,7 @@ impl fmt::Display for Vst3Error {
             Self::BypassUnsupported => f.write_str("the plugin has no writable native bypass parameter"),
             Self::FactoryPresetsUnsupported => f.write_str("the plugin does not support native factory program selection"),
             Self::InvalidFactoryPreset => f.write_str("the factory program does not belong to this plugin"),
+            Self::FactoryPresetSelection(code) => write!(f, "the plugin refused the factory program (tresult {code})"),
             Self::FactoryPresetMetadata => f.write_str("the plugin returned invalid factory program metadata"),
             Vst3Error::ParameterConversion => f.write_str(PARAMETER_CONVERSION),
             Vst3Error::ParameterResult => f.write_str(PARAMETER_RESULT),
@@ -192,6 +194,7 @@ impl Vst3Error {
             | Self::GetState(code)
             | Self::SetState(code)
             | Self::GetProgramData(code)
+            | Self::FactoryPresetSelection(code)
             | Self::SetProgramData(code)
             | Self::EditorAttach(code) => Some(*code),
             _ => None,
@@ -256,6 +259,7 @@ impl Vst3Error {
             | Self::SetState(_)
             | Self::StateTooLarge
             | Self::GetProgramData(_)
+            | Self::FactoryPresetSelection(_)
             | Self::SetProgramData(_) => FailureKind::State,
             Self::Process(_) => FailureKind::Processing,
             Self::EditorAttach(_) => FailureKind::Editor,

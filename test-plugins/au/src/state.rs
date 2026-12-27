@@ -59,7 +59,17 @@ fn value<'a, T: ConcreteType>(dictionary: &'a CFDictionary, key: &str) -> Option
 
 /// Restores a state from `plist`, refusing one of another component, and tells the present preset
 /// listeners, as `AUBase` does, and the latency listeners when the latency changed.
-pub(crate) fn restore(mut state: MutexGuard<'_, State>, plist: *const c_void) -> OsStatus {
+pub(crate) fn restore(
+    mut state: MutexGuard<'_, State>,
+    plist: *const c_void,
+    document: bool,
+) -> OsStatus {
+    // The headless unit reads state only after allocation. Its latency belongs to the
+    // project, so a preset changes only its gain.
+    let headless = state.variant == crate::Variant::WithoutView;
+    if headless && !state.initialized {
+        return objc2_audio_toolbox::kAudioUnitErr_Uninitialized;
+    }
     // SAFETY: the caller passes a property list, a CF object, or null.
     let Some(dictionary) = (unsafe { plist.cast::<CFType>().as_ref() })
         .and_then(|plist| plist.downcast_ref::<CFDictionary>())
@@ -83,7 +93,11 @@ pub(crate) fn restore(mut state: MutexGuard<'_, State>, plist: *const c_void) ->
         return kAudioUnitErr_InvalidPropertyValue;
     };
     let gain = f32::from_le_bytes([values[0], values[1], values[2], values[3]]);
-    let latency = f32::from_le_bytes([values[4], values[5], values[6], values[7]]);
+    let latency = if headless && !document {
+        state.latency
+    } else {
+        f32::from_le_bytes([values[4], values[5], values[6], values[7]])
+    };
     let Some(name) = value::<CFString>(dictionary, "name").map(CFString::to_string) else {
         return kAudioUnitErr_InvalidPropertyValue;
     };

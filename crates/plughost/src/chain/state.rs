@@ -67,13 +67,15 @@ impl Chain {
             _ => Err(self.protocol_error()),
         }
     }
-    /// Selects on a fresh instance, replacing the whole slot only on success. VST3 needs prepare first.
+    /// Selects on a fresh instance with the slot's project state, as for a preset in
+    /// [`Chain::restore_state`]. A prepared slot adopts the selected program's latency before
+    /// it starts processing. VST3 needs preparation first.
     ///
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have, [`Error::Operation`] when
-    /// the plugin has no such preset or the fresh instance fails, and a
-    /// [helper failure](crate::Chain#helper-failures).
+    /// the plugin has no such preset, refuses the selection, cannot save or apply its state,
+    /// or fails on the fresh instance, and a [helper failure](crate::Chain#helper-failures).
     pub fn select_factory_preset(
         &mut self,
         slot: usize,
@@ -123,8 +125,8 @@ impl Chain {
     /// the active instance with it only when that succeeds; an active instance that cannot save
     /// its state stays. The data reaches the sound when the plugin applies it at once to the
     /// program it has selected, as a plugin may, or through a state saved after it, when the
-    /// plugin keeps its programs' data in its state. [`Chain::select_factory_preset`] loads a
-    /// fresh instance without the slot's state, whose programs hold the plugin's own data.
+    /// plugin keeps its programs' data in its state. In that case, selecting a program with
+    /// [`Chain::select_factory_preset`] keeps those edits.
     ///
     /// # Errors
     ///
@@ -181,13 +183,15 @@ impl Chain {
     pub fn select_user_preset(&mut self, slot: usize, number: i64) -> Result<(), Error> {
         self.accept_restored(Request::SelectUserPreset { slot, number })
     }
-    /// Applies a CLAP discovery location/key on a fresh instance. The caller selects a compatible
+    /// Applies a CLAP discovery location/key on a fresh instance with the slot's project
+    /// state, as for a preset in [`Chain::restore_state`]. The caller selects a compatible
     /// plugin using discovery metadata. Native rejection leaves the active slot unchanged.
     ///
     /// # Errors
     ///
     /// Fails with [`Error::Input`] for a `slot` the chain does not have or a location that is not
-    /// valid, [`Error::Operation`] when the plugin rejects the preset, and a
+    /// valid, [`Error::Operation`] when the plugin rejects the preset or cannot save or apply
+    /// its project state, and a
     /// [helper failure](crate::Chain#helper-failures).
     pub fn load_discovered_preset(
         &mut self,
@@ -215,6 +219,8 @@ impl Chain {
     /// moves its tails and modulation by that frame, and so does a prepared CLAP plugin that
     /// ignored them without audio. Under a running realtime endpoint the next quantum brings them
     /// instead. A CLAP plugin that ignores them has them in its state only once it is prepared.
+    /// An Audio Unit waiting for its first allocation can return its pending project document
+    /// until it has applied that document and any preset loaded after it.
     ///
     /// # Errors
     ///
@@ -237,6 +243,13 @@ impl Chain {
     /// a crash or timeout can still terminate the shared helper. Successful restore clears DSP
     /// history for this slot. An open editor goes on in the same window, which keeps its place
     /// and hidden or minimized state; failures enter diagnostics.
+    ///
+    /// For [`StatePurpose::Preset`](crate::StatePurpose::Preset), the fresh instance first
+    /// takes the slot's project state so the preset can leave project-only settings intact.
+    /// Saving that state delivers pending edits as in [`Chain::save_state`].
+    /// A plugin that does not support saving state starts with its defaults. Any other failure
+    /// to save or restore the project leaves the active slot in place.
+    ///
     /// The slot keeps its native bypass unless the state sets it, as a VST3 or CLAP state holding
     /// a bypass parameter can; the same holds for presets and factory presets. Notes the replaced
     /// instance already sent to later slots are not ended: [`Chain::reset`] ends them.
@@ -385,8 +398,7 @@ impl Chain {
     }
 
     /// Applies native preset bytes read by the caller from `path`. VST3 receives the path.
-    /// The replacement starts with the slot's project state when the plugin supports it,
-    /// so a preset can leave project-only settings alone.
+    /// The replacement uses the slot's project state as in [`Chain::import_preset`].
     ///
     /// # Errors
     ///
@@ -406,7 +418,8 @@ impl Chain {
         })
     }
 
-    /// Validates the native container and class, then uses the same staged replacement as restore_state.
+    /// Validates the native container and class, then applies the preset to the slot's
+    /// project state as in [`Chain::restore_state`].
     ///
     /// # Errors
     ///

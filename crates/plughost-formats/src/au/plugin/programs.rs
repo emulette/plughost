@@ -37,6 +37,10 @@ impl Plugin {
             .prepared
             .is_none()
             .then(|| super::snapshot(unit, plughost_core::StatePurpose::Preset));
+        let project = self
+            .restored_unprepared
+            .as_ref()
+            .and_then(|pending| pending.document(unit));
         // SAFETY: a Retained keeps the unit alive, and the preset is one the unit listed.
         unsafe { unit.setCurrentPreset(Some(preset)) };
         // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
@@ -54,7 +58,7 @@ impl Plugin {
                 // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
                 let state = unsafe { unit.fullState() }.ok_or(AuError::State)?;
                 let purpose = plughost_core::StatePurpose::Preset;
-                Some(super::Restored::new(unit, before, state, purpose))
+                Some(super::Restored::new(unit, before, state, purpose, project))
             }
             None => None,
         };

@@ -64,6 +64,31 @@ fn a_factory_program_is_selected_when_the_controller_refuses_every_write() {
 
 #[test]
 #[ignore = "needs helper and test plugins"]
+fn an_explicit_program_edit_applies_latency_and_a_refusal_keeps_the_live_program() {
+    let mut chain = spawn(&[delay_variant(PluginFormat::Vst3, "semantics")]);
+    prepare(&mut chain);
+    let presets = chain.factory_presets(0).unwrap();
+    assert_eq!(chain.latency(), 480);
+    // The controller enables low latency only on an explicit selection of Quarter.
+    chain.select_factory_preset(0, &presets[1].id).unwrap();
+    assert_eq!(chain.latency(), 120);
+    let samples = block(&mut chain, 512, 1.0);
+    assert_eq!(&samples[..120], &[0.0; 120]);
+    assert_eq!(&samples[120..], &[0.25; 392]);
+    // The same controller refuses Half, leaving Quarter and its audio history intact.
+    assert_eq!(
+        chain
+            .select_factory_preset(0, &presets[2].id)
+            .unwrap_err()
+            .kind(),
+        FailureKind::State
+    );
+    assert_eq!(chain.latency(), 120);
+    assert_eq!(block(&mut chain, 64, 0.0), vec![0.25; 64]);
+}
+
+#[test]
+#[ignore = "needs helper and test plugins"]
 fn a_program_s_data_set_back_after_a_change_gives_its_sound_again() {
     let mut chain = spawn_delay();
     prepare(&mut chain);
@@ -80,6 +105,11 @@ fn a_program_s_data_set_back_after_a_change_gives_its_sound_again() {
     assert_eq!(&block(&mut chain, 512, 1.0)[480..], &[0.75; 32]);
     assert_eq!(chain.program_data(0, unity).unwrap(), 0.75f64.to_le_bytes());
     assert_eq!(chain.program_data(0, half).unwrap(), 0.5f64.to_le_bytes());
+    // Selecting another program leaves the project's edit of Unity in place.
+    chain.select_factory_preset(0, half).unwrap();
+    assert_eq!(&block(&mut chain, 512, 1.0)[480..], &[0.5; 32]);
+    chain.select_factory_preset(0, unity).unwrap();
+    assert_eq!(&block(&mut chain, 512, 1.0)[480..], &[0.75; 32]);
     chain.set_program_data(0, unity, &saved).unwrap();
     assert_eq!(&block(&mut chain, 512, 1.0)[480..], &[1.0; 32]);
     // Refused data leaves the active instance as it was.

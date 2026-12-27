@@ -199,7 +199,8 @@ impl Chain {
         }
     }
 
-    /// Sets the AUv2 nickname (up to 64 KiB UTF-8), or clears it with None.
+    /// Sets the AUv2 nickname (up to 64 KiB UTF-8), or clears it with None. A nickname
+    /// follows its slot across moves and state changes, and recovery of the same plugin class.
     ///
     /// # Errors
     ///
@@ -217,7 +218,9 @@ impl Chain {
                 nickname: nickname.map(str::to_owned),
             },
             self.timeouts.control,
-        )
+        )?;
+        self.slot_contexts[slot].au_nickname = nickname.map(str::to_owned);
+        Ok(())
     }
 
     /// Reads the AUv2 icon location as a URL string without loading the resource.

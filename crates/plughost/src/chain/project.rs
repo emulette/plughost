@@ -102,6 +102,11 @@ impl Chain {
             if let Some(octave) = context.middle_c {
                 chain.set_middle_c_octave(slot, octave)?;
             }
+            if let Some(nickname) = &context.au_nickname
+                && chain.plugins[slot].id() == self.plugins[slot].id()
+            {
+                chain.au_set_nickname(slot, Some(nickname))?;
+            }
         }
         Ok(())
     }

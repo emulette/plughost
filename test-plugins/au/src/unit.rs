@@ -125,6 +125,8 @@ pub(crate) struct State {
     render_notifies: Vec<RenderNotify>,
     /// The name of the present preset, a user preset; the unit has no factory presets.
     pub(crate) preset_name: String,
+    /// The headless unit keeps its host nickname outside its project state.
+    pub(crate) nickname: Option<String>,
     pub(crate) source: Source,
     /// Where the MIDI processor sends its MIDI output.
     pub(crate) midi_output: Option<MidiOutput>,
@@ -226,6 +228,7 @@ pub(crate) fn new(
             listeners: Vec::new(),
             render_notifies: Vec::new(),
             preset_name: UNTITLED.to_owned(),
+            nickname: None,
             source: Source::Silence,
             midi_output: None,
             received: Vec::new(),

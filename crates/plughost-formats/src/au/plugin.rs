@@ -574,7 +574,17 @@ impl Plugin {
             run_loop_for(EDIT_SETTLE);
         }
         let unit = self.shared_unit()?;
-        let state = current_state(&unit, purpose)?;
+        // An active unit awaiting first allocation can still report its defaults. Seed the
+        // next preset with its pending document until the unit can apply it.
+        let document = self
+            .restored_unprepared
+            .as_ref()
+            .filter(|pending| !pending.taken && purpose == plughost_core::StatePurpose::Project)
+            .and_then(|pending| pending.document(&unit));
+        let state = match document {
+            Some(document) => document,
+            None => current_state(&unit, purpose)?,
+        };
         let state = plist::without_nulls(&state);
         let component = plist::encode(&state, NSPropertyListFormat::BinaryFormat_v1_0)?;
         if component.len() > plughost_core::MAX_STATE_BYTES {
@@ -948,7 +958,12 @@ impl Engine {
                 .map_err(|error| AuError::Allocate(describe(&error)))?;
         }
         if let Some((state, purpose)) = state
-            && let Err(error) = apply_state(unit, &state, purpose)
+            && let Err(error) = restored
+                .and_then(|pending| pending.project.as_deref())
+                .map_or(Ok(()), |project| {
+                    apply_state(unit, project, plughost_core::StatePurpose::Project)
+                })
+                .and_then(|()| apply_state(unit, &state, purpose))
         {
             // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             unsafe { unit.deallocateRenderResources() };
@@ -1442,6 +1457,9 @@ fn snapshot(unit: &AUAudioUnit, purpose: plughost_core::StatePurpose) -> Option<
 
 /// A state restored before first allocation.
 struct Restored {
+    /// A preset may omit settings from the preceding document. Keep at most that document
+    /// and the latest preset, even for a unit that takes neither before allocation.
+    project: Option<Retained<State>>,
     state: Retained<State>,
     purpose: plughost_core::StatePurpose,
     /// The unit's own state changed when it was restored.
@@ -1449,15 +1467,32 @@ struct Restored {
 }
 
 impl Restored {
+    /// The document to replay before the next preset, including edits since restoration
+    /// if the unit took it.
+    fn document(&self, unit: &AUAudioUnit) -> Option<Retained<State>> {
+        if self.purpose == plughost_core::StatePurpose::Project {
+            if self.taken
+                && let Some(live) = snapshot(unit, self.purpose)
+            {
+                return Some(live);
+            }
+            Some(self.state.clone())
+        } else {
+            self.project.clone()
+        }
+    }
+
     /// `before` is the unit's state just before `state` was applied.
     fn new(
         unit: &AUAudioUnit,
         before: Option<Retained<State>>,
         state: Retained<State>,
         purpose: plughost_core::StatePurpose,
+        project: Option<Retained<State>>,
     ) -> Self {
         let taken = snapshot(unit, purpose) != before;
         Self {
+            project,
             state,
             purpose,
             taken,

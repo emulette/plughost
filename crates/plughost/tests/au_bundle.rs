@@ -96,3 +96,63 @@ fn a_version_2_unit_without_a_view_has_no_editor() {
     let error = chain.open_editor_without_focus(0).unwrap_err();
     assert_eq!(error.kind(), FailureKind::Unsupported, "{error}");
 }
+
+#[test]
+#[ignore = "needs helper and AU test bundle fixtures"]
+fn a_preset_keeps_the_project_when_the_unit_needs_allocation_to_read_either() {
+    use plughost::StatePurpose;
+    // The headless unit's preset sets its gain, leaving its latency to the project.
+    let plugins = [scanned("plughost-test-au-no-view")];
+    let mut chain = spawn(&plugins);
+    prepare(&mut chain);
+    chain.set_parameter(0, 0, 0.25).unwrap();
+    let bytes = chain.export_preset(0).unwrap();
+    let preset = chain.save_state(0, StatePurpose::Preset).unwrap();
+    let mut check = |apply: &dyn Fn(&mut plughost::Chain) -> Result<(), plughost::Error>| {
+        chain.set_parameter(0, 0, 0.5).unwrap();
+        chain.set_parameter(0, 1, 0.125).unwrap();
+        apply(&mut chain).unwrap();
+        assert_eq!(chain.latency(), 128);
+        assert_eq!(chain.parameter_value(0, 0).unwrap(), Some(0.25));
+    };
+    check(&|chain| chain.import_preset_file(0, std::path::Path::new("Quiet.aupreset"), &bytes));
+    check(&|chain| chain.import_preset(0, &bytes));
+    check(&|chain| chain.restore_state(0, &preset, StatePurpose::Preset));
+
+    // Even the active instance can be waiting for its first allocation when the
+    // application loads a project and then chooses a preset.
+    chain.set_parameter(0, 0, 0.5).unwrap();
+    let project = chain.save_state(0, StatePurpose::Project).unwrap();
+    let mut unprepared = spawn(&plugins);
+    unprepared
+        .restore_state(0, &project, StatePurpose::Project)
+        .unwrap();
+    unprepared.import_preset(0, &bytes).unwrap();
+    prepare(&mut unprepared);
+    assert_eq!(unprepared.latency(), 128);
+    assert_eq!(unprepared.parameter_value(0, 0).unwrap(), Some(0.25));
+}
+
+#[test]
+#[ignore = "needs helper and AU test bundle fixtures"]
+fn an_au_nickname_survives_replacement_and_recovery_until_cleared() {
+    let mut chain = spawn(&[scanned("plughost-test-au-no-view")]);
+    prepare(&mut chain);
+    let project = chain
+        .save_state(0, plughost::StatePurpose::Project)
+        .unwrap();
+    let nickname = Some("Lead 보컬");
+    chain.au_set_nickname(0, nickname).unwrap();
+    chain
+        .restore_state(0, &project, plughost::StatePurpose::Project)
+        .unwrap();
+    assert_eq!(chain.au_nickname(0).unwrap().as_deref(), nickname);
+    let slots = chain.snapshot().unwrap().slots;
+    let mut recovered = chain.recover(&slots).unwrap();
+    assert_eq!(recovered.au_nickname(0).unwrap().as_deref(), nickname);
+    recovered.au_set_nickname(0, None).unwrap();
+    recovered
+        .restore_state(0, &project, plughost::StatePurpose::Project)
+        .unwrap();
+    assert_eq!(recovered.au_nickname(0).unwrap(), None);
+}

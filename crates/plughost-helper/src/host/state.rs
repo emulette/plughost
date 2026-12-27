@@ -9,9 +9,17 @@ use crate::process::events::EventLines;
 use crate::process::{Replace, Retime};
 use plughost_core::{AudioBusInfo, PluginId, PluginInfo, PluginState, SampleFormat};
 
+/// Presets may omit project-only settings. A program change also needs an active processor
+/// to flush its native program parameter.
+enum Load {
+    State,
+    Preset,
+    Program,
+}
+
 impl Host {
     pub(super) fn au_restore_legacy_state(&mut self, slot: usize, bytes: &[u8]) -> Response {
-        self.replace_candidate(slot, false, |candidate| {
+        self.replace_candidate(slot, Load::State, |candidate| {
             candidate.au_restore_legacy_state(bytes)
         })
     }
@@ -32,21 +40,9 @@ impl Host {
         }
         // The identity is the loaded plugin's: a preset holds none but its class ID.
         let state = PluginState::new(info, preset.component, preset.controller);
-        let Some(path) = path else {
-            return self.restore_state(slot, &state, plughost_core::StatePurpose::Preset);
-        };
-        // Seed the replacement with the session before loading the preset. This preserves
-        // project-only settings and lets an AU distinguish ClassInfo following a document.
-        let project = match self.slots[slot].save_state(StatePurpose::Project) {
-            Ok(saved) => Some(saved),
-            Err(error) if error.failure().kind == FailureKind::Unsupported => None,
-            Err(error) => return failed(slot, &error),
-        };
-        self.replace_candidate(slot, false, |candidate| {
-            if let Some(project) = &project {
-                candidate.restore_state(project, StatePurpose::Project)?;
-            }
-            candidate.restore_file_preset(&state, path)
+        self.replace_candidate(slot, Load::Preset, |candidate| match path {
+            Some(path) => candidate.restore_file_preset(&state, path),
+            None => candidate.restore_state(&state, StatePurpose::Preset),
         })
     }
 
@@ -59,7 +55,11 @@ impl Host {
         if !same_class(self.slots[slot].info(), state) {
             return mismatch(slot);
         }
-        self.replace_candidate(slot, false, |candidate| {
+        let load = match purpose {
+            StatePurpose::Preset => Load::Preset,
+            _ => Load::State,
+        };
+        self.replace_candidate(slot, load, |candidate| {
             candidate.restore_state(state, purpose)
         })
     }
@@ -69,7 +69,7 @@ impl Host {
         slot: usize,
         preset: &plughost_core::FactoryPresetId,
     ) -> Response {
-        self.replace_candidate(slot, true, |candidate| {
+        self.replace_candidate(slot, Load::Program, |candidate| {
             candidate.select_factory_preset(preset)
         })
     }
@@ -84,7 +84,9 @@ impl Host {
                 "only an Audio Unit keeps user presets of its own",
             );
         }
-        self.replace_candidate(slot, true, |candidate| candidate.select_user_preset(number))
+        self.replace_candidate(slot, Load::Program, |candidate| {
+            candidate.select_user_preset(number)
+        })
     }
 
     /// Reads a program's data on a fresh instance restored from the active one's project state:
@@ -136,7 +138,7 @@ impl Host {
             Ok(state) => state,
             Err(error) => return failed(slot, &error),
         };
-        self.replace_candidate(slot, false, |candidate| {
+        self.replace_candidate(slot, Load::State, |candidate| {
             candidate.restore_state(&state, plughost_core::StatePurpose::Project)?;
             candidate.set_program_data(program, data)
         })
@@ -174,7 +176,7 @@ impl Host {
         location: &plughost_core::PresetLocation,
         load_key: Option<&str>,
     ) -> Response {
-        self.replace_candidate(slot, false, |candidate| {
+        self.replace_candidate(slot, Load::Preset, |candidate| {
             candidate.load_discovered_preset(location, load_key)
         })
     }
@@ -225,7 +227,7 @@ impl Host {
             // goes, by a fresh instance or else by leaving the chain unprepared.
             crate::record_failure(&self.diagnostics, Some(slot), failure);
             let replaced = match &state {
-                Some(state) => self.replace_candidate(slot, false, |candidate| {
+                Some(state) => self.replace_candidate(slot, Load::State, |candidate| {
                     candidate.restore_state(state, plughost_core::StatePurpose::Project)
                 }),
                 None => response,
@@ -236,21 +238,31 @@ impl Host {
             return replaced;
         }
         match saved {
-            Ok(state) => self.replace_candidate(slot, false, |candidate| {
+            Ok(state) => self.replace_candidate(slot, Load::State, |candidate| {
                 candidate.restore_state(&state, plughost_core::StatePurpose::Project)
             }),
             Err(error) => failed(slot, &error),
         }
     }
 
-    /// Factory program changes need an active processor for the native parameter flush. State
-    /// and discovered presets are applied before activation. Neither path prepares twice.
+    /// Seed preset changes with the project before activation, so even a program selected
+    /// after activation sees the project's settings. Keep the live instance on any failure.
     fn replace_candidate(
         &mut self,
         slot: usize,
-        prepare_first: bool,
+        load: Load,
         change: impl FnOnce(&mut dyn HostedPlugin) -> Result<(), Error>,
     ) -> Response {
+        let project = match load {
+            Load::State => None,
+            Load::Program | Load::Preset => {
+                match self.slots[slot].save_state(StatePurpose::Project) {
+                    Ok(state) => Some(state),
+                    Err(error) if error.failure().kind == FailureKind::Unsupported => None,
+                    Err(error) => return failed(slot, &error),
+                }
+            }
+        };
         let mut candidate = match self.reload_slot(slot) {
             Ok(candidate) => candidate,
             Err(error) => return failed(slot, &error),
@@ -271,13 +283,25 @@ impl Host {
             Some(config) => candidate.prepare_audio(config).map(Some),
             None => Ok(None),
         };
-        let changed = if prepare_first {
-            prepare(candidate.as_mut())
-                .and_then(|report| change(candidate.as_mut()).map(|()| report))
-        } else {
-            change(candidate.as_mut()).and_then(|()| prepare(candidate.as_mut()))
+        let apply = |candidate: &mut dyn HostedPlugin| {
+            if let Some(project) = &project {
+                candidate.restore_state(project, StatePurpose::Project)?;
+            }
+            if matches!(load, Load::Program) {
+                let report = prepare(candidate)?;
+                change(candidate)?;
+                // VST3 and AU keep the latency they were prepared with until reset. Align
+                // the staged instance before publishing its first block to the chain.
+                if report.is_some() && candidate.timing()?.latency_changed {
+                    candidate.reset()?;
+                }
+                Ok(report)
+            } else {
+                change(candidate)?;
+                prepare(candidate)
+            }
         };
-        let report = match changed {
+        let report = match apply(candidate.as_mut()) {
             Ok(report) => report,
             Err(error) => {
                 return self.reject_candidate(

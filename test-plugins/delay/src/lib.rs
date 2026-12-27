@@ -217,6 +217,8 @@ struct Delay<L: Learn = NoLearn> {
     /// Controller values, normalized, indexed by parameter ID.
     values: Mutex<[ParamValue; PARAMETERS.len()]>,
     handler: Mutex<Option<ComPtr<IComponentHandler>>>,
+    /// The `semantics` controller distinguishes a program selection from a state update.
+    editing_program: AtomicBool,
     /// The main buses' arrangement: stereo, or 6.0 after a six-channel proposal.
     arrangement: Mutex<SpeakerArrangement>,
     /// The delay since the plugin last activated, and the frames processed so far; the
@@ -275,6 +277,7 @@ impl<L: Learn> Delay<L> {
             tail: Mutex::new(0),
             values: Mutex::new(PARAMETERS.map(|(_, _, default, _)| default)),
             handler: Mutex::new(None),
+            editing_program: AtomicBool::new(false),
             arrangement: Mutex::new(SpeakerArr::kStereo),
             latency: Mutex::new((LATENCY, 0)),
             unflushed: AtomicU32::new(0),
@@ -469,7 +472,29 @@ impl Class for Delay {
         vst3::Steinberg::Vst::IParameterFunctionName,
         vst3::Steinberg::Vst::ChannelContext::IInfoListener,
         vst3::Steinberg::Vst::IRemapParamID,
+        vst3::Steinberg::Vst::IEditControllerHostEditing,
     );
+}
+
+impl<L: Learn> vst3::Steinberg::Vst::IEditControllerHostEditingTrait for Delay<L> {
+    /// # Safety
+    /// Called on the controller's owner thread through its live VST3 interface.
+    unsafe fn beginEditFromHost(&self, id: ParamID) -> tresult {
+        if variant() != Variant::Semantics || id != PROGRAM {
+            return kResultFalse;
+        }
+        self.editing_program.store(true, Ordering::Relaxed);
+        kResultOk
+    }
+
+    /// # Safety
+    /// Called on the controller's owner thread after a successful `beginEditFromHost`.
+    unsafe fn endEditFromHost(&self, id: ParamID) -> tresult {
+        if id != PROGRAM || !self.editing_program.swap(false, Ordering::Relaxed) {
+            return kResultFalse;
+        }
+        kResultOk
+    }
 }
 
 impl<L: Learn> IPluginBaseTrait for Delay<L> {
@@ -984,7 +1009,8 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
             }
             return kResultFalse;
         }
-        if variant() == Variant::RefuseWrites {
+        let program_edit = id == PROGRAM && self.editing_program.load(Ordering::Relaxed);
+        if variant() == Variant::RefuseWrites || (program_edit && value == 1.0) {
             return kResultFalse;
         }
         let changed = {
@@ -996,6 +1022,9 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
             *slot = value;
             if id == PROGRAM {
                 values[GAIN as usize] = self.program_gain(value);
+                if program_edit {
+                    values[LOW_LATENCY_MODE as usize] = f64::from(value == 0.5);
+                }
             }
             changed
         };
@@ -1069,7 +1098,7 @@ impl<L: Learn> IEditControllerTrait for Delay<L> {
             // SAFETY: `handler` is the live handler the host set.
             unsafe { handler.restartComponent(flags) };
         }
-        if id == LOW_LATENCY_MODE
+        if (id == LOW_LATENCY_MODE || program_edit)
             && changed
             && let Some(handler) = &handler
         {

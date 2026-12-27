@@ -497,11 +497,13 @@ impl Host {
             Request::AuNickname { slot } => self.with_slot(slot, |plugin| {
                 plugin.au_nickname().map(Response::AuNickname)
             }),
-            Request::AuSetNickname { slot, nickname } => self.with_slot(slot, |plugin| {
-                plugin
-                    .au_set_nickname(nickname.as_deref())
-                    .map(|()| Response::Done)
-            }),
+            Request::AuSetNickname { slot, nickname } => {
+                if let Err(error) = self.slots[slot].au_set_nickname(nickname.as_deref()) {
+                    return rejected_or_failed(slot, &error);
+                }
+                self.slot_contexts[slot].au_nickname = nickname;
+                Response::Done
+            }
             Request::AuIconUrl { slot } => {
                 self.with_slot(slot, |plugin| plugin.au_icon_url().map(Response::AuIconUrl))
             }
@@ -855,7 +857,7 @@ impl Host {
     }
 
     /// Reapply the slot's context before restoring a state or preparing a fresh instance.
-    /// Newly inserted and explicitly replaced slots start without a path or octave.
+    /// Newly inserted and explicitly replaced slots start without a path, octave or nickname.
     fn reload_slot(&self, slot: usize) -> Result<Box<dyn HostedPlugin>, Error> {
         let mut plugin = self.load_slot(slot, &self.references[slot], &self.identity)?;
         let context = &self.slot_contexts[slot];
@@ -864,6 +866,9 @@ impl Host {
         }
         if let Some(octave) = context.middle_c {
             plugin.set_middle_c_octave(octave);
+        }
+        if let Some(nickname) = &context.au_nickname {
+            plugin.au_set_nickname(Some(nickname))?;
         }
         Ok(plugin)
     }

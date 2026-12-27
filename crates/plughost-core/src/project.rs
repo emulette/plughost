@@ -113,6 +113,8 @@ pub struct SlotContext {
     pub location: Option<Vec<ProjectElement>>,
     /// The octave number of middle C given by the application.
     pub middle_c: Option<i8>,
+    /// The nickname the application assigned to this Audio Unit.
+    pub au_nickname: Option<String>,
 }
 
 #[cfg(test)]

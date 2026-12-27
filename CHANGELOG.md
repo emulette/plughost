@@ -54,6 +54,9 @@ Upgrading from 0.6:
 
 ### Fixed
 
+- A VST3 controller that accepts a host editing gesture and then rejects the factory program returns a state error.
+- A host-assigned AU nickname survives state replacement and recovery of the same class in that slot.
+- Applying a preset preserves project-only settings and edited program data when the plugin supports project state. A factory or user preset with new latency takes effect on the first processed block.
 - A fixed device callback size remains the `run` report’s `quantum`, and the reopen deadline accounts for time spent in previous attempts.
 - CLI and MCP reloads keep last-minute edits and bypass changes, reject stale builds and failed state captures, and refresh VST3 replacement metadata.
 - Live playback releases MIDI notes on stop and device loss, and replay starts its source without stale notes.

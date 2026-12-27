@@ -4,8 +4,8 @@ use plughost_core::{
     InputError, MAX_STATE_BYTES, Support,
 };
 use vst3::Steinberg::Vst::{
-    IComponentHandlerTrait, IEditControllerTrait, IProgramListDataTrait, IUnitInfo, IUnitInfoTrait,
-    MediaTypes_, String128,
+    IComponentHandlerTrait, IEditControllerHostEditing, IEditControllerHostEditingTrait,
+    IEditControllerTrait, IProgramListDataTrait, IUnitInfo, IUnitInfoTrait, MediaTypes_, String128,
 };
 use vst3::Steinberg::kResultOk;
 
@@ -297,12 +297,26 @@ impl HostedPlugin for Plugin {
         }
         let id = parameters.native_id(index);
         self.handler.take_pending();
-        // As `set_parameter`, the controller's answer is not checked: some plugins refuse every
-        // `setParamNormalized` and take the change only through `performEdit`.
-        // SAFETY: a ComPtr keeps the controller alive, the handler is this host's own, and both
-        // calls take plain values.
+        // A host edit tells a controller that this is a program selection even when the
+        // restored program index is unchanged. Without that gesture some controllers refuse
+        // every write and take the program only through the processor's parameter queue.
+        let flags = parameters.info(index).flags;
+        let editing = if flags.hidden || flags.automatable {
+            None
+        } else {
+            self.controller.cast::<IEditControllerHostEditing>()
+        };
+        // SAFETY: ComPtrs keep the controller and optional edit interface alive, the handler
+        // is this host's own, and all calls take plain values.
         unsafe {
-            self.controller.setParamNormalized(id, value);
+            let gesture = editing.filter(|host| host.beginEditFromHost(id) == kResultOk);
+            let result = self.controller.setParamNormalized(id, value);
+            if let Some(host) = gesture {
+                host.endEditFromHost(id);
+                if result != kResultOk {
+                    return Err(Vst3Error::FactoryPresetSelection(result).into());
+                }
+            }
             if self.handler.performEdit(id, value) != kResultOk {
                 return Err(Vst3Error::Input(plughost_core::InputError::EventCapacity).into());
             }
