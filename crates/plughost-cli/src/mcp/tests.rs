@@ -107,3 +107,30 @@ async fn a_tool_has_its_handle_to_itself_until_it_ends() {
     let told = result.structured_content.unwrap();
     assert!(told["free"] == true && told["turn"] == true, "{told}");
 }
+
+#[test]
+fn an_open_that_unwinds_returns_its_place() {
+    let sessions = Mutex::new(Sessions::default());
+    let failed = std::panic::catch_unwind(|| {
+        let _ = open(&sessions, || panic!("load failed"), || false);
+    });
+    assert!(failed.is_err());
+    assert_eq!(lock(&sessions).pending, 0);
+}
+
+#[test]
+#[ignore = "needs helper and the test plugins (.ps1 or .sh build scripts)"]
+fn a_cancelled_open_leaves_no_chain_or_reservation() {
+    let sessions = Mutex::new(Sessions::default());
+    assert!(
+        open(
+            &sessions,
+            || Ok(session("plughost-test-delay.clap")),
+            || true
+        )
+        .is_err()
+    );
+    let sessions = lock(&sessions);
+    assert_eq!(sessions.pending, 0);
+    assert!(sessions.open.is_empty());
+}

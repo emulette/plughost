@@ -20,10 +20,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 use clap::Parser;
-use plughost::{ParameterAddress, ParameterSetting, Transport};
+use plughost::{ChainCanceller, ParameterAddress, ParameterSetting, SpawnOptions, Transport};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, Implementation, ServerCapabilities, ServerConfig};
-use rmcp::{ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router};
+use rmcp::service::RequestContext;
+use rmcp::{RoleServer, ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -728,10 +729,36 @@ impl Server {
     #[tool(
         description = "Open a plugin, or a chain definition with `--chain`, and keep it open as a handle; takes the arguments that pick the plugin: the target, `--class`, `--chain`, `--folder` and `--cache`, and `--copy` to open copies of the bundles, for a plugin that is built again meanwhile"
     )]
-    async fn open(&self, Parameters(request): Parameters<CommandArguments>) -> CallToolResult {
+    async fn open(
+        &self,
+        Parameters(request): Parameters<CommandArguments>,
+        context: RequestContext<RoleServer>,
+    ) -> CallToolResult {
         let helper = Arc::clone(&self.helper);
         let sessions = Arc::clone(&self.sessions);
-        blocking(move || result(OUTPUT, open(&helper, &sessions, request.arguments))).await
+        let canceller = ChainCanceller::new();
+        let start = canceller.clone();
+        let cancellation = context.ct;
+        let stopped = cancellation.clone();
+        let loading = blocking(move || {
+            result(
+                OUTPUT,
+                open(
+                    &sessions,
+                    || session(&helper, request.arguments, start),
+                    || stopped.is_cancelled(),
+                ),
+            )
+        });
+        tokio::pin!(loading);
+        tokio::select! {
+            result = &mut loading => result,
+            () = cancellation.cancelled() => {
+                // Ending a helper waits for its process to exit.
+                let _ = tokio::task::spawn_blocking(move || canceller.cancel()).await;
+                loading.await
+            }
+        }
     }
 
     #[tool(description = "Close a handle's chain, after the calls on it that started before")]
@@ -1197,11 +1224,24 @@ fn parse<T: std::str::FromStr<Err = String>>(texts: &[String]) -> Result<Vec<T>,
         .collect()
 }
 
-/// Opens the plugin `arguments` name, prepared, as a new session.
+/// A place held while the helper starts. A worker may unwind before it returns the session.
+struct Pending<'a> {
+    sessions: &'a Mutex<Sessions>,
+    active: bool,
+}
+
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            lock(self.sessions).pending -= 1;
+        }
+    }
+}
+
 fn open(
-    helper: &Path,
     sessions: &Mutex<Sessions>,
-    arguments: Vec<String>,
+    load: impl FnOnce() -> Result<Session, ToolError>,
+    cancelled: impl Fn() -> bool,
 ) -> Result<Opened, ToolError> {
     {
         let mut sessions = lock(sessions);
@@ -1212,13 +1252,23 @@ fn open(
         }
         sessions.pending += 1;
     }
-    let session = session(helper, arguments);
+    let mut pending = Pending {
+        sessions,
+        active: true,
+    };
+    let session = load()?;
+    let slots = session.classes.clone();
     let mut sessions = lock(sessions);
+    // The client never receives a handle for a cancelled request.
+    if cancelled() {
+        return Err(ToolError::message(
+            "opening the chain was cancelled".to_owned(),
+        ));
+    }
     sessions.pending -= 1;
-    let session = session?;
+    pending.active = false;
     sessions.next += 1;
     let handle = sessions.next;
-    let slots = session.classes.clone();
     let shared = Shared {
         turn: Mutex::new(()),
         session: Mutex::new(Some(session)),
@@ -1227,7 +1277,11 @@ fn open(
     Ok(Opened { handle, slots })
 }
 
-fn session(helper: &Path, arguments: Vec<String>) -> Result<Session, ToolError> {
+fn session(
+    helper: &Path,
+    arguments: Vec<String>,
+    canceller: ChainCanceller,
+) -> Result<Session, ToolError> {
     let arguments =
         OpenArguments::try_parse_from(arguments).map_err(|error| arguments_error(&error))?;
     let mut found = arguments.plugin.find(helper, None)?;
@@ -1240,7 +1294,9 @@ fn session(helper: &Path, arguments: Vec<String>) -> Result<Session, ToolError> 
     if let Some(copies) = &copies {
         found = found.with_bundles(&copies.plugins);
     }
-    let mut opened = found.open(helper, None, &[])?;
+    let mut options = SpawnOptions::default();
+    options.canceller = Some(canceller);
+    let mut opened = found.open_with(helper, None, &[], &options)?;
     opened.prepare(open::RATE)?;
     let layout = opened.layout().cloned();
     let mut session = Session::new(
