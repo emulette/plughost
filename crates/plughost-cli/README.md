@@ -45,6 +45,10 @@ commands' output, and that of the MCP session tools other than `params`, which p
 Whitespace and the order of fields are not part of the format: parse the JSON rather than match
 its text.
 
+A plugin class includes `url` for VST3 and CLAP, the VST3 factory's `email`, and the CLAP
+plugin's `manual_url`, `support_url` and `description`. Missing values are empty strings.
+These are unverified strings from the plugin or its bundle.
+
 ## check
 
 ```sh
@@ -566,6 +570,16 @@ state) and `bytes`; `preset` adds `factory`, each with its `name` and `group`, `
 its `name` and the `number` the plugin selects it by, and `selected`, `selected_user`, `imported`,
 `program_loaded`, `program_saved`, `exported` and `state`. They exit with 0 when they did what they were asked and 2
 when they could not.
+
+In `params`, `wrapping` marks a control whose ends meet. It leaves the normalized range for edits
+unchanged. Audio Units can report `expert` and `can-ramp`. Their JSON includes the parameter unit
+code (`native_unit`), option bits (`native_flags`), zero-based position in the overview
+(`overview_index`) and addresses to read again after an edit (`dependents`). Missing values
+are `null` and missing address lists are empty.
+
+In `preset`, a VST3 factory program can also supply `creator`, `description`, `instrument`,
+`style` and `characters`. Instrument and style keep their category paths. Character tags
+are listed separately in the order the plugin gives them.
 
 ## analyze
 

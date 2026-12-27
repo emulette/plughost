@@ -75,6 +75,16 @@ pub(crate) struct Factory {
     pub name: String,
     /// The program list it belongs to; `null` outside one.
     pub group: Option<String>,
+    /// VST3 program creator, if supplied.
+    pub creator: Option<String>,
+    /// VST3 program description, if supplied.
+    pub description: Option<String>,
+    /// Native VST3 instrument category path, if supplied.
+    pub instrument: Option<String>,
+    /// Native VST3 style category path, if supplied.
+    pub style: Option<String>,
+    /// VST3 character tags in program order.
+    pub characters: Vec<String>,
 }
 
 /// A user preset, as the JSON output gives it.
@@ -252,6 +262,11 @@ pub(crate) fn on_chain(
             .map(|preset| Factory {
                 name: preset.name,
                 group: preset.group,
+                creator: preset.creator,
+                description: preset.description,
+                instrument: preset.instrument,
+                style: preset.style,
+                characters: preset.characters,
             })
             .collect(),
         user: users

@@ -109,7 +109,7 @@ pub use plughost_core::{
     PARAMETER_TEXT_BYTES, PRESET_DISCOVERY_TEXT_BYTES, ParameterChange, ParameterChoice,
     ParameterChoicePage, ParameterDetails, ParameterEvent, ParameterEventBatch, ParameterFlags,
     ParameterFunction, ParameterGroup, ParameterInfo, ParameterTitleError, PluginFormat, PluginId,
-    PluginInfo, PluginKind, PluginRef, PluginState, PluginTiming, PresetDiscovery,
+    PluginInfo, PluginKind, PluginMetadata, PluginRef, PluginState, PluginTiming, PresetDiscovery,
     PresetDiscoveryTarget, PresetFileFailure, PresetFileType, PresetFlags, PresetInfo,
     PresetLocation, PresetLocationInfo, PresetMetadata, PresetPluginId, PresetProviderInfo,
     PresetSoundpack, ProcessMode, REMOTE_CONTROLS_PER_PAGE, RemoteControlPage, RenderError,

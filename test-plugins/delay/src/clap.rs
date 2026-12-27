@@ -132,6 +132,10 @@ impl Plugin for TestPlugin {
 impl DefaultPluginFactory for TestPlugin {
     fn get_descriptor() -> PluginDescriptor {
         PluginDescriptor::new(&id(), variant().name())
+            .with_url("https://example.org/delay")
+            .with_manual_url("https://example.org/manual")
+            .with_support_url("https://example.org/support")
+            .with_description("A test delay")
     }
 
     fn new_shared(host: HostSharedHandle<'_>) -> Result<Shared, PluginError> {
@@ -783,7 +787,9 @@ impl PluginMainThreadParams for MainThread<'_> {
             }),
             9..=10 => info.set(&ParamInfo {
                 id: ClapId::new(index),
-                flags: ParamInfoFlags::IS_STEPPED | ParamInfoFlags::IS_AUTOMATABLE,
+                flags: ParamInfoFlags::IS_STEPPED
+                    | ParamInfoFlags::IS_AUTOMATABLE
+                    | ParamInfoFlags::IS_PERIODIC,
                 cookie: Cookie::empty(),
                 name: if index == 9 {
                     b"Tail samples"

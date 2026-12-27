@@ -6,12 +6,23 @@ use plughost_core::{Events, FactoryPresetId};
 fn factory_programs_reach_the_processor_and_survive_immediate_state_save() {
     let _serial = support::serial();
     let mut original = plugin("plughost-test-delay");
+    assert_eq!(original.info().metadata.url, "https://example.org/delay");
+    assert_eq!(original.info().metadata.email, "delay@example.org");
+    assert!(original.parameter_details(9).unwrap().info.flags.wrapping);
+    assert!(!original.parameter_details(0).unwrap().info.flags.wrapping);
     let presets = original.factory_presets().unwrap();
     assert_eq!(
         presets.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
         ["Unity", "Quarter", "Half"]
     );
     assert_eq!(presets[1].group.as_deref(), Some("Factory delay"));
+    assert_eq!(presets[1].creator.as_deref(), Some("Écho"));
+    assert_eq!(presets[1].description.as_deref(), Some("Quarter gain"));
+    assert_eq!(presets[1].instrument.as_deref(), Some("Guitar|Electric"));
+    assert_eq!(presets[1].style.as_deref(), Some("Jazz"));
+    assert_eq!(presets[1].characters, ["Soft", "Warm"]);
+    assert_eq!(presets[2].creator, None);
+    assert!(presets[2].characters.is_empty());
     assert_eq!(
         presets[1].id,
         FactoryPresetId::Vst3 {

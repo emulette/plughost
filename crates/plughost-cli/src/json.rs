@@ -82,6 +82,16 @@ pub(crate) struct Class {
     pub format: &'static str,
     pub name: String,
     pub vendor: String,
+    /// VST3 factory or CLAP plugin URL, empty when unavailable.
+    pub url: String,
+    /// CLAP manual URL, empty when unavailable.
+    pub manual_url: String,
+    /// CLAP support URL, empty when unavailable.
+    pub support_url: String,
+    /// VST3 factory email, empty when unavailable.
+    pub email: String,
+    /// CLAP plugin description, empty when unavailable.
+    pub description: String,
     pub version: String,
     /// `"effect"`, `"instrument"`, `"midi-effect"` (a CLAP `note-effect` without `audio-effect`,
     /// or an Audio Unit MIDI processor, `aumi`) or `"music-effect"` (a CLAP `audio-effect` that
@@ -101,6 +111,11 @@ impl Class {
             format: format_name(plugin.id().format()),
             name: info.name.clone(),
             vendor: info.vendor.clone(),
+            url: info.metadata.url.clone(),
+            manual_url: info.metadata.manual_url.clone(),
+            support_url: info.metadata.support_url.clone(),
+            email: info.metadata.email.clone(),
+            description: info.metadata.description.clone(),
             version: info.version.clone(),
             replaces: info
                 .replaces

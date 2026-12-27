@@ -81,6 +81,14 @@ fn params_lists_the_functions_and_remote_controls_a_plugin_names() {
         "params".as_ref(),
         plugins().join("plughost-test-semantics.vst3").as_os_str(),
     ]);
+    assert_eq!(vst3["class"]["email"], "delay@example.org");
+    assert!(
+        vst3["parameters"][9]["flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|flag| flag == "wrapping")
+    );
     let named: Vec<&Value> = vst3["parameters"]
         .as_array()
         .unwrap()
@@ -95,6 +103,8 @@ fn params_lists_the_functions_and_remote_controls_a_plugin_names() {
         "params".as_ref(),
         plugins().join("plughost-test-semantics.clap").as_os_str(),
     ]);
+    assert_eq!(clap["class"]["manual_url"], "https://example.org/manual");
+    assert_eq!(clap["class"]["support_url"], "https://example.org/support");
     assert_eq!(
         clap["remote_controls"][1],
         serde_json::json!({
@@ -105,6 +115,19 @@ fn params_lists_the_functions_and_remote_controls_a_plugin_names() {
             "for_preset": false,
         })
     );
+
+    #[cfg(target_os = "macos")]
+    {
+        let au = plughost(&[
+            "params".as_ref(),
+            plugins().join("plughost-test-au.component").as_os_str(),
+            "--get".as_ref(),
+            "Gain".as_ref(),
+        ]);
+        let gain = &au["parameters"][0];
+        assert!(gain["native_unit"].is_u64());
+        assert!(gain["native_flags"].is_u64());
+    }
 }
 
 #[test]
@@ -282,6 +305,11 @@ fn a_factory_preset_exported_and_imported_again_gives_the_state_its_values() {
         .map(|preset| preset["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, ["Unity", "Quarter", "Half"]);
+    assert_eq!(exported["factory"][1]["creator"], "Écho");
+    assert_eq!(
+        exported["factory"][1]["characters"],
+        serde_json::json!(["Soft", "Warm"])
+    );
 
     plughost(&[
         "preset".as_ref(),

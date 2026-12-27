@@ -93,7 +93,12 @@ fn is_class_id(id: &str) -> bool {
 }
 
 fn classes(root: &serde_json::Value) -> Option<Vec<PluginInfo>> {
-    let factory_vendor = root["Factory Info"]["Vendor"].as_str().unwrap_or_default();
+    let factory = |key: &str| {
+        root["Factory Info"][key]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
     root["Classes"]
         .as_array()?
         .iter()
@@ -124,7 +129,9 @@ fn classes(root: &serde_json::Value) -> Option<Vec<PluginInfo>> {
                 );
                 plugin_info.vendor = text("Vendor")
                     .filter(|vendor| !vendor.is_empty())
-                    .unwrap_or_else(|| factory_vendor.to_owned());
+                    .unwrap_or_else(|| factory("Vendor"));
+                plugin_info.metadata.url = factory("URL");
+                plugin_info.metadata.email = factory("E-Mail");
                 plugin_info.version = text("Version").unwrap_or_default();
                 plugin_info.sdk_version = text("SDKVersion").unwrap_or_default();
                 plugin_info.categories = categories;
@@ -141,7 +148,7 @@ mod tests {
     const SDK_STYLE: &str = r#"{
       "Name": "dxLevel",
       // written by the SDK's moduleinfotool
-      "Factory Info": { "Vendor": "accentize", "URL": "a, b // not a comment", },
+      "Factory Info": { "Vendor": "accentize", "URL": "a, b // not a comment", "E-Mail": "sdk@example.org", },
       "Classes": [
         {
           "CID": "abcdef019182faeb4163747a44784c76",
@@ -167,6 +174,8 @@ mod tests {
         );
         assert_eq!(class.name, "dxLevel");
         assert_eq!(class.vendor, "accentize");
+        assert_eq!(class.metadata.url, "a, b // not a comment");
+        assert_eq!(class.metadata.email, "sdk@example.org");
         assert_eq!(class.categories, ["Fx", "RoomFx"]);
         assert_eq!(class.kind, PluginKind::Effect);
     }

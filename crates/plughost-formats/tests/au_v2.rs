@@ -73,8 +73,9 @@ const HOUR_TAIL: f64 = 3600.0;
 
 use block2::{DynBlock, RcBlock};
 use objc2_audio_toolbox::{
-    AUChannelInfo, AudioComponentDescription, AudioComponentInstance, AudioComponentMethod,
-    AudioComponentPlugInInterface, AudioComponentRegister, AudioUnit, AudioUnitParameterInfo,
+    AUChannelInfo, AUDependentParameter, AudioComponentDescription, AudioComponentInstance,
+    AudioComponentMethod, AudioComponentPlugInInterface, AudioComponentRegister, AudioUnit,
+    AudioUnitParameter, AudioUnitParameterIDName, AudioUnitParameterInfo,
     AudioUnitParameterOptions, AudioUnitParameterStringFromValue, AudioUnitParameterUnit,
     AudioUnitPropertyID, AudioUnitPropertyListenerProc, AudioUnitRenderActionFlags, AudioUnitScope,
     kAudioUnitErr_FormatNotSupported, kAudioUnitErr_InvalidElement, kAudioUnitErr_InvalidParameter,
@@ -118,6 +119,9 @@ const MIDI_OUTPUT_CALLBACK: AudioUnitPropertyID = kAudioUnitProperty_MIDIOutputC
 const MIDI_OUTPUT_CALLBACK_INFO: AudioUnitPropertyID = kAudioUnitProperty_MIDIOutputCallbackInfo;
 const MAXIMUM_FRAMES_PER_SLICE: AudioUnitPropertyID = kAudioUnitProperty_MaximumFramesPerSlice;
 const PARAMETER_INFO: AudioUnitPropertyID = kAudioUnitProperty_ParameterInfo;
+const SHORT_NAME: AudioUnitPropertyID = objc2_audio_toolbox::kAudioUnitProperty_ParameterIDName;
+const DEPENDENTS: AudioUnitPropertyID = objc2_audio_toolbox::kAudioUnitProperty_DependentParameters;
+const OVERVIEW: AudioUnitPropertyID = objc2_audio_toolbox::kAudioUnitProperty_ParametersForOverview;
 const PARAMETER_LIST: AudioUnitPropertyID = kAudioUnitProperty_ParameterList;
 const PARAMETER_STRING_FROM_VALUE: AudioUnitPropertyID =
     kAudioUnitProperty_ParameterStringFromValue;
@@ -171,7 +175,7 @@ const MODE: u32 = 0;
 const RENAME: u32 = 1;
 const STEPS: u32 = 2;
 const CHANGE: u32 = 3;
-const NAMES: [&str; 4] = ["Mode", "Rename", "Steps", "Change"];
+const NAMES: [&str; 4] = ["Mode", "Rename values", "Steps", "Change"];
 
 /// The values of `CHANGE` and the change each makes: the unit's state, announced through
 /// `ClassInfo`; its latency to `CHANGED_LATENCY`, announced or not; and its tail to
@@ -391,6 +395,9 @@ fn property_size(
         CLASS_INFO if global => size_of::<*const c_void>(),
         PARAMETER_LIST => usize::from(global) * NAMES.len() * size_of::<u32>(),
         PARAMETER_INFO if global && element <= CHANGE => size_of::<AudioUnitParameterInfo>(),
+        SHORT_NAME if global => size_of::<AudioUnitParameterIDName>(),
+        DEPENDENTS if global && element == RENAME => size_of::<AUDependentParameter>(),
+        OVERVIEW if global && element == 0 => size_of::<[AudioUnitParameter; 2]>(),
         PARAMETER_VALUE_STRINGS if global && element == MODE => size_of::<*const CFArray>(),
         PARAMETER_STRING_FROM_VALUE => size_of::<AudioUnitParameterStringFromValue>(),
         STREAM_FORMAT if output => size_of::<AudioStreamBasicDescription>(),
@@ -463,6 +470,9 @@ fn parameter_info(state: &State, id: u32) -> AudioUnitParameterInfo {
             | AudioUnitParameterOptions::Flag_HasCFNameString
             | if id == MODE {
                 AudioUnitParameterOptions::Flag_NonRealTime
+            } else if id == RENAME {
+                AudioUnitParameterOptions::Flag_ExpertMode
+                    | AudioUnitParameterOptions::Flag_IsGlobalMeta
             } else {
                 AudioUnitParameterOptions::empty()
             },
@@ -535,6 +545,32 @@ unsafe extern "C-unwind" fn get_property(
                 0
             }
             PARAMETER_INFO => put(data, size, parameter_info(&state, element)),
+            SHORT_NAME => {
+                let request = data.cast::<AudioUnitParameterIDName>();
+                if (*request).inID != RENAME || (*request).inDesiredLength != 8 {
+                    return kAudioUnitErr_InvalidParameter;
+                }
+                (*request).outName = CFRetained::into_raw(CFString::from_str("Names")).as_ptr();
+                0
+            }
+            DEPENDENTS => put(
+                data,
+                size,
+                AUDependentParameter {
+                    mScope: kAudioUnitScope_Global,
+                    mParameterID: MODE,
+                },
+            ),
+            OVERVIEW => put(
+                data,
+                size,
+                [RENAME, MODE].map(|id| AudioUnitParameter {
+                    mAudioUnit: state.unit,
+                    mParameterID: id,
+                    mScope: kAudioUnitScope_Global,
+                    mElement: 0,
+                }),
+            ),
             PARAMETER_VALUE_STRINGS => put(data, size, names_array(&state.mode_names())),
             PARAMETER_STRING_FROM_VALUE => {
                 // Formats values the way AUBase does, from the value strings.
@@ -1526,6 +1562,19 @@ fn a_state_refused_once_initialized_fails_one_preparation_and_is_dropped() {
 fn renamed_parameter_values_are_reported_as_changed_metadata() {
     // SAFETY: the tests load only the repository's fixtures and Apple's own units.
     let mut plugin = unsafe { Plugin::new(&class_id()) }.unwrap();
+    let details = plugin.parameter_details(u64::from(RENAME)).unwrap();
+    assert_eq!(details.info.short_title, "Names");
+    assert!(details.info.flags.expert);
+    assert!(
+        AudioUnitParameterOptions::from_bits_retain(details.native_flags.unwrap())
+            .contains(AudioUnitParameterOptions::Flag_IsGlobalMeta)
+    );
+    assert_eq!(details.dependents, [u64::from(MODE)]);
+    assert_eq!(details.overview_index, Some(0));
+    let steps = plugin.parameter_details(u64::from(STEPS)).unwrap();
+    assert_eq!(steps.info.short_title, steps.info.title);
+    assert_eq!(steps.overview_index, None);
+    assert!(steps.dependents.is_empty());
     assert_eq!(plugin.parameter_text(u64::from(MODE), 1.0).unwrap(), "On");
     assert!(plugin.take_parameter_events().events.is_empty());
 

@@ -25,6 +25,11 @@ struct StoredClass {
     id: PluginId,
     name: String,
     vendor: String,
+    url: String,
+    manual_url: String,
+    support_url: String,
+    email: String,
+    description: String,
     version: String,
     sdk_version: String,
     kind: StoredPluginKind,
@@ -124,6 +129,11 @@ impl From<&PluginInfo> for StoredClass {
             id: info.id.clone(),
             name: info.name.clone(),
             vendor: info.vendor.clone(),
+            url: info.metadata.url.clone(),
+            manual_url: info.metadata.manual_url.clone(),
+            support_url: info.metadata.support_url.clone(),
+            email: info.metadata.email.clone(),
+            description: info.metadata.description.clone(),
             version: info.version.clone(),
             sdk_version: info.sdk_version.clone(),
             kind: match info.kind {
@@ -149,6 +159,11 @@ impl From<StoredClass> for PluginInfo {
         };
         let mut info = PluginInfo::new(class.id, class.name, kind);
         info.vendor = class.vendor;
+        info.metadata.url = class.url;
+        info.metadata.manual_url = class.manual_url;
+        info.metadata.support_url = class.support_url;
+        info.metadata.email = class.email;
+        info.metadata.description = class.description;
         info.version = class.version;
         info.sdk_version = class.sdk_version;
         info.categories = class.categories;

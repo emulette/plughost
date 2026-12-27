@@ -209,6 +209,22 @@ pub enum PluginKind {
     MusicEffect,
 }
 
+/// Documentation and contact details supplied by the plugin. Empty strings mean unavailable.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PluginMetadata {
+    /// VST3 factory or CLAP plugin URL. Treat links as untrusted text.
+    pub url: String,
+    /// CLAP user manual URL.
+    pub manual_url: String,
+    /// CLAP support URL.
+    pub support_url: String,
+    /// VST3 factory email address.
+    pub email: String,
+    /// CLAP plugin description.
+    pub description: String,
+}
+
 /// A plugin class as its format describes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -219,6 +235,8 @@ pub struct PluginInfo {
     pub name: String,
     /// Native vendor name, or empty when unavailable.
     pub vendor: String,
+    /// Native description, documentation and vendor contacts.
+    pub metadata: Box<PluginMetadata>,
     /// Native plugin version string, or empty when unavailable.
     pub version: String,
     /// Native SDK version string, or empty when unavailable.
@@ -235,13 +253,14 @@ pub struct PluginInfo {
 }
 
 impl PluginInfo {
-    /// A class with no vendor, version, SDK version, categories or replaced classes yet.
+    /// A class with its identity, display name and kind. Other metadata starts empty.
     #[must_use]
     pub fn new(id: PluginId, name: impl Into<String>, kind: PluginKind) -> PluginInfo {
         PluginInfo {
             id,
             name: name.into(),
             vendor: String::new(),
+            metadata: Box::default(),
             version: String::new(),
             sdk_version: String::new(),
             kind,

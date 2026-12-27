@@ -10,6 +10,17 @@ fn native_metadata_and_helper_metadata_preserve_ranges_defaults_and_groups() {
     for format in [PluginFormat::Vst3, PluginFormat::Clap] {
         let mut native = support::native(&reference(format));
         let mut chain = chain(format);
+        assert_eq!(&chain.plugins()[0], native.info());
+        assert_eq!(
+            chain.parameter_details(0, 9).unwrap(),
+            native.parameter_details(9).unwrap()
+        );
+        if format == PluginFormat::Vst3 {
+            assert_eq!(
+                chain.factory_presets(0).unwrap(),
+                native.factory_presets().unwrap()
+            );
+        }
         let details = native.parameter_details(0).unwrap();
         assert_eq!(chain.parameter_details(0, 0).unwrap(), details);
         assert_eq!(details.info.default_value, Some(1.0));

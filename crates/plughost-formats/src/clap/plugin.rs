@@ -91,6 +91,10 @@ pub(super) fn info(descriptor: &PluginDescriptor) -> Option<PluginInfo> {
             kind(&categories),
         );
         plugin_info.vendor = text(descriptor.vendor());
+        plugin_info.metadata.url = text(descriptor.url());
+        plugin_info.metadata.manual_url = text(descriptor.manual_url());
+        plugin_info.metadata.support_url = text(descriptor.support_url());
+        plugin_info.metadata.description = text(descriptor.description());
         plugin_info.version = text(descriptor.version());
         plugin_info.sdk_version = "CLAP".to_owned();
         plugin_info.categories = categories;

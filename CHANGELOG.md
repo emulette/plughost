@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Added
 
+- Plugin contact links, factory preset attributes, wrapping and native Audio Unit parameter details are exposed through Rust and CLI JSON. The scan cache refreshes on first use.
 - Sixteen more layout choices include separate ITU 9.1.6 routing and fifth through seventh order ambisonics. Audio Units support 7.0.2 by speaker description.
 - CLAP voice information, hovered parameter, project location, middle C octave and closed-editor show requests are available to the host.
 - Live events, VST3 chord, scale and note articulation events, and CLAP wildcard targeting travel through the processing path.

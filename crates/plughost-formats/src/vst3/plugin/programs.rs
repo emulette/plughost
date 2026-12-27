@@ -63,6 +63,33 @@ impl Plugin {
                             wide_string(&name),
                         );
                         factory_preset.group = Some(wide_string(&list.name));
+                        let attribute = |key: &std::ffi::CStr| {
+                            let mut value = [0; 128];
+                            // SAFETY: the ComPtr keeps the interface alive, the key is a
+                            // nul-terminated SDK attribute ID and the output is a local String128.
+                            let result = unsafe {
+                                units.getProgramInfo(
+                                    list.id,
+                                    program_index,
+                                    key.as_ptr(),
+                                    &mut value,
+                                )
+                            };
+                            (result == kResultOk)
+                                .then(|| wide_string(&value))
+                                .filter(|text| !text.is_empty())
+                        };
+                        factory_preset.creator = attribute(c"MediaAuthor");
+                        factory_preset.description = attribute(c"MediaComment");
+                        factory_preset.instrument = attribute(c"MusicalInstrument");
+                        factory_preset.style = attribute(c"MusicalStyle");
+                        if let Some(tags) = attribute(c"MusicalCharacter") {
+                            factory_preset.characters = tags
+                                .split('|')
+                                .filter(|tag| !tag.is_empty())
+                                .map(str::to_owned)
+                                .collect();
+                        }
                         factory_preset
                     });
                 }

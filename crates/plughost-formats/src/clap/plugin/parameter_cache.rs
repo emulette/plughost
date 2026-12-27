@@ -133,6 +133,7 @@ impl ParameterCache {
                         parameter_info.flags = {
                             let mut parameter_flags = ParameterFlags::default();
                             parameter_flags.discrete = stepped;
+                            parameter_flags.wrapping = flags.contains(ParamInfoFlags::IS_PERIODIC);
                             parameter_flags.automatable =
                                 flags.contains(ParamInfoFlags::IS_AUTOMATABLE);
                             parameter_flags.read_only = flags.contains(ParamInfoFlags::IS_READONLY);

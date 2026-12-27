@@ -59,12 +59,29 @@ impl<L: Learn> IUnitInfoTrait for Delay<L> {
     }
     unsafe fn getProgramInfo(
         &self,
-        _list: i32,
-        _index: i32,
-        _attribute: *const c_char,
-        _value: *mut String128,
+        list: i32,
+        index: i32,
+        attribute: *const c_char,
+        value: *mut String128,
     ) -> tresult {
-        kInvalidArgument
+        // SAFETY: the host passes a String128 to fill, or null.
+        let Some(value) = (unsafe { value.as_mut() }) else {
+            return kInvalidArgument;
+        };
+        if list != program_data::LIST || index != 1 || attribute.is_null() {
+            return kResultFalse;
+        }
+        // SAFETY: the host passes a nul-terminated attribute name.
+        let text = match unsafe { std::ffi::CStr::from_ptr(attribute) }.to_bytes() {
+            b"MediaAuthor" => "Écho",
+            b"MediaComment" => "Quarter gain",
+            b"MusicalInstrument" => "Guitar|Electric",
+            b"MusicalStyle" => "Jazz",
+            b"MusicalCharacter" => "Soft|Warm",
+            _ => return kResultFalse,
+        };
+        copy_wide(text, value);
+        kResultOk
     }
     unsafe fn hasProgramPitchNames(&self, _list: i32, _index: i32) -> tresult {
         kResultFalse

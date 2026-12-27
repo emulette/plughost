@@ -32,6 +32,16 @@ pub struct FactoryPreset {
     pub name: String,
     /// Native program-list name when the format groups factory programs.
     pub group: Option<String>,
+    /// VST3 `MediaAuthor`, when supplied by the program.
+    pub creator: Option<String>,
+    /// VST3 `MediaComment`, when supplied by the program.
+    pub description: Option<String>,
+    /// VST3 `MusicalInstrument`, including its native category path.
+    pub instrument: Option<String>,
+    /// VST3 `MusicalStyle`, including its native category path.
+    pub style: Option<String>,
+    /// VST3 `MusicalCharacter` tags in program order. Empty when unavailable.
+    pub characters: Vec<String>,
 }
 
 impl FactoryPreset {
@@ -42,6 +52,11 @@ impl FactoryPreset {
             id,
             name: name.into(),
             group: None,
+            creator: None,
+            description: None,
+            instrument: None,
+            style: None,
+            characters: Vec::new(),
         }
     }
 }

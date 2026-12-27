@@ -607,6 +607,7 @@ pub(super) fn parameter_info(info: &Vst3ParameterInfo) -> ParameterInfo {
         parameter_info.flags = {
             let mut parameter_flags = ParameterFlags::default();
             parameter_flags.discrete = info.stepCount > 0;
+            parameter_flags.wrapping = flag(ParameterFlags_::kIsWrapAround);
             parameter_flags.automatable = flag(ParameterFlags_::kCanAutomate);
             parameter_flags.read_only = flag(ParameterFlags_::kIsReadOnly);
             parameter_flags.hidden = flag(ParameterFlags_::kIsHidden);

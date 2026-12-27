@@ -76,6 +76,14 @@
     "Class": {
       "description": "A class a command ran, as each command's JSON output names it.",
       "properties": {
+        "description": {
+          "description": "CLAP plugin description, empty when unavailable.",
+          "type": "string"
+        },
+        "email": {
+          "description": "VST3 factory email, empty when unavailable.",
+          "type": "string"
+        },
         "format": {
           "description": "`\"vst3\"`, `\"clap\"` or `\"audio-unit\"`.",
           "type": "string"
@@ -88,6 +96,10 @@
           "description": "`\"effect\"`, `\"instrument\"`, `\"midi-effect\"` (a CLAP `note-effect` without `audio-effect`,\nor an Audio Unit MIDI processor, `aumi`) or `\"music-effect\"` (a CLAP `audio-effect` that\nis also a `note-effect`, or an Audio Unit music effect, `aumf`); a VST3 MIDI effect is an\n`\"effect\"`.",
           "type": "string"
         },
+        "manual_url": {
+          "description": "CLAP manual URL, empty when unavailable.",
+          "type": "string"
+        },
         "name": {
           "type": "string"
         },
@@ -97,6 +109,14 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "support_url": {
+          "description": "CLAP support URL, empty when unavailable.",
+          "type": "string"
+        },
+        "url": {
+          "description": "VST3 factory or CLAP plugin URL, empty when unavailable.",
+          "type": "string"
         },
         "vendor": {
           "type": "string"
@@ -110,6 +130,11 @@
         "format",
         "name",
         "vendor",
+        "url",
+        "manual_url",
+        "support_url",
+        "email",
+        "description",
         "version",
         "kind",
         "replaces"

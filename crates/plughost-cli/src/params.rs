@@ -189,6 +189,14 @@ pub(crate) struct Parameter {
     /// The number of steps; 0 for a continuous parameter.
     pub steps: u32,
     pub flags: Vec<&'static str>,
+    /// Audio Unit parameter unit code, or `null` if unavailable.
+    pub native_unit: Option<u32>,
+    /// Audio Unit parameter options bitmask, or `null` if unavailable.
+    pub native_flags: Option<u32>,
+    /// The addresses of parameters that change with this Audio Unit parameter.
+    pub dependents: Vec<u64>,
+    /// Zero-based position in the Audio Unit's overview, or `null` if absent.
+    pub overview_index: Option<u32>,
     /// The functions the plugin names the parameter for, by their VST3 names, such as
     /// `LowLatencyMode`.
     pub functions: Vec<&'static str>,
@@ -241,6 +249,9 @@ fn flags(info: &ParameterInfo) -> Vec<&'static str> {
         (flags.hidden, "hidden"),
         (flags.bypass, "bypass"),
         (flags.program_change, "program-change"),
+        (flags.wrapping, "wrapping"),
+        (flags.expert, "expert"),
+        (flags.can_ramp, "can-ramp"),
         (flags.modulatable, "modulatable"),
         (flags.note_automation.note_id, "automatable-per-note-id"),
         (flags.note_automation.key, "automatable-per-key"),
@@ -291,13 +302,27 @@ pub(crate) fn read(
             functions.push((id, function.name()));
         }
     }
-    Ok(chosen
+    let audio_unit = chain
+        .plugins()
+        .get(slot)
+        .is_some_and(|info| info.id.format() == PluginFormat::AudioUnit);
+    chosen
         .into_iter()
         .map(|index| {
             let (info, value) = &listing[index];
+            // Only Audio Units supply the extra options and parameter relationships.
+            let details = if audio_unit {
+                match chain.parameter_details(slot, info.id) {
+                    Ok(details) => Some(details),
+                    Err(error) if error.kind() == plughost::FailureKind::Unsupported => None,
+                    Err(error) => return Err(ToolError::new(CHAIN, &error)),
+                }
+            } else {
+                None
+            };
             let plain = value.and_then(|value| chain.parameter_to_plain(slot, info.id, value).ok());
             let text = value.and_then(|value| chain.parameter_text(slot, info.id, value).ok());
-            Parameter {
+            Ok(Parameter {
                 id: info.id,
                 title: info.title.clone(),
                 short_title: info.short_title.clone(),
@@ -308,14 +333,18 @@ pub(crate) fn read(
                 default: info.default_value,
                 steps: info.step_count,
                 flags: flags(info),
+                native_unit: details.as_ref().and_then(|d| d.native_unit),
+                native_flags: details.as_ref().and_then(|d| d.native_flags),
+                overview_index: details.as_ref().and_then(|d| d.overview_index),
+                dependents: details.map(|d| d.dependents).unwrap_or_default(),
                 functions: functions
                     .iter()
                     .filter(|(id, _)| *id == info.id)
                     .map(|(_, name)| *name)
                     .collect(),
-            }
+            })
         })
-        .collect())
+        .collect()
 }
 
 /// The remote controls pages of the plugin in `slot`.
@@ -474,6 +503,11 @@ fn write_listing(listing: &Listing, out: &mut dyn Write) -> io::Result<()> {
             (Some(value), None) => format!("{value:.4}"),
             (None, _) => "no value".to_owned(),
         };
+        let flags = if parameter.flags.is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", parameter.flags.join(", "))
+        };
         let functions = if parameter.functions.is_empty() {
             String::new()
         } else {
@@ -481,7 +515,7 @@ fn write_listing(listing: &Listing, out: &mut dyn Write) -> io::Result<()> {
         };
         writeln!(
             out,
-            "  {:>10}  {}: {value}{functions}",
+            "  {:>10}  {}: {value}{functions}{flags}",
             parameter.id, parameter.title
         )?;
     }

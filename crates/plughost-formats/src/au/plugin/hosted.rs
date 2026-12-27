@@ -344,7 +344,7 @@ impl HostedPlugin for Plugin {
                     .iter()
                     .map(|p| {
                         let value = plain_value(&unit, p).and_then(|plain| normalized(p, plain));
-                        (parameter_info(p), value)
+                        (parameters::listed_info(p), value)
                     })
                     .collect()
             })
@@ -388,16 +388,22 @@ impl HostedPlugin for Plugin {
         let plain_at_one = self.parameter_to_plain(id, 1.0)?;
         let unit = self.shared_unit()?;
         // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-        let groups = (unsafe { unit.parameterTree() }).and_then(|tree| group_path(&tree, id));
+        let tree = unsafe { unit.parameterTree() };
         Ok({
             let mut parameter_details = plughost_core::ParameterDetails::new(
-                super::parameter_info(&parameter),
+                parameters::listed_info(&parameter),
                 plain_at_zero,
                 plain_at_one,
             );
-            parameter_details.groups = groups;
+            if let Some(tree) = tree {
+                parameter_details.groups = group_path(&tree, id);
+                parameter_details.overview_index = parameters::overview_index(&unit, &tree, id);
+            }
             // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
             parameter_details.native_unit = Some(unsafe { parameter.unit() }.0);
+            // SAFETY: the Retained keeps the parameter alive for its getter.
+            parameter_details.native_flags = Some(unsafe { parameter.flags() }.bits());
+            parameter_details.dependents = parameters::dependents(&parameter);
             parameter_details.value = super::plain_value(&unit, &parameter)
                 .map(f64::from)
                 .filter(|value| value.is_finite());

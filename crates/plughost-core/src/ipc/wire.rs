@@ -1059,6 +1059,9 @@ pub(super) struct ParameterDetailsDef {
     #[serde_as(as = "ParameterInfoDef")]
     info: ParameterInfo,
     native_unit: Option<u32>,
+    native_flags: Option<u32>,
+    dependents: Vec<u64>,
+    overview_index: Option<u32>,
     plain_at_zero: f64,
     plain_at_one: f64,
     value: Option<f64>,
@@ -1078,6 +1081,9 @@ pub(super) struct ParameterFlagsDef {
     bypass: bool,
     list: bool,
     program_change: bool,
+    wrapping: bool,
+    expert: bool,
+    can_ramp: bool,
     modulatable: bool,
     #[serde_as(as = "NoteScopeDef")]
     note_automation: crate::NoteScope,
@@ -1337,6 +1343,8 @@ pub(super) struct PluginInfoDef {
     id: PluginId,
     name: String,
     vendor: String,
+    #[serde_as(as = "Box<PluginMetadataDef>")]
+    metadata: Box<crate::PluginMetadata>,
     version: String,
     sdk_version: String,
     #[serde_as(as = "PluginKindDef")]
@@ -1345,6 +1353,17 @@ pub(super) struct PluginInfoDef {
     replaces: Vec<PluginId>,
 }
 remote!(PluginInfoDef, crate::PluginInfo);
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::PluginMetadata")]
+pub(super) struct PluginMetadataDef {
+    url: String,
+    manual_url: String,
+    support_url: String,
+    email: String,
+    description: String,
+}
+remote!(PluginMetadataDef, crate::PluginMetadata);
 
 #[serde_as]
 #[derive(Serialize, Deserialize)]
@@ -1512,6 +1531,11 @@ pub(super) struct FactoryPresetDef {
     id: FactoryPresetId,
     name: String,
     group: Option<String>,
+    creator: Option<String>,
+    description: Option<String>,
+    instrument: Option<String>,
+    style: Option<String>,
+    characters: Vec<String>,
 }
 remote!(FactoryPresetDef, crate::FactoryPreset);
 

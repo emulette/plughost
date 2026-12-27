@@ -202,6 +202,8 @@ impl Module {
                 } else {
                     class.vendor
                 };
+                plugin_info.metadata.url = c_string(&factory_info.url);
+                plugin_info.metadata.email = c_string(&factory_info.email);
                 plugin_info.version = class.version;
                 plugin_info.sdk_version = class.sdk_version;
                 plugin_info.categories = categories;

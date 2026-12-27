@@ -368,6 +368,13 @@ fn classes_are_listed_with_their_plugin_ids() {
         support::delay_variant("delay").clap_id()
     );
     assert_eq!(classes[0].name, "plughost test delay");
+    assert_eq!(classes[0].metadata.url, "https://example.org/delay");
+    assert_eq!(classes[0].metadata.manual_url, "https://example.org/manual");
+    assert_eq!(
+        classes[0].metadata.support_url,
+        "https://example.org/support"
+    );
+    assert_eq!(classes[0].metadata.description, "A test delay");
     assert_eq!(classes[0].kind, PluginKind::Effect);
 }
 
@@ -593,6 +600,8 @@ fn stepped_host_edits_reach_the_plugin_as_whole_values() {
     let _serial = support::serial();
     let mut plugin = plugin();
     plugin.prepare(&config(48_000.0)).unwrap();
+    assert!(plugin.parameter_details(TAIL).unwrap().info.flags.wrapping);
+    assert!(!plugin.parameter_details(GAIN).unwrap().info.flags.wrapping);
     // The tail parameter is stepped over [0, 32]; 0.3 of its range is 9.6.
     plugin.set_parameter(TAIL, 0.3).unwrap();
     run(&mut plugin, &signal(BLOCK));

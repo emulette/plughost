@@ -131,7 +131,12 @@ const PARAMETERS: [(&str, i32, ParamValue, i32); 12] = [
     ),
     ("Event probe", 1, 0.0, ParameterFlags_::kCanAutomate),
     ("Restart probe", 1, 0.0, 0),
-    ("Tail samples", 32, 0.0, ParameterFlags_::kCanAutomate),
+    (
+        "Tail samples",
+        32,
+        0.0,
+        ParameterFlags_::kCanAutomate | ParameterFlags_::kIsWrapAround,
+    ),
     ("Concurrent mapping", 1, 0.0, ParameterFlags_::kIsReadOnly),
     ("Low latency", 1, 0.0, ParameterFlags_::kCanAutomate),
 ];
@@ -1126,8 +1131,8 @@ impl IPluginFactoryTrait for Factory {
         // SAFETY: the host passes a valid PFactoryInfo to fill.
         let info = unsafe { &mut *info };
         copy_c("plughost", &mut info.vendor);
-        copy_c("", &mut info.url);
-        copy_c("", &mut info.email);
+        copy_c("https://example.org/delay", &mut info.url);
+        copy_c("delay@example.org", &mut info.email);
         info.flags = int32(PFactoryInfo_::FactoryFlags_::kUnicode);
         kResultOk
     }

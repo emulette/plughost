@@ -688,8 +688,7 @@ fn parameter_info(parameter: &AUParameter) -> ParameterInfo {
     let title = text(&*unsafe { parameter.displayName() });
     // AUParameter does not expose a default; never substitute the current value.
     // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
-    let mut info = ParameterInfo::new(unsafe { parameter.address() }, title.clone());
-    info.short_title = title.chars().take(8).collect();
+    let mut info = ParameterInfo::new(unsafe { parameter.address() }, title);
     // SAFETY: a Retained keeps the object alive, and the getter takes no arguments.
     info.units = unsafe { parameter.unitName() }
         .map(|name| text(&name))
@@ -701,6 +700,8 @@ fn parameter_info(parameter: &AUParameter) -> ParameterInfo {
     };
     let writable = options.contains(AudioUnitParameterOptions::Flag_IsWritable);
     info.flags.discrete = discrete;
+    info.flags.expert = options.contains(AudioUnitParameterOptions::Flag_ExpertMode);
+    info.flags.can_ramp = options.contains(AudioUnitParameterOptions::Flag_CanRamp);
     info.flags.automatable =
         writable && !options.contains(AudioUnitParameterOptions::Flag_NonRealTime);
     info.flags.read_only = !writable;

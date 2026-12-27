@@ -16,6 +16,13 @@ pub struct ParameterFlags {
     pub list: bool,
     /// This parameter selects a native program.
     pub program_change: bool,
+    /// A control can turn past either endpoint to the other (VST3 wrap-around or CLAP
+    /// periodic). The normalized range for edits is unchanged.
+    pub wrapping: bool,
+    /// The Audio Unit marks this parameter for an expert view.
+    pub expert: bool,
+    /// The Audio Unit advertises ramped changes for this parameter.
+    pub can_ramp: bool,
     /// The plugin takes modulation of this parameter ([`ParameterChange::modulation`]): CLAP's
     /// `CLAP_PARAM_IS_MODULATABLE`. Other formats have no modulation.
     pub modulatable: bool,
@@ -65,7 +72,8 @@ pub struct ParameterInfo {
     pub id: u64,
     /// Full native display name.
     pub title: String,
-    /// Abbreviated native display name, or empty when unavailable.
+    /// Abbreviated native display name, or empty when unavailable. For Audio Units the
+    /// request is for eight characters, falling back to the first eight of the full name.
     pub short_title: String,
     /// Native unit label, or empty when unavailable.
     pub units: String,
@@ -376,6 +384,15 @@ pub struct ParameterDetails {
     pub info: ParameterInfo,
     /// AU AudioUnitParameterUnit code. Other formats do not expose this unit enumeration.
     pub native_unit: Option<u32>,
+    /// Raw Audio Unit parameter options, including its display scaling and preset flags.
+    /// Other formats return `None`.
+    pub native_flags: Option<u32>,
+    /// Audio Unit parameter addresses to read again after this parameter changes, in native
+    /// order. Empty if unavailable. At most 65,536 addresses are returned.
+    pub dependents: Vec<u64>,
+    /// Zero-based position in the Audio Unit's overview, requesting the number of parameters
+    /// in its tree (up to 65,536), or `None` if absent.
+    pub overview_index: Option<u32>,
     /// Native value corresponding to normalized zero.
     pub plain_at_zero: f64,
     /// Native value corresponding to normalized one.
@@ -390,12 +407,15 @@ pub struct ParameterDetails {
 }
 
 impl ParameterDetails {
-    /// Details without a native unit, current value or group information.
+    /// Details with only the parameter description and the two endpoints.
     #[must_use]
     pub fn new(info: ParameterInfo, plain_at_zero: f64, plain_at_one: f64) -> ParameterDetails {
         ParameterDetails {
             info,
             native_unit: None,
+            native_flags: None,
+            dependents: Vec::new(),
+            overview_index: None,
             plain_at_zero,
             plain_at_one,
             value: None,

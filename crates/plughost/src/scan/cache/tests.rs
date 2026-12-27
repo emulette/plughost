@@ -26,6 +26,8 @@ fn outcomes_read_back_from_the_cache_form() {
         plughost_core::PluginKind::Instrument,
     );
     instrument.vendor = "Vendor".into();
+    instrument.metadata.url = "https://example.org".into();
+    instrument.metadata.email = "synth@example.org".into();
     instrument.version = "1.2.3".into();
     instrument.sdk_version = "VST 3.7".into();
     instrument.categories = vec!["Instrument".into(), "Synth".into()];
@@ -35,6 +37,9 @@ fn outcomes_read_back_from_the_cache_form() {
     )];
     let mut midi_effect = entry_info("midi effect");
     midi_effect.kind = plughost_core::PluginKind::MidiEffect;
+    midi_effect.metadata.description = "Arpeggiator".into();
+    midi_effect.metadata.manual_url = "https://example.org/manual".into();
+    midi_effect.metadata.support_url = "https://example.org/support".into();
     let mut music_effect = entry_info("music effect");
     music_effect.kind = plughost_core::PluginKind::MusicEffect;
     for outcome in [

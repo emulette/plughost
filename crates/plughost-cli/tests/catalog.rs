@@ -88,6 +88,8 @@ fn list_names_what_scan_found_and_keeps_in_its_cache() {
         .iter()
         .filter(|plugin| plugin.get("path").is_some())
         .collect();
+    assert_eq!(bundled[0]["class"]["url"], "https://example.org/delay");
+    assert_eq!(bundled[0]["class"]["description"], "A test delay");
     assert_eq!(
         bundled[0]["path"],
         folder

@@ -44,6 +44,55 @@ impl Plugin {
     }
 }
 
+/// Ask the unit for its abbreviated label only for a user-facing listing or detail query,
+/// keeping the extra call off preparation and the paths that set or convert a value.
+pub(super) fn listed_info(parameter: &AUParameter) -> plughost_core::ParameterInfo {
+    const SHORT_TITLE_CHARS: usize = 8;
+    let mut info = parameter_info(parameter);
+    // A v2 bridge can return nil when the unit has no shortened name despite the SDK's
+    // nonnull declaration.
+    // SAFETY: the parameter is live, the method takes an NSInteger and returns NSString or nil.
+    let short: Option<Retained<super::NSString>> =
+        unsafe { objc2::msg_send![parameter, displayNameWithLength: SHORT_TITLE_CHARS as isize] };
+    let short = short.as_deref().map(super::text);
+    info.short_title = short
+        .as_deref()
+        .unwrap_or(&info.title)
+        .chars()
+        .take(SHORT_TITLE_CHARS)
+        .collect();
+    info
+}
+
+/// Like the CLAP parameter listing, bound how many addresses one request can return.
+const MAX_PARAMETER_ADDRESSES: usize = 1 << 16;
+
+pub(super) fn dependents(parameter: &AUParameter) -> Vec<u64> {
+    // SAFETY: the parameter is live and the getter takes no arguments.
+    let Some(addresses) = (unsafe { parameter.dependentParameters() }) else {
+        return Vec::new();
+    };
+    (0..addresses.count().min(MAX_PARAMETER_ADDRESSES))
+        .map(|i| addresses.objectAtIndex(i).unsignedLongLongValue())
+        .collect()
+}
+
+pub(super) fn overview_index(
+    unit: &super::AUAudioUnit,
+    tree: &objc2_audio_toolbox::AUParameterTree,
+    id: u64,
+) -> Option<u32> {
+    // SAFETY: the tree is live and the getter takes no arguments.
+    let count = unsafe { tree.allParameters() }
+        .count()
+        .min(MAX_PARAMETER_ADDRESSES);
+    // SAFETY: the unit is live and the call takes a bounded count.
+    let addresses = unsafe { unit.parametersForOverviewWithCount(count as isize) };
+    (0..addresses.count().min(count))
+        .find(|&i| addresses.objectAtIndex(i).unsignedLongLongValue() == id)
+        .map(|i| i as u32)
+}
+
 pub(super) fn group_path(
     group: &objc2_audio_toolbox::AUParameterGroup,
     id: u64,
