@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Added
 
+- `AudioBusInfo::output_mask` reports the latest VST3 silence flags or CLAP constant channels for each active output, including for a chain in a helper.
 - `plughost state --purpose duplicate` and the MCP state tool transfer CLAP duplicate state, and the command uses the chosen purpose on load as well as save.
 - `Chain::import_preset_file` and `export_preset_file` pass VST3 the preset file path, and file imports apply the preset after project state on a fresh instance, including for Audio Units.
 - `plughost-device`: the `audio` feature, off by default, adds `plughost_device::audio`: a callback that gets the input and output of the same moment with their times and moves from one stream to another, blocks of one size on a device of any (`FixedQuantum`), and a device that tests drive (`VirtualDevice`).

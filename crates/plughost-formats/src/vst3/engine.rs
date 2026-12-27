@@ -443,6 +443,9 @@ impl Engine {
         instance.handler.restore_restart_flags(requested);
         if let Some(prepared) = &mut self.prepared {
             prepared.notes.clear();
+            for bus in &mut prepared.audio_buses {
+                bus.output_mask = None;
+            }
             prepared.output_events.forget_notes();
             if let Some(mpe) = &mut prepared.mpe {
                 mpe.end_notes();
@@ -611,6 +614,13 @@ impl Engine {
             prepared.push_inputs(&mut input, learn);
         }
         let result = call_process(instance, prepared, context);
+        if result == kResultOk {
+            let (_, outputs) = prepared.buffers.raw();
+            crate::hosted::record_output_masks(
+                &mut prepared.audio_buses,
+                outputs.iter().map(|bus| bus.silenceFlags),
+            );
+        }
         prepared.buffers.clear();
         prepared.position += frames as i64;
         prepared.take_outputs(&instance.handler);

@@ -305,6 +305,10 @@ impl Processor {
             });
         }
         let status = result?;
+        crate::hosted::record_output_masks(
+            &mut prepared.buses,
+            outputs.raw.iter().map(|port| port.constant_mask),
+        );
         // Plugins push events in time order; the sort only enforces it.
         produced.sort_by_offset();
         outputs.copy_output(output, prepared.main_output, all_buses);

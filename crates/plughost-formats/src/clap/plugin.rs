@@ -499,6 +499,9 @@ impl Plugin {
             }
             if let Some(prepared) = &mut engine.prepared {
                 // Reset ended the plugin's notes.
+                for bus in &mut prepared.buses {
+                    bus.output_mask = None;
+                }
                 prepared.sounding.clear();
                 prepared.ledger.clear();
                 prepared.input_events.reset();

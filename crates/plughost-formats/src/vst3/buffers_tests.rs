@@ -77,6 +77,10 @@ fn verify<S: Sample + PartialEq + std::fmt::Debug>(value: S) {
         }
         outputs[1].silenceFlags = u64::MAX;
         outputs[1].numChannels = 0;
+        let mut report = buses();
+        crate::hosted::record_output_masks(&mut report, outputs.iter().map(|bus| bus.silenceFlags));
+        assert_eq!(report[4].output_mask, Some(1));
+        assert_eq!(report[3].output_mask, None);
         buffers.clear();
         assert_eq!(input, vec![value; start + frames + 2]);
         assert_eq!(

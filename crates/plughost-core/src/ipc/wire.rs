@@ -53,6 +53,7 @@ pub(super) struct AudioBusInfoDef {
     layout: Option<Layout>,
     channels: u32,
     active: Option<bool>,
+    output_mask: Option<u64>,
     #[serde_as(as = "SupportDef")]
     f32: Support,
     #[serde_as(as = "SupportDef")]

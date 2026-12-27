@@ -19,6 +19,23 @@ use crate::clap;
 #[cfg(feature = "vst3")]
 use crate::vst3;
 
+/// Preserve hints before the native buffer descriptors are cleared. Use the host's own
+/// channel count, since a processor can change the output descriptors during its call.
+#[cfg(any(feature = "vst3", feature = "clap"))]
+pub(crate) fn record_output_masks(
+    buses: &mut [plughost_core::AudioBusInfo],
+    masks: impl Iterator<Item = u64>,
+) {
+    for (bus, mask) in buses
+        .iter_mut()
+        .filter(|bus| bus.direction == plughost_core::AudioDirection::Output)
+        .zip(masks)
+    {
+        let valid = 1u64.checked_shl(bus.channels).unwrap_or(0).wrapping_sub(1);
+        bus.output_mask = (bus.active == Some(true)).then_some(mask & valid);
+    }
+}
+
 /// Called when a plugin asks for a new editor size; returns whether the host window now has that
 /// size.
 pub type ResizeRequest = Box<dyn Fn(u32, u32) -> bool>;

@@ -56,6 +56,10 @@ pub struct AudioBusInfo {
     pub channels: u32,
     /// Current activation state, or `None` if the format cannot report it.
     pub active: Option<bool>,
+    /// Per-channel hints for the last successful process call on this active output.
+    /// In VST3 a set bit marks silence. In CLAP it marks a constant value, which can be
+    /// nonzero. Bit zero is the first channel. Other formats and inputs report `None`.
+    pub output_mask: Option<u64>,
     /// Whether this bus supports single-precision processing.
     pub f32: Support,
     /// Whether this bus supports double-precision processing.
@@ -82,6 +86,7 @@ impl AudioBusInfo {
             layout: None,
             channels,
             active: None,
+            output_mask: None,
             f32: Support::Unknown,
             f64: Support::Unknown,
         }

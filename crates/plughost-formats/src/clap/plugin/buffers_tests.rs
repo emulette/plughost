@@ -93,6 +93,14 @@ fn verify<S: Sample + PartialEq + std::fmt::Debug>(value: S) {
             raw.data32 = std::ptr::null_mut();
             raw.data64 = std::ptr::null_mut();
         }
+        let mut report = buses();
+        report[3].channels = 64;
+        crate::hosted::record_output_masks(
+            &mut report,
+            buffers.outputs.raw.iter().map(|bus| bus.constant_mask),
+        );
+        assert_eq!(report[2].output_mask, None);
+        assert_eq!(report[3].output_mask, Some(u64::MAX));
         assert_eq!(input, vec![value; frames]);
         if frames != 0 {
             assert_eq!(output[0], value);
