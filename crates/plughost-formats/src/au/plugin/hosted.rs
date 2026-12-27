@@ -5,8 +5,8 @@ use objc2::rc::Retained;
 use objc2_foundation::NSString;
 use plughost_core::internal::validate_parameter_text;
 use plughost_core::{
-    AudioDirection, BypassState, FactoryPreset, FactoryPresetId, InputError, MAX_FACTORY_PRESETS,
-    PARAMETER_TEXT_BYTES, ProcessConfig, Support,
+    AuMidiMapping, AuMigrationSource, AudioDirection, BypassState, FactoryPreset, FactoryPresetId,
+    InputError, MAX_FACTORY_PRESETS, PARAMETER_TEXT_BYTES, ProcessConfig, Support,
 };
 
 use super::audio::{buses, midi_output_names};
@@ -19,6 +19,77 @@ use crate::errors::Error;
 use crate::hosted::{BlockProcessor, EditorView, HostedPlugin};
 
 impl HostedPlugin for Plugin {
+    fn au_supports_start_stop_note(&mut self) -> Result<bool, Error> {
+        Ok(self.supports_start_stop_note()?)
+    }
+
+    fn au_start_note(
+        &mut self,
+        group: u32,
+        pitch: f32,
+        velocity: f32,
+        offset: u32,
+    ) -> Result<u32, Error> {
+        Ok(self.start_note(group, pitch, velocity, offset)?)
+    }
+
+    fn au_stop_note(&mut self, group: u32, note: u32, offset: u32) -> Result<(), Error> {
+        Ok(self.stop_note(group, note, offset)?)
+    }
+
+    fn au_midi_mappings(&mut self) -> Result<Vec<AuMidiMapping>, Error> {
+        Ok(self.midi_mappings()?)
+    }
+
+    fn au_set_midi_mappings(&mut self, mappings: &[AuMidiMapping]) -> Result<(), Error> {
+        Ok(self.set_midi_mappings(mappings)?)
+    }
+
+    fn au_add_midi_mapping(&mut self, mapping: AuMidiMapping) -> Result<(), Error> {
+        Ok(self.add_midi_mapping(mapping)?)
+    }
+
+    fn au_remove_midi_mapping(&mut self, mapping: AuMidiMapping) -> Result<(), Error> {
+        Ok(self.remove_midi_mapping(mapping)?)
+    }
+
+    fn au_learn_midi_mapping(&mut self, target: Option<AuMidiMapping>) -> Result<(), Error> {
+        Ok(self.learn_midi_mapping(target)?)
+    }
+
+    fn au_learned_midi_mapping(&mut self) -> Result<Option<AuMidiMapping>, Error> {
+        Ok(self.learned_midi_mapping()?)
+    }
+
+    fn au_nickname(&mut self) -> Result<Option<String>, Error> {
+        Ok(self.nickname()?)
+    }
+
+    fn au_set_nickname(&mut self, nickname: Option<&str>) -> Result<(), Error> {
+        Ok(self.set_nickname(nickname)?)
+    }
+
+    fn au_icon_url(&mut self) -> Result<Option<String>, Error> {
+        Ok(self.icon_url()?)
+    }
+
+    fn au_migration_sources(&mut self) -> Result<Vec<AuMigrationSource>, Error> {
+        Ok(self.migration_sources()?)
+    }
+
+    fn au_translate_automation(
+        &mut self,
+        source: AuMigrationSource,
+        parameter: u32,
+        value: f32,
+    ) -> Result<(u32, f32), Error> {
+        Ok(self.translate_automation(source, parameter, value)?)
+    }
+
+    fn au_restore_legacy_state(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        Ok(self.restore_legacy_state(bytes)?)
+    }
+
     /// Reports MIDI output messages that have no MIDI 1.0 event form and output packets that are
     /// not whole or valid, which are not delivered, and the Universal MIDI Packets that reached a
     /// unit in no form.
@@ -402,28 +473,7 @@ impl HostedPlugin for Plugin {
             return Err(AuError::StateMismatch.into());
         }
         let dictionary = plist::decode(state.component())?;
-        let engine = lock(&self.engine);
-        let unit = engine.unit()?;
-        let before = engine.prepared.is_none().then(|| snapshot(unit, purpose));
-        // A unit that takes a state only once initialized is given it again after allocation,
-        // and a refusal then fails the preparation.
-        let deferred = match apply_state(unit, &dictionary, purpose) {
-            Err(AuError::StateRefused(status))
-                if status == kAudioUnitErr_Uninitialized && before.is_some() =>
-            {
-                true
-            }
-            result => {
-                result?;
-                false
-            }
-        };
-        self.restored_unprepared = before.map(|before| {
-            let mut restored = Restored::new(unit, before, dictionary, purpose);
-            restored.taken &= !deferred;
-            restored
-        });
-        Ok(())
+        Ok(self.restore_dictionary(dictionary, purpose)?)
     }
 
     fn reset(&mut self) -> Result<(), Error> {
@@ -503,5 +553,36 @@ impl BlockProcessor for Processor {
         let mut engine = lock(&self.engine);
         engine.take_announced();
         Ok(engine.timing()?)
+    }
+}
+
+impl Plugin {
+    pub(super) fn restore_dictionary(
+        &mut self,
+        dictionary: Retained<State>,
+        purpose: plughost_core::StatePurpose,
+    ) -> Result<(), AuError> {
+        let engine = lock(&self.engine);
+        let unit = engine.unit()?;
+        let before = engine.prepared.is_none().then(|| snapshot(unit, purpose));
+        // A unit that takes a state only once initialized is given it again after allocation,
+        // and a refusal then fails the preparation.
+        let deferred = match apply_state(unit, &dictionary, purpose) {
+            Err(AuError::StateRefused(status))
+                if status == kAudioUnitErr_Uninitialized && before.is_some() =>
+            {
+                true
+            }
+            result => {
+                result?;
+                false
+            }
+        };
+        self.restored_unprepared = before.map(|before| {
+            let mut restored = Restored::new(unit, before, dictionary, purpose);
+            restored.taken &= !deferred;
+            restored
+        });
+        Ok(())
     }
 }

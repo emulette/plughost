@@ -12,6 +12,7 @@ mod musical_context;
 mod parameters;
 mod programs;
 mod render_audio;
+mod special;
 #[cfg(test)]
 mod text_tests;
 #[cfg(test)]

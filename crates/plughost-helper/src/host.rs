@@ -377,6 +377,87 @@ impl Host {
                 self.import_preset(slot, &bytes, Some(&path))
             }
             Request::ImportPreset { slot, bytes } => self.import_preset(slot, &bytes, None),
+            Request::AuSupportsStartStopNote { slot } => self.with_slot(slot, |plugin| {
+                plugin
+                    .au_supports_start_stop_note()
+                    .map(Response::AuSupportsStartStopNote)
+            }),
+            Request::AuStartNote {
+                slot,
+                group,
+                pitch,
+                velocity,
+                offset,
+            } => self.with_slot(slot, |plugin| {
+                plugin
+                    .au_start_note(group, pitch, velocity, offset)
+                    .map(Response::AuStartNote)
+            }),
+            Request::AuStopNote {
+                slot,
+                group,
+                note,
+                offset,
+            } => self.with_slot(slot, |plugin| {
+                plugin
+                    .au_stop_note(group, note, offset)
+                    .map(|()| Response::Done)
+            }),
+            Request::AuMidiMappings { slot } => self.with_slot(slot, |plugin| {
+                plugin.au_midi_mappings().map(Response::AuMidiMappings)
+            }),
+            Request::AuSetMidiMappings { slot, mappings } => self.with_slot(slot, |plugin| {
+                plugin
+                    .au_set_midi_mappings(&mappings)
+                    .map(|()| Response::Done)
+            }),
+            Request::AuAddMidiMapping { slot, mapping } => self.with_slot(slot, |plugin| {
+                plugin.au_add_midi_mapping(mapping).map(|()| Response::Done)
+            }),
+            Request::AuRemoveMidiMapping { slot, mapping } => self.with_slot(slot, |plugin| {
+                plugin
+                    .au_remove_midi_mapping(mapping)
+                    .map(|()| Response::Done)
+            }),
+            Request::AuLearnMidiMapping { slot, target } => self.with_slot(slot, |plugin| {
+                plugin
+                    .au_learn_midi_mapping(target)
+                    .map(|()| Response::Done)
+            }),
+            Request::AuLearnedMidiMapping { slot } => self.with_slot(slot, |plugin| {
+                plugin
+                    .au_learned_midi_mapping()
+                    .map(Response::AuLearnedMidiMapping)
+            }),
+            Request::AuNickname { slot } => self.with_slot(slot, |plugin| {
+                plugin.au_nickname().map(Response::AuNickname)
+            }),
+            Request::AuSetNickname { slot, nickname } => self.with_slot(slot, |plugin| {
+                plugin
+                    .au_set_nickname(nickname.as_deref())
+                    .map(|()| Response::Done)
+            }),
+            Request::AuIconUrl { slot } => {
+                self.with_slot(slot, |plugin| plugin.au_icon_url().map(Response::AuIconUrl))
+            }
+            Request::AuMigrationSources { slot } => self.with_slot(slot, |plugin| {
+                plugin
+                    .au_migration_sources()
+                    .map(Response::AuMigrationSources)
+            }),
+            Request::AuTranslateAutomation {
+                slot,
+                source,
+                parameter,
+                value,
+            } => self.with_slot(slot, |plugin| {
+                plugin
+                    .au_translate_automation(source, parameter, value)
+                    .map(Response::AuTranslateAutomation)
+            }),
+            Request::AuRestoreLegacyState { slot, bytes } => {
+                self.au_restore_legacy_state(slot, &bytes)
+            }
             Request::ProgramData { slot, program } => self.program_data(slot, &program),
             Request::SetProgramData {
                 slot,

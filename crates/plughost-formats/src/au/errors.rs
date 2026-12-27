@@ -34,6 +34,9 @@ pub(crate) enum AuError {
     },
     AudioBusMetadata,
     AudioConfiguration,
+    ControlUnsupported,
+    ControlResult,
+    ControlStatus(i32),
     BypassUnsupported,
     StateTooLarge,
     FactoryPreset,
@@ -86,6 +89,15 @@ impl fmt::Display for AuError {
             }
             AuError::AudioConfiguration => {
                 f.write_str("the Audio Unit does not support the requested bus configuration")
+            }
+            AuError::ControlUnsupported => {
+                f.write_str("the Audio Unit does not support this version 2 control")
+            }
+            AuError::ControlResult => {
+                f.write_str("the Audio Unit returned invalid or excessive control data")
+            }
+            AuError::ControlStatus(status) => {
+                write!(f, "the Audio Unit control call failed (OSStatus {status})")
             }
             AuError::BypassUnsupported => {
                 f.write_str("the Audio Unit does not support the requested bypass state")
@@ -206,9 +218,10 @@ impl AuError {
     /// The `OSStatus` of the failed call, or the code of the `NSError` it returned.
     pub(crate) fn native_code(&self) -> Option<i32> {
         match self {
-            Self::Render(status) | Self::SetParameter(status) | Self::StateRefused(status) => {
-                Some(*status)
-            }
+            Self::ControlStatus(status)
+            | Self::Render(status)
+            | Self::SetParameter(status)
+            | Self::StateRefused(status) => Some(*status),
             Self::Instantiate(Some(error))
             | Self::LayoutRefused(_, error)
             | Self::RateRefused(error)
@@ -222,7 +235,19 @@ impl AuError {
         match self {
             Self::AudioBusMetadata | Self::RenderBlocks => FailureKind::Host,
             Self::AudioConfiguration | Self::ProcessingStorage => FailureKind::Configuration,
-            Self::BypassUnsupported => FailureKind::Unsupported,
+            Self::ControlResult => FailureKind::Host,
+            Self::ControlStatus(status)
+                if *status == objc2_audio_toolbox::kAudioUnitErr_InvalidProperty =>
+            {
+                FailureKind::Unsupported
+            }
+            Self::ControlStatus(status)
+                if *status == objc2_audio_toolbox::kAudioUnitErr_Uninitialized =>
+            {
+                FailureKind::NotPrepared
+            }
+            Self::ControlStatus(_) => FailureKind::State,
+            Self::ControlUnsupported | Self::BypassUnsupported => FailureKind::Unsupported,
             Self::StateTooLarge => FailureKind::State,
             Self::FactoryPreset => FailureKind::InvalidInput,
             Self::FactoryPresetMetadata => FailureKind::Host,

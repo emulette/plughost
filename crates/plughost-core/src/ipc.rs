@@ -252,15 +252,6 @@ pub enum Request<'a> {
         slot: usize,
         bytes: Cow<'a, [u8]>,
     },
-    ExportPresetFile {
-        slot: usize,
-        path: String,
-    },
-    ImportPresetFile {
-        slot: usize,
-        path: String,
-        bytes: Cow<'a, [u8]>,
-    },
     ExportPreset {
         slot: usize,
     },
@@ -415,6 +406,81 @@ pub enum Request<'a> {
     /// the ring between quanta, and every slot is reset as by `Reset`. Answered with the timing.
     RealtimeResync,
     Shutdown,
+    ExportPresetFile {
+        slot: usize,
+        path: String,
+    },
+    ImportPresetFile {
+        slot: usize,
+        path: String,
+        bytes: Cow<'a, [u8]>,
+    },
+    AuSupportsStartStopNote {
+        slot: usize,
+    },
+    AuStartNote {
+        slot: usize,
+        group: u32,
+        pitch: f32,
+        velocity: f32,
+        offset: u32,
+    },
+    AuStopNote {
+        slot: usize,
+        group: u32,
+        note: u32,
+        offset: u32,
+    },
+    AuMidiMappings {
+        slot: usize,
+    },
+    AuSetMidiMappings {
+        slot: usize,
+        #[serde_as(as = "Vec<wire::AuMidiMappingDef>")]
+        mappings: Vec<crate::AuMidiMapping>,
+    },
+    AuAddMidiMapping {
+        slot: usize,
+        #[serde_as(as = "wire::AuMidiMappingDef")]
+        mapping: crate::AuMidiMapping,
+    },
+    AuRemoveMidiMapping {
+        slot: usize,
+        #[serde_as(as = "wire::AuMidiMappingDef")]
+        mapping: crate::AuMidiMapping,
+    },
+    AuLearnMidiMapping {
+        slot: usize,
+        #[serde_as(as = "Option<wire::AuMidiMappingDef>")]
+        target: Option<crate::AuMidiMapping>,
+    },
+    AuLearnedMidiMapping {
+        slot: usize,
+    },
+    AuNickname {
+        slot: usize,
+    },
+    AuSetNickname {
+        slot: usize,
+        nickname: Option<String>,
+    },
+    AuIconUrl {
+        slot: usize,
+    },
+    AuMigrationSources {
+        slot: usize,
+    },
+    AuTranslateAutomation {
+        slot: usize,
+        #[serde_as(as = "wire::AuMigrationSourceDef")]
+        source: crate::AuMigrationSource,
+        parameter: u32,
+        value: f32,
+    },
+    AuRestoreLegacyState {
+        slot: usize,
+        bytes: Cow<'a, [u8]>,
+    },
 }
 
 impl Request<'_> {
@@ -453,6 +519,21 @@ impl Request<'_> {
             | Self::ImportPresetFile { slot, .. }
             | Self::ExportPreset { slot }
             | Self::ImportPreset { slot, .. }
+            | Self::AuSupportsStartStopNote { slot, .. }
+            | Self::AuStartNote { slot, .. }
+            | Self::AuStopNote { slot, .. }
+            | Self::AuMidiMappings { slot, .. }
+            | Self::AuSetMidiMappings { slot, .. }
+            | Self::AuAddMidiMapping { slot, .. }
+            | Self::AuRemoveMidiMapping { slot, .. }
+            | Self::AuLearnMidiMapping { slot, .. }
+            | Self::AuLearnedMidiMapping { slot, .. }
+            | Self::AuNickname { slot, .. }
+            | Self::AuSetNickname { slot, .. }
+            | Self::AuIconUrl { slot, .. }
+            | Self::AuMigrationSources { slot, .. }
+            | Self::AuTranslateAutomation { slot, .. }
+            | Self::AuRestoreLegacyState { slot, .. }
             | Self::ProgramData { slot, .. }
             | Self::SetProgramData { slot, .. }
             | Self::ReprepareSlot { slot }
@@ -586,6 +667,18 @@ pub enum Response {
         #[serde_as(as = "wire::FailureDef")]
         failure: Failure,
     },
+    AuSupportsStartStopNote(bool),
+    AuStartNote(u32),
+    AuMidiMappings(#[serde_as(as = "Vec<wire::AuMidiMappingDef>")] Vec<crate::AuMidiMapping>),
+    AuLearnedMidiMapping(
+        #[serde_as(as = "Option<wire::AuMidiMappingDef>")] Option<crate::AuMidiMapping>,
+    ),
+    AuNickname(Option<String>),
+    AuIconUrl(Option<String>),
+    AuMigrationSources(
+        #[serde_as(as = "Vec<wire::AuMigrationSourceDef>")] Vec<crate::AuMigrationSource>,
+    ),
+    AuTranslateAutomation((u32, f32)),
 }
 
 impl Response {

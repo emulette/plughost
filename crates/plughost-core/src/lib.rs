@@ -7,6 +7,8 @@
 #![warn(missing_docs)]
 #![warn(clippy::unwrap_used)]
 
+mod au_special;
+pub use au_special::{AuMidiMapping, AuMigrationSource};
 mod audio;
 mod block;
 mod capabilities;
@@ -61,6 +63,7 @@ pub mod audit;
 /// plughost-helper; exempt from semver.
 #[doc(hidden)]
 pub mod internal {
+    pub use crate::au_special::{AU_MAX_RECORDS, AU_MAX_TEXT_BYTES};
     pub use crate::block::{automation_fits, buffers_fit, validate_block};
     pub use crate::changes::ChangeBuffer;
     pub use crate::channel_views::ChannelViews;

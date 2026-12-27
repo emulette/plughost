@@ -95,7 +95,7 @@ fn validate_preset_size(bytes: &[u8]) -> Result<(), AuError> {
     Ok(())
 }
 
-fn inspect_dictionary(state: &State) -> Result<plughost_core::PresetInfo, AuError> {
+pub(super) fn inspect_dictionary(state: &State) -> Result<plughost_core::PresetInfo, AuError> {
     let code = |key: &str| -> Result<u32, AuError> {
         let value = state
             .objectForKey(&NSString::from_str(key))

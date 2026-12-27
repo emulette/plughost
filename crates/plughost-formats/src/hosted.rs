@@ -6,8 +6,8 @@ use crate::errors::{Error, Repr};
 use std::ffi::c_void;
 use std::sync::Arc;
 
-use plughost_core::Capabilities;
 use plughost_core::PluginRef;
+use plughost_core::{AuMidiMapping, AuMigrationSource, Capabilities};
 use plughost_core::{
     HostIdentity, ParameterInfo, PluginInfo, PluginState, PluginTiming, ProcessConfig,
 };
@@ -97,6 +97,155 @@ pub trait HostedPlugin: sealed::Sealed {
     }
     /// Drains parameter values, gestures, rescans, dirty-state and latency-change notifications.
     fn take_parameter_events(&mut self) -> plughost_core::ParameterEventBatch;
+    /// Queries whether this AUv2 instrument implements MusicDevice note instances.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_supports_start_stop_note(&mut self) -> Result<bool, Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Starts a note on an initialized AUv2 instrument, returning its native instance ID.
+    /// Pitch and velocity may be fractional in [0, 128). Offset is in sample frames.
+    /// Keep the group and ID to stop this note, even when another note has the same pitch.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_start_note(
+        &mut self,
+        _group: u32,
+        _pitch: f32,
+        _velocity: f32,
+        _offset: u32,
+    ) -> Result<u32, Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Stops the AUv2 note instance by group and ID at the given frame offset.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_stop_note(&mut self, _group: u32, _note: u32, _offset: u32) -> Result<(), Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Lists the native AUv2 parameter-to-MIDI mappings.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_midi_mappings(&mut self) -> Result<Vec<AuMidiMapping>, Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Replaces up to 65,536 native AUv2 mappings. An empty slice removes them all.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_set_midi_mappings(&mut self, _mappings: &[AuMidiMapping]) -> Result<(), Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Adds a native AUv2 parameter-to-MIDI mapping.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_add_midi_mapping(&mut self, _mapping: AuMidiMapping) -> Result<(), Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Removes a native AUv2 parameter-to-MIDI mapping. Units that match by parameter
+    /// alone can take zero status and data bytes.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_remove_midi_mapping(&mut self, _mapping: AuMidiMapping) -> Result<(), Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Arms the AUv2 hot mapping for a target parameter, or cancels learning with None.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_learn_midi_mapping(&mut self, _target: Option<AuMidiMapping>) -> Result<(), Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Reads the AUv2 hot mapping after MIDI input. None means no mapping is available yet.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_learned_midi_mapping(&mut self) -> Result<Option<AuMidiMapping>, Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Reads the AUv2 nickname, when set.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_nickname(&mut self) -> Result<Option<String>, Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Sets the AUv2 nickname (up to 64 KiB UTF-8), or clears it with None.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_set_nickname(&mut self, _nickname: Option<&str>) -> Result<(), Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Reads the AUv2 icon location as a URL string without loading the resource.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_icon_url(&mut self) -> Result<Option<String>, Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Lists the plugins the AUv2 unit declares it can replace.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_migration_sources(&mut self) -> Result<Vec<AuMigrationSource>, Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Translates a legacy parameter ID and value to the replacement AUv2 native ID and value.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_translate_automation(
+        &mut self,
+        _source: AuMigrationSource,
+        _parameter: u32,
+        _value: f32,
+    ) -> Result<(u32, f32), Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Restores a binary or XML property list from a predecessor AU declared by this AUv2 unit.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
+    fn au_restore_legacy_state(&mut self, _bytes: &[u8]) -> Result<(), Error> {
+        Err(Error::new(Repr::AuV2Unsupported))
+    }
+
     /// Lists native factory presets or programs. The default reports unsupported.
     ///
     /// # Errors

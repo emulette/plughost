@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Added
 
+- Audio Units expose note starts and stops by ID, MIDI mapping and learning, instance names, icons, migration sources, automation translation and staged legacy state loading through `HostedPlugin` and `Chain`.
 - `AudioBusInfo::output_mask` reports the latest VST3 silence flags or CLAP constant channels for each active output, including for a chain in a helper.
 - `plughost state --purpose duplicate` and the MCP state tool transfer CLAP duplicate state, and the command uses the chosen purpose on load as well as save.
 - `Chain::import_preset_file` and `export_preset_file` pass VST3 the preset file path, and file imports apply the preset after project state on a fresh instance, including for Audio Units.

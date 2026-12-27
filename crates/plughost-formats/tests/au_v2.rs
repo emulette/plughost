@@ -1899,3 +1899,47 @@ fn a_unit_is_given_the_track_s_name_as_its_context_name_and_none_for_no_track() 
         [Some("Drums".to_owned()), Some("Bass".to_owned()), None]
     );
 }
+
+#[test]
+fn missing_v2_properties_preserve_the_native_error_and_reject_bad_control_data() {
+    use plughost_core::{AuMidiMapping, AuMigrationSource, InputError};
+    // SAFETY: this test loads only the in-process echo fixture registered above.
+    let mut plugin = unsafe { Plugin::new(&class_id()) }.unwrap();
+    assert!(!plugin.au_supports_start_stop_note().unwrap());
+    assert_eq!(
+        plugin.au_start_note(0, 60.5, 100.0, 0).unwrap_err().kind(),
+        FailureKind::Unsupported
+    );
+    let error = plugin.au_midi_mappings().unwrap_err();
+    assert_eq!(error.kind(), FailureKind::Unsupported);
+    assert_eq!(error.native_code(), Some(kAudioUnitErr_InvalidProperty));
+    for (pitch, velocity) in [(f32::NAN, 12.0), (-1.0, 0.0), (62.5, 128.0)] {
+        assert_eq!(
+            plugin
+                .au_start_note(0, pitch, velocity, 0)
+                .unwrap_err()
+                .input_error(),
+            Some(InputError::AuControl)
+        );
+    }
+    let mapping = AuMidiMapping {
+        status: 0xb0,
+        data1: 1,
+        sub_range: [0.0, f32::INFINITY],
+        ..AuMidiMapping::default()
+    };
+    assert_eq!(
+        plugin
+            .au_add_midi_mapping(mapping)
+            .unwrap_err()
+            .input_error(),
+        Some(InputError::AuControl)
+    );
+    assert_eq!(
+        plugin
+            .au_translate_automation(AuMigrationSource::default(), 1, f32::NAN)
+            .unwrap_err()
+            .input_error(),
+        Some(InputError::AuControl)
+    );
+}

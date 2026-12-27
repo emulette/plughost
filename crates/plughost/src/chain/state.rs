@@ -275,7 +275,7 @@ impl Chain {
         self.accept_restored(Request::ReprepareSlot { slot })
     }
 
-    fn accept_restored(&mut self, request: Request<'_>) -> Result<(), Error> {
+    pub(super) fn accept_restored(&mut self, request: Request<'_>) -> Result<(), Error> {
         match self.request(request, self.timeouts.load)? {
             Response::StateRestored { timing } => {
                 if let Some((latency, tail)) = timing {

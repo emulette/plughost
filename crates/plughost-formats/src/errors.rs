@@ -78,6 +78,7 @@ pub struct Error(Repr);
 pub(crate) enum Repr {
     ContinuousParameter,
     PresetUnsupported,
+    AuV2Unsupported,
     FactoryPresetsUnsupported,
     PresetDiscoveryUnsupported,
     ProgramDataUnsupported,
@@ -105,6 +106,7 @@ impl Error {
             Repr::UnsupportedFormat(_)
             | Repr::PresetUnsupported
             | Repr::ContinuousParameter
+            | Repr::AuV2Unsupported
             | Repr::FactoryPresetsUnsupported
             | Repr::PresetDiscoveryUnsupported
             | Repr::ProgramDataUnsupported
@@ -195,6 +197,7 @@ impl fmt::Display for Error {
             Repr::PresetUnsupported => {
                 f.write_str("this format has no supported preset file codec")
             }
+            Repr::AuV2Unsupported => f.write_str("this operation requires a version 2 Audio Unit"),
             Repr::FactoryPresetsUnsupported => {
                 f.write_str("this format has no supported factory program interface")
             }

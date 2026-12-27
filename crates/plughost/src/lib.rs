@@ -92,6 +92,7 @@ pub use plughost_core::render::{
     RenderSchedule, RenderSession, RenderStatus, Rendered, SessionState, Tail, TailPolicy,
     TransportChange, render, render_stream, render_with_schedule,
 };
+pub use plughost_core::{AuMidiMapping, AuMigrationSource};
 pub use plughost_core::{
     AudioBusConfig, AudioBusInfo, AudioBusRole, AudioConfiguration, AudioDirection,
     AudioInputRoute, AudioSource, AutomationEvent, BarPosition, BlockContext, BypassState,

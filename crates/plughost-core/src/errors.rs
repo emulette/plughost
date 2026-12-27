@@ -269,6 +269,8 @@ pub enum InputError {
     TrackName,
     /// A render quality exceeds [`MAX_RENDER_QUALITY`](crate::MAX_RENDER_QUALITY).
     RenderQuality,
+    /// An AUv2 control argument is outside its native range or exceeds the control payload limit.
+    AuControl,
 }
 
 impl fmt::Display for InputError {
@@ -303,6 +305,7 @@ impl fmt::Display for InputError {
             Self::AudioBuffers => f.write_str("audio buffers must match the bus channel count and contain equal frame \
      counts, at most the prepared maximum block size"),
             Self::AudioSampleFormat => f.write_str("audio sample precision does not match the prepared configuration"),
+            Self::AuControl => f.write_str("invalid or excessive Audio Unit control input"),
             Self::StateSize => write!(f, "plugin component and controller state together exceed the maximum size ({} MiB)", crate::MAX_STATE_BYTES >> 20),
             Self::StateBytes => f.write_str("the bytes are not a plugin state this plughost version can read"),
             Self::ParameterChoicePage => write!(

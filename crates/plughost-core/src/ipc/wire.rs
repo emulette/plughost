@@ -932,6 +932,7 @@ pub(super) enum InputErrorDef {
     NotPerNote {
         id: u64,
     },
+    AuControl,
 }
 remote!(InputErrorDef, crate::InputError);
 
@@ -1483,6 +1484,29 @@ pub(super) struct TransportDef {
     loop_region: Option<LoopRegion>,
 }
 remote!(TransportDef, crate::Transport);
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::AuMidiMapping")]
+pub(super) struct AuMidiMappingDef {
+    scope: u32,
+    element: u32,
+    parameter: u32,
+    flags: u32,
+    sub_range: [f32; 2],
+    status: u8,
+    data1: u8,
+}
+remote!(AuMidiMappingDef, crate::AuMidiMapping);
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::AuMigrationSource")]
+pub(super) struct AuMigrationSourceDef {
+    format: u32,
+    unit_type: u32,
+    subtype: u32,
+    manufacturer: u32,
+}
+remote!(AuMigrationSourceDef, crate::AuMigrationSource);
 
 #[cfg(test)]
 mod tests {

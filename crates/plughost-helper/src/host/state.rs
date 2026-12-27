@@ -10,6 +10,12 @@ use crate::process::{Replace, Retime};
 use plughost_core::{AudioBusInfo, PluginId, PluginInfo, PluginState, SampleFormat};
 
 impl Host {
+    pub(super) fn au_restore_legacy_state(&mut self, slot: usize, bytes: &[u8]) -> Response {
+        self.replace_candidate(slot, false, |candidate| {
+            candidate.au_restore_legacy_state(bytes)
+        })
+    }
+
     pub(super) fn import_preset(
         &mut self,
         slot: usize,
