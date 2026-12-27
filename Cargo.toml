@@ -128,7 +128,11 @@ unimplemented = "deny"
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
-# A stream crossing two device clocks resamples every input channel in the output callback.
-# On interfaces with over a hundred channels even development builds need the optimized filter.
+# A stream crossing two device clocks copies every input channel into a queue and
+# resamples it in the output callback. With over a hundred channels, both steps
+# need to finish in time even in a development build.
+[profile.dev.package.plughost-device]
+opt-level = 2
+
 [profile.dev.package.rubato]
 opt-level = 2
