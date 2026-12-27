@@ -696,6 +696,12 @@ fn watch_defaults(defaults: Vec<(Direction, Device)>, reporter: Reporter) -> Wat
 
 /// The device's call. `extern "C-unwind"` is CoreAudio's type of it; the call itself goes through
 /// `cycle`, whose ABI ends the process at a panic rather than unwind into CoreAudio.
+///
+/// # Safety
+///
+/// CoreAudio must supply valid timestamps and buffer lists for this call, with readable input
+/// and exclusively writable output samples of type `f32`. `shared` must be the live `Shared`
+/// registered with this device.
 unsafe extern "C-unwind" fn io_proc(
     _device: AudioObjectID,
     _now: NonNull<AudioTimeStamp>,

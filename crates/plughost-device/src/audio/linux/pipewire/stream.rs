@@ -748,6 +748,9 @@ unsafe fn side<'a>(data: *mut c_void) -> &'a Side {
     unsafe { &*data.cast::<Side>() }
 }
 
+/// # Safety
+///
+/// `data` must satisfy [`side`] for the duration of this callback.
 unsafe extern "C" fn state_changed(
     data: *mut c_void,
     _before: c_int,
@@ -763,6 +766,10 @@ unsafe extern "C" fn state_changed(
     }
 }
 
+/// # Safety
+///
+/// `data` must satisfy [`side`]. A non-null format `value` must be a readable SPA pod
+/// for the duration of this callback.
 unsafe extern "C" fn param_changed(data: *mut c_void, id: u32, value: *const c_void) {
     if id != PARAM_FORMAT || value.is_null() {
         return;
@@ -774,6 +781,11 @@ unsafe extern "C" fn param_changed(data: *mut c_void, id: u32, value: *const c_v
 }
 
 /// A stream's call in each cycle, on the graph's thread.
+///
+/// # Safety
+///
+/// `data` must satisfy [`side`]. The stream and any output it triggers must stay live
+/// for the duration of this cycle.
 unsafe extern "C" fn process(data: *mut c_void) {
     // SAFETY: the library gives the data it was given.
     let side = unsafe { side(data) };

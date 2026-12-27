@@ -812,6 +812,10 @@ unsafe fn listener<'a>(data: *mut c_void) -> Looped<'a> {
     unsafe { Looped::new(&*data.cast::<Listener>()) }
 }
 
+/// # Safety
+///
+/// `data` must satisfy [`listener`]. `info` must be valid during this callback, as must
+/// the version string when it is non-null.
 unsafe extern "C" fn core_info(data: *mut c_void, info: *const CoreInfo) {
     // SAFETY: the library gives the data it was given, and an info that is valid during the call.
     let (listener, version) = unsafe { (listener(data), library::text((*info).version)) };
@@ -819,12 +823,18 @@ unsafe extern "C" fn core_info(data: *mut c_void, info: *const CoreInfo) {
     listener.update(|graph| graph.supported = version.is_some_and(|version| version >= OLDEST));
 }
 
+/// # Safety
+///
+/// `data` must satisfy [`listener`] for the duration of this callback.
 unsafe extern "C" fn core_done(data: *mut c_void, _id: u32, question: c_int) {
     // SAFETY: the library gives the data it was given.
     let listener = unsafe { listener(data) };
     listener.update(|graph| graph.answered = Some(question));
 }
 
+/// # Safety
+///
+/// `data` must satisfy [`listener`] for the duration of this callback.
 unsafe extern "C" fn core_error(
     data: *mut c_void,
     id: u32,
@@ -841,6 +851,10 @@ unsafe extern "C" fn core_error(
     });
 }
 
+/// # Safety
+///
+/// `data` must satisfy [`listener`]. `id` must name a global of `kind` in its registry, with
+/// `kind` and any non-null property dictionary and strings valid during this callback.
 unsafe extern "C" fn global(
     data: *mut c_void,
     id: u32,
@@ -885,6 +899,11 @@ unsafe extern "C" fn global(
 }
 
 /// What a node tells of itself, as the properties that its global has not.
+///
+/// # Safety
+///
+/// `data` must satisfy [`listener`]. `info`, its non-null properties and their strings
+/// must stay readable during this callback.
 unsafe extern "C" fn node_info(data: *mut c_void, info: *const NodeInfo) {
     // SAFETY: the library gives the data it was given, and an info that is valid during the call.
     let (listener, info) = unsafe { (listener(data), &*info) };
@@ -914,6 +933,10 @@ unsafe extern "C" fn node_info(data: *mut c_void, info: *const NodeInfo) {
     });
 }
 
+/// # Safety
+///
+/// `data` must satisfy [`listener`]. Any proxy still bound to `id` must be live and may
+/// be destroyed in this callback.
 unsafe extern "C" fn global_remove(data: *mut c_void, id: u32) {
     // SAFETY: the library gives the data it was given.
     let listener = unsafe { listener(data) };
@@ -934,6 +957,10 @@ unsafe extern "C" fn global_remove(data: *mut c_void, id: u32) {
     });
 }
 
+/// # Safety
+///
+/// `data` must satisfy [`listener`]. Non-null strings must remain valid, including their
+/// terminators, during this callback.
 unsafe extern "C" fn default_property(
     data: *mut c_void,
     subject: u32,
@@ -973,6 +1000,10 @@ unsafe extern "C" fn default_property(
     0
 }
 
+/// # Safety
+///
+/// `data` must satisfy [`listener`]. Non-null strings must remain valid, including their
+/// terminators, during this callback.
 unsafe extern "C" fn settings_property(
     data: *mut c_void,
     _subject: u32,

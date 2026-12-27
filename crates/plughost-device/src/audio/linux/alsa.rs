@@ -82,6 +82,9 @@ impl Drop for Quiet {
     }
 }
 
+/// # Safety
+///
+/// ALSA may supply any arguments. The handler does not read the pointers.
 unsafe extern "C" fn ignore(
     _file: *const c_char,
     _line: c_int,
