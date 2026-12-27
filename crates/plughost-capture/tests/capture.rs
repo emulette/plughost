@@ -8,7 +8,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use objc2_core_foundation::CFRetained;
+use objc2_core_foundation::{CFDictionary, CFRetained, CFString, CFType, CGPoint, CGRect};
+use objc2_core_graphics::{
+    CGColor, CGColorRenderingIntent, CGColorSpace, CGDisplayCopyColorSpace, CGError,
+    CGGetDisplaysWithPoint, CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo,
+    CGWindowListOption, kCGWindowBounds,
+};
 use objc2_core_video::{
     CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow,
     CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
@@ -98,15 +103,19 @@ impl Frames {
 
     /// Waits for a frame that satisfies `check`.
     fn until(&self, mut check: impl FnMut(&Frame) -> bool, what: &str) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !self.0.lock().unwrap().iter().any(&mut check) {
-            assert!(Instant::now() < deadline, "{what}");
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "polls until the deadline; nothing signals the change"
-            )]
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        wait(|| self.0.lock().unwrap().iter().any(&mut check), what);
+    }
+}
+
+fn wait(mut ready: impl FnMut() -> bool, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !ready() {
+        assert!(Instant::now() < deadline, "{what}");
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "polls until the deadline; nothing signals the change"
+        )]
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -135,12 +144,77 @@ fn pixel(frame: &Frame, x: f64, y: f64) -> [u8; 3] {
     bgr
 }
 
-fn red(bgr: [u8; 3]) -> bool {
-    bgr[2] > 200 && bgr[1] < 60 && bgr[0] < 60
+/// The editor paints sRGB primaries. Compositing clips them to the display's gamut before
+/// capture converts them back to sRGB, so even a solid green can have a red component.
+fn paint_colors(display: u32) -> [impl Fn([u8; 3]) -> bool + Copy; 2] {
+    // Allow rounding in the two eight-bit buffers, including gamma correction near black.
+    const ROUNDING: u8 = 10;
+    let profile = CGDisplayCopyColorSpace(display);
+    let convert = |color: &CGColor, space: &CGColorSpace| {
+        // SAFETY: the color and space are live, with no options dictionary.
+        unsafe {
+            CGColor::new_copy_by_matching_to_color_space(
+                Some(space),
+                CGColorRenderingIntent::RenderingIntentDefault,
+                Some(color),
+                None,
+            )
+        }
+        .unwrap()
+    };
+    [
+        CGColor::new_srgb(1.0, 0.0, 0.0, 1.0),
+        CGColor::new_srgb(0.0, 1.0, 0.0, 1.0),
+    ]
+    .map(|color| {
+        let srgb = CGColor::color_space(Some(&color)).unwrap();
+        let expected = convert(&convert(&color, &profile), &srgb);
+        assert_eq!(CGColor::number_of_components(Some(&expected)), 4);
+        // SAFETY: the four sRGB components live until the retained color drops.
+        let rgba = unsafe { std::slice::from_raw_parts(CGColor::components(Some(&expected)), 4) };
+        let bgr = [rgba[2], rgba[1], rgba[0]].map(|c| {
+            assert!(c.is_finite());
+            (c * 255.0).round() as u8
+        });
+        move |pixel: [u8; 3]| {
+            pixel
+                .into_iter()
+                .zip(bgr)
+                .all(|(p, c)| p.abs_diff(c) <= ROUNDING)
+        }
+    })
 }
 
-fn green(bgr: [u8; 3]) -> bool {
-    bgr[1] > 200 && bgr[2] < 60 && bgr[0] < 60
+/// The window server's bounds in global points, independent of the capture's own tracking.
+fn bounds(window: u32) -> CGRect {
+    let list =
+        CGWindowListCopyWindowInfo(CGWindowListOption::OptionIncludingWindow, window).unwrap();
+    // SAFETY: Core Graphics gives a list of window dictionaries with string keys.
+    let windows = unsafe { list.cast_unchecked::<CFDictionary<CFString, CFType>>() };
+    let info = windows.get(0).expect("the editor window is listed");
+    // SAFETY: Core Graphics defines the bounds key as a constant string.
+    let dict = info
+        .get(unsafe { kCGWindowBounds })
+        .unwrap()
+        .downcast::<CFDictionary>()
+        .unwrap();
+    let mut rect = CGRect::default();
+    // SAFETY: the dictionary and writable rectangle live through the call.
+    assert!(unsafe { CGRectMakeWithDictionaryRepresentation(Some(&dict), &mut rect) });
+    rect
+}
+
+fn window_display(rect: CGRect) -> u32 {
+    let center = CGPoint::new(
+        rect.origin.x + rect.size.width / 2.0,
+        rect.origin.y + rect.size.height / 2.0,
+    );
+    let (mut display, mut found) = (0, 0);
+    // SAFETY: both outputs have room for one value.
+    let status = unsafe { CGGetDisplaysWithPoint(center, 1, &mut display, &mut found) };
+    assert_eq!(status, CGError::Success);
+    assert_eq!(found, 1);
+    display
 }
 
 /// The window server lists an editor's window a while after it opened; until then the capture is
@@ -181,6 +255,7 @@ fn a_capture_holds_the_helpers_windows_in_the_region_and_nothing_else() {
     paint(&mut neighbour);
     let frames = Frames::default();
     let _capture = start(&chain, area, &frames);
+    let [red, _] = paint_colors(display());
     // Green, then red again, so the region changes after the capture started.
     paint(&mut chain);
     paint(&mut chain);
@@ -233,12 +308,13 @@ fn a_paused_capture_hands_over_no_frames_until_it_resumes() {
     let capture = start(&chain, area, &frames);
     // A capture of the same region that is not paused shows when a paint was captured.
     let _witness = start(&chain, area, &witness);
-    let painted = |frame: &Frame, color: fn([u8; 3]) -> bool| color(pixel(frame, 140.0, 80.0));
+    let [red, green] = paint_colors(display());
+    let sample = |frame: &Frame| pixel(frame, 140.0, 80.0);
     paint(&mut chain);
-    frames.until(|frame| painted(frame, red), "no frame before pausing");
+    frames.until(|frame| red(sample(frame)), "no frame before pausing");
     capture.pause();
     paint(&mut chain);
-    witness.until(|frame| painted(frame, green), "the paint was not captured");
+    witness.until(|frame| green(sample(frame)), "the paint was not captured");
     // The paused capture's frame of the same paint comes within the frames its stream holds in
     // flight, as the other's did.
     let options = CaptureOptions::default();
@@ -255,12 +331,12 @@ fn a_paused_capture_hands_over_no_frames_until_it_resumes() {
             .lock()
             .unwrap()
             .iter()
-            .any(|frame| painted(frame, green)),
+            .any(|frame| green(sample(frame))),
         "a paused capture handed over a frame"
     );
     capture.resume();
     paint(&mut chain);
-    frames.until(|frame| painted(frame, red), "no frame after resuming");
+    frames.until(|frame| red(sample(frame)), "no frame after resuming");
 }
 
 #[test]
@@ -274,6 +350,7 @@ fn a_capture_follows_its_region_on_its_display() {
     let moved = region(200.0, 150.0, 400.0, 300.0);
     chain.set_remote_region(moved).unwrap();
     capture.set_region(&moved).unwrap();
+    let [red, _] = paint_colors(display());
     frames.clear();
     paint(&mut chain);
     frames.until(
@@ -341,6 +418,7 @@ fn a_window_another_session_opens_later_is_left_out() {
     // frame, until one leaves the popup out.
     let deadline = Instant::now() + Duration::from_secs(5);
     // The editor's first paint is red, the next green, and so on.
+    let [red, green] = paint_colors(display());
     let mut paints = 0;
     loop {
         frames.clear();
@@ -449,6 +527,7 @@ fn a_capture_of_an_editor_window_holds_that_window() {
             Err(error) => panic!("the capture did not start: {error:?}"),
         }
     };
+    let [red, _] = paint_colors(window_display(bounds(window)));
     // Red, after the capture started.
     paint(&mut chain);
     // The window is the editor's 240 points wide, with its title bar above the 120 high editor.
@@ -489,6 +568,8 @@ fn a_capture_of_an_editor_window_follows_it_as_it_moves() {
             Err(error) => panic!("the capture did not start: {error:?}"),
         }
     };
+    let before = bounds(window);
+    let [red, _] = paint_colors(window_display(before));
     let editor = |frame: &Frame| (120.0, frame.height() as f64 / frame.scale() - 60.0);
     paint(&mut chain);
     frames.until(
@@ -502,6 +583,14 @@ fn a_capture_of_an_editor_window_follows_it_as_it_moves() {
     // when the capture followed it.
     chain.set_parameter_text(0, 17, "32").unwrap();
     chain.parameters(0).unwrap();
+    wait(
+        || {
+            let now = bounds(window);
+            now.origin.x > before.origin.x && now.origin.y > before.origin.y
+        },
+        "the editor window did not move",
+    );
+    let [_, green] = paint_colors(window_display(bounds(window)));
     paint(&mut chain);
     frames.until(
         |frame| {
