@@ -48,6 +48,7 @@ if [ ! -c /dev/snd/seq ]; then
     for test in \
         a_port_that_is_not_there_is_an_error_that_lists_those_there_are \
         an_input_connects_again_to_a_port_another_process_brings_back \
+        an_interrupted_output_ends_only_its_held_notes_and_pedals_and_forgets_future_messages \
         input_and_output_leave_a_port_that_took_the_place_of_theirs_alone \
         input_takes_a_source_s_messages_with_their_arrival \
         input_tells_when_its_port_leaves_and_comes_back \
