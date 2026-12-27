@@ -622,6 +622,9 @@ impl Plugin {
         {
             gui.destroy(&self.instance.plugin_handle());
         }
+        self.shared()
+            .hovered
+            .store(clap_sys::id::CLAP_INVALID_ID, Ordering::Relaxed);
     }
 }
 

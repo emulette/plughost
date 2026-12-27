@@ -503,6 +503,21 @@ pub enum Request<'a> {
         bus: u64,
         channel: u8,
     },
+    VoiceInfo {
+        slot: usize,
+    },
+    HoveredParameter {
+        slot: usize,
+    },
+    SetProjectLocation {
+        slot: usize,
+        #[serde_as(as = "Vec<wire::ProjectElementDef>")]
+        path: Vec<crate::ProjectElement>,
+    },
+    SetMiddleCOctave {
+        slot: usize,
+        octave: i8,
+    },
 }
 
 impl Request<'_> {
@@ -533,6 +548,10 @@ impl Request<'_> {
             | Self::ParameterForFunction { slot, .. }
             | Self::CompatibleParameter { slot, .. }
             | Self::RemoteControlPages { slot }
+            | Self::VoiceInfo { slot }
+            | Self::HoveredParameter { slot }
+            | Self::SetProjectLocation { slot, .. }
+            | Self::SetMiddleCOctave { slot, .. }
             | Self::Capabilities { slot }
             | Self::SetParameter { slot, .. }
             | Self::ParameterDetails { slot, .. }
@@ -715,6 +734,8 @@ pub enum Response {
         #[serde_as(as = "Option<Box<wire::ArticulationCatalogDef>>")]
         Option<Box<crate::ArticulationCatalog>>,
     ),
+    VoiceInfo(#[serde_as(as = "Option<wire::VoiceInfoDef>")] Option<crate::VoiceInfo>),
+    HoveredParameter(Option<u64>),
 }
 
 impl Response {

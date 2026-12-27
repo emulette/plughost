@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Added
 
+- CLAP voice information, hovered parameter, project location, middle C octave and closed-editor show requests are available to the host.
 - Live events, VST3 chord, scale and note articulation events, and CLAP wildcard targeting travel through the processing path.
 - Transport carries system time and chord context. Plug-ins can request transport changes, and VST3 exposes articulation catalogs and invalidation.
 - VST3 reports bus activation and title changes, grouped edits and progress, plus default-active and CV bus flags.

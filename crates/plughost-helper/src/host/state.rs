@@ -103,7 +103,7 @@ impl Host {
             Err(error) if error.failure().kind == FailureKind::Unsupported => None,
             Err(error) => return failed(slot, &error),
         };
-        let mut candidate = match self.load_slot(slot, &self.references[slot], &self.identity) {
+        let mut candidate = match self.reload_slot(slot) {
             Ok(candidate) => candidate,
             Err(error) => return failed(slot, &error),
         };
@@ -251,7 +251,7 @@ impl Host {
         prepare_first: bool,
         change: impl FnOnce(&mut dyn HostedPlugin) -> Result<(), Error>,
     ) -> Response {
-        let mut candidate = match self.load_slot(slot, &self.references[slot], &self.identity) {
+        let mut candidate = match self.reload_slot(slot) {
             Ok(candidate) => candidate,
             Err(error) => return failed(slot, &error),
         };

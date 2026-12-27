@@ -120,6 +120,7 @@ pub use plughost_core::{
 pub use plughost_core::{
     MAX_MINI_CURVE_POINTS, MAX_MINI_CURVES, MAX_RESPONSE_FREQUENCIES, MiniCurve,
 };
+pub use plughost_core::{ProjectElement, ProjectElementKind, ProjectTrackKind, VoiceInfo};
 pub use preset_paths::{
     PresetDirectory, PresetFile, PresetSearchError, discover_preset_files,
     standard_preset_directories,

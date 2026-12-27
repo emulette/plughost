@@ -9,7 +9,7 @@
 use std::f64::consts::TAU;
 
 pub(crate) const PORTS: usize = 2;
-const VOICES: usize = 16;
+pub(crate) const VOICES: usize = 16;
 
 /// The voices an event addresses; `None` matches any.
 #[derive(Clone, Copy)]

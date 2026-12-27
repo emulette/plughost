@@ -28,7 +28,7 @@ impl Chain {
     /// Drains plugin notifications, including edit groups, bus requests and task progress.
     /// VST3 activation requests are advisory. Apply accepted routing at the next preparation.
     /// On overflow, cancel gestures, groups and progress displays and requery metadata, values,
-    /// audio buses, event ports and remote controls pages and articulation catalogs. Handle
+    /// audio buses, event ports, voice info, remote controls pages and articulation catalogs. Handle
     /// [`ParameterEvent::TransportRequested`](crate::ParameterEvent::TransportRequested)
     /// according to the application's playback policy. The chain never executes a request.
     ///

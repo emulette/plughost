@@ -1,5 +1,6 @@
 //! CLAP hosting, through clack-host.
 
+mod context;
 mod entry;
 mod errors;
 mod host;

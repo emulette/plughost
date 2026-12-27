@@ -525,6 +525,34 @@ pub trait HostedPlugin: sealed::Sealed {
     ) -> Result<Option<u64>, Error> {
         Ok(None)
     }
+    /// The active CLAP instrument's current polyphony, or none when not active or not
+    /// provided. Read it again on `ParameterEvent::VoiceInfoChanged`.
+    fn voice_info(&mut self) -> Option<plughost_core::VoiceInfo> {
+        None
+    }
+
+    /// The native ID of the control under the pointer reported by a CLAP editor, if any.
+    fn hovered_parameter(&self) -> Option<u64> {
+        None
+    }
+
+    /// Gives a CLAP plugin its project path, from the root down, or an empty path to clear
+    /// it. Plugins without the extension receive nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `InputError::ProjectLocation` for an invalid path.
+    fn set_project_location(
+        &mut self,
+        path: &[plughost_core::ProjectElement],
+    ) -> Result<(), Error> {
+        plughost_core::internal::validate_project_location(path)?;
+        Ok(())
+    }
+
+    /// Tells a CLAP plugin the octave number used for MIDI key 60, if it asks for it.
+    fn set_middle_c_octave(&mut self, _octave: i8) {}
+
     /// The plugin's remote controls pages, in its order. Only CLAP plugins give pages, with
     /// `remote-controls`; others give none. A plugin that changes them records
     /// `ParameterEvent::RemoteControlsChanged`.

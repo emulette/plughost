@@ -29,6 +29,7 @@ impl Host {
         self.unprepare();
         self.slots.insert(slot, candidate);
         self.references.insert(slot, plugin.clone());
+        self.slot_contexts.insert(slot, Default::default());
         self.host_bypass.insert(slot, host_bypass);
         self.editors.insert(slot, None);
         self.parameter_events.insert(slot, Default::default());
@@ -55,6 +56,7 @@ impl Host {
         super::audio::carry_mpe(self.slots[slot].as_ref(), candidate.as_ref());
         let old = std::mem::replace(&mut self.slots[slot], candidate);
         self.references[slot] = plugin.clone();
+        self.slot_contexts[slot] = Default::default();
         self.host_bypass[slot] = host_bypass;
         // Retire the old instance's processor before the instance is dropped.
         self.publish_processors();
@@ -79,6 +81,7 @@ impl Host {
         self.unprepare();
         let old = self.slots.remove(slot);
         self.references.remove(slot);
+        self.slot_contexts.remove(slot);
         self.host_bypass.remove(slot);
         self.editors.remove(slot);
         self.parameter_events.remove(slot);
@@ -109,6 +112,8 @@ impl Host {
         self.slots.insert(to, plugin);
         let reference = self.references.remove(from);
         self.references.insert(to, reference);
+        let context = self.slot_contexts.remove(from);
+        self.slot_contexts.insert(to, context);
         let host_bypass = self.host_bypass.remove(from);
         self.host_bypass.insert(to, host_bypass);
         let editor = self.editors.remove(from);

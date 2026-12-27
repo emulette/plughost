@@ -33,6 +33,7 @@ impl Chain {
         };
         self.change_slots(request)?;
         self.plugins.insert(slot, plugin.plugin.clone());
+        self.slot_contexts.insert(slot, Default::default());
         Ok(())
     }
 
@@ -56,6 +57,7 @@ impl Chain {
         };
         self.change_slots(request)?;
         self.plugins[slot] = plugin.plugin.clone();
+        self.slot_contexts[slot] = Default::default();
         Ok(())
     }
 
@@ -79,6 +81,7 @@ impl Chain {
         }
         self.change_slots(Request::RemoveSlot { slot })?;
         self.plugins.remove(slot);
+        self.slot_contexts.remove(slot);
         Ok(())
     }
 
@@ -98,6 +101,8 @@ impl Chain {
         self.change_slots(Request::MoveSlot { from, to })?;
         let plugin = self.plugins.remove(from);
         self.plugins.insert(to, plugin);
+        let context = self.slot_contexts.remove(from);
+        self.slot_contexts.insert(to, context);
         Ok(())
     }
 

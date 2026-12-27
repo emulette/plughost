@@ -4,13 +4,13 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Maximum queued parameter notifications. Past it the oldest record is dropped, but not a
-/// metadata, latency, tail, bus titles, articulation or remote controls change.
+/// metadata, latency, tail, bus titles, articulation, voice info or remote controls change.
 pub const PARAMETER_EVENT_CAPACITY: usize = 256;
 
 /// Notifications reported by the plugin in observed order. A value may replace one queued
 /// for its ID until the next gesture of that ID, edit group boundary or metadata change.
 /// The latest values change and progress update per task replace earlier ones. A queued
-/// metadata, latency, tail, bus titles, articulation or remote controls change stands for later ones.
+/// metadata, latency, tail, bus titles, articulation, voice info or remote controls change stands for later ones.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ParameterEvent {
@@ -111,6 +111,9 @@ pub enum ParameterEvent {
     /// The plugin asked for a transport action. Only the application decides whether to
     /// apply it. These requests are never merged and can be lost on queue overflow.
     TransportRequested(crate::TransportRequest),
+    /// Read the CLAP plugin's voice configuration again after `voice-info.changed` or when
+    /// the host replaced the instance, as a state restored into a fresh instance does.
+    VoiceInfoChanged,
 }
 
 impl ParameterEvent {
@@ -126,12 +129,13 @@ impl ParameterEvent {
                 | ParameterEvent::RemoteControlsChanged
                 | ParameterEvent::BusTitlesChanged
                 | ParameterEvent::ArticulationsChanged
+                | ParameterEvent::VoiceInfoChanged
         )
     }
 }
 
 /// Overflow loses ordering continuity. Cancel open gestures, edit groups and progress displays,
-/// then requery metadata, values, buses, ports, articulation catalogs and remote controls pages.
+/// then requery metadata, values, buses, ports, voice info, articulation catalogs and remote controls pages.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 #[must_use]
@@ -195,7 +199,7 @@ impl Pending {
         }
         if self.events.len() == PARAMETER_EVENT_CAPACITY {
             // At most one change of each kept kind is queued, so the oldest other record is
-            // among the first six.
+            // preceded only by kept changes.
             let oldest = self
                 .events
                 .iter()
@@ -253,6 +257,7 @@ const PROGRESS_FINISHED: u8 = 105;
 const ARTICULATIONS_CHANGED: u8 = 64;
 /// Each transport action has its own tag from here up.
 const FIRST_TRANSPORT_REQUEST: u8 = 65;
+const VOICE_INFO_CHANGED: u8 = 90;
 
 /// The value of a record that was taken. It is not a finite value's bits, so a producer that
 /// finds it knows the record is no longer queued.
@@ -302,6 +307,7 @@ fn encode(event: &ParameterEvent) -> Option<(u8, u64, u64)> {
         ParameterEvent::ProgressUpdated { id, normalized } => {
             (PROGRESS_UPDATED, id, normalized.to_bits())
         }
+        ParameterEvent::VoiceInfoChanged => (VOICE_INFO_CHANGED, 0, 0),
         ParameterEvent::ArticulationsChanged => (ARTICULATIONS_CHANGED, 0, 0),
         ParameterEvent::TransportRequested(request) => {
             let (action, first, second) = request.record();
@@ -348,6 +354,7 @@ fn decode(kind: u8, id: u64, value: u64) -> ParameterEvent {
         FIRST_TRANSPORT_REQUEST.. => ParameterEvent::TransportRequested(
             crate::TransportRequest::from_record(kind - FIRST_TRANSPORT_REQUEST, id, value),
         ),
+        VOICE_INFO_CHANGED => ParameterEvent::VoiceInfoChanged,
         _ => ParameterEvent::TailChanged,
     }
 }
@@ -373,6 +380,7 @@ struct Ring {
     remote_controls_lost: AtomicUsize,
     bus_titles_lost: AtomicUsize,
     articulations_lost: AtomicUsize,
+    voices_lost: AtomicUsize,
 }
 
 impl Default for Ring {
@@ -396,6 +404,7 @@ impl Default for Ring {
             remote_controls_lost: AtomicUsize::new(0),
             bus_titles_lost: AtomicUsize::new(0),
             articulations_lost: AtomicUsize::new(0),
+            voices_lost: AtomicUsize::new(0),
         }
     }
 }
@@ -414,6 +423,7 @@ impl Ring {
             REMOTE_CONTROLS_CHANGED => Some(&self.remote_controls_lost),
             BUS_TITLES_CHANGED => Some(&self.bus_titles_lost),
             ARTICULATIONS_CHANGED => Some(&self.articulations_lost),
+            VOICE_INFO_CHANGED => Some(&self.voices_lost),
             _ => None,
         }
     }
@@ -574,6 +584,7 @@ impl Ring {
             (&self.latency_lost, ParameterEvent::LatencyChanged),
             (&self.tail_lost, ParameterEvent::TailChanged),
             (&self.bus_titles_lost, ParameterEvent::BusTitlesChanged),
+            (&self.voices_lost, ParameterEvent::VoiceInfoChanged),
             (
                 &self.remote_controls_lost,
                 ParameterEvent::RemoteControlsChanged,
@@ -656,7 +667,7 @@ impl ParameterEventBuffer {
     /// records wait in a ring of [`PARAMETER_EVENT_CAPACITY`]. A full ring replaces the value
     /// queued last for a value's ID when no gesture of that ID or metadata change came after it;
     /// otherwise it drops its oldest record, which the batch counts as lost and answers with a
-    /// resync, but a metadata, bus titles, articulation, latency, tail or remote controls change keeps its place.
+    /// resync, but a metadata, bus titles, articulation, latency, tail, voice info or remote controls change keeps its place.
     /// A record made while another thread records this way goes through the lock instead.
     /// The UI-only [`ParameterEvent::ProgressStarted`] also uses the lock for its owned text.
     pub fn record_from_processing(&self, event: ParameterEvent) {
@@ -780,40 +791,50 @@ mod tests {
 
     #[test]
     fn latency_and_tail_changes_outlive_a_flood_of_values() {
-        let buffer = ParameterEventBuffer::default();
-        buffer.record(ParameterEvent::LatencyChanged);
-        buffer.record(ParameterEvent::TailChanged);
-        buffer.record(ParameterEvent::MetadataChanged);
-        buffer.record(ParameterEvent::RemoteControlsChanged);
-        buffer.record(ParameterEvent::BusTitlesChanged);
-        buffer.record(ParameterEvent::ArticulationsChanged);
-        for id in 0..2 * PARAMETER_EVENT_CAPACITY as u64 {
-            buffer.record(ParameterEvent::Value {
-                id,
-                normalized: 0.5,
-            });
-        }
-        let batch = buffer.take();
-        assert_eq!(batch.events.len(), PARAMETER_EVENT_CAPACITY);
-        assert_eq!(
-            batch.events[..6],
-            [
-                ParameterEvent::LatencyChanged,
-                ParameterEvent::TailChanged,
-                ParameterEvent::MetadataChanged,
-                ParameterEvent::RemoteControlsChanged,
-                ParameterEvent::BusTitlesChanged,
-                ParameterEvent::ArticulationsChanged,
-            ]
-        );
-        assert_eq!(
-            batch.events[6],
-            ParameterEvent::Value {
-                id: PARAMETER_EVENT_CAPACITY as u64 + 6,
-                normalized: 0.5
+        for record in [
+            ParameterEventBuffer::record,
+            ParameterEventBuffer::record_from_processing,
+        ] {
+            let buffer = ParameterEventBuffer::default();
+            record(&buffer, ParameterEvent::LatencyChanged);
+            record(&buffer, ParameterEvent::TailChanged);
+            record(&buffer, ParameterEvent::MetadataChanged);
+            record(&buffer, ParameterEvent::RemoteControlsChanged);
+            record(&buffer, ParameterEvent::BusTitlesChanged);
+            record(&buffer, ParameterEvent::ArticulationsChanged);
+            record(&buffer, ParameterEvent::VoiceInfoChanged);
+            for id in 0..2 * PARAMETER_EVENT_CAPACITY as u64 {
+                record(
+                    &buffer,
+                    ParameterEvent::Value {
+                        id,
+                        normalized: 0.5,
+                    },
+                );
             }
-        );
-        assert!(batch.resync_required);
+            let batch = buffer.take();
+            assert_eq!(batch.events.len(), PARAMETER_EVENT_CAPACITY);
+            assert_eq!(
+                batch.events[..7],
+                [
+                    ParameterEvent::LatencyChanged,
+                    ParameterEvent::TailChanged,
+                    ParameterEvent::MetadataChanged,
+                    ParameterEvent::RemoteControlsChanged,
+                    ParameterEvent::BusTitlesChanged,
+                    ParameterEvent::ArticulationsChanged,
+                    ParameterEvent::VoiceInfoChanged,
+                ]
+            );
+            assert_eq!(
+                batch.events[7],
+                ParameterEvent::Value {
+                    id: PARAMETER_EVENT_CAPACITY as u64 + 7,
+                    normalized: 0.5
+                }
+            );
+            assert!(batch.resync_required);
+        }
     }
 
     #[test]

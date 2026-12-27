@@ -334,3 +334,81 @@ fn optional_meter_queries_distinguish_missing_features_and_bad_arguments() {
     ));
     assert!(!chain.parameters(0).unwrap().is_empty());
 }
+
+#[test]
+#[ignore = "needs helper and synth CLAP fixture"]
+fn clap_voice_info_describes_the_active_patch_and_changes_are_forwarded() {
+    let plugin = support::synth(PluginFormat::Clap);
+    let mut chain = spawn(&[plugin]);
+    assert_eq!(chain.voice_info(0).unwrap(), None);
+    let _ = chain.take_parameter_events(0).unwrap();
+    let config = chain
+        .main_bus_config(48_000.0, 128, Layout::None, &[Layout::Stereo])
+        .unwrap();
+    chain.prepare_audio(&config).unwrap();
+    let events = chain.take_parameter_events(0).unwrap();
+    assert!(
+        events.events.contains(&ParameterEvent::VoiceInfoChanged),
+        "{events:?}"
+    );
+    assert_eq!(
+        chain.voice_info(0).unwrap(),
+        Some(VoiceInfo {
+            count: 16,
+            capacity: 16,
+            supports_overlapping_notes: true,
+        })
+    );
+    assert_eq!(chain.hovered_parameter(0).unwrap(), None);
+    assert!(matches!(
+        chain.voice_info(1),
+        Err(Error::Input {
+            error: InputError::Slot,
+            ..
+        })
+    ));
+}
+
+#[test]
+#[ignore = "needs helper and CLAP fixture"]
+fn a_project_path_is_checked_even_for_an_effect_without_these_extensions() {
+    let plugin = reference(PluginFormat::Clap);
+    let mut chain = spawn(std::slice::from_ref(&plugin));
+    let mut track = ProjectElement::new(ProjectElementKind::Track);
+    track.track = Some(ProjectTrackKind::Audio);
+    track.name = Some("대사".into());
+    track.index = Some(0);
+    track.color = Some(TrackColor::rgb(1, 2, 3));
+    chain
+        .set_project_location(0, std::slice::from_ref(&track))
+        .unwrap();
+    chain.set_middle_c_octave(0, -1).unwrap();
+    track.name = Some("a\0b".into());
+    assert!(matches!(
+        chain.set_project_location(0, &[track]),
+        Err(Error::Input {
+            error: InputError::ProjectLocation,
+            ..
+        })
+    ));
+    assert!(matches!(
+        chain.set_middle_c_octave(1, 4),
+        Err(Error::Input {
+            error: InputError::Slot,
+            ..
+        })
+    ));
+    chain
+        .insert_slot(0, &ChainSlot::from(plugin.clone()))
+        .unwrap();
+    chain.move_slot(1, 0).unwrap();
+    chain.remove_slot(1).unwrap();
+    let mut recovered = chain.recover(&[ChainSlot::from(plugin)]).unwrap();
+    recovered.set_project_location(0, &[]).unwrap();
+    let config = recovered
+        .main_bus_config(48_000.0, 128, Layout::Stereo, &[Layout::Stereo])
+        .unwrap();
+    recovered.prepare_audio(&config).unwrap();
+    assert_eq!(recovered.voice_info(0).unwrap(), None);
+    assert_eq!(recovered.hovered_parameter(0).unwrap(), None);
+}

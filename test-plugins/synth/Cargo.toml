@@ -13,7 +13,7 @@ crate-type = ["cdylib"]
 workspace = true
 
 [dependencies]
-clack-extensions = { workspace = true, features = ["audio-ports", "clack-plugin", "gui", "note-ports", "params"] }
+clack-extensions = { workspace = true, features = ["audio-ports", "clack-plugin", "gui", "note-ports", "params", "voice-info"] }
 clack-plugin.workspace = true
 vst3.workspace = true
 

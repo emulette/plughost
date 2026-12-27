@@ -212,7 +212,7 @@ impl Host {
         slot: usize,
         fallback: &Fallback,
     ) -> Result<(Box<dyn HostedPlugin>, Vec<AudioBusInfo>), Error> {
-        let mut candidate = self.load_slot(slot, &self.references[slot], &self.identity)?;
+        let mut candidate = self.reload_slot(slot)?;
         let result = candidate
             .restore_state(&fallback.state, plughost_core::StatePurpose::Project)
             .and_then(|()| {

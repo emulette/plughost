@@ -267,6 +267,8 @@ pub enum InputError {
     /// A track name contains NUL or exceeds [`TRACK_NAME_BYTES`](crate::TRACK_NAME_BYTES)
     /// UTF-8 bytes.
     TrackName,
+    /// A project path is too deep, a field does not fit, or a non-track has a track kind.
+    ProjectLocation,
     /// A render quality exceeds [`MAX_RENDER_QUALITY`](crate::MAX_RENDER_QUALITY).
     RenderQuality,
     /// An AUv2 control argument is outside its native range or exceeds the control payload limit.
@@ -328,6 +330,7 @@ impl fmt::Display for InputError {
             Self::TrackName => f.write_str("a track name must be NUL-free and at most 255 UTF-8 bytes"),
             Self::MiniCurvePoints => write!(f, "a mini curve needs 1 through {} points", crate::MAX_MINI_CURVE_POINTS),
             Self::ResponseFrequencies => write!(f, "a response needs 1 through {} finite, non-negative frequencies", crate::MAX_RESPONSE_FREQUENCIES),
+            Self::ProjectLocation => f.write_str("a project location has at most 64 elements, NUL-free IDs and names of at most 1023 and 255 UTF-8 bytes, and track kinds only on tracks"),
             Self::RenderQuality => f.write_str("a render quality must be at most 127"),
             Self::PresetDiscoveryTarget => f.write_str("a preset discovery target needs a non-empty, NUL-free provider \
      ID and, for a file location, an absolute, NUL-free Unicode path, each within the text limit"),

@@ -927,6 +927,7 @@ pub(super) enum InputErrorDef {
     RemoteEditor,
     EditorSize,
     TrackName,
+    ProjectLocation,
     NotModulatable {
         id: u64,
     },
@@ -1188,6 +1189,7 @@ pub(super) enum ParameterEventDef {
     },
     ArticulationsChanged,
     TransportRequested(#[serde_as(as = "TransportRequestDef")] TransportRequest),
+    VoiceInfoChanged,
 }
 remote!(ParameterEventDef, crate::ParameterEvent);
 
@@ -1253,6 +1255,53 @@ pub(super) struct TrackInfoDef {
     kind: crate::TrackKind,
 }
 remote!(TrackInfoDef, crate::TrackInfo);
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::VoiceInfo")]
+pub(super) struct VoiceInfoDef {
+    count: u32,
+    capacity: u32,
+    supports_overlapping_notes: bool,
+}
+remote!(VoiceInfoDef, crate::VoiceInfo);
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::ProjectElementKind")]
+enum ProjectElementKindDef {
+    Project,
+    TrackGroup,
+    Track,
+    Device,
+    DeviceChain,
+}
+remote!(ProjectElementKindDef, crate::ProjectElementKind);
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::ProjectTrackKind")]
+enum ProjectTrackKindDef {
+    Instrument,
+    Audio,
+    Hybrid,
+    Return,
+    Master,
+}
+remote!(ProjectTrackKindDef, crate::ProjectTrackKind);
+
+#[serde_as]
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::ProjectElement")]
+pub(super) struct ProjectElementDef {
+    #[serde_as(as = "ProjectElementKindDef")]
+    kind: crate::ProjectElementKind,
+    #[serde_as(as = "Option<ProjectTrackKindDef>")]
+    track: Option<crate::ProjectTrackKind>,
+    index: Option<u32>,
+    id: Option<String>,
+    name: Option<String>,
+    #[serde_as(as = "Option<TrackColorDef>")]
+    color: Option<crate::TrackColor>,
+}
+remote!(ProjectElementDef, crate::ProjectElement);
 
 #[serde_as]
 #[derive(Serialize, Deserialize)]

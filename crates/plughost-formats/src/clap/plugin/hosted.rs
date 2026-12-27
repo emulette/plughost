@@ -282,6 +282,50 @@ impl HostedPlugin for Plugin {
             .and_then(|plain| parameter.normalized(plain)))
     }
 
+    fn voice_info(&mut self) -> Option<plughost_core::VoiceInfo> {
+        use clack_extensions::voice_info::VoiceInfoFlags;
+        let extension = self.shared().extensions().voice_info?;
+        if !self.instance.is_active() {
+            return None;
+        }
+        if self.shared().has_pending() {
+            self.flush();
+        }
+        let info = extension.get(&self.instance.plugin_handle())?;
+        if info.voice_count == 0 || info.voice_count > info.voice_capacity {
+            return None;
+        }
+        Some(plughost_core::VoiceInfo {
+            count: info.voice_count,
+            capacity: info.voice_capacity,
+            supports_overlapping_notes: info
+                .flags
+                .contains(VoiceInfoFlags::SUPPORTS_OVERLAPPING_NOTES),
+        })
+    }
+
+    fn hovered_parameter(&self) -> Option<u64> {
+        let id = self.shared().hovered.load(Ordering::Relaxed);
+        (id != clap_sys::id::CLAP_INVALID_ID).then_some(u64::from(id))
+    }
+
+    fn set_project_location(
+        &mut self,
+        path: &[plughost_core::ProjectElement],
+    ) -> Result<(), Error> {
+        plughost_core::internal::validate_project_location(path)?;
+        if let Some(extension) = self.shared().extensions().project_location {
+            extension.set(&self.instance.plugin_handle(), path);
+        }
+        Ok(())
+    }
+
+    fn set_middle_c_octave(&mut self, octave: i8) {
+        if let Some(extension) = self.shared().extensions().octave_number {
+            extension.set(&self.instance.plugin_handle(), octave);
+        }
+    }
+
     fn remote_control_pages(&mut self) -> Result<Vec<plughost_core::RemoteControlPage>, Error> {
         Ok(Plugin::remote_control_pages(self))
     }
@@ -538,7 +582,13 @@ impl HostedPlugin for Plugin {
             let _ = if visible {
                 gui.show(&handle)
             } else {
-                gui.hide(&handle)
+                let result = gui.hide(&handle);
+                if result.is_ok() {
+                    self.shared()
+                        .hovered
+                        .store(clap_sys::id::CLAP_INVALID_ID, Ordering::Relaxed);
+                }
+                result
             };
         }
     }

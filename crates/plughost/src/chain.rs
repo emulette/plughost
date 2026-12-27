@@ -4,6 +4,7 @@ mod au_special;
 mod audio;
 pub(crate) mod definition;
 mod meters;
+mod project;
 mod realtime;
 mod recovery;
 mod shared;
@@ -189,6 +190,7 @@ pub struct Chain {
     /// Variables set in the helper's environment, kept for recovery.
     environment: Vec<(OsString, OsString)>,
     plugins: Vec<PluginRef>,
+    slot_contexts: Vec<plughost_core::internal::SlotContext>,
     infos: Vec<PluginInfo>,
     timeouts: Timeouts,
     config: Option<plughost_core::RoutedChainConfig>,
@@ -300,8 +302,10 @@ impl Chain {
     /// Starts a separate chain of `slots` with this chain's helper, host identity, timeouts,
     /// remote mode, helper environment, [`SpawnOptions::keep_subnormals`], MPE
     /// ([`Chain::set_mpe`]), track ([`Chain::set_track_info`]) and render quality
-    /// ([`Chain::set_render_quality`]), as [`Chain::spawn`] does, and
-    /// prepares it with this chain's configuration when this chain has one. Take the slots from [`Chain::snapshot`]: each holds
+    /// ([`Chain::set_render_quality`]), as [`Chain::spawn`] does. Reapplies the CLAP
+    /// [project path](Self::set_project_location) and [octave](Self::set_middle_c_octave) by
+    /// slot index, then prepares it with this chain's configuration when this chain has one.
+    /// Take the slots from [`Chain::snapshot`]. Each holds
     /// the slot's plugin, its state saved with [`plughost_core::StatePurpose::Project`], its
     /// native bypass and its host bypass; for the plugins' initial states, take
     /// [`Chain::references`]. The slots are not checked against this chain's plugins: other
@@ -351,6 +355,7 @@ impl Chain {
             canceller,
         )?;
         chain.turn_mpe(self.mpe)?;
+        self.restore_slot_contexts(&mut chain)?;
         if self.track.is_some() {
             chain.set_track_info(self.track.clone())?;
         }
@@ -1198,6 +1203,7 @@ fn start(
         remote,
         environment: environment.to_vec(),
         plugins: plugins.to_vec(),
+        slot_contexts: vec![Default::default(); plugins.len()],
         infos,
         timeouts,
         config: None,

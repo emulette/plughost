@@ -3,7 +3,7 @@
 //! `Plugin::idle`.
 
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
@@ -43,10 +43,12 @@ use clack_extensions::surround::{HostSurround, HostSurroundImpl, PluginSurround}
 use clack_extensions::tail::{HostTail, HostTailImpl, PluginTail};
 use clack_extensions::thread_check::{HostThreadCheck, HostThreadCheckImpl};
 use clack_extensions::timer::{HostTimer, HostTimerImpl, PluginTimer, TimerId};
+use clack_extensions::voice_info::{HostVoiceInfo, HostVoiceInfoImpl, PluginVoiceInfo};
 use clack_host::prelude::*;
 use plughost_core::internal::{DiagnosticBuffer, ParameterEventBuffer};
 use plughost_core::{Diagnostic, DiagnosticSeverity, ParameterEvent, PluginId};
 
+use super::context::{HostParamHovered, PluginOctaveNumber, PluginProjectLocation};
 use super::host_note_ports::HostNotePorts;
 use super::host_thread_pool::{HostThreadPool, PluginThreadPool};
 use super::host_track_info::HostTrackInfo;
@@ -85,6 +87,7 @@ impl HostHandlers for Host {
             .register::<HostTail>()
             .register::<HostLog>()
             .register::<HostNotePorts>()
+            .register::<HostParamHovered>()
             .register::<HostParams>()
             .register::<HostPresetLoad>()
             .register::<HostRemoteControls>()
@@ -94,7 +97,8 @@ impl HostHandlers for Host {
             .register::<HostThreadPool>()
             .register::<HostTimer>()
             .register::<HostTrackInfo>()
-            .register::<HostTransportControl>();
+            .register::<HostTransportControl>()
+            .register::<HostVoiceInfo>();
         #[cfg(target_os = "linux")]
         builder.register::<HostPosixFd>();
     }
@@ -115,7 +119,10 @@ pub(super) struct Extensions {
     pub gui: Option<PluginGui>,
     pub latency: Option<PluginLatency>,
     pub note_ports: Option<PluginNotePorts>,
+    pub octave_number: Option<PluginOctaveNumber>,
     pub params: Option<PluginParams>,
+    pub project_location: Option<PluginProjectLocation>,
+    pub voice_info: Option<PluginVoiceInfo>,
     #[cfg(target_os = "linux")]
     pub posix_fd: Option<PluginPosixFd>,
     pub remote_controls: Option<PluginRemoteControls>,
@@ -131,6 +138,8 @@ pub(super) struct Extensions {
 
 pub(super) struct Shared {
     pub parameter_events: ParameterEventBuffer,
+    /// The native parameter ID under the pointer or CLAP_INVALID_ID.
+    pub hovered: AtomicU32,
     pub preset_load_failed: AtomicBool,
     diagnostics: DiagnosticBuffer,
     plugin: PluginId,
@@ -179,6 +188,7 @@ impl Shared {
     pub(super) fn new(diagnostics: DiagnosticBuffer, plugin: PluginId) -> Shared {
         Shared {
             parameter_events: ParameterEventBuffer::default(),
+            hovered: AtomicU32::new(clap_sys::id::CLAP_INVALID_ID),
             preset_load_failed: AtomicBool::new(false),
             diagnostics,
             plugin,
@@ -358,7 +368,10 @@ impl<'a> SharedHandler<'a> for Shared {
             gui: instance.get_extension(),
             latency: instance.get_extension(),
             note_ports: instance.get_extension(),
+            octave_number: instance.get_extension(),
             params: instance.get_extension(),
+            project_location: instance.get_extension(),
+            voice_info: instance.get_extension(),
             #[cfg(target_os = "linux")]
             posix_fd: instance.get_extension(),
             remote_controls: instance.get_extension(),
@@ -467,12 +480,30 @@ impl HostParamsImplShared for Shared {
 
 impl Shared {
     fn request_visibility(&self, request: crate::EditorRequest) -> Result<(), HostError> {
-        if !self.editor_open.load(Ordering::Relaxed) {
+        if self.editor_open.load(Ordering::Relaxed) {
+            self.request_editor(request);
+        } else if request == crate::EditorRequest::Show
+            && self
+                .extensions
+                .get()
+                .is_some_and(|extensions| extensions.gui.is_some())
+        {
+            self.request_editor(crate::EditorRequest::Open);
+        } else {
+            // A hide can overtake an open before the main thread has created the editor.
+            let mut pending = self
+                .editor_request
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if request == crate::EditorRequest::Hide && *pending == Some(crate::EditorRequest::Open)
+            {
+                *pending = None;
+                return Ok(());
+            }
             return Err(HostError::Message(
-                "the plugin asked to show or hide an editor that is not open",
+                "the plugin requested visibility for an unavailable editor",
             ));
         }
-        self.request_editor(request);
         Ok(())
     }
 
@@ -684,6 +715,14 @@ impl HostParamsImplMainThread for MainThread<'_> {
     }
 
     fn clear(&self, _param_id: ClapId, _flags: ParamClearFlags) {}
+}
+
+impl HostVoiceInfoImpl for MainThread<'_> {
+    fn changed(&self) {
+        self.shared
+            .parameter_events
+            .record(ParameterEvent::VoiceInfoChanged);
+    }
 }
 
 impl HostRemoteControlsImpl for MainThread<'_> {

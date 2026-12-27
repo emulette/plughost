@@ -37,6 +37,9 @@ use clack_extensions::params::{
     ParamDisplayWriter, ParamInfo, ParamInfoFlags, ParamInfoWriter, PluginAudioProcessorParams,
     PluginMainThreadParams, PluginParams,
 };
+use clack_extensions::voice_info::{
+    HostVoiceInfo, PluginVoiceInfo, PluginVoiceInfoImpl, VoiceInfo, VoiceInfoFlags,
+};
 use clack_plugin::events::Pckn;
 use clack_plugin::events::event_types::NoteExpressionType;
 use clack_plugin::events::spaces::CoreEventSpace;
@@ -63,7 +66,8 @@ impl Plugin for TestSynth {
             .register::<PluginAudioPorts>()
             .register::<PluginNotePorts>()
             .register::<PluginParams>()
-            .register::<PluginGui>();
+            .register::<PluginGui>()
+            .register::<PluginVoiceInfo>();
     }
 }
 
@@ -99,10 +103,11 @@ impl DefaultPluginFactory for TestSynth {
     }
 
     fn new_main_thread<'a>(
-        _host: HostMainThreadHandle<'a>,
+        host: HostMainThreadHandle<'a>,
         shared: &'a Shared<'a>,
     ) -> Result<MainThread<'a>, PluginError> {
         Ok(MainThread {
+            host,
             shared,
             window: RefCell::new(None),
         })
@@ -110,6 +115,7 @@ impl DefaultPluginFactory for TestSynth {
 }
 
 pub struct MainThread<'a> {
+    host: HostMainThreadHandle<'a>,
     shared: &'a Shared<'a>,
     window: RefCell<Option<gui::window::Window>>,
 }
@@ -117,6 +123,16 @@ pub struct MainThread<'a> {
 impl<'a> PluginMainThread<'a, Shared<'a>> for MainThread<'a> {
     fn on_main_thread(&self) {
         gui::serve(self.shared);
+    }
+}
+
+impl PluginVoiceInfoImpl for MainThread<'_> {
+    fn get(&self) -> Option<VoiceInfo> {
+        Some(VoiceInfo {
+            voice_count: voices::VOICES as u32,
+            voice_capacity: voices::VOICES as u32,
+            flags: VoiceInfoFlags::SUPPORTS_OVERLAPPING_NOTES,
+        })
     }
 }
 
@@ -307,11 +323,15 @@ fn action(event: &UnknownEvent) -> Option<Action> {
 impl<'a> PluginAudioProcessor<'a, Shared<'a>, MainThread<'a>> for Voice<'a> {
     fn activate(
         _host: HostAudioProcessorHandle<'a>,
-        _main_thread: &MainThread<'a>,
+        main_thread: &MainThread<'a>,
         shared: &'a Shared<'a>,
         config: PluginAudioConfiguration,
     ) -> Result<Self, PluginError> {
         let mut voices = Voices::new(config.sample_rate);
+        // Notify the host that a new voice pool is ready for it to query.
+        if let Some(info) = main_thread.host.get_extension::<HostVoiceInfo>() {
+            info.changed(&main_thread.host);
+        }
         voices.set_level(None, shared.level(), false);
         Ok(Voice { shared, voices })
     }

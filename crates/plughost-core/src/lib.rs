@@ -33,6 +33,8 @@ mod programs;
 pub use programs::{FactoryPreset, FactoryPresetId, MAX_FACTORY_PRESETS, UserPreset};
 mod parameter_events;
 mod plugin;
+mod project;
+pub use project::{ProjectElement, ProjectElementKind, ProjectTrackKind, VoiceInfo};
 pub mod remote;
 pub mod render;
 mod sample;
@@ -81,6 +83,7 @@ pub mod internal {
         changes_fit, validate_choice_page, validate_normalized, validate_parameter_text,
     };
     pub use crate::parameter_events::ParameterEventBuffer;
+    pub use crate::project::{SlotContext, validate_project_location};
     pub use crate::sample::{Level, SILENCE, level};
 }
 pub use event::{

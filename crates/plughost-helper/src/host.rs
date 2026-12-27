@@ -34,6 +34,7 @@ pub(crate) struct Host {
     slots: Vec<Box<dyn HostedPlugin>>,
     parameter_events: Vec<ParameterEventBuffer>,
     references: Vec<PluginRef>,
+    slot_contexts: Vec<plughost_core::internal::SlotContext>,
     identity: HostIdentity,
     retired_diagnostics: plughost_core::DiagnosticBatch,
     /// Whether the application turned MPE on, for the plugins loaded and those loaded later.
@@ -93,6 +94,7 @@ impl Host {
             slots: Vec::new(),
             parameter_events: Vec::new(),
             references: Vec::new(),
+            slot_contexts: Vec::new(),
             identity: HostIdentity::default(),
             retired_diagnostics: Default::default(),
             mpe: false,
@@ -335,6 +337,22 @@ impl Host {
                     .compatible_parameter(&old_class, old)
                     .map(Response::CompatibleParameter)
             }),
+            Request::VoiceInfo { slot } => Response::VoiceInfo(self.slots[slot].voice_info()),
+            Request::HoveredParameter { slot } => {
+                Response::HoveredParameter(self.slots[slot].hovered_parameter())
+            }
+            Request::SetProjectLocation { slot, path } => {
+                if let Err(error) = self.slots[slot].set_project_location(&path) {
+                    return rejected_or_failed(slot, &error);
+                }
+                self.slot_contexts[slot].location = Some(path);
+                Response::Done
+            }
+            Request::SetMiddleCOctave { slot, octave } => {
+                self.slots[slot].set_middle_c_octave(octave);
+                self.slot_contexts[slot].middle_c = Some(octave);
+                Response::Done
+            }
             Request::RemoteControlPages { slot } => self.with_slot(slot, |plugin| {
                 plugin
                     .remote_control_pages()
@@ -681,16 +699,19 @@ impl Host {
     fn invalidate_parameters(&self, slot: usize) {
         // The resynchronization below replaces whatever was pending.
         let _ = self.parameter_events[slot].take();
-        self.parameter_events[slot].append(plughost_core::ParameterEventBatch::new(
-            vec![
-                plughost_core::ParameterEvent::MetadataChanged,
-                plughost_core::ParameterEvent::ValuesChanged,
-                plughost_core::ParameterEvent::RemoteControlsChanged,
-                plughost_core::ParameterEvent::ArticulationsChanged,
-            ],
-            true,
-            0,
-        ));
+        use plughost_core::ParameterEvent;
+        let mut events = vec![
+            ParameterEvent::MetadataChanged,
+            ParameterEvent::ValuesChanged,
+            ParameterEvent::RemoteControlsChanged,
+        ];
+        if self.references[slot].id().format() == plughost_core::PluginFormat::Clap {
+            events.push(ParameterEvent::VoiceInfoChanged);
+        } else if self.references[slot].id().format() == plughost_core::PluginFormat::Vst3 {
+            events.push(ParameterEvent::ArticulationsChanged);
+        }
+        self.parameter_events[slot]
+            .append(plughost_core::ParameterEventBatch::new(events, true, 0));
     }
 
     fn with_slot(
@@ -778,6 +799,7 @@ impl Host {
         crate::remote::panel::give_up(None);
         self.slots.clear();
         self.references.clear();
+        self.slot_contexts.clear();
         self.retired_diagnostics = Default::default();
         let calls = self.calls.clone();
         let mut infos = Vec::new();
@@ -797,6 +819,7 @@ impl Host {
         self.parameter_events = self.slots.iter().map(|_| Default::default()).collect();
         self.host_bypass = vec![false; self.slots.len()];
         self.references = plugins.to_vec();
+        self.slot_contexts = vec![Default::default(); plugins.len()];
         self.identity = host.clone();
         self.editors = self.slots.iter().map(|_| None).collect();
         self.processing.request(Command::Processors(
@@ -809,6 +832,20 @@ impl Host {
     /// A failed write means the application disconnected, which ends the helper anyway.
     fn progress(&self) {
         let _ = self.responder.send(&Response::Progress);
+    }
+
+    /// Reapply the slot's context before restoring a state or preparing a fresh instance.
+    /// Newly inserted and explicitly replaced slots start without a path or octave.
+    fn reload_slot(&self, slot: usize) -> Result<Box<dyn HostedPlugin>, Error> {
+        let mut plugin = self.load_slot(slot, &self.references[slot], &self.identity)?;
+        let context = &self.slot_contexts[slot];
+        if let Some(path) = &context.location {
+            plugin.set_project_location(path)?;
+        }
+        if let Some(octave) = context.middle_c {
+            plugin.set_middle_c_octave(octave);
+        }
+        Ok(plugin)
     }
 
     /// Loads an instance for `slot`, whose audio-thread calls run on the processing thread.

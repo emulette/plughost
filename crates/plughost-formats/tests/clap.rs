@@ -157,6 +157,32 @@ fn synth() -> Plugin {
     synth
 }
 
+#[test]
+#[ignore = "needs synth CLAP fixture"]
+fn a_synth_can_ask_to_open_its_closed_editor() {
+    let _serial = support::serial();
+    let mut synth = synth();
+    play(
+        &mut synth,
+        &Events::from_iter([Event::note_on(0, 0, 1, 127)]),
+    );
+    synth.idle();
+    assert_eq!(
+        synth.take_editor_request(),
+        Some(plughost_formats::EditorRequest::Open)
+    );
+    assert_eq!(synth.take_editor_request(), None);
+
+    for key in [1, 0] {
+        play(
+            &mut synth,
+            &Events::from_iter([Event::note_on(0, 0, key, 127)]),
+        );
+        synth.idle();
+    }
+    assert_eq!(synth.take_editor_request(), None);
+}
+
 /// One block of the synth's first output channel.
 fn play(synth: &mut Plugin, events: &Events) -> Vec<f32> {
     let mut output = vec![vec![1.0f32; BLOCK]; 2];
