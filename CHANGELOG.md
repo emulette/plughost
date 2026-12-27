@@ -53,6 +53,7 @@ Upgrading from 0.6:
 
 ### Fixed
 
+- CLI and MCP reloads keep last-minute edits and bypass changes, reject stale builds and failed state captures, and refresh VST3 replacement metadata.
 - Live playback releases MIDI notes on stop and device loss, and replay starts its source without stale notes.
 - `Chain::parameter_details` rejects mismatched parameter IDs, invalid numeric data and out-of-range AU metadata returned by a helper.
 - A failed macOS command writer start returns `RemoteChannel` and leaves the session available for retry.

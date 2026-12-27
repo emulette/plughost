@@ -255,6 +255,59 @@ fn build(session: &mut Session, bundle: &str) -> Built {
 
 #[test]
 #[ignore = "needs helper and the test plugins (.ps1 or .sh build scripts)"]
+fn a_reload_does_not_open_with_a_snapshot_the_helper_cannot_refresh() {
+    let mut session = session("plughost-test-unrecoverable.clap");
+    assert!(session.rebuild().is_err());
+    assert_eq!(session.reloads[0].result, SwapResult::StateRefused);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs helper and the test plugins (.ps1 or .sh build scripts)"]
+fn a_reload_takes_a_late_bypass_change_the_unit_does_not_save() {
+    let mut session = session("plughost-test-au-instrument.component");
+    let built = session.rebuild().unwrap().open();
+    session.chain.set_bypass(0, true).unwrap();
+    assert_eq!(session.take(built).result, SwapResult::Swapped);
+    assert_eq!(session.chain.bypass(0).unwrap().enabled, Some(true));
+}
+
+#[test]
+#[ignore = "needs helper and the test plugins (.ps1 or .sh build scripts)"]
+fn a_reload_checks_the_current_state_again_before_switching() {
+    let mut session = session("plughost-test-delay.clap");
+    let built = session.rebuild().unwrap().open();
+    session.chain.canceller().cancel();
+    let reloaded = session.take(built);
+    assert_eq!(
+        (reloaded.generation, reloaded.result),
+        (1, SwapResult::StateRefused)
+    );
+}
+
+#[test]
+#[ignore = "needs helper and the test plugins (.ps1 or .sh build scripts)"]
+fn a_reload_that_finishes_late_cannot_replace_the_newer_build() {
+    let mut session = session("plughost-test-delay.clap");
+    session.watch(true);
+    let watching = session.rebuild().unwrap();
+    let requested = session.rebuild().unwrap().open();
+    assert_eq!(session.take(requested).result, SwapResult::Swapped);
+    let late = session.take(watching.open());
+    assert_eq!((late.generation, late.result), (2, SwapResult::NotOpened));
+}
+
+#[test]
+#[ignore = "needs helper and the test plugins (.ps1 or .sh build scripts)"]
+fn a_reload_reports_the_replaced_classes_of_the_new_build() {
+    let mut session = session("plughost-test-compatibility.vst3");
+    let built = session.rebuild().unwrap().open();
+    assert_eq!(session.take(built).result, SwapResult::Swapped);
+    assert_eq!(session.classes[0].replaces.len(), 2);
+}
+
+#[test]
+#[ignore = "needs helper and the test plugins (.ps1 or .sh build scripts)"]
 fn a_plugin_is_worked_on_and_stopped_and_played_again_as_it_plays() {
     let (running, dc) = (Running::new(), file(false));
     let mut session = session("plughost-test-delay.clap");
@@ -326,7 +379,7 @@ fn a_build_takes_over_without_a_gap_and_one_that_fails_leaves_the_old_one_playin
     ] {
         // The folder of the copies of a build that made a chain.
         let folder = (built.made.as_ref().ok())
-            .and_then(|(_, copies)| copies.plugins[0].bundle()?.ancestors().nth(2))
+            .and_then(|(_, copies, _)| copies.plugins[0].bundle()?.ancestors().nth(2))
             .map(Path::to_owned);
         let reloaded = session.take(built);
         assert_eq!((reloaded.generation, reloaded.result), (2, result));
@@ -501,6 +554,29 @@ fn a_bundle_opened_from_a_copy_may_change_while_it_plays_and_is_reloaded_once_bu
         }
         running.wait_on(&mut session, QUANTUM, level(LEVEL));
     }
+
+    let generation = session.generation;
+    let outdated = session.rebuild().unwrap().open();
+    remove(&bundle);
+    copy(&from, &bundle);
+    let late = session.take(outdated);
+    assert_eq!(
+        (late.generation, late.result),
+        (generation, SwapResult::NotOpened)
+    );
+    session.attend(None);
+    session.attend(None);
+    attend_build(&mut session, &wakes);
+    assert_eq!(session.generation, generation + 1);
+
+    // Two explicit reloads can overlap even with the watch off.
+    session.watch(false);
+    let outdated = session.rebuild().unwrap().open();
+    remove(&bundle);
+    copy(&from, &bundle);
+    let latest = session.rebuild().unwrap().open();
+    assert_eq!(session.take(outdated).result, SwapResult::NotOpened);
+    assert_eq!(session.take(latest).result, SwapResult::Swapped);
 }
 
 /// Looks after `session` until the build it opens is, or is not.

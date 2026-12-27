@@ -14,6 +14,7 @@ mod player;
 mod source;
 mod tape;
 
+use std::collections::{HashMap, hash_map::Entry};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
@@ -21,8 +22,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use plughost::{
-    Chain, ChainLayout, ChainSlot, ChainSnapshot, FailureKind, PluginRef, SpawnOptions,
-    StatePurpose,
+    Chain, ChainLayout, ChainSlot, ChainSnapshot, FailureKind, PluginFormat, PluginRef,
+    SpawnOptions, StatePurpose,
 };
 use serde::Serialize;
 
@@ -38,6 +39,7 @@ pub(crate) use tape::SECONDS;
 use crate::devices::SYSTEM_SOUND;
 use crate::errors::{CHAIN, MICROPHONE_DENIED};
 use crate::json::Class;
+use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{ToolError, describe, open};
 
 /// Seconds between snapshots of a chain that is well.
@@ -87,9 +89,9 @@ pub(crate) fn wait(wakes: &Receiver<Wake>, until: Instant) -> Result<Option<Wake
 pub(crate) enum SwapResult {
     /// The new build took the place of the old one.
     Swapped,
-    /// The new build did not open, or not in the layout that plays.
+    /// The new build could not open in the current layout or was superseded before the switch.
     NotOpened,
-    /// The new build opened, but not with the old one's state.
+    /// The current state could not be saved or the new build would not take it.
     StateRefused,
     /// The new build's helper crashed or hung.
     Crashed,
@@ -148,10 +150,10 @@ impl Reloaded {
                 "not reloaded, build {} plays on: {}: {reason}",
                 self.generation,
                 match self.result {
-                    SwapResult::StateRefused => "the new build refused the state",
+                    SwapResult::StateRefused => "the state could not be transferred",
                     SwapResult::Crashed => "the new build crashed or hung",
                     SwapResult::NotPlayed => "the new build did not play",
-                    _ => "the new build did not open",
+                    _ => "the new build was not taken",
                 }
             ),
         }
@@ -163,6 +165,8 @@ pub(crate) type Dress = Arc<dyn Fn(&mut Chain) -> Result<(), plughost::Error> + 
 
 /// What opens the bundles of a session as they are now, apart from the session, which goes on.
 pub(crate) struct Rebuild {
+    /// The build whose state we took.
+    generation: u32,
     helper: PathBuf,
     plugins: Vec<PluginRef>,
     slots: Vec<ChainSlot>,
@@ -171,10 +175,13 @@ pub(crate) struct Rebuild {
 
 /// A build opened, or why not.
 pub(crate) struct Built {
+    generation: u32,
+    /// The original paths of the bundles that were copied.
+    plugins: Vec<PluginRef>,
     /// The slots it was opened with.
     slots: Vec<ChainSlot>,
     print: Print,
-    made: Result<(Chain, Copies), Refused>,
+    made: Result<(Chain, Copies, Vec<Class>), Refused>,
 }
 
 impl Rebuild {
@@ -184,17 +191,57 @@ impl Rebuild {
         let copies = Copies::new(&self.plugins);
         let print = copies.as_ref().map_or(before, |copies| copies.print);
         let made = match copies {
-            Ok(copies) => self.spawn(&copies.plugins).map(|chain| (chain, copies)),
+            Ok(copies) => self.spawn(&copies.plugins).and_then(|chain| {
+                let classes = self.classes(&chain)?;
+                Ok((chain, copies, classes))
+            }),
             Err(error) => Err(Refused::new(
                 SwapResult::NotOpened,
                 format!("could not copy the bundle: {error}"),
             )),
         };
         Built {
+            generation: self.generation,
+            plugins: self.plugins,
             slots: self.slots,
             print,
             made,
         }
+    }
+
+    /// A loaded VST3 instance does not list the classes it replaces. Read them from the
+    /// copied bundle as on first opening, once per bundle and off the control loop.
+    fn classes(&self, chain: &Chain) -> Result<Vec<Class>, Refused> {
+        let mut scans = HashMap::new();
+        let mut classes = Vec::with_capacity(chain.plugins().len());
+        let refused = |reason| Refused::new(SwapResult::NotOpened, reason);
+        for (plugin, info) in chain.references().iter().zip(chain.plugins()) {
+            let info = if plugin.id().format() == PluginFormat::Vst3
+                && let Some(path) = plugin.bundle()
+            {
+                let scan = match scans.entry(path) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => {
+                        let target = Target::Bundle(path.to_owned());
+                        match discover(&self.helper, &target, None, None, Dialogs::Unattended)
+                            .map_err(|error| refused(error.to_string()))?
+                        {
+                            Discovery::Found(found) => entry.insert(found),
+                            Discovery::Failed(reason) => return Err(refused(reason)),
+                        }
+                    }
+                };
+                let (_, found) = scan
+                    .iter()
+                    .find(|(other, _)| other.id() == plugin.id())
+                    .ok_or_else(|| refused(crate::errors::NO_CLASS.to_owned()))?;
+                found
+            } else {
+                info
+            };
+            classes.push(Class::new(plugin, info));
+        }
+        Ok(classes)
     }
 
     fn spawn(&self, plugins: &[PluginRef]) -> Result<Chain, Refused> {
@@ -530,9 +577,16 @@ impl Session {
 
     /// What opens the plugins' bundles again, with the state they have now.
     pub(crate) fn rebuild(&mut self) -> Result<Rebuild, ToolError> {
-        // A helper that failed gives the state it last kept.
-        let _ = self.keep();
+        // Recovery can use an older snapshot. A reload would silently roll back edits.
+        if let Err(error) = self.keep() {
+            self.report_reload(Err(Refused::new(
+                SwapResult::StateRefused,
+                error.to_string(),
+            )));
+            return Err(error);
+        }
         Ok(Rebuild {
+            generation: self.generation,
             helper: self.helper.clone(),
             plugins: self.plugins.clone(),
             slots: self.snapshot.slots.clone(),
@@ -560,10 +614,25 @@ impl Session {
 
     /// Puts `built` in the place of the chain, without a gap where that plays.
     pub(crate) fn take(&mut self, built: Built) -> Reloaded {
+        // Manual and watched reloads can overlap. Neither a late result nor a bundle
+        // already superseded on disk may take over or move the watch back.
+        if built.generation != self.generation
+            || (built.made.is_ok() && built.print != Print::of(&built.plugins))
+        {
+            return self.report_reload(Err(Refused::new(
+                SwapResult::NotOpened,
+                "another build took its place".to_owned(),
+            )));
+        }
         if let Some(watch) = &mut self.watch {
             watch.take(built.print);
         }
-        let taken = (built.made).and_then(|(chain, copies)| self.put(copies, chain, &built.slots));
+        let taken = (built.made)
+            .and_then(|(chain, copies, classes)| self.put(copies, chain, classes, &built.slots));
+        self.report_reload(taken)
+    }
+
+    fn report_reload(&mut self, taken: Result<(), Refused>) -> Reloaded {
         let reloaded = Reloaded {
             generation: self.generation,
             result: taken
@@ -584,25 +653,35 @@ impl Session {
         // bundle that a refused chain still has open.
         copies: Copies,
         mut new: Chain,
+        classes: Vec<Class>,
         opened_with: &[ChainSlot],
     ) -> Result<(), Refused> {
-        // What was changed while the build was opened.
-        if let Ok(now) = self.chain.snapshot() {
-            for (slot, (now, then)) in now.slots.iter().zip(opened_with).enumerate() {
-                if let Some(state) = &now.state
-                    && now.state != then.state
-                {
-                    new.restore_state(slot, state, StatePurpose::Project)
-                        .map_err(|error| {
-                            Refused::new(
-                                SwapResult::of(&error, SwapResult::StateRefused),
-                                describe(&error),
-                            )
-                        })?;
-                }
-                if now.host_bypass != then.host_bypass {
-                    let _ = new.set_host_bypass(slot, now.host_bypass);
-                }
+        // Carry edits made while the other helper opened its build. A snapshot taken here
+        // also gives recovery the latest state if the new build cannot save its own.
+        self.keep()
+            .map_err(|error| Refused::new(SwapResult::StateRefused, error.to_string()))?;
+        let refused = |error: plughost::Error| {
+            Refused::new(
+                SwapResult::of(&error, SwapResult::StateRefused),
+                describe(&error),
+            )
+        };
+        for (slot, (now, then)) in self.snapshot.slots.iter().zip(opened_with).enumerate() {
+            if let Some(state) = &now.state
+                && now.state != then.state
+            {
+                new.restore_state(slot, state, StatePurpose::Project)
+                    .map_err(refused)?;
+            }
+            if let Some(enabled) = now.bypass
+                && now.bypass != then.bypass
+                && new.bypass(slot).map_err(refused)?.enabled != Some(enabled)
+            {
+                new.set_bypass(slot, enabled).map_err(refused)?;
+            }
+            if now.host_bypass != then.host_bypass {
+                new.set_host_bypass(slot, now.host_bypass)
+                    .map_err(refused)?;
             }
         }
         let editors: Vec<usize> = (0..self.classes.len())
@@ -624,9 +703,7 @@ impl Session {
             }
         }
         self.generation += 1;
-        self.classes = (new.references().iter().zip(new.plugins()))
-            .map(|(plugin, info)| Class::new(plugin, info))
-            .collect();
+        self.classes = classes;
         for (slot, plugin) in self.snapshot.slots.iter_mut().zip(new.references()) {
             slot.plugin = plugin.clone();
         }

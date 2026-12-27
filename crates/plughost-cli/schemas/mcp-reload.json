@@ -90,12 +90,12 @@
         },
         {
           "const": "not_opened",
-          "description": "The new build did not open, or not in the layout that plays.",
+          "description": "The new build could not open in the current layout or was superseded before the switch.",
           "type": "string"
         },
         {
           "const": "state_refused",
-          "description": "The new build opened, but not with the old one's state.",
+          "description": "The current state could not be saved or the new build would not take it.",
           "type": "string"
         },
         {

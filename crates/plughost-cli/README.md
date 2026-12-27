@@ -225,7 +225,9 @@ the old to the new without a gap; a note that is held sounds on in the new build
 editor opens again. A line `r` on the standard input does
 the same at any time, without `--watch` too, as for a plugin named by `au:<class ID>`, which has no
 bundle to watch. A build that does not open, refuses the state, or crashes or hangs as it begins to
-play leaves the old one playing. `reloads` holds how each went.
+play leaves the old one playing. Reloading needs the current state both when opening starts and
+just before switching. If the state cannot be saved, the reload fails instead of using the last
+snapshot. A late reload cannot replace a newer build. `reloads` holds how each went.
 
 The watch compares file metadata and up to the first 4 KiB of each module. It waits if a header
 places part of the module past the end of the file. A pause in a build can still look like a
