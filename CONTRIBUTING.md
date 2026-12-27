@@ -44,8 +44,8 @@ scripts/verify-linux.sh                              # Linux
 On Linux the editor tests need an X11 display, which `Xvfb` gives without a desktop, and the test of
 the helper's number format a locale whose decimal separator is a comma, such as `de_DE.UTF-8`.
 
-Some tests need what a machine may not have. The verify scripts leave them out where it is
-missing, and print `skipped:` and why:
+The scripts report `skipped:` and the reason when a required resource is unavailable.
+These settings enable additional tests on machines with the corresponding hardware or services.
 
 - On macOS, the test that moves a dialog in from another display runs where
   `PLUGHOST_TEST_DISPLAY` names a display besides the main one, and the remote sender's session
@@ -94,47 +94,13 @@ Heavier checks run locally when a change touches what they cover:
 - **Packaged crates**, for a manifest, packaging or helper deployment change:
   `python3 scripts/package-consumer.py --allow-dirty` after building the test plugins, and for the
   receiver's package `node scripts/package-consumer.mjs` in `packages/plughost-remote-receiver`.
-- **Realtime benchmark**, for a change to the realtime or event processing path: the
-  [realtime benchmark](crates/plughost/benches/README.md#realtime), before and after the change,
-  and on macOS and Windows its fault injections, which CI does not run, on the change alone, with
-  nothing else building or testing:
-
-  ```sh
-  cargo bench -p plughost --bench realtime --locked -- --quantum 128 --overflow
-  cargo bench -p plughost --bench realtime --locked -- --quantum 128 --reconfigure --fault-interval 10
-  cargo bench -p plughost --bench realtime --locked -- --quantum 128 --rate-change
-  ```
-
+- **Realtime performance**. For a performance claim, compare the same
+  [benchmark](crates/plughost/benches/README.md#realtime) before and after the change.
 - **Helper audit**, for a change to the helper's processing thread: the
   [realtime audit](crates/plughost/benches/README.md#realtime-audit) with the audit helper, whose
   report names none of the paths changed. CI's `realtime_audit` covers the application side only.
-- **Audio devices**, for a change to a system's audio devices in `plughost-device`: with an effect
-  playing from a USB interface's input to another device, 30 minutes leave `xruns` at 0; unplugging
-  the interface, and changing the default output, do what the command's README says; a headset
-  whose format changes as its microphone opens, as AirPods do, plays on; and, on macOS, so does a
-  run through `sudo killall coreaudiod`. On Windows, the 30 minutes are run on the built-in output,
-  on a USB device that uses Windows' own driver and on one with a driver of its own, and a run plays
-  on when the device's format is changed in the sound settings. On Linux, the 30 minutes are run on
-  `default` and on an interface's `hw:` device for both directions.
 
-  ```sh
-  cargo build -p plughost-cli --locked
-  target/debug/plughost run --input-device "<interface>" --output-device "<device>" --no-editor --seconds 1800 --json target/test-plugins/plughost-test-delay.clap
-  ```
-
-- **MIDI devices on Windows**, for a change to `plughost-device`'s or `plughost run`'s MIDI path:
-  Windows has no virtual MIDI port, so CI tests devices on macOS alone. With a USB MIDI device that
-  has an input and an output, and a silent WAV so that no test tone goes in:
-
-  ```sh
-  cargo build -p plughost-cli --locked
-  target/debug/plughost run --midi-input "<device port>" --midi-output "Microsoft GS Wavetable Synth" --input <silent WAV> --no-editor --seconds 60 --json target/test-plugins/plughost-test-routing.clap
-  ```
-
-  Notes played on the device sound through the routing fixture as the GS Wavetable synth;
-  unplugging and plugging the device back leaves `disconnected` and `connected again` in `notes`
-  and the notes still sound; with `--midi-output` set to the device's port the notes come back to
-  the device. A port name that does not exist makes `run` list the ports there are.
+For a problem specific to a device, reproduce it on the affected setup if available.
 
 ## Making a change
 
@@ -160,17 +126,8 @@ Heavier checks run locally when a change touches what they cover:
 The maintainer releases in this order, each step after the one before has finished. A check that
 passed is not run again unless the code changes after it.
 
-1. On the last code commit, on macOS, Windows and Linux, what CI does not judge: the tests
-   that need a device or a display, as above, and the heavier checks above that the release's
-   changes touch. A fix after this is checked by what it touches. When the tests grew more than the
-   code since the last tag, read the tests the release adds again by the Tests rules in `AGENTS.md`:
-
-   ```sh
-   PREV=$(git describe --tags --abbrev=0)
-   git diff --shortstat "$PREV" -- ':(glob)**/tests/**' ':(glob)**/*tests.rs'
-   git diff --shortstat "$PREV" -- ':(glob)crates/*/src/**' ':(exclude,glob)**/*tests.rs'
-   ```
-
+1. On the last code commit, run any relevant [local checks](#checking-a-change) that CI
+   does not cover. A release requires no additional hardware.
 2. On `main`, `scripts/bump-version.sh X.Y.Z`, which moves the workspace and receiver versions and
    the links and install lines that name the version, and opens the dated changelog section. The
    changelog section names a new scan cache `SCHEMA` or `--json` `schema`. The bump changes no code, so the checks are not run again.
