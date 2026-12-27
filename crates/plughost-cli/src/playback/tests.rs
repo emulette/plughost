@@ -664,3 +664,65 @@ fn a_note_that_is_held_sounds_in_a_new_build_and_ends_with_its_source() {
     (player.change_source(&mut session.chain, Choice::Silence)).unwrap();
     running.wait_on(&mut session, QUANTUM, level(0.0));
 }
+
+#[test]
+#[ignore = "needs helper and the test plugins (.ps1 or .sh build scripts)"]
+fn playing_silence_after_a_device_was_lost_does_not_replay_the_old_source_s_note() {
+    let running = Running::new();
+    let mut session = session("plughost-test-synth.clap");
+    let _wakes = running.play(&mut session, Choice::Note);
+    running.wait_on(&mut session, QUANTUM, |samples| samples[0] != 0.0);
+    running.device.disconnect();
+    session.attend(None);
+    assert!(session.ended());
+    let at = running.played().len();
+    running.device.connect();
+    let player = session.player.as_mut().unwrap();
+    player
+        .play_again(&mut session.chain, Some(Choice::Silence))
+        .unwrap();
+    running.wait_on(&mut session, 8 * QUANTUM, |_| true);
+    assert!(level(0.0)(&running.played()[at..]));
+    let player = session.player.as_mut().unwrap();
+    player
+        .change_source(&mut session.chain, Choice::Note)
+        .unwrap();
+    running.wait_on(&mut session, QUANTUM, |samples| samples[0] != 0.0);
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+#[ignore = "needs helper, the test plugins and a virtual MIDI port"]
+fn losing_the_keyboard_ends_its_note_while_the_audio_device_plays_on() {
+    use midir::os::unix::VirtualOutput;
+
+    let running = Running::new();
+    let mut session = session("plughost-test-synth.clap");
+    let name = format!("plughost lost keyboard {}", std::process::id());
+    let mut keyboard = midir::MidiOutput::new("test")
+        .unwrap()
+        .create_virtual(&name)
+        .unwrap();
+    let listed = if cfg!(target_os = "linux") {
+        format!("test:{name}")
+    } else {
+        name
+    };
+    let ports = Ports::open(Some(&listed), None).unwrap();
+    let _wakes = session
+        .play(settings(Choice::Silence), running.opener(), ports)
+        .unwrap();
+    keyboard.send(&[0xB0, 64, 127]).unwrap();
+    keyboard.send(&[0x90, 60, 90]).unwrap();
+    running.wait_on(&mut session, QUANTUM, |samples| samples[0] != 0.0);
+    drop(keyboard);
+    let disconnected = format!("MIDI input {listed:?} disconnected");
+    let deadline = Instant::now() + WAIT;
+    while !session.attend(None).contains(&disconnected) {
+        assert!(Instant::now() < deadline);
+        std::thread::park_timeout(PACE);
+    }
+    running.wait_on(&mut session, 8 * QUANTUM, |_| true);
+    let played = running.played();
+    assert!(level(0.0)(&played[played.len() - QUANTUM..]));
+}

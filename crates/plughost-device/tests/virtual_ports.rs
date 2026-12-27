@@ -212,3 +212,30 @@ fn a_port_that_is_not_there_is_an_error_that_lists_those_there_are() {
     assert!(ports.contains(&name));
     assert!(matches!(MidiOutput::open(&name), Err(Error::NoPort { .. })));
 }
+
+#[test]
+fn an_interrupted_output_ends_only_its_held_notes_and_pedals_and_forgets_future_messages() {
+    let name = unique("output release");
+    let (_destination, received) = destination(&name);
+    let (mut output, mut sender) = MidiOutput::open(&name).unwrap();
+    let now = Instant::now();
+    for message in [
+        [0x91, 59, 90],
+        [0x91, 59, 0],
+        [0x92, 62, 90],
+        [0xB2, 64, 127],
+        [0x92, 62, 100],
+    ] {
+        assert!(sender.send(now, &message));
+        assert_eq!(received.recv_timeout(WAIT).unwrap().1, message);
+    }
+    // A queued note must neither sound nor delay the next run's note.
+    assert!(sender.send(now + 2 * WAIT, &[0x93, 65, 90]));
+    output.release_notes();
+    output.release_notes();
+    assert!(sender.send(Instant::now(), &[0x94, 67, 100]));
+    for message in [[0xB2, 64, 0], [0x82, 62, 0], [0x82, 62, 0], [0x94, 67, 100]] {
+        assert_eq!(received.recv_timeout(WAIT).unwrap().1, message);
+    }
+    assert_eq!(output.dropped(), 0);
+}

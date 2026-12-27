@@ -287,6 +287,9 @@ port that leaves the system, as a device unplugged does, is reported and the run
 comes back it is connected again and reported: on macOS the same port, on Windows and Linux the
 first port of its name. Messages that come faster than the plugin or the output port takes them
 are dropped, and their count is reported when the run ends. These reports are in `notes` too.
+Losing a MIDI input releases its keys and hold pedals in the chain.
+When playback stops or its audio device closes, the output cancels pending messages and releases
+the notes and pedals it sent. Playing again after a device failure starts the source anew.
 
 When the system's default output changes or leaves, the run plays on on the new one, unless
 `--output-device` names a device, and so with the default input of `--input-device default`. A

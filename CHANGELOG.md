@@ -15,6 +15,7 @@ Upgrading from 0.6:
 
 ### Added
 
+- `MidiOutput::release_notes` cancels queued messages and releases notes and hold pedals sent to the connected port.
 - On macOS, `remote::Session::try_sender` reports writer startup failures before sending a command.
 - Audio Unit generators, opt-in per-channel negotiation and native parameter ramps are supported for compatible Audio Units.
 - Plugin contact links, factory preset attributes, wrapping and native Audio Unit parameter details are exposed through Rust and CLI JSON.
@@ -52,6 +53,7 @@ Upgrading from 0.6:
 
 ### Fixed
 
+- Live playback releases MIDI notes on stop and device loss, and replay starts its source without stale notes.
 - `Chain::parameter_details` rejects mismatched parameter IDs, invalid numeric data and out-of-range AU metadata returned by a helper.
 - A failed macOS command writer start returns `RemoteChannel` and leaves the session available for retry.
 - `FixedQuantum` spaces blocks from the first device callback and discards stale input and output across losses and stream restarts.

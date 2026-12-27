@@ -5,12 +5,21 @@ use plughost::{Event, Events};
 const CHANNELS: usize = 16;
 const KEYS: usize = 128;
 
-/// The velocity each key of each channel is held at; 0 for one that is not.
-pub(super) struct Held([[u8; KEYS]; CHANNELS]);
+/// Damper, sostenuto and Hold 2 may outlast the keys they hold.
+const PEDALS: [u8; 3] = [64, 66, 69];
+
+/// The velocity each key of each channel is held at, and any pedals that are down.
+pub(super) struct Held {
+    keys: [[u8; KEYS]; CHANNELS],
+    pedals: [[u8; PEDALS.len()]; CHANNELS],
+}
 
 impl Held {
     pub(super) fn new() -> Held {
-        Held([[0; KEYS]; CHANNELS])
+        Held {
+            keys: [[0; KEYS]; CHANNELS],
+            pedals: [[0; PEDALS.len()]; CHANNELS],
+        }
     }
 
     /// Follows the events of `events` from the one at `first` on.
@@ -21,12 +30,19 @@ impl Held {
             let Some([status, key, value]) = event.data.to_midi() else {
                 continue;
             };
-            let channel = &mut self.0[usize::from(status & 0x0F)];
+            let index = usize::from(status & 0x0F);
+            let channel = &mut self.keys[index];
             match status & 0xF0 {
                 0x80 => channel[usize::from(key & 0x7F)] = 0,
                 // One of velocity 0 ends the note.
                 0x90 => channel[usize::from(key & 0x7F)] = value,
                 0xB0 if ALL_OFF.contains(&key) => channel.fill(0),
+                0xB0 if key == 121 => self.pedals[index].fill(0),
+                0xB0 => {
+                    if let Some(pedal) = PEDALS.iter().position(|controller| key == *controller) {
+                        self.pedals[index][pedal] = value;
+                    }
+                }
                 _ => {}
             }
         }
@@ -34,6 +50,7 @@ impl Held {
 
     /// Adds a note on for each key held, at the start of the quantum.
     pub(super) fn press(&self, events: &mut Events) {
+        self.pedals(events, true);
         for (channel, key, velocity) in self.keys() {
             let _ = events.push(Event::note_on(0, channel, key, velocity));
         }
@@ -41,14 +58,26 @@ impl Held {
 
     /// Adds a note off for each key held, at the start of the quantum, and holds none.
     pub(super) fn release(&mut self, events: &mut Events) {
+        self.pedals(events, false);
         for (channel, key, _) in self.keys() {
             let _ = events.push(Event::note_off(0, channel, key, 0));
         }
         *self = Held::new();
     }
 
+    fn pedals(&self, events: &mut Events, down: bool) {
+        for (channel, pedals) in (0u8..).zip(&self.pedals) {
+            for (controller, &value) in PEDALS.into_iter().zip(pedals) {
+                if value >= 64 {
+                    let value = if down { value } else { 0 };
+                    let _ = events.push(Event::control_change(0, channel, controller, value));
+                }
+            }
+        }
+    }
+
     fn keys(&self) -> impl Iterator<Item = (u8, u8, u8)> + '_ {
-        (0u8..).zip(&self.0).flat_map(|(channel, keys)| {
+        (0u8..).zip(&self.keys).flat_map(|(channel, keys)| {
             ((0u8..).zip(keys))
                 .filter(|(_, velocity)| **velocity > 0)
                 .map(move |(key, velocity)| (channel, key, *velocity))

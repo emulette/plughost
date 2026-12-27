@@ -121,6 +121,12 @@ impl<T: Copy> Reader<T> {
         Some(unsafe { (*ring.slot(read)).assume_init() })
     }
 
+    /// Discards every value published so far, leaving room for the writer to reuse their slots.
+    pub(crate) fn discard(&mut self) {
+        let write = self.ring.write.load(Ordering::Acquire);
+        self.ring.read.store(write, Ordering::Release);
+    }
+
     /// Takes the oldest value queued.
     pub(crate) fn pop(&mut self) -> Option<T> {
         let value = self.peek()?;

@@ -50,6 +50,7 @@ impl Timed {
 pub struct MidiOutput {
     name: String,
     ring: Arc<Ring<Timed>>,
+    port: Shared,
     changes: mpsc::Receiver<PortChange>,
     stop: Arc<AtomicBool>,
     sending: Option<JoinHandle<()>>,
@@ -131,14 +132,17 @@ impl MidiOutput {
                     reason: error.kind().to_string(),
                 })?;
         let id = found.id();
-        let shared = Arc::new(Mutex::new(Some(Connection::Open(connection, found, id))));
         let (ring, reader) = Ring::new(CAPACITY);
+        let shared = Arc::new(Mutex::new(Port {
+            connection: Some(Connection::Open(connection, found, id)),
+            reader,
+            notes: Notes::new(),
+        }));
         let writer = ring.writer().expect("a new queue has no writer");
         let stop = Arc::new(AtomicBool::new(false));
         let sending = Sending {
             ring: Arc::clone(&ring),
-            reader,
-            connection: Arc::clone(&shared),
+            port: Arc::clone(&shared),
             stop: Arc::clone(&stop),
         };
         let sending = std::thread::Builder::new()
@@ -150,6 +154,7 @@ impl MidiOutput {
         let mut output = MidiOutput {
             name: port.to_owned(),
             ring,
+            port: Arc::clone(&shared),
             changes,
             stop,
             sending: Some(sending),
@@ -159,7 +164,7 @@ impl MidiOutput {
         let watch = Watch {
             name: port.to_owned(),
             watcher,
-            connection: shared,
+            port: shared,
             changed,
         };
         // On a failure, dropping `output` stops the sending thread.
@@ -170,6 +175,26 @@ impl MidiOutput {
                 .map_err(Error::Thread)?,
         );
         Ok((output, MidiSender { writer }))
+    }
+
+    /// Cancels queued messages and ends the notes and hold pedals sent to the connected port.
+    /// Call on the control thread after stopping the callback: this waits for a send in progress
+    /// and sends the releases directly. A release refused by the port counts in
+    /// [`Self::dropped`]; deliberately cancelled messages do not.
+    ///
+    /// A channel with more notes held than a full queue receives All Notes Off instead of
+    /// individual note offs. A port that left is never sent releases through its replacement.
+    pub fn release_notes(&mut self) {
+        let mut port = lock(&self.port);
+        port.reader.discard();
+        let notes = std::mem::replace(&mut port.notes, Notes::new());
+        if let Some(Connection::Open(open, _, _)) = &mut port.connection {
+            notes.release(|message| {
+                if open.send(&message).is_err() {
+                    self.ring.count_dropped();
+                }
+            });
+        }
     }
 
     /// The port's name, as given to [`MidiOutput::open`].
@@ -215,17 +240,93 @@ enum Connection {
 
 /// The connection the two threads share. The watching thread holds it only to close or open it,
 /// never while it lists the ports, so the sending thread waits for it only that long.
-type Shared = Arc<Mutex<Option<Connection>>>;
+type Shared = Arc<Mutex<Port>>;
 
-fn lock(connection: &Shared) -> MutexGuard<'_, Option<Connection>> {
-    connection.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock(port: &Shared) -> MutexGuard<'_, Port> {
+    port.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Cancellation and sending take the same lock so that no message can escape between the queue
+/// and the set of notes that reached the port. The audio callback only touches the queue's writer.
+struct Port {
+    connection: Option<Connection>,
+    reader: Reader<Timed>,
+    notes: Notes,
+}
+
+/// Damper, sostenuto and Hold 2 can keep notes sounding after their note offs.
+const PEDALS: [u8; 3] = [64, 66, 69];
+
+/// A key can have several overlapping note ons, each needing its own note off.
+struct Notes {
+    held: [[u16; 128]; 16],
+    pedals: [[bool; PEDALS.len()]; 16],
+}
+
+impl Notes {
+    fn new() -> Self {
+        Self {
+            held: [[0; 128]; 16],
+            pedals: [[false; PEDALS.len()]; 16],
+        }
+    }
+
+    fn sent(&mut self, bytes: &[u8]) {
+        let &[status, key @ 0..=127, value @ 0..=127] = bytes else {
+            return;
+        };
+        let channel = usize::from(status & 0x0F);
+        let down = &mut self.held[channel];
+        match status & 0xF0 {
+            0x80 | 0x90 => {
+                let count = &mut down[usize::from(key)];
+                // A saturated count stays unknown until the channel is released.
+                if *count != u16::MAX {
+                    if status & 0xF0 == 0x90 && value > 0 {
+                        *count += 1;
+                    } else {
+                        *count = count.saturating_sub(1);
+                    }
+                }
+            }
+            0xB0 => match key {
+                120 | 123..=127 => down.fill(0),
+                121 => self.pedals[channel].fill(false),
+                _ => {
+                    if let Some(index) = PEDALS.iter().position(|pedal| key == *pedal) {
+                        self.pedals[channel][index] = value >= 64;
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+
+    fn release(&self, mut send: impl FnMut([u8; 3])) {
+        for (channel, held) in (0u8..).zip(&self.held) {
+            for (controller, down) in PEDALS.into_iter().zip(self.pedals[usize::from(channel)]) {
+                if down {
+                    send([0xB0 | channel, controller, 0]);
+                }
+            }
+            // Bound the work of stopping a plugin that sends notes without ending any.
+            if held.iter().map(|&count| usize::from(count)).sum::<usize>() > CAPACITY {
+                send([0xB0 | channel, 123, 0]);
+                continue;
+            }
+            for (key, &count) in (0u8..).zip(held) {
+                for _ in 0..count {
+                    send([0x80 | channel, key, 0]);
+                }
+            }
+        }
+    }
 }
 
 /// What the sending thread holds.
 struct Sending {
     ring: Arc<Ring<Timed>>,
-    reader: Reader<Timed>,
-    connection: Shared,
+    port: Shared,
     stop: Arc<AtomicBool>,
 }
 
@@ -233,23 +334,31 @@ impl Sending {
     /// Sends each message once it is due until `stop`. Sleeping in [`std::thread::sleep`] rather
     /// than a timed wait keeps to the system's finest timer, which on Windows a timed wait does
     /// not use.
-    fn run(mut self) {
+    fn run(self) {
         while !self.stop.load(Ordering::Relaxed) {
-            let now = Instant::now();
-            while let Some(message) = self.reader.peek().filter(|message| message.time <= now) {
-                self.reader.pop();
-                let sent = match &mut *lock(&self.connection) {
-                    Some(Connection::Open(open, _, _)) => open.send(message.bytes()).is_ok(),
-                    _ => false,
-                };
-                if !sent {
-                    self.ring.count_dropped();
+            let wake = {
+                let mut port = lock(&self.port);
+                let now = Instant::now();
+                for _ in 0..CAPACITY {
+                    let Some(message) = port.reader.peek().filter(|message| message.time <= now)
+                    else {
+                        break;
+                    };
+                    port.reader.pop();
+                    let sent = match &mut port.connection {
+                        Some(Connection::Open(open, _, _)) => open.send(message.bytes()).is_ok(),
+                        _ => false,
+                    };
+                    if sent {
+                        port.notes.sent(message.bytes());
+                    } else {
+                        self.ring.count_dropped();
+                    }
                 }
-            }
-            let wake = self
-                .reader
-                .peek()
-                .map_or(now + POLL, |message| message.time.min(now + POLL));
+                port.reader
+                    .peek()
+                    .map_or(now + POLL, |message| message.time.min(now + POLL))
+            };
             #[expect(
                 clippy::disallowed_methods,
                 reason = "the thread sleeps until the next message is due, or the next poll"
@@ -264,7 +373,7 @@ struct Watch {
     name: String,
     /// A client of its own that lists the ports: the connection's client is taken by it.
     watcher: midir::MidiOutput,
-    connection: Shared,
+    port: Shared,
     changed: mpsc::Sender<PortChange>,
 }
 
@@ -274,7 +383,7 @@ impl Watch {
     /// the first of its name.
     fn run(self, stop: &mpsc::Receiver<()>) {
         while let Err(mpsc::RecvTimeoutError::Timeout) = stop.recv_timeout(PORT_CHECK) {
-            let (open, id) = match &*lock(&self.connection) {
+            let (open, id) = match &lock(&self.port).connection {
                 Some(Connection::Open(_, port, id)) => (Some(port.clone()), id.clone()),
                 Some(Connection::Closed(_, id)) => (None, id.clone()),
                 None => return,
@@ -282,11 +391,12 @@ impl Watch {
             match open {
                 Some(port) if present(&self.watcher, &port, &self.name) => {}
                 Some(_) => {
-                    let mut connection = lock(&self.connection);
-                    if let Some(Connection::Open(open, _, id)) = connection.take() {
-                        *connection = Some(Connection::Closed(open.close(), id));
+                    let mut port = lock(&self.port);
+                    if let Some(Connection::Open(open, _, id)) = port.connection.take() {
+                        port.connection = Some(Connection::Closed(open.close(), id));
+                        port.notes = Notes::new();
                     }
-                    drop(connection);
+                    drop(port);
                     let _ = self.changed.send(PortChange::Disconnected);
                 }
                 None => {
@@ -294,11 +404,11 @@ impl Watch {
                     let Some(port) = back else {
                         continue;
                     };
-                    let mut connection = lock(&self.connection);
-                    let Some(Connection::Closed(output, id)) = connection.take() else {
+                    let mut shared = lock(&self.port);
+                    let Some(Connection::Closed(output, id)) = shared.connection.take() else {
                         return;
                     };
-                    *connection = Some(match output.connect(&port, CLIENT) {
+                    shared.connection = Some(match output.connect(&port, CLIENT) {
                         Ok(open) => {
                             let _ = self.changed.send(PortChange::Connected);
                             let id = port.id();

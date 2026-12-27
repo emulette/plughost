@@ -2,6 +2,8 @@
 //! event input in the quantum after the one they arrived in, at the offset where they arrived, and
 //! the chain's output events go to the output port as the device plays the frame each is at.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use plughost::{Event, Events};
@@ -14,12 +16,14 @@ use crate::ToolError;
 /// The ports the run opened, on the control thread's side.
 pub(crate) struct Ports {
     input: Option<MidiInput>,
+    input_lost: Arc<AtomicBool>,
     output: Option<MidiOutput>,
 }
 
 /// The audio callback's side of the ports.
 pub(crate) struct Midi {
     receiver: Option<MidiReceiver>,
+    input_lost: Arc<AtomicBool>,
     sender: Option<MidiSender>,
     /// When the previous quantum started, which places the messages the next one takes.
     previous: Option<Instant>,
@@ -49,12 +53,18 @@ impl Ports {
             }
             None => (None, None),
         };
+        let ports = Ports {
+            input,
+            output,
+            input_lost: Arc::new(AtomicBool::new(false)),
+        };
         let midi = Midi {
             receiver,
             sender,
+            input_lost: Arc::clone(&ports.input_lost),
             previous: None,
         };
-        Ok((Ports { input, output }, midi))
+        Ok((ports, midi))
     }
 
     /// Lines for people that say what the ports do.
@@ -79,6 +89,9 @@ impl Ports {
         let mut lines = Vec::new();
         if let Some(input) = &self.input {
             while let Some(change) = input.next_change(Duration::ZERO) {
+                if change == PortChange::Disconnected {
+                    self.input_lost.store(true, Ordering::Relaxed);
+                }
                 lines.push(change_line("input", input.port(), change));
             }
         }
@@ -88,6 +101,13 @@ impl Ports {
             }
         }
         lines
+    }
+
+    /// Stops the messages of the audio stream that just ended.
+    pub(super) fn release(&mut self) {
+        if let Some(output) = &mut self.output {
+            output.release_notes();
+        }
     }
 
     /// The messages the ports dropped over the run, as lines for people; none when none were.
@@ -118,6 +138,13 @@ impl Ports {
     }
 }
 
+impl Drop for Ports {
+    fn drop(&mut self) {
+        // Closing a session can drop the player without an explicit stop.
+        self.release();
+    }
+}
+
 /// A port's change as a line for people.
 fn change_line(direction: &str, port: &str, change: PortChange) -> String {
     let what = match change {
@@ -129,6 +156,29 @@ fn change_line(direction: &str, port: &str, change: PortChange) -> String {
 }
 
 impl Midi {
+    /// Leaves out messages that arrived while nothing was playing.
+    pub(super) fn restart(&mut self) {
+        self.input_lost.store(false, Ordering::Relaxed);
+        self.discard_before(Instant::now());
+    }
+
+    fn discard_before(&mut self, start: Instant) {
+        self.previous = None;
+        if let Some(receiver) = &mut self.receiver {
+            while receiver.pop_before(start).is_some() {}
+        }
+    }
+
+    /// The keyboard has gone, so the chain must let go of its keys without waiting for note offs.
+    pub(super) fn lost_input(&mut self, start: Instant) -> bool {
+        if self.input_lost.load(Ordering::Relaxed) && self.input_lost.swap(false, Ordering::Relaxed)
+        {
+            self.discard_before(start);
+            return true;
+        }
+        false
+    }
+
     /// Adds the messages that arrived before the quantum that starts at `start` to `events`, at
     /// their offsets in it. Messages the chain cannot take, such as active sensing, are left out,
     /// as are those beyond the room `events` has.

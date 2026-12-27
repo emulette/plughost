@@ -478,6 +478,12 @@ mod output_device {
             "{json}"
         );
         assert!(rest.contains(&disconnected), "{rest:?}");
+        let deadline = Instant::now() + WAIT;
+        let mut released = Vec::new();
+        while !released.contains(&vec![0x80, 72, 0]) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            released.push(receiving.recv_timeout(left).unwrap());
+        }
     }
 
     #[cfg(target_os = "macos")]

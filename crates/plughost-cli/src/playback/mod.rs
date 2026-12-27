@@ -469,6 +469,7 @@ impl Session {
                 lines.push(format!(
                     "recovering the plugin in a new helper failed: {failed}"
                 ));
+                player.interrupt();
                 player.history.recovery_failed = Some(failed);
             }
         }

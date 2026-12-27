@@ -127,14 +127,17 @@ impl Notes {
     fn take(
         &mut self,
         opens: bool,
+        lost_input: bool,
         source: impl FnOnce(&mut Events),
         port: impl FnOnce(&mut Events),
     ) {
         self.opening.clear();
-        if opens {
+        self.events.clear();
+        if lost_input {
+            self.port.release(&mut self.events);
+        } else if opens {
             self.port.press(&mut self.opening);
         }
-        self.events.clear();
         if std::mem::take(&mut self.changed) {
             self.source.release(&mut self.events);
         } else if opens {
@@ -256,6 +259,17 @@ pub(super) struct Callback {
 }
 
 impl Callback {
+    /// A new play request after an interruption starts its source from the beginning. No queued
+    /// source change, unfinished fade or held note belongs to the new deck.
+    pub(super) fn restart(&mut self) {
+        self.orders.try_iter().for_each(drop);
+        self.coming = None;
+        self.quanta = 0;
+        self.notes = Notes::new();
+        self.midi.restart();
+        self.resync.asking = false;
+    }
+
     fn take_orders(&mut self) {
         while let Ok(order) = self.orders.try_recv() {
             let kept = match order {
@@ -307,6 +321,7 @@ impl AudioCallback for Callback {
         let opens = self.deck.fresh || self.coming.as_ref().is_some_and(|coming| coming.deck.fresh);
         self.notes.take(
             opens,
+            self.midi.lost_input(start),
             |notes| self.source.notes(self.quanta, quantum, rate, notes),
             |notes| self.midi.take(start, quantum, rate, notes),
         );

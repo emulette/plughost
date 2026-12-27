@@ -22,6 +22,8 @@ It has no part of a plugin host and does not depend on
   callback knows only when it was called, `message_time`: a quantum later, plus its offset. A
   thread of the output sends each once its time comes, never before and up to about a millisecond
   after, as it looks at the queue every millisecond, plus the system's sleep precision.
+  After stopping the callback, call `MidiOutput::release_notes` on the control thread to cancel
+  queued messages and release the notes and pedals sent to the port.
 - **Connections.** `next_change` tells when a port leaves the system and when it comes back, which
   the input and output reconnect to on their own: the port of the same system ID where the system
   keeps one (CoreMIDI), otherwise the first port of the same name, which may be another device of

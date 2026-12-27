@@ -398,6 +398,10 @@ impl Player {
     ) -> Result<(), ToolError> {
         let source = source.unwrap_or_else(|| self.settings.source.clone());
         let before = std::mem::replace(&mut self.settings.source, source);
+        self.interrupt();
+        if let Some(callback) = &mut self.idle {
+            callback.restart();
+        }
         // The chain may have been prepared otherwise meanwhile, or be another one.
         self.shape.quanta = 0;
         if let Err(error) = self.open_again(chain, false) {
@@ -443,11 +447,17 @@ impl Player {
         }
     }
 
-    fn open_once(&mut self, chain: &mut Chain) -> Result<(), Unopened> {
+    /// Stops the callback before cancelling the MIDI it scheduled for audio that can no longer play.
+    pub(super) fn interrupt(&mut self) {
         if let Some(stream) = self.stream.take() {
             self.xruns_before += stream.xruns();
             self.idle = Some(stream.stop().into_inner());
+            self.ports.release();
         }
+    }
+
+    fn open_once(&mut self, chain: &mut Chain) -> Result<(), Unopened> {
+        self.interrupt();
         let opened = (self.opener)(&self.settings.request()).map_err(Unopened::Device)?;
         let format = *opened.format();
         let shape = Shape::new(&format, self.settings.quantum);
@@ -554,6 +564,7 @@ impl Player {
             }
         }
         if let Some(stopped) = stopped {
+            self.interrupt();
             lines.push(format!("{DEVICE}: {stopped}"));
             self.history.device_stopped = Some(stopped);
         }
@@ -681,10 +692,8 @@ impl Player {
 
     /// Stops the device. The chain is no longer called.
     pub(super) fn stop(mut self) -> (History, Settings) {
-        if let Some(stream) = self.stream.take() {
-            self.history.xruns = self.xruns_before + stream.xruns();
-            drop(stream.stop());
-        }
+        self.interrupt();
+        self.history.xruns = self.xruns_before;
         self.history.dropped = self.ports.dropped();
         (self.history, self.settings)
     }
