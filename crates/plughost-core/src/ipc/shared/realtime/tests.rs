@@ -62,7 +62,10 @@ fn a_quantum_travels_to_the_worker_and_back_with_its_events() {
     owner.start(4, 1000);
     assert_eq!(worker.started(), (4, 1000));
     let mut context = BlockContext::new(8);
-    context.transport = Some(Transport::new(4800, true));
+    let mut transport = Transport::new(4800, true);
+    transport.system_time_ns = Some(i64::MAX);
+    transport.chord = Some(crate::Chord::new(9, 0, 0x489));
+    context.transport = Some(transport);
     let bell = worker.bell_count();
     let note = Event::note_on(2, 0, 60, 100);
     owner

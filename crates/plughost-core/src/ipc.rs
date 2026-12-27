@@ -498,6 +498,11 @@ pub enum Request<'a> {
         slot: usize,
         frequencies_hz: Vec<f64>,
     },
+    Articulations {
+        slot: usize,
+        bus: u64,
+        channel: u8,
+    },
 }
 
 impl Request<'_> {
@@ -506,6 +511,7 @@ impl Request<'_> {
         match self {
             Self::AudioBuses { slot }
             | Self::EventPorts { slot }
+            | Self::Articulations { slot, .. }
             | Self::AudioConfigurations { slot }
             | Self::GainAdjustment { slot }
             | Self::MiniCurves { slot, .. }
@@ -705,6 +711,10 @@ pub enum Response {
     MiniCurves(#[serde_as(as = "Vec<wire::MiniCurveDef>")] Vec<crate::MiniCurve>),
     MiniCurvesChanged(bool),
     FrequencyResponse(Vec<f64>),
+    Articulations(
+        #[serde_as(as = "Option<Box<wire::ArticulationCatalogDef>>")]
+        Option<Box<crate::ArticulationCatalog>>,
+    ),
 }
 
 impl Response {

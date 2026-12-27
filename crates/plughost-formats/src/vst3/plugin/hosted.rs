@@ -155,6 +155,37 @@ impl HostedPlugin for Plugin {
         Ok(std::mem::take(ports))
     }
 
+    fn articulations(
+        &mut self,
+        bus: u64,
+        channel: u8,
+    ) -> Result<Option<plughost_core::ArticulationCatalog>, Error> {
+        use super::super::transport_control::{ArticulationInfo, catalog};
+
+        let Ok(bus) = i32::try_from(bus) else {
+            return Ok(None);
+        };
+        if channel >= 16 {
+            return Ok(None);
+        }
+        let Some(info) = self.controller.cast::<ArticulationInfo>() else {
+            return Ok(None);
+        };
+        let buses = {
+            let engine = lock(&self.engine);
+            match &engine.prepared {
+                Some(prepared) => prepared.event_buses,
+                None => engine.instance()?.event_buses(),
+            }
+        };
+        if bus as usize >= buses {
+            return Ok(None);
+        }
+        // Bring parameter-dependent articulations up to date, outside the engine lock.
+        self.sync_controller();
+        Ok(catalog(&info, bus, i16::from(channel)))
+    }
+
     /// VST3 negotiates speaker arrangements but has no complete configuration enumerator.
     fn audio_configurations(&mut self) -> Result<Vec<plughost_core::AudioConfiguration>, Error> {
         lock(&self.engine).instance()?;

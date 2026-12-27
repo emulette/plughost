@@ -69,6 +69,30 @@ impl BarPosition {
     }
 }
 
+/// A chord in one octave. The lowest bit is its root, including for inversions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Chord {
+    /// Pitch class of the root, from C (0) through B (11).
+    pub root: u8,
+    /// Pitch class of the lowest note, from C (0) through B (11).
+    pub bass: u8,
+    /// A bit per semitone above the root. A major triad is `0x091`.
+    pub mask: u16,
+}
+
+impl Chord {
+    /// The chord of `mask` relative to `root`, with `bass` as its lowest note.
+    #[must_use]
+    pub const fn new(root: u8, bass: u8, mask: u16) -> Self {
+        Self { root, bass, mask }
+    }
+
+    pub(crate) const fn is_valid(&self) -> bool {
+        self.root < 12 && self.bass < 12 && self.mask <= 0x0fff
+    }
+}
+
 /// A snapshot at the first sample of a block. `None` fields are unavailable, never synthesized.
 /// A seek is a discontinuity between consecutive snapshots. Loop wrapping is caller-owned.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,6 +100,11 @@ impl BarPosition {
 pub struct Transport {
     /// Signed absolute sample position of the block’s first frame.
     pub sample_position: i64,
+    /// System clock in nanoseconds at the first frame, for VST3. Its origin is the caller's.
+    /// Supply a fresh timestamp for each block. Rendering never reads a wall clock.
+    pub system_time_ns: Option<i64>,
+    /// Current chord for VST3, including its root (bit zero). Use `None` for no chord.
+    pub chord: Option<Chord>,
     /// Absolute musical position in quarter notes, when available.
     pub beat_position: Option<f64>,
     /// Current bar start and number; requires an available beat position.
@@ -96,6 +125,8 @@ impl Transport {
     pub fn new(sample_position: i64, playing: bool) -> Transport {
         Transport {
             sample_position,
+            system_time_ns: None,
+            chord: None,
             beat_position: None,
             bar_position: None,
             tempo: None,
@@ -116,6 +147,9 @@ impl Transport {
         // common representable range instead of silently saturating at the format boundary.
         let beat = |v: f64| (-4_294_967_296.0..4_294_967_296.0).contains(&v);
         if self.beat_position.is_some_and(|v| !beat(v))
+            || self
+                .chord
+                .is_some_and(|chord| !chord.is_valid() || chord.mask & 1 == 0)
             || self.bar_position.is_some_and(|v| {
                 !beat(v.start) || self.beat_position.is_none_or(|position| v.start > position)
             })
@@ -160,6 +194,8 @@ impl Transport {
     }
 
     /// Advance within a constant-tempo segment. Stopped transport stays in place.
+    /// The chord remains in effect. A nonzero advance clears the caller's system clock
+    /// reading, even when stopped, since elapsed render time need not equal elapsed wall time.
     ///
     /// # Errors
     ///
@@ -167,10 +203,13 @@ impl Transport {
     /// [`InputError::Transport`] when the position overflows.
     pub fn advanced(self, frames: usize, sample_rate: f64) -> Result<Self, InputError> {
         self.validate_at_rate(sample_rate)?;
-        if !self.playing {
-            return Ok(self);
-        }
         let mut next = self;
+        if frames != 0 {
+            next.system_time_ns = None;
+        }
+        if !self.playing {
+            return Ok(next);
+        }
         next.sample_position = self
             .sample_position
             .checked_add(i64::try_from(frames).map_err(|_| InputError::Transport)?)
@@ -256,6 +295,28 @@ impl BlockContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_original_block_has_the_callers_clock_reading() {
+        for playing in [true, false] {
+            let mut time = Transport::new(10, playing);
+            time.chord = Some(Chord::new(0, 4, 0x91));
+            time.system_time_ns = Some(0);
+            assert_eq!(time.advanced(0, 48_000.0).unwrap(), time);
+            let next = time.advanced(64, 48_000.0).unwrap();
+            assert_eq!(next.system_time_ns, None);
+            assert_eq!(next.chord, time.chord);
+            for invalid in [
+                Chord::new(12, 4, 1),
+                Chord::new(0, 12, 1),
+                Chord::new(0, 0, 0x1001),
+                Chord::new(0, 0, 0x90),
+            ] {
+                time.chord = Some(invalid);
+                assert_eq!(time.validate(), Err(InputError::Transport));
+            }
+        }
+    }
 
     #[test]
     fn a_beat_just_below_a_bar_boundary_stays_in_the_earlier_bar() {

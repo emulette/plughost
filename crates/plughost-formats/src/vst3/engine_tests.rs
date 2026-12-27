@@ -47,3 +47,35 @@ fn a_segment_starts_with_its_exact_value_and_ends_without_a_hold_or_a_shared_off
         [None, Some((0, 0.75)), None]
     );
 }
+
+#[test]
+fn system_clock_and_chord_are_independent_of_playback_and_of_each_other() {
+    use plughost_core::{Chord, Transport};
+
+    for time in [None, Some(0), Some(7_000_000_000_i64)] {
+        for chord in [None, Some(Chord::new(9, 0, 0x489))] {
+            let mut transport = Transport::new(-80, false);
+            transport.system_time_ns = time;
+            transport.chord = chord;
+            let mut context = process_context(48_000.0, 412);
+            set_system_time_and_chord(&mut context, &transport);
+            assert_eq!(context.continousTimeSamples, 412);
+            assert_eq!(
+                context.state & uint32(StatesAndFlags_::kSystemTimeValid) != 0,
+                time.is_some()
+            );
+            assert_eq!(
+                context.state & uint32(StatesAndFlags_::kChordValid) != 0,
+                chord.is_some()
+            );
+            if let Some(time) = time {
+                assert_eq!(context.systemTime, time);
+            }
+            if chord.is_some() {
+                assert_eq!(context.chord.keyNote, 9);
+                assert_eq!(context.chord.rootNote, 0);
+                assert_eq!(context.chord.chordMask, 0x244);
+            }
+        }
+    }
+}

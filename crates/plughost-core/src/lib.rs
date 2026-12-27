@@ -88,7 +88,8 @@ pub use event::{
     MAX_BLOCK_SYSEX_BYTES, MAX_NOTE_ID, Message, Note, NoteExpression, NoteParameter,
 };
 pub use event_routing::{
-    EventConfig, EventInputRoute, EventPortInfo, EventSource, MAX_EVENT_PORTS, SlotEventConfig,
+    ArticulationCatalog, EventConfig, EventInputRoute, EventPortInfo, EventSource, MAX_EVENT_PORTS,
+    SlotEventConfig,
 };
 pub use host::HostIdentity;
 pub use parameter::{
@@ -100,7 +101,9 @@ pub use plugin::{ClassId, PluginFormat, PluginId, PluginInfo, PluginKind, Plugin
 pub use sample::Sample;
 pub use state::{MAX_STATE_BYTES, MAX_STATE_FILE_BYTES, PluginState};
 pub use track::{MAX_RENDER_QUALITY, TRACK_NAME_BYTES, TrackColor, TrackInfo, TrackKind};
-pub use transport::{BarPosition, BlockContext, LoopRegion, TimeSignature, Transport};
+pub use transport::{BarPosition, BlockContext, Chord, LoopRegion, TimeSignature, Transport};
+mod transport_request;
+pub use transport_request::{TransportPosition, TransportRequest};
 
 mod changes;
 pub use changes::{CHANGE_CAPACITY, ChangeBatch, PluginTiming, SlotChange};

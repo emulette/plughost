@@ -1648,6 +1648,21 @@ fn process_context(sample_rate: f64, position: i64) -> ProcessContext {
     context
 }
 
+/// Populates optional fields of a fresh context. Each reading is valid independently.
+fn set_system_time_and_chord(context: &mut ProcessContext, transport: &plughost_core::Transport) {
+    if let Some(time) = transport.system_time_ns {
+        context.systemTime = time;
+        context.state |= uint32(StatesAndFlags_::kSystemTimeValid);
+    }
+    if let Some(chord) = transport.chord {
+        context.chord.keyNote = chord.root;
+        context.chord.rootNote = chord.bass;
+        // The root is implicit in a VST3 ProcessContext, unlike a chord event.
+        context.chord.chordMask = (chord.mask >> 1) as i16;
+        context.state |= uint32(StatesAndFlags_::kChordValid);
+    }
+}
+
 /// The native form of `buses`, null for none.
 fn nullable(buses: &mut [AudioBusBuffers]) -> *mut AudioBusBuffers {
     if buses.is_empty() {
@@ -1666,6 +1681,7 @@ fn call_process(
     let mut context = process_context(config.sample_rate, prepared.position);
     if let Some(transport) = block.transport {
         context.projectTimeSamples = transport.sample_position;
+        set_system_time_and_chord(&mut context, &transport);
         if transport.playing {
             context.state |= uint32(StatesAndFlags_::kPlaying);
         }

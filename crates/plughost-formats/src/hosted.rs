@@ -140,7 +140,8 @@ pub trait HostedPlugin: sealed::Sealed {
     fn take_diagnostics(&self) -> plughost_core::DiagnosticBatch {
         plughost_core::DiagnosticBatch::default()
     }
-    /// Drains parameter values, gestures, rescans, dirty-state and latency-change notifications.
+    /// Drains parameter values, gestures, rescans, dirty-state and timing notifications,
+    /// articulation changes and transport requests. The application owns playback.
     fn take_parameter_events(&mut self) -> plughost_core::ParameterEventBatch;
     /// Queries whether this AUv2 instrument implements MusicDevice note instances.
     ///
@@ -289,6 +290,20 @@ pub trait HostedPlugin: sealed::Sealed {
     /// Fails for invalid input, an unsupported plugin or property, or a native call failure.
     fn au_restore_legacy_state(&mut self, _bytes: &[u8]) -> Result<(), Error> {
         Err(Error::new(Repr::AuV2Unsupported))
+    }
+
+    /// Current VST3 orchestral variations on an event input bus, for channel 0 through
+    /// 15. Returns `None` for another format, an unknown bus or channel, or no answer.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the instance is no longer available.
+    fn articulations(
+        &mut self,
+        _bus: u64,
+        _channel: u8,
+    ) -> Result<Option<plughost_core::ArticulationCatalog>, Error> {
+        Ok(None)
     }
 
     /// Lists native factory presets or programs. The default reports unsupported.

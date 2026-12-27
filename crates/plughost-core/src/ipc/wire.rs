@@ -1105,6 +1105,43 @@ pub(super) struct ParameterInfoDef {
 }
 remote!(ParameterInfoDef, crate::ParameterInfo);
 
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::TransportPosition")]
+enum TransportPositionDef {
+    Samples(i64),
+    Beats(f64),
+}
+remote!(TransportPositionDef, crate::TransportPosition);
+
+#[serde_as]
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::TransportRequest")]
+enum TransportRequestDef {
+    Locate(#[serde_as(as = "TransportPositionDef")] TransportPosition),
+    Start,
+    Stop,
+    LocateAndStart(#[serde_as(as = "TransportPositionDef")] TransportPosition),
+    StopAndLocate(#[serde_as(as = "TransportPositionDef")] TransportPosition),
+    StartRecording,
+    LocateAndStartRecording(#[serde_as(as = "TransportPositionDef")] TransportPosition),
+    StopRecording,
+    StopRecordingAndPlayback,
+    StopRecordingAndLocate(#[serde_as(as = "TransportPositionDef")] TransportPosition),
+    SetLoopStart(#[serde_as(as = "TransportPositionDef")] TransportPosition),
+    SetLoopEnd(#[serde_as(as = "TransportPositionDef")] TransportPosition),
+    EnableLoop(bool),
+    Restart,
+    StopAndReturn,
+    TogglePlay,
+    SetLoopRegion { start: f64, duration: f64 },
+    ToggleLoop,
+    Record(bool),
+    ToggleRecord,
+    SetTempo(f64),
+    SetTimeSignature(#[serde_as(as = "TimeSignatureDef")] TimeSignature),
+}
+remote!(TransportRequestDef, crate::TransportRequest);
+
 #[serde_as]
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "crate::ParameterEvent")]
@@ -1149,6 +1186,8 @@ pub(super) enum ParameterEventDef {
     ProgressFinished {
         id: u64,
     },
+    ArticulationsChanged,
+    TransportRequested(#[serde_as(as = "TransportRequestDef")] TransportRequest),
 }
 remote!(ParameterEventDef, crate::ParameterEvent);
 
@@ -1513,11 +1552,30 @@ pub(super) struct TimeSignatureDef {
 }
 remote!(TimeSignatureDef, crate::TimeSignature);
 
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::ArticulationCatalog")]
+pub(super) struct ArticulationCatalogDef {
+    variations: [[u8; 16]; 16],
+}
+remote!(ArticulationCatalogDef, crate::ArticulationCatalog);
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::Chord")]
+pub(super) struct ChordDef {
+    root: u8,
+    bass: u8,
+    mask: u16,
+}
+remote!(ChordDef, crate::Chord);
+
 #[serde_as]
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "crate::Transport")]
 pub(super) struct TransportDef {
     sample_position: i64,
+    system_time_ns: Option<i64>,
+    #[serde_as(as = "Option<ChordDef>")]
+    chord: Option<Chord>,
     beat_position: Option<f64>,
     #[serde_as(as = "Option<BarPositionDef>")]
     bar_position: Option<BarPosition>,

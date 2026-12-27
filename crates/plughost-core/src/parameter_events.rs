@@ -4,13 +4,13 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Maximum queued parameter notifications. Past it the oldest record is dropped, but not a
-/// metadata, latency, tail, bus titles or remote controls change.
+/// metadata, latency, tail, bus titles, articulation or remote controls change.
 pub const PARAMETER_EVENT_CAPACITY: usize = 256;
 
 /// Notifications reported by the plugin in observed order. A value may replace one queued
 /// for its ID until the next gesture of that ID, edit group boundary or metadata change.
 /// The latest values change and progress update per task replace earlier ones. A queued
-/// metadata, latency, tail, bus titles or remote controls change stands for later ones.
+/// metadata, latency, tail, bus titles, articulation or remote controls change stands for later ones.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ParameterEvent {
@@ -105,6 +105,12 @@ pub enum ParameterEvent {
         /// The identifier from [`Self::ProgressStarted`].
         id: u64,
     },
+    /// Requery the slot's orchestral articulation catalogs. A VST3 controller changed its
+    /// note expressions, keyswitches or buses, or the chain reset or replaced its instance.
+    ArticulationsChanged,
+    /// The plugin asked for a transport action. Only the application decides whether to
+    /// apply it. These requests are never merged and can be lost on queue overflow.
+    TransportRequested(crate::TransportRequest),
 }
 
 impl ParameterEvent {
@@ -119,12 +125,13 @@ impl ParameterEvent {
                 | ParameterEvent::TailChanged
                 | ParameterEvent::RemoteControlsChanged
                 | ParameterEvent::BusTitlesChanged
+                | ParameterEvent::ArticulationsChanged
         )
     }
 }
 
 /// Overflow loses ordering continuity. Cancel open gestures, edit groups and progress displays,
-/// then requery metadata, values, buses, ports and remote controls pages.
+/// then requery metadata, values, buses, ports, articulation catalogs and remote controls pages.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 #[must_use]
@@ -243,6 +250,9 @@ const BUS_ACTIVATION_REQUESTED: u8 = 102;
 const BUS_TITLES_CHANGED: u8 = 103;
 const PROGRESS_UPDATED: u8 = 104;
 const PROGRESS_FINISHED: u8 = 105;
+const ARTICULATIONS_CHANGED: u8 = 64;
+/// Each transport action has its own tag from here up.
+const FIRST_TRANSPORT_REQUEST: u8 = 65;
 
 /// The value of a record that was taken. It is not a finite value's bits, so a producer that
 /// finds it knows the record is no longer queued.
@@ -292,6 +302,11 @@ fn encode(event: &ParameterEvent) -> Option<(u8, u64, u64)> {
         ParameterEvent::ProgressUpdated { id, normalized } => {
             (PROGRESS_UPDATED, id, normalized.to_bits())
         }
+        ParameterEvent::ArticulationsChanged => (ARTICULATIONS_CHANGED, 0, 0),
+        ParameterEvent::TransportRequested(request) => {
+            let (action, first, second) = request.record();
+            (FIRST_TRANSPORT_REQUEST + action, first, second)
+        }
         ParameterEvent::ProgressFinished { id } => (PROGRESS_FINISHED, id, 0),
     })
 }
@@ -329,6 +344,10 @@ fn decode(kind: u8, id: u64, value: u64) -> ParameterEvent {
             normalized: f64::from_bits(value),
         },
         PROGRESS_FINISHED => ParameterEvent::ProgressFinished { id },
+        ARTICULATIONS_CHANGED => ParameterEvent::ArticulationsChanged,
+        FIRST_TRANSPORT_REQUEST.. => ParameterEvent::TransportRequested(
+            crate::TransportRequest::from_record(kind - FIRST_TRANSPORT_REQUEST, id, value),
+        ),
         _ => ParameterEvent::TailChanged,
     }
 }
@@ -353,6 +372,7 @@ struct Ring {
     tail_lost: AtomicUsize,
     remote_controls_lost: AtomicUsize,
     bus_titles_lost: AtomicUsize,
+    articulations_lost: AtomicUsize,
 }
 
 impl Default for Ring {
@@ -375,6 +395,7 @@ impl Default for Ring {
             tail_lost: AtomicUsize::new(0),
             remote_controls_lost: AtomicUsize::new(0),
             bus_titles_lost: AtomicUsize::new(0),
+            articulations_lost: AtomicUsize::new(0),
         }
     }
 }
@@ -392,6 +413,7 @@ impl Ring {
             TAIL_CHANGED => Some(&self.tail_lost),
             REMOTE_CONTROLS_CHANGED => Some(&self.remote_controls_lost),
             BUS_TITLES_CHANGED => Some(&self.bus_titles_lost),
+            ARTICULATIONS_CHANGED => Some(&self.articulations_lost),
             _ => None,
         }
     }
@@ -556,6 +578,10 @@ impl Ring {
                 &self.remote_controls_lost,
                 ParameterEvent::RemoteControlsChanged,
             ),
+            (
+                &self.articulations_lost,
+                ParameterEvent::ArticulationsChanged,
+            ),
         ]
         .map(|(lost, event)| (lost.load(Ordering::Acquire), lost, event));
         lost.sort_by_key(|(at, ..)| *at);
@@ -630,7 +656,7 @@ impl ParameterEventBuffer {
     /// records wait in a ring of [`PARAMETER_EVENT_CAPACITY`]. A full ring replaces the value
     /// queued last for a value's ID when no gesture of that ID or metadata change came after it;
     /// otherwise it drops its oldest record, which the batch counts as lost and answers with a
-    /// resync, but a metadata, bus titles, latency, tail or remote controls change keeps its place.
+    /// resync, but a metadata, bus titles, articulation, latency, tail or remote controls change keeps its place.
     /// A record made while another thread records this way goes through the lock instead.
     /// The UI-only [`ParameterEvent::ProgressStarted`] also uses the lock for its owned text.
     pub fn record_from_processing(&self, event: ParameterEvent) {
@@ -760,6 +786,7 @@ mod tests {
         buffer.record(ParameterEvent::MetadataChanged);
         buffer.record(ParameterEvent::RemoteControlsChanged);
         buffer.record(ParameterEvent::BusTitlesChanged);
+        buffer.record(ParameterEvent::ArticulationsChanged);
         for id in 0..2 * PARAMETER_EVENT_CAPACITY as u64 {
             buffer.record(ParameterEvent::Value {
                 id,
@@ -769,19 +796,20 @@ mod tests {
         let batch = buffer.take();
         assert_eq!(batch.events.len(), PARAMETER_EVENT_CAPACITY);
         assert_eq!(
-            batch.events[..5],
+            batch.events[..6],
             [
                 ParameterEvent::LatencyChanged,
                 ParameterEvent::TailChanged,
                 ParameterEvent::MetadataChanged,
                 ParameterEvent::RemoteControlsChanged,
-                ParameterEvent::BusTitlesChanged
+                ParameterEvent::BusTitlesChanged,
+                ParameterEvent::ArticulationsChanged,
             ]
         );
         assert_eq!(
-            batch.events[5],
+            batch.events[6],
             ParameterEvent::Value {
-                id: PARAMETER_EVENT_CAPACITY as u64 + 5,
+                id: PARAMETER_EVENT_CAPACITY as u64 + 6,
                 normalized: 0.5
             }
         );
@@ -936,6 +964,54 @@ mod tests {
         );
         assert!(!batch.resync_required);
         assert_eq!(buffer.take(), ParameterEventBatch::default());
+    }
+
+    #[test]
+    fn transport_requests_keep_their_order_and_units_through_the_ring_and_protocol() {
+        use crate::ipc::Response;
+        use crate::{TimeSignature, TransportPosition, TransportRequest as Request};
+
+        let sample = TransportPosition::Samples(-1);
+        let beat = TransportPosition::Beats(-2.25);
+        let events = [
+            Request::Locate(sample),
+            Request::Start,
+            Request::Start,
+            Request::Stop,
+            Request::LocateAndStart(beat),
+            Request::StopAndLocate(sample),
+            Request::StartRecording,
+            Request::LocateAndStartRecording(sample),
+            Request::StopRecording,
+            Request::StopRecordingAndPlayback,
+            Request::StopRecordingAndLocate(beat),
+            Request::SetLoopStart(beat),
+            Request::SetLoopEnd(sample),
+            Request::EnableLoop(false),
+            Request::Restart,
+            Request::StopAndReturn,
+            Request::TogglePlay,
+            Request::SetLoopRegion {
+                start: -1.5,
+                duration: 2.25,
+            },
+            Request::ToggleLoop,
+            Request::Record(true),
+            Request::ToggleRecord,
+            Request::SetTempo(141.2),
+            Request::SetTimeSignature(TimeSignature::new(7, 8)),
+        ]
+        .map(ParameterEvent::TransportRequested);
+        let buffer = ParameterEventBuffer::default();
+        for event in &events {
+            buffer.record_from_processing(event.clone());
+        }
+        let bytes = postcard::to_allocvec(&Response::ParameterEvents(buffer.take())).unwrap();
+        let Response::ParameterEvents(batch) = postcard::from_bytes(&bytes).unwrap() else {
+            panic!("expected a parameter event batch");
+        };
+        assert_eq!(batch.events, events);
+        assert!(!batch.resync_required);
     }
 
     #[test]

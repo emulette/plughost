@@ -50,6 +50,7 @@ use plughost_core::{Diagnostic, DiagnosticSeverity, ParameterEvent, PluginId};
 use super::host_note_ports::HostNotePorts;
 use super::host_thread_pool::{HostThreadPool, PluginThreadPool};
 use super::host_track_info::HostTrackInfo;
+use super::host_transport_control::HostTransportControl;
 use super::meters::{Display, Gain, HostDisplay, PluginDisplay};
 
 thread_local! {
@@ -92,7 +93,8 @@ impl HostHandlers for Host {
             .register::<HostThreadCheck>()
             .register::<HostThreadPool>()
             .register::<HostTimer>()
-            .register::<HostTrackInfo>();
+            .register::<HostTrackInfo>()
+            .register::<HostTransportControl>();
         #[cfg(target_os = "linux")]
         builder.register::<HostPosixFd>();
     }

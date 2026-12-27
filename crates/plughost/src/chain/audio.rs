@@ -40,6 +40,28 @@ impl Chain {
         }
     }
 
+    /// The orchestral variations the VST3 controller reports for input event port
+    /// `bus` on MIDI channel `channel` (0 through 15). `None` means the bus, channel or
+    /// interface is unavailable or the plugin declined to answer. Read the catalog again
+    /// on [`ParameterEvent::ArticulationsChanged`](crate::ParameterEvent::ArticulationsChanged).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Input`] for a missing slot, [`Error::Operation`] when the instance
+    /// cannot be queried, or a [helper failure](crate::Chain#helper-failures).
+    pub fn articulations(
+        &mut self,
+        slot: usize,
+        bus: u64,
+        channel: u8,
+    ) -> Result<Option<plughost_core::ArticulationCatalog>, Error> {
+        let request = Request::Articulations { slot, bus, channel };
+        match self.request(request, self.timeouts.control)? {
+            Response::Articulations(catalog) => Ok(catalog.map(|table| *table)),
+            _ => Err(self.protocol_error()),
+        }
+    }
+
     /// Enumerates selectable native configurations. An empty list does not imply that the
     /// current buses cannot be configured individually. A CLAP plugin that has configurations
     /// but cannot describe their ports (`audio-ports-config` without `audio-ports-config-info`)

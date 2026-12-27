@@ -42,6 +42,10 @@ open, render files through a chain of plugins, or serve all of that to an agent 
 - Parameters, automation, transport, plugin state, presets and native plugin editors.
 - From Rust, read VST3 and CLAP gain meters, observe CLAP mini curves and their changes,
   and query Audio Unit v2 frequency responses on plugins that provide them.
+- VST3 and CLAP transport requests through `Chain::take_parameter_events`. Your app decides
+  whether to play, record, locate or change a loop.
+- VST3 system time and chords in `Transport`, and orchestral variations per event bus and
+  MIDI channel through `Chain::articulations`.
 - A plugin scanner that reads metadata without loading plugin code, and caches what it finds.
 
 ## Supported platforms

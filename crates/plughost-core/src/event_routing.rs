@@ -6,6 +6,24 @@ use crate::{AudioDirection, InputError, Support};
 /// Maximum external event inputs of a chain, and event routes or collected outputs of one slot.
 pub const MAX_EVENT_PORTS: usize = 16;
 
+/// Orchestral sounds a VST3 controller lists for one event input bus and MIDI channel.
+/// A catalog with only zero counts is an explicit empty answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ArticulationCatalog {
+    /// Number of variations per MIDI 2.0 orchestral class and subclass. Class zero is
+    /// core sounds, classes 10 through 15 are custom. A zero count means unavailable.
+    pub variations: [[u8; 16]; 16],
+}
+
+impl ArticulationCatalog {
+    /// A controller's table indexed by class, then subclass.
+    #[must_use]
+    pub const fn new(variations: [[u8; 16]; 16]) -> Self {
+        Self { variations }
+    }
+}
+
 /// A native event port. IDs are scoped to a direction; `index` is the native position that
 /// directly hosted plugins use as a [`Event::port`](crate::Event::port).
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -102,6 +102,7 @@ fn calls_interface(iid: &[u8; 16]) -> bool {
         IMidiMapping2::IID,
         IProcessContextRequirements::IID,
         INoteExpressionController::IID,
+        super::transport_control::ArticulationInfo::IID,
         IParameterFunctionName::IID,
         IInfoListener::IID,
     ]
@@ -669,6 +670,7 @@ impl Class for ComponentHandler {
         IComponentHandler2,
         IComponentHandlerBusActivation,
         IProgress,
+        super::transport_control::ITransportControl,
     );
 }
 
@@ -864,6 +866,15 @@ impl IComponentHandlerTrait for ComponentHandler {
         if flags & RestartFlags_::kIoTitlesChanged != 0 {
             self.bus_titles_generation.fetch_add(1, Ordering::Release);
             self.events.record(ParameterEvent::BusTitlesChanged);
+        }
+        if flags
+            & (RestartFlags_::kNoteExpressionChanged
+                | RestartFlags_::kKeyswitchChanged
+                | RestartFlags_::kIoChanged
+                | RestartFlags_::kReloadComponent)
+            != 0
+        {
+            self.events.record(ParameterEvent::ArticulationsChanged);
         }
         self.restart_flags.fetch_or(flags, Ordering::Relaxed);
         // After the flag, so that whoever drains the event also sees the pending latency.

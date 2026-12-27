@@ -19,6 +19,7 @@ fn valid_notification(event: &ParameterEvent) -> bool {
         ParameterEvent::ProgressUpdated { normalized, .. } => {
             plughost_core::internal::validate_normalized(*normalized).is_ok()
         }
+        ParameterEvent::TransportRequested(request) => request.is_valid(),
         _ => true,
     }
 }
@@ -27,7 +28,9 @@ impl Chain {
     /// Drains plugin notifications, including edit groups, bus requests and task progress.
     /// VST3 activation requests are advisory. Apply accepted routing at the next preparation.
     /// On overflow, cancel gestures, groups and progress displays and requery metadata, values,
-    /// audio buses, event ports and remote controls pages.
+    /// audio buses, event ports and remote controls pages and articulation catalogs. Handle
+    /// [`ParameterEvent::TransportRequested`](crate::ParameterEvent::TransportRequested)
+    /// according to the application's playback policy. The chain never executes a request.
     ///
     /// # Errors
     ///

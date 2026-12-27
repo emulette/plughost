@@ -173,6 +173,11 @@ impl Host {
             Request::AudioBuses { slot } => self.with_slot(slot, |plugin| {
                 plugin.audio_buses().map(Response::AudioBuses)
             }),
+            Request::Articulations { slot, bus, channel } => self.with_slot(slot, |plugin| {
+                plugin
+                    .articulations(bus, channel)
+                    .map(|catalog| Response::Articulations(catalog.map(Box::new)))
+            }),
             Request::EventPorts { slot } => self.with_slot(slot, |plugin| {
                 plugin.event_ports().map(Response::EventPorts)
             }),
@@ -681,6 +686,7 @@ impl Host {
                 plughost_core::ParameterEvent::MetadataChanged,
                 plughost_core::ParameterEvent::ValuesChanged,
                 plughost_core::ParameterEvent::RemoteControlsChanged,
+                plughost_core::ParameterEvent::ArticulationsChanged,
             ],
             true,
             0,
