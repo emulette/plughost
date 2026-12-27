@@ -14,7 +14,7 @@ pub struct AuMidiMapping {
     pub flags: u32,
     /// Minimum and maximum in native parameter units when the SubRange flag is set.
     pub sub_range: [f32; 2],
-    /// MIDI status including the channel.
+    /// MIDI channel voice status (0x80 through 0xef), including the channel.
     pub status: u8,
     /// First data byte, for example a controller number.
     pub data1: u8,

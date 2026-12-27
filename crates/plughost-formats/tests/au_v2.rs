@@ -1974,16 +1974,40 @@ fn missing_v2_properties_preserve_the_native_error_and_reject_bad_control_data()
     let mapping = AuMidiMapping {
         status: 0xb0,
         data1: 1,
-        sub_range: [0.0, f32::INFINITY],
         ..AuMidiMapping::default()
     };
-    assert_eq!(
-        plugin
-            .au_add_midi_mapping(mapping)
-            .unwrap_err()
-            .input_error(),
-        Some(InputError::AuControl)
-    );
+    for invalid in [
+        AuMidiMapping {
+            sub_range: [0.0, f32::INFINITY],
+            ..mapping
+        },
+        AuMidiMapping {
+            status: 0x7f,
+            ..mapping
+        },
+        AuMidiMapping {
+            status: 0xf0,
+            ..mapping
+        },
+        AuMidiMapping {
+            status: 0xf8,
+            ..mapping
+        },
+        AuMidiMapping {
+            data1: 128,
+            ..mapping
+        },
+    ] {
+        for result in [
+            plugin.au_add_midi_mapping(invalid),
+            plugin.au_set_midi_mappings(&[mapping, invalid]),
+        ] {
+            assert_eq!(
+                result.unwrap_err().input_error(),
+                Some(InputError::AuControl)
+            );
+        }
+    }
     assert_eq!(
         plugin
             .au_translate_automation(AuMigrationSource::default(), 1, f32::NAN)

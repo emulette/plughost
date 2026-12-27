@@ -134,7 +134,8 @@ impl Control {
         if mappings.len() > AU_MAX_RECORDS
             || mappings.iter().any(|m| {
                 !m.sub_range.into_iter().all(f32::is_finite)
-                    || (matches!(property, ALL | ADD) && (m.status < 0x80 || m.data1 > 127))
+                    || (matches!(property, ALL | ADD)
+                        && (!(0x80..0xf0).contains(&m.status) || m.data1 > 127))
             })
         {
             return Err(AuError::Input(InputError::AuControl));

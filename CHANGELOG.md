@@ -51,6 +51,7 @@ Upgrading from 0.6:
 
 ### Fixed
 
+- Invalid AU MIDI status bytes are rejected before they can replace a working mapping table.
 - Remote command senders can retry after a writer thread fails to start.
 - Cancelling an MCP open releases the reserved session and its helper, and cancelling a pending screenshot leaves the previous image in place.
 - CLAP releases targeting a note ID alone free the matching held-note reservation across slots.
