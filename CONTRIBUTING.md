@@ -53,8 +53,8 @@ missing, and print `skipped:` and why:
   display that is neither built in nor the main one.
 - The tests that hear what they play (`loopback_device::`) run where `PLUGHOST_TEST_LOOPBACK` is the
   ID, as `plughost devices` lists it, of a loopback audio device whose output nobody hears. On
-  Windows and Linux, where a virtual cable is two devices, that is its output, and
-  `PLUGHOST_TEST_LOOPBACK_INPUT` is the ID of the input on which what it plays comes back. On Linux
+  Windows and Linux, set both this ID for the output of the cable and
+  `PLUGHOST_TEST_LOOPBACK_INPUT` for the input on which what it plays comes back. On Linux
   with PipeWire, this makes a cable while it runs, whose IDs are `cable-in` and `cable-out`:
 
   ```sh
@@ -64,9 +64,9 @@ missing, and print `skipped:` and why:
 
   One of them records what other programs play, which it mutes for a moment where the system can. On
   macOS the terminal needs permission to record the system's sound for it.
-- On Linux, the tests of PipeWire (`pipewire_device::`) run where it answers `pw-cli`. They make
-  devices of their own and leave the session's alone, but for one that mutes what other programs
-  play for a moment.
+- On Linux, the tests of PipeWire (`pipewire_device::`) need PipeWire 1.0 or newer, a running
+  WirePlumber session, `pw-cli` and `pw-loopback`. They make devices of their own. One test also
+  needs `pw-metadata` and `pw-play` and mutes what other programs play for a moment.
 - On Linux, the tests of a sound card opened directly (`aloop_device::`) run where the kernel's
   loopback card is loaded (`sudo modprobe snd-aloop`) and no sound server uses it.
 - On Windows, the tests of an ASIO driver (`asio_driver::`) run where `PLUGHOST_TEST_ASIO` is the ID

@@ -17,13 +17,27 @@ if ! ls /dev/snd/pcmC*D*p > /dev/null 2>&1; then
     echo "skipped: plughost run's tests that play (output_device::): no audio output device"
     set -- "$@" --skip output_device::
 fi
-if [ -z "${PLUGHOST_TEST_LOOPBACK:-}" ]; then
-    echo "skipped: loopback_device: PLUGHOST_TEST_LOOPBACK is not set"
+if [ -z "${PLUGHOST_TEST_LOOPBACK:-}" ] || [ -z "${PLUGHOST_TEST_LOOPBACK_INPUT:-}" ]; then
+    echo "skipped: loopback_device: set both PLUGHOST_TEST_LOOPBACK and PLUGHOST_TEST_LOOPBACK_INPUT"
     set -- "$@" --skip loopback_device::
 fi
+pipewire_missing=
 if ! pw-cli info 0 > /dev/null 2>&1; then
-    echo "skipped: pipewire_device: PipeWire does not answer pw-cli"
+    pipewire_missing="PipeWire does not answer pw-cli"
+elif ! pw-cli --version | grep -Eq 'Linked with libpipewire [1-9][0-9]*[.]'; then
+    pipewire_missing="needs PipeWire 1.0 or newer"
+elif ! pw-cli ls Client | grep -qiF 'application.name = "WirePlumber'; then
+    pipewire_missing="WirePlumber is not running"
+elif ! command -v pw-loopback > /dev/null 2>&1; then
+    pipewire_missing="needs pw-loopback"
+fi
+if [ -n "$pipewire_missing" ]; then
+    echo "skipped: pipewire_device: $pipewire_missing"
     set -- "$@" --skip pipewire_device::
+elif ! command -v pw-metadata > /dev/null 2>&1 || ! command -v pw-play > /dev/null 2>&1; then
+    muted=a_program_that_comes_while_others_are_muted_is_heard_on_its_device_only_after
+    echo "skipped: $muted: needs pw-metadata and pw-play"
+    set -- "$@" --skip "$muted"
 fi
 if [ ! -e /proc/asound/Loopback ]; then
     echo "skipped: aloop_device: the card snd-aloop is not loaded"
