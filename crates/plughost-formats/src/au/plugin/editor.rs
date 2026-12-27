@@ -240,15 +240,31 @@ fn offers_view_controller(unit: &AUAudioUnit) -> bool {
 ///
 /// # Safety
 ///
-/// `unit` must be a live Audio Unit instance, unless the class makes no factory.
+/// `unit` must be valid for the factory's view request, normally a live Audio Unit instance.
 unsafe fn factory_view(class: &AnyClass, unit: AudioUnit) -> Option<Retained<NSView>> {
     if !class.responds_to(sel!(uiViewForAudioUnit:withSize:)) {
         return None;
     }
     // SAFETY: `new` takes no arguments and returns a retained object or nil.
     let factory: Option<Retained<AnyObject>> = unsafe { msg_send![class, new] };
-    // SAFETY: the caller guarantees `unit` is live, and the selector takes it and a size.
-    unsafe { msg_send![&factory?, uiViewForAudioUnit: unit, withSize: NSSize::new(0.0, 0.0)] }
+    let factory = factory?;
+    // Some factories declare the unit as void * instead of the SDK's opaque pointer.
+    // Both pass the same address, but objc2 checks the receiving method's encoding.
+    let untyped = factory
+        .class()
+        .instance_method(sel!(uiViewForAudioUnit:withSize:))
+        .and_then(|method| method.argument_type(2))
+        .is_some_and(|encoding| encoding.to_bytes() == b"^v");
+    let size = NSSize::new(0.0, 0.0);
+    // SAFETY: the caller provides a unit valid for this factory. The argument matches
+    // the factory's pointer encoding and the cast preserves the unit's address.
+    unsafe {
+        if untyped {
+            msg_send![&factory, uiViewForAudioUnit: unit.cast::<c_void>(), withSize: size]
+        } else {
+            msg_send![&factory, uiViewForAudioUnit: unit, withSize: size]
+        }
+    }
 }
 
 fn has_area(size: NSSize) -> bool {
@@ -285,6 +301,8 @@ unsafe fn cocoa_metadata(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicPtr, Ordering};
+
     use objc2::rc::Allocated;
     use objc2::runtime::NSObject;
     use objc2::{ClassType, define_class};
@@ -312,6 +330,31 @@ mod tests {
             }
         }
     );
+
+    static REQUESTED: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+    define_class!(
+        /// A Cocoa factory that declares its AudioUnit as a void pointer.
+        #[unsafe(super(NSObject))]
+        struct VoidPointerViewFactory;
+
+        impl VoidPointerViewFactory {
+            #[unsafe(method_id(uiViewForAudioUnit:withSize:))]
+            fn view(&self, unit: *mut c_void, _size: NSSize) -> Option<Retained<NSView>> {
+                REQUESTED.store(unit, Ordering::Relaxed);
+                None
+            }
+        }
+    );
+
+    #[test]
+    fn a_factory_accepting_a_void_pointer_receives_the_view_request() {
+        let class = VoidPointerViewFactory::class();
+        let unit = std::ptr::dangling_mut();
+        // SAFETY: this factory only records the address and never dereferences it.
+        assert!(unsafe { factory_view(class, unit) }.is_none());
+        assert_eq!(REQUESTED.load(Ordering::Relaxed), unit.cast::<c_void>());
+    }
 
     #[test]
     fn a_class_that_makes_no_views_is_not_an_editor() {

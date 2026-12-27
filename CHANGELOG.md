@@ -54,6 +54,7 @@ Upgrading from 0.6:
 
 ### Fixed
 
+- On macOS, opening an AUv2 editor whose view factory takes an untyped Audio Unit pointer no longer aborts a debug helper.
 - Input from a second device drops the extra buffer of latency once a delayed stream catches up or restarts.
 - A VST3 controller that accepts a host editing gesture and then rejects the factory program returns a state error.
 - A host-assigned AU nickname survives state replacement and recovery of the same class in that slot.
