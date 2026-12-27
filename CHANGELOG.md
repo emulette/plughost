@@ -54,6 +54,7 @@ Upgrading from 0.6:
 
 ### Fixed
 
+- Input from a second device drops the extra buffer of latency once a delayed stream catches up or restarts.
 - A VST3 controller that accepts a host editing gesture and then rejects the factory program returns a state error.
 - A host-assigned AU nickname survives state replacement and recovery of the same class in that slot.
 - Applying a preset preserves project-only settings and edited program data when the plugin supports project state. A factory or user preset with new latency takes effect on the first processed block.

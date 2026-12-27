@@ -76,11 +76,10 @@ pub struct Feeder {
     fed: u64,
     /// Audio was lost that no mark has told of yet.
     lost: bool,
-    /// Input frames the calls may come after their even times: as many as those of an uneven length
-    /// do, or as a late one did, up to `most`. What is later still is a stall, and not how the input
-    /// comes.
+    /// Input frames the calls may come after their even times.
     wait: f64,
-    most: f64,
+    /// What calls of different lengths need even when the input is on time.
+    uneven: f64,
     /// One channel of a call.
     channel: Vec<f32>,
     channels: usize,
@@ -154,11 +153,10 @@ pub fn bridge(
     // The even line runs as if each call were as short as the shortest, so before one as long as the
     // longest it is ahead of the input by nearly that call.
     let uneven = match input.frames {
-        BufferFrames::Fixed(_) => 0,
-        BufferFrames::UpTo(most) => most,
+        BufferFrames::Fixed(_) => 0.0,
+        BufferFrames::UpTo(most) => most as f64,
     };
-    let wait = uneven as f64;
-    let most = wait + fed as f64;
+    let most = uneven + fed as f64;
     // Twice what is in use, so that a pause of the output does not lose input at once.
     let capacity = (2 * ((most + ahead) as usize + 2 * fed)).next_power_of_two();
     let room = resampler.input_frames_max();
@@ -177,8 +175,8 @@ pub fn bridge(
         clock: Clock::new(input.sample_rate),
         fed: 0,
         lost: false,
-        wait,
-        most,
+        wait: uneven,
+        uneven,
         channel: vec![0.0; fed],
         channels,
     };
@@ -221,8 +219,13 @@ impl Feeder {
         let start = self.clock.start(call.now, call.input, call.frames);
         let rate = self.clock.sample_rate();
         let late = seconds_between(start, call.now) * rate;
-        if late > self.wait + MARGIN * rate {
-            self.wait = late.min(self.most);
+        // Once the input catches up, the extra wait of a late call no longer belongs
+        // in the bridge's target, especially when the output has yet to begin.
+        if late <= self.uneven + MARGIN * rate {
+            self.wait = self.uneven;
+        } else if late > self.wait + MARGIN * rate {
+            // Beyond another whole input call is a stall.
+            self.wait = late.min(self.uneven + self.channel.len() as f64);
         }
         let held = self.fed - self.queue.taken.load(Ordering::Acquire);
         if held as usize + call.frames > self.queue.capacity {
@@ -668,5 +671,49 @@ mod tests {
         let latency = |heard: &Heard| (heard.due - heard.input.unwrap()) * 48_000.0;
         let off = latency(heard.last().unwrap()) - latency(before);
         assert!(off.abs() < 128.0, "{off} frames off");
+    }
+
+    #[test]
+    fn an_input_that_catches_up_keeps_no_extra_latency() {
+        const FRAMES: usize = 256;
+        const RATE: f64 = 48_000.0;
+        let device = Device::new(RATE, 0.0, FRAMES..=FRAMES);
+        let base = Instant::now();
+        let at = |frames: usize| base + Duration::from_secs_f64(frames as f64 / RATE);
+        for restart in [false, true] {
+            let (mut feeder, mut follower, format) =
+                bridge(&device.format(true), &device.format(false)).unwrap();
+            // One call comes a period late and catches up with the next. Alternatively,
+            // the delay lasts until the input loses a period and starts again.
+            for index in 0..8 {
+                let late = index == 1 || (restart && (2..4).contains(&index));
+                let first = (index + usize::from(restart && index >= 4)) * FRAMES;
+                let due = first + FRAMES;
+                let recorded = Call {
+                    frames: FRAMES,
+                    now: at(due + 4 + usize::from(late) * FRAMES),
+                    input: Some(at(first)),
+                    output: None,
+                    lost: (restart && index == 4).then_some(FRAMES as u64),
+                };
+                feeder.feed(&recorded, |_, _, samples| samples.fill(0.5));
+                if index >= 6 {
+                    let call = follower.follow(&Call {
+                        frames: FRAMES,
+                        now: at(due + 8),
+                        input: None,
+                        output: Some(at(due + 8 + FRAMES)),
+                        lost: None,
+                    });
+                    let ago = call.now.duration_since(call.input.unwrap()).as_secs_f64() * RATE;
+                    let off = ago - format.latency as f64;
+                    assert!(
+                        off.abs() < FRAMES as f64,
+                        "{off} frames off at call {index}"
+                    );
+                    assert_eq!(call.lost, None);
+                }
+            }
+        }
     }
 }
