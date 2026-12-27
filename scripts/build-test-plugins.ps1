@@ -54,7 +54,7 @@ $vst3sdk = "$root/.vst3sdk"
 $samples = @('again', 'again-simple', 'adelay', 'note-expression-synth', 'host-checker', 'utf16-name')
 # The sample plugins built from the pinned SDK are kept here and reused while every one is present;
 # an SDK that VST3_SDK_DIR names is always built.
-$built = "$vst3sdk/plugins-3.8.1-build-84"
+$built = "$vst3sdk/plugins-3.8.1-build-84-r2"
 $missing = @($samples | Where-Object { -not (Test-Path -LiteralPath "$built/$_.vst3") })
 if ($env:VST3_SDK_DIR -or $missing.Count -gt 0) {
     $sdk = $env:VST3_SDK_DIR

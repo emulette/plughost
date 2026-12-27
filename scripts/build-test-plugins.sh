@@ -158,8 +158,10 @@ fi
 vst3sdk="$root/.vst3sdk"
 samples="again again-simple adelay note-expression-synth host-checker utf16-name"
 # The sample plugins built from the pinned SDK are kept here and reused while every one is present;
-# an SDK that VST3_SDK_DIR names is always built.
-built="$vst3sdk/plugins-3.8.1-build-84"
+# an SDK that VST3_SDK_DIR names is always built. The number after -r is raised with every change to
+# what this script patches in the SDK, here, in build-test-plugins.ps1 and in the CI workflow, so
+# that plugins built without the change are not reused.
+built="$vst3sdk/plugins-3.8.1-build-84-r2"
 missing=
 for plugin in $samples; do
     [ -d "$built/$plugin.vst3" ] || missing=1
