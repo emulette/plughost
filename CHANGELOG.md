@@ -7,11 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-27
+
 Upgrading from 0.6:
 
 - Rebuild the application and its helper together. The helper handshake distinguishes this wire revision even when two development builds use the same crate version.
 - Iterate over `Layout::ALL` or take a slice instead of naming its array length, which grows from 20 to 36.
-- Expect a fresh scan the first time the scanner opens an older cache.
+- Expect a fresh scan the first time the scanner opens an older cache: the scan cache's schema is 7.
 
 ### Added
 
@@ -71,7 +73,6 @@ Upgrading from 0.6:
 - Bus, progress and playback requests from a successful prepare, reset or state restore survive parameter resynchronization.
 - An Audio Unit can change the names of its buses while it plays, including when the AUv2 bridge cached the original names.
 - VST3 output notes in the plugin's reserved ID range keep distinct IDs through their expressions and releases, including overlapping notes on the same key.
-
 - `plughost run --watch` and MCP `play` with `watch` detect more builds that keep the same file size and modification time and wait for missing bytes indicated by a module's header.
 
 ## [0.6.2] - 2026-12-23
@@ -987,7 +988,8 @@ Upgrading from 0.3:
 First public release: offline VST3 and CLAP hosting on macOS (Apple Silicon) and Windows x64, and
 Audio Units on macOS, with each chain isolated in a helper process.
 
-[Unreleased]: https://github.com/emulette/plughost/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/emulette/plughost/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/emulette/plughost/releases/tag/v0.7.0
 [0.6.2]: https://github.com/emulette/plughost/releases/tag/v0.6.2
 [0.6.1]: https://github.com/emulette/plughost/releases/tag/v0.6.1
 [0.6.0]: https://github.com/emulette/plughost/releases/tag/v0.6.0
