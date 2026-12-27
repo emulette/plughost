@@ -6,7 +6,7 @@ use clack_host::events::event_types::{
     ParamModEvent,
 };
 use clack_host::events::io::InputEventBuffer;
-use clack_host::events::{Event as _, UnknownEvent};
+use clack_host::events::{Event as _, EventFlags, UnknownEvent};
 use plughost_core::internal::{Midi1, SYSEX_PACKET_BYTES, ToMidi2, to_midi1, to_note_event};
 use plughost_core::{EventData, ExpressionKind};
 
@@ -34,6 +34,21 @@ enum NativeEvent {
     Midi2(Midi2Event),
 }
 impl NativeEvent {
+    fn mark_live(&mut self) {
+        let flags = EventFlags::IS_LIVE;
+        match self {
+            Self::Parameter(event) => event.set_flags(flags),
+            Self::Modulation(event) => event.set_flags(flags),
+            Self::NoteOn(event) => event.set_flags(flags),
+            Self::NoteOff(event) => event.set_flags(flags),
+            Self::Choke(event) => event.set_flags(flags),
+            Self::Expression(event) => event.set_flags(flags),
+            Self::Midi(event) => event.set_flags(flags),
+            Self::SysEx(event) => event.set_flags(flags),
+            Self::Midi2(event) => event.set_flags(flags),
+        }
+    }
+
     fn unknown(&self) -> &UnknownEvent {
         match self {
             Self::Parameter(event) => event.as_unknown(),
@@ -47,6 +62,23 @@ impl NativeEvent {
             Self::Midi2(event) => event.as_unknown(),
         }
     }
+}
+
+/// CLAP's channel and key wildcards are independent. The port is the one the route selects.
+fn address(port: u16, channel: u8, key: u8, id: Option<u32>) -> Pckn {
+    let part = |number| {
+        if number == plughost_core::Note::ANY {
+            Match::All
+        } else {
+            Match::Specific(u16::from(number))
+        }
+    };
+    Pckn::new(
+        port,
+        part(channel),
+        part(key),
+        id.map_or(Match::All, Match::Specific),
+    )
 }
 
 /// The CLAP expression of a portable one.
@@ -160,18 +192,22 @@ impl InputBuffer {
         let EventData::NoteParameter(change) = event.data else {
             return;
         };
-        let pckn = Pckn::new(
+        let pckn = address(
             event.port as u16,
-            u16::from(change.channel),
-            u16::from(change.key),
-            change.note_id.map_or(Match::All, Match::Specific),
+            change.channel,
+            change.key,
+            change.note_id,
         );
         let time = event.offset as u32;
-        self.push(if change.modulation {
+        let mut native = if change.modulation {
             NativeEvent::Modulation(target.modulation(time, pckn, plain))
         } else {
             NativeEvent::Parameter(target.value(time, pckn, plain))
-        });
+        };
+        if event.live {
+            native.mark_live();
+        }
+        self.push(native);
     }
     /// How many native events [`Self::note`] makes of `event` on a port with `dialects`, at most.
     pub(super) fn needed(event: &plughost_core::Event, dialects: NoteDialects) -> usize {
@@ -203,6 +239,17 @@ impl InputBuffer {
     /// system exclusive event refers to the bytes of the `Events` holding `event`, or to the
     /// buffer's own, which the process call reading the buffer must not outlive.
     pub(super) fn note(&mut self, event: &plughost_core::Event, dialects: NoteDialects) -> bool {
+        let first = self.events.len();
+        let delivered = self.encode(event, dialects);
+        // Translation may split one performance event into several messages.
+        if event.live {
+            for (_, native) in &mut self.events[first..] {
+                native.mark_live();
+            }
+        }
+        delivered
+    }
+    fn encode(&mut self, event: &plughost_core::Event, dialects: NoteDialects) -> bool {
         let midi2 = dialects.supports(NoteDialect::Midi2);
         let time = event.offset as u32;
         let port = event.port as u16;
@@ -287,10 +334,7 @@ impl InputBuffer {
     fn native(&mut self, event: &plughost_core::Event, dialects: NoteDialects) -> bool {
         let time = event.offset as u32;
         let port = event.port as u16;
-        let pckn = |channel: u8, key: u8, id: Option<u32>| {
-            let id = id.map_or(Match::All, Match::Specific);
-            Pckn::new(port, u16::from(channel), u16::from(key), id)
-        };
+        let pckn = |channel, key, id| address(port, channel, key, id);
         let clap_notes = dialects.supports(NoteDialect::Clap);
         let midi = dialects.supports(NoteDialect::Midi) || dialects.supports(NoteDialect::MidiMpe);
         match &event.data {
@@ -696,9 +740,14 @@ mod tests {
         let registered = Event::new(1, EventData::Ump([0x4020_0102, u32::MAX, 0, 0]));
         let sysex = Event::new(2, EventData::Ump([0x3002_0102, 0, 0, 0]));
         assert_eq!(InputBuffer::needed(&registered, NoteDialects::MIDI), 4);
-        for event in [registered, sysex] {
+        for event in [registered.with_live(true), sysex] {
             assert!(input.note(&event, NoteDialects::MIDI));
         }
+        let flags: Vec<_> = InputEvents::from_buffer(&input)
+            .iter()
+            .map(|event| event.header().flags().contains(EventFlags::IS_LIVE))
+            .collect();
+        assert_eq!(flags, [true, true, true, true, false]);
         let events = native(&input);
         assert_eq!(events.len(), 5);
         let Some(CoreEventSpace::MidiSysEx(bytes)) = events.last().copied() else {
@@ -710,6 +759,46 @@ mod tests {
         let other = Event::new(0, EventData::Ump([0x4590_3C00, 0xFFFF_0000, 0, 0]));
         assert!(!input.note(&other, NoteDialects::MIDI | NoteDialects::CLAP));
         assert_eq!(input.len(), 0);
+    }
+
+    #[test]
+    fn a_live_wildcard_addresses_only_the_parts_it_names() {
+        let mut input = InputBuffer::new(2).unwrap();
+        let data = [
+            EventData::Choke(Note::new(3, Note::ANY, 0.0)),
+            EventData::NoteOff(Note::new(Note::ANY, Note::ANY, 0.5).with_id(7)),
+            EventData::Expression(NoteExpression::new(
+                Note::ANY,
+                60,
+                ExpressionKind::Pan,
+                0.25,
+            )),
+        ];
+        for data in data {
+            let event = Event::new(1, data).on_port(1).with_live(true);
+            assert!(input.note(&event, NoteDialects::CLAP));
+            assert!(!input.note(&event, NoteDialects::MIDI));
+        }
+        let addresses: Vec<_> = InputEvents::from_buffer(&input)
+            .iter()
+            .map(|event| {
+                assert!(event.header().flags().contains(EventFlags::IS_LIVE));
+                match event.as_core_event().unwrap() {
+                    CoreEventSpace::NoteChoke(choke) => choke.pckn(),
+                    CoreEventSpace::NoteOff(off) => off.pckn(),
+                    CoreEventSpace::NoteExpression(change) => change.pckn(),
+                    _ => panic!("unexpected event"),
+                }
+            })
+            .collect();
+        assert_eq!(
+            addresses,
+            [
+                Pckn::new(1u16, 3u16, Match::All, Match::All),
+                Pckn::new(1u16, Match::All, Match::All, 7u32),
+                Pckn::new(1u16, Match::All, 60u16, Match::All),
+            ]
+        );
     }
 
     #[test]
@@ -725,5 +814,23 @@ mod tests {
         };
         assert_eq!(modulation.pckn(), Pckn::new(1u16, 3u16, 61u16, 4u32));
         assert_eq!(modulation.amount(), 0.25);
+
+        let mut info = ParameterInfo::new(9, "Gain");
+        info.flags.note_automation.channel = true;
+        let all = plughost_core::NoteParameter::value(9, Note::ANY, Note::ANY, 0.5);
+        assert!(info.note_change_value(&all).is_err());
+        let change = plughost_core::NoteParameter::value(9, 3, Note::ANY, 0.5);
+        assert_eq!(info.note_change_value(&change).unwrap(), 0.5);
+        let event = Event::new(6, EventData::NoteParameter(change))
+            .on_port(1)
+            .with_live(true);
+        input.note_parameter(&event, Target::without_cookie(ClapId::new(9)), 0.5);
+        let Some(CoreEventSpace::ParamValue(value)) = input.get(1).unwrap().as_core_event() else {
+            panic!("expected a value");
+        };
+        assert!(value.header().flags().contains(EventFlags::IS_LIVE));
+        assert_eq!(value.pckn(), Pckn::new(1u16, 3u16, Match::All, Match::All));
+        info.flags.note_automation.port = true;
+        assert_eq!(info.note_change_value(&all).unwrap(), 0.5);
     }
 }

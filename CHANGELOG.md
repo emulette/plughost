@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Added
 
+- Live events, VST3 chord, scale and note articulation events, and CLAP wildcard targeting travel through the processing path.
 - Transport carries system time and chord context. Plug-ins can request transport changes, and VST3 exposes articulation catalogs and invalidation.
 - VST3 reports bus activation and title changes, grouped edits and progress, plus default-active and CV bus flags.
 - Chain can read native VST3 and CLAP gain adjustment, observe CLAP mini curves and query the Audio Unit frequency response.

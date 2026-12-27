@@ -29,6 +29,7 @@ struct Record {
     /// at one offset as they are sorted.
     sequence: usize,
     port: usize,
+    live: bool,
     data: RecordData,
 }
 
@@ -36,13 +37,27 @@ struct Record {
 #[derive(Clone, Copy, Debug)]
 enum RecordData {
     Midi([u8; 3]),
-    SysEx { start: usize, length: usize },
+    SysEx {
+        start: usize,
+        length: usize,
+    },
     NoteOn(Note),
     NoteOff(Note),
     Expression(NoteExpression),
     Choke(Note),
     Ump([u32; 4]),
     NoteParameter(super::NoteParameter),
+    Chord(crate::Chord),
+    Scale {
+        root: u8,
+        mask: u16,
+    },
+    Articulation {
+        note_id: u32,
+        end: bool,
+        attribute: u8,
+        data: u16,
+    },
 }
 
 impl Events {
@@ -146,6 +161,7 @@ impl Events {
         &mut self,
         offset: usize,
         port: usize,
+        live: bool,
         length: usize,
         fill: impl FnOnce(&mut [u8]),
     ) -> bool {
@@ -158,6 +174,7 @@ impl Events {
                 offset,
                 sequence: self.records.len(),
                 port,
+                live,
                 data: RecordData::SysEx { start, length },
             });
         }
@@ -191,11 +208,25 @@ impl Events {
             EventData::Choke(note) => RecordData::Choke(note),
             EventData::Ump(words) => RecordData::Ump(words),
             EventData::NoteParameter(change) => RecordData::NoteParameter(change),
+            EventData::Chord(chord) => RecordData::Chord(chord),
+            EventData::Scale { root, mask } => RecordData::Scale { root, mask },
+            EventData::Articulation {
+                note_id,
+                end,
+                attribute,
+                data,
+            } => RecordData::Articulation {
+                note_id,
+                end,
+                attribute,
+                data,
+            },
         };
         self.records.push(Record {
             offset: event.offset,
             sequence: self.records.len(),
             port: event.port,
+            live: event.live,
             data,
         });
     }
@@ -282,10 +313,24 @@ fn event<'a>(record: &Record, sysex: &'a [u8]) -> Event<'a> {
         RecordData::Choke(note) => EventData::Choke(note),
         RecordData::Ump(words) => EventData::Ump(words),
         RecordData::NoteParameter(change) => EventData::NoteParameter(change),
+        RecordData::Chord(chord) => EventData::Chord(chord),
+        RecordData::Scale { root, mask } => EventData::Scale { root, mask },
+        RecordData::Articulation {
+            note_id,
+            end,
+            attribute,
+            data,
+        } => EventData::Articulation {
+            note_id,
+            end,
+            attribute,
+            data,
+        },
     };
     Event {
         offset: record.offset,
         port: record.port,
+        live: record.live,
         data,
     }
 }

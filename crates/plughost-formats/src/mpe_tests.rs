@@ -58,10 +58,10 @@ fn notes_of_the_lower_zone_get_ids_and_their_bends_become_their_tunings() {
     );
     // The manager's bend of 2 semitones adds to each note's.
     assert_eq!(
-        convert(&mut mpe, &gestures, bend(0, 8192 + 4096)),
+        convert(&mut mpe, &gestures, bend(0, 8192 + 4096).with_live(true)),
         Some(vec![
-            expression(1, 1, 60, ExpressionKind::Tuning, 13.0),
-            expression(2, 2, 64, ExpressionKind::Tuning, -11.0),
+            expression(1, 1, 60, ExpressionKind::Tuning, 13.0).with_live(true),
+            expression(2, 2, 64, ExpressionKind::Tuning, -11.0).with_live(true),
         ])
     );
     let off = convert(&mut mpe, &gestures, Event::note_off(0, 1, 60, 0)).unwrap();

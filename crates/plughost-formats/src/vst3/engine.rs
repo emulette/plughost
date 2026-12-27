@@ -30,7 +30,7 @@ use vst3::Steinberg::Vst::ControllerNumbers_::{
     kAfterTouch, kCountCtrlNumber, kCtrlProgramChange, kPitchBend,
 };
 use vst3::Steinberg::Vst::DataEvent_::DataTypes_;
-use vst3::Steinberg::Vst::Event_::{EventTypes, EventTypes_};
+use vst3::Steinberg::Vst::Event_::{EventFlags_::kIsLive, EventTypes, EventTypes_};
 use vst3::Steinberg::Vst::ProcessContext_::StatesAndFlags_;
 use vst3::Steinberg::Vst::{
     AudioBusBuffers, DataEvent, Event, Event__type0, IAudioProcessor, IAudioProcessorTrait,
@@ -38,6 +38,7 @@ use vst3::Steinberg::Vst::{
     PolyPressureEvent, ProcessContext, ProcessData, ProcessModes_, ProcessSetup, RestartFlags_,
     SymbolicSampleSizes_, kInfiniteTail,
 };
+use vst3::Steinberg::Vst::{ChordEvent, NoteExpressionIntValueEvent, ScaleEvent};
 use vst3::Steinberg::kResultOk;
 use vst3::{ComPtr, ComWrapper};
 
@@ -1196,7 +1197,9 @@ impl Prepared {
                 *note = note.with_id(self.packet_note_id());
             }
             return self.stage(
-                &plughost_core::Event::new(offset, data).on_port(port),
+                &plughost_core::Event::new(offset, data)
+                    .on_port(port)
+                    .with_live(event.live),
                 count,
             );
         }
@@ -1209,10 +1212,12 @@ impl Prepared {
             delivered |= match message {
                 Midi1::Message([0xF0..=0xFF, _, _]) => false,
                 Midi1::Message(bytes) => {
-                    let midi = plughost_core::Event::midi(offset, bytes).on_port(port);
+                    let midi = plughost_core::Event::midi(offset, bytes)
+                        .on_port(port)
+                        .with_live(event.live);
                     self.stage(&midi, count)
                 }
-                Midi1::SysEx(bytes) => self.stage_packet_sysex(offset, port, bytes, count),
+                Midi1::SysEx(bytes) => self.stage_packet_sysex(event, bytes, count),
             };
         });
         delivered
@@ -1263,8 +1268,7 @@ impl Prepared {
     /// the block keeps for them, and returns whether it reaches the plugin.
     fn stage_packet_sysex(
         &mut self,
-        offset: usize,
-        port: usize,
+        event: &plughost_core::Event<'_>,
         bytes: &[u8],
         count: &mut usize,
     ) -> bool {
@@ -1273,13 +1277,13 @@ impl Prepared {
             return false;
         }
         self.packet_sysex.extend_from_slice(bytes);
-        let sysex =
-            plughost_core::Event::new(offset, EventData::SysEx(&self.packet_sysex[start..]))
-                .on_port(port);
+        let sysex = plughost_core::Event::sysex(event.offset, &self.packet_sysex[start..])
+            .on_port(event.port)
+            .with_live(event.live);
         let Some(native) = self.translate(&sysex) else {
             return false;
         };
-        self.stage_native(offset, native, count);
+        self.stage_native(event.offset, native, count);
         true
     }
 
@@ -1450,14 +1454,10 @@ impl Prepared {
     /// the process call. Notes keep their IDs; an expression other than pressure reaches a note
     /// by its ID alone, so one without an ID goes to the notes on its key that have one.
     fn native(&self, event: &plughost_core::Event) -> Option<NativeInput> {
-        let native = |kind, body| {
-            Some(NativeInput::Note(note_event(
-                event.offset as i32,
-                event.port as i32,
-                kind,
-                body,
-            )))
-        };
+        if event.data.has_wildcard() {
+            return None;
+        }
+        let native = |kind, body| Some(NativeInput::Note(note_event(event, kind, body)));
         let id = |id: Option<u32>| id.map_or(-1, |id| id as i32);
         let note_on = |channel: u8, key: u8, velocity: f32, id: i32| {
             native(
@@ -1502,6 +1502,55 @@ impl Prepared {
             )
         };
         match &event.data {
+            EventData::Chord(chord) => {
+                return native(
+                    EventTypes_::kChordEvent,
+                    Event__type0 {
+                        chord: ChordEvent {
+                            root: i16::from(chord.root),
+                            bassNote: i16::from(chord.bass),
+                            mask: chord.mask as i16,
+                            textLen: 0,
+                            text: std::ptr::null(),
+                        },
+                    },
+                );
+            }
+            EventData::Scale { root, mask } => {
+                return native(
+                    EventTypes_::kScaleEvent,
+                    Event__type0 {
+                        scale: ScaleEvent {
+                            root: i16::from(*root),
+                            mask: *mask as i16,
+                            textLen: 0,
+                            text: std::ptr::null(),
+                        },
+                    },
+                );
+            }
+            EventData::Articulation {
+                note_id,
+                end,
+                attribute,
+                data,
+            } => {
+                let first = if *end {
+                    note_expression::NOTE_OFF_ATTRIBUTE
+                } else {
+                    note_expression::NOTE_ON_ATTRIBUTE
+                };
+                return native(
+                    EventTypes_::kNoteExpressionIntValueEvent,
+                    Event__type0 {
+                        noteExpressionIntValue: NoteExpressionIntValueEvent {
+                            typeId: first + u32::from(*attribute),
+                            noteId: id(Some(*note_id)),
+                            value: (*data).into(),
+                        },
+                    },
+                );
+            }
             EventData::SysEx(bytes) => {
                 return native(
                     EventTypes_::kDataEvent,
@@ -1528,8 +1577,7 @@ impl Prepared {
             }
             EventData::Expression(expression) => {
                 let value = note_event(
-                    event.offset as i32,
-                    event.port as i32,
+                    event,
                     EventTypes_::kNoteExpressionValueEvent,
                     Event__type0 {
                         noteExpressionValue: NoteExpressionValueEvent {
@@ -1608,12 +1656,16 @@ impl Prepared {
     }
 }
 
-fn note_event(offset: i32, bus: i32, kind: EventTypes, body: Event__type0) -> Event {
+fn note_event(event: &plughost_core::Event, kind: EventTypes, body: Event__type0) -> Event {
     Event {
-        busIndex: bus,
-        sampleOffset: offset,
+        busIndex: event.port as i32,
+        sampleOffset: event.offset as i32,
         ppqPosition: 0.0,
-        flags: 0,
+        flags: if event.live {
+            uint32(kIsLive) as u16
+        } else {
+            0
+        },
         r#type: kind as u16,
         __field0: body,
     }

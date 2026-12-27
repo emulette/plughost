@@ -149,7 +149,7 @@ impl Midi {
             });
             let mut bytes = [0; 3];
             bytes[..message.bytes().len()].copy_from_slice(message.bytes());
-            let event = Event::midi(offset, bytes);
+            let event = Event::midi(offset, bytes).with_live(true);
             if event.is_valid() {
                 let _ = events.push(event);
             }

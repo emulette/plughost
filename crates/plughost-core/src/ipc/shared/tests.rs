@@ -128,7 +128,38 @@ fn fixed_slots_preserve_precision_event_order_and_variable_frames() {
     let own = NoteExpression::new(0, 60, ExpressionKind::Custom(200_000), 0.25);
     let expected_notes = [
         Event::note_on(0, 0, 64, 100),
-        Event::sysex(0, &[0xF0, 0x7D, 0x12, 0x34, 0xF7]).on_port(3),
+        Event::sysex(0, &[0xF0, 0x7D, 0x12, 0x34, 0xF7])
+            .on_port(3)
+            .with_live(true),
+        Event::new(0, EventData::Chord(crate::Chord::new(5, 9, 0x91))).on_port(2),
+        Event::new(
+            0,
+            EventData::Scale {
+                root: 2,
+                mask: 0xab5,
+            },
+        )
+        .on_port(1),
+        Event::new(
+            0,
+            EventData::Articulation {
+                note_id: crate::MAX_NOTE_ID,
+                end: false,
+                attribute: 0x11,
+                data: 0x2100,
+            },
+        )
+        .with_live(true),
+        Event::new(
+            0,
+            EventData::Articulation {
+                note_id: 0,
+                end: true,
+                attribute: 0x10,
+                data: 0x1001,
+            },
+        ),
+        Event::new(0, EventData::Choke(Note::new(Note::ANY, 60, 0.0))).with_live(true),
         Event::new(0, EventData::NoteOn(note.with_id(crate::MAX_NOTE_ID))).on_port(2),
         Event::new(0, EventData::Expression(expression.with_id(0))),
         Event::new(0, EventData::Expression(expression)).on_port(15),

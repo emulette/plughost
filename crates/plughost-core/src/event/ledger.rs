@@ -290,6 +290,18 @@ impl NoteLedger {
                 channel,
                 bit,
             }) if !pressed(group, channel, bit) => Kind::Start,
+            Some(Change::Wildcard { channel, key }) => {
+                let holds = held.is_some_and(|port| {
+                    channels(channel).any(|channel| {
+                        if key == Note::ANY {
+                            return port.channel_notes[channel] > 0;
+                        }
+                        let index = channel * KEYS + usize::from(key);
+                        port.counts[index] > 0 || port.counts[CHANNELS * KEYS + index] > 0
+                    })
+                });
+                if holds { Kind::Release } else { Kind::Other }
+            }
             Some(Change::Off {
                 group,
                 channel,
@@ -413,6 +425,26 @@ impl NoteLedger {
                     self.owed -= 1;
                 }
             }
+            Change::Wildcard { channel, key } => {
+                for channel in channels(channel) {
+                    if port.channel_notes[channel] == 0 {
+                        continue;
+                    }
+                    for table in [0, CHANNELS * KEYS] {
+                        let start = table + channel * KEYS;
+                        let counts = &mut port.counts[start..start + KEYS];
+                        let released = if key == Note::ANY {
+                            let held: u16 = counts.iter().copied().map(u16::from).sum();
+                            counts.fill(0);
+                            held
+                        } else {
+                            u16::from(std::mem::take(&mut counts[usize::from(key)]))
+                        };
+                        port.channel_notes[channel] -= released;
+                        self.owed -= usize::from(released);
+                    }
+                }
+            }
             Change::AllOff { group, channel } => {
                 let notes = std::mem::take(&mut port.channel_notes[at(group, channel)]);
                 if notes > 0 {
@@ -446,6 +478,11 @@ enum Change {
         channel: u8,
         key: u8,
     },
+    /// Every note matched by a CLAP address on this port, with no note ID.
+    Wildcard {
+        channel: u8,
+        key: u8,
+    },
     /// A pedal pressed, by its bit.
     Press {
         group: u8,
@@ -464,6 +501,11 @@ enum Change {
     },
 }
 
+/// Channels selected by a validated CLAP wildcard release.
+fn channels(channel: u8) -> impl Iterator<Item = usize> {
+    (0..CHANNELS).filter(move |&c| channel == Note::ANY || c == usize::from(channel))
+}
+
 fn change(event: &Event<'_>) -> Option<Change> {
     match event.data {
         EventData::NoteOn(note) => valid(note.channel, note.key).then_some(Change::On {
@@ -472,6 +514,16 @@ fn change(event: &Event<'_>) -> Option<Change> {
             channel: note.channel,
             key: note.key,
         }),
+        // A release by ID alone gives a key-based ledger no key to clear. CLAP output
+        // resolves those IDs to their sounding keys before admission.
+        EventData::NoteOff(note) | EventData::Choke(note)
+            if note.id.is_none() && event.data.has_wildcard() && event.is_valid() =>
+        {
+            Some(Change::Wildcard {
+                channel: note.channel,
+                key: note.key,
+            })
+        }
         EventData::NoteOff(note) | EventData::Choke(note) => valid(note.channel, note.key)
             .then_some(Change::Off {
                 form: Form::Note,

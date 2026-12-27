@@ -3,9 +3,9 @@
 //! Past the budgets new notes and other events are refused, and the releases of the notes and
 //! pedals the plugin holds keep their room (see [`NoteLedger`]).
 use super::*;
-use clack_host::events::UnknownEvent;
 use clack_host::events::io::{OutputEventBuffer, TryPushError};
 use clack_host::events::spaces::CoreEventSpace;
+use clack_host::events::{EventFlags, UnknownEvent};
 use clap_sys::events::{
     CLAP_NOTE_EXPRESSION_BRIGHTNESS, CLAP_NOTE_EXPRESSION_EXPRESSION, CLAP_NOTE_EXPRESSION_PAN,
     CLAP_NOTE_EXPRESSION_PRESSURE, CLAP_NOTE_EXPRESSION_TUNING, CLAP_NOTE_EXPRESSION_VIBRATO,
@@ -36,6 +36,8 @@ pub(super) fn sounding() -> Result<Sounding, ClapError> {
 pub(super) struct ProcessOutput<'a> {
     pub parameters: events::ParameterOutput<'a>,
     pub events: &'a mut plughost_core::Events,
+    /// Number of native note output ports a wildcard port addresses.
+    pub ports: usize,
     pub sounding: &'a mut Sounding,
     /// The notes and pedals the plugin holds, which keep room for their releases.
     pub ledger: &'a mut NoteLedger,
@@ -43,9 +45,8 @@ pub(super) struct ProcessOutput<'a> {
     pub frames: usize,
     /// Events the block's room could not take.
     pub refused: u64,
-    /// Events with no portable form (MIDI 2.0 utility and stream messages, notes for any key
-    /// that no ID names, events
-    /// whose header gives another size than their type's); a note end only reports a voice that
+    /// Events with no portable form, including MIDI 2.0 utility and stream messages and
+    /// notes starting without a specific address. A note end only reports a voice that
     /// ended and is not counted.
     pub unconvertible: u64,
 }
@@ -65,22 +66,37 @@ fn expression_kind(id: clap_note_expression) -> Option<ExpressionKind> {
 }
 
 impl ProcessOutput<'_> {
-    /// The port, channel, key and ID a note event addresses: its own when they are specific, or
-    /// those of the note its ID names.
-    fn address(&self, pckn: Pckn) -> Option<(usize, u8, u8, Option<u32>)> {
-        let id = pckn.note_id.into_specific().filter(|id| *id <= MAX_NOTE_ID);
-        let (Match::Specific(port), Match::Specific(channel), Match::Specific(key)) =
-            (pckn.port_index, pckn.channel, pckn.key)
-        else {
-            let &(port, channel, key) = self.sounding.get(&id?)?;
-            return Some((port, channel, key, id));
-        };
-        let channel = u8::try_from(channel).ok()?;
-        let key = u8::try_from(key).ok()?;
-        Some((usize::from(port), channel, key, id))
+    /// Fill missing parts from the sounding note where an ID names one. Without an ID,
+    /// preserve the channel and key wildcards and route an omitted port to each output.
+    fn address(&self, pckn: Pckn) -> Option<(Option<usize>, u8, u8, Option<u32>)> {
+        let id = pckn.note_id.into_specific();
+        if id.is_some_and(|id| id > MAX_NOTE_ID) {
+            return None;
+        }
+        let port = pckn.port_index.into_specific().map(usize::from);
+        let channel = pckn.channel.into_specific();
+        let key = pckn.key.into_specific();
+        if let Some(id) = id
+            && (port.is_none() || channel.is_none() || key.is_none())
+        {
+            let &(port, channel, key) = self.sounding.get(&id)?;
+            let note = Pckn::new(port as u16, u16::from(channel), u16::from(key), id);
+            return pckn
+                .matches(&note)
+                .then_some((Some(port), channel, key, Some(id)));
+        }
+        if channel.is_some_and(|channel| channel >= 16) || key.is_some_and(|key| key >= 128) {
+            return None;
+        }
+        Some((
+            port,
+            channel.map_or(Note::ANY, |c| c as u8),
+            key.map_or(Note::ANY, |k| k as u8),
+            id,
+        ))
     }
 
-    fn note(&self, pckn: Pckn, velocity: f64) -> Option<(usize, Note)> {
+    fn note(&self, pckn: Pckn, velocity: f64) -> Option<(Option<usize>, Note)> {
         let (port, channel, key, id) = self.address(pckn)?;
         // Plugins compute velocities; one slightly out of range is not a different note.
         let mut note = Note::new(channel, key, velocity.clamp(0.0, 1.0));
@@ -132,9 +148,15 @@ impl ProcessOutput<'_> {
     fn push(&mut self, event: &UnknownEvent) -> Result<(), TryPushError> {
         let core = events::core_event(event);
         let converted = match core {
-            Some(CoreEventSpace::NoteOn(event)) => self
-                .note(event.pckn(), event.velocity())
-                .map(|(port, note)| (port, EventData::NoteOn(note))),
+            Some(CoreEventSpace::NoteOn(event)) => {
+                let pckn = event.pckn();
+                if pckn.port_index.is_all() || pckn.channel.is_all() || pckn.key.is_all() {
+                    None
+                } else {
+                    self.note(pckn, event.velocity())
+                        .map(|(port, note)| (port, EventData::NoteOn(note)))
+                }
+            }
             Some(CoreEventSpace::NoteOff(event)) => self
                 .note(event.pckn(), event.velocity())
                 .map(|(port, note)| (port, EventData::NoteOff(note))),
@@ -153,7 +175,7 @@ impl ProcessOutput<'_> {
                     (port, EventData::Expression(expression))
                 }),
             Some(CoreEventSpace::Midi(event)) => Some((
-                usize::from(event.port_index()),
+                Some(usize::from(event.port_index())),
                 EventData::Midi(event.data()),
             )),
             // Plugins need not clear the words past a packet's length.
@@ -161,7 +183,7 @@ impl ProcessOutput<'_> {
                 let mut words = event.data();
                 let length = ump_words(words[0]);
                 words[length..].fill(0);
-                Some((usize::from(event.port_index()), EventData::Ump(words)))
+                Some((Some(usize::from(event.port_index())), EventData::Ump(words)))
             }
             Some(CoreEventSpace::MidiSysEx(event)) => {
                 // The bytes are read only once the size the plugin declares fits the block.
@@ -179,7 +201,7 @@ impl ProcessOutput<'_> {
                 } else {
                     // SAFETY: the plugin's buffer is valid during this call; it is copied now.
                     Some((
-                        usize::from(event.port_index()),
+                        Some(usize::from(event.port_index())),
                         EventData::SysEx(unsafe { event.data() }),
                     ))
                 }
@@ -199,20 +221,30 @@ impl ProcessOutput<'_> {
             return Ok(());
         };
         let offset = (event.header().time() as usize).min(self.frames.saturating_sub(1));
-        let event = plughost_core::Event::new(offset, data).on_port(port);
-        if !event.is_valid() {
+        let event = plughost_core::Event::new(offset, data)
+            .with_live(event.header().flags().contains(EventFlags::IS_LIVE));
+        if !event.is_valid() || (port.is_none() && self.ports == 0) {
             self.unconvertible += 1;
             return Ok(());
         }
-        if !self.ledger.admit(event, self.events, MAX_BLOCK_EVENTS) {
+        let ports = port.map_or(0..self.ports, |port| port..port + 1);
+        // Even when a broadcast did not fit an earlier port, a later one may have
+        // reserved a place for this release. Count a partial refusal just once.
+        let mut complete = true;
+        for port in ports {
+            complete &= self
+                .ledger
+                .admit(event.on_port(port), self.events, MAX_BLOCK_EVENTS);
+        }
+        if !complete {
             return self.refuse();
         }
-        if let EventData::NoteOn(note) = event.data
+        if let Some(port) = port
+            && let EventData::NoteOn(note) = event.data
             && let Some(id) = note.id
             && (self.sounding.len() < MAX_BLOCK_EVENTS || self.sounding.contains_key(&id))
         {
-            self.sounding
-                .insert(id, (event.port, note.channel, note.key));
+            self.sounding.insert(id, (port, note.channel, note.key));
         }
         Ok(())
     }
@@ -255,6 +287,7 @@ mod tests {
                 queue: &queue,
             },
             events: &mut produced,
+            ports: 2,
             sounding,
             ledger: &mut ledger,
             frames: 8,
@@ -270,6 +303,30 @@ mod tests {
 
     fn data(events: &Events) -> Vec<EventData<'_>> {
         events.iter().map(|event| event.data).collect()
+    }
+
+    #[test]
+    fn live_wildcard_chokes_apply_to_each_output_and_only_the_named_channel() {
+        let mut sounding = sounding().unwrap();
+        let on = NoteOnEvent::new(0, Pckn::new(1u16, 2u16, 64u16, 5u32), 0.5);
+        let other = NoteOnEvent::new(0, Pckn::new(0u16, 3u16, 64u16, 6u32), 0.5);
+        let address = Pckn::new(Match::All, 2u16, Match::All, Match::All);
+        let choke = NoteChokeEvent::new(1, address).with_flags(EventFlags::IS_LIVE);
+        let (events, rejected) = block(
+            &mut sounding,
+            &[on.as_unknown(), other.as_unknown(), choke.as_unknown()],
+        );
+        assert_eq!((events.len(), rejected), (4, 0));
+        assert!(!events.get(0).unwrap().live);
+        for port in 0..2 {
+            let event =
+                plughost_core::Event::new(1, EventData::Choke(Note::new(2, Note::ANY, 0.0)))
+                    .on_port(port)
+                    .with_live(true);
+            assert_eq!(events.get(2 + port), Some(event));
+        }
+        assert_eq!(sounding.len(), 1);
+        assert!(sounding.contains_key(&6));
     }
 
     #[test]
@@ -305,6 +362,40 @@ mod tests {
     }
 
     #[test]
+    fn a_full_block_still_releases_a_later_port_of_a_broadcast() {
+        let (parameters, queue) = (ParameterCache::default(), ParameterEventBuffer::default());
+        let mut sounding = sounding().unwrap();
+        let mut ledger = NoteLedger::new();
+        let mut produced = Events::for_block();
+        let mut output = ProcessOutput {
+            parameters: events::ParameterOutput {
+                parameters: &parameters,
+                queue: &queue,
+            },
+            events: &mut produced,
+            ports: 2,
+            sounding: &mut sounding,
+            ledger: &mut ledger,
+            frames: 8,
+            refused: 0,
+            unconvertible: 0,
+        };
+        let on = NoteOnEvent::new(0, Pckn::new(1u16, 0u16, 60u16, 5u32), 0.5);
+        assert!(output.try_push(on.as_unknown()).is_ok());
+        let program = ClapMidiEvent::new(0, 0, [0xC0, 3, 0]);
+        for _ in 2..MAX_BLOCK_EVENTS {
+            assert!(output.try_push(program.as_unknown()).is_ok());
+        }
+        let any = Pckn::new(Match::All, Match::All, Match::All, Match::All);
+        let choke = NoteChokeEvent::new(1, any);
+        // Only port 1 has a reserved release. Port 0 is refused.
+        assert!(output.try_push(choke.as_unknown()).is_err());
+        assert_eq!(output.finish(), (1, 0));
+        assert!(ledger.is_empty() && sounding.is_empty());
+        assert_eq!(produced.iter().next_back().unwrap().port, 1);
+    }
+
+    #[test]
     fn past_the_budget_new_notes_are_refused_and_releases_keep_their_room() {
         let (parameters, queue) = (ParameterCache::default(), ParameterEventBuffer::default());
         let mut sounding = sounding().unwrap();
@@ -316,6 +407,7 @@ mod tests {
                 queue: &queue,
             },
             events: &mut produced,
+            ports: 2,
             sounding: &mut sounding,
             ledger: &mut ledger,
             frames: 8,

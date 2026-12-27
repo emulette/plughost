@@ -156,3 +156,25 @@ fn packets_hold_notes_on_their_group_and_release_them_there() {
     other.absorb(&mut ledger);
     assert_eq!(other.owed(), 1);
 }
+
+#[test]
+fn a_wildcard_release_keeps_its_place_and_only_clears_matching_keys() {
+    let mut ledger = NoteLedger::new();
+    for (channel, key) in [(0, 60), (0, 60), (1, 60), (1, 61), (2, 62)] {
+        ledger.record(&Event::new(
+            0,
+            EventData::NoteOn(Note::new(channel, key, 1.0)),
+        ));
+    }
+    let mut into = Events::for_block();
+    for (channel, key, remaining) in [
+        (Note::ANY, 60, 2),
+        (1, Note::ANY, 1),
+        (Note::ANY, Note::ANY, 0),
+    ] {
+        let release = Event::new(0, EventData::Choke(Note::new(channel, key, 0.0)));
+        let limit = into.len() + ledger.owed();
+        assert!(ledger.admit(release, &mut into, limit));
+        assert_eq!(ledger.owed(), remaining);
+    }
+}

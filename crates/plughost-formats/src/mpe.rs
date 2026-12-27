@@ -155,7 +155,7 @@ impl Mpe {
             return false;
         };
         let (offset, port) = (event.offset, event.port);
-        let at = |data| Event::new(offset, data).on_port(port);
+        let at = |data| Event::new(offset, data).on_port(port).with_live(event.live);
         match message {
             Message::NoteOn {
                 channel,

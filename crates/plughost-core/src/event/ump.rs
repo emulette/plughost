@@ -365,6 +365,9 @@ impl ToMidi2 {
     /// the form. The expressions without one are volume, vibrato and a plugin's own; tuning goes
     /// as a per-note pitch bend, which spans [`PER_NOTE_BEND_SEMITONES`].
     pub fn translate(&mut self, data: &EventData<'_>, mut emit: impl FnMut([u32; 4])) -> bool {
+        if data.has_wildcard() {
+            return false;
+        }
         let mut send = |opcode: u8, channel: u8, key: u8, extra: u8, value: u32| {
             emit([voice(opcode, channel, key, extra), value, 0, 0]);
         };
@@ -402,7 +405,10 @@ impl ToMidi2 {
                 }
             }
             EventData::Midi(bytes) => return self.midi(bytes, emit),
-            EventData::NoteParameter(_) => return false,
+            EventData::NoteParameter(_)
+            | EventData::Chord(_)
+            | EventData::Scale { .. }
+            | EventData::Articulation { .. } => return false,
         }
         true
     }

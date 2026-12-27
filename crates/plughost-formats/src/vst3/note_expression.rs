@@ -9,6 +9,10 @@ use vst3::Steinberg::Vst::NoteExpressionTypeIDs_::{
     kVibratoTypeID, kVolumeTypeID,
 };
 
+/// MIDI 2.0 note attribute type IDs in VST3, followed by the attribute number.
+pub(super) const NOTE_ON_ATTRIBUTE: u32 = 203_000;
+pub(super) const NOTE_OFF_ATTRIBUTE: u32 = 204_000;
+
 /// The type of an expression, `None` for pressure.
 pub(crate) fn type_id(kind: ExpressionKind) -> Option<NoteExpressionTypeID> {
     Some(match kind {

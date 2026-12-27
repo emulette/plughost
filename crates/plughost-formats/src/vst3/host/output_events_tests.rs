@@ -209,3 +209,93 @@ fn a_note_on_with_a_tuning_that_is_not_a_number_plays_untuned() {
         [EventData::NoteOn(Note::new(0, 60, 0.5).with_id(3))]
     );
 }
+
+#[test]
+fn live_notes_keep_their_tuning_and_integer_articulations() {
+    use vst3::Steinberg::Vst::NoteExpressionIntValueEvent;
+    let list = OutputEventList::new().unwrap();
+    let mut on = note_on(60, 7, 25.0);
+    on.flags = uint32(kIsLive) as u16;
+    let tag = |type_id, value| {
+        native(
+            NOTE_EXPRESSION_INT,
+            Event__type0 {
+                noteExpressionIntValue: NoteExpressionIntValueEvent {
+                    typeId: type_id,
+                    noteId: 7,
+                    value,
+                },
+            },
+        )
+    };
+    let (events, rejected) = block(
+        &list,
+        &[
+            on,
+            tag(203_017, 0x2100),
+            tag(204_016, 0x1001),
+            tag(203_017, 0x10000),
+            tag(203_024, 0),
+            note_off(60, 7),
+            tag(203_017, 0),
+        ],
+    );
+    assert_eq!((events.len(), rejected), (5, 3));
+    assert!(events.get(0).unwrap().live && events.get(1).unwrap().live);
+    assert!(!events.get(2).unwrap().live);
+    assert_eq!(
+        data(&events)[2],
+        EventData::Articulation {
+            note_id: 7,
+            end: false,
+            attribute: 0x11,
+            data: 0x2100
+        }
+    );
+    assert_eq!(
+        data(&events)[3],
+        EventData::Articulation {
+            note_id: 7,
+            end: true,
+            attribute: 0x10,
+            data: 0x1001
+        }
+    );
+}
+
+#[test]
+fn harmony_uses_pitch_classes_and_no_text() {
+    use vst3::Steinberg::Vst::{ChordEvent, ScaleEvent};
+    let list = OutputEventList::new().unwrap();
+    let chord = ChordEvent {
+        root: 65,
+        bassNote: 45,
+        mask: 0x91,
+        textLen: 0,
+        text: std::ptr::null(),
+    };
+    let scale = ScaleEvent {
+        root: 60,
+        mask: 0x5ab5,
+        textLen: 0,
+        text: std::ptr::null(),
+    };
+    let (events, rejected) = block(
+        &list,
+        &[
+            native(CHORD, Event__type0 { chord }),
+            native(SCALE, Event__type0 { scale }),
+        ],
+    );
+    assert_eq!(rejected, 0);
+    assert_eq!(
+        data(&events),
+        [
+            EventData::Chord(plughost_core::Chord::new(5, 9, 0x91)),
+            EventData::Scale {
+                root: 0,
+                mask: 0xab5
+            },
+        ]
+    );
+}

@@ -225,6 +225,11 @@ impl Processor {
                 queue: &parameter_events,
             },
             events: produced,
+            // The prepared list includes all inputs followed by all outputs.
+            ports: prepared
+                .event_ports
+                .len()
+                .saturating_sub(prepared.event_inputs.len()),
             sounding: &mut prepared.sounding,
             ledger: &mut prepared.ledger,
             frames,

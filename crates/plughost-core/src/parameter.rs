@@ -33,14 +33,15 @@ pub struct ParameterFlags {
 
 /// The ways a plugin takes a parameter's changes for some notes only, as CLAP addresses them: by
 /// a note's ID, by its key, by its channel, or by its port. A
-/// [`NoteParameter`](crate::NoteParameter) addresses a note by its ID, which needs `note_id`, or
-/// by its channel and key, which needs `key`.
+/// [`NoteParameter`](crate::NoteParameter) needs the scope of the most specific field it
+/// supplies, in that order. A wildcard key selects the channel or, with a wildcard channel,
+/// the port.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct NoteScope {
     /// By the note's ID.
     pub note_id: bool,
-    /// By the note's key, on one channel.
+    /// By the note's key, on one channel or across channels.
     pub key: bool,
     /// By channel, for every key on it.
     pub channel: bool,
@@ -177,9 +178,8 @@ impl ParameterInfo {
 
     /// What a change of single notes, `change`, gives this parameter: as
     /// [`Self::change_value`] for the same change of every note, once its address is one the
-    /// parameter takes. A note ID needs [`NoteScope::note_id`] and a channel and key
-    /// [`NoteScope::key`], of [`ParameterFlags::note_automation`] for a value and of
-    /// [`ParameterFlags::note_modulation`] for an amount.
+    /// parameter takes. The [`NoteScope`] is [`ParameterFlags::note_automation`] for a value
+    /// and [`ParameterFlags::note_modulation`] for an amount.
     ///
     /// # Errors
     ///
@@ -201,7 +201,9 @@ impl ParameterInfo {
         };
         let addressed = match change.note_id {
             Some(_) => scope.note_id,
-            None => scope.key,
+            None if change.key != crate::Note::ANY => scope.key,
+            None if change.channel != crate::Note::ANY => scope.channel,
+            None => scope.port,
         };
         if !addressed {
             return Err(crate::InputError::NotPerNote { id: self.id });

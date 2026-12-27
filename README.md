@@ -201,6 +201,15 @@ fn process(
 [examples/realtime.rs](https://github.com/emulette/plughost/blob/v0.6.2/crates/plughost/examples/realtime.rs) runs the whole cycle on the
 default output device, recovery included.
 
+Use `event.with_live(true)` for input the player performs now. The CLI does this for its MIDI
+input port. VST3 and CLAP carry `Event::live` in both directions on native events. VST3 parameter
+changes and Audio Units have no such flag. On a CLAP port, `Note::ANY` in the channel or key
+of a release, expression or note parameter selects all channels or keys on that port.
+
+For VST3, use `EventData::Chord` and `EventData::Scale` for changes within a block. Place
+`EventData::Articulation` at the same offset and port as the note it names by ID, after its
+note on or before its note off.
+
 When `events` come from a MIDI input device, `RealtimeConfig::new(QUANTUM).with_midi_learn(true)`
 lets a VST3 plugin learn a knob: the MIDI controllers its MIDI mapping does not assign reach its
 MIDI learn. Leave it off for events from a sequence.

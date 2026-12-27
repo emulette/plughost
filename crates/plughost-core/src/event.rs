@@ -77,7 +77,10 @@ pub struct Event<'a> {
     /// For a chain, the index of one of its external event inputs or outputs; for a plugin hosted
     /// directly, the index of its native event port in that direction.
     pub port: usize,
-    /// MIDI, SysEx, note, or note-expression payload.
+    /// Whether this came from a live performance. CLAP and VST3 preserve the flag on native
+    /// events. Other formats and parameter changes without an event header lose it.
+    pub live: bool,
+    /// The event's payload.
     pub data: EventData<'a>,
 }
 
@@ -147,6 +150,28 @@ pub enum EventData<'a> {
     /// [`InputError::UnknownParameter`](crate::InputError::UnknownParameter) for a parameter the
     /// plugin does not have.
     NoteParameter(NoteParameter),
+    /// A VST3 chord change at this sample offset. A zero mask clears the chord.
+    Chord(crate::Chord),
+    /// A VST3 scale change at this sample offset.
+    Scale {
+        /// Pitch class from 0 (C) to 11 (B).
+        root: u8,
+        /// Twelve semitones from the root, bit 0 being the root.
+        mask: u16,
+    },
+    /// A VST3 orchestral articulation, carried by a note expression integer. Give it the
+    /// offset, port and ID of its note, after the note on or before the note off.
+    Articulation {
+        /// The note this event belongs to, at most [`MAX_NOTE_ID`].
+        note_id: u32,
+        /// Whether this specifies the release of the note.
+        end: bool,
+        /// MIDI 2.0 attribute type 0x10..=0x17 or 0x1A..=0x1F. Only 0x10 on release.
+        attribute: u8,
+        /// MIDI 2.0 attribute data, with the kind and variation in the upper two nibbles.
+        /// On release only the low three bits (the string) of the lower byte are used.
+        data: u16,
+    },
 }
 
 /// A change of a parameter for some notes: its value, or a modulation of it, for the note with
@@ -158,9 +183,9 @@ pub struct NoteParameter {
     pub id: u64,
     /// The note's ID, at most [`MAX_NOTE_ID`]; without one, the notes on `channel` and `key`.
     pub note_id: Option<u32>,
-    /// 0..=15.
+    /// 0..=15 or [`Note::ANY`] where a wildcard is allowed.
     pub channel: u8,
-    /// 0..=127.
+    /// 0..=127 or [`Note::ANY`].
     pub key: u8,
     /// A normalized value in `0..=1`; for a modulation, its amount in `-1..=1`.
     pub value: f64,
@@ -222,9 +247,9 @@ impl NoteParameter {
 pub struct Note {
     /// At most [`MAX_NOTE_ID`].
     pub id: Option<u32>,
-    /// 0..=15.
+    /// 0..=15 or [`Note::ANY`] where a wildcard is allowed.
     pub channel: u8,
-    /// 0..=127, with 60 the middle C.
+    /// 0..=127, with 60 the middle C, or [`Note::ANY`] for a note off or choke.
     pub key: u8,
     /// 0..=1.
     pub velocity: f64,
@@ -238,9 +263,9 @@ pub struct Note {
 pub struct NoteExpression {
     /// At most [`MAX_NOTE_ID`].
     pub id: Option<u32>,
-    /// 0..=15.
+    /// 0..=15 or [`Note::ANY`] where a wildcard is allowed.
     pub channel: u8,
-    /// 0..=127.
+    /// 0..=127 or [`Note::ANY`].
     pub key: u8,
     /// Expression dimension and its allowed value range.
     pub kind: ExpressionKind,
@@ -305,6 +330,11 @@ impl ExpressionKind {
 }
 
 impl Note {
+    /// Any channel or key on a CLAP port. Use this for either field of a note off, choke,
+    /// expression or note parameter. A note on always needs a specific channel and key.
+    /// Events with wildcard addresses have no MIDI, Audio Unit or VST3 equivalent.
+    pub const ANY: u8 = u8::MAX;
+
     /// Constructs a note without an independent ID; input validation occurs at processing.
     #[must_use]
     pub fn new(channel: u8, key: u8, velocity: f64) -> Note {
@@ -366,7 +396,9 @@ impl NoteExpression {
 const CUSTOM_EXPRESSIONS: RangeInclusive<u32> = 100_000..=200_000;
 
 fn valid_address(id: Option<u32>, channel: u8, key: u8) -> bool {
-    id.is_none_or(|id| id <= MAX_NOTE_ID) && channel < 16 && key < 0x80
+    id.is_none_or(|id| id <= MAX_NOTE_ID)
+        && (channel < 16 || channel == Note::ANY)
+        && (key < 0x80 || key == Note::ANY)
 }
 
 const SONG_POSITION: u8 = 0xF2;
@@ -392,14 +424,28 @@ fn seven_bits(value: f64) -> u8 {
 }
 
 impl EventData<'_> {
+    /// Whether the event targets any channel or key on a CLAP port.
+    pub fn has_wildcard(&self) -> bool {
+        let (channel, key) = match self {
+            EventData::NoteOff(note) | EventData::Choke(note) => (note.channel, note.key),
+            EventData::Expression(e) => (e.channel, e.key),
+            EventData::NoteParameter(p) => (p.channel, p.key),
+            _ => return false,
+        };
+        channel == Note::ANY || key == Note::ANY
+    }
+
     /// The MIDI 1.0 form: the message itself, a note on (with a velocity of at least 1, since 0
     /// would end the note) or note off, a note off of velocity 0 for a choke, poly pressure for
     /// a pressure expression, or the one message a Universal MIDI Packet of group 0 translates to.
     /// Bytes past the message's length are 0: the third of a program change or channel pressure,
     /// and both data bytes of clock, start, continue and stop. `None` for system exclusive data,
-    /// the other expressions, and packets that translate to no message or to several, as a
-    /// registered controller does.
+    /// the other expressions, wildcard addresses, harmony, articulations and packets that
+    /// translate to no message or to several, as a registered controller does.
     pub fn to_midi(&self) -> Option<[u8; 3]> {
+        if self.has_wildcard() {
+            return None;
+        }
         Some(match self {
             EventData::Midi(bytes) => {
                 let mut bytes = *bytes;
@@ -434,7 +480,12 @@ impl EventData<'_> {
                 });
                 return (messages == 1 && bytes[0] != 0).then_some(bytes);
             }
-            EventData::Expression(_) | EventData::SysEx(_) | EventData::NoteParameter(_) => {
+            EventData::Expression(_)
+            | EventData::SysEx(_)
+            | EventData::NoteParameter(_)
+            | EventData::Chord(_)
+            | EventData::Scale { .. }
+            | EventData::Articulation { .. } => {
                 return None;
             }
         })
@@ -520,12 +571,13 @@ pub enum Message {
 }
 
 impl<'a> Event<'a> {
-    /// An event on port 0.
+    /// A scheduled event on port 0. Use [`Self::with_live`] for live input.
     #[must_use]
     pub fn new(offset: usize, data: EventData<'a>) -> Event<'a> {
         Event {
             offset,
             port: 0,
+            live: false,
             data,
         }
     }
@@ -567,6 +619,12 @@ impl<'a> Event<'a> {
     #[must_use]
     pub fn sysex(offset: usize, bytes: &'a [u8]) -> Event<'a> {
         Self::new(offset, EventData::SysEx(bytes))
+    }
+
+    /// The same event marked as played live or scheduled. New events are scheduled.
+    #[must_use]
+    pub fn with_live(self, live: bool) -> Event<'a> {
+        Event { live, ..self }
     }
 
     /// The same event on `port`.
@@ -650,7 +708,25 @@ impl<'a> Event<'a> {
                     && bytes[bytes.len() - 1] == 0xF7
                     && bytes[1..bytes.len() - 1].iter().all(|&byte| byte < 0x80)
             }
-            EventData::NoteOn(note) | EventData::NoteOff(note) => note.is_valid(),
+            EventData::NoteOn(note) => {
+                note.channel != Note::ANY && note.key != Note::ANY && note.is_valid()
+            }
+            EventData::NoteOff(note) => note.is_valid(),
+            EventData::Chord(chord) => chord.is_valid(),
+            EventData::Scale { root, mask } => root < 12 && mask <= 0x0fff,
+            EventData::Articulation {
+                note_id,
+                end,
+                attribute,
+                data,
+            } => {
+                note_id <= MAX_NOTE_ID
+                    && if end {
+                        attribute == 0x10 && data & !0xff07 == 0
+                    } else {
+                        matches!(attribute, 0x10..=0x17 | 0x1a..=0x1f) && data & 0xc0 != 0xc0
+                    }
+            }
             EventData::Choke(note) => valid_address(note.id, note.channel, note.key),
             EventData::Expression(expression) => expression.is_valid(),
             EventData::Ump(words) => ump::is_valid(&words),
@@ -840,6 +916,58 @@ mod tests {
                     "{kind:?} {value}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn wildcard_addresses_do_not_alias_a_concrete_midi_note() {
+        let any = Note::ANY;
+        let mut packets = ump::ToMidi2::default();
+        for (channel, key) in [(any, 60), (2, any), (any, any)] {
+            let note = Note::new(channel, key, 0.5);
+            assert!(!Event::new(0, EventData::NoteOn(note)).is_valid());
+            for data in [
+                EventData::NoteOff(note),
+                EventData::Choke(note),
+                EventData::Expression(NoteExpression::new(
+                    channel,
+                    key,
+                    ExpressionKind::Pressure,
+                    1.0,
+                )),
+            ] {
+                assert!(Event::new(0, data).is_valid());
+                assert!(data.to_midi().is_none());
+                assert!(!packets.translate(&data, |_| panic!("unexpected packet")));
+            }
+        }
+    }
+
+    #[test]
+    fn harmony_and_articulation_stay_within_their_native_ranges() {
+        let tag = |attribute, end, data| EventData::Articulation {
+            note_id: 7,
+            end,
+            attribute,
+            data,
+        };
+        let valid = |data| Event::new(0, data).is_valid();
+        assert!(valid(EventData::Chord(crate::Chord::new(11, 2, 0xfff))));
+        assert!(!valid(EventData::Chord(crate::Chord::new(0, 12, 0))));
+        assert!(!valid(EventData::Scale { root: 12, mask: 0 }));
+        assert!(!valid(EventData::Scale {
+            root: 0,
+            mask: 0x1000
+        }));
+        assert!(valid(tag(0x1f, false, 0xff8f)));
+        assert!(valid(tag(0x10, true, 0x1007)));
+        for bad in [
+            tag(0x18, false, 0),
+            tag(0x10, false, 0xc0),
+            tag(0x11, true, 0),
+            tag(0x10, true, 8),
+        ] {
+            assert!(!valid(bad));
         }
     }
 

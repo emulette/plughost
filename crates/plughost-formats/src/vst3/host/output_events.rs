@@ -22,7 +22,7 @@ use vst3::Steinberg::Vst::ControllerNumbers_::{
     kAfterTouch, kCtrlPolyPressure, kCtrlProgramChange, kPitchBend,
 };
 use vst3::Steinberg::Vst::DataEvent_::DataTypes_::kMidiSysEx;
-use vst3::Steinberg::Vst::Event_::EventTypes_;
+use vst3::Steinberg::Vst::Event_::{EventFlags_::kIsLive, EventTypes_};
 
 /// A native id belongs to one bus. Keep the portable id until that note ends so that its
 /// expression, even in a later block, cannot reach another note playing the same key.
@@ -63,7 +63,7 @@ struct Output {
     ledger: NoteLedger,
     /// Events the block's room could not take, since the last call.
     refused: u64,
-    /// Events with no portable form (text expression, chords, scales, out-of-range values,
+    /// Events with no portable form (text expression, out-of-range values,
     /// expressions of unknown notes).
     unconvertible: u64,
     /// The plugin's notes with IDs, from the note on that left it to their note off, up to the
@@ -151,14 +151,17 @@ impl OutputEventList {
 const NOTE_ON: u32 = uint32(EventTypes_::kNoteOnEvent);
 const NOTE_OFF: u32 = uint32(EventTypes_::kNoteOffEvent);
 const POLY_PRESSURE: u32 = uint32(EventTypes_::kPolyPressureEvent);
+const CHORD: u32 = uint32(EventTypes_::kChordEvent);
+const SCALE: u32 = uint32(EventTypes_::kScaleEvent);
+const NOTE_EXPRESSION_INT: u32 = uint32(EventTypes_::kNoteExpressionIntValueEvent);
 const NOTE_EXPRESSION_VALUE: u32 = uint32(EventTypes_::kNoteExpressionValueEvent);
 const DATA: u32 = uint32(EventTypes_::kDataEvent);
 const LEGACY_MIDI_CC_OUT: u32 = uint32(EventTypes_::kLegacyMIDICCOutEvent);
 const SYSEX: u32 = uint32(kMidiSysEx);
 
 fn note(channel: i16, pitch: i16, velocity: f32, id: Option<u32>) -> Option<Note> {
-    let channel = u8::try_from(channel).ok()?;
-    let key = u8::try_from(pitch).ok()?;
+    let channel = u8::try_from(channel).ok().filter(|&c| c < 16)?;
+    let key = u8::try_from(pitch).ok().filter(|&k| k < 128)?;
     // Plugins compute velocities; one slightly out of range is not a different note.
     let mut note = Note::new(channel, key, f64::from(velocity).clamp(0.0, 1.0));
     note.id = id;
@@ -192,7 +195,54 @@ fn convert<'a>(
         let first = u8::try_from(first).ok().filter(|b| *b < 0x80)?;
         Some(EventData::Midi([status | channel, first, second]))
     };
+    // The note ID must name a sounding note on this bus, as for a floating-point expression.
+    let articulation = |type_id: u32, native_id: i32, data: u16| {
+        let &(_, _, mapped) = sounding.notes.get(&(port, native_id))?;
+        let end = type_id >= note_expression::NOTE_OFF_ATTRIBUTE;
+        let first = if end {
+            note_expression::NOTE_OFF_ATTRIBUTE
+        } else {
+            note_expression::NOTE_ON_ATTRIBUTE
+        };
+        Some(EventData::Articulation {
+            note_id: mapped,
+            end,
+            attribute: u8::try_from(type_id.checked_sub(first)?).ok()?,
+            data: if end { data & 0xff07 } else { data & !0x30 },
+        })
+    };
     let (data, tuning) = match u32::from(event.r#type) {
+        CHORD => {
+            // SAFETY: the event type selects this field. Leave the optional text pointer untouched.
+            let chord = unsafe { event.__field0.chord };
+            (
+                EventData::Chord(plughost_core::Chord::new(
+                    chord.root.rem_euclid(12) as u8,
+                    chord.bassNote.rem_euclid(12) as u8,
+                    chord.mask as u16 & 0xfff,
+                )),
+                None,
+            )
+        }
+        SCALE => {
+            // SAFETY: the event type selects this field. Only the root and mask are used.
+            let scale = unsafe { event.__field0.scale };
+            (
+                EventData::Scale {
+                    root: scale.root.rem_euclid(12) as u8,
+                    mask: scale.mask as u16 & 0xfff,
+                },
+                None,
+            )
+        }
+        NOTE_EXPRESSION_INT => {
+            // SAFETY: the event type selects the integer expression field.
+            let value = unsafe { event.__field0.noteExpressionIntValue };
+            (
+                articulation(value.typeId, value.noteId, u16::try_from(value.value).ok()?)?,
+                None,
+            )
+        }
         NOTE_ON => {
             // SAFETY: the plugin declared this event a note on, so this union field is the one
             // set.
@@ -217,8 +267,8 @@ fn convert<'a>(
             // SAFETY: the plugin declared this event poly pressure, so this union field is the
             // one set.
             let pressure = unsafe { event.__field0.polyPressure };
-            let channel = u8::try_from(pressure.channel).ok()?;
-            let key = u8::try_from(pressure.pitch).ok()?;
+            let channel = u8::try_from(pressure.channel).ok().filter(|&c| c < 16)?;
+            let key = u8::try_from(pressure.pitch).ok().filter(|&k| k < 128)?;
             let value = f64::from(pressure.pressure);
             let kind = ExpressionKind::Pressure;
             (
@@ -230,6 +280,13 @@ fn convert<'a>(
             // SAFETY: the plugin declared this event a note expression value, so this union
             // field is the one set.
             let value = unsafe { event.__field0.noteExpressionValue };
+            if value.typeId >= note_expression::NOTE_ON_ATTRIBUTE {
+                if !(0.0..=1.0).contains(&value.value) {
+                    return None;
+                }
+                let data = (value.value * f64::from(u16::MAX)).round() as u16;
+                return Some((port, articulation(value.typeId, value.noteId, data)?, None));
+            }
             let kind = note_expression::kind(value.typeId)?;
             let &(channel, key, mapped) = sounding.notes.get(&(port, value.noteId))?;
             let plain = note_expression::plain(kind, value.value);
@@ -375,8 +432,10 @@ impl IEventListTrait for OutputEventList {
             return output.refuse(event);
         }
         let converted = convert(event, &output.sounding).and_then(|(port, data, tuning)| {
-            let event = PortEvent::new(offset, data).on_port(port);
-            let tuning = tuning.map(|data| PortEvent::new(offset, data).on_port(port));
+            let live = u32::from(event.flags) & uint32(kIsLive) != 0;
+            let at = |data| PortEvent::new(offset, data).on_port(port).with_live(live);
+            let event = at(data);
+            let tuning = tuning.map(at);
             (event.is_valid() && tuning.as_ref().is_none_or(PortEvent::is_valid))
                 .then_some((event, tuning))
         });

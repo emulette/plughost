@@ -58,6 +58,11 @@ const EXPRESSION_KIND: u64 = 4;
 const CHOKE_KIND: u64 = 5;
 const UMP_KIND: u64 = 6;
 const NOTE_PARAMETER_KIND: u64 = 7;
+const CHORD_KIND: u64 = 8;
+const SCALE_KIND: u64 = 9;
+const ARTICULATION_KIND: u64 = 10;
+/// The high bit of the event kind byte, outside the address and expression fields.
+const LIVE: u64 = 1 << 7;
 /// The expression code of a plugin's own expression.
 const CUSTOM_CODE: u64 = 7;
 /// A slot output event region: its event count, its records and its system exclusive bytes.
@@ -387,12 +392,31 @@ impl SharedAudio {
                     id(change.note_id) | (change.id & u64::from(u32::MAX)) << 32,
                     change.value.to_bits(),
                 ),
+                EventData::Chord(chord) => (
+                    note(CHORD_KIND, chord.root, chord.bass, 0),
+                    0,
+                    u64::from(chord.mask),
+                ),
+                EventData::Scale { root, mask } => {
+                    (note(SCALE_KIND, root, 0, 0), 0, u64::from(mask))
+                }
+                EventData::Articulation {
+                    note_id,
+                    end,
+                    attribute,
+                    data,
+                } => (
+                    note(ARTICULATION_KIND, attribute, u8::from(end), 0),
+                    id(Some(note_id)),
+                    u64::from(data),
+                ),
                 EventData::Ump([first, second, third, fourth]) => (
                     UMP_KIND,
                     u64::from(first) | u64::from(second) << 32,
                     u64::from(third) | u64::from(fourth) << 32,
                 ),
             };
+            let header = if event.live { header | LIVE } else { header };
             self.store(offset, event.offset as u64);
             // Ports are event port indices, which are 32-bit.
             self.store(offset + 8, u64::from(event.port as u32) | header << 32);
@@ -478,7 +502,8 @@ impl SharedAudio {
         for index in 0..count {
             let offset = region.slots + index * EVENT_BYTES;
             let port = self.load(offset + 8);
-            let header = port >> 32;
+            let live = (port >> 32) & LIVE != 0;
+            let header = (port >> 32) & !LIVE;
             let (channel, key) = ((header >> 8) as u8, (header >> 16) as u8);
             let id_word = self.load(offset + 16);
             let custom = id_word >> 32;
@@ -527,7 +552,7 @@ impl SharedAudio {
                     let copy = |bytes: &mut [u8]| unsafe {
                         std::ptr::copy_nonoverlapping(source, bytes.as_mut_ptr(), length)
                     };
-                    let pushed = events.push_sysex_within_capacity(time, port, length, copy);
+                    let pushed = events.push_sysex_within_capacity(time, port, live, length, copy);
                     match skipped.as_deref_mut() {
                         Some(skipped) => *skipped += usize::from(!pushed),
                         None if !pushed => return Err(invalid(BLOCK)),
@@ -560,6 +585,25 @@ impl SharedAudio {
                         _ => return Err(invalid(EVENTS)),
                     },
                 }),
+                CHORD_KIND => EventData::Chord(crate::Chord::new(
+                    channel,
+                    key,
+                    u16::try_from(payload).map_err(|_| invalid(EVENTS))?,
+                )),
+                SCALE_KIND => EventData::Scale {
+                    root: channel,
+                    mask: u16::try_from(payload).map_err(|_| invalid(EVENTS))?,
+                },
+                ARTICULATION_KIND => EventData::Articulation {
+                    note_id: id.ok_or_else(|| invalid(EVENTS))?,
+                    end: match key {
+                        0 => false,
+                        1 => true,
+                        _ => return Err(invalid(EVENTS)),
+                    },
+                    attribute: channel,
+                    data: u16::try_from(payload).map_err(|_| invalid(EVENTS))?,
+                },
                 UMP_KIND => EventData::Ump([
                     id_word as u32,
                     (id_word >> 32) as u32,
@@ -571,6 +615,7 @@ impl SharedAudio {
             let event = Event {
                 offset: time,
                 port,
+                live,
                 data,
             };
             let pushed = events.push_within_capacity(event);

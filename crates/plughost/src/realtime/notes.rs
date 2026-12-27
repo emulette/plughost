@@ -129,23 +129,24 @@ impl Notes {
     }
 
     fn stop(&mut self, (slot, port): (usize, usize), channel: u8, key: u8, id: Option<u32>) {
-        let index = index(channel, key);
-        if self.keys[index] == 0 {
+        if channel != Note::ANY && key != Note::ANY && self.keys[index(channel, key)] == 0 {
             return;
         }
-        let before = self.held.len();
         self.held.retain(|held| {
-            held.slot != slot
-                || held.port != port
-                || held.channel != channel
-                || held.key != key
-                || id.is_some_and(|id| held.form != Form::Note(Some(id)))
+            let ends = held.slot == slot
+                && held.port == port
+                && (channel == Note::ANY || held.channel == channel)
+                && (key == Note::ANY || held.key == key)
+                && id.is_none_or(|id| held.form == Form::Note(Some(id)));
+            if ends {
+                self.keys[index(held.channel, held.key)] -= 1;
+            }
+            !ends
         });
-        self.keys[index] -= (before - self.held.len()) as u16;
     }
 }
 
-/// Validated events have channels below 16 and keys below 128.
+/// Only a concrete channel and key have a table entry.
 fn index(channel: u8, key: u8) -> usize {
     usize::from(channel) * KEYS + usize::from(key)
 }
@@ -217,6 +218,23 @@ mod tests {
             ]),
         );
         assert_eq!(ended(&mut notes), [Event::note_off(0, 0, 60, 0).on_port(1)]);
+    }
+
+    #[test]
+    fn wildcard_releases_leave_only_the_unmatched_notes_for_recovery() {
+        let mut notes = Notes::new();
+        notes.record(
+            0,
+            &Events::from_iter([
+                note_on(0, 2, 60, Some(1)),
+                note_on(0, 3, 60, Some(2)),
+                note_on(0, 3, 62, Some(3)),
+                note_on(1, 2, 60, Some(4)),
+                note_off(0, Note::ANY, 60, None),
+                note_off(0, 3, Note::ANY, None),
+            ]),
+        );
+        assert_eq!(ended(&mut notes), [note_off(1, 2, 60, Some(4))]);
     }
 
     #[test]
