@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - `plughost check` reports `process` as `skipped` at a sample rate the plugin refuses, and checks the rest at 48 kHz or else the first rate it takes, where a refusal failed.
 - A VST3 plugin that first adapts one bus to another's new layout, as a sidechain that follows a main bus made surround, prepares with the layouts asked for, where it was refused.
 - A MIDI file with a later header chunk whose division gives -128 frames a second is refused, where reading it panicked in builds with overflow checks.
+- The documentation of `ParameterFunction::PanY` gives its direction as VST3 defines it, from 0 at the front to 1 at the rear: swap front and back in an application that followed the old text.
 
 ## [0.7.0] - 2026-12-27
 

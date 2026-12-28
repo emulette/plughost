@@ -515,7 +515,7 @@ pub enum ParameterFunction {
     ResetGainReductionMax,
     /// A panner's position from left to right (`PanPosCenterX`).
     PanX,
-    /// A panner's position from back to front (`PanPosCenterY`).
+    /// A panner's position from front to back (`PanPosCenterY`): 0 is the front, 1 the rear.
     PanY,
     /// A panner's position from bottom to top (`PanPosCenterZ`).
     PanZ,
