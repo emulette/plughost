@@ -178,7 +178,8 @@ struct StateRequest {
     load: Option<PathBuf>,
     /// With `handle`: save the plugin's state to this file
     save: Option<PathBuf>,
-    /// With `handle`: the state restored and saved, `project`, the default, or `preset`
+    /// With `handle`: the state restored and saved: `project`, the default, `preset`, or
+    /// `duplicate`, a copy of the instance, for CLAP plugins with state-context
     purpose: Option<Purpose>,
     /// Without `handle`: the command's arguments; the other fields then stay out
     #[serde(default)]

@@ -86,7 +86,7 @@
     {
       "properties": {
         "bytes": {
-          "description": "The size of the state as a state file holds it, in bytes; `null` when the plugin saves\nnone.",
+          "description": "The size of the state as a state file holds it, in bytes; `null` when the plugin saves\nnone of the purpose.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -105,7 +105,7 @@
           ]
         },
         "saved": {
-          "description": "The state file written; `null` without `--save` or when the plugin saves no state.",
+          "description": "The state file written; `null` without `--save`.",
           "type": [
             "string",
             "null"

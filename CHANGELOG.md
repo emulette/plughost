@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Changed
 
+- `plughost state` names the purpose when the plugin saves no state of it, as in "the plugin saves no duplicate state".
+- `plughost state --save` fails for a plugin that saves no state of the purpose, where it succeeded without writing the file.
 - On macOS, a helper showing a remote editor uses less CPU, as it asks the window server for its windows only when something about them changed or every 50 ms.
 - A scan with several `Scanner::jobs` writes the results that finish together to its cache at once, which shortens scans of many bundles.
 

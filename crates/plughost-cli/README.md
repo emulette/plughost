@@ -565,6 +565,7 @@ names it through `IRemapParamID`; other plugins name none.
 
 `state` restores the plugin from the `--load` state file and saves its state, the project state
 or with `--purpose preset` the preset state, to the `--save` state file, and reports its size.
+`--save` fails for a plugin that saves no state of the purpose.
 `--purpose duplicate` transfers state to a copy of a CLAP instance through state-context.
 The purpose applies both to loading and to saving. VST3 plugins receive the path on native
 preset imports and exports. File imports restore the project on the candidate before the preset
@@ -587,8 +588,8 @@ plugin names it for (`LowLatencyMode`, `DryWetMix` and the others of `IParameter
 `remote_controls`, a CLAP plugin's pages (`section`, `id`, `name`, the `parameters` of its eight
 controls, `null` for an empty one, and `for_preset`), `compatible`, for each `--compatible` the
 replaced `class` and `parameter` and the `id` in its place (`null` for none), and `kept` (`{"chain": file}`,
-`{"state": file}` or `null`, also on an MCP handle, which keeps the values itself); `state` adds `loaded`, `saved` (`null` when the plugin saves no
-state) and `bytes`; `preset` adds `factory`, each with its `name` and `group`, `user`, each with
+`{"state": file}` or `null`, also on an MCP handle, which keeps the values itself); `state` adds `loaded`, `saved` (`null` without
+`--save`) and `bytes` (`null` when the plugin saves no state); `preset` adds `factory`, each with its `name` and `group`, `user`, each with
 its `name` and the `number` the plugin selects it by, and `selected`, `selected_user`, `imported`,
 `program_loaded`, `program_saved`, `exported` and `state`. They exit with 0 when they did what they were asked and 2
 when they could not.

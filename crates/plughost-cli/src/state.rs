@@ -128,7 +128,7 @@ pub(crate) const OUTPUT: Output = Output {
     stable: false,
 };
 
-/// Which state `state` saves.
+/// Which state `state` loads and saves.
 #[derive(
     Clone, Copy, Debug, Default, clap::ValueEnum, serde::Deserialize, rmcp::schemars::JsonSchema,
 )]
@@ -142,6 +142,17 @@ pub enum Purpose {
     Preset,
     /// A copy of this instance, for CLAP plugins with state-context
     Duplicate,
+}
+
+impl Purpose {
+    /// The purpose as `--purpose` takes it.
+    fn name(self) -> &'static str {
+        match self {
+            Purpose::Project => "project",
+            Purpose::Preset => "preset",
+            Purpose::Duplicate => "duplicate",
+        }
+    }
 }
 
 impl From<Purpose> for StatePurpose {
@@ -164,7 +175,7 @@ pub(crate) struct Arguments {
     /// Save the plugin's state to this file
     #[arg(long, value_name = "FILE")]
     save: Option<PathBuf>,
-    /// The state `--save` saves and the JSON's `bytes` measure
+    /// The state `--load` restores, `--save` saves and the JSON's `bytes` measure
     #[arg(long, value_enum, default_value = "project")]
     purpose: Purpose,
     /// Print the result as JSON
@@ -185,15 +196,15 @@ pub(crate) struct Stated {
     slot: usize,
     /// The state file restored.
     loaded: Option<String>,
-    /// The state file written; `null` without `--save` or when the plugin saves no state.
+    /// The state file written; `null` without `--save`.
     saved: Option<String>,
     /// The size of the state as a state file holds it, in bytes; `null` when the plugin saves
-    /// none.
+    /// none of the purpose.
     bytes: Option<usize>,
 }
 
 /// The state for `purpose` of the plugin in `slot` of `chain`, restored from `loaded` before,
-/// saved to `save` when given.
+/// saved to `save` when given, which fails for a plugin that saves none for it.
 pub(crate) fn stated(
     chain: &mut Chain,
     slot: usize,
@@ -203,15 +214,19 @@ pub(crate) fn stated(
     purpose: Purpose,
 ) -> Result<Stated, ToolError> {
     let state = save_state(chain, slot, purpose.into())?;
-    let saved = match save {
-        Some(path) => write(state.as_ref(), path)?.then(|| path.display().to_string()),
-        None => None,
-    };
+    if let Some(path) = save
+        && !write(state.as_ref(), path)?
+    {
+        return Err(ToolError::message(format!(
+            "no state file written, as the plugin saves no {} state",
+            purpose.name()
+        )));
+    }
     Ok(Stated {
         class,
         slot,
         loaded: loaded.map(|path| path.display().to_string()),
-        saved,
+        saved: save.map(|path| path.display().to_string()),
         bytes: state.map(|state| state.to_bytes().len()),
     })
 }
@@ -250,13 +265,13 @@ pub(crate) fn state(
     let written = if arguments.json {
         json::write(OUTPUT, &stated, out)
     } else {
-        write_stated(&stated, out)
+        write_stated(&stated, arguments.purpose, out)
     };
     written.map_err(|error| ToolError::new(WRITE, &error))?;
     Ok(Exit::Passed)
 }
 
-fn write_stated(stated: &Stated, out: &mut dyn Write) -> io::Result<()> {
+fn write_stated(stated: &Stated, purpose: Purpose, out: &mut dyn Write) -> io::Result<()> {
     writeln!(
         out,
         "{} | {} | {}",
@@ -267,7 +282,7 @@ fn write_stated(stated: &Stated, out: &mut dyn Write) -> io::Result<()> {
     }
     match stated.bytes {
         Some(bytes) => writeln!(out, "state of {bytes} bytes")?,
-        None => writeln!(out, "the plugin saves no state")?,
+        None => writeln!(out, "the plugin saves no {} state", purpose.name())?,
     }
     if let Some(path) = &stated.saved {
         writeln!(out, "state saved to {path}")?;
@@ -353,6 +368,12 @@ mod tests {
         .unwrap();
         assert!(!save(&mut chain, &path).unwrap());
         assert!(!path.exists());
+        let plugin = &chain.references()[0];
+        let kind = plughost::PluginKind::Instrument;
+        let class = Class::new(plugin, &PluginInfo::new(plugin.id().clone(), "synth", kind));
+        let mut state = |save| stated(&mut chain, 0, class.clone(), None, save, Purpose::Project);
+        assert!(state(None).unwrap().bytes.is_none());
+        assert!(state(Some(&path)).is_err());
     }
 
     #[test]
