@@ -1,6 +1,6 @@
 //! The same executable acts as a deliberately faulty external helper or tests Chain against it.
 //! No plugin behavior is mocked: this fixture exercises the process/protocol boundary itself.
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use interprocess::local_socket::Stream;
 use interprocess::local_socket::prelude::*;
@@ -15,6 +15,13 @@ use plughost_core::ipc::{
 };
 use plughost_core::{MAX_BLOCK_EVENTS, PluginInfo, PluginKind};
 
+/// The bound on a wait that ends by an event: only a hang reaches it.
+const HANG: Duration = Duration::from_secs(60);
+/// The timeout a fault runs into, long enough that no other request of its case does.
+const SHORT: Duration = Duration::from_secs(5);
+/// How long the fake helper takes for a request whose timeout must not be [`SHORT`].
+const LATE: Duration = Duration::from_secs(6);
+
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("host") {
@@ -28,7 +35,7 @@ fn main() {
         caller(&args[2]);
         return;
     }
-    for fault in [
+    let faults = [
         "generation",
         "sequence",
         "frames",
@@ -52,13 +59,22 @@ fn main() {
         "rejection-slot",
         "activity-slot",
         "loaded-count",
+        "load-progress",
         "slot-count",
         "reprepare-timeout",
         "reset-timeout",
         "render-targets",
-    ] {
-        caller(fault);
-    }
+    ];
+    // Each fault runs on a thread of its own, so one that fails hides none of the others.
+    let cases = faults.map(|fault| {
+        let case = std::thread::Builder::new().name(fault.to_owned());
+        (fault, case.spawn(move || caller(fault)).unwrap())
+    });
+    let failed: Vec<_> = cases
+        .into_iter()
+        .filter_map(|(fault, case)| case.join().is_err().then_some(fault))
+        .collect();
+    assert!(failed.is_empty(), "failed: {failed:?}");
 }
 
 /// Connects to the application's socket `name`, as the helper does: a file on macOS and Linux, a
@@ -107,6 +123,18 @@ fn peer(name: &str, token: u64) {
                     write.write(&Response::Loaded(vec![])).unwrap();
                     continue;
                 }
+                if fault == "load-progress" {
+                    // Many plugins that each load in time, and together take longer than that.
+                    let started = std::time::Instant::now();
+                    while started.elapsed() < LATE {
+                        write.write(&Response::Progress).unwrap();
+                        #[expect(
+                            clippy::disallowed_methods,
+                            reason = "the fake helper takes longer than the timeout; the delay is the case"
+                        )]
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                }
                 write
                     .write(&Response::Loaded(vec![{
                         let mut plugin_info = PluginInfo::new(
@@ -132,7 +160,7 @@ fn peer(name: &str, token: u64) {
                         clippy::disallowed_methods,
                         reason = "the fake helper answers past the timeout; the delay is the case"
                     )]
-                    std::thread::sleep(Duration::from_millis(300));
+                    std::thread::sleep(LATE);
                 }
                 let AudioSamples::F32(storage) = descriptor.config.input_storage().unwrap() else {
                     unreachable!()
@@ -202,22 +230,9 @@ fn peer(name: &str, token: u64) {
                     .unwrap();
             }
             Request::Reset => {
-                if fault == "reset-timeout" {
-                    #[expect(
-                        clippy::disallowed_methods,
-                        reason = "the fake helper answers past the timeout; the delay is the case"
-                    )]
-                    std::thread::sleep(Duration::from_millis(300));
-                }
-                if write
-                    .write(&Response::Timing {
-                        latency: 0,
-                        tail: plughost::Tail::Samples(0),
-                        latency_changed: false,
-                    })
-                    .is_err()
-                {
-                    return;
+                assert_eq!(fault, "reset-timeout");
+                loop {
+                    std::thread::park();
                 }
             }
             Request::Timing => {
@@ -306,9 +321,15 @@ fn peer(name: &str, token: u64) {
 fn caller(fault: &str) {
     let timeout = {
         let mut timeouts = Timeouts::default();
-        timeouts.process = Duration::from_millis(150);
-        timeouts.control = Duration::from_millis(150);
-        timeouts.load = Duration::from_secs(2);
+        timeouts.process = HANG;
+        timeouts.control = HANG;
+        timeouts.load = HANG;
+        match fault {
+            "hang" => timeouts.process = SHORT,
+            "control-hang" | "reset-timeout" | "reprepare-timeout" => timeouts.control = SHORT,
+            "load-progress" => timeouts.load = SHORT,
+            _ => {}
+        }
         timeouts
     };
     let result = Chain::spawn(
@@ -321,6 +342,9 @@ fn caller(fault: &str) {
         return;
     }
     let mut chain = result.unwrap();
+    if fault == "load-progress" {
+        return;
+    }
     if fault == "slot-count" {
         assert!(matches!(
             chain.move_slot(0, 0),
@@ -390,12 +414,7 @@ fn caller(fault: &str) {
                 chain.reset(),
                 Err(plughost::Error::TimedOut { .. })
             ));
-            assert!(
-                chain
-                    .helper_monitor()
-                    .wait_for_exit(Duration::from_secs(1))
-                    .is_some()
-            );
+            assert!(chain.helper_monitor().wait_for_exit(HANG).is_some());
             return;
         }
         let input = [0.25; 32];
@@ -414,7 +433,6 @@ fn caller(fault: &str) {
         assert_eq!(right, input);
         left.fill(42.0);
         right.fill(-42.0);
-        let start = Instant::now();
         let previous_events = Events::from_iter([plughost::Event::note_on(0, 0, 42, 80)]);
         let mut produced = previous_events.clone();
         let error = if fault.starts_with("control-") || fault.ends_with("-slot") {
@@ -447,7 +465,6 @@ fn caller(fault: &str) {
             },
             "{fault}"
         );
-        assert!(start.elapsed() < Duration::from_secs(5), "{fault}");
         assert_eq!(left, [42.0; 32], "{fault}");
         assert_eq!(right, [-42.0; 32], "{fault}");
         assert_eq!(produced, previous_events, "{fault}");

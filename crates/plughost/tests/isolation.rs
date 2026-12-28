@@ -504,36 +504,6 @@ fn the_monitor_reports_the_memory_the_helper_owns_until_it_exits() {
 
 #[test]
 #[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
-fn the_load_timeout_applies_to_each_plugin_of_a_chain() {
-    // Each plugin takes 400 ms to load, well within the timeout; all of them take longer.
-    let timeouts = {
-        let mut timeouts = Timeouts::default();
-        timeouts.load = Duration::from_millis(1_500);
-        timeouts
-    };
-    // The helper does this alike for every format.
-    let format = PluginFormat::Clap;
-    let slow = delay_variant(format, "slow-load");
-    // macOS checks a newly built module the first time any process loads it, which takes
-    // seconds while parallel tests load others; load it once so no slot's deadline pays that.
-    drop(spawn(std::slice::from_ref(&slow)));
-    let mut chain = spawn_with(
-        &[slow.clone(), slow.clone(), slow.clone(), slow.clone(), slow],
-        &HostIdentity::default(),
-        timeouts,
-    );
-    prepare(&mut chain);
-    // Preparing a prepared chain again loads every plugin again.
-    chain.reprepare().unwrap();
-    assert_eq!(
-        process_block(&mut chain, &signal(512)).len(),
-        2,
-        "{format:?}"
-    );
-}
-
-#[test]
-#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
 fn blocks_keep_processing_while_a_plugin_holds_up_the_main_thread() {
     let mut stall = support::stall::Stall::new();
     let mut chain = spawn_with(

@@ -57,7 +57,9 @@ pub(crate) enum Variant {
     /// Makes the VST3 side count the activation, processing and flush calls it sees with subnormal
     /// numbers not flushed, in the parameter that reports concurrent mapping for `MappingProbe`.
     FloatMode,
-    SlowLoad,
+    /// Makes the CLAP side hold up a state save the way `StallMainThread` holds up the main thread,
+    /// but running its run loop meanwhile, on macOS.
+    WaitInSave,
     ResetFailure,
     Meters,
     /// Makes the CLAP side keep the last transport it processed with and save it after the gain in
@@ -326,11 +328,11 @@ pub(crate) const VARIANTS: [(Variant, &str, u32, &str, Bundles); 54] = [
         Bundles::Vst3AndClap,
     ),
     (
-        Variant::SlowLoad,
-        "plughost-test-slow-load",
+        Variant::WaitInSave,
+        "plughost-test-wait-in-save",
         0x7900001B,
-        "plughost test slow load",
-        Bundles::Vst3AndClap,
+        "plughost test wait in save",
+        Bundles::Clap,
     ),
     (
         Variant::ResetFailure,

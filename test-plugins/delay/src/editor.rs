@@ -697,6 +697,29 @@ define_class!(
             INPUT.exited.fetch_add(1, Ordering::Relaxed);
         }
 
+        /// AppKit tells a menu's delegate each item it highlights, the one a menu opens at among
+        /// them, and nil as none is. Counts those highlighted while the mouse is on the screen,
+        /// where it can hover them.
+        #[unsafe(method(menu:willHighlightItem:))]
+        fn menu_will_highlight_item(
+            &self,
+            _menu: &objc2_app_kit::NSMenu,
+            item: Option<&objc2_app_kit::NSMenuItem>,
+        ) {
+            let mouse = NSEvent::mouseLocation();
+            let on_screen = self
+                .window()
+                .and_then(|window| window.screen())
+                .is_some_and(|screen| {
+                    let NSRect { origin, size } = screen.frame();
+                    (origin.x..origin.x + size.width).contains(&mouse.x)
+                        && (origin.y..origin.y + size.height).contains(&mouse.y)
+                });
+            if item.is_some() && on_screen {
+                INPUT.highlighted_items.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, _event: &NSEvent) {
             INPUT.pressed.store(0, Ordering::Relaxed);
@@ -753,6 +776,9 @@ impl FocusView {
             &NSString::new(),
         );
         menu.setAutoenablesItems(false);
+        // SAFETY: the view implements the delegate's optional method it needs, and outlives the
+        // menu.
+        let _: () = unsafe { msg_send![&menu, setDelegate: self] };
         menu.addItem(&item("First", 1));
         menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
         let hidden = item("Hidden", 2);
@@ -971,6 +997,8 @@ pub(crate) struct Input {
     pub copied: AtomicI64,
     /// How many characters its text view holds.
     pub text_length: AtomicI64,
+    /// How often an item of its menus was highlighted while the mouse was on the screen.
+    pub highlighted_items: AtomicI64,
 }
 
 pub(crate) static INPUT: Input = Input {
@@ -996,6 +1024,7 @@ pub(crate) static INPUT: Input = Input {
     panel_files: AtomicI64::new(0),
     copied: AtomicI64::new(0),
     text_length: AtomicI64::new(0),
+    highlighted_items: AtomicI64::new(0),
 };
 
 /// What the view received, for the parameter `index`: in the order of `Input`'s fields.
@@ -1029,6 +1058,11 @@ pub(crate) fn input(index: u32) -> f64 {
 /// How many characters the text view holds.
 pub(crate) fn text_length() -> f64 {
     INPUT.text_length.load(Ordering::Relaxed) as f64
+}
+
+/// How often an item of the view's menus was highlighted while the mouse was on the screen.
+pub(crate) fn highlighted_items() -> f64 {
+    INPUT.highlighted_items.load(Ordering::Relaxed) as f64
 }
 
 /// The open editor's view, removed from the host's window when dropped.

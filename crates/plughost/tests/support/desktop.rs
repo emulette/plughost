@@ -46,23 +46,24 @@ pub(crate) fn cursor() -> (f64, f64) {
 pub(crate) fn move_machine_cursor(x: f64, y: f64) {
     const MOUSE_MOVED: u32 = 5;
     const HID_EVENT_TAP: u32 = 0;
-    // SAFETY: the event is released once posted.
-    unsafe {
-        let event = CGEventCreateMouseEvent(
-            std::ptr::null(),
-            MOUSE_MOVED,
-            objc2_core_foundation::CGPoint::new(x, y),
-            0,
-        );
-        CGEventPost(HID_EVENT_TAP, event);
-        CFRelease(event);
-    }
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + HANG;
     while cursor() != (x, y) {
         assert!(
             Instant::now() < deadline,
             "the machine's cursor did not move: the tests need accessibility access"
         );
+        // Posted again at each look: a hand on the mouse may move the cursor on before one.
+        // SAFETY: the event is released once posted.
+        unsafe {
+            let event = CGEventCreateMouseEvent(
+                std::ptr::null(),
+                MOUSE_MOVED,
+                objc2_core_foundation::CGPoint::new(x, y),
+                0,
+            );
+            CGEventPost(HID_EVENT_TAP, event);
+            CFRelease(event);
+        }
         #[expect(
             clippy::disallowed_methods,
             reason = "polls until the deadline; nothing signals the change"
@@ -185,14 +186,12 @@ fn on_screen() -> Vec<(u32, f64)> {
         .collect()
 }
 
-/// How long a check that something did not happen waits before it looks: the window server,
-/// Launch Services and the helper's event loop each act on a change a while after it, and none
-/// of them tells when nothing more is pending.
-pub(crate) const QUIET: Duration = Duration::from_millis(300);
+/// The bound on a wait for something that is to happen: only a hang reaches it.
+pub(crate) const HANG: Duration = Duration::from_secs(60);
 
 /// Waits until `check` holds, with the chain's editor state polled so the helper serves requests.
 pub(crate) fn wait(chain: &mut Chain, mut check: impl FnMut(&mut Chain) -> bool, what: &str) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while !check(chain) {
         let pid = chain.helper_monitor().process_id();
         assert!(
@@ -232,17 +231,53 @@ pub(crate) fn value(chain: &mut Chain, id: u64) -> f64 {
     chain.parameter_to_plain(0, id, value.unwrap()).unwrap()
 }
 
+/// What Launch Services answers to `arguments`.
+fn lsappinfo(arguments: &[&str]) -> String {
+    let output = std::process::Command::new("lsappinfo")
+        .args(arguments)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+/// How often the front application changed, as Launch Services counts it.
+pub(crate) fn front_changes() -> u64 {
+    let info = lsappinfo(&["metainfo"]);
+    let (_, count) = info.split_once("frontApplicationSeed=").unwrap();
+    let digits = count.find(|c: char| !c.is_ascii_digit());
+    count[..digits.unwrap_or(count.len())].parse().unwrap()
+}
+
+/// Checks that nothing the caller did since [`front_changes`] was `before` changed the front
+/// application, not even for a moment. Another helper activates itself now: Launch Services makes
+/// that change after every one asked for earlier, so it has to be the first.
+pub(crate) fn front_kept_since(before: u64, what: &str) {
+    const ACTIVATE: u8 = 4;
+    let front = frontmost();
+    let editor = super::delay_variant(plughost::PluginFormat::Clap, "editor");
+    let mut other = super::spawn(&[editor]);
+    let pid = other.helper_monitor().process_id();
+    other.open_editor_without_focus(0).unwrap();
+    act(&mut other, ACTIVATE);
+    wait(
+        &mut other,
+        |_| frontmost() == Some(pid as i32),
+        "the other helper did not come to the front",
+    );
+    assert_eq!(front_changes(), before + 1, "{what}");
+    // The next check begins with the application that was in front.
+    other.close_editor(0).unwrap();
+    wait(
+        &mut other,
+        |_| frontmost() == front,
+        "the application in front before did not come back",
+    );
+}
+
 /// The frontmost application's process, as Launch Services has it now. `NSWorkspace` follows
 /// it through notifications on the main run loop, which a test's thread does not run, so it
 /// keeps telling the application that was in front first.
 pub(crate) fn frontmost() -> Option<i32> {
-    let lsappinfo = |arguments: &[&str]| {
-        std::process::Command::new("lsappinfo")
-            .args(arguments)
-            .output()
-            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-            .unwrap()
-    };
     let front = lsappinfo(&["front"]);
     let info = lsappinfo(&["info", "-only", "pid", &front]);
     if let Some(pid) = info.strip_prefix("\"pid\"=") {

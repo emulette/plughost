@@ -27,6 +27,9 @@ unsafe extern "C" {
     fn CGMainDisplayID() -> u32;
 }
 
+/// The bound on a wait for something that is to happen: only a hang reaches it.
+const HANG: Duration = Duration::from_secs(60);
+
 /// Captures share the window server; one test at a time.
 fn serial() -> std::sync::MutexGuard<'static, ()> {
     static SERIAL: Mutex<()> = Mutex::new(());
@@ -108,7 +111,7 @@ impl Frames {
 }
 
 fn wait(mut ready: impl FnMut() -> bool, what: &str) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while !ready() {
         assert!(Instant::now() < deadline, "{what}");
         #[expect(
@@ -221,7 +224,7 @@ fn window_display(rect: CGRect) -> u32 {
 /// refused as `NoHelper`, and the test starts it again.
 fn start(chain: &Chain, region: Region, frames: &Frames) -> Capture {
     let pid = chain.helper_monitor().process_id();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     loop {
         match Capture::start(
             &region,
@@ -313,18 +316,27 @@ fn a_paused_capture_hands_over_no_frames_until_it_resumes() {
     paint(&mut chain);
     frames.until(|frame| red(sample(frame)), "no frame before pausing");
     capture.pause();
-    paint(&mut chain);
-    witness.until(|frame| green(sample(frame)), "the paint was not captured");
-    // The paused capture's frame of the same paint comes within the frames its stream holds in
-    // flight, as the other's did.
-    let options = CaptureOptions::default();
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "lets the frames the stream holds in flight arrive; nothing signals them"
-    )]
-    std::thread::sleep(Duration::from_secs_f64(
-        f64::from(options.queue_depth) / options.max_fps,
-    ));
+    // The paused capture's stream holds at most `queue_depth` frames in flight, so once the other
+    // capture had that many after the first paint's, the first paint's came to the paused one.
+    // The paints turn the window green, then red, and so on.
+    let mut colors = [true, false].into_iter().cycle();
+    let mut painted = || {
+        let turns_green = colors.next().unwrap();
+        move |frame: &Frame| {
+            let pixel = sample(frame);
+            if turns_green {
+                green(pixel)
+            } else {
+                red(pixel)
+            }
+        }
+    };
+    for _ in 0..=CaptureOptions::default().queue_depth {
+        let color = painted();
+        witness.clear();
+        paint(&mut chain);
+        witness.until(color, "the paint was not captured");
+    }
     assert!(
         !frames
             .0
@@ -334,9 +346,11 @@ fn a_paused_capture_hands_over_no_frames_until_it_resumes() {
             .any(|frame| green(sample(frame))),
         "a paused capture handed over a frame"
     );
+    frames.clear();
     capture.resume();
+    let color = painted();
     paint(&mut chain);
-    frames.until(|frame| red(sample(frame)), "no frame after resuming");
+    frames.until(color, "no frame after resuming");
 }
 
 #[test]
@@ -416,7 +430,7 @@ fn a_window_another_session_opens_later_is_left_out() {
     witness.until(popup, "the popup never showed");
     // The captures look again for other helpers' windows from time to time; each paint brings a
     // frame, until one leaves the popup out.
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     // The editor's first paint is red, the next green, and so on.
     let [red, green] = paint_colors(display());
     let mut paints = 0;
@@ -449,7 +463,7 @@ fn a_capture_dropped_in_its_own_callback_ends() {
     let held: Arc<Mutex<Option<Capture>>> = Arc::default();
     let (dropped, was_dropped) = std::sync::mpsc::channel();
     let pid = chain.helper_monitor().process_id();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     let capture = loop {
         let (held, dropped) = (Arc::clone(&held), dropped.clone());
         match Capture::start(
@@ -479,7 +493,7 @@ fn a_capture_dropped_in_its_own_callback_ends() {
     *held.lock().unwrap() = Some(capture);
     paint(&mut chain);
     was_dropped
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(HANG)
         .expect("the capture was not dropped in its callback");
 }
 
@@ -508,7 +522,7 @@ fn a_capture_of_an_editor_window_holds_that_window() {
     let window = u32::try_from(chain.editor_window(0).unwrap().unwrap()).unwrap();
     let frames = Frames::default();
     // The window server lists the window a while after it opened.
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     let _capture = loop {
         match Capture::start_window(
             window,
@@ -549,7 +563,7 @@ fn a_capture_of_an_editor_window_follows_it_as_it_moves() {
     let mut chain = local_editor();
     let window = u32::try_from(chain.editor_window(0).unwrap().unwrap()).unwrap();
     let frames = Frames::default();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     let _capture = loop {
         match Capture::start_window(
             window,

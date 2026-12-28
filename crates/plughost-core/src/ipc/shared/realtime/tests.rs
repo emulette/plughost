@@ -346,8 +346,12 @@ fn completions_after_their_deadline_are_counted_late() {
 fn completions_sum_their_times_and_keep_the_longest() {
     let (mut owner, mut worker) = pair(3);
     owner.start(1, u64::MAX);
-    // Milliseconds before the worker takes each quantum, and while it processes it.
-    for (sequence, waiting, pause) in [(1, 2, 3), (2, 0, 0)] {
+    let ms = |ms| clock::ticks(std::time::Duration::from_millis(ms));
+    // Milliseconds before the worker takes each quantum, and while it processes it: each stamp is
+    // moved back by them instead of waiting.
+    let times = [(2, 3), (1, 4)];
+    for (sequence, (waiting, processing)) in (1..).zip(times) {
+        let before = clock::now();
         owner
             .submit::<f32>(
                 1,
@@ -358,17 +362,14 @@ fn completions_sum_their_times_and_keep_the_longest() {
                 &Events::new(),
             )
             .unwrap();
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the quantum waits before it is taken; the delay is the case"
-        )]
-        std::thread::sleep(std::time::Duration::from_millis(waiting));
-        let (quantum, _, _) = take(&mut worker, 1, sequence);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the quantum completes after a pause; the delay is the case"
-        )]
-        std::thread::sleep(std::time::Duration::from_millis(pause));
+        let submitted = clock::now();
+        let header = owner.control.header(owner.lane(sequence), false);
+        let stamp = owner.control.word(header + STAMP);
+        assert!((before..=submitted).contains(&stamp.load(Ordering::Relaxed)));
+        stamp.fetch_sub(ms(waiting) + ms(processing), Ordering::Relaxed);
+        let (mut quantum, _, _) = take(&mut worker, 1, sequence);
+        assert!((submitted..=clock::now()).contains(&quantum.taken_at));
+        quantum.taken_at -= ms(processing);
         worker
             .complete::<f32>(
                 &quantum,
@@ -385,33 +386,45 @@ fn completions_sum_their_times_and_keep_the_longest() {
             )
             .unwrap();
     }
-    let completions = owner.completions();
-    assert_eq!(completions.count, 2);
-    assert_eq!(completions.late, 0);
-    let mut output = vec![vec![0.0; 8]; 2];
-    let read = owner
-        .read::<f32>(1, 1, &mut views(&mut output), 1, &mut Events::for_block())
-        .unwrap();
-    let Some((
-        Outcome::Done {
-            processing,
-            elapsed,
-            ..
-        },
-        0,
-    )) = read
-    else {
-        panic!("{read:?}");
-    };
-    // Quantum 1's processing leaves out the wait before the worker took it. Quantum 2 waited for
-    // nothing, but a busy machine may hold it up as long.
-    let ms = |ms| clock::ticks(std::time::Duration::from_millis(ms));
-    assert!(processing >= ms(3));
-    assert!(elapsed - processing >= ms(2));
-    assert!(completions.longest >= elapsed);
-    assert!(completions.longest_processing >= processing);
-    assert!(completions.ticks > completions.longest);
-    assert!(completions.processing > processing && completions.processing < completions.ticks);
+    let measured = (1..).zip(times).map(|(sequence, (waiting, least))| {
+        let mut output = vec![vec![0.0; 8]; 2];
+        let read = owner
+            .read::<f32>(
+                1,
+                sequence,
+                &mut views(&mut output),
+                1,
+                &mut Events::for_block(),
+            )
+            .unwrap();
+        let Some((
+            Outcome::Done {
+                processing,
+                elapsed,
+                ..
+            },
+            0,
+        )) = read
+        else {
+            panic!("{read:?}");
+        };
+        // The processing leaves out the wait before the worker took the quantum.
+        assert!(processing >= ms(least));
+        assert!(elapsed - processing >= ms(waiting));
+        (elapsed, processing)
+    });
+    let [first, second]: [(u64, u64); 2] = measured.collect::<Vec<_>>().try_into().unwrap();
+    assert_eq!(
+        owner.completions(),
+        Completions {
+            count: 2,
+            late: 0,
+            ticks: first.0 + second.0,
+            longest: first.0.max(second.0),
+            processing: first.1 + second.1,
+            longest_processing: first.1.max(second.1),
+        }
+    );
 }
 
 #[test]
@@ -670,21 +683,99 @@ fn completions_that_add_past_the_counts_stay_at_their_largest() {
     assert_eq!(full.and(later), full);
 }
 
+/// How long a wait that must end may take before it counts as a hang.
+const HANG: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The calling thread's Mach port, for [`asleep`].
+#[cfg(target_os = "macos")]
+fn this_thread() -> u32 {
+    unsafe extern "C" {
+        fn pthread_self() -> *mut std::ffi::c_void;
+        fn pthread_mach_thread_np(thread: *mut std::ffi::c_void) -> u32;
+    }
+    // SAFETY: the calling thread's own handle is valid.
+    unsafe { pthread_mach_thread_np(pthread_self()) }
+}
+
+/// Whether the live thread `thread` of this process is blocked in the kernel.
+#[cfg(target_os = "macos")]
+fn asleep(thread: u32) -> bool {
+    const THREAD_BASIC_INFO: u32 = 3;
+    const TH_STATE_WAITING: i32 = 3;
+    /// The words of a `thread_basic_info`, and the one that holds the run state.
+    const WORDS: usize = 10;
+    const RUN_STATE: usize = 6;
+
+    unsafe extern "C" {
+        fn thread_info(thread: u32, flavor: u32, info: *mut i32, count: *mut u32) -> i32;
+    }
+
+    let mut info = [0i32; WORDS];
+    let mut count = WORDS as u32;
+    // SAFETY: `info` has room for the count passed; a port of no thread fails.
+    let result = unsafe { thread_info(thread, THREAD_BASIC_INFO, info.as_mut_ptr(), &mut count) };
+    assert_eq!(result, 0);
+    info[RUN_STATE] == TH_STATE_WAITING
+}
+
+/// The calling thread's ID, for [`asleep`].
+#[cfg(target_os = "linux")]
+fn this_thread() -> u32 {
+    rustix::thread::gettid().as_raw_nonzero().get() as u32
+}
+
+/// Whether the live thread `thread` of this process is blocked in the kernel.
+#[cfg(target_os = "linux")]
+fn asleep(thread: u32) -> bool {
+    let stat = std::fs::read_to_string(format!("/proc/self/task/{thread}/stat")).unwrap();
+    // The state follows the name, which is in parentheses and may hold any character.
+    let (_, state) = stat.rsplit_once(") ").unwrap();
+    state.starts_with('S')
+}
+
+/// A ring has a sleeping worker to wake only once it sleeps, which the system tells.
 #[test]
+#[cfg(unix)]
 fn the_doorbell_wakes_a_waiting_worker() {
     let (owner, worker) = pair(3);
     let control = worker.control();
     let last = control.bell_count();
-    let waiter = std::thread::spawn(move || {
+    let (waiting, waits) = std::sync::mpsc::channel();
+    let (woken, wakes) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        waiting.send(this_thread()).unwrap();
+        // From here on the thread blocks nowhere but in its wait.
         while control.bell_count() == last {
             control.wait(last);
         }
+        let _ = woken.send(());
     });
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "rings while the other thread waits; the delay puts it in its wait"
-    )]
-    std::thread::sleep(std::time::Duration::from_millis(20));
+    let waiter = waits.recv().unwrap();
+    let started = std::time::Instant::now();
+    while !asleep(waiter) {
+        assert!(started.elapsed() < HANG, "the worker did not wait");
+        std::thread::yield_now();
+    }
     owner.control().ring();
-    waiter.join().unwrap();
+    wakes
+        .recv_timeout(HANG)
+        .expect("the ring did not wake the worker");
+}
+
+/// The event a ring sets stays set until a wait takes it, so the worker's wait ends whether it
+/// began before the ring or after it. A wait for the count the ring left ends by the event alone.
+#[test]
+#[cfg(windows)]
+fn the_doorbell_wakes_a_waiting_worker() {
+    let (owner, worker) = pair(3);
+    let control = worker.control();
+    owner.control().ring();
+    let (woken, wakes) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        control.wait(control.bell_count());
+        let _ = woken.send(());
+    });
+    wakes
+        .recv_timeout(HANG)
+        .expect("the ring did not wake the worker");
 }

@@ -1255,10 +1255,6 @@ impl IPluginFactoryTrait for Factory {
         if cid != class_id() {
             return kInvalidArgument;
         }
-        if variant() == Variant::SlowLoad {
-            #[expect(clippy::disallowed_methods, reason = "the fault is a slow load")]
-            std::thread::sleep(LOAD);
-        }
         let instance = if variant() == Variant::MidiLearn {
             ComWrapper::new(Delay::<midi_learn::Learned>::new()).to_com_ptr::<FUnknown>()
         } else {
@@ -1345,9 +1341,6 @@ extern "system" fn ExitDll() -> bool {
 
 /// How long the `slow-unload` variant takes to exit its module.
 pub const UNLOAD: std::time::Duration = std::time::Duration::from_millis(500);
-
-/// How long the `slow-load` variant takes to create each instance.
-pub const LOAD: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// The `no-factory` variant creates the file `PLUGHOST_TEST_EXIT_MARKER` names when the host
 /// exits the module; `slow-unload` takes [`UNLOAD`] to exit.

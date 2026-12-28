@@ -20,8 +20,8 @@ use plughost::{
 mod support;
 
 use support::desktop::{
-    CGMainDisplayID, QUIET, act, cursor, display_origin, display_size, frontmost,
-    move_machine_cursor, test_display, value, wait, windows,
+    CGMainDisplayID, HANG, act, cursor, display_origin, display_size, front_changes,
+    front_kept_since, frontmost, move_machine_cursor, test_display, value, wait, windows,
 };
 use support::{delay_variant, fixture, helper, spawn};
 
@@ -61,9 +61,9 @@ fn layout(windows: &[Window]) -> Vec<(WindowKind, Rect, bool)> {
         .collect()
 }
 
-/// Reads notices until one satisfies `check`, which it returns, for up to five seconds.
+/// Reads notices until one satisfies `check`, which it returns.
 fn until(session: &mut Session, mut check: impl FnMut(&Notice) -> bool, what: &str) -> Notice {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     loop {
         assert!(Instant::now() < deadline, "{what}");
         if let Some(notice) = session.recv(Duration::from_millis(100)).unwrap()
@@ -91,6 +91,105 @@ fn windows_until(
     ) {
         Notice::Windows { windows, .. } => windows,
         _ => unreachable!(),
+    }
+}
+
+/// A window the plugin opened, whose moves and close mark a place in the order of a session's
+/// notices.
+struct Marker {
+    editor: EditorId,
+    window: u64,
+    moves: u32,
+}
+
+impl Marker {
+    /// Has the shown `editor`, the one in `slot`, open its window. Only the edit that asks for it.
+    fn open(chain: &mut Chain, session: &mut Session, editor: EditorId, slot: usize) -> Marker {
+        chain.set_parameter_text(slot, 17, "27").unwrap();
+        let opened = until(
+            session,
+            |notice| {
+                matches!(notice, Notice::Windows { windows, .. }
+                    if kinds(windows) == [WindowKind::Dialog, WindowKind::Editor])
+            },
+            "the marker's window did not open",
+        );
+        let Notice::Windows { windows, .. } = opened else {
+            unreachable!()
+        };
+        let mut marker = Marker {
+            editor,
+            window: windows[0].id,
+            moves: 0,
+        };
+        // Off the editor, over which it opened.
+        marker.pass(session, |_| {});
+        marker
+    }
+
+    /// Reads the notices up to a place after what the commands sent before bring while a menu or
+    /// a request keeps the helper in a loop, and hands each to `check`. A timer in that loop looks
+    /// at the windows and tells the move; menu and panel commands run from timers due before.
+    fn pass(&mut self, session: &mut Session, check: impl FnMut(&Notice)) {
+        // The look that tells the first move may be one due before those commands came.
+        self.pass_looks(2, session, check);
+    }
+
+    /// As [`Marker::pass`], and also after the end of a menu that a command sent before closes.
+    /// AppKit fades the menu out on the helper's run loop for a fifth of a second first; the
+    /// helper's looks come from that loop too, a twentieth of a second apart while the menu is
+    /// open.
+    fn pass_closing(&mut self, session: &mut Session, check: impl FnMut(&Notice)) {
+        self.pass_looks(20, session, check);
+    }
+
+    /// Reads the notices until the helper told `looks` moves, each sent once it told the one
+    /// before.
+    fn pass_looks(&mut self, looks: u32, session: &mut Session, mut check: impl FnMut(&Notice)) {
+        let sender = session.sender();
+        for _ in 0..looks {
+            self.moves += 1;
+            let x = 40.0 + f64::from(self.moves);
+            // Below the editor, which is 120 points high.
+            let to = Point::new(x, EDITOR_INSET + 130.0);
+            sender
+                .send(Command::MoveWindow(WindowMove::new(
+                    self.editor,
+                    self.window,
+                    to,
+                )))
+                .unwrap();
+            until(
+                session,
+                |notice| {
+                    check(notice);
+                    matches!(notice, Notice::Windows { windows, .. }
+                        if windows.iter().any(|window| window.id == self.window
+                            && window.frame.x == x))
+                },
+                "the marker's window did not move",
+            );
+        }
+    }
+    /// Closes the window and reads the notices until that is told, handing each to `check`. The
+    /// helper runs menu and panel commands and closes in the order they come.
+    fn close(self, session: &mut Session, mut check: impl FnMut(&Notice)) {
+        session
+            .sender()
+            .send(Command::CloseWindow(WindowClose::new(
+                self.editor,
+                self.window,
+            )))
+            .unwrap();
+        until(
+            session,
+            |notice| {
+                check(notice);
+                matches!(notice, Notice::Windows { windows, .. }
+                    if kinds(windows) == [WindowKind::Editor])
+            },
+            "the marker's window did not close",
+        );
     }
 }
 
@@ -157,13 +256,17 @@ fn a_remote_editor_opens_in_its_region_and_the_helper_never_activates() {
     assert_ne!(frontmost(), Some(pid as i32));
     // A click in a JUCE editor activates its application. The helper stays behind, and tells
     // the plugin it is active.
+    let changes = front_changes();
     act(&mut chain, 4);
     wait(
         &mut chain,
         |chain| value(chain, APPLICATION_ACTIVE) == 1.0,
         "the plugin was not told its application is active",
     );
-    assert_ne!(frontmost(), Some(pid as i32));
+    front_kept_since(
+        changes,
+        "activateIgnoringOtherApps: brought the helper to the front",
+    );
     // A popup the plugin opens comes first, here past the region's right edge.
     act(&mut chain, 5);
     let popup = (WindowKind::Popup, Rect::new(270.0, 120.0, 60.0, 40.0), true);
@@ -386,7 +489,7 @@ fn a_session_starts_with_the_current_state_and_a_later_one_ends_it() {
         |notice| matches!(notice, Notice::Windows { editor, .. } if *editor == opened.editor),
         "the second session was not told the shown editor's windows",
     );
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     loop {
         match first.recv(Duration::from_millis(100)) {
             Err(Error::RemoteSessionEnded) => break,
@@ -1004,26 +1107,30 @@ fn a_window_the_plugin_opened_is_moved_and_closed_by_command() {
 fn a_plugin_showing_activating_or_running_a_dialog_leaves_the_helper_behind() {
     let _serial = support::editor_test();
     let (mut chain, mut session, editor) = shown_editor();
-    let pid = chain.helper_monitor().process_id() as i32;
-    let behind = |what: &str| {
-        // Activation takes effect a while later.
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "an activation takes effect a while later; an absence is seen only after a wait"
-        )]
-        std::thread::sleep(QUIET);
-        assert_ne!(
-            frontmost(),
-            Some(pid),
-            "{what} brought the helper to the front"
+    // The editor acts after the plugin call, when the helper's run loop next runs, in the order it
+    // was asked: once the session is told the page it opens last, it did the rest.
+    let acted = |chain: &mut Chain, session: &mut Session, actions: &[u8]| {
+        for &action in actions {
+            act(chain, action);
+        }
+        act(chain, 23);
+        until(
+            session,
+            |notice| *notice == Notice::open_url("plughost-test://open/page"),
+            "the editor did not act",
         );
     };
     // Hidden, then shown again the way that activates.
-    act(&mut chain, 1);
-    act(&mut chain, 8);
-    behind("unhide:");
-    act(&mut chain, 9);
-    behind("activateFromApplication:options:");
+    let changes = front_changes();
+    acted(&mut chain, &mut session, &[1, 8]);
+    front_kept_since(changes, "unhide: brought the helper to the front");
+    let changes = front_changes();
+    acted(&mut chain, &mut session, &[9]);
+    front_kept_since(
+        changes,
+        "activateFromApplication:options: brought the helper to the front",
+    );
+    let changes = front_changes();
     let sender = session.sender();
     click(&sender, editor, 50.0, 60.0, 1);
     key(&sender, editor, 46, "m");
@@ -1039,7 +1146,10 @@ fn a_plugin_showing_activating_or_running_a_dialog_leaves_the_helper_behind() {
         },
         "the dialog did not run, or was not told to have no close button",
     );
-    behind("runModalForWindow:");
+    front_kept_since(
+        changes,
+        "runModalForWindow: brought the helper to the front",
+    );
 }
 
 /// Reads notices until a cursor notice, which it returns.
@@ -1180,7 +1290,8 @@ fn menu_closed(session: &mut Session, menu: MenuId, what: &str) {
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn a_menu_the_plugin_opens_is_told_and_its_item_chosen_by_index() {
     let _serial = support::editor_test();
-    let (mut chain, mut session, _) = shown_editor();
+    let (mut chain, mut session, editor) = shown_editor();
+    let mut marker = Marker::open(&mut chain, &mut session, editor, 0);
     let (menu, items) = pop_up_menu(&mut chain, &mut session);
     // The hidden item at index 2 is left out; the others keep their indexes.
     let summary: Vec<_> = items
@@ -1217,15 +1328,13 @@ fn a_menu_the_plugin_opens_is_told_and_its_item_chosen_by_index() {
     sender
         .send(Command::ChooseMenuItem(MenuChoice::new(menu, vec![3, 1])))
         .unwrap();
-    let deadline = Instant::now() + Duration::from_millis(500);
-    while Instant::now() < deadline {
-        let notice = session.recv(Duration::from_millis(50)).unwrap();
+    marker.pass_closing(&mut session, |notice| {
         assert_ne!(
-            notice,
-            Some(Notice::menu_closed(menu)),
+            *notice,
+            Notice::menu_closed(menu),
             "the disabled item closed the menu"
         );
-    }
+    });
     sender
         .send(Command::ChooseMenuItem(MenuChoice::new(menu, vec![3, 0])))
         .unwrap();
@@ -1257,8 +1366,12 @@ fn a_menu_is_told_with_its_own_windows_frame() {
 #[test]
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn a_menu_opened_under_the_mouse_on_a_submenu_item_opens_no_submenu() {
+    /// How often AppKit highlighted an item of the fixture's menu while the mouse was on the
+    /// screen: at once for an item the mouse is over, whose submenu opens a while later.
+    const HIGHLIGHTED_ITEMS: u64 = 43;
     let _serial = support::editor_test();
     let (mut chain, mut session, editor) = shown_editor();
+    let mut marker = Marker::open(&mut chain, &mut session, editor, 0);
     // The menu opens with its submenu item under the helper's mouse, at the view's corner. The
     // session chooses by index, so its mouse leaves the menu and the submenu stays closed.
     session
@@ -1271,41 +1384,32 @@ fn a_menu_opened_under_the_mouse_on_a_submenu_item_opens_no_submenu() {
             0,
         ))
         .unwrap();
+    wait(
+        &mut chain,
+        |chain| value(chain, ENTERED) >= 1.0,
+        "the move did not reach the editor",
+    );
     let (menu, _, frame) = pop_up(&mut chain, &mut session, "28");
     let frame = frame.expect("the menu was told without a frame");
     assert_eq!(
         menu_frames_until(&mut session, 1, "the menu's window was not told"),
         vec![frame]
     );
-    // The session's moves do not reach the menu: back over the submenu item, it stays closed.
+    // The session's moves do not reach the menu: over its first item, none is highlighted.
     session
         .sender()
         .send(pointer(
             editor,
             PointerKind::Move,
-            EDITOR_INSET + 12.0,
-            EDITOR_INSET + 111.0,
+            frame.x + 30.0,
+            frame.y + 16.0,
             0,
         ))
         .unwrap();
-    // AppKit opens a hovered item's submenu after a short delay.
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while Instant::now() < deadline {
-        if let Some(Notice::Windows { windows, .. }) =
-            session.recv(Duration::from_millis(100)).unwrap()
-        {
-            assert_eq!(
-                windows
-                    .iter()
-                    .filter(|window| window.kind == WindowKind::Menu)
-                    .count(),
-                1,
-                "the submenu opened"
-            );
-        }
-    }
+    marker.pass(&mut session, |_| {});
     session.sender().send(Command::CloseMenu(menu)).unwrap();
     menu_closed(&mut session, menu, "the menu did not close");
+    assert_eq!(value(&mut chain, HIGHLIGHTED_ITEMS), 0.0);
 }
 
 #[test]
@@ -1355,7 +1459,8 @@ fn a_chosen_item_runs_once_its_menu_closed() {
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn a_later_session_is_told_the_open_menu_and_can_close_it() {
     let _serial = support::editor_test();
-    let (mut chain, mut session, _) = shown_editor();
+    let (mut chain, mut session, editor) = shown_editor();
+    let mut marker = Marker::open(&mut chain, &mut session, editor, 0);
     let (menu, items, frame) = pop_up(&mut chain, &mut session, "18");
     let mut later = chain.remote_session().unwrap();
     until(
@@ -1364,15 +1469,13 @@ fn a_later_session_is_told_the_open_menu_and_can_close_it() {
         "the later session was not told the open menu",
     );
     // A session replaced by a later one leaves its menu to the later one.
-    let deadline = Instant::now() + Duration::from_millis(500);
-    while Instant::now() < deadline {
-        let notice = later.recv(Duration::from_millis(50)).unwrap();
+    marker.pass_closing(&mut later, |notice| {
         assert_ne!(
-            notice,
-            Some(Notice::menu_closed(menu)),
+            *notice,
+            Notice::menu_closed(menu),
             "the replacement closed the menu"
         );
-    }
+    });
     later.sender().send(Command::CloseMenu(menu)).unwrap();
     menu_closed(&mut later, menu, "the menu did not close");
     assert_eq!(
@@ -1388,14 +1491,21 @@ fn a_later_session_is_told_the_open_menu_and_can_close_it() {
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn a_session_ending_closes_its_menus() {
     let _serial = support::editor_test();
-    let (mut chain, mut session, _) = shown_editor();
+    let mut timeouts = Timeouts::default();
+    timeouts.menu = 2 * HANG;
+    let mut chain = spawn_remote_with(&[editor()], timeouts);
+    let mut session = chain.remote_session().unwrap();
+    chain
+        .set_remote_region(region(100.0, 100.0, 300.0, 200.0))
+        .unwrap();
+    chain.open_remote_editor(0).unwrap();
     pop_up_menu(&mut chain, &mut session);
     let ended = Instant::now();
     drop(session);
-    // The request waits for the menu's loop, which the session's end ends, well before the
-    // menu timeout would.
+    // The request waits for the menu's loop, which the session's end ends, or else the menu
+    // timeout, far later.
     assert_eq!(value(&mut chain, MENUS_CLOSED), 1.0);
-    assert!(ended.elapsed() < Duration::from_secs(10));
+    assert!(ended.elapsed() < HANG);
 }
 
 #[test]
@@ -1417,7 +1527,7 @@ fn a_session_starts_while_a_dialog_the_plugin_runs_is_open() {
     drop(session);
     let started = Instant::now();
     let mut later = chain.remote_session().unwrap();
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < HANG);
     let mut dialog = None;
     until(
         &mut later,
@@ -1510,13 +1620,20 @@ fn panel_finished(session: &mut Session, panel: PanelId, what: &str) {
     );
 }
 
-/// No `PanelFinished` for `panel` comes within half a second.
-fn still_waiting(session: &mut Session, panel: PanelId, what: &str) {
-    let deadline = Instant::now() + Duration::from_millis(500);
-    while Instant::now() < deadline {
-        let notice = session.recv(Duration::from_millis(50)).unwrap();
-        assert_ne!(notice, Some(Notice::panel_finished(panel)), "{what}");
-    }
+/// What came before did not finish `panel`.
+fn still_waiting(session: &mut Session, marker: Marker, panel: PanelId, what: &str) {
+    marker.close(session, |notice| {
+        assert_ne!(*notice, Notice::panel_finished(panel), "{what}");
+    });
+}
+
+/// Ends the session and waits until the helper did all that the end brings. The end closes the
+/// session's menus and then cancels its panels, and a request waits for an open menu's loop.
+fn end(chain: &mut Chain, mut session: Session) {
+    let closed = value(chain, MENUS_CLOSED);
+    pop_up_menu(chain, &mut session);
+    drop(session);
+    assert_eq!(value(chain, MENUS_CLOSED), closed + 1.0);
 }
 
 fn scratch(name: &str) -> std::path::PathBuf {
@@ -1589,13 +1706,19 @@ fn a_save_panel_the_plugin_runs_is_answered_by_the_session() {
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn an_open_panel_with_a_handler_takes_several_files() {
     let _serial = support::editor_test();
-    let (mut chain, mut session, _) = shown_editor();
+    let (mut chain, mut session, editor) = shown_editor();
+    let marker = Marker::open(&mut chain, &mut session, editor, 0);
     let sender = session.sender();
     let (panel, kind, multiple) = ask_panel(&mut chain, &mut session, "20");
     assert_eq!((kind, multiple), (PanelKind::Open, true));
     // An open takes one file at least.
     answer(&sender, panel, Some(Vec::new()));
-    still_waiting(&mut session, panel, "an empty answer opened nothing");
+    still_waiting(
+        &mut session,
+        marker,
+        panel,
+        "an empty answer opened nothing",
+    );
     answer(
         &sender,
         panel,
@@ -1615,7 +1738,8 @@ fn an_open_panel_with_a_handler_takes_several_files() {
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn a_save_panel_sheet_is_cancelled_by_the_session() {
     let _serial = support::editor_test();
-    let (mut chain, mut session, _) = shown_editor();
+    let (mut chain, mut session, editor) = shown_editor();
+    let marker = Marker::open(&mut chain, &mut session, editor, 0);
     let sender = session.sender();
     let (panel, kind, _) = ask_panel(&mut chain, &mut session, "21");
     assert_eq!(kind, PanelKind::Save);
@@ -1625,7 +1749,7 @@ fn a_save_panel_sheet_is_cancelled_by_the_session() {
         panel,
         Some(vec![scratch("a.fxp"), scratch("b.fxp")]),
     );
-    still_waiting(&mut session, panel, "a save took two paths");
+    still_waiting(&mut session, marker, panel, "a save took two paths");
     answer(&sender, panel, None);
     panel_finished(&mut session, panel, "the sheet's handler was not called");
     assert_eq!(value(&mut chain, PANEL_RESULT), 6.0);
@@ -1641,7 +1765,7 @@ fn a_session_ending_cancels_its_waiting_panel() {
     drop(session);
     // The request waits for the panel's modal loop, which the cancel ends.
     assert_eq!(value(&mut chain, PANEL_RESULT), 2.0);
-    assert!(ended.elapsed() < Duration::from_secs(10));
+    assert!(ended.elapsed() < HANG);
 }
 
 #[test]
@@ -1780,15 +1904,19 @@ fn a_panel_the_plugin_closes_is_given_up() {
     // A later session is not told it, and the session's end does not call its handler.
     let mut later = chain.remote_session().unwrap();
     drop(session);
-    let deadline = Instant::now() + Duration::from_millis(500);
-    while Instant::now() < deadline {
-        let notice = later.recv(Duration::from_millis(50)).unwrap();
-        assert!(
-            !matches!(notice, Some(Notice::PanelRequested { .. })),
-            "the later session was told the closed panel"
-        );
-    }
-    drop(later);
+    // The depth, which did not change, is told only as the session starts, after the panels.
+    until(
+        &mut later,
+        |notice| {
+            assert!(
+                !matches!(notice, Notice::PanelRequested { .. }),
+                "the later session was told the closed panel"
+            );
+            *notice == Notice::nested(0)
+        },
+        "the later session was not told the depth",
+    );
+    end(&mut chain, later);
     assert_eq!(value(&mut chain, PANEL_RESULT), 0.0);
 }
 
@@ -1818,7 +1946,7 @@ fn a_waiting_panel_ends_with_its_editor_or_instance() {
         "the replaced instance's panel was not given up",
     );
     // The session's end calls no handler of them.
-    drop(session);
+    end(&mut chain, session);
     assert_eq!(value(&mut chain, PANEL_RESULT), 0.0);
 }
 
@@ -1833,7 +1961,8 @@ fn a_waiting_panel_stays_when_a_slot_before_its_editor_is_removed() {
         .set_remote_region(region(100.0, 100.0, 300.0, 200.0))
         .unwrap();
     chain.open_remote_editor(0).unwrap();
-    chain.open_remote_editor(1).unwrap();
+    let shown = chain.open_remote_editor(1).unwrap().editor;
+    let marker = Marker::open(&mut chain, &mut session, shown, 1);
     // The second slot's editor begins an open panel with a handler, which waits.
     chain.set_parameter_text(1, 17, "20").unwrap();
     let request = until(
@@ -1848,6 +1977,7 @@ fn a_waiting_panel_stays_when_a_slot_before_its_editor_is_removed() {
     chain.remove_slot(0).unwrap();
     still_waiting(
         &mut session,
+        marker,
         panel,
         "the panel of the editor that stayed was given up",
     );
@@ -1865,60 +1995,55 @@ fn audelay() -> PluginRef {
 #[test]
 #[ignore = "needs helper and delay fixtures and a desktop session"]
 fn host_waits_in_requests_run_no_panel_handler() {
-    // AUDelay's save runs the run loop for 100 ms after an edit, for its listeners.
-    const SAVE_WAIT: Duration = Duration::from_millis(100);
     let _serial = support::editor_test();
-    let mut chain = spawn_remote(&[editor(), audelay()]);
+    let mut stall = support::stall::Stall::new();
+    let mut options = SpawnOptions::new(stall.identity(), Timeouts::default());
+    options.remote = true;
+    let plugins = [
+        editor(),
+        delay_variant(PluginFormat::Clap, "wait-in-save"),
+        audelay(),
+    ];
+    let slots = plugins.map(ChainSlot::from);
+    let mut chain = Chain::spawn(&helper(), &slots, &options).unwrap();
     let mut session = chain.remote_session().unwrap();
     chain
         .set_remote_region(region(100.0, 100.0, 300.0, 200.0))
         .unwrap();
-    chain.open_remote_editor(0).unwrap();
+    let shown = chain.open_remote_editor(0).unwrap().editor;
+    let mut marker = Marker::open(&mut chain, &mut session, shown, 0);
     let sender = session.sender();
     let (panel, _, _) = ask_panel(&mut chain, &mut session, "20");
-    let notices = std::thread::spawn(move || {
-        let mut notices = Vec::new();
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < deadline {
-            if let Some(notice) = session.recv(Duration::from_millis(20)).unwrap() {
-                notices.push((notice, Instant::now()));
-            }
-        }
-        notices
-    });
-    chain.set_parameter(1, 0, 0.3).unwrap();
-    let started = Instant::now();
-    // The answer comes while the save waits.
-    let answering = std::thread::spawn(move || {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the answer comes while the save waits; the delay is the case"
-        )]
-        std::thread::sleep(Duration::from_millis(30));
+    let not_nested = |notice: &Notice| {
+        assert!(
+            !matches!(notice, Notice::Nested { depth, .. } if *depth > 0),
+            "the save's wait was told as a nested loop"
+        );
+    };
+    // The save runs the run loop until the test releases it; the answer comes meanwhile.
+    std::thread::scope(|scope| {
+        let save = scope.spawn(|| chain.save_state(1, plughost::StatePurpose::Project));
+        stall.wait_until_entered();
         answer(&sender, panel, Some(vec![scratch("a.fxp")]));
+        marker.pass(&mut session, |notice| {
+            not_nested(notice);
+            assert_ne!(
+                *notice,
+                Notice::panel_finished(panel),
+                "the panel's handler ran in the save's wait"
+            );
+        });
+        drop(stall);
+        save.join().unwrap().unwrap();
     });
-    chain
-        .save_state(1, plughost::StatePurpose::Project)
-        .unwrap();
-    answering.join().unwrap();
-    let notices = notices.join().unwrap();
-    assert!(
-        !notices
-            .iter()
-            .any(|(notice, _)| matches!(notice, Notice::Nested { depth, .. } if *depth > 0)),
-        "the save's wait was told as a nested loop: {notices:?}"
-    );
-    let finished = notices
-        .iter()
-        .find(|(notice, _)| *notice == Notice::panel_finished(panel))
-        .map(|(_, at)| *at)
-        .expect("the panel was not answered");
-    assert!(
-        finished.duration_since(started) >= SAVE_WAIT,
-        "the panel's handler ran {:?} into the save",
-        finished.duration_since(started)
-    );
+    panel_finished(&mut session, panel, "the panel was not answered");
     assert_eq!(value(&mut chain, PANEL_RESULT), 3.0);
+    // The host's own wait in AUDelay's save, during which the timer that tells the depth is due.
+    chain.set_parameter(2, 0, 0.3).unwrap();
+    chain
+        .save_state(2, plughost::StatePurpose::Project)
+        .unwrap();
+    marker.pass(&mut session, not_nested);
 }
 
 #[test]
@@ -1945,13 +2070,27 @@ fn the_machines_mouse_over_the_region_does_not_reach_the_editor() {
     ] {
         move_machine_cursor(x + dx, y + dy);
     }
+    // The window server hands out the moves in order: once a move over a local editor, made after
+    // them, reached that one, they are in the remote helper's queue, which it empties between
+    // requests.
+    let mut local = spawn(&[editor()]);
+    let local_pid = local.helper_monitor().process_id();
+    local.open_editor_without_focus(0).unwrap();
+    local.keep_editors_in_front().unwrap();
+    wait(
+        &mut local,
+        |_| !on_screen(local_pid).is_empty(),
+        "the local editor's window did not show",
+    );
+    let (left, top, wide, high) = on_screen(local_pid)[0];
+    move_machine_cursor(left + wide / 2.0, top + high / 2.0);
+    wait(
+        &mut local,
+        |local| value(local, ENTERED) >= 1.0,
+        "the machine's mouse did not reach the local editor",
+    );
     move_machine_cursor(back_x, back_y);
-    // The helper's event loop would have taken the moves a while after the cursor made them.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the event loop takes the moves a while later; an absence is seen only after a wait"
-    )]
-    std::thread::sleep(QUIET);
+    chain.parameters(0).unwrap();
     assert_eq!(
         (
             value(&mut chain, ENTERED),

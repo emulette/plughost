@@ -14,7 +14,8 @@ use plughost::{
 mod support;
 
 use support::desktop::{
-    QUIET, Window, act, frontmost, on_screen_numbers, on_screen_owners, value, wait, windows,
+    Window, act, front_changes, front_kept_since, frontmost, on_screen_numbers, on_screen_owners,
+    value, wait, windows,
 };
 use support::{delay_variant, fixture, helper, plugins, prepare, spawn};
 
@@ -141,7 +142,7 @@ fn unfocused_editor_leaves_the_front_application() {
     let _serial = support::editor_test();
     let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor")]);
     let pid = chain.helper_monitor().process_id();
-    let front = frontmost();
+    let changes = front_changes();
     assert_eq!(chain.editor_window(0).unwrap(), None);
     chain.open_editor_without_focus(0).unwrap();
     wait(
@@ -149,14 +150,7 @@ fn unfocused_editor_leaves_the_front_application() {
         |_| windows(pid).iter().any(|window| window.on_screen),
         "the editor window never showed",
     );
-    // Activation reaches Launch Services a while after the window shows.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "an activation shows a while after the window; an absence is seen only after a wait"
-    )]
-    std::thread::sleep(QUIET);
-    assert_ne!(frontmost(), Some(pid as i32));
-    assert_eq!(frontmost(), front);
+    front_kept_since(changes, "the opened editor changed the front application");
     // The chain names the window the editor shows in.
     let number = chain.editor_window(0).unwrap().unwrap();
     assert!(
@@ -315,13 +309,10 @@ fn a_window_size_the_editor_refuses_returns_to_the_size_it_accepted() {
         },
         "the window kept the refused size",
     );
-    // Restored, the window is not offered the refused size again.
+    // Restored, the window is not offered the refused size again. The helper compares the window's
+    // size with the editor's before it answers whether the editor is open.
     let count = refused(&mut chain);
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "an absence is seen only after a wait"
-    )]
-    std::thread::sleep(QUIET);
+    assert!(chain.editor_open(0).unwrap());
     assert_eq!(refused(&mut chain), count);
     chain.close_editor(0).unwrap();
 }
@@ -368,28 +359,40 @@ fn a_floating_editor_follows_its_own_requests_and_reopens() {
 #[ignore = "needs helper and synth fixtures and a desktop session"]
 fn a_hidden_floating_editor_stays_hidden_when_the_chain_is_prepared_again() {
     let _serial = support::editor_test();
-    let mut chain = spawn(&[fixture(
-        PluginFormat::Clap,
-        "plughost-test-synth",
-        "com.studio.plughost.test-synth",
-    )]);
+    let mut chain = spawn(&[
+        fixture(
+            PluginFormat::Clap,
+            "plughost-test-synth",
+            "com.studio.plughost.test-synth",
+        ),
+        delay_variant(PluginFormat::Clap, "resizable"),
+    ]);
     let config = chain
-        .main_bus_config(48_000.0, 512, Layout::None, &[Layout::Stereo])
+        .main_bus_config(48_000.0, 512, Layout::None, &[Layout::Stereo; 2])
         .unwrap();
     chain.prepare_audio(&config).unwrap();
     chain.open_editor_without_focus(0).unwrap();
     expect(&mut chain, true, Some(true));
     request(&mut chain, 0);
     expect(&mut chain, true, Some(false));
-    // The synth cannot save its state, so preparing again reopens its editor in place. The window
-    // server would list a window shown again a while later.
+    // The synth cannot save its state, so preparing again reopens its editor in place.
     chain.prepare_audio(&config).unwrap();
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a window shown again is listed a while later; an absence is seen only after a wait"
-    )]
-    std::thread::sleep(QUIET);
-    expect(&mut chain, true, Some(false));
+    // The window server takes the helper's windows in the order it shows them: once it lists the
+    // other editor's, it would list the synth's, had preparing shown it again.
+    chain.open_editor_without_focus(1).unwrap();
+    let pid = chain.helper_monitor().process_id();
+    wait(
+        &mut chain,
+        |_| {
+            windows(pid)
+                .iter()
+                .any(|window| window.on_screen && window.width != SYNTH_EDITOR_WIDTH)
+        },
+        "the other editor's window never showed",
+    );
+    assert_eq!(synth_editor(pid), Some(false));
+    assert!(chain.editor_open(0).unwrap());
+    chain.close_editor(1).unwrap();
     chain.close_editor(0).unwrap();
 }
 

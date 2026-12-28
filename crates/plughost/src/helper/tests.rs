@@ -148,6 +148,84 @@ fn editing_controls_return_timing_in_their_own_response() {
     }
 }
 
+/// The application gives each message the whole load timeout, so a chain has the timeout per
+/// plugin only if the helper reports each plugin it is done with.
+#[test]
+#[ignore = "needs helper and native delay fixture"]
+fn the_helper_reports_each_plugin_it_loads_and_prepares() {
+    let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+    let path = target.join(if cfg!(target_os = "macos") {
+        "helper/PlughostHelper.app/Contents/MacOS/plughost-helper"
+    } else if cfg!(target_os = "windows") {
+        "helper/plughost-helper.exe"
+    } else {
+        "helper/plughost-helper"
+    });
+    // Each message arrives when its plugin is done; only a hang takes this long.
+    let timeout = Duration::from_secs(60);
+    let mut helper = Helper::spawn(&path, Mode::Host, &[]).unwrap();
+    let answer = |helper: &mut Helper| {
+        let mut reports = 0;
+        loop {
+            match helper.receive(timeout).unwrap() {
+                Response::Progress => reports += 1,
+                response => return (reports, response),
+            }
+        }
+    };
+
+    let clap = PluginRef::clap(
+        target.join("test-plugins/plughost-test-delay.clap"),
+        "com.studio.plughost.test-delay.79000001",
+    );
+    let vst3 = PluginRef::vst3(
+        target.join("test-plugins/plughost-test-delay.vst3"),
+        "706C7567686F737444656C6179000001",
+    );
+    let plugins = vec![clap.clone(), vst3, clap];
+    let count = plugins.len();
+    helper.shared.as_mut().unwrap().slots = count;
+    let activity = helper
+        .transfer(|sender, activity, child| sender.send_activity(activity, child))
+        .unwrap();
+    let load = Request::Load {
+        host: HostIdentity::default(),
+        plugins,
+        activity,
+    };
+    helper.send(load, timeout).unwrap();
+    let (reports, response) = answer(&mut helper);
+    assert!(matches!(&response, Response::Loaded(plugins) if plugins.len() == count));
+    assert!(reports >= count, "{reports}");
+
+    let bus = AudioBusConfig::new(0, Layout::Stereo, true);
+    let slot = |source| SlotAudioConfig::new(vec![AudioInputRoute::new(bus, source)], vec![bus]);
+    let mut config = stereo();
+    config
+        .slots
+        .resize(count, slot(AudioSource::Previous { bus: 0 }));
+    // The first preparation has only the plugins as loaded to prepare. The next one stages a new
+    // instance of a VST3 plugin and prepares a CLAP plugin in place, and reports both.
+    for (generation, least) in [(1, 0), (2, count)] {
+        let memory = memory(generation);
+        let handle = helper
+            .transfer(|sender, _, child| sender.send(&memory, child))
+            .unwrap();
+        let prepare = Request::PrepareAudio {
+            config: config.clone(),
+            memory: memory.descriptor(),
+            handle,
+        };
+        helper.send(prepare, timeout).unwrap();
+        let (reports, response) = answer(&mut helper);
+        assert!(
+            matches!(response, Response::AudioPrepared { .. }),
+            "{response:?}"
+        );
+        assert!(reports >= least, "generation {generation}: {reports}");
+    }
+}
+
 /// The fixture's OS timer runs only while the helper pumps a native event loop, which the Linux
 /// helper does not have.
 #[cfg(any(target_os = "macos", target_os = "windows"))]

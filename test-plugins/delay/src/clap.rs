@@ -64,6 +64,9 @@ const TEXT_LENGTH: ClapId = ClapId::new(41);
 /// The frames the `editor` variant's editor drew: one per frame of its display link while its
 /// window can be seen.
 const EDITOR_FRAMES: ClapId = ClapId::new(42);
+/// How often an item of the `editor` variant's menus was highlighted while the mouse was on the
+/// screen, as one the mouse hovers is.
+const HIGHLIGHTED_ITEMS: ClapId = ClapId::new(43);
 /// The `meters` variant's meters, which report their values every block, and its count of the
 /// host's parameter value reads.
 const METERS: u32 = 200;
@@ -143,10 +146,6 @@ impl DefaultPluginFactory for TestPlugin {
     }
 
     fn new_shared(host: HostSharedHandle<'_>) -> Result<Shared, PluginError> {
-        if variant() == Variant::SlowLoad {
-            #[expect(clippy::disallowed_methods, reason = "the fault is a slow load")]
-            std::thread::sleep(crate::LOAD);
-        }
         if let Some(log) = host.get_extension::<HostLog>() {
             for severity in [
                 LogSeverity::Debug,
@@ -169,7 +168,7 @@ impl DefaultPluginFactory for TestPlugin {
             active_port_scans: AtomicU32::new(0),
             stall_endpoint: matches!(
                 variant(),
-                Variant::StallMainThread | Variant::StallInProcess
+                Variant::StallMainThread | Variant::StallInProcess | Variant::WaitInSave
             )
             .then(|| {
                 host.name()
@@ -538,7 +537,7 @@ impl PluginMainThreadParams for MainThread<'_> {
                 | Variant::FlushRequest
                 | Variant::ThreadCheck
                 | Variant::JuceEvents
-        )) + 27 * u32::from(variant() == Variant::Editor)
+        )) + 28 * u32::from(variant() == Variant::Editor)
             + 3 * u32::from(variant() == Variant::Timers)
             + 5 * u32::from(variant() == Variant::ThreadCheck)
             + (1 + METERS) * u32::from(variant() == Variant::Meters)
@@ -696,6 +695,16 @@ impl PluginMainThreadParams for MainThread<'_> {
                 module: b"",
                 min_value: 0.0,
                 max_value: 1e12,
+                default_value: 0.0,
+            }),
+            43 if variant() == Variant::Editor => info.set(&ParamInfo {
+                id: HIGHLIGHTED_ITEMS,
+                flags: ParamInfoFlags::IS_READONLY | ParamInfoFlags::IS_STEPPED,
+                cookie: Cookie::empty(),
+                name: b"Highlighted menu items",
+                module: b"",
+                min_value: 0.0,
+                max_value: 1_000_000.0,
                 default_value: 0.0,
             }),
             41 if variant() == Variant::Editor => info.set(&ParamInfo {
@@ -931,6 +940,12 @@ impl PluginMainThreadParams for MainThread<'_> {
             #[cfg(not(target_os = "macos"))]
             return Some(0.0);
         }
+        if id == HIGHLIGHTED_ITEMS && variant() == Variant::Editor {
+            #[cfg(target_os = "macos")]
+            return Some(crate::editor::highlighted_items());
+            #[cfg(not(target_os = "macos"))]
+            return Some(0.0);
+        }
         if id == ACCEPTED_SIZES && variant() == Variant::Editor {
             return Some(f64::from(
                 self.shared.accepted_sizes.load(Ordering::Relaxed),
@@ -1075,6 +1090,10 @@ static SAVED_ONCE: AtomicBool = AtomicBool::new(false);
 impl PluginStateImpl for MainThread<'_> {
     fn save(&self, output: &mut OutputStream) -> Result<(), PluginError> {
         self.check("state.save");
+        #[cfg(target_os = "macos")]
+        if variant() == Variant::WaitInSave {
+            crate::stall::stall_running(self.shared.stall_endpoint);
+        }
         if variant() == Variant::Unrecoverable && SAVED_ONCE.swap(true, Ordering::Relaxed) {
             crate::fail();
         }

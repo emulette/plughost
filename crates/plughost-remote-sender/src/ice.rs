@@ -182,10 +182,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_shared_secret_gives_credentials_valid_for_its_time() {
-        let before = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("after 1970")
-            .as_secs();
+        let now = || {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("after 1970")
+                .as_secs()
+        };
         let ice = Ice::new(&IceProvider::SharedSecret {
             urls: vec!["turn:turn.example:3478".to_owned()],
             secret: "north-wind".to_owned(),
@@ -193,13 +195,15 @@ mod tests {
         })
         .expect("a provider");
 
+        let before = now();
         let servers = ice.ice_servers().await.expect("ICE servers");
+        let after = now();
 
         let [server] = servers.as_slice() else {
             panic!("not one server: {servers:?}");
         };
         let expiry: u64 = server.username.parse().expect("the expiry");
-        assert!((before + 600..=before + 601).contains(&expiry), "{expiry}");
+        assert!((before + 600..=after + 600).contains(&expiry), "{expiry}");
     }
 
     #[tokio::test]

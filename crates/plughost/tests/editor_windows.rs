@@ -67,10 +67,10 @@ fn window(pid: u32, class: &str) -> Option<HWND> {
     (!search.found.is_null()).then_some(search.found)
 }
 
-/// Calls `poll` every 20 milliseconds until it succeeds, and fails with its last error after 5
-/// seconds.
+/// Calls `poll` every 20 milliseconds until it succeeds, and fails with its last error after a
+/// minute, which only a hang takes.
 fn wait_for<T, E: std::fmt::Debug>(mut poll: impl FnMut() -> Result<T, E>) -> T {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         match poll() {
             Ok(value) => return value,
@@ -353,16 +353,9 @@ fn a_window_the_system_widens_past_the_editor_is_not_offered_to_it() {
     let (_, rect) = wait_for(|| sized_editor(pid).ok_or("the editor window never opened"));
     let width = rect.right - rect.left;
     assert!(width > WIDTH, "the window is {width} pixels wide");
-    // The helper checks the window's size each time it serves its editors.
-    let deadline = Instant::now() + Duration::from_millis(300);
-    while Instant::now() < deadline {
-        assert!(chain.editor_open(0).unwrap());
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "lets the helper serve its editors through the window; nothing signals each pass"
-        )]
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    // The window has the width the system gave it. The helper compares it with the editor's before
+    // it answers whether the editor is open.
+    assert!(chain.editor_open(0).unwrap());
     let (_, value) = chain
         .parameters(0)
         .unwrap()
