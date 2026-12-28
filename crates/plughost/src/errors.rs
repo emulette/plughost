@@ -13,12 +13,15 @@ pub enum Error {
     HelperStart(std::io::Error),
     /// The helper did not present the expected token.
     Handshake,
-    /// The helper presented the expected token but was built with another plughost version than
-    /// the application, patch releases included. Build both with the same one.
+    /// The helper presented the expected token but was built with another plughost version, patch
+    /// releases included, or another wire revision than the application: two development builds of
+    /// one version can differ in the revision alone. Build both from the same sources.
     ProtocolVersion {
-        /// The plughost version the application was built with.
+        /// The plughost version and wire revision the application was built with, as
+        /// `<version>/<revision>`.
         application: String,
-        /// The plughost version the helper was built with.
+        /// What the helper says it was built with, in the same form; a helper from before the
+        /// revision gives the version alone.
         helper: String,
     },
     /// The helper process ended. `slot` is the plugin the helper was calling, as far as the helper
@@ -96,7 +99,7 @@ impl fmt::Display for Error {
                 helper,
             } => write!(
                 f,
-                "the helper was built with another plughost version: {helper}, the application with {application}"
+                "the helper was built with another plughost version or wire revision (version/revision): {helper}, the application with {application}"
             ),
             Error::Crashed {
                 slot: which,
