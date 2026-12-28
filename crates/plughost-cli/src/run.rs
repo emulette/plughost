@@ -71,7 +71,7 @@ pub(crate) struct Arguments {
     mpe: bool,
     #[command(flatten)]
     track: crate::render::Track,
-    /// WAV file effects process, looped; a tone without one
+    /// WAV file effects process, looped; a tone without one. An instrument takes none
     #[arg(long, value_name = "WAV")]
     input: Option<PathBuf>,
     /// Audio device to play on, by the name or the ID `plughost devices` lists; the system's
@@ -372,9 +372,9 @@ fn run_on(
     };
 
     let source = match (&arguments.input, &arguments.input_device) {
-        (_, Some(_)) if instrument => {
+        (Some(_), _) | (_, Some(_)) if instrument => {
             return Err(ToolError::message(
-                "an instrument takes no audio: leave --input-device out".to_owned(),
+                "an instrument takes no audio: leave --input and --input-device out".to_owned(),
             ));
         }
         _ if instrument && arguments.midi_input.is_some() => Choice::Silence,
@@ -752,6 +752,34 @@ mod tests {
         let check = Instant::now() + Duration::from_secs(60);
         assert_eq!(wait(&wakes, check), Ok(Some(Wake::Resync)));
         assert!(Instant::now() < check);
+    }
+
+    #[test]
+    #[ignore = "needs helper and the test plugins (.ps1 or .sh build scripts)"]
+    fn an_instrument_refuses_an_input_file() {
+        use crate::playback::tests::{Running, helper, target};
+        use clap::Parser;
+
+        let folder = tempfile::tempdir().unwrap();
+        let plugin = target().join("test-plugins/plughost-test-synth.clap");
+        let line = [
+            "plughost".as_ref(),
+            "run".as_ref(),
+            plugin.as_os_str(),
+            "--no-editor".as_ref(),
+            "--json".as_ref(),
+            "--seconds=1".as_ref(),
+            "--input=unused.wav".as_ref(),
+            "--state".as_ref(),
+            folder.path().join("state").as_os_str(),
+        ]
+        .map(std::ffi::OsStr::to_owned);
+        let crate::Command::Run(arguments) = crate::Cli::parse_from(line).command else {
+            unreachable!("the line is a run's");
+        };
+        let running = Running::new();
+        let refused = run_on(running.opener(), &helper(), &arguments, &mut Vec::new());
+        assert!(refused.is_err());
     }
 
     #[test]

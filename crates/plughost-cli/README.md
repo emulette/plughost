@@ -187,7 +187,7 @@ channel.
 | Option | Meaning | Default |
 |---|---|---|
 | `--class <ID>` | Class to play | the first class |
-| `--input <file.wav>` | Input for an effect | a tone |
+| `--input <file.wav>` | Input for an effect; an instrument takes none, and `run` refuses it | a tone |
 | `--output-device <device>` | Audio device to play on, by the name or ID [`devices`](#devices) lists | the system's default |
 | `--input-device <device>` | Audio device whose input an effect processes, by its name or ID, `default` for the system's default input, or `system` for what other programs play, on Linux through PipeWire 1.0 or newer; not with `--input` | none |
 | `--watch` | Reload the plugin when a build has changed its bundle | off |
