@@ -13,7 +13,7 @@ const CLOSE: f32 = 2e-6;
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Path {
     Direct,
-    Isolated,
+    Helper,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -51,9 +51,9 @@ pub(crate) fn matrix(seconds: f64, blocks: &[usize]) -> Vec<Case> {
                     for automation in [Automation::None, Automation::Points, Automation::Ramp] {
                         // Alternate paired path order across conditions; retain it in the report.
                         let paths = if cases.len() % 4 == 0 {
-                            [Path::Direct, Path::Isolated]
+                            [Path::Direct, Path::Helper]
                         } else {
-                            [Path::Isolated, Path::Direct]
+                            [Path::Helper, Path::Direct]
                         };
                         for path in paths {
                             cases.push(Case {

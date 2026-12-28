@@ -15,8 +15,8 @@ Each benchmark lists its options with `--help`. Relative paths resolve against `
 cargo bench -p plughost --bench offline --locked
 ```
 
-Renders the VST3 routing fixture directly through `plughost-formats` and through an isolated
-`Chain`, over 192 cases (routing, automation, instance count, sample rate, block size). Each case
+Renders the VST3 routing fixture directly through `plughost-formats` and through a
+`Chain` in a helper, over 192 cases (routing, automation, instance count, sample rate, block size). Each case
 appends its timings and allocations to `results.jsonl` and is checked against the expected output.
 `--write-pcm` also saves each render as headerless f32 so two checkouts can be compared with `cmp`.
 
@@ -45,9 +45,9 @@ cargo bench --locked -p plughost --bench compare -- --plugin BUNDLE
 python crates/plughost/benches/compare/with_pedalboard.py BUNDLE
 ```
 
-Measures one installed plugin in plughost (direct and isolated) and in
+Measures one installed plugin in plughost (direct and in a helper) and in
 [Pedalboard](https://github.com/spotify/pedalboard) with the same input, block sizes and trials.
-The direct/isolated difference per block is the IPC cost. Name an Audio Unit `au:CLASS_ID` in the
+The direct/helper difference per block is the IPC cost. Name an Audio Unit `au:CLASS_ID` in the
 compare benchmark and by its `.component` bundle in the Python script.
 
 ## Realtime

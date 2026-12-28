@@ -2,8 +2,8 @@
 //!
 //! Plugins are loaded into the calling process. Load plugins, change their lifecycle, and use their
 //! controllers on one thread, normally the main thread; plugins that show dialogs or editors need
-//! that thread to run the OS event loop. Applications that need crash isolation use the plughost
-//! crate, which runs these hosts in helper processes.
+//! that thread to run the OS event loop. Applications normally use the plughost crate, which
+//! runs these hosts in helper processes.
 //!
 //! [`load`] creates a plugin of any enabled format from a `PluginRef`; each format's `Plugin` can
 //! also be created directly, from a loaded `vst3::Module` or `clap::Entry`, or from an Audio Unit

@@ -47,14 +47,14 @@ pub struct Capabilities {
     pub f64: Support,
 }
 
-/// Native plugin evidence and the isolated Chain API's implementation for the queried slot.
+/// Native plugin evidence and the Chain API's implementation for the queried slot.
 /// A feature needs both sides to support it. This does not describe the in-process API's limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CapabilityReport {
     /// Features reported by the native plugin.
     pub plugin: Capabilities,
-    /// Features implemented by the isolated host path.
+    /// Features implemented by the host path through the helper.
     pub host: Capabilities,
 }
 

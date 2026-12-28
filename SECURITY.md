@@ -24,9 +24,9 @@ unless you prefer otherwise. Please keep the report private until then.
 
 ## Scope
 
-plughost isolates plugins in helper processes to contain crashes and hangs. **This is not a
-sandbox.** Loading a plugin runs its native code with the application's privileges; a plugin can do
-anything the user running the application can do. Load only plugins you trust.
+plughost runs plugins in helper processes. **This is not a sandbox.** Loading a plugin runs its
+native code with the application's privileges; a plugin can do anything the user running the
+application can do. Load only plugins you trust.
 
 In scope:
 

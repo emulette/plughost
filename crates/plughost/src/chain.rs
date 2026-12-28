@@ -171,7 +171,7 @@ impl SpawnOptions {
     }
 }
 
-/// Plugins processed in order, isolated in their own helper process.
+/// Plugins processed in order in a helper process of their own.
 ///
 /// # Helper failures
 ///

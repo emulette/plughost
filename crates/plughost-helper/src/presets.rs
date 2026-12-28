@@ -1,4 +1,4 @@
-//! Isolated provider factory operations, dispatched only in scan mode.
+//! Preset provider factory operations, dispatched only in scan mode.
 use crate::Responder;
 use plughost_core::ipc::Response;
 use plughost_core::{HostIdentity, PresetDiscoveryTarget};

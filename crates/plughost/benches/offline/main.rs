@@ -117,7 +117,7 @@ fn options() -> Result<Option<Options>> {
     Ok(Some(options))
 }
 
-fn isolated(
+fn through_helper(
     case: Case,
     options: &Options,
     plugin: &PluginRef,
@@ -219,7 +219,7 @@ fn run(options: Options) -> Result<()> {
             .write_pcm
             .then(|| options.output.join(format!("case-{index:03}.f32le")));
         let measurement = match case.path {
-            cases::Path::Isolated => isolated(case, &options, &plugin, pcm.as_deref())?,
+            cases::Path::Helper => through_helper(case, &options, &plugin, pcm.as_deref())?,
             cases::Path::Direct => {
                 let native::Prepared {
                     owners,

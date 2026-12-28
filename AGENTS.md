@@ -75,7 +75,7 @@ are the source of truth: where they say something more specific than this file, 
   not obvious, state it with `debug_assert!`. The app does not trust messages from the helper,
   which runs plug-in code.
 - Work around a plug-in's wrong value or call only where a real plug-in was seen to make it. What
-  only a contrived plug-in does, and the helper's isolation contains, is that plug-in's bug: do not
+  only a contrived plug-in does, and the helper process contains, is that plug-in's bug: do not
   add a check for it or list it as a defect. The checks already there stay.
 - Define errors as types in the crate's `errors.rs`; the message belongs to the variant. Do not
   make a constant for a message used in one place or for an `expect` text.

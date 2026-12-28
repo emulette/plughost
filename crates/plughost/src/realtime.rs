@@ -1,4 +1,4 @@
-//! Isolated realtime processing. A [`RealtimeEndpoint`] that the application's audio callback
+//! Realtime processing in the helper. A [`RealtimeEndpoint`] that the application's audio callback
 //! owns hands each callback's quantum to the chain's helper through shared memory, and returns
 //! the quantum the helper completed `latency` quanta earlier. The callback never waits for the
 //! helper: when that output is missing it plays the configured [`Fallback`], ramping into and

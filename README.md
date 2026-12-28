@@ -26,9 +26,8 @@ open, render files through a chain of plugins, or serve all of that to an agent 
   write the events the chain or a slot outputs to another one.
 - Realtime playback from your own audio callback. The call you make there never waits, locks or
   allocates.
-- A plugin that crashes or hangs returns an error instead of taking your app down, because plugins
-  run in a helper process. Restart the chain from its last saved state, even while realtime audio
-  keeps playing.
+- Plugins run in a helper process, and one that crashes or hangs returns an error. Restart the
+  chain from its last saved state, even while realtime audio keeps playing.
 - Instruments: notes with IDs, per-note expression, MIDI 1.0 and SysEx. MIDI clock, start, stop,
   continue and song position reach CLAP plugins with MIDI note ports and Audio Units that take
   MIDI events, and come back from them; VST3 has no event for them.

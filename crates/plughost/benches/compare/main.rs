@@ -1,7 +1,7 @@
 //! Load, state and render cost of one installed plugin class, processed directly in this process
-//! and isolated in a helper, under the conditions `with_pedalboard.py` repeats for Pedalboard:
+//! and in a helper, under the conditions `with_pedalboard.py` repeats for Pedalboard:
 //! 48 kHz, stereo 32-bit white noise, reported latency removed, no tail, and a reset before every
-//! timed render. The difference between isolated and direct renders, per block, is the IPC cost.
+//! timed render. The difference between helper and direct renders, per block, is the IPC cost.
 mod errors;
 
 use std::io::Write;
@@ -232,7 +232,7 @@ fn direct_render(
     Ok(median(times))
 }
 
-fn isolated_render(
+fn helper_render(
     chain: &mut Chain,
     input: &[Vec<f32>],
     block: usize,
@@ -276,22 +276,22 @@ fn run(options: &Options) -> Result<()> {
     });
     let mut chain = chain?;
     out!(
-        "load: direct {:.1} ms | isolated (helper start and load) {:.1} ms",
+        "load: direct {:.1} ms | helper (start and load) {:.1} ms",
         load * 1e3,
         spawn * 1e3
     );
     let input = noise((options.seconds * RATE) as usize);
     for &block in &options.blocks {
         let direct_seconds = direct_render(direct.as_mut(), &input, block, options.trials)?;
-        let isolated_seconds = isolated_render(&mut chain, &input, block, options.trials)?;
+        let helper_seconds = helper_render(&mut chain, &input, block, options.trials)?;
         let blocks = input[0].len().div_ceil(block);
         out!(
-            "block {block}: direct {:.1} ms ({:.0}x realtime) | isolated {:.1} ms ({:.0}x realtime) | IPC {:.1} us per block",
+            "block {block}: direct {:.1} ms ({:.0}x realtime) | helper {:.1} ms ({:.0}x realtime) | IPC {:.1} us per block",
             direct_seconds * 1e3,
             options.seconds / direct_seconds,
-            isolated_seconds * 1e3,
-            options.seconds / isolated_seconds,
-            (isolated_seconds - direct_seconds) / blocks as f64 * 1e6,
+            helper_seconds * 1e3,
+            options.seconds / helper_seconds,
+            (helper_seconds - direct_seconds) / blocks as f64 * 1e6,
         );
     }
     let (state, save) = timed(|| direct.save_state(StatePurpose::Project));
@@ -303,7 +303,7 @@ fn run(options: &Options) -> Result<()> {
     let (restored, chain_restore) = timed(|| chain.restore_state(0, &state, StatePurpose::Project));
     restored?;
     out!(
-        "state ({} bytes): direct save {:.2} ms, restore {:.2} ms | isolated save {:.2} ms, restore into a fresh prepared instance {:.2} ms",
+        "state ({} bytes): direct save {:.2} ms, restore {:.2} ms | helper save {:.2} ms, restore into a fresh prepared instance {:.2} ms",
         state.component().len() + state.controller().map_or(0, <[u8]>::len),
         save * 1e3,
         restore * 1e3,
