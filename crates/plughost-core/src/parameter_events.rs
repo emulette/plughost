@@ -61,8 +61,9 @@ pub enum ParameterEvent {
     TailChanged,
     /// The plugin's remote controls pages should be read again: CLAP `remote-controls.changed`.
     /// A chain also records it, with a metadata and a values change, when it reset the slot or
-    /// replaced its instance, as a state restored into a fresh instance does: what the plugin
-    /// recorded meanwhile is not kept.
+    /// replaced its instance, as a state restored into a fresh instance does: of what the plugin
+    /// recorded meanwhile, only its bus activation, bus title, progress and transport requests
+    /// are kept, after these changes.
     RemoteControlsChanged,
     /// The VST3 controller began a group of simultaneous edits.
     BeginGroupEdit,

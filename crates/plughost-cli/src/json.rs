@@ -93,10 +93,10 @@ pub(crate) struct Class {
     /// CLAP plugin description, empty when unavailable.
     pub description: String,
     pub version: String,
-    /// `"effect"`, `"instrument"`, `"midi-effect"` (a CLAP `note-effect` without `audio-effect`,
-    /// or an Audio Unit MIDI processor, `aumi`) or `"music-effect"` (a CLAP `audio-effect` that
-    /// is also a `note-effect`, or an Audio Unit music effect, `aumf`); a VST3 MIDI effect is an
-    /// `"effect"`.
+    /// `"effect"`, `"instrument"` (an Audio Unit generator, `augn`, too), `"midi-effect"` (a CLAP
+    /// `note-effect` without `audio-effect`, or an Audio Unit MIDI processor, `aumi`) or
+    /// `"music-effect"` (a CLAP `audio-effect` that is also a `note-effect`, or an Audio Unit music
+    /// effect, `aumf`); a VST3 MIDI effect is an `"effect"`.
     pub kind: &'static str,
     /// The class IDs of the classes this one replaces, which a VST3 class lists in its module
     /// info or its factory's compatibility class (`Compatibility`), naming earlier VST3 classes

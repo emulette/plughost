@@ -253,8 +253,9 @@ pub struct WavRendered {
     /// for a render without MIDI.
     pub early_events: usize,
     /// The output events the events file left out, having no form a Standard MIDI File holds:
-    /// note expressions other than pressure, note parameters, system messages other than song
-    /// position, clock, start, continue and stop, and packets of groups other than 0, of system
+    /// note expressions other than pressure, note parameters, chords, scales, note articulations,
+    /// events that address several notes with [`Note::ANY`](crate::Note::ANY), system messages
+    /// other than song position, clock, start, continue and stop, and packets of groups other than 0, of system
     /// exclusive data split over several packets, or of messages MIDI 1.0 does not have. 0
     /// without an events file.
     pub events_left_out: usize,

@@ -20,7 +20,7 @@
           "type": "string"
         },
         "kind": {
-          "description": "`\"effect\"`, `\"instrument\"`, `\"midi-effect\"` (a CLAP `note-effect` without `audio-effect`,\nor an Audio Unit MIDI processor, `aumi`) or `\"music-effect\"` (a CLAP `audio-effect` that\nis also a `note-effect`, or an Audio Unit music effect, `aumf`); a VST3 MIDI effect is an\n`\"effect\"`.",
+          "description": "`\"effect\"`, `\"instrument\"` (an Audio Unit generator, `augn`, too), `\"midi-effect\"` (a CLAP\n`note-effect` without `audio-effect`, or an Audio Unit MIDI processor, `aumi`) or\n`\"music-effect\"` (a CLAP `audio-effect` that is also a `note-effect`, or an Audio Unit music\neffect, `aumf`); a VST3 MIDI effect is an `\"effect\"`.",
           "type": "string"
         },
         "manual_url": {

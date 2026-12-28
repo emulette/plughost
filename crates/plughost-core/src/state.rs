@@ -123,7 +123,8 @@ pub enum StatePurpose {
     Project,
     /// Save or restore a reusable preset.
     Preset,
-    /// Transfer state to a duplicate instance.
+    /// Transfer state to a duplicate instance: CLAP's `state-context` for duplication. VST3
+    /// plugins and Audio Units have none and refuse it.
     Duplicate,
     /// Save or restore the state the application keeps as the plugin's default, such as a
     /// preset the user marked as the default for new instances: VST3's `kDefault` state type.

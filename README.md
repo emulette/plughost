@@ -64,8 +64,9 @@ On Linux, plugin editors open in X11 windows, which a Wayland desktop shows thro
 runs the tests on Ubuntu 22.04. [Remote editing](#remote-editing) needs macOS.
 
 Not supported: Intel Macs and Rosetta, plugins built for another architecture, VST2 and
-LV2. plughost has no audio device I/O of its own: your app's audio callback drives realtime
-playback. plughost is 0.x, so minor releases can change the API.
+LV2. The `plughost` crate has no audio device I/O of its own: your app's audio callback drives
+realtime playback, and [`plughost-device`](https://crates.io/crates/plughost-device) opens devices
+with its `audio` feature. plughost is 0.x, so minor releases can change the API.
 
 ## Try it from a terminal
 
