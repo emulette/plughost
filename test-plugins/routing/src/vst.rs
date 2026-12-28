@@ -40,6 +40,8 @@ struct Routing {
     /// `GAIN_POINTS` in hundredths.
     gain_points: Mutex<usize>,
     arrangement: Mutex<SpeakerArrangement>,
+    /// The key input's arrangement, mono but in the `routing-key` bundle.
+    key: Mutex<SpeakerArrangement>,
     active: Mutex<[[bool; 2]; 2]>,
 }
 impl Routing {
@@ -49,6 +51,7 @@ impl Routing {
             values: Mutex::new([1.0, 0.0]),
             gain_points: Mutex::new(0),
             arrangement: Mutex::new(SpeakerArr::kStereo),
+            key: Mutex::new(SpeakerArr::kMono),
             active: Mutex::new([[true; 2]; 2]),
         }
     }
@@ -161,7 +164,7 @@ impl IComponentTrait for Routing {
         out.channelCount = if index == 1 {
             lock(&self.arrangement).count_ones() as i32
         } else if direction == int32(BusDirections_::kInput) {
-            1
+            lock(&self.key).count_ones() as i32
         } else {
             2
         };

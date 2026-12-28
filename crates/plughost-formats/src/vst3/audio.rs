@@ -234,6 +234,31 @@ impl Instance {
         .with_events(self.main_event_config()))
     }
 
+    /// Whether each requested bus reads back with the layout asked for.
+    fn takes<'a>(
+        &self,
+        requests: impl Iterator<Item = (AudioDirection, &'a AudioBusConfig)>,
+    ) -> Result<(), Vst3Error> {
+        for (dir, request) in requests {
+            let mut actual = SpeakerArr::kEmpty;
+            // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
+            if unsafe {
+                self.processor
+                    .getBusArrangement(direction(dir), request.id as i32, &mut actual)
+            } != kResultOk
+            {
+                return Err(Vst3Error::AudioBusMetadata);
+            }
+            if Some(actual) != arrangement(request.layout) {
+                return Err(Vst3Error::LayoutRefused {
+                    requested: request.layout,
+                    plugin_channels: actual.count_ones() as usize,
+                });
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn negotiate_audio(
         &self,
         config: &AudioConfig,
@@ -282,40 +307,35 @@ impl Instance {
             }
         }
         let [inputs, outputs] = &mut arrangements;
+        let mut arrange = || {
+            // SAFETY: a ComPtr keeps the interface alive, and each arrangement pointer is a local
+            // array of the length passed.
+            unsafe {
+                self.processor.setBusArrangements(
+                    inputs.as_mut_ptr(),
+                    inputs.len() as i32,
+                    outputs.as_mut_ptr(),
+                    outputs.len() as i32,
+                )
+            }
+        };
+        let requests = || {
+            [AudioDirection::Input, AudioDirection::Output]
+                .into_iter()
+                .flat_map(|dir| requested(dir).iter().map(move |request| (dir, request)))
+                .filter(|(_, request)| request.layout != Layout::None)
+        };
         // kResultFalse means the plugin adapted or kept its arrangements; either way the host reads
         // them back, and only a mismatch with the request is a refusal.
-        // SAFETY: a ComPtr keeps the interface alive, and each arrangement pointer is a local array
-        // of the length passed.
-        unsafe {
-            self.processor.setBusArrangements(
-                inputs.as_mut_ptr(),
-                inputs.len() as i32,
-                outputs.as_mut_ptr(),
-                outputs.len() as i32,
-            )
-        };
-        for dir in [AudioDirection::Input, AudioDirection::Output] {
-            for request in requested(dir)
-                .iter()
-                .filter(|request| request.layout != Layout::None)
-            {
-                let mut actual = SpeakerArr::kEmpty;
-                // SAFETY: a ComPtr keeps the interface alive, and the out-parameters are locals.
-                if unsafe {
-                    self.processor
-                        .getBusArrangement(direction(dir), request.id as i32, &mut actual)
-                } != kResultOk
-                {
-                    return Err(Vst3Error::AudioBusMetadata);
-                }
-                if Some(actual) != arrangement(request.layout) {
-                    return Err(Vst3Error::LayoutRefused {
-                        requested: request.layout,
-                        plugin_channels: actual.count_ones() as usize,
-                    });
-                }
-            }
+        let answer = arrange();
+        let mut taken = self.takes(requests());
+        // A plugin may adapt one bus to another's new arrangement, as a sidechain that follows the
+        // main bus does, and take the arrangement asked for only once the other has settled.
+        if answer != kResultOk && matches!(taken, Err(Vst3Error::LayoutRefused { .. })) {
+            arrange();
+            taken = self.takes(requests());
         }
+        taken?;
         let mut buses = self.audio_buses()?;
         for bus in &mut buses {
             let request = requested(bus.direction)

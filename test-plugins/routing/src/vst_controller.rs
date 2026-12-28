@@ -61,6 +61,12 @@ pub(super) fn no_controller() -> bool {
 pub(super) fn ramps() -> bool {
     module_stem() == "plughost-test-routing-ramps"
 }
+
+/// Whether this copy of the fixture is the `routing-key` bundle, whose key input takes the main
+/// buses' arrangement each time that changes, and its own mono only when asked again.
+pub(super) fn key_follows_main() -> bool {
+    module_stem() == "plughost-test-routing-key"
+}
 impl Class for Controller {
     type Interfaces = (
         IEditController,

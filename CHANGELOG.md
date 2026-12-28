@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Fixed
 
+- A VST3 plugin that first adapts one bus to another's new layout, as a sidechain that follows a main bus made surround, prepares with the layouts asked for, where it was refused.
 - A MIDI file with a later header chunk whose division gives -128 frames a second is refused, where reading it panicked in builds with overflow checks.
 
 ## [0.7.0] - 2026-12-27

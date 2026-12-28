@@ -58,7 +58,12 @@ impl IAudioProcessorTrait for Routing {
         {
             return kResultFalse;
         }
-        *lock(&self.arrangement) = input[1];
+        let before = std::mem::replace(&mut *lock(&self.arrangement), input[1]);
+        if controller::key_follows_main() && before != input[1] {
+            *lock(&self.key) = input[1];
+            return kResultFalse;
+        }
+        *lock(&self.key) = input[0];
         kResultOk
     }
     unsafe fn getBusArrangement(
@@ -75,7 +80,7 @@ impl IAudioProcessorTrait for Routing {
             *arrangement = if index == 1 {
                 *lock(&self.arrangement)
             } else if direction == int32(BusDirections_::kInput) {
-                SpeakerArr::kMono
+                *lock(&self.key)
             } else {
                 SpeakerArr::kStereo
             }

@@ -150,6 +150,7 @@ package "$root/target/release/libplughost_test_routing.$library" plughost-test-r
 package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-strict vst3
 package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-no-controller vst3
 package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-ramps vst3
+package "$root/target/release/libplughost_test_routing.$library" plughost-test-routing-key vst3
 
 if [ "${1:-}" = --no-sdk-samples ]; then
     echo "$out"

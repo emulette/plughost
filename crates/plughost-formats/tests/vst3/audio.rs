@@ -192,6 +192,22 @@ fn multibus_f64_surround_and_bypass_survive_state_and_reset() {
 }
 
 #[test]
+#[ignore = "needs the routing-key fixture (.ps1 or .sh build scripts)"]
+fn a_key_that_first_follows_the_main_bus_takes_its_own_layout() {
+    let _serial = support::serial();
+    let mut plugin = plugin("plughost-test-routing-key");
+    let active = plugin
+        .prepare_audio(&buses(SampleFormat::F32, Layout::Surround51))
+        .unwrap();
+    let inputs: Vec<_> = active
+        .iter()
+        .filter(|bus| bus.direction == AudioDirection::Input)
+        .map(|bus| bus.layout)
+        .collect();
+    assert_eq!(inputs, [Some(Layout::Mono), Some(Layout::Surround51)]);
+}
+
+#[test]
 #[ignore = "needs routing test plugin"]
 fn preparing_again_holds_the_value_automation_left() {
     let _serial = support::serial();
