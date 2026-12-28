@@ -122,6 +122,12 @@ pub(crate) enum Variant {
     /// with port, channel, key and note ID 0. Those plugins crash without the cookie; this one
     /// ignores the event.
     JuceEvents,
+    /// Leaves out the CLAP side's audio input, and delays a constant level in its place.
+    Generator,
+    /// Gives the CLAP side the render extension with a hard realtime requirement.
+    RealtimeOnly,
+    /// Makes the CLAP side refuse to activate at sample rates not in `TAKEN_RATES`.
+    RateLimit,
 }
 
 /// The formats in which the build scripts make a variant's bundles.
@@ -136,7 +142,7 @@ pub(crate) enum Bundles {
 /// variant. The build scripts copy the binary under each module name in its formats, read from this
 /// table: keep each name a string literal on a line of its own, and its formats on the line after
 /// its plugin name.
-pub(crate) const VARIANTS: [(Variant, &str, u32, &str, Bundles); 51] = [
+pub(crate) const VARIANTS: [(Variant, &str, u32, &str, Bundles); 54] = [
     (
         Variant::Delay,
         "plughost-test-delay",
@@ -492,6 +498,27 @@ pub(crate) const VARIANTS: [(Variant, &str, u32, &str, Bundles); 51] = [
         "plughost-test-juce-events",
         0x7900003E,
         "plughost test juce events",
+        Bundles::Clap,
+    ),
+    (
+        Variant::Generator,
+        "plughost-test-generator",
+        0x7900003F,
+        "plughost test generator",
+        Bundles::Clap,
+    ),
+    (
+        Variant::RealtimeOnly,
+        "plughost-test-realtime-only",
+        0x79000040,
+        "plughost test realtime only",
+        Bundles::Clap,
+    ),
+    (
+        Variant::RateLimit,
+        "plughost-test-rate-limit",
+        0x79000041,
+        "plughost test rate limit",
         Bundles::Clap,
     ),
 ];

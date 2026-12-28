@@ -1,15 +1,14 @@
 //! The items `plughost check` runs on one class. Each returns what it saw, or the error that
 //! ended it.
 
-use plughost::{Events, FailureKind, ParameterInfo, PluginState, StatePurpose, Tail};
+use plughost::{Events, FailureKind, ParameterInfo, PluginState, ProcessMode, StatePurpose, Tail};
 
 use super::session::{
-    ItemError, Session, peak, prepare, render_events, render_input, render_output, stream, tones,
+    ItemError, Session, peak, render_events, render_input, render_output, stream, tones,
 };
 use crate::report::Status;
 
 pub(super) const RATES: [f64; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
-pub(super) const RATE: f64 = 48_000.0;
 
 pub(super) struct Outcome {
     pub status: Status,
@@ -61,30 +60,46 @@ pub(super) fn load(session: &mut Session) -> Result<Outcome, ItemError> {
     )))
 }
 
+/// Renders a second at `sample_rate`, and has the items after it run at that rate where it is the
+/// first the plugin takes, or 48 kHz. Skipped at a rate the plugin refuses: one that takes only some
+/// rates works at those, and one that takes none fails the other items.
 pub(super) fn process(session: &mut Session, sample_rate: f64) -> Result<Outcome, ItemError> {
     let buses = session.buses;
     let instrument = session.instrument;
     let events_only = session.events_only;
-    let chain = session.prepare(sample_rate)?;
+    let chain = match session.prepare(sample_rate) {
+        Err(ItemError::Chain(error)) if error.refused_slot().is_some() => {
+            return Ok(Outcome::skipped(format!(
+                "the plugin refuses this sample rate: {}",
+                crate::describe(&error)
+            )));
+        }
+        prepared => prepared?,
+    };
     let frames = sample_rate as usize;
-    if events_only {
+    let mut detail = if events_only {
         let events = render_events(chain, frames)?;
-        return Ok(Outcome::passed(format!(
+        format!(
             "latency {} samples, {} output events for a note{}",
             chain.latency(),
             events.len(),
             first_events(&events)
-        )));
+        )
+    } else {
+        let input = tones(buses.0.channels(), sample_rate, frames);
+        // Rendering fails on NaN or infinite output, so what it returns is finite.
+        let output = render_input(chain, &input, frames, instrument)?;
+        format!(
+            "latency {} samples, tail {}, peak {:.4}",
+            chain.latency(),
+            tail(chain.tail()),
+            peak(&output)
+        )
+    };
+    if session.mode == ProcessMode::Realtime {
+        detail.push_str("; prepared for realtime, as the plugin does not run offline");
     }
-    let input = tones(buses.0.channels(), sample_rate, frames);
-    // Rendering fails on NaN or infinite output, so what it returns is finite.
-    let output = render_input(chain, &input, frames, instrument)?;
-    Ok(Outcome::passed(format!(
-        "latency {} samples, tail {}, peak {:.4}",
-        chain.latency(),
-        tail(chain.tail()),
-        peak(&output)
-    )))
+    Ok(Outcome::passed(detail))
 }
 
 /// The first output events, as `: at <offset> <bytes>, ...`, or nothing for none.
@@ -113,10 +128,11 @@ fn first_events(events: &Events) -> String {
 /// which takes effect when the chain is prepared again.
 pub(super) fn latency(session: &mut Session) -> Result<Outcome, ItemError> {
     let (buses, instrument) = (session.buses, session.instrument);
-    let chain = session.prepare(RATE)?;
+    let rate = session.rate();
+    let chain = session.prepare(rate)?;
     let reported = chain.latency();
     let reported_tail = tail(chain.tail());
-    stream(chain, buses, instrument, RATE, 1.0, false)?;
+    stream(chain, buses, instrument, rate, 1.0, false)?;
     let changed = chain
         .take_changes()?
         .changes
@@ -197,8 +213,8 @@ pub(super) fn editable(
 /// edit in turn until one is restored, and fails only a plugin that restores none. It edits one at
 /// a time because an edit can move other parameters, as a macro or a linked control does.
 pub(super) fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outcome, ItemError> {
-    let (buses, shape) = (session.buses, session.shape());
-    let chain = session.prepare(RATE)?;
+    let (shape, rate) = (session.shape(), session.rate());
+    let chain = session.prepare(rate)?;
     let unedited = match chain.save_state(0, purpose) {
         Err(error) if error.kind() == FailureKind::Unsupported => {
             return Ok(Outcome::skipped(crate::describe(&error)));
@@ -213,18 +229,18 @@ pub(super) fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outc
             "saved and restored; no editable parameter".to_owned(),
         ));
     }
-    prepare(&mut baseline, buses, RATE)?;
-    let unedited_output = render_output(&mut baseline, shape, RATE)?;
+    session.prepare_instance(&mut baseline, rate)?;
+    let unedited_output = render_output(&mut baseline, shape, rate)?;
     drop(baseline);
     for (parameter, before) in candidates {
         let expected = edited_value(&parameter, before);
-        let chain = session.prepare(RATE)?;
+        let chain = session.prepare(rate)?;
         chain.set_parameter(0, parameter.id, expected)?;
         let state = chain.save_state(0, purpose)?;
         let mut fresh = session.spawn()?;
         fresh.restore_state(0, &state, purpose)?;
         // Some Audio Units list their parameters only once prepared.
-        prepare(&mut fresh, buses, RATE)?;
+        session.prepare_instance(&mut fresh, rate)?;
         let restored = value(&fresh.parameters(0)?, parameter.id);
         if restored.is_some_and(|restored| holds(restored, expected)) {
             return Ok(Outcome::passed(format!(
@@ -234,9 +250,9 @@ pub(super) fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outc
         }
         // The controller's value can lag: output that matches the edited instance and differs
         // from the unedited one also shows the edit was restored.
-        let restored_output = render_output(&mut fresh, shape, RATE)?;
-        let chain = session.prepare(RATE)?;
-        let edited_output = render_output(chain, shape, RATE)?;
+        let restored_output = render_output(&mut fresh, shape, rate)?;
+        let chain = session.prepare(rate)?;
+        let edited_output = render_output(chain, shape, rate)?;
         if edited_output == restored_output && restored_output != unedited_output {
             return Ok(Outcome::passed(format!(
                 "\"{}\" restored: the new instance sounds edited",
@@ -253,7 +269,7 @@ pub(super) fn state(session: &mut Session, purpose: StatePurpose) -> Result<Outc
 /// instance's state, and restores it into another, which must be the same: its parameters, or
 /// where they differ by more than [`SAVE_ROUNDING`], its output.
 pub(super) fn state_file(session: &mut Session, state: &PluginState) -> Result<Outcome, ItemError> {
-    let (buses, shape) = (session.buses, session.shape());
+    let (shape, rate) = (session.shape(), session.rate());
     let mut restored = session.spawn()?;
     if let Err(error) = restored.restore_state(0, state, StatePurpose::Project) {
         return Ok(Outcome::failed(format!(
@@ -261,11 +277,11 @@ pub(super) fn state_file(session: &mut Session, state: &PluginState) -> Result<O
             crate::describe(&error)
         )));
     }
-    prepare(&mut restored, buses, RATE)?;
+    session.prepare_instance(&mut restored, rate)?;
     let saved = restored.save_state(0, StatePurpose::Project)?;
     let mut again = session.spawn()?;
     again.restore_state(0, &saved, StatePurpose::Project)?;
-    prepare(&mut again, buses, RATE)?;
+    session.prepare_instance(&mut again, rate)?;
     let values = again.parameters(0)?;
     let parameters: Vec<_> = restored
         .parameters(0)?
@@ -288,8 +304,8 @@ pub(super) fn state_file(session: &mut Session, state: &PluginState) -> Result<O
             parameters.len()
         )));
     }
-    let first = render_output(&mut restored, shape, RATE)?;
-    let second = render_output(&mut again, shape, RATE)?;
+    let first = render_output(&mut restored, shape, rate)?;
+    let second = render_output(&mut again, shape, rate)?;
     let differing = differing.join(", ");
     Ok(if first == second {
         Outcome::passed(format!(
@@ -304,7 +320,7 @@ pub(super) fn state_file(session: &mut Session, state: &PluginState) -> Result<O
 
 #[cfg(test)]
 mod tests {
-    use super::holds;
+    use super::*;
 
     #[test]
     fn a_read_holds_on_a_7_bit_grid_and_not_after_a_wrong_conversion() {

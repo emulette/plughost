@@ -7,10 +7,13 @@ use crate::errors::LATENCY_TOO_LONG;
 
 use plughost::{
     AudioBusRole, AudioDirection, AutomationEvent, BlockContext, Chain, Error, Event, Events,
-    Layout, PluginKind, PluginRef, RenderOptions, SpawnOptions, TailPolicy, render,
+    FailureKind, Layout, PluginKind, PluginRef, ProcessMode, RenderOptions, SpawnOptions,
+    TailPolicy, render,
 };
 
 pub(super) const BLOCK: usize = 1024;
+/// The rate the items that need only one run at, where the plugin takes it.
+const USUAL_RATE: f64 = 48_000.0;
 /// The longest latency a render makes up for; a plugin reporting more fails the item instead of
 /// rendering for hours.
 pub(crate) const MAX_LATENCY_SECONDS: f64 = 10.0;
@@ -44,8 +47,9 @@ pub(super) struct Session<'a> {
     plugin: &'a PluginRef,
     options: SpawnOptions,
     chain: Option<Chain>,
-    /// Main input and output layouts, as the plugin declares them; `None` input for instruments,
-    /// and both `None` for a plugin checked by the events it outputs.
+    /// Main input and output layouts, as the plugin declares them; `None` for a main bus it does
+    /// not have, for the input of instruments, and for both of a plugin checked by the events it
+    /// outputs.
     pub buses: (Layout, Layout),
     /// Whether the plugin plays notes, as an instrument or a plugin without audio does, rather
     /// than process tones.
@@ -54,6 +58,10 @@ pub(super) struct Session<'a> {
     /// MIDI effect without an audio input and with at most one output, as an Audio Unit MIDI
     /// processor (`aumi`) has to tell its sample rate by, whose audio means nothing.
     pub events_only: bool,
+    /// Offline, or realtime once the plugin turned out not to run offline.
+    pub mode: ProcessMode,
+    /// The first rate the plugin was prepared at, or [`USUAL_RATE`] once it was.
+    taken_rate: Option<f64>,
     midi_effect: bool,
 }
 
@@ -72,6 +80,8 @@ impl<'a> Session<'a> {
             buses: (Layout::Stereo, Layout::Stereo),
             instrument: kind == PluginKind::Instrument,
             events_only: false,
+            mode: ProcessMode::Offline,
+            taken_rate: None,
             midi_effect: kind == PluginKind::MidiEffect,
         }
     }
@@ -98,14 +108,20 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// The rate an item that needs only one runs at: 48 kHz, or for a plugin that refused it, the
+    /// first one it took.
+    pub(super) fn rate(&self) -> f64 {
+        self.taken_rate.unwrap_or(USUAL_RATE)
+    }
+
     /// A new chain of the class in a helper of its own.
     pub(super) fn spawn(&self) -> Result<Chain, Error> {
         Chain::spawn(self.helper, &[self.plugin.clone().into()], &self.options)
     }
 
-    /// Starts the session's chain and reads the main layouts the plugin declares. A layout the
-    /// plugin leaves undeclared is tried as stereo; a plugin checked by its events plays notes
-    /// and takes no audio buses.
+    /// Starts the session's chain and reads the main layouts the plugin declares. A main bus whose
+    /// layout the plugin leaves undeclared is tried as stereo; a plugin checked by its events plays
+    /// notes and takes no audio buses.
     pub(super) fn load(&mut self) -> Result<(Layout, Layout), Error> {
         let mut chain = self.spawn()?;
         let buses = chain.audio_buses(0)?;
@@ -131,13 +147,45 @@ impl<'a> Session<'a> {
 
     /// The session's chain, prepared at `sample_rate`; a new one when an earlier item failed.
     pub(super) fn prepare(&mut self, sample_rate: f64) -> Result<&mut Chain, ItemError> {
-        let chain = match self.chain.take() {
+        let mut chain = match self.chain.take() {
             Some(chain) => chain,
             None => self.spawn()?,
         };
-        let chain = self.chain.insert(chain);
-        prepare(chain, self.buses, sample_rate)?;
-        Ok(chain)
+        self.prepare_instance(&mut chain, sample_rate)?;
+        if self.taken_rate.is_none() || sample_rate == USUAL_RATE {
+            self.taken_rate = Some(sample_rate);
+        }
+        Ok(self.chain.insert(chain))
+    }
+
+    /// Prepares `chain`, an instance of the class, at `sample_rate`, and refuses a latency too long
+    /// to render. A plugin that cannot run offline, as a CLAP plugin with a hard realtime
+    /// requirement, is prepared for realtime, which only changes what the plugin is told.
+    pub(super) fn prepare_instance(
+        &mut self,
+        chain: &mut Chain,
+        sample_rate: f64,
+    ) -> Result<(), ItemError> {
+        let mut config =
+            chain.main_bus_config(sample_rate, BLOCK, self.buses.0, &[self.buses.1])?;
+        config.mode = self.mode;
+        match chain.prepare_audio(&config) {
+            Err(error)
+                if self.mode == ProcessMode::Offline
+                    && error.kind() == FailureKind::Unsupported =>
+            {
+                config.mode = ProcessMode::Realtime;
+                chain.prepare_audio(&config)?;
+                self.mode = ProcessMode::Realtime;
+            }
+            prepared => {
+                prepared?;
+            }
+        }
+        if f64::from(chain.latency()) > MAX_LATENCY_SECONDS * sample_rate {
+            return Err(ItemError::Latency(chain.latency()));
+        }
+        Ok(())
     }
 
     /// Drops the chain, so that the next item prepares a new one: after a failed item, whose helper
@@ -147,8 +195,9 @@ impl<'a> Session<'a> {
     }
 }
 
-/// The main input and output layouts the plugin of the chain's first slot declares, `None` input
-/// for an instrument. A layout the plugin leaves undeclared is taken as stereo.
+/// The main input and output layouts the plugin of the chain's first slot declares, `None` for a
+/// main bus it does not have and for the input of an instrument. A main bus whose layout the plugin
+/// leaves undeclared is taken as stereo.
 pub(crate) fn main_layouts(chain: &mut Chain, instrument: bool) -> Result<(Layout, Layout), Error> {
     Ok(layouts_of(&chain.audio_buses(0)?, instrument))
 }
@@ -159,29 +208,14 @@ fn layouts_of(buses: &[plughost::AudioBusInfo], instrument: bool) -> (Layout, La
         buses
             .iter()
             .find(|bus| bus.direction == direction && bus.role == AudioBusRole::Main)
-            .map(|bus| bus.layout.unwrap_or(Layout::Stereo))
+            .map_or(Layout::None, |bus| bus.layout.unwrap_or(Layout::Stereo))
     };
-    let input = match main(AudioDirection::Input) {
-        _ if instrument => Layout::None,
-        Some(layout) => layout,
-        None => Layout::Stereo,
+    let input = if instrument {
+        Layout::None
+    } else {
+        main(AudioDirection::Input)
     };
-    let output = main(AudioDirection::Output).unwrap_or(Layout::Stereo);
-    (input, output)
-}
-
-/// Prepares the chain at `sample_rate`, and refuses a latency too long to render.
-pub(super) fn prepare(
-    chain: &mut Chain,
-    buses: (Layout, Layout),
-    sample_rate: f64,
-) -> Result<(), ItemError> {
-    let config = chain.main_bus_config(sample_rate, BLOCK, buses.0, &[buses.1])?;
-    chain.prepare_audio(&config)?;
-    if f64::from(chain.latency()) > MAX_LATENCY_SECONDS * sample_rate {
-        return Err(ItemError::Latency(chain.latency()));
-    }
-    Ok(())
+    (input, main(AudioDirection::Output))
 }
 
 /// Tones of different pitches on each input channel.
@@ -392,4 +426,39 @@ pub(super) fn difference(a: &[Vec<f32>], b: &[Vec<f32>]) -> f64 {
         .zip(b)
         .flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| f64::from((a - b).abs())))
         .fold(0.0, f64::max)
+}
+
+#[cfg(test)]
+mod tests {
+    use plughost::AudioBusInfo;
+
+    use super::*;
+
+    #[test]
+    fn a_missing_main_bus_has_no_layout_and_an_undeclared_one_is_stereo() {
+        let bus = |direction, role, layout| {
+            let mut bus = AudioBusInfo::new(0, 0, "bus".to_owned(), direction, role, 2);
+            bus.layout = layout;
+            bus
+        };
+        let undeclared = bus(AudioDirection::Input, AudioBusRole::Main, None);
+        let sidechain = bus(
+            AudioDirection::Input,
+            AudioBusRole::Auxiliary,
+            Some(Layout::Stereo),
+        );
+        let mono = bus(
+            AudioDirection::Output,
+            AudioBusRole::Main,
+            Some(Layout::Mono),
+        );
+        assert_eq!(
+            layouts_of(std::slice::from_ref(&undeclared), false),
+            (Layout::Stereo, Layout::None)
+        );
+        assert_eq!(
+            layouts_of(&[sidechain, mono], false),
+            (Layout::None, Layout::Mono)
+        );
+    }
 }

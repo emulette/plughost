@@ -4,8 +4,8 @@
 
 use plughost::{Chain, ParameterInfo, PluginInfo, PluginRef, PluginState, StatePurpose};
 
-use super::items::{Outcome, RATE};
-use super::session::{ItemError, Session, difference, peak, prepare, render_input, tones};
+use super::items::Outcome;
+use super::session::{ItemError, Session, difference, peak, render_input, tones};
 
 /// The largest difference between the outputs, relative to their peak, that float rounding alone
 /// makes. A 32-bit float rounds to 2^-24 of a level, and a recursive path amplifies a rounding by
@@ -51,10 +51,11 @@ pub(super) fn compare(
         )));
     }
     let (buses, instrument) = (session.buses, session.instrument);
+    let rate = session.rate();
     let mut reference = session.spawn()?;
-    prepare(&mut reference, buses, RATE)?;
+    session.prepare_instance(&mut reference, rate)?;
     let compared_chain = other
-        .prepare(RATE)
+        .prepare(rate)
         .map_err(|error| ItemError::Compared(Box::new(error)))?;
     let state_of = |plugin: &PluginRef| states.iter().find(|state| state.id() == plugin.id());
     let (our_state, their_state) = (state_of(session.plugin()), state_of(plugin));
@@ -91,8 +92,8 @@ pub(super) fn compare(
         "; from the state files given".to_owned()
     };
     let latencies = (reference.latency(), compared_chain.latency());
-    let frames = RATE as usize;
-    let input = tones(buses.0.channels(), RATE, frames);
+    let frames = rate as usize;
+    let input = tones(buses.0.channels(), rate, frames);
     let ours = render_input(&mut reference, &input, frames, instrument)?;
     let theirs = render_input(compared_chain, &input, frames, instrument).map_err(compared)?;
     let (largest, loudest) = (difference(&ours, &theirs), peak(&ours));

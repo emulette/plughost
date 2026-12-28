@@ -65,6 +65,9 @@ fn working_plugins_pass_every_item() {
             "plughost-test-synth.clap",
             &["state (project)", "state (preset)"],
         ),
+        // An effect without an audio input, and one that refuses to run offline.
+        ("plughost-test-generator.clap", &[]),
+        ("plughost-test-realtime-only.clap", &[]),
     ] {
         let (code, report) = report(bundle);
         assert_eq!(code, 0, "{bundle}: {report:#}");
@@ -82,6 +85,21 @@ fn working_plugins_pass_every_item() {
             };
             assert_eq!(item["status"], expected, "{bundle}, {name}: {report:#}");
         }
+    }
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_plugin_that_takes_only_some_rates_passes_at_those() {
+    // The plugin takes 88.2 and 96 kHz alone.
+    let (code, report) = report("plughost-test-rate-limit.clap");
+    assert_eq!(code, 0, "{report:#}");
+    let expected = [
+        "skipped", "skipped", "passed", "passed", "skipped", "skipped",
+    ];
+    assert_eq!(statuses(&report, "process"), expected, "{report:#}");
+    for item in ["latency", "state (project)"] {
+        assert_eq!(statuses(&report, item), ["passed"], "{item}: {report:#}");
     }
 }
 

@@ -99,6 +99,10 @@ pub const HOT_GAIN: f32 = 100.0;
 /// The pitch and level of the hum the `sleepwalk` variant's CLAP side adds, input or not.
 pub const HUM_PITCH: f64 = 50.0;
 pub const HUM_LEVEL: f32 = 1e-3;
+/// The level the `generator` variant's CLAP side delays in place of an input.
+pub const GENERATED_LEVEL: f32 = 0.25;
+/// The sample rates the `rate-limit` variant's CLAP side activates at, in Hz.
+pub const TAKEN_RATES: [f64; 2] = [88_200.0, 96_000.0];
 
 /// VST3 parameters: the output gain, the state type the last restored state was marked with
 /// (read-only; see [`STATE_TYPES`]), and the MIDI controller mapped to the gain (0: volume, 1:

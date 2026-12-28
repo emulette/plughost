@@ -28,6 +28,7 @@ use clack_extensions::params::{
     HostParams, ParamDisplayWriter, ParamInfo, ParamInfoFlags, ParamInfoWriter, ParamRescanFlags,
     PluginAudioProcessorParams, PluginMainThreadParams, PluginParams,
 };
+use clack_extensions::render::{PluginRender, PluginRenderImpl, RenderMode};
 use clack_extensions::state::{HostState, PluginState, PluginStateImpl};
 use clack_extensions::state_context::{
     PluginStateContext, PluginStateContextImpl, StateContextType,
@@ -117,6 +118,9 @@ impl Plugin for TestPlugin {
         }
         if variant() == Variant::ThreadPool {
             builder.register::<clack_extensions::thread_pool::PluginThreadPool>();
+        }
+        if variant() == Variant::RealtimeOnly {
+            builder.register::<PluginRender>();
         }
         if matches!(
             variant(),
@@ -466,9 +470,9 @@ impl<'a> PluginMainThread<'a, Shared> for MainThread<'a> {
 }
 
 impl PluginAudioPortsImpl for MainThread<'_> {
-    fn count(&self, _is_input: bool) -> u32 {
+    fn count(&self, is_input: bool) -> u32 {
         self.scan("audio_ports.count");
-        1
+        u32::from(!is_input || variant() != Variant::Generator)
     }
 
     fn get(&self, index: u32, is_input: bool, writer: &mut AudioPortInfoWriter) {
@@ -482,6 +486,19 @@ impl PluginAudioPortsImpl for MainThread<'_> {
                 port_type: Some(AudioPortType::STEREO),
                 in_place_pair: None,
             });
+        }
+    }
+}
+
+impl PluginRenderImpl for MainThread<'_> {
+    fn has_hard_realtime_requirement(&self) -> bool {
+        true
+    }
+
+    fn set(&self, mode: RenderMode) -> Result<(), PluginError> {
+        match mode {
+            RenderMode::Realtime => Ok(()),
+            RenderMode::Offline => Err(PluginError::Message("the test plugin runs in realtime")),
         }
     }
 }
@@ -1191,6 +1208,11 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
         }
         let restart_mode = shared.restart_mode.load(Ordering::Relaxed);
         let rate = config.sample_rate;
+        if variant() == Variant::RateLimit && !crate::TAKEN_RATES.contains(&rate) {
+            return Err(PluginError::Message(
+                "the test plugin refuses this sample rate",
+            ));
+        }
         let latency = if variant() == Variant::Lfo {
             0
         } else {
@@ -1433,6 +1455,11 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
                         }
                     }
                     ChannelPair::InputOnly(_) => {}
+                    ChannelPair::OutputOnly(buffer) if variant() == Variant::Generator => {
+                        for out in buffer.iter_mut() {
+                            *out = delay(crate::GENERATED_LEVEL);
+                        }
+                    }
                     ChannelPair::OutputOnly(buffer) => buffer.fill(0.0),
                 }
             }

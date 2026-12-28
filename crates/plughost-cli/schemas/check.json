@@ -88,7 +88,7 @@
           "type": "string"
         },
         "sample_rate": {
-          "description": "The rate it processed at, in Hz, on `process` items.",
+          "description": "The rate the item is for, in Hz, on `process` items.",
           "format": "double",
           "type": "number"
         },

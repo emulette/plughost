@@ -70,8 +70,12 @@ Runs each class of the target through its format's own API:
 
 `check` is a smoke test: it shows that a plugin loads, processes, keeps its state and opens its
 editor in plughost, not that it is correct. An item fails on a crash, a hang, or NaN or infinite
-output.
+output, and `state` also where no parameter edited comes back.
 
+- **process** is skipped at a rate the plugin refuses. The other items run at 48 kHz, or at the first
+  of the rates the plugin takes where it refuses 48 kHz, and fail where it takes none. Main buses
+  take the layout the plugin declares, or stereo where it declares none, and a main input or output
+  the plugin does not have is left out.
 - **editor** is skipped for a class without an editor, or without a display or an interactive
   desktop.
 - **state (project)** and **state (preset)** are skipped for a plugin that saves no state of that
@@ -104,6 +108,9 @@ A plugin without audio buses, as a MIDI effect may be, and a MIDI effect without
 with at most one output, as an Audio Unit MIDI processor (`aumi`) has to tell its sample rate by,
 plays middle C and is checked by the events it outputs, at the offsets it gives them: `process`
 reports them, and `state` and `state file` compare them where other plugins compare audio.
+
+Plugins are told that they render offline. A CLAP plugin that runs in realtime only is prepared for
+realtime instead, though its blocks still come faster than realtime; `process` says so.
 
 A warning, which `compare` gives, is a difference that correct builds may have: it is reported and
 does not fail the check. `--strict` counts warnings as failures in the exit code and `passed`; the

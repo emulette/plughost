@@ -2,14 +2,14 @@
 
 use plughost::FailureKind;
 
-use super::items::{Outcome, RATE};
+use super::items::Outcome;
 use super::session::{ItemError, Session};
 
 /// Times the editor opens and closes.
 const OPENINGS: usize = 5;
 
 pub(super) fn editor(session: &mut Session) -> Result<Outcome, ItemError> {
-    let chain = session.prepare(RATE)?;
+    let chain = session.prepare(session.rate())?;
     match chain.open_editor_without_focus(0) {
         Err(error)
             if matches!(

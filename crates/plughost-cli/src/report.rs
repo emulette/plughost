@@ -51,7 +51,7 @@ pub(crate) struct Item {
     /// The item's name, as the check's table of items names it. Names are values: a release
     /// that adds, removes or renames one says so in the changelog.
     pub name: &'static str,
-    /// The rate it processed at, in Hz, on `process` items.
+    /// The rate the item is for, in Hz, on `process` items.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(transform = crate::schema::never_null))]
     pub sample_rate: Option<f64>,
