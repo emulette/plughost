@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-28
+
 ### Changed
 
 - `plughost state` names the purpose when the plugin saves no state of it, as in "the plugin saves no duplicate state".
@@ -1013,7 +1015,8 @@ Upgrading from 0.3:
 First public release: offline VST3 and CLAP hosting on macOS (Apple Silicon) and Windows x64, and
 Audio Units on macOS, with each chain isolated in a helper process.
 
-[Unreleased]: https://github.com/emulette/plughost/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/emulette/plughost/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/emulette/plughost/releases/tag/v0.7.1
 [0.7.0]: https://github.com/emulette/plughost/releases/tag/v0.7.0
 [0.6.2]: https://github.com/emulette/plughost/releases/tag/v0.6.2
 [0.6.1]: https://github.com/emulette/plughost/releases/tag/v0.6.1

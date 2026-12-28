@@ -12,7 +12,7 @@ part of a plugin host and depends on no other crate of plughost.
 A thread takes the scheduling with `Realtime::enter` and has it until it drops the value. On Linux
 this can lower a limit of the whole process, under which the system ends a process whose realtime
 thread does not block in time: read the documentation of
-[`Realtime`](https://docs.rs/plughost-thread/0.7.0/plughost_thread/struct.Realtime.html) first.
+[`Realtime`](https://docs.rs/plughost-thread/0.7.1/plughost_thread/struct.Realtime.html) first.
 
 ```rust
 use std::time::Duration;
