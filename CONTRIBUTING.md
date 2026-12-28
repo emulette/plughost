@@ -23,7 +23,7 @@ and agree on the design before writing the code.
       libxcb-util-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev
   ```
 
-- Python 3.9 or newer, and on macOS and Linux `cargo-deny` 0.20.2.
+- Python 3.9 or newer, and on macOS `cargo-deny` 0.20.2.
 
 The asset scripts download a pinned VST3 SDK archive into `.vst3sdk/`, or use a complete SDK named
 by `VST3_SDK_DIR`. On Windows, a build of `plughost-for-asio`, which `--workspace` and
@@ -33,7 +33,8 @@ by `VST3_SDK_DIR`. On Windows, a build of `plughost-for-asio`, which `--workspac
 ## Checking a change
 
 The verify scripts build the test plugins and the helper, then run the tests, Clippy and rustdoc
-with every feature, and on macOS and Linux rustfmt and cargo-deny's license, ban and source checks.
+with every feature. The macOS script also runs rustfmt and cargo-deny's license, ban and source
+checks, which do not depend on the platform.
 
 ```sh
 scripts/verify-macos.sh                              # macOS

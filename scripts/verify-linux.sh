@@ -66,9 +66,7 @@ isolation=scanning_reports_classes_and_isolates_crashes_and_hangs
 rescan=rescans_use_the_cache_and_exclude_bundles_that_keep_failing
 run cargo test --workspace --all-features --locked -- --include-ignored --skip "$isolation" --skip "$rescan" "$@"
 run cargo test -p plughost --all-features --locked --test isolation -- --include-ignored --test-threads=1 --exact "$isolation" "$rescan"
-run cargo fmt --all -- --check
 run cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 export RUSTDOCFLAGS='-D warnings'
 run cargo doc --workspace --no-deps --all-features --locked
 unset RUSTDOCFLAGS
-run cargo deny --locked --all-features check licenses bans sources
