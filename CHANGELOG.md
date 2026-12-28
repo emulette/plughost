@@ -32,6 +32,13 @@ Upgrading from 0.6:
 - Rebuild the application and its helper together. The helper handshake distinguishes this wire revision even when two development builds use the same crate version.
 - Iterate over `Layout::ALL` or take a slice instead of naming its array length, which grows from 20 to 36.
 - Expect a fresh scan the first time the scanner opens an older cache: the scan cache's schema is 7.
+- Expect a preset to leave the project settings it does not hold as they are, since it now applies on top of the slot's project state rather than the plugin's defaults, where the plugin saves one: restore a project state of the defaults first to start from those.
+- Expect a CLAP plugin to open its closed editor in the helper's own window with `gui.request_show`, which was refused; a helper in remote mode still opens none.
+- Expect Audio Unit generators among the scan results as `PluginKind::Instrument`: leave out class IDs that begin with `6175676E` (`augn`) if you do not want them.
+- Turn `RenderSchedule::with_native_ramps` off for an exact point at each sample on Audio Units too: it now also hands over the ramps of their continuous parameters marked `CanRamp`, which the unit interpolates.
+- Compare `application` and `helper` of `Error::ProtocolVersion` with the wire revision they now end in, as in `0.7.0/2`.
+- Handle the chords and scales a VST3 plugin outputs, which arrive as `EventData::Chord` and `EventData::Scale` and no longer count in the diagnostic for output events with no portable form.
+- Expect `ParameterEvent::VoiceInfoChanged` from a CLAP slot and `ParameterEvent::ArticulationsChanged` from a VST3 slot beside the metadata, values and remote controls changes after the slot is prepared, reset or replaced.
 
 ### Added
 
