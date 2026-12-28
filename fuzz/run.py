@@ -15,6 +15,8 @@ TARGETS = {
     "shared_output": "crates/plughost-core/src/ipc/corpus/shared_output",
     "vstpreset": "crates/plughost-formats/src/corpus/vstpreset",
     "au_plist": "crates/plughost-formats/src/corpus/au_plist",
+    "state": "crates/plughost-core/src/state/corpus/state",
+    "midi": "crates/plughost/src/file/corpus/midi",
 }
 
 

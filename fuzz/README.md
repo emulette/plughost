@@ -22,6 +22,8 @@ positional arguments select individual targets, for example `moduleinfo shared_o
 | `binary_header` | Mach-O thin/fat and PE architecture inspection |
 | `cache` | Native scan-cache JSON, schema and architecture filtering |
 | `wav` | RIFF and RF64 WAV headers, `ds64` sizes and samples; a file read whole yields every frame its header gives |
+| `state` | Saved plugin states; an accepted state survives encode/decode |
+| `midi` | Standard MIDI and RMID files read into a song; its events and transports are in order and ones a chain takes |
 | `framing` | Actual IPC response decoding; fragmented and coalesced reads agree |
 | `shared_output` | Helper-written raw shared bytes, chain and slot output events; rejected events never change caller PCM |
 

@@ -72,8 +72,9 @@ impl Song {
     /// [`DEFAULT_TEMPO`] holds it at tick 0 unless the file sets a tempo there.
     pub(super) fn read(bytes: &[u8], rate: u32, tempo: u32) -> Result<Song, FileError> {
         // midly reads an SMPTE division's frame rate by negating its byte as an `i8`, which
-        // overflows for -128 and panics where overflow checks are on.
-        if division_byte(bytes) == Some(0x80) {
+        // overflows for -128 and panics where overflow checks are on. It reads every header
+        // chunk of the file, though it takes the first alone.
+        if division_bytes(bytes).any(|byte| byte == 0x80) {
             return Err(MidiProblem::FrameRate.into());
         }
         let smf = Smf::parse(bytes).map_err(|error| FileError::Midi(Box::new(error)))?;
@@ -189,31 +190,33 @@ impl Song {
     }
 }
 
-/// The first byte of the division in the header midly reads from `bytes`, found as midly finds
-/// it: in the first chunk of a Standard MIDI File, or in the first header chunk of an RMID file's
-/// data chunk. `None` where midly reads no division.
-fn division_byte(bytes: &[u8]) -> Option<u8> {
+/// The first byte of the division in each header chunk midly reads from `bytes`, found as midly
+/// finds them: in a Standard MIDI File, or in an RMID file's data chunk.
+fn division_bytes(bytes: &[u8]) -> impl Iterator<Item = u8> {
     let mut chunks = if bytes.starts_with(b"RIFF") {
-        let (_, riff) = riff_chunks(bytes).next()?;
-        let rmid = riff.strip_prefix(b"RMID")?;
-        riff_chunks(rmid).find(|(id, _)| *id == b"data")?.1
-    } else if bytes.starts_with(b"MThd") {
-        bytes
+        riff_chunks(bytes)
+            .next()
+            .and_then(|(_, riff)| riff.strip_prefix(b"RMID"))
+            .and_then(|rmid| riff_chunks(rmid).find(|(id, _)| *id == b"data"))
+            .map_or(&[][..], |(_, data)| data)
     } else {
-        return None;
+        bytes
     };
-    loop {
-        let (id, rest) = chunks.split_first_chunk::<4>()?;
-        let (length, rest) = rest.split_first_chunk::<4>()?;
-        let length = usize::try_from(u32::from_be_bytes(*length)).ok()?;
-        // A chunk that runs past the end holds the rest.
-        let (data, rest) = rest.split_at(length.min(rest.len()));
-        match id {
-            b"MThd" => return data.get(4..6).map(|division| division[0]),
-            b"MTrk" => return None,
-            _ => chunks = rest,
+    std::iter::from_fn(move || {
+        loop {
+            let (id, rest) = chunks.split_first_chunk::<4>()?;
+            let (length, rest) = rest.split_first_chunk::<4>()?;
+            let length = usize::try_from(u32::from_be_bytes(*length)).ok()?;
+            // A chunk that runs past the end holds the rest.
+            let (data, rest) = rest.split_at(length.min(rest.len()));
+            chunks = rest;
+            if id == b"MThd"
+                && let Some(division) = data.get(4..6)
+            {
+                return Some(division[0]);
+            }
         }
-    }
+    })
 }
 
 /// The chunks of a RIFF list, as midly reads them: an id, a little-endian length and its data,

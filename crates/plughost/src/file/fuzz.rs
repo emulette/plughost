@@ -1,8 +1,10 @@
-//! Entry point shared by the WAV corpus tests and coverage-guided fuzzing.
+//! Entry points shared by parser corpus tests and coverage-guided fuzzing.
 use std::io::Cursor;
 
 use super::BLOCK;
+use super::midi::{DEFAULT_TEMPO, Message, Song};
 use super::wav::Reader;
+use crate::{Event, EventData};
 
 /// Reads a RIFF or RF64 WAV file's header and every frame through the production reader, and
 /// returns the frames its header gives and the frames read; `None` for a file it refuses.
@@ -16,6 +18,35 @@ pub fn wav(bytes: &[u8]) -> Option<(u64, u64)> {
             frames => read += frames as u64,
         }
     }
+}
+
+/// Reads a Standard MIDI File into the song a chain plays; whether it is taken. The events of a
+/// song that is are in time order, within its length and valid, and its transports valid, from
+/// sample 0 on and in increasing sample order: what the render takes without a check.
+pub fn midi(bytes: &[u8]) -> bool {
+    let Ok(song) = Song::read(bytes, 48_000, DEFAULT_TEMPO) else {
+        return false;
+    };
+    assert_eq!(song.events.len(), song.tracks.len());
+    assert!(song.events.is_sorted_by_key(|(sample, _)| *sample));
+    assert!(
+        song.events
+            .last()
+            .is_none_or(|(sample, _)| *sample < song.frames)
+    );
+    for (_, message) in &song.events {
+        let data = match message {
+            Message::Midi(bytes) => EventData::Midi(*bytes),
+            Message::SysEx(bytes) => EventData::SysEx(bytes),
+        };
+        assert!(Event::new(0, data).is_valid());
+    }
+    assert_eq!(song.transport.first().map(|(sample, _)| *sample), Some(0));
+    assert!(song.transport.is_sorted_by(|(a, _), (b, _)| a < b));
+    for (_, transport) in &song.transport {
+        assert!(transport.validate().is_ok());
+    }
+    true
 }
 
 #[cfg(test)]
@@ -98,5 +129,20 @@ mod tests {
         ] {
             assert_eq!(wav(bytes), None);
         }
+    }
+
+    #[test]
+    fn corpus_midi_reads_songs_by_quarter_notes_or_frames_and_in_an_rmid_file() {
+        for bytes in [
+            &include_bytes!("corpus/midi/tracks.mid")[..],
+            include_bytes!("corpus/midi/smpte.mid"),
+            include_bytes!("corpus/midi/rmid.rmi"),
+        ] {
+            assert!(midi(bytes));
+        }
+        // The first header's division is one midly reads; the next header's is not.
+        assert!(!midi(include_bytes!(
+            "corpus/midi/second-header-minus-128-frames.mid"
+        )));
     }
 }

@@ -141,7 +141,7 @@ pub use scan::{
 #[doc(hidden)]
 pub mod fuzz {
     #[cfg(feature = "file")]
-    pub use crate::file::fuzz::wav;
+    pub use crate::file::fuzz::*;
     pub use crate::scan::fuzz::*;
 }
 
