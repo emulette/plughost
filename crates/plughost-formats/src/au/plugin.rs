@@ -85,8 +85,8 @@ pub(super) const EDIT_SETTLE: Duration = Duration::from_millis(100);
 /// How long a v2 unit must stay alive after a parameter listener notification. AudioToolbox sets
 /// up the bridge's delivery of it asynchronously and crashes if the unit is released first.
 const NOTIFY_SETTLE: Duration = Duration::from_millis(50);
-/// Tails reported this long or longer are treated as infinite: plugframe's glue reports an
-/// infinite tail as an hour.
+/// Tails reported this long or longer are treated as infinite: a unit that has no other way
+/// to say so reports an infinite tail as an hour.
 const MAX_TAIL_SECONDS: f64 = 3600.0;
 /// How long after this host notified a v2 unit's listeners of an edit the bridge stamps its
 /// report of it: some tens of microseconds, the delivery itself coming some 50 ms later.

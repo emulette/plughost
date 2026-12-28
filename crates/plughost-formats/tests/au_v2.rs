@@ -11,7 +11,7 @@
 //! Five more registrations of the unit differ in one way each: one lowers a maximum block size
 //! above `FRAME_LIMIT` to it, one has a second stereo output and fails to initialize while its
 //! outputs have different sample rates, one reports a tail of `HOUR_TAIL` seconds, the length
-//! plugframe's glue gives an infinite tail, one takes two or four output channels, lists
+//! some units give an infinite tail, one takes two or four output channels, lists
 //! stereo and quad as the layouts it supports, and refuses any other layout, keeping none, and
 //! one has no audio outputs. One more takes MIDI 2.0: it receives event lists, and sends them back
 //! through the event list output callback.
