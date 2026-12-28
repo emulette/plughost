@@ -18,6 +18,7 @@ const HEADER_BYTES: usize = 4096;
 /// recursively, without descending into bundles. Directories keep their order; paths within one are sorted.
 pub(super) fn find(directories: &[PathBuf], cancelled: &dyn Fn() -> bool) -> Vec<PathBuf> {
     let mut found = Vec::new();
+    let mut listed = HashSet::new();
     let mut visited = HashSet::new();
     for directory in directories {
         if cancelled() {
@@ -27,7 +28,7 @@ pub(super) fn find(directories: &[PathBuf], cancelled: &dyn Fn() -> bool) -> Vec
         walk(directory, 0, &mut in_directory, &mut visited, cancelled);
         in_directory.sort();
         for path in in_directory {
-            if !found.contains(&path) {
+            if listed.insert(path.clone()) {
                 found.push(path);
             }
         }

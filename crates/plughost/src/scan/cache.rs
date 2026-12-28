@@ -153,17 +153,26 @@ impl Writer {
         self.cache.bundles.get(path)
     }
 
-    /// Publishes a complete snapshot before completion is announced. On error the scanner must
-    /// stop using this writer.
+    /// As [`Self::update_all`] for one bundle's result.
     pub(super) fn update(&mut self, path: &Path, entry: Option<Entry>) -> io::Result<()> {
-        if self.entry(path) == entry.as_ref() {
-            return Ok(());
+        self.update_all(vec![(path.to_path_buf(), entry)])
+    }
+
+    /// Publishes a complete snapshot with every one of `results`, before the completion of any of
+    /// them is announced. On error the scanner must stop using this writer.
+    pub(super) fn update_all(&mut self, results: Vec<(PathBuf, Option<Entry>)>) -> io::Result<()> {
+        let mut changed = false;
+        for (path, entry) in results {
+            if self.entry(&path) == entry.as_ref() {
+                continue;
+            }
+            match entry {
+                Some(entry) => self.cache.bundles.insert(path, entry),
+                None => self.cache.bundles.remove(&path),
+            };
+            changed = true;
         }
-        match entry {
-            Some(entry) => self.cache.bundles.insert(path.to_path_buf(), entry),
-            None => self.cache.bundles.remove(path),
-        };
-        self.publish()
+        if changed { self.publish() } else { Ok(()) }
     }
 
     /// Replaces the snapshot on disk with this writer's cache.

@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+### Changed
+
+- A scan with several `Scanner::jobs` writes the results that finish together to its cache at once, which shortens scans of many bundles.
+
 ### Fixed
 
 - A MIDI file with a later header chunk whose division gives -128 frames a second is refused, where reading it panicked in builds with overflow checks.

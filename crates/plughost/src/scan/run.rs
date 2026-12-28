@@ -1,5 +1,8 @@
-//! Parallel native inspections share one serialized cache writer; callbacks run outside its lock.
+//! Parallel native inspections share one cache writer. The results that finish while a snapshot is
+//! being written go into the next one together, so that parallel inspections neither write one each
+//! nor keep the others from starting; callbacks run outside every lock.
 use std::io;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
@@ -11,10 +14,60 @@ use super::{
 use crate::errors::Error;
 
 struct State {
-    writer: Option<cache::Writer>,
     results: Vec<Option<BundleScan>>,
     audio_units: Option<ScanOutcome>,
     error: Option<io::Error>,
+    /// The cache entries of finished bundles that no snapshot has yet.
+    pending: Vec<(PathBuf, Option<cache::Entry>)>,
+    /// How many entries were ever pending.
+    finished: usize,
+}
+
+/// The scan's cache writer, whose lock is held as a snapshot is written. A worker takes the
+/// state's lock while it holds this one, and never the other way around.
+struct Snapshots {
+    writer: cache::Writer,
+    /// How many of the finished entries the last snapshot has.
+    published: usize,
+}
+
+/// Leaves a finished bundle's `entry` for the next snapshot and returns once one that has it is
+/// published: written here, with every other entry left by then, unless another worker's has it.
+/// False once a snapshot could not be written, which ends the scan with its error.
+fn publish(
+    snapshots: &Mutex<Snapshots>,
+    state: &Mutex<State>,
+    path: PathBuf,
+    entry: Option<cache::Entry>,
+) -> bool {
+    let state = || state.lock().unwrap_or_else(|e| e.into_inner());
+    let ticket = {
+        let mut state = state();
+        state.pending.push((path, entry));
+        state.finished += 1;
+        state.finished
+    };
+    let mut snapshots = snapshots.lock().unwrap_or_else(|e| e.into_inner());
+    if snapshots.published >= ticket {
+        return true;
+    }
+    let (entries, finished) = {
+        let mut state = state();
+        if state.error.is_some() {
+            return false;
+        }
+        (std::mem::take(&mut state.pending), state.finished)
+    };
+    match snapshots.writer.update_all(entries) {
+        Ok(()) => {
+            snapshots.published = finished;
+            true
+        }
+        Err(error) => {
+            state().error = Some(error);
+            false
+        }
+    }
 }
 
 impl Scanner {
@@ -46,11 +99,22 @@ impl Scanner {
         if let Some(writer) = &mut writer {
             writer.prune(&self.directories).map_err(Error::Cache)?;
         }
+        let cached: Vec<Option<cache::Entry>> = paths
+            .iter()
+            .map(|path| writer.as_ref()?.entry(path).cloned())
+            .collect();
+        let snapshots = writer.map(|writer| {
+            Mutex::new(Snapshots {
+                writer,
+                published: 0,
+            })
+        });
         let state = Mutex::new(State {
-            writer,
             results: vec![None; paths.len()],
             audio_units: None,
             error: None,
+            pending: Vec::new(),
+            finished: 0,
         });
         let next = AtomicUsize::new(0);
         let aborted = AtomicBool::new(false);
@@ -80,38 +144,26 @@ impl Scanner {
                             break;
                         };
                         let work = work.abort_on(&aborted);
-                        let cached = state
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .writer
-                            .as_ref()
-                            .and_then(|writer| writer.entry(path))
-                            .cloned();
                         let (scan, entry) =
-                            self.scan_bundle(path, cached.as_ref(), ScanMode::Native, &work);
+                            self.scan_bundle(path, cached[index].as_ref(), ScanMode::Native, &work);
+                        if let Some(snapshots) = &snapshots
+                            && !publish(snapshots, &state, path.clone(), entry)
                         {
-                            let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
-                            if state.error.is_some() {
-                                break;
-                            }
-                            let updated = match &mut state.writer {
-                                Some(writer) => writer.update(path, entry),
-                                None => Ok(()),
-                            };
-                            if let Err(error) = updated {
-                                state.error = Some(error);
-                                aborted.store(true, Ordering::Release);
-                                break;
-                            }
-                            state.results[index] = Some(scan.clone());
+                            aborted.store(true, Ordering::Release);
+                            break;
                         }
+                        state.lock().unwrap_or_else(|e| e.into_inner()).results[index] =
+                            Some(scan.clone());
                         events(&ScanEvent::BundleFinished(scan));
                     }
                 });
             }
         });
         let state = state.into_inner().unwrap_or_else(|e| e.into_inner());
-        let synced = state.writer.map_or(Ok(()), cache::Writer::finish);
+        let synced = snapshots.map_or(Ok(()), |snapshots| {
+            let snapshots = snapshots.into_inner().unwrap_or_else(|e| e.into_inner());
+            snapshots.writer.finish()
+        });
         if let Some(error) = state.error {
             return Err(Error::Cache(error));
         }
@@ -123,5 +175,48 @@ impl Scanner {
                 .audio_units
                 .unwrap_or_else(|| self.list_audio_units(control, events, None)),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn results_left_while_a_snapshot_is_written_are_published_together() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("cache.json");
+        let snapshots = Mutex::new(Snapshots {
+            writer: cache::Writer::open(&path).unwrap(),
+            published: 0,
+        });
+        let state = Mutex::new(State {
+            results: Vec::new(),
+            audio_units: None,
+            error: None,
+            pending: Vec::new(),
+            finished: 0,
+        });
+        thread::scope(|scope| {
+            // Held as a worker that writes a snapshot holds it.
+            let writing = snapshots.lock().unwrap();
+            for name in ["a.vst3", "b.vst3"] {
+                let (snapshots, state, path) = (&snapshots, &state, &path);
+                scope.spawn(move || {
+                    let entry = cache::Entry {
+                        fingerprint: Vec::new(),
+                        outcome: ScanOutcome::TimedOut,
+                        failures: 0,
+                    };
+                    assert!(publish(snapshots, state, name.into(), Some(entry)));
+                    // Whichever returns first finds the other's result published too.
+                    assert_eq!(cache::load(path).bundles.len(), 2);
+                });
+            }
+            while state.lock().unwrap().pending.len() < 2 {
+                thread::yield_now();
+            }
+            drop(writing);
+        });
     }
 }
