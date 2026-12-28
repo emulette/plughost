@@ -158,9 +158,17 @@ impl Host {
                     | Request::SetHostBypass { .. }
                     | Request::Reset
             );
+        // The tick these begin with published the remote editors, and what follows it only reads.
+        #[cfg(target_os = "macos")]
+        let published = matches!(
+            &request,
+            Request::Changes | Request::EditorOpen { .. } | Request::EditorWindow { .. }
+        );
         let response = self.dispatch(request);
         #[cfg(target_os = "macos")]
-        self.publish_remote();
+        if !published {
+            self.publish_remote();
+        }
         self.collect_parameter_events();
         if refresh_timing && matches!(response, Response::Done) {
             let timing = self.timing();

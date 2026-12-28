@@ -513,6 +513,7 @@ impl Target {
                 };
                 // The helper never activates, so nothing raises the window a click lands on.
                 editor::raise(&window);
+                watch::reordered();
                 // One button is held at a time: the one held before goes up first.
                 if let Some((held, button, last)) = PRESSED.take() {
                     post(&held, up(button), last, 1, flags, Posted::Mouse);

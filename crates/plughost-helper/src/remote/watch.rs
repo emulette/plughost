@@ -2,7 +2,9 @@
 //! also fire inside dialogs', menus' and panels' loops, compares the shown editor's windows, the
 //! nesting depth and the region's display with what it last told, and tells the menus whose
 //! windows showed. The host records its remote
-//! editors after each request and tick, and the editors that went are told closed.
+//! editors after each request and tick, and the editors that went are told closed; the windows are
+//! then compared only if something the process itself can tell of them changed, since listing them
+//! front to back asks the window server.
 
 use std::cell::{OnceCell, RefCell};
 use std::sync::OnceLock;
@@ -11,11 +13,14 @@ use std::time::{Duration, Instant};
 
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSApplication, NSWindow};
+use objc2_app_kit::{NSApplication, NSWindow, NSWindowStyleMask};
 use objc2_core_foundation::{
     CFAbsoluteTimeGetCurrent, CFRetained, CFRunLoop, CFRunLoopTimer, kCFRunLoopCommonModes,
 };
-use plughost_core::remote::{EDITOR_INSET, EditorId, Notice, Point, Region, Window, WindowKind};
+use objc2_foundation::{NSArray, NSPoint, NSRect};
+use plughost_core::remote::{
+    EDITOR_INSET, EditorId, Notice, Point, Rect, Region, Window, WindowKind,
+};
 
 use super::session;
 use crate::editor;
@@ -47,6 +52,65 @@ struct Watch {
     placed: Vec<u64>,
     /// Windows already brought to the front once they opened.
     fronted: Vec<u64>,
+    /// What the last comparison of the shown editor's windows began from.
+    seen: Option<Seen>,
+    /// The next tick or request compares the windows even if `seen` still holds: the window server
+    /// may not list yet what the process already says of them, or their order alone changed.
+    unsettled: bool,
+}
+
+/// All that what the session is told of the shown editor's windows depends on, but for their
+/// order, as the process has it without asking the window server.
+#[derive(PartialEq)]
+struct Seen {
+    id: EditorId,
+    region: Region,
+    /// Where the region's corner is on AppKit's screen, and its display around it: neither while
+    /// the display is gone.
+    origin: Option<NSPoint>,
+    display: Option<Rect>,
+    /// The numbers of the other editors' windows.
+    others: Vec<isize>,
+    windows: Vec<SeenWindow>,
+}
+
+#[derive(PartialEq)]
+struct SeenWindow {
+    number: isize,
+    visible: bool,
+    frame: NSRect,
+    level: isize,
+    style: NSWindowStyleMask,
+}
+
+impl Seen {
+    fn new(shown: &Shown, others: &[Retained<NSWindow>], windows: &NSArray<NSWindow>) -> Seen {
+        Seen {
+            id: shown.id,
+            region: shown.region,
+            origin: editor::screen_point(&shown.region, Point::new(0.0, 0.0)),
+            display: editor::display_in_region(&shown.region),
+            others: others.iter().map(|window| window.windowNumber()).collect(),
+            windows: windows
+                .iter()
+                .map(|window| SeenWindow {
+                    number: window.windowNumber(),
+                    visible: window.isVisible(),
+                    frame: window.frame(),
+                    level: window.level(),
+                    style: window.styleMask(),
+                })
+                .collect(),
+        }
+    }
+
+    /// How many windows the window server lists once it shows what the process says is visible.
+    fn visible(&self) -> usize {
+        self.windows
+            .iter()
+            .filter(|window| window.visible && !self.others.contains(&window.number))
+            .count()
+    }
 }
 
 thread_local! {
@@ -125,7 +189,37 @@ pub(crate) fn update(
     for slot in closed {
         super::panel::give_up(Some(slot));
     }
-    check();
+    if changed() {
+        check();
+    }
+}
+
+/// Has the next tick or request compare the windows: the helper changed their order, which the
+/// process cannot tell without asking the window server.
+pub(crate) fn reordered() {
+    WATCH.with_borrow_mut(|watch| watch.unsettled = true);
+}
+
+/// Whether a tick or a request has something to compare: anything but the windows' order changed
+/// since the last comparison, or that one was not the last word. An order that the plugin alone
+/// changes waits for the timer.
+fn changed() -> bool {
+    let Some(windows) = application_windows() else {
+        return true;
+    };
+    keep_shown(&windows);
+    if super::menu::tracking() {
+        return true;
+    }
+    let depth = crate::events::nested_depth();
+    WATCH.with_borrow(|watch| {
+        let Some(shown) = &watch.shown else {
+            return true;
+        };
+        watch.unsettled
+            || watch.told_depth != Some(depth)
+            || watch.seen.as_ref() != Some(&Seen::new(shown, &watch.others, &windows))
+    })
 }
 
 /// The shown remote editor as input sees it.
@@ -175,7 +269,10 @@ pub(crate) fn tell_all() {
 }
 
 fn check() {
-    keep_shown();
+    let windows = application_windows();
+    if let Some(windows) = &windows {
+        keep_shown(windows);
+    }
     super::menu::expire();
     let depth = crate::events::nested_depth();
     WATCH.with_borrow_mut(|watch| {
@@ -185,10 +282,19 @@ fn check() {
                 session::notify(Notice::DisplayLost);
             }
             watch.told_lost = lost;
+            let seen = windows
+                .as_ref()
+                .map(|windows| Seen::new(shown, &watch.others, windows));
             let mut windows =
                 editor::remote_window_list(&shown.window, &shown.region, &watch.others);
             let placed = place_strays(&windows, &shown.region, &mut watch.placed);
-            if front_new(&windows, &mut watch.fronted) || placed {
+            let arranged = front_new(&windows, &mut watch.fronted) || placed;
+            watch.unsettled = arranged
+                || seen
+                    .as_ref()
+                    .is_none_or(|seen| seen.visible() != windows.len());
+            watch.seen = seen;
+            if arranged {
                 windows = editor::remote_window_list(&shown.window, &shown.region, &watch.others);
             }
             super::menu::tell_opened(&windows);
@@ -206,14 +312,16 @@ fn check() {
     });
 }
 
+/// The helper's windows, shown or not.
+fn application_windows() -> Option<Retained<NSArray<NSWindow>>> {
+    MainThreadMarker::new().map(|mtm| NSApplication::sharedApplication(mtm).windows())
+}
+
 /// Has the helper's windows that hide while their application is inactive, as a utility panel
 /// does (iZotope's preset browser), show: the helper never activates, so the window server would
 /// keep them hidden while AppKit reports them visible.
-fn keep_shown() {
-    let Some(mtm) = MainThreadMarker::new() else {
-        return;
-    };
-    for window in NSApplication::sharedApplication(mtm).windows().iter() {
+fn keep_shown(windows: &NSArray<NSWindow>) {
+    for window in windows {
         if window.hidesOnDeactivate() {
             window.setHidesOnDeactivate(false);
         }
@@ -241,12 +349,7 @@ fn front_new(windows: &[Window], fronted: &mut Vec<u64>) -> bool {
 /// Where a window moved into the region goes: beside the editor where it fits, to its right, then
 /// below it, else over the editor, each window moved before pushing it one step further down and
 /// to the right.
-fn spot(
-    editor: &plughost_core::remote::Rect,
-    window: &Window,
-    region: &Region,
-    before: usize,
-) -> Point {
+fn spot(editor: &Rect, window: &Window, region: &Region, before: usize) -> Point {
     let step = CASCADE * before as f64;
     let fits = |x: f64, y: f64| {
         x + step + window.frame.width <= region.rect.width
@@ -279,7 +382,7 @@ fn place_strays(windows: &[Window], region: &Region, placed: &mut Vec<u64>) -> b
     placed.retain(|id| windows.iter().any(|window| window.id == *id));
     let mut moved = false;
     for window in windows {
-        let center = plughost_core::remote::Rect::new(
+        let center = Rect::new(
             window.frame.x + window.frame.width / 2.0,
             window.frame.y + window.frame.height / 2.0,
             0.0,
@@ -303,8 +406,6 @@ fn place_strays(windows: &[Window], region: &Region, placed: &mut Vec<u64>) -> b
 
 #[cfg(test)]
 mod tests {
-    use plughost_core::remote::Rect;
-
     use super::*;
 
     fn dialog(width: f64, height: f64) -> Window {
