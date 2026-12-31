@@ -37,6 +37,13 @@ impl MidiMessage {
         (!bytes.is_empty()).then_some(message)
     }
 
+    /// The messages that `bytes`, as the system gives them at once, are: one, or the control changes
+    /// that an event of the ALSA sequencer for a parameter (RPN, NRPN) or a 14-bit controller stands
+    /// for, each with its status byte.
+    fn all(arrival: Instant, bytes: &[u8]) -> impl Iterator<Item = MidiMessage> {
+        (bytes.chunks(3)).filter_map(move |bytes| MidiMessage::new(arrival, bytes))
+    }
+
     /// When the message arrived, read from [`Instant::now`] as the system delivered it.
     #[must_use]
     pub fn arrival(&self) -> Instant {
@@ -196,8 +203,8 @@ fn connect(
             port,
             CLIENT,
             |_, bytes, writer: &mut Writer<MidiMessage>| {
-                // System exclusive messages, the only longer ones, are ignored above.
-                if let Some(message) = MidiMessage::new(Instant::now(), bytes) {
+                // System exclusive messages are ignored above.
+                for message in MidiMessage::all(Instant::now(), bytes) {
                     writer.push(message);
                 }
             },
@@ -277,6 +284,24 @@ mod tests {
         assert_eq!(MidiMessage::new(now, &[0xF8]).unwrap().bytes(), [0xF8]);
         assert_eq!(MidiMessage::new(now, &[]), None);
         assert_eq!(MidiMessage::new(now, &[0xF0, 1, 2, 0xF7]), None);
+    }
+
+    #[test]
+    fn the_control_changes_of_one_event_come_one_by_one() {
+        let all = |bytes: &[u8]| -> Vec<Vec<u8>> {
+            let messages = MidiMessage::all(Instant::now(), bytes);
+            messages.map(|message| message.bytes().to_vec()).collect()
+        };
+        // What alsa-lib makes of a non-registered parameter and of a 14-bit controller.
+        assert_eq!(
+            all(&[0xB2, 99, 1, 0xB2, 98, 2, 0xB2, 6, 3, 0xB2, 38, 4]),
+            [[0xB2, 99, 1], [0xB2, 98, 2], [0xB2, 6, 3], [0xB2, 38, 4]]
+        );
+        assert_eq!(
+            all(&[0xB2, 1, 5, 0xB2, 33, 6]),
+            [[0xB2, 1, 5], [0xB2, 33, 6]]
+        );
+        assert_eq!(all(&[0xC2, 5]), [[0xC2, 5]]);
     }
 
     #[test]
