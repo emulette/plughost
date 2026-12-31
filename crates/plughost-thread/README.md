@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/crates/l/plughost-thread.svg)](https://github.com/emulette/plughost#license)
 
 Realtime scheduling for a thread that processes audio, on macOS (the time-constraint policy),
-Windows (the MMCSS "Pro Audio" task) and Linux (`SCHED_FIFO`, directly or through rtkit).
+Windows (the MMCSS "Pro Audio" task) and Linux (`SCHED_FIFO`, or through rtkit the policy it gives).
 [plughost](https://crates.io/crates/plughost)'s helper runs its realtime worker with it. It has no
 part of a plugin host and depends on no other crate of plughost.
 

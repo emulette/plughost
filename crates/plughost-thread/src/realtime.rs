@@ -24,11 +24,12 @@ use windows::Schedule;
 ///   had before.
 /// - **Windows:** the MMCSS "Pro Audio" task, which the thread leaves on drop. The period is not
 ///   used.
-/// - **Linux:** `SCHED_FIFO` at priority 83, or the highest the system allows below it: directly
-///   where `RLIMIT_RTPRIO` allows a realtime priority, otherwise through rtkit, the system service
-///   that desktop systems have for it. The period is not used. On drop the thread gets back the
-///   policy it had. Threads and processes that it starts begin at the default policy, also after
-///   the drop, as `SCHED_RESET_ON_FORK` stays set.
+/// - **Linux:** a realtime policy at priority 83, or the highest the system allows below it:
+///   `SCHED_FIFO` where `RLIMIT_RTPRIO` allows a realtime priority, otherwise the policy that rtkit
+///   gives, the system service that desktop systems have for it, which is `SCHED_RR` unless it was
+///   set to another. The period is not used. On drop the thread gets back the policy it had.
+///   Threads and processes that it starts begin at the default policy, also after the drop, as
+///   `SCHED_RESET_ON_FORK` stays set.
 ///
 /// # The limit rtkit sets on the process
 ///
