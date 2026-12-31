@@ -552,7 +552,8 @@ impl HostGuiImpl for Shared {
 pub(super) struct Timer {
     pub id: TimerId,
     pub period: Duration,
-    pub due: Instant,
+    /// `None` for a period too long to fall due.
+    pub due: Option<Instant>,
 }
 
 pub(super) struct MainThread<'a> {
@@ -672,7 +673,7 @@ impl HostTimerImpl for MainThread<'_> {
         self.timers.borrow_mut().push(Timer {
             id,
             period,
-            due: Instant::now() + period,
+            due: Instant::now().checked_add(period),
         });
         Ok(id)
     }

@@ -21,6 +21,7 @@ use vst3::Steinberg::{kInvalidArgument, kResultFalse, kResultTrue, tresult};
 
 use super::editor::PlugFrame;
 use super::host::HostApplication;
+use crate::timers::next_due;
 
 thread_local! {
     /// The run loops of the libraries this thread loaded, by their handles, which are the same
@@ -88,8 +89,7 @@ impl RunLoop {
 
     /// Calls the handlers whose descriptor is readable and the timers due at `now`, each without
     /// the registrations locked, so a handler may register and unregister. A timer falls due
-    /// again a period after `now`, as in the SDK's own host. A handler unregistered by one called
-    /// before it is not called.
+    /// again as [`next_due`] has it. A handler unregistered by one called before it is not called.
     pub(crate) fn serve(&self, now: Instant) {
         for (fd, readable) in self.readable() {
             let handler = self
@@ -108,10 +108,10 @@ impl RunLoop {
             registered
                 .timers
                 .iter_mut()
-                .filter(|timer| timer.due.is_some_and(|due| due <= now))
-                .map(|timer| {
-                    timer.due = now.checked_add(timer.period);
-                    timer.id
+                .filter_map(|timer| {
+                    let due = timer.due.filter(|due| *due <= now)?;
+                    timer.due = next_due(due, timer.period, now);
+                    Some(timer.id)
                 })
                 .collect()
         };
@@ -127,6 +127,19 @@ impl RunLoop {
                 unsafe { handler.onTimer() };
             }
         }
+    }
+
+    /// Adds the registered descriptors to `descriptors`, each with the `poll` events its handlers
+    /// wait for, and returns when the next timer falls due.
+    pub(crate) fn wakes(&self, descriptors: &mut Vec<(FileDescriptor, i16)>) -> Option<Instant> {
+        let registered = self.registered();
+        descriptors.extend(
+            registered
+                .handlers
+                .iter()
+                .map(|&(fd, _)| (fd, libc::POLLIN)),
+        );
+        registered.timers.iter().filter_map(|timer| timer.due).min()
     }
 
     /// The registered descriptors that are readable now, or closed by their other end, each with

@@ -738,6 +738,18 @@ pub trait HostedPlugin: sealed::Sealed {
     /// Serves requests the plugin made of the owning thread (callbacks, timers). Call it
     /// regularly from that thread's event loop.
     fn idle(&mut self) {}
+    /// What a thread waiting between two calls of [`idle`](Self::idle) wakes for on Linux: adds
+    /// to `descriptors` those the plugin has the thread wait on, each with its `poll` events, and
+    /// returns when the plugin's next timer falls due. What the plugin asks for otherwise wakes no
+    /// thread, so the regular calls go on.
+    #[cfg(target_os = "linux")]
+    fn idle_wakes(
+        &mut self,
+        descriptors: &mut Vec<(std::os::fd::RawFd, i16)>,
+    ) -> Option<std::time::Instant> {
+        let _ = descriptors;
+        None
+    }
 }
 
 /// Processes a plugin from a processing thread. It is sealed: the format processors of this crate

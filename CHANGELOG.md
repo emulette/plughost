@@ -9,10 +9,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Changed
 
+- On Linux, the timers and file descriptors that plugins register are served as they fall due or have something, not every 10 ms.
 - On Linux, a helper that crashes leaves no core dump, so that the crash is reported at once and not as a timeout: set `PLUGHOST_CORE_DUMPS=1` in its environment to get one.
 
 ### Fixed
 
+- The timers of CLAP plugins and, on Linux, of VST3 plugins keep their pace when they are called late, where one of 16 ms was called every 20 ms.
 - On Windows, the CLAP editor of a plugin that sizes itself as it attaches, as those built with baseview do, fills its window on a scaled display, where it drew in a part of it.
 - A CLAP editor may ask for its size while it attaches, where the request was refused.
 - On Linux, the editors of a VST3 plugin built with VSTGUI keep running when another slot with the plugin is removed or the plugin is loaded again, where they froze or their helper crashed.

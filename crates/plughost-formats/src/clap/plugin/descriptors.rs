@@ -35,20 +35,24 @@ fn flags(ready: i16, waited: FdFlags) -> FdFlags {
 }
 
 impl Plugin {
+    /// The descriptors the plugin registered, each with the `poll` events it waits for.
+    pub(super) fn watched_descriptors(&mut self) -> Vec<(RawFd, i16)> {
+        self.instance.access_handler(|main| {
+            main.descriptors
+                .borrow()
+                .iter()
+                .map(|&(fd, waited)| (fd, events(waited)))
+                .collect()
+        })
+    }
+
     /// Calls the plugin for each descriptor that has what it waits for. One an earlier call
     /// unregistered is passed over.
     pub(super) fn serve_descriptors(&mut self) {
         let Some(posix_fd) = self.shared().extensions().posix_fd else {
             return;
         };
-        let watched: Vec<(RawFd, i16)> = self.instance.access_handler(|main| {
-            main.descriptors
-                .borrow()
-                .iter()
-                .map(|&(fd, waited)| (fd, events(waited)))
-                .collect()
-        });
-        for (fd, ready) in crate::descriptors::ready(watched) {
+        for (fd, ready) in crate::descriptors::ready(self.watched_descriptors()) {
             let waited = self.instance.access_handler(|main| {
                 main.descriptors
                     .borrow()

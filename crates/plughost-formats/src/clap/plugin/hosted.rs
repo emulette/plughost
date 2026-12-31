@@ -675,10 +675,10 @@ impl HostedPlugin for Plugin {
                 let mut timers = main.timers.borrow_mut();
                 timers
                     .iter_mut()
-                    .filter(|t| t.due <= now)
-                    .map(|t| {
-                        t.due = now + t.period;
-                        t.id
+                    .filter_map(|t| {
+                        let due = t.due.filter(|due| *due <= now)?;
+                        t.due = crate::timers::next_due(due, t.period, now);
+                        Some(t.id)
                     })
                     .collect()
             });
@@ -723,6 +723,24 @@ impl HostedPlugin for Plugin {
                 let _ = gui.set_size(&self.instance.plugin_handle(), GuiSize { width, height });
             }
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn idle_wakes(&mut self, descriptors: &mut Vec<(std::os::fd::RawFd, i16)>) -> Option<Instant> {
+        // `idle` serves neither without the plugin's side of the extension.
+        let (timer, posix_fd) = {
+            let extensions = self.shared().extensions();
+            (extensions.timer.is_some(), extensions.posix_fd.is_some())
+        };
+        if posix_fd {
+            descriptors.extend(self.watched_descriptors());
+        }
+        timer
+            .then(|| {
+                self.instance
+                    .access_handler(|main| main.timers.borrow().iter().filter_map(|t| t.due).min())
+            })
+            .flatten()
     }
 }
 

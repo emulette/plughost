@@ -704,6 +704,22 @@ impl Host {
         self.publish_remote();
     }
 
+    /// What wakes the main thread for the next [`Host::tick`]: adds the plugins' and the editor
+    /// windows' descriptors to `descriptors`, each with its `poll` events, and returns when the
+    /// plugins' next timer falls due.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn idle_wakes(
+        &mut self,
+        descriptors: &mut Vec<(std::os::fd::RawFd, i16)>,
+    ) -> Option<std::time::Instant> {
+        let windows = self.editors.iter().flatten();
+        descriptors.extend(windows.map(|window| (window.descriptor(), libc::POLLIN)));
+        self.slots
+            .iter_mut()
+            .filter_map(|plugin| plugin.idle_wakes(descriptors))
+            .min()
+    }
+
     /// Serves the plugins' main-thread requests and drains their parameter events. A reported
     /// metadata change refreshes the processing thread's copy (see [`Pipeline::parameters`]).
     fn collect_parameter_events(&mut self) {

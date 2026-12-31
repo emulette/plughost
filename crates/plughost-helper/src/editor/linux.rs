@@ -3,6 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
+use std::os::fd::{AsRawFd, RawFd};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -417,6 +418,11 @@ impl EditorWindow {
     /// The X11 window, or `None` while the plugin draws in a window of its own.
     pub(crate) fn id(&self) -> Option<u64> {
         (!self.floating).then(|| u64::from(self.state.window))
+    }
+
+    /// The window's connection, which is readable when the display server tells it something.
+    pub(crate) fn descriptor(&self) -> RawFd {
+        self.state.connection.stream().as_raw_fd()
     }
 
     pub(crate) fn set_region(&mut self, _region: Region) {}

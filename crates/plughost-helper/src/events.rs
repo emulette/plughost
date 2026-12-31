@@ -398,15 +398,69 @@ mod platform {
 
 #[cfg(target_os = "linux")]
 mod platform {
+    use std::os::fd::{BorrowedFd, OwnedFd, RawFd};
+    use std::sync::OnceLock;
+    use std::time::Duration;
+
+    use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
+
+    /// Readable from [`wake`] until the next [`wait`] returns.
+    static WAKER: OnceLock<OwnedFd> = OnceLock::new();
+
     pub(crate) struct Runtime;
 
     pub(crate) fn init(_host: bool) -> std::io::Result<Runtime> {
+        let waker = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?;
+        WAKER.get_or_init(|| waker);
         Ok(Runtime)
     }
 
     pub(crate) fn activate() {}
 
-    pub(crate) fn wake() {}
+    /// Ends the current or the next [`wait`].
+    pub(crate) fn wake() {
+        if let Some(waker) = WAKER.get() {
+            let _ = rustix::io::write(waker, &1u64.to_ne_bytes());
+        }
+    }
+
+    /// Waits until [`wake`] was called, one of `descriptors` has one of the `poll` events it is
+    /// given with, or `timeout` has passed; whether it was not [`wake`] that ended the wait.
+    pub(crate) fn wait(descriptors: &[(RawFd, i16)], timeout: Duration) -> bool {
+        let Some(waker) = WAKER.get() else {
+            return true;
+        };
+        const UNASKED: PollFlags = PollFlags::HUP.union(PollFlags::ERR).union(PollFlags::NVAL);
+        let deadline = std::time::Instant::now() + timeout;
+        let mut waited = vec![PollFd::new(waker, PollFlags::IN)];
+        waited.extend(descriptors.iter().map(|&(fd, events)| {
+            // SAFETY: a plugin's descriptor stays open while it is registered, and `poll` only
+            // reports one that is not.
+            let fd = unsafe { BorrowedFd::borrow_raw(fd) };
+            PollFd::from_borrowed_fd(fd, PollFlags::from_bits_retain(events as u16))
+        }));
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let Ok(left) = Timespec::try_from(left) else {
+                return true;
+            };
+            match poll(&mut waited, Some(&left)) {
+                Ok(0) => return true,
+                Ok(_) => {}
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(_) => return true,
+            }
+            if waited[0].revents().contains(PollFlags::IN) {
+                let _ = rustix::io::read(waker, &mut [0; 8]);
+                return false;
+            }
+            if waited.iter().any(|fd| !UNASKED.contains(fd.revents())) {
+                return true;
+            }
+            // One whose other end closed, or that is closed itself, has events forever.
+            waited.retain(|fd| fd.revents().is_empty());
+        }
+    }
 
     pub(crate) fn with_pool<R>(work: impl FnOnce() -> R) -> R {
         work()
@@ -418,6 +472,8 @@ mod platform {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) use platform::wait;
 pub(crate) use platform::{activate, init, pump, wake, with_pool};
 #[cfg(target_os = "macos")]
 pub(crate) use platform::{handling, in_wait, interactive, nested_depth, remember_front, wait};
@@ -550,5 +606,35 @@ mod tests {
         sender.join().unwrap();
         // SAFETY: this thread created the window.
         unsafe { DestroyWindow(window) };
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    use std::time::{Duration, Instant};
+
+    use super::{init, wait, wake};
+
+    #[test]
+    fn a_wait_ends_with_a_wake_or_a_descriptor_but_not_with_one_whose_other_end_closed() {
+        const TIMEOUT: Duration = Duration::from_secs(60);
+        const SHORT: Duration = Duration::from_millis(20);
+        init(true).unwrap();
+        wake();
+        assert!(!wait(&[], TIMEOUT));
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        let watched = [(reader.as_raw_fd(), libc::POLLIN)];
+        writer.write_all(&[0]).unwrap();
+        let started = Instant::now();
+        assert!(wait(&watched, TIMEOUT));
+        assert!(started.elapsed() < TIMEOUT);
+        // Not one of the events it waits for, but one there is as long as the pipe.
+        let (closed, writer) = std::io::pipe().unwrap();
+        drop(writer);
+        let started = Instant::now();
+        assert!(wait(&[(closed.as_raw_fd(), libc::POLLIN)], SHORT));
+        assert!(started.elapsed() >= SHORT);
     }
 }

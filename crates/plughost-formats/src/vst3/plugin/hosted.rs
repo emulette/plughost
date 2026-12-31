@@ -751,6 +751,14 @@ impl HostedPlugin for Plugin {
         }
         self.refresh_note_expressions();
     }
+
+    #[cfg(target_os = "linux")]
+    fn idle_wakes(
+        &mut self,
+        descriptors: &mut Vec<(std::os::fd::RawFd, i16)>,
+    ) -> Option<std::time::Instant> {
+        self._module.run_loop().wakes(descriptors)
+    }
 }
 
 fn count_support(count: i32) -> Support {

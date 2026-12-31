@@ -37,6 +37,11 @@ use crate::errors::CONNECT;
 /// How often the main thread services OS events, including while requests keep arriving.
 const EVENT_INTERVAL: Duration = Duration::from_millis(10);
 
+/// The least time between two services of OS events on Linux, whatever wakes the main thread: a
+/// plugin may leave a descriptor readable that it has the helper wait on.
+#[cfg(target_os = "linux")]
+const EVENT_GAP: Duration = Duration::from_millis(1);
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Scan,
@@ -260,6 +265,8 @@ fn serve(mode: Mode, name: &std::ffi::OsStr, token: u64) -> io::Result<()> {
     });
 
     let mut next_tick = Instant::now() + EVENT_INTERVAL;
+    #[cfg(target_os = "linux")]
+    let mut gap_ends = Instant::now();
     loop {
         if Instant::now() >= next_tick {
             events::with_pool(|| {
@@ -269,13 +276,37 @@ fn serve(mode: Mode, name: &std::ffi::OsStr, token: u64) -> io::Result<()> {
                 }
             });
             next_tick = Instant::now() + EVENT_INTERVAL;
+            #[cfg(target_os = "linux")]
+            {
+                gap_ends = Instant::now() + EVENT_GAP;
+            }
         }
         // macOS waits on the main run loop, which the reader wakes, so run loop sources, timers
         // and the main queue run while the helper waits.
-        #[cfg(target_os = "macos")]
+        // Linux waits on what the plugins wait on: their descriptors, their timers and the
+        // editor windows' connections, besides the reader's wake.
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         let request = match incoming.try_recv() {
             Ok(Request::Shutdown) | Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
             Ok(request) => request,
+            #[cfg(target_os = "linux")]
+            Err(mpsc::TryRecvError::Empty) => {
+                let now = Instant::now();
+                if now < gap_ends {
+                    events::wait(&[], gap_ends - now);
+                    continue;
+                }
+                let mut descriptors = Vec::new();
+                let due = host
+                    .as_mut()
+                    .and_then(|host| host.idle_wakes(&mut descriptors))
+                    .map_or(next_tick, |due| due.min(next_tick));
+                if events::wait(&descriptors, due.saturating_duration_since(now)) {
+                    next_tick = Instant::now();
+                }
+                continue;
+            }
+            #[cfg(target_os = "macos")]
             Err(mpsc::TryRecvError::Empty) => {
                 events::with_pool(|| {
                     events::wait(next_tick.saturating_duration_since(Instant::now()));
@@ -283,7 +314,7 @@ fn serve(mode: Mode, name: &std::ffi::OsStr, token: u64) -> io::Result<()> {
                 continue;
             }
         };
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "windows")]
         let request =
             match incoming.recv_timeout(next_tick.saturating_duration_since(Instant::now())) {
                 Ok(Request::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
