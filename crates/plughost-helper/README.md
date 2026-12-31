@@ -51,4 +51,7 @@ between blocks. The main thread makes every other plugin call, runs the editors,
 event loop between requests, since plugins' dialogs, timers, and editors depend on it. Both
 threads record the slot they are calling in the application's activity mapping.
 
+On Linux a helper that crashes leaves no core dump, whose writing would delay the application's
+notice of the crash. Set `PLUGHOST_CORE_DUMPS=1` in the helper's environment to get one.
+
 Licensed under either the Apache License, Version 2.0 or the MIT license, at your option.

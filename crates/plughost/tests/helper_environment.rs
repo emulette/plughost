@@ -59,3 +59,33 @@ fn scan_and_chain_helpers_take_the_environment_given() {
     assert_eq!(loads(home.path()), 3, "{format:?} recovered chain");
     drop((chain, recovered));
 }
+
+/// The soft limit of the core dumps of the process `pid`.
+#[cfg(target_os = "linux")]
+fn core_limit(pid: u32) -> String {
+    let limits = std::fs::read_to_string(format!("/proc/{pid}/limits")).unwrap();
+    let line = limits
+        .lines()
+        .find_map(|line| line.strip_prefix("Max core file size"))
+        .unwrap();
+    line.split_whitespace().next().unwrap().to_owned()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs helper and the delay fixtures (.sh build scripts)"]
+fn a_helper_skips_its_core_dump_unless_the_environment_asks_for_it() {
+    let mut options = SpawnOptions::default();
+    let limit = |options: &SpawnOptions| {
+        let slot = ChainSlot::new(delay_variant(PluginFormat::Clap, "support-folder"));
+        let chain = Chain::spawn(&helper(), &[slot], options).unwrap();
+        core_limit(chain.helper_monitor().process_id())
+    };
+    let home = tempfile::tempdir().unwrap();
+    options.environment = environment(home.path());
+    assert_eq!(limit(&options), "1");
+    options
+        .environment
+        .push(("PLUGHOST_CORE_DUMPS".into(), "1".into()));
+    assert_eq!(limit(&options), core_limit(std::process::id()));
+}

@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+### Changed
+
+- On Linux, a helper that crashes leaves no core dump, so that the crash is reported at once and not as a timeout: set `PLUGHOST_CORE_DUMPS=1` in its environment to get one.
+
 ### Fixed
 
 - On Windows, the CLAP editor of a plugin that sizes itself as it attaches, as those built with baseview do, fills its window on a scaled display, where it drew in a part of it.

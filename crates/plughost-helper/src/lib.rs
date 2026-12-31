@@ -59,6 +59,10 @@ pub fn run() -> ExitCode {
     // take itself for one.
     // SAFETY: `main` calls this before anything else, so no other thread uses the environment.
     unsafe { std::env::remove_var(plughost_core::ipc::HELPER_VARIABLE) };
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("PLUGHOST_CORE_DUMPS").is_none_or(|value| value != "1") {
+        lifetime::skip_core_dumps();
+    }
     // The socket's name is a path on macOS, which need not be Unicode.
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let parsed = match args.as_slice() {

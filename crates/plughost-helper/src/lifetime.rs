@@ -27,6 +27,25 @@ pub(crate) fn watch_parent(parent: u32) -> io::Result<()> {
     Ok(())
 }
 
+/// Has a crash end the process at once. The connection closes only once the core dump is written,
+/// which a crash reporter such as apport or systemd-coredump may take longer for than the
+/// application waits: it would see a timeout for the crash.
+#[cfg(target_os = "linux")]
+pub(crate) fn skip_core_dumps() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    // Where the kernel hands dumps to a program it ignores a limit of 0 and skips the dump at 1. A
+    // file of 1 byte is not written either.
+    const SKIPPED: u64 = 1;
+    let maximum = getrlimit(Resource::Core).maximum;
+    let _ = setrlimit(
+        Resource::Core,
+        Rlimit {
+            current: Some(maximum.map_or(SKIPPED, |maximum| maximum.min(SKIPPED))),
+            maximum,
+        },
+    );
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn watch_parent(parent: u32) -> io::Result<()> {
     use rustix::process::{getpgrp, getpid, getppid};
