@@ -629,6 +629,25 @@ impl HostedPlugin for Plugin {
     }
 
     #[cfg(target_os = "linux")]
+    fn take_editor_resize_hints(&mut self) -> Option<crate::EditorResizeHints> {
+        use clack_extensions::gui;
+        self.editor.as_ref()?;
+        let shared = self.shared();
+        if !shared.resize_hints_changed.swap(false, Ordering::Relaxed) {
+            return None;
+        }
+        let hints = (shared.extensions().gui?).get_resize_hints(&self.instance.plugin_handle())?;
+        Some(crate::EditorResizeHints {
+            horizontal: hints.can_resize_horizontally,
+            vertical: hints.can_resize_vertically,
+            aspect: match hints.strategy {
+                gui::AspectRatioStrategy::Preserve { width, height } => Some((width, height)),
+                gui::AspectRatioStrategy::Disregard => None,
+            },
+        })
+    }
+
+    #[cfg(target_os = "linux")]
     /// Keeps the desktop scale for the GUIs opened from now on.
     fn set_editor_scale(&mut self, scale: f64) -> Option<(u32, u32)> {
         self.editor_scale = Some(scale);

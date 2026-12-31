@@ -55,6 +55,20 @@ pub enum EditorView {
     Floating,
 }
 
+/// Which sizes the open editor of a plugin takes from the user, as far as the plugin tells before it
+/// is offered one.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct EditorResizeHints {
+    /// It takes other widths.
+    pub horizontal: bool,
+    /// It takes other heights.
+    pub vertical: bool,
+    /// The width and height whose ratio it keeps, neither 0.
+    pub aspect: Option<(u32, u32)>,
+}
+
 /// What a plugin asked of its editor window. A later request replaces one not yet served.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -725,6 +739,13 @@ pub trait HostedPlugin: sealed::Sealed {
     /// `gui.get_size`, an Audio Unit view's frame), which after a resize may differ from the size
     /// it took. `None` when no editor is open or the format has no such question.
     fn editor_size(&mut self) -> Option<(u32, u32)> {
+        None
+    }
+    /// What the plugin tells of the sizes its open editor takes, once after the editor opened and
+    /// again after the plugin said that it changed; `None` in between, when no editor is open and
+    /// when the plugin or its format tells nothing.
+    #[cfg(target_os = "linux")]
+    fn take_editor_resize_hints(&mut self) -> Option<EditorResizeHints> {
         None
     }
     /// Keeps the scale of the window's monitor on Windows, or of the desktop on Linux, for the

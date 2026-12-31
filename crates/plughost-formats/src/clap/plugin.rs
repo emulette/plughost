@@ -618,6 +618,7 @@ impl Plugin {
         self.editor_size = gui.get_size(&handle).map(|size| (size.width, size.height));
         let (width, height) = self.editor_size.unwrap_or_default();
         self.editor = Some(resize);
+        (self.shared().resize_hints_changed).store(true, Ordering::Relaxed);
         self.shared().editor_open.store(true, Ordering::Relaxed);
         Ok(EditorView::Embedded { width, height })
     }

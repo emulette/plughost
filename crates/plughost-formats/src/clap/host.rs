@@ -166,6 +166,9 @@ pub(super) struct Shared {
     pub parameters_changed: AtomicBool,
     /// An editor size the plugin asked for, applied on the main thread.
     pub resize_requested: Mutex<Option<(u32, u32)>>,
+    /// The hints about the sizes the open editor takes were not read since it opened or since the
+    /// plugin changed them.
+    pub resize_hints_changed: AtomicBool,
     /// The plugin's latest request to show, hide or close its editor.
     pub editor_request: Mutex<Option<crate::EditorRequest>>,
     /// Whether the host has the plugin's editor open, which visibility requests need.
@@ -208,6 +211,7 @@ impl Shared {
             blocks: AtomicU64::new(0),
             parameters_changed: AtomicBool::new(true),
             resize_requested: Mutex::new(None),
+            resize_hints_changed: AtomicBool::new(false),
             editor_request: Mutex::new(None),
             editor_open: AtomicBool::new(false),
             editor_embedded: AtomicBool::new(false),
@@ -517,7 +521,9 @@ impl Shared {
 }
 
 impl HostGuiImpl for Shared {
-    fn resize_hints_changed(&self) {}
+    fn resize_hints_changed(&self) {
+        self.resize_hints_changed.store(true, Ordering::Relaxed);
+    }
 
     /// Accepts a size for the main thread to give the host window; a size the window cannot take
     /// is reverted there. A floating editor sizes its own window.

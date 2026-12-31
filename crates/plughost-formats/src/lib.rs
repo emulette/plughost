@@ -73,6 +73,8 @@ pub mod vst3;
 
 pub use audio_thread::AudioThread;
 pub use errors::Error;
+#[cfg(target_os = "linux")]
+pub use hosted::EditorResizeHints;
 #[doc(hidden)]
 pub use hosted::MpeZones;
 pub use hosted::{BlockProcessor, EditorRequest, EditorView, HostedPlugin, ResizeRequest, load};

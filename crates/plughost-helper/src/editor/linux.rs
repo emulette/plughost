@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 
 use plughost_core::remote::{EditorId, Region};
 use plughost_core::{Failure, FailureKind};
-use plughost_formats::{EditorView, HostedPlugin, ResizeRequest};
+use plughost_formats::{EditorResizeHints, EditorView, HostedPlugin, ResizeRequest};
 use x11rb::connection::Connection;
 use x11rb::cookie::VoidCookie;
 use x11rb::errors::ReplyOrIdError;
-use x11rb::properties::WmSizeHints;
+use x11rb::properties::{AspectRatio, WmSizeHints};
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
     AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux,
@@ -108,6 +108,8 @@ struct WindowState {
     /// it: the editor is not offered it again.
     refused: Cell<Option<(u32, u32)>>,
     resizable: Cell<bool>,
+    /// What a resizable editor told of the sizes it takes.
+    hints: Cell<Option<EditorResizeHints>>,
     /// The window itself has the keyboard, which goes to the editor's window once that shows.
     focused: Cell<bool>,
     /// The window or one in it has the keyboard.
@@ -206,6 +208,7 @@ impl WindowState {
             asked: Cell::new(0),
             refused: Cell::new(None),
             resizable: Cell::new(false),
+            hints: Cell::new(None),
             focused: Cell::new(false),
             active: Cell::new(false),
             embedded: Cell::new(None),
@@ -251,19 +254,38 @@ impl WindowState {
         true
     }
 
-    /// Tells the window manager the sizes the user may give the window: any, or `width` by
-    /// `height` alone for an editor that keeps its own.
+    /// Tells the window manager the sizes the user may give the window that has `width` by `height`:
+    /// any, those the editor told that it takes, or that one alone for an editor that keeps its own.
     fn limit_size(&self, width: u32, height: u32) -> Result<(), ReplyOrIdError> {
         let size = (width as i32, height as i32);
-        let only = (!self.resizable.get()).then_some(size);
+        let (horizontal, vertical, aspect) = match (self.resizable.get(), self.hints.get()) {
+            (false, _) => (false, false, None),
+            (true, None) => (true, true, None),
+            (true, Some(hints)) => (hints.horizontal, hints.vertical, hints.aspect),
+        };
+        let limited = !(horizontal && vertical);
+        let side = |free, side, limit| if free { limit } else { side };
+        let limits = |limit| {
+            limited.then_some((
+                side(horizontal, size.0, limit),
+                side(vertical, size.1, limit),
+            ))
+        };
+        let aspect = aspect.and_then(|(width, height)| {
+            Some((i32::try_from(width).ok()?, i32::try_from(height).ok()?))
+        });
         WmSizeHints {
             size: Some((
                 x11rb::properties::WmSizeHintsSpecification::ProgramSpecified,
                 size.0,
                 size.1,
             )),
-            min_size: only,
-            max_size: only,
+            min_size: limits(1),
+            max_size: limits(LARGEST_SIDE as i32),
+            aspect: aspect.map(|(width, height)| {
+                let ratio = || AspectRatio::new(width, height);
+                (ratio(), ratio())
+            }),
             ..WmSizeHints::default()
         }
         .set_normal_hints(&self.connection, self.window)?;
@@ -591,6 +613,7 @@ impl EditorWindow {
         self.floating = false;
         let _ = self.state.embed();
         self.state.resizable.set(plugin.editor_can_resize());
+        self.state.hints.set(plugin.take_editor_resize_hints());
         if !self.state.resize(width, height) {
             plugin.close_editor();
             return Err(Failure::new(
@@ -630,6 +653,15 @@ impl EditorWindow {
         if self.state.closed.get() {
             plugin.close_editor();
             return false;
+        }
+        if !self.floating {
+            if let Some(hints) = plugin.take_editor_resize_hints() {
+                self.state.resizable.set(plugin.editor_can_resize());
+                self.state.hints.set(Some(hints));
+                let (width, height) = self.state.size.get();
+                let _ = self.state.limit_size(width, height);
+                let _ = self.state.connection.flush();
+            }
         }
         // A floating editor sizes its own window; a hidden one is followed once shown again.
         if !self.floating && !self.hidden {

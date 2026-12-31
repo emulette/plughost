@@ -11,6 +11,7 @@ use plughost::{
     SpawnOptions, StatePurpose, Timeouts,
 };
 use x11rb::connection::Connection;
+use x11rb::properties::WmSizeHints;
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
     ConnectionExt as _, EventMask, InputFocus, MapState, Window,
@@ -259,6 +260,16 @@ fn an_editor_takes_the_size_the_user_and_the_application_give_it() {
     let (mut chain, _resources) = resizable("96");
     chain.open_editor_without_focus(0).unwrap();
     let window = shown_editor(&mut chain, &display, EDITOR);
+    // What the window manager is told of the sizes the user may give it: the ratio the editor
+    // keeps, and once it is as wide as it gets, its height.
+    let hints = || {
+        let hints = WmSizeHints::get_normal_hints(&display.0, window).unwrap();
+        hints.reply().unwrap().unwrap()
+    };
+    let (least, most) = hints().aspect.unwrap();
+    assert_eq!((least.numerator, least.denominator), (4, 3));
+    assert_eq!((most.numerator, most.denominator), (4, 3));
+    assert_eq!(hints().min_size, None);
     display.resize(window, (320, 240));
     wait_for(|| match chain.editor_size(0).unwrap() {
         Some((320, 240)) => Ok(()),
@@ -266,6 +277,13 @@ fn an_editor_takes_the_size_the_user_and_the_application_give_it() {
     });
     assert_eq!(chain.resize_editor(0, 400, 300).unwrap(), Some((400, 300)));
     assert_eq!(shown_editor(&mut chain, &display, (400, 300)), window);
+    wait_for(|| {
+        let hints = hints();
+        let heights = [hints.min_size, hints.max_size].map(|size| size.map(|(_, height)| height));
+        (heights == [Some(300); 2] && hints.aspect.is_none())
+            .then_some(())
+            .ok_or(heights)
+    });
     chain.close_editor(0).unwrap();
 }
 

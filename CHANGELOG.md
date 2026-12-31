@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Fixed
 
+- On Linux, the window of a CLAP editor lets the user drag it only to the sizes and the ratio that the plugin hints at.
 - On Linux, editors that take part in the XEmbed protocol, as those of VSTGUI do, are told when their window becomes active and gets or loses the keyboard.
 - On Linux, an X11 error of a plugin that draws with Xlib is reported as a diagnostic and no longer ends the helper.
 - The timers of CLAP plugins and, on Linux, of VST3 plugins keep their pace when they are called late, where one of 16 ms was called every 20 ms.
