@@ -6,6 +6,8 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 mod schema;
+#[cfg(unix)]
+mod signals;
 
 fn plugins() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-plugins")
@@ -85,4 +87,36 @@ fn a_plugin_without_an_editor_cannot_be_edited() {
     );
     assert_eq!(output.status.code(), Some(2));
     assert!(schema::parsed("edit", &output.stdout)["error"].is_object());
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts) and a display"]
+fn a_signal_ends_the_edit_with_its_state_saved() {
+    use std::io::{BufRead, BufReader, Read};
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("editor.plughost-state");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_plughost"))
+        .arg("edit")
+        .arg(plugins().join("plughost-test-editor.clap"))
+        .args(["--json", "--state"])
+        .arg(&state)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Reported once the editor is open.
+    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
+    let open = lines.any(|line| line.unwrap().starts_with("editor open"));
+    signals::terminate(&child);
+    let mut output = Vec::new();
+    let mut stdout = child.stdout.take().unwrap();
+    stdout.read_to_end(&mut output).unwrap();
+    assert!(child.wait().unwrap().success());
+    assert!(open);
+    let edited = schema::parsed("edit", &output);
+    assert_eq!(edited["ended"], "signal");
+    assert_eq!(edited["saved"], state.to_str().unwrap());
+    assert!(state.exists());
 }

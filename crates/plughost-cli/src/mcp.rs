@@ -37,6 +37,7 @@ use crate::playback::{
     Choice, Copies, History, MAX_QUANTUM, Measurements, Opener, Ports, Reloaded, SECONDS, Session,
     Settings, Wake, wait,
 };
+use crate::signals::Signals;
 use crate::state::Purpose;
 use crate::{Cli, Exit, ToolError, catalog, devices, execute, preset, screenshot, state};
 
@@ -57,7 +58,8 @@ const LEAVE: Duration = Duration::from_secs(5);
 #[derive(clap::Args)]
 pub(crate) struct Arguments {}
 
-/// Serves the tools on stdin and stdout until the client ends the connection, then saves the states
+/// Serves the tools on stdin and stdout until the client ends the connection or a signal asks the
+/// process to end, then saves the states
 /// of the chains that play, closes every chain once the call that works on it is done, within
 /// [`LEAVE`], and ends with the calls still running.
 pub(crate) fn serve(helper: &Path) -> Result<Exit, ToolError> {
@@ -65,17 +67,27 @@ pub(crate) fn serve(helper: &Path) -> Result<Exit, ToolError> {
         .enable_all()
         .build()
         .map_err(|error| ToolError::new(MCP_SERVE, &error))?;
+    let (ask, asked) = tokio::sync::oneshot::channel();
+    let _signals = Signals::listen(move || {
+        let _ = ask.send(());
+    })?;
     let served = runtime.block_on(async {
         let server = Server::new(helper.to_owned());
         let sessions = Arc::clone(&server.sessions);
-        let running = server
-            .serve(rmcp::transport::stdio())
-            .await
-            .map_err(|error| ToolError::new(MCP_SERVE, &error))?;
-        running
-            .waiting()
-            .await
-            .map_err(|error| ToolError::new(MCP_SERVE, &error))?;
+        let serving = async {
+            let running = server
+                .serve(rmcp::transport::stdio())
+                .await
+                .map_err(|error| ToolError::new(MCP_SERVE, &error))?;
+            running
+                .waiting()
+                .await
+                .map_err(|error| ToolError::new(MCP_SERVE, &error))
+        };
+        tokio::select! {
+            served = serving => { served?; }
+            Ok(()) = asked => {}
+        }
         tokio::task::block_in_place(|| end(&sessions, LEAVE));
         Ok(Exit::Passed)
     });

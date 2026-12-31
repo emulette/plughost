@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 mod schema;
+#[cfg(unix)]
+mod signals;
 mod support;
 
 fn plugins() -> PathBuf {
@@ -631,4 +633,43 @@ fn an_audio_unit_renders_at_the_render_quality_given() {
     assert!(result.status.success(), "{result:?}");
     assert!(left(&output, spec).iter().all(|&sample| sample == 0));
     assert!(left(&input, spec).iter().any(|&sample| sample != 0));
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_render_ended_by_a_signal_leaves_the_output_as_it_was() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("in.wav");
+    let output = directory.path().join("out.wav");
+    std::fs::write(&output, b"earlier").unwrap();
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 8,
+        sample_format: hound::SampleFormat::Int,
+    };
+    // The fixture takes a millisecond for each block, so ten minutes render for a while.
+    let mut writer = hound::WavWriter::create(&input, spec).unwrap();
+    for _ in 0..600 * spec.sample_rate {
+        writer.write_sample(0_i8).unwrap();
+    }
+    writer.finalize().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_plughost"))
+        .arg("render")
+        .arg(plugins().join("plughost-test-busy-process.clap"))
+        .args([&input, &output])
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let files = || std::fs::read_dir(directory.path()).unwrap().count();
+    // The file being written is beside the two.
+    while files() < 3 {
+        assert!(child.try_wait().unwrap().is_none(), "the render ended");
+        std::thread::yield_now();
+    }
+    signals::terminate(&child);
+    assert_eq!(child.wait().unwrap().code(), Some(2));
+    assert_eq!(files(), 2);
+    assert_eq!(std::fs::read(&output).unwrap(), b"earlier");
 }

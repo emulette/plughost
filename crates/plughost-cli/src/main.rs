@@ -22,6 +22,7 @@ mod run;
 #[cfg(test)]
 mod schema;
 mod screenshot;
+mod signals;
 mod state;
 mod target;
 

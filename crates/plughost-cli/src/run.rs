@@ -1,7 +1,7 @@
 //! `plughost run`: plays a plugin through an audio device, with the plugin in a helper. Effects
 //! process a device's input, a WAV file, looped, or a tone; instruments play a repeating note, or a
 //! MIDI input port plays either, and a MIDI output port takes the events the plugin outputs. The
-//! editor opens in the helper's window. Enter ends the run and saves the plugin's state to a file,
+//! editor opens in the helper's window. Enter, or a signal to end, ends the run and saves the plugin's state to a file,
 //! which the next run with that file restores; a line `r`, or with `--watch` a build that changes the
 //! bundle, reloads the plugin while it plays. A helper that cannot be replaced once it failed ends
 //! the run with the last snapshot's state saved, and the run fails. An output device that stops ends
@@ -10,7 +10,7 @@
 //! `--frames`, how often the editor's window changes. With `--json` the reports go to stderr, the
 //! time alone ends the run, and one JSON object of what the run did follows its end.
 
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender};
@@ -32,6 +32,7 @@ use crate::playback::{
     Choice, Copies, Dress, MAX_QUANTUM, Measurements, Opener, Ports, Reloaded, Session, Settings,
     Wake, wait,
 };
+use crate::signals::{Signals, read_line};
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, describe, devices, state};
 
@@ -391,6 +392,8 @@ fn run_on(
         arguments.midi_input.as_deref(),
         arguments.midi_output.as_deref(),
     )?;
+    // Dropped after the chain and the copies.
+    let _signals;
     let copies = (arguments.watch)
         .then(|| Copies::new(std::slice::from_ref(&plugin)))
         .transpose()
@@ -449,10 +452,21 @@ fn run_on(
         mpe: arguments.mpe,
         transport: transport(arguments),
     };
+    // From before the device plays, so that no signal ends the run without the end below.
+    let (ask, asked) = std::sync::mpsc::channel();
+    _signals = Signals::listen(move || {
+        let _ = ask.send(());
+    })?;
     let wakes = session.play(settings, opener, ports)?;
     let Some(player) = &mut session.player else {
         return Err(ToolError::message(CHAIN.to_owned()));
     };
+    let waker = player.waker();
+    std::thread::spawn(move || {
+        if asked.recv().is_ok() {
+            let _ = waker.send(Wake::End);
+        }
+    });
     let (rate, quantum, latency) = (
         player.shape.sample_rate,
         player.shape.quantum,
@@ -689,21 +703,23 @@ fn dress(arguments: &Arguments) -> Dress {
 /// which ends it.
 fn listen_for_lines(wake: SyncSender<Wake>, timed: bool) {
     std::thread::spawn(move || {
-        for line in std::io::stdin().lock().lines() {
-            let reload = matches!(&line, Ok(line) if line.trim() == RELOAD);
+        let mut line = String::new();
+        // Input that ends without a line, as from a script, ends only a run with no time set.
+        while !matches!(read_line(&mut line), Ok(0)) {
+            let reload = line.trim() == RELOAD;
             let asked = if reload { Wake::Reload } else { Wake::End };
             if wake.send(asked).is_err() || !reload {
                 return;
             }
+            line.clear();
         }
-        // Input that ends without a line, as from a script, ends only a run with no time set.
         if !timed {
             let _ = wake.send(Wake::End);
         }
     });
 }
 
-/// Keeps the chain playing until Enter, or for `seconds`, or until it cannot play on, and reports
+/// Keeps the chain playing until Enter, or a signal to end, or for `seconds`, or until it cannot play on, and reports
 /// what [`Session::attend`] says, and the measurements every [`REPORT_EVERY`] seconds, to `out`.
 fn attend(
     session: &mut Session,
@@ -780,6 +796,62 @@ mod tests {
         let running = Running::new();
         let refused = run_on(running.opener(), &helper(), &arguments, &mut Vec::new());
         assert!(refused.is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "needs helper and the test plugins (.ps1 or .sh build scripts)"]
+    fn a_signal_ends_a_run_as_its_time_does() {
+        use crate::playback::tests::{QUANTUM, Running, helper, target};
+        use clap::Parser;
+
+        const CHILD: &str = "PLUGHOST_SIGNALLED_RUN_TEST";
+        if std::env::var_os(CHILD).is_none() {
+            // In a process of its own, as the signal ends every run of the process.
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "--include-ignored"])
+                .arg("run::tests::a_signal_ends_a_run_as_its_time_does")
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{said}");
+            assert!(said.contains("1 passed"), "{said}");
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let state = folder.path().join("state");
+        let plugin = target().join("test-plugins/plughost-test-delay.clap");
+        let line = [
+            "plughost".as_ref(),
+            "run".as_ref(),
+            plugin.as_os_str(),
+            "--no-editor".as_ref(),
+            "--json".as_ref(),
+            "--seconds=600".as_ref(),
+            "--state".as_ref(),
+            state.as_os_str(),
+        ]
+        .map(std::ffi::OsStr::to_owned);
+        let crate::Command::Run(arguments) = crate::Cli::parse_from(line).command else {
+            unreachable!("the line is a run's");
+        };
+        let running = Running::new();
+        let mut out = Vec::new();
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                running.wait_for(QUANTUM, |_| true);
+                // SAFETY: the run that plays takes the signal, whose handler is then installed.
+                assert_eq!(unsafe { libc::raise(libc::SIGTERM) }, 0);
+            });
+            run_on(running.opener(), &helper(), &arguments, &mut out).unwrap();
+        });
+        let ran: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(
+            (&ran["passed"], &ran["state"]["saved"]),
+            (&true.into(), &true.into())
+        );
+        assert!(state.exists());
     }
 
     #[test]

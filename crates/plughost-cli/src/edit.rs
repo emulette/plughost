@@ -1,11 +1,11 @@
 //! `plughost edit`: opens a plugin's editor to look at and operate, with nothing playing. The
 //! plugin is prepared as in a host that is stopped, and processes no audio. Closing the editor's
-//! window, Enter or `--seconds` ends it; with `--state`, a state file restores the plugin when it
-//! exists and takes the plugin's state at the end. Edits made in the editor live in the helper
-//! alone: when the helper ends during the edit, as when the plugin crashes, they are lost and no
-//! state is saved.
+//! window, Enter, `--seconds` or a signal to end ends it; with `--state`, a state file restores the
+//! plugin when it exists and takes the plugin's state at the end. Edits made in the editor live in
+//! the helper alone: when the helper ends during the edit, as when the plugin crashes, they are
+//! lost and no state is saved.
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -15,6 +15,7 @@ use serde::Serialize;
 
 use crate::errors::{CHAIN, EDITOR, NO_CLASS, SCAN_FAILED, WRITE};
 use crate::json::{self, Class, Output};
+use crate::signals::{Signals, read_line};
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, check, state};
 
@@ -68,6 +69,9 @@ enum Ended {
     Enter,
     /// `--seconds` passed.
     Seconds,
+    /// A signal asked the command to end: an interrupt from the terminal, a termination or a
+    /// hangup, on Linux and macOS.
+    Signal,
 }
 
 /// What an edit did, as its JSON output says it.
@@ -132,6 +136,8 @@ fn edited(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<E
         None => (ChainSlot::new(plugin.clone()), false),
     };
 
+    // Dropped after the chain.
+    let _signals;
     let mut chain = Chain::spawn(helper, &[slot], &SpawnOptions::default())
         .map_err(|error| chain_error(&error))?;
     let (input, output) = check::main_layouts(&mut chain, info.kind == PluginKind::Instrument)
@@ -171,25 +177,30 @@ fn edited(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<E
     chain
         .open_editor(0)
         .map_err(|error| ToolError::new(EDITOR, &error))?;
+    let (end, ended) = mpsc::channel();
+    let signalled = end.clone();
+    _signals = Signals::listen(move || {
+        let _ = signalled.send(Ended::Signal);
+    })?;
     lines.push(format!(
         "editor open, prepared at {RATE} Hz with nothing playing"
     ));
-    let end = match &arguments.state {
+    let saving = match &arguments.state {
         Some(path) => format!(" and save the state to {}", path.display()),
         None => String::new(),
     };
     lines.push(match arguments.seconds {
         Some(seconds) => format!(
-            "ending after {seconds} seconds, or when the editor's window closes or on Enter{end}"
+            "ending after {seconds} seconds, or when the editor's window closes or on Enter{saving}"
         ),
-        None => format!("close the editor's window or press Enter to end{end}"),
+        None => format!("close the editor's window or press Enter to end{saving}"),
     });
     for line in lines {
         let _ = writeln!(out, "{line}");
     }
     let _ = out.flush();
 
-    let ended = wait(&mut chain, arguments.seconds)?;
+    let ended = wait(&mut chain, arguments.seconds, end, &ended)?;
     if ended == Ended::Window {
         let _ = writeln!(out, "the editor's window closed");
     } else {
@@ -218,15 +229,20 @@ fn edited(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<E
     })
 }
 
-/// Waits until the editor's window closes, a line comes on stdin, or `seconds` pass, and says
-/// which ended it. Input that ends without a line, as from a script or an agent that opens the
-/// editor for someone, leaves the editor open.
-fn wait(chain: &mut Chain, seconds: Option<u32>) -> Result<Ended, ToolError> {
-    let (enter, entered) = mpsc::channel();
+/// Waits until the editor's window closes, a line comes on stdin, for which it sends to `enter`,
+/// `ended` receives another end, or `seconds` pass, and says which ended it. Input that ends
+/// without a line, as from a script or an agent that opens the editor for someone, leaves the
+/// editor open.
+fn wait(
+    chain: &mut Chain,
+    seconds: Option<u32>,
+    enter: mpsc::Sender<Ended>,
+    ended: &mpsc::Receiver<Ended>,
+) -> Result<Ended, ToolError> {
     std::thread::spawn(move || {
-        let read = std::io::stdin().lock().read_line(&mut String::new());
+        let read = read_line(&mut String::new());
         if matches!(read, Ok(length) if length > 0) {
-            let _ = enter.send(());
+            let _ = enter.send(Ended::Enter);
         }
     });
     let end = seconds.map(|seconds| Instant::now() + Duration::from_secs(seconds.into()));
@@ -235,13 +251,13 @@ fn wait(chain: &mut Chain, seconds: Option<u32>) -> Result<Ended, ToolError> {
             end.saturating_duration_since(Instant::now())
                 .min(LOOK_EVERY)
         });
-        match entered.recv_timeout(wait) {
-            Ok(()) => return Ok(Ended::Enter),
+        match ended.recv_timeout(wait) {
+            Ok(ended) => return Ok(ended),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 #[expect(
                     clippy::disallowed_methods,
-                    reason = "with stdin closed, the wait goes on as the timeout would have"
+                    reason = "with stdin closed and no signals to come, the wait goes on as the timeout would have"
                 )]
                 std::thread::sleep(wait);
             }

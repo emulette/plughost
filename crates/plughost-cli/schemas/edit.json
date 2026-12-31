@@ -85,6 +85,11 @@
           "const": "seconds",
           "description": "`--seconds` passed.",
           "type": "string"
+        },
+        {
+          "const": "signal",
+          "description": "A signal asked the command to end: an interrupt from the terminal, a termination or a\nhangup, on Linux and macOS.",
+          "type": "string"
         }
       ]
     },

@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 mod schema;
+#[cfg(unix)]
+mod signals;
 mod support;
 
 fn plugins() -> PathBuf {
@@ -144,6 +146,17 @@ fn a_copied_bundle_is_in_the_user_s_cache_folder_while_it_is_open() {
     assert!(copies() > 0);
     client.leave();
     assert_eq!(copies(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_signal_ends_the_server_as_the_client_leaving_does() {
+    let mut client = Client::start();
+    let bundle = plugins().join("plughost-test-delay.clap");
+    client.call("open", json!({"arguments": [bundle]}));
+    signals::terminate(&client.child);
+    assert!(client.child.wait().unwrap().success());
 }
 
 /// A second of a quarter-scale 1 kHz sine, in stereo at 48 kHz.

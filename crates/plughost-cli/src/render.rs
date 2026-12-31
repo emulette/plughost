@@ -11,14 +11,15 @@ use plughost::file::{
     render_midi_with_events, render_wav, wav_info,
 };
 use plughost::{
-    Chain, ChannelAdaptation, Layout, PluginKind, RenderStatus, SpawnOptions, TrackColor,
-    TrackInfo, TrackKind,
+    Chain, ChainCanceller, ChannelAdaptation, Layout, PluginKind, RenderStatus, SpawnOptions,
+    TrackColor, TrackInfo, TrackKind,
 };
 use serde::Serialize;
 
 use crate::catalog::{Folders, slot_classes};
 use crate::errors::{CHAIN, INPUT_FILE, NO_CLASS, RENDER, SCAN_FAILED, WRITE};
 use crate::json::{self, Class, Output};
+use crate::signals::Signals;
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, state};
 
@@ -382,9 +383,10 @@ fn render_job(
         .map_err(|error| ToolError::new("could not read the render job", &error))?;
     let catalog = arguments.folders.catalog(helper)?;
     let slots = slot_classes(&catalog, &job.chain)?;
+    let (_signals, options) = cancelled_by_signals()?;
     let mut chain = job
         .chain
-        .open(helper, |id| catalog.resolve(id), &SpawnOptions::default())
+        .open(helper, |id| catalog.resolve(id), &options)
         .map_err(|error| ToolError::new(CHAIN, &error))?;
     arguments.give_render_quality(&mut chain)?;
     let rendered = job
@@ -416,6 +418,16 @@ fn render_job(
     };
     written.map_err(|error| ToolError::new(WRITE, &error))?;
     Ok(Exit::Passed)
+}
+
+/// The options of a chain that a signal to end cancels while the signals are held: the render then
+/// fails, and removes the file it was writing beside its output, which a process that ends at once
+/// would leave there.
+fn cancelled_by_signals() -> Result<(Signals, SpawnOptions), ToolError> {
+    let canceller = ChainCanceller::new();
+    let mut options = SpawnOptions::default();
+    options.canceller = Some(canceller.clone());
+    Ok((Signals::listen(move || canceller.cancel())?, options))
 }
 
 pub(crate) fn render(
@@ -523,7 +535,8 @@ pub(crate) fn render(
     };
 
     let chain_error = |error: plughost::Error| ToolError::new(CHAIN, &error);
-    let mut chain = Chain::spawn(helper, &[slot], &SpawnOptions::default()).map_err(chain_error)?;
+    let (_signals, options) = cancelled_by_signals()?;
+    let mut chain = Chain::spawn(helper, &[slot], &options).map_err(chain_error)?;
     arguments.track.tell(&mut chain).map_err(chain_error)?;
     arguments.give_render_quality(&mut chain)?;
     let sample_rate = arguments

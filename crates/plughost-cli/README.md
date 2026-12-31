@@ -152,17 +152,18 @@ meters and analyzers stay still; use `run` to hear the plugin.
 | `--json` | Print what the edit did as JSON once it ends, with the lines for people on stderr | |
 
 Closing the editor's window, Enter, or `--seconds` ends the command, and with `--state` saves the
-plugin's state to the file. Input that ends without a line, as from a script or an agent that
-opens the editor for someone, leaves the editor open until its window closes. The exit code is 0
-when it ended so, and 2 when the command could not run, as for a plugin without an editor, without
-a display, or whose helper failed.
+plugin's state to the file. On Linux and macOS so does a signal to end: Ctrl+C, SIGTERM, or SIGHUP
+as the terminal closes; a second Ctrl+C or SIGTERM ends the command at once. Input that ends
+without a line, as from a script or an agent that opens the editor for someone, leaves the editor
+open until its window closes. The exit code is 0 when it ended so, and 2 when the command could not
+run, as for a plugin without an editor, without a display, or whose helper failed.
 
 What is edited lives in the helper alone until the end saves it. When the helper ends during the
 edit, as when the plugin crashes, the edits are lost and no state is saved.
 
 `--json` prints one object, schema 1 with `stable` `false`: `class`, `classes` (how many classes the
-target has, of which the edit opened the first; 1 with `--class`), `restored` (the state file restored, `null` without `--state` or when its file did not exist), `ended` (`window`, `enter` or
-`seconds`) and `saved` (the state file written, `null` without `--state` or when the plugin saves
+target has, of which the edit opened the first; 1 with `--class`), `restored` (the state file restored, `null` without `--state` or when its file did not exist), `ended` (`window`, `enter`,
+`seconds` or `signal`) and `saved` (the state file written, `null` without `--state` or when the plugin saves
 no state). A failure prints an `error` object, as the other commands do.
 
 ## run
@@ -219,6 +220,8 @@ target or `--class`.
 
 Enter, or `--seconds`, ends the run and saves the plugin's state to the state file, which the next
 `run`, `edit --state` or `render --state` restores. A plugin that saves no state leaves no file.
+On Linux and macOS a signal to end does as Enter does, as [`edit`](#edit) says, and a run in the
+background of a terminal, as with `&`, plays on and takes lines once it is in the foreground.
 With `--seconds`, input that ends without a line, as from a script, does not end the run. A helper that
 crashes or stalls is replaced by a new one from the last snapshot while the device keeps playing;
 this closes the editor, which ends `--frames` counting. When no new helper can take its place, as
@@ -226,15 +229,16 @@ when the plugin refuses the snapshot's state, the run ends with the last snapsho
 and the run fails.
 
 **Reloading a build.** With `--watch`, `run` plays a copy of the plugin's bundle, which a build may
-replace meanwhile; the copy is in the scan cache's folder while it plays. Once the bundle has changed and stays as it is for a second, `run` opens the new
-build in a new helper with the state the plugin then has, plays both for a moment, and fades from
-the old to the new without a gap; a note that is held sounds on in the new build, and an open
-editor opens again. A line `r` on the standard input does
-the same at any time, without `--watch` too, as for a plugin named by `au:<class ID>`, which has no
-bundle to watch. A build that does not open, refuses the state, or crashes or hangs as it begins to
-play leaves the old one playing. Reloading needs the current state both when opening starts and
-just before switching. If the state cannot be saved, the reload fails instead of using the last
-snapshot. A late reload cannot replace a newer build. `reloads` holds how each went.
+replace meanwhile; the copy is in the default scan cache's folder while it plays. Once the bundle has
+changed and stays as it is for a second, `run` opens the new build in a new helper with the state
+the plugin then has, plays both for a moment, and fades from the old to the new without a gap; a
+note that is held sounds on in the new build, and an open editor opens again. A line `r` on the
+standard input does the same at any time, without `--watch` too, as for a plugin named by
+`au:<class ID>`, which has no bundle to watch. A build that does not open, refuses the state, or
+crashes or hangs as it begins to play leaves the old one playing. Reloading needs the current state
+both when opening starts and just before switching. If the state cannot be saved, the reload fails
+instead of using the last snapshot. A late reload cannot replace a newer build. `reloads` holds how
+each went.
 
 The watch compares file metadata and up to the first 4 KiB of each module. It waits if a header
 places part of the module past the end of the file. A pause in a build can still look like a
@@ -308,7 +312,7 @@ left, run [`devices`](#devices) again.
 After a change or disconnect, `run` tries to reopen the device for up to 2 seconds. An attempt
 already in progress may take longer. If reopening fails, or if the device stops calling for audio
 for 2 seconds, `run` saves the state and fails. It reports underruns and overruns and keeps playing.
-The exit code is 0 when the run ended by Enter or `--seconds`, 1 when an audio device stopped or
+The exit code is 0 when the run ended by Enter, `--seconds` or a signal, 1 when an audio device stopped or
 stopped calling for audio or a helper could not be replaced, and 2 when the command could not run.
 
 Every 5 seconds, and for the whole run when it ends, `run` reports, in milliseconds and as a share
@@ -369,7 +373,8 @@ speakers; an ambisonic layout, or one with top middle or wide channels, names no
 aligned with the input, with the plugin's latency removed, and the tail follows until the output
 stays below -96 dBFS for a second, for at most 30 seconds. Integer formats round to the nearest
 step, without dither, and clip at full scale. An output past 4 GiB is written as an RF64 file,
-which `render` and `run --input` also read.
+which `render` and `run --input` also read, as they do a WAV file written before its length was
+known, such as one from a pipe.
 
 **MIDI through an instrument.** An input ending in `.mid` or `.midi` is a Standard MIDI File of
 type 0 or 1. Its tracks play together: channel messages and complete system exclusive messages
@@ -420,6 +425,11 @@ A missing state file, or one of another plugin, is an error. An instrument has n
 a WAV file through, and a MIDI input plays through an instrument alone: any other kind, a MIDI
 effect included, refuses it. The exit code is 0 when the file was written and 2 when the command
 could not run.
+
+The output takes the place of a file of its name once it is complete, so a render that fails, or
+on Linux and macOS is ended by Ctrl+C, SIGTERM or SIGHUP, leaves the earlier file. Where the name is
+a link, the file it leads to is replaced, and a device or a pipe, such as `/dev/null`, takes the
+complete file.
 
 `--json` prints one JSON object on stdout in place of the lines for people, whose fields
 [`schemas/render.json`](schemas/render.json) describes.
@@ -686,12 +696,11 @@ plughost mcp
 
 Serves the commands as the tools of a [Model Context Protocol](https://modelcontextprotocol.io)
 server on stdin and stdout, for an agent to host plugins. A client such as Claude Code starts it as
-a stdio server with the command `plughost mcp`. It ends when the client closes stdin: the states of
-the chains that play are saved to the `state_files` `play` told, which are in the scan cache's
-folder and stay there, and every chain closes. A chain a
-call works on is given 5 seconds until then; calls that run longer end with the server, their
-helpers with them.
-What the plugins and helpers log goes to stderr.
+a stdio server with the command `plughost mcp`. It ends when the client closes stdin, or on Linux
+and macOS by Ctrl+C, SIGTERM or SIGHUP: the states of the chains that play are saved to the
+`state_files` `play` told, which are in the default scan cache's folder and stay there, and every chain
+closes. A chain a call works on is given 5 seconds until then; calls that run longer end with the
+server, their helpers with them. What the plugins and helpers log goes to stderr.
 
 Each tool's result is the JSON the command prints with `--json`, in the same schema, as the
 result's `structuredContent` and as its text. A failure is that JSON's `error` object in a result
