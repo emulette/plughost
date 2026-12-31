@@ -175,10 +175,10 @@ fn capture(window: u64) -> Result<Picture, ToolError> {
         four_bytes
             && [visual.red_mask, visual.green_mask, visual.blue_mask]
                 .iter()
-                .all(|mask| mask.count_ones() == 8)
+                .all(|mask| mask.count_ones() >= 8)
     }) else {
         return Err(ToolError::message(format!(
-            "{SCREENSHOT}: its pixels are not of eight bits a colour in four bytes"
+            "{SCREENSHOT}: its pixels are not of at least eight bits a colour in four bytes"
         )));
     };
     let big_endian = setup.image_byte_order == ImageOrder::MSB_FIRST;
@@ -193,11 +193,10 @@ fn capture(window: u64) -> Result<Picture, ToolError> {
             } else {
                 u32::from_le_bytes(*bytes)
             };
-            let colour = |mask: u32| ((pixel & mask) >> mask.trailing_zeros()) as u8;
             [
-                colour(visual.red_mask),
-                colour(visual.green_mask),
-                colour(visual.blue_mask),
+                colour(pixel, visual.red_mask),
+                colour(pixel, visual.green_mask),
+                colour(pixel, visual.blue_mask),
                 255,
             ]
         })
@@ -207,6 +206,13 @@ fn capture(window: u64) -> Result<Picture, ToolError> {
         height: usize::from(height),
         rgba,
     })
+}
+
+/// The eight highest bits of the colour that `mask`, of at least eight bits, has in `pixel`: a
+/// display of 30 bits a pixel has ten a colour.
+#[cfg(target_os = "linux")]
+fn colour(pixel: u32, mask: u32) -> u8 {
+    ((pixel & mask) >> (mask.trailing_zeros() + mask.count_ones() - 8)) as u8
 }
 
 /// The inside of the window, without its title bar, as the window draws it into a bitmap.
@@ -554,4 +560,23 @@ fn cancelling_a_picture_keeps_the_previous_file_and_removes_the_partial_one() {
     assert!(png.write(&picture, || true).is_err());
     assert_eq!(fs::read(&path).unwrap(), b"previous");
     assert!(!partial.exists());
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::colour;
+
+    #[test]
+    fn a_colour_is_its_eight_highest_bits_at_24_and_30_bits_a_pixel() {
+        let at = |pixel, masks: [u32; 3]| masks.map(|mask| colour(pixel, mask));
+        assert_eq!(
+            at(0x0012_80ff, [0x00ff_0000, 0xff00, 0xff]),
+            [0x12, 0x80, 0xff]
+        );
+        let pixel = (0x12 << 2 | 1) << 20 | (0x80 << 2) << 10 | 0x3ff;
+        assert_eq!(
+            at(pixel, [0x3ff0_0000, 0x000f_fc00, 0x3ff]),
+            [0x12, 0x80, 0xff]
+        );
+    }
 }
