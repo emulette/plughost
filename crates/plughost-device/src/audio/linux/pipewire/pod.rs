@@ -104,21 +104,27 @@ pub(super) unsafe fn bytes<'a>(pod: *const c_void) -> Option<&'a [u8]> {
 
 /// The rate of `format`; `None` when it has none that can be one, or is no format.
 pub(super) fn rate(format: &[u8]) -> Option<u32> {
-    let (kind, body, _) = split(format)?;
-    if kind != OBJECT || word(body, 0)? != FORMAT {
+    let (kind, value) = property(format, FORMAT, RATE)?;
+    let rate = word(value, 0).filter(|_| kind == INT)?;
+    (1..=i32::MAX as u32).contains(&rate).then_some(rate)
+}
+
+/// The type and the body of the property `key` in `object`, which is one of the type `of`.
+fn property(object: &[u8], of: u32, key: u32) -> Option<(u32, &[u8])> {
+    let (kind, body, _) = split(object)?;
+    if kind != OBJECT || word(body, 0)? != of {
         return None;
     }
     let mut properties = body.get(PAIR..)?;
     loop {
-        let key = word(properties, 0)?;
-        let (mut kind, mut value, after) = split(properties.get(PAIR..)?)?;
-        if key == RATE {
+        let found = word(properties, 0)?;
+        let (kind, value, after) = split(properties.get(PAIR..)?)?;
+        if found == key {
             // A value that was chosen may still be written as a choice, of itself alone.
             if kind == CHOICE && word(value, 0)? == 0 {
-                (kind, value) = (word(value, 3)?, value.get(2 * PAIR..)?);
+                return Some((word(value, 3)?, value.get(2 * PAIR..)?));
             }
-            let rate = word(value, 0).filter(|_| kind == INT)?;
-            return (1..=i32::MAX as u32).contains(&rate).then_some(rate);
+            return Some((kind, value));
         }
         properties = after;
     }
