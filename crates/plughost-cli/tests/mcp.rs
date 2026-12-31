@@ -159,6 +159,21 @@ fn a_signal_ends_the_server_as_the_client_leaving_does() {
     assert!(client.child.wait().unwrap().success());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the test plugins (.sh build script)"]
+fn a_server_whose_executable_was_replaced_still_starts_its_own_helpers() {
+    // On the executable's file system, for a second name of it.
+    let directory = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let executable = directory.path().join("plughost");
+    std::fs::hard_link(env!("CARGO_BIN_EXE_plughost"), &executable).unwrap();
+    let mut client = Client::of(&mut Command::new(&executable));
+    std::fs::remove_file(&executable).unwrap();
+    std::fs::write(&executable, "another version").unwrap();
+    client.command("params", &[&plugins().join("plughost-test-delay.clap")]);
+    client.leave();
+}
+
 /// A second of a quarter-scale 1 kHz sine, in stereo at 48 kHz.
 fn write_input(path: &Path) {
     let spec = hound::WavSpec {

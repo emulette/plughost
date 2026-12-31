@@ -28,7 +28,7 @@ mod target;
 
 use std::fmt;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -183,16 +183,35 @@ fn execute(helper: &Path, command: &Command, out: &mut dyn Write) -> Result<Exit
     }
 }
 
+/// The path that helpers start from: this executable. On Linux it is the link that a new process
+/// has to the program it comes from, which stays this one while an update replaces its file, whose
+/// helper may speak another version of the protocol, or after the file is deleted.
+fn this_executable() -> io::Result<PathBuf> {
+    if cfg!(target_os = "linux") {
+        return Ok(PathBuf::from("/proc/self/exe"));
+    }
+    std::env::current_exe()
+}
+
+/// Gives a helper, which the system names after the link in [`this_executable`], the command's name.
+#[cfg(target_os = "linux")]
+fn name_process() {
+    // SAFETY: the name ends with a null and has the 16 bytes at most that the call reads.
+    unsafe { libc::prctl(libc::PR_SET_NAME, c"plughost".as_ptr()) };
+}
+
 #[expect(
     clippy::disallowed_methods,
     reason = "the command prints its output and errors on standard output and error"
 )]
 fn main() -> ExitCode {
     if plughost_helper::started_as_helper() {
+        #[cfg(target_os = "linux")]
+        name_process();
         return plughost_helper::run();
     }
     let cli = Cli::parse();
-    let result = std::env::current_exe()
+    let result = this_executable()
         .map_err(|error| {
             ToolError::new(
                 "could not find this executable to start helpers with",
