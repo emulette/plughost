@@ -24,6 +24,14 @@ impl<T: MidiIO<Port: Port>> Watcher<T> {
         })
     }
 
+    /// Fails, with the system's reason, where an input cannot connect: midir takes one of the 32
+    /// queues of the ALSA sequencer for each, and panics when none is left.
+    pub(crate) fn has_room(&self) -> Result<(), String> {
+        #[cfg(target_os = "linux")]
+        self.exits.has_queue().map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
     /// The port that had the ID `id` and the name `wanted` and left, once it is back: the port of
     /// its ID, or else the first of its name.
     pub(crate) fn find_again(&self, id: &str, wanted: &str) -> Option<T::Port> {
@@ -80,6 +88,10 @@ mod exits {
             });
             client.subscribe_port(&told)?;
             Ok(Exits(client))
+        }
+
+        pub(super) fn has_queue(&self) -> Result<()> {
+            self.0.free_queue(self.0.alloc_queue()?)
         }
 
         /// Whether the port of the address `id` is among those that left since the last call.

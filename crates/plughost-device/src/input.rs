@@ -116,9 +116,11 @@ impl MidiInput {
         })?;
         let (ring, reader) = Ring::new(CAPACITY);
         let connection =
-            connect(client::input()?, &found, &ring).map_err(|(_, reason)| Error::Connect {
-                name: port.to_owned(),
-                reason,
+            connect(&watcher, client::input()?, &found, &ring).map_err(|(_, reason)| {
+                Error::Connect {
+                    name: port.to_owned(),
+                    reason,
+                }
             })?;
         let (changed, changes) = mpsc::channel();
         let (stop, stopped) = mpsc::channel();
@@ -231,10 +233,14 @@ type Open = MidiInputConnection<Writer<MidiMessage>>;
 /// the client back and the system's reason; one that finds the writer of the connection before
 /// still held, as by a handler the system has not released yet, has no reason.
 fn connect(
+    watcher: &Watcher<midir::MidiInput>,
     mut input: midir::MidiInput,
     port: &MidiInputPort,
     ring: &Arc<Ring<MidiMessage>>,
 ) -> Result<Open, (midir::MidiInput, String)> {
+    if let Err(reason) = watcher.has_room() {
+        return Err((input, reason));
+    }
     // The writer of a connection that was dropped or failed to open goes with its handler.
     let Some(writer) = ring.writer() else {
         return Err((input, String::new()));
@@ -303,7 +309,8 @@ impl Watch {
                 Connection::Closed(id) => {
                     let back = self.watcher.find_again(&id, &self.name);
                     let reconnected = back.and_then(|port| {
-                        let open = connect(client::input().ok()?, &port, &self.ring).ok()?;
+                        let open = connect(&self.watcher, client::input().ok()?, &port, &self.ring)
+                            .ok()?;
                         Some((open, port))
                     });
                     match reconnected {
