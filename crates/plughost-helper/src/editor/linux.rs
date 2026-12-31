@@ -63,6 +63,7 @@ x11rb::atom_manager! {
         WM_DELETE_WINDOW,
         UTF8_STRING,
         _NET_WM_NAME,
+        _NET_WM_PID,
         _NET_WM_USER_TIME,
         _NET_ACTIVE_WINDOW,
         WM_STATE,
@@ -156,7 +157,23 @@ impl WindowState {
             window,
             atoms.WM_PROTOCOLS,
             AtomEnum::ATOM,
-            &[atoms.WM_DELETE_WINDOW],
+            &[atoms.WM_DELETE_WINDOW, atoms._NET_WM_PING],
+        )?;
+        // The process a window manager offers to end when it does not answer pings, on the machine
+        // of this name.
+        connection.change_property32(
+            replace,
+            window,
+            atoms._NET_WM_PID,
+            AtomEnum::CARDINAL,
+            &[std::process::id()],
+        )?;
+        connection.change_property8(
+            replace,
+            window,
+            AtomEnum::WM_CLIENT_MACHINE,
+            AtomEnum::STRING,
+            rustix::system::uname().nodename().to_bytes(),
         )?;
         // The plugin draws through a connection of its own, on which the window must exist.
         connection.sync()?;
@@ -267,6 +284,15 @@ impl WindowState {
                         && event.data.as_data32()[0] == self.atoms.WM_DELETE_WINDOW =>
                 {
                     self.closed.set(true);
+                }
+                Event::ClientMessage(mut event)
+                    if event.type_ == self.atoms.WM_PROTOCOLS
+                        && event.data.as_data32()[0] == self.atoms._NET_WM_PING =>
+                {
+                    // The answer is the same message, sent to the root window.
+                    event.window = self.root;
+                    let _ = self.tell_window_manager(event);
+                    let _ = self.connection.flush();
                 }
                 // The window itself was given the keyboard, by the window manager as a rule, not a
                 // window in it. The window manager may take it from the editor to do so, and an

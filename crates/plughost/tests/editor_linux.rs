@@ -12,8 +12,8 @@ use plughost::{
 };
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, InputFocus,
-    MapState, Window,
+    Atom, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
+    ConnectionExt as _, EventMask, InputFocus, MapState, Window,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -93,17 +93,23 @@ impl Display {
         self.0.sync().unwrap();
     }
 
+    fn atom(&self, name: &str) -> Atom {
+        let atom = self.0.intern_atom(false, name.as_bytes()).unwrap();
+        atom.reply().unwrap().atom
+    }
+
     /// Asks for `window` to close, as a window manager does for its close button.
     fn close(&self, window: Window) {
-        let atom = |name: &[u8]| {
-            let atom = self.0.intern_atom(false, name).unwrap();
-            atom.reply().unwrap().atom
-        };
+        self.send_protocol(window, "WM_DELETE_WINDOW");
+    }
+
+    /// Sends `window` the message of the window manager protocol `name`.
+    fn send_protocol(&self, window: Window, name: &str) {
         let event = ClientMessageEvent::new(
             32,
             window,
-            atom(b"WM_PROTOCOLS"),
-            [atom(b"WM_DELETE_WINDOW"), 0, 0, 0, 0],
+            self.atom("WM_PROTOCOLS"),
+            [self.atom(name), 0, window, 0, 0],
         );
         self.0
             .send_event(false, window, EventMask::NO_EVENT, event)
@@ -177,6 +183,52 @@ fn the_editor_is_inside_its_window_and_the_window_goes_once_it_is_closed() {
     chain.close_editor(0).unwrap();
     assert!(!display.shown(window));
     gone(window);
+}
+
+#[test]
+#[ignore = "needs helper and delay fixtures and an X11 display"]
+fn the_window_names_its_process_and_answers_the_window_manager_s_pings() {
+    let _serial = support::editor_test();
+    let display = Display::open();
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "editor")]);
+    chain.open_editor_without_focus(0).unwrap();
+    let window = shown_editor(&mut chain, &display, EDITOR);
+    let process = display
+        .0
+        .get_property(
+            false,
+            window,
+            display.atom("_NET_WM_PID"),
+            AtomEnum::CARDINAL,
+            0,
+            1,
+        )
+        .unwrap()
+        .reply()
+        .unwrap();
+    let process: Vec<_> = process.value32().unwrap().collect();
+    assert_eq!(process, [chain.helper_monitor().process_id()]);
+    // The answers go to the root window, for the clients that take its windows' notifications.
+    let notified = ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY);
+    display
+        .0
+        .change_window_attributes(display.1, &notified)
+        .unwrap();
+    display.send_protocol(window, "_NET_WM_PING");
+    let ping = display.atom("_NET_WM_PING");
+    wait_for(|| {
+        while let Some(event) = display.0.poll_for_event().unwrap() {
+            if let x11rb::protocol::Event::ClientMessage(event) = event
+                && event.window == display.1
+                && event.data.as_data32()[0] == ping
+                && event.data.as_data32()[2] == window
+            {
+                return Ok(());
+            }
+        }
+        Err("the ping was never answered")
+    });
+    chain.close_editor(0).unwrap();
 }
 
 #[test]

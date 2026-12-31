@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 ### Changed
 
 - On Linux, the timers and file descriptors that plugins register are served as they fall due or have something, not every 10 ms.
+- On Linux, editor windows tell the window manager their process and answer its pings, so that it can offer to end a helper that hangs.
 - On Linux, a helper that crashes leaves no core dump, so that the crash is reported at once and not as a timeout: set `PLUGHOST_CORE_DUMPS=1` in its environment to get one.
 
 ### Fixed
