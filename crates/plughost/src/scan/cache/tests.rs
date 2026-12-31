@@ -184,6 +184,24 @@ fn a_finished_writer_releases_the_lock_while_its_file_is_still_open_elsewhere() 
     drop(shared);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_directory_that_cannot_be_synced_keeps_the_finished_cache() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("cache.json");
+    let mut writer = Writer::open(&path).unwrap();
+    writer
+        .update(&root.path().join("a.vst3"), Some(entry("a")))
+        .unwrap();
+    // Files in it open, but it does not itself, except for root.
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o300)).unwrap();
+    let finished = writer.finish();
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    finished.unwrap();
+    assert_eq!(load(&path).bundles.len(), 1);
+}
+
 #[test]
 fn a_cache_longer_than_any_read_is_rebuilt() {
     let root = tempfile::tempdir().unwrap();

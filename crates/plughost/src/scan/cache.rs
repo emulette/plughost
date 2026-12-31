@@ -182,13 +182,16 @@ impl Writer {
         Ok(())
     }
 
-    /// Syncs the last published snapshot and its directory entry to stable storage.
+    /// Syncs the last published snapshot to stable storage, and its directory entry where the
+    /// directory can be synced.
     pub(super) fn finish(self) -> io::Result<()> {
         if self.unsynced {
             // Windows flushes only through a handle with write access.
             File::options().write(true).open(&self.path)?.sync_all()?;
+            // The snapshot is there for the next scan whether or not this succeeds: some file
+            // systems sync no directory, and one that cannot be listed does not open.
             #[cfg(unix)]
-            File::open(&self.parent)?.sync_all()?;
+            let _ = File::open(&self.parent).and_then(|parent| parent.sync_all());
         }
         Ok(())
     }
