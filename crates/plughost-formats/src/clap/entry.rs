@@ -34,10 +34,14 @@ impl Entry {
     ///
     /// Fails when the bundle does not load or its entry does not initialize.
     pub unsafe fn load(bundle: &Path) -> Result<Entry, crate::Error> {
-        // SAFETY: the caller accepts running the module's code.
-        let entry = unsafe { PluginEntry::load(bundle) }.map_err(ClapError::Load)?;
         #[cfg(target_os = "linux")]
-        keep_loaded(bundle);
+        let library = &library_path(bundle);
+        #[cfg(not(target_os = "linux"))]
+        let library = bundle;
+        // SAFETY: the caller accepts running the module's code.
+        let entry = unsafe { PluginEntry::load(library) }.map_err(ClapError::Load)?;
+        #[cfg(target_os = "linux")]
+        keep_loaded(library);
         Ok(Entry {
             entry,
             path: bundle.to_path_buf(),
@@ -71,6 +75,13 @@ impl Entry {
     }
 }
 
+/// The path to load the bundle from: `dlopen` looks for a name without a slash among the system's
+/// libraries, not in the current directory.
+#[cfg(target_os = "linux")]
+fn library_path(bundle: &Path) -> PathBuf {
+    std::path::absolute(bundle).unwrap_or_else(|_| bundle.to_path_buf())
+}
+
 /// Keeps the module mapped after its last close: a plugin built with Rust registers thread-local
 /// destructors on the host threads that call it, and they run when those threads end. dyld on
 /// macOS does not unload such an image either.
@@ -90,5 +101,19 @@ fn keep_loaded(path: &Path) {
         if !handle.is_null() {
             libc::dlclose(handle);
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_without_a_slash_is_looked_up_in_the_current_directory() {
+        let current = std::env::current_dir().unwrap();
+        assert_eq!(
+            library_path(Path::new("Synth.clap")),
+            current.join("Synth.clap")
+        );
     }
 }

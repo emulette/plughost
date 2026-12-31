@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - On Windows, the CLAP editor of a plugin that sizes itself as it attaches, as those built with baseview do, fills its window on a scaled display, where it drew in a part of it.
 - A CLAP editor may ask for its size while it attaches, where the request was refused.
 - On Linux, the editors of a VST3 plugin built with VSTGUI keep running when another slot with the plugin is removed or the plugin is loaded again, where they froze or their helper crashed.
+- On Linux, a CLAP plugin named without a folder, as in `plughost render MySynth.clap`, loads from the current folder, where it was not found.
 
 ## [0.7.1] - 2026-12-28
 
