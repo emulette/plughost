@@ -15,7 +15,11 @@ fn supported(host: &ComWrapper<HostApplication>, iid: &[u8; 16]) -> tresult {
 
 #[test]
 fn every_plugin_interface_the_host_calls_is_reported_as_supported() {
-    let host = ComWrapper::new(HostApplication::new(String::new()));
+    let host = ComWrapper::new(HostApplication::new(
+        String::new(),
+        #[cfg(target_os = "linux")]
+        std::sync::Arc::default(),
+    ));
     for iid in [
         IComponent::IID,
         IAudioProcessor::IID,

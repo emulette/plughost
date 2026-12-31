@@ -53,15 +53,18 @@ pub(crate) fn wide_string(chars: &[TChar]) -> String {
 pub(crate) struct HostApplication {
     pub name: String,
     #[cfg(target_os = "linux")]
-    pub run_loop: super::run_loop::RunLoop,
+    run_loop: std::sync::Arc<super::run_loop::RunLoop>,
 }
 
 impl HostApplication {
-    pub(crate) fn new(name: String) -> HostApplication {
+    pub(crate) fn new(
+        name: String,
+        #[cfg(target_os = "linux")] run_loop: std::sync::Arc<super::run_loop::RunLoop>,
+    ) -> HostApplication {
         HostApplication {
             name,
             #[cfg(target_os = "linux")]
-            run_loop: super::run_loop::RunLoop::default(),
+            run_loop,
         }
     }
 }

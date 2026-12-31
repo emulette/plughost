@@ -36,6 +36,7 @@ impl Editor {
     pub(super) unsafe fn attach(
         controller: &ComPtr<IEditController>,
         #[cfg(target_os = "linux")] scale: Option<f64>,
+        #[cfg(target_os = "linux")] run_loop: std::sync::Arc<super::run_loop::RunLoop>,
         parent: *mut c_void,
         resize: ResizeRequest,
     ) -> Result<(Editor, (u32, u32)), Vst3Error> {
@@ -49,6 +50,8 @@ impl Editor {
                 view,
                 #[cfg(target_os = "linux")]
                 scale,
+                #[cfg(target_os = "linux")]
+                run_loop,
                 parent,
                 resize,
             )
@@ -63,6 +66,7 @@ impl Editor {
     unsafe fn attach_view(
         view: ComPtr<IPlugView>,
         #[cfg(target_os = "linux")] scale: Option<f64>,
+        #[cfg(target_os = "linux")] run_loop: std::sync::Arc<super::run_loop::RunLoop>,
         parent: *mut c_void,
         resize: ResizeRequest,
     ) -> Result<(Editor, (u32, u32)), Vst3Error> {
@@ -86,7 +90,7 @@ impl Editor {
             resizing: Cell::new(false),
             window: Cell::new(None),
             #[cfg(target_os = "linux")]
-            run_loop: super::run_loop::RunLoop::default(),
+            run_loop,
         });
         let frame_ptr = frame
             .as_com_ref::<IPlugFrame>()
@@ -109,13 +113,6 @@ impl Editor {
         let size = editor.size();
         editor._frame.window.set(Some(size));
         Ok((editor, size))
-    }
-
-    /// The run loop of the view's frame, where a view that does not take the host context's
-    /// registers.
-    #[cfg(target_os = "linux")]
-    pub(super) fn run_loop(&self) -> &super::run_loop::RunLoop {
-        &self._frame.run_loop
     }
 
     pub(super) fn size(&self) -> (u32, u32) {
@@ -175,9 +172,6 @@ impl Drop for Editor {
             self.view.removed();
             self.view.setFrame(std::ptr::null_mut());
         }
-        // A view may hold the frame longer; what it left registered goes with the editor.
-        #[cfg(target_os = "linux")]
-        self._frame.run_loop.clear();
     }
 }
 
@@ -210,7 +204,7 @@ pub(super) struct PlugFrame {
     /// own size tells whether the window has it.
     window: Cell<Option<(u32, u32)>>,
     #[cfg(target_os = "linux")]
-    run_loop: super::run_loop::RunLoop,
+    run_loop: std::sync::Arc<super::run_loop::RunLoop>,
 }
 
 impl Class for PlugFrame {

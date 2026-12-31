@@ -1,8 +1,15 @@
 //! The run loop a VST3 host gives plugins on Linux, which has no system event loop: plugins
 //! register timers and file descriptor handlers with it through the host context or the editor's
 //! frame, and the owning thread serves them each time it serves the plugin.
+//!
+//! Every context and frame given to the plugins of one library registers with the same run loop.
+//! The library may keep the one it was given first or last for all its plugins, as the SDK's
+//! factory and VSTGUI do, and unregister at one what it registered at another.
 
-use std::sync::Mutex;
+use std::cell::RefCell;
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use vst3::ComPtr;
@@ -15,10 +22,18 @@ use vst3::Steinberg::{kInvalidArgument, kResultFalse, kResultTrue, tresult};
 use super::editor::PlugFrame;
 use super::host::HostApplication;
 
-/// The handlers registered with one host context or editor frame.
+thread_local! {
+    /// The run loops of the libraries this thread loaded, by their handles, which are the same
+    /// however often a library is loaded.
+    static LIBRARIES: RefCell<Vec<(*mut c_void, Weak<RunLoop>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The handlers registered with the host contexts and editor frames of one library.
 #[derive(Default)]
 pub(crate) struct RunLoop {
     registered: Mutex<Registered>,
+    /// The loaded modules of the library.
+    modules: AtomicUsize,
 }
 
 #[derive(Default)]
@@ -37,6 +52,34 @@ struct Timer {
 }
 
 impl RunLoop {
+    /// The run loop of the library with this handle, for one more module loaded from it, which
+    /// calls [`RunLoop::leave`] before it is unloaded.
+    pub(crate) fn enter(library: *mut c_void) -> Arc<RunLoop> {
+        let run_loop = LIBRARIES.with_borrow_mut(|libraries| {
+            libraries.retain(|(_, run_loop)| run_loop.strong_count() > 0);
+            let known = libraries
+                .iter()
+                .find(|(known, _)| *known == library)
+                .and_then(|(_, run_loop)| run_loop.upgrade());
+            known.unwrap_or_else(|| {
+                let run_loop = Arc::new(RunLoop::default());
+                libraries.push((library, Arc::downgrade(&run_loop)));
+                run_loop
+            })
+        });
+        run_loop.modules.fetch_add(1, Ordering::Relaxed);
+        run_loop
+    }
+
+    /// Releases every handler as the library's last module leaves.
+    pub(crate) fn leave(&self) {
+        if self.modules.fetch_sub(1, Ordering::Relaxed) == 1 {
+            // Taken out first: a handler's release may call back into this run loop.
+            let released = std::mem::take(&mut *self.registered());
+            drop(released);
+        }
+    }
+
     fn registered(&self) -> std::sync::MutexGuard<'_, Registered> {
         self.registered
             .lock()
@@ -48,12 +91,12 @@ impl RunLoop {
     /// again a period after `now`, as in the SDK's own host. A handler unregistered by one called
     /// before it is not called.
     pub(crate) fn serve(&self, now: Instant) {
-        for fd in self.readable() {
+        for (fd, readable) in self.readable() {
             let handler = self
                 .registered()
                 .handlers
                 .iter()
-                .find(|(registered, _)| *registered == fd)
+                .find(|(registered, handler)| *registered == fd && handler.as_ptr() == readable)
                 .map(|(_, handler)| handler.clone());
             if let Some(handler) = handler {
                 // SAFETY: the registration holds a reference to the handler the plugin gave.
@@ -86,25 +129,21 @@ impl RunLoop {
         }
     }
 
-    /// The registered descriptors that are readable now, or closed by their other end.
-    fn readable(&self) -> Vec<FileDescriptor> {
-        let watched: Vec<_> = self
+    /// The registered descriptors that are readable now, or closed by their other end, each with
+    /// its handlers.
+    fn readable(&self) -> Vec<(FileDescriptor, *mut IEventHandler)> {
+        let mut handlers: Vec<_> = self
             .registered()
             .handlers
             .iter()
-            .map(|&(fd, _)| (fd, libc::POLLIN))
+            .map(|(fd, handler)| (*fd, handler.as_ptr()))
             .collect();
-        crate::descriptors::ready(watched)
-            .into_iter()
-            .map(|(fd, _)| fd)
-            .collect()
-    }
-
-    /// Releases every handler, which the owner does while the plugin's module is still loaded.
-    pub(crate) fn clear(&self) {
-        // Taken out first: a handler's release may call back into this run loop.
-        let released = std::mem::take(&mut *self.registered());
-        drop(released);
+        // One registered twice is called once.
+        handlers.sort_unstable();
+        handlers.dedup();
+        let ready = crate::descriptors::ready(handlers.iter().map(|&(fd, _)| (fd, libc::POLLIN)));
+        handlers.retain(|&(fd, _)| ready.iter().any(|&(readable, _)| readable == fd));
+        handlers
     }
 
     /// # Safety
@@ -120,26 +159,34 @@ impl RunLoop {
         let Some(handler) = (unsafe { vst3::ComRef::from_raw(handler) }) else {
             return kInvalidArgument;
         };
-        let mut registered = self.registered();
-        if fd < 0 || registered.handlers.iter().any(|&(known, _)| known == fd) {
+        if fd < 0 {
             return kInvalidArgument;
         }
-        registered.handlers.push((fd, handler.to_com_ptr()));
+        // One registered again for the descriptor is unregistered as often, as in JUCE's host: a
+        // library may take its handler from one context to another by registering it there first.
+        self.registered().handlers.push((fd, handler.to_com_ptr()));
         kResultTrue
     }
 
-    /// Takes the handler off every descriptor it is registered for: the call names no descriptor,
-    /// and JUCE plugins register one handler for several, unregister it once and then free it
-    /// whatever references are left.
+    /// Takes one registration of the handler off every descriptor it is registered for: the call
+    /// names no descriptor, and JUCE plugins register one handler for several, unregister it once
+    /// and then free it whatever references are left.
     fn unregister_event_handler(&self, handler: *mut IEventHandler) -> tresult {
         if handler.is_null() {
             return kInvalidArgument;
         }
         // Released once the registrations are unlocked: a release may call back into this run loop.
+        let mut descriptors = Vec::new();
         let removed: Vec<_> = self
             .registered()
             .handlers
-            .extract_if(.., |(_, known)| known.as_ptr() == handler)
+            .extract_if(.., |(fd, known)| {
+                let first = known.as_ptr() == handler && !descriptors.contains(fd);
+                if first {
+                    descriptors.push(*fd);
+                }
+                first
+            })
             .collect();
         if removed.is_empty() {
             kResultFalse

@@ -52,20 +52,23 @@ impl IEventHandlerTrait for Counter {
     }
 }
 
-fn host() -> (ComWrapper<HostApplication>, ComPtr<IRunLoop>) {
-    let host = ComWrapper::new(HostApplication::new(String::new()));
-    // Plugins find the run loop by asking the context they were given for it.
-    let run_loop = host
+/// The run loop of a module of `library`, and the interface plugins find it at by asking the
+/// context they were given.
+fn module(library: &u8) -> (Arc<RunLoop>, ComPtr<IRunLoop>) {
+    let handle = std::ptr::from_ref(library).cast_mut().cast();
+    let run_loop = RunLoop::enter(handle);
+    let host = ComWrapper::new(HostApplication::new(String::new(), Arc::clone(&run_loop)));
+    let interface = host
         .as_com_ref::<FUnknown>()
         .unwrap()
         .cast::<IRunLoop>()
         .unwrap();
-    (host, run_loop)
+    (run_loop, interface)
 }
 
 #[test]
 fn a_timer_is_called_each_period_until_it_is_unregistered() {
-    let (host, run_loop) = host();
+    let (served, run_loop) = module(&0);
     let counter = ComWrapper::new(Counter::default());
     let timer = counter.as_com_ref::<ITimerHandler>().unwrap();
     // SAFETY: the handler is a live local object, and null is the documented invalid argument.
@@ -78,27 +81,27 @@ fn a_timer_is_called_each_period_until_it_is_unregistered() {
         assert_eq!(run_loop.registerTimer(timer.as_ptr(), 10), kResultTrue);
     }
     let start = Instant::now();
-    host.run_loop.serve(start);
+    served.serve(start);
     assert_eq!(counter.calls.get(), 0);
     let due = start + Duration::from_millis(10);
-    host.run_loop.serve(due);
+    served.serve(due);
     assert_eq!(counter.calls.get(), 1);
-    host.run_loop.serve(due);
+    served.serve(due);
     assert_eq!(counter.calls.get(), 1);
-    host.run_loop.serve(due + Duration::from_millis(10));
+    served.serve(due + Duration::from_millis(10));
     assert_eq!(counter.calls.get(), 2);
     // SAFETY: the handler is a live local object.
     unsafe {
         assert_eq!(run_loop.unregisterTimer(timer.as_ptr()), kResultTrue);
         assert_eq!(run_loop.unregisterTimer(timer.as_ptr()), kResultFalse);
     }
-    host.run_loop.serve(due + Duration::from_secs(1));
+    served.serve(due + Duration::from_secs(1));
     assert_eq!(counter.calls.get(), 2);
 }
 
 #[test]
 fn a_timer_may_unregister_itself_while_it_is_called() {
-    let (host, run_loop) = host();
+    let (served, run_loop) = module(&0);
     let counter = ComWrapper::new(Counter::default());
     let timer = counter.as_com_ref::<ITimerHandler>().unwrap();
     counter.own_timer.set(NonNull::new(timer.as_ptr()));
@@ -107,14 +110,14 @@ fn a_timer_may_unregister_itself_while_it_is_called() {
     let registered = unsafe { run_loop.registerTimer(timer.as_ptr(), 1) };
     assert_eq!(registered, kResultTrue);
     let later = Instant::now() + Duration::from_millis(1);
-    host.run_loop.serve(later);
-    host.run_loop.serve(later + Duration::from_secs(1));
+    served.serve(later);
+    served.serve(later + Duration::from_secs(1));
     assert_eq!(counter.calls.get(), 1);
 }
 
 #[test]
 fn a_descriptor_handler_is_called_while_its_descriptor_is_readable() {
-    let (host, run_loop) = host();
+    let (served, run_loop) = module(&0);
     let counter = ComWrapper::new(Counter::default());
     let handler = counter.as_com_ref::<IEventHandler>().unwrap();
     let (reader, mut writer) = std::io::pipe().unwrap();
@@ -129,15 +132,11 @@ fn a_descriptor_handler_is_called_while_its_descriptor_is_readable() {
             run_loop.registerEventHandler(handler.as_ptr(), fd),
             kResultTrue
         );
-        assert_eq!(
-            run_loop.registerEventHandler(handler.as_ptr(), fd),
-            kInvalidArgument
-        );
     }
-    host.run_loop.serve(Instant::now());
+    served.serve(Instant::now());
     assert_eq!(counter.calls.get(), 0);
     writer.write_all(&[0]).unwrap();
-    host.run_loop.serve(Instant::now());
+    served.serve(Instant::now());
     assert_eq!(*counter.fds.borrow(), [fd]);
     // SAFETY: the handler is a live local object.
     unsafe {
@@ -146,13 +145,13 @@ fn a_descriptor_handler_is_called_while_its_descriptor_is_readable() {
             kResultTrue
         );
     }
-    host.run_loop.serve(Instant::now());
+    served.serve(Instant::now());
     assert_eq!(counter.calls.get(), 1);
 }
 
 #[test]
 fn unregistering_a_handler_takes_it_off_every_descriptor() {
-    let (host, run_loop) = host();
+    let (served, run_loop) = module(&0);
     let counter = Counter::default();
     let released = Rc::clone(&counter.released);
     let counter = ComWrapper::new(counter);
@@ -168,15 +167,15 @@ fn unregistering_a_handler_takes_it_off_every_descriptor() {
         assert_eq!(run_loop.unregisterEventHandler(handler), kResultFalse);
     }
     writer.write_all(&[0]).unwrap();
-    host.run_loop.serve(Instant::now());
+    served.serve(Instant::now());
     assert_eq!(counter.calls.get(), 0);
     drop(counter);
     assert!(released.get());
 }
 
 #[test]
-fn clearing_releases_every_registered_handler() {
-    let (host, run_loop) = host();
+fn the_last_module_to_leave_releases_every_registered_handler() {
+    let (served, run_loop) = module(&0);
     let counter = Counter::default();
     let released = Rc::clone(&counter.released);
     let counter = ComWrapper::new(counter);
@@ -194,6 +193,39 @@ fn clearing_releases_every_registered_handler() {
     }
     drop(counter);
     assert!(!released.get());
-    host.run_loop.clear();
+    served.leave();
     assert!(released.get());
+}
+
+#[test]
+fn the_modules_of_a_library_share_their_run_loop() {
+    let library = 0;
+    let (first, first_context) = module(&library);
+    // The library was loaded again and keeps the context it was given last, for the plugins of the
+    // first module too.
+    let (second, last_context) = module(&library);
+    let counter = ComWrapper::new(Counter::default());
+    let handler = counter.as_com_ref::<IEventHandler>().unwrap().as_ptr();
+    let (reader, mut writer) = std::io::pipe().unwrap();
+    writer.write_all(&[0]).unwrap();
+    // It takes its handler from one context to the other by registering it there first.
+    // SAFETY: the handler is a live local object.
+    unsafe {
+        for run_loop in [&first_context, &last_context] {
+            assert_eq!(
+                run_loop.registerEventHandler(handler, reader.as_raw_fd()),
+                kResultTrue
+            );
+        }
+        assert_eq!(first_context.unregisterEventHandler(handler), kResultTrue);
+    }
+    second.leave();
+    first.serve(Instant::now());
+    assert_eq!(counter.calls.get(), 1);
+    // SAFETY: the handler is a live local object.
+    unsafe {
+        assert_eq!(first_context.unregisterEventHandler(handler), kResultTrue);
+    }
+    first.serve(Instant::now());
+    assert_eq!(counter.calls.get(), 1);
 }

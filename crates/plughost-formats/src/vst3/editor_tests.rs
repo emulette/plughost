@@ -146,7 +146,7 @@ impl Fixture {
             resizing: Cell::new(false),
             window: Cell::new(Some((200, 100))),
             #[cfg(target_os = "linux")]
-            run_loop: crate::vst3::run_loop::RunLoop::default(),
+            run_loop: std::sync::Arc::default(),
         });
         let pointer = view.as_com_ref::<IPlugView>().unwrap().as_ptr();
         view.this.set(pointer);
@@ -196,6 +196,8 @@ fn the_window_has_the_views_size_before_the_view_attaches() {
             view.to_com_ptr::<IPlugView>().unwrap(),
             #[cfg(target_os = "linux")]
             Some(2.0),
+            #[cfg(target_os = "linux")]
+            std::sync::Arc::default(),
             std::ptr::null_mut(),
             resize,
         )
@@ -296,7 +298,7 @@ fn a_view_that_asks_for_another_size_while_dragged_gets_it() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_view_finds_a_run_loop_at_its_frame_until_the_editor_closes() {
+fn a_view_finds_the_run_loop_at_its_frame() {
     use std::time::{Duration, Instant};
 
     use vst3::Steinberg::Linux::{IRunLoop, IRunLoopTrait, ITimerHandler, ITimerHandlerTrait};
@@ -326,12 +328,8 @@ fn a_view_finds_a_run_loop_at_its_frame_until_the_editor_closes() {
     assert_eq!(registered, kResultOk);
     fixture
         .editor
-        .run_loop()
+        ._frame
+        .run_loop
         .serve(Instant::now() + Duration::from_millis(10));
     assert_eq!(calls.get(), 1);
-    // The view keeps its frame past the editor, which leaves nothing registered there.
-    drop(counter);
-    assert_eq!(Rc::strong_count(&calls), 2);
-    drop(fixture);
-    assert_eq!(Rc::strong_count(&calls), 1);
 }

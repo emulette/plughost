@@ -32,6 +32,8 @@ pub struct Module {
     path: PathBuf,
     factory: ManuallyDrop<ComPtr<IPluginFactory>>,
     binary: platform::Binary,
+    #[cfg(target_os = "linux")]
+    run_loop: std::sync::Arc<super::run_loop::RunLoop>,
     // Some factories borrow the context; keep it alive through factory release and module exit.
     _host: ComWrapper<HostApplication>,
 }
@@ -83,7 +85,13 @@ impl Module {
             binary.exit();
             return Err(Vst3Error::NoFactory.into());
         };
-        let host = ComWrapper::new(HostApplication::new(identity.name.clone()));
+        #[cfg(target_os = "linux")]
+        let run_loop = super::run_loop::RunLoop::enter(binary.handle);
+        let host = ComWrapper::new(HostApplication::new(
+            identity.name.clone(),
+            #[cfg(target_os = "linux")]
+            std::sync::Arc::clone(&run_loop),
+        ));
         // The host application is an `FUnknown`, so the context is always there.
         if let (Some(factory3), Some(context)) = (
             factory.cast::<IPluginFactory3>(),
@@ -97,6 +105,8 @@ impl Module {
             path: path.to_path_buf(),
             factory: ManuallyDrop::new(factory),
             binary,
+            #[cfg(target_os = "linux")]
+            run_loop,
             _host: host,
         }))
     }
@@ -106,10 +116,10 @@ impl Module {
         &self.path
     }
 
-    /// The run loop of the context the factory was given.
+    /// The run loop of the contexts and frames that the library's plugins are given.
     #[cfg(target_os = "linux")]
-    pub(crate) fn run_loop(&self) -> &super::run_loop::RunLoop {
-        &self._host.run_loop
+    pub(crate) fn run_loop(&self) -> &std::sync::Arc<super::run_loop::RunLoop> {
+        &self.run_loop
     }
 
     pub(crate) fn factory(&self) -> &ComPtr<IPluginFactory> {
@@ -278,7 +288,7 @@ struct ClassInfo {
 impl Drop for Module {
     fn drop(&mut self) {
         #[cfg(target_os = "linux")]
-        self._host.run_loop.clear();
+        self.run_loop.leave();
         // SAFETY: the factory is released before the module's exit function and not used again.
         unsafe { ManuallyDrop::drop(&mut self.factory) };
         self.binary.exit();
@@ -318,6 +328,8 @@ mod platform {
 
     pub struct Binary {
         library: Library,
+        /// What `dlopen` returned for the library, the same each time it is loaded.
+        pub(super) handle: *mut c_void,
     }
 
     fn binary_path(path: &Path) -> Option<PathBuf> {
@@ -343,7 +355,7 @@ mod platform {
             let handle = library.into_raw();
             // SAFETY: `handle` came from `into_raw` just above.
             let library = unsafe { Library::from_raw(handle) };
-            let binary = Binary { library };
+            let binary = Binary { library, handle };
             // SAFETY: ModuleEntry, ModuleExit and GetPluginFactory have these signatures in the VST3 module ABI.
             unsafe {
                 let Ok(entry) = binary.library.get::<ModuleEntry>(b"ModuleEntry\0") else {

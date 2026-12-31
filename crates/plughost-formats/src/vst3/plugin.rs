@@ -92,7 +92,11 @@ impl Plugin {
     ) -> Result<Plugin, crate::Error> {
         identity.validate()?;
         let (cid, info) = module.find_class(class_id)?;
-        let host = ComWrapper::new(HostApplication::new(identity.name.clone()));
+        let host = ComWrapper::new(HostApplication::new(
+            identity.name.clone(),
+            #[cfg(target_os = "linux")]
+            std::sync::Arc::clone(module.run_loop()),
+        ));
         let instance = Instance::create(module, &cid, &host)?;
         let midi_learn = MidiLearn::new(&instance.controller);
         Ok(Plugin {
@@ -433,6 +437,8 @@ impl Plugin {
                 &self.controller,
                 #[cfg(target_os = "linux")]
                 self.editor_scale,
+                #[cfg(target_os = "linux")]
+                std::sync::Arc::clone(self._module.run_loop()),
                 parent,
                 resize,
             )?
@@ -481,10 +487,6 @@ impl Drop for Plugin {
         // Terminates the instance while its module is still loaded; processors still held on
         // other threads now fail with Vst3Error::Closed.
         engine.instance = None;
-        drop(engine);
-        // Releases what the terminated plugin left registered while its module is still loaded.
-        #[cfg(target_os = "linux")]
-        self._host.run_loop.clear();
     }
 }
 

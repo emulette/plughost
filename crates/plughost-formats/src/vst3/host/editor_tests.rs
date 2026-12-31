@@ -17,7 +17,11 @@ fn only_editor_open_requests_are_accepted_and_taken_once() {
 
 #[test]
 fn host_advertises_the_plugin_interfaces_it_calls() {
-    let host = ComWrapper::new(HostApplication::new(String::new()));
+    let host = ComWrapper::new(HostApplication::new(
+        String::new(),
+        #[cfg(target_os = "linux")]
+        std::sync::Arc::default(),
+    ));
     let support = host.as_com_ref::<IPlugInterfaceSupport>().unwrap();
     let iid = |id: [u8; 16]| id.map(|b| b as std::ffi::c_char);
     // SAFETY: the IDs are locals.
