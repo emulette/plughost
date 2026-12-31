@@ -3,6 +3,8 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -250,23 +252,54 @@ pub(super) fn architectures(header: &[u8]) -> Option<Vec<Architecture>> {
     }
 }
 
-/// Path, size, and modification time of a file whose change means the bundle must be scanned
-/// again. The bundle folder's own time is not used: it can stay the same when files inside change.
+/// What tells a change of a file whose change means the bundle must be scanned again. The bundle
+/// folder's own time is not used: it can stay the same when files inside change.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct FileStamp {
     pub path: PathBuf,
     pub size: u64,
     pub modified_nanos: u128,
+    /// The inode and its change time, which no program sets: a package manager or an extracted
+    /// archive gives a replaced file the modification time of its build, which can be the earlier
+    /// file's. The device is left out, as its number can differ after a restart.
+    #[cfg(target_os = "linux")]
+    pub inode: u64,
+    #[cfg(target_os = "linux")]
+    pub changed: (i64, i64),
+}
+
+/// The Windows modules that a bridge's native module loads, as yabridge's does: links to the
+/// installed plugin, which an update replaces without a change to the bridge's files. They are
+/// what a `.vst3` folder's `Contents/<architecture>-win` folders hold, by path, and the
+/// `<stem>.clap-win` beside a `.clap` file.
+#[cfg(target_os = "linux")]
+fn bridged(bundle: &Path) -> Vec<PathBuf> {
+    let mut modules: Vec<PathBuf> = fs::read_dir(bundle.join("Contents"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|folder| folder.file_name().to_string_lossy().ends_with("-win"))
+        .filter_map(|folder| fs::read_dir(folder.path()).ok())
+        .flat_map(|files| files.flatten().map(|file| file.path()))
+        .collect();
+    modules.sort();
+    modules.push(bundle.with_extension("clap-win"));
+    modules
 }
 
 pub(super) fn fingerprint(bundle: &Path, executable: &Path) -> Vec<FileStamp> {
     let contents = bundle.join("Contents");
+    #[cfg(target_os = "linux")]
+    let bridged = bridged(bundle);
+    #[cfg(not(target_os = "linux"))]
+    let bridged = Vec::new();
     [
         executable.to_path_buf(),
         contents.join("Info.plist"),
         contents.join("Resources").join("moduleinfo.json"),
     ]
     .into_iter()
+    .chain(bridged)
     .filter_map(|path| {
         let metadata = fs::metadata(&path).ok()?;
         let modified_nanos = metadata
@@ -279,6 +312,10 @@ pub(super) fn fingerprint(bundle: &Path, executable: &Path) -> Vec<FileStamp> {
             path,
             size: metadata.len(),
             modified_nanos,
+            #[cfg(target_os = "linux")]
+            inode: metadata.ino(),
+            #[cfg(target_os = "linux")]
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
         })
     })
     .collect()
@@ -305,6 +342,40 @@ mod tests {
             find(&[alias.clone(), plugins], &|| false),
             [alias.join("fixture.clap")]
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_module_replaced_behind_a_bridge_s_link_changes_the_fingerprint() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let installed = root.path().join("installed");
+        let vst3 = root.path().join("bridged.vst3");
+        let windows = vst3.join("Contents/x86_64-win");
+        fs::create_dir_all(&windows).unwrap();
+        let clap = root.path().join("bridged.clap");
+        for link in [
+            windows.join("bridged.vst3"),
+            root.path().join("bridged.clap-win"),
+        ] {
+            symlink(&installed, link).unwrap();
+        }
+        let native = root.path().join("native.so");
+        fs::write(&native, b"bridge").unwrap();
+        fs::write(&installed, b"version 1").unwrap();
+        let built = fs::metadata(&installed).unwrap().modified().unwrap();
+        let fingerprints = || [&vst3, &clap].map(|bundle| fingerprint(bundle, &native));
+        let scanned = fingerprints();
+        assert_eq!(fingerprints(), scanned);
+        // An update of the same size and build time.
+        let update = root.path().join("update");
+        fs::write(&update, b"version 2").unwrap();
+        let file = fs::File::options().write(true).open(&update).unwrap();
+        file.set_modified(built).unwrap();
+        fs::rename(&update, &installed).unwrap();
+        for (updated, scanned) in fingerprints().iter().zip(&scanned) {
+            assert_ne!(updated, scanned);
+        }
     }
 
     #[test]

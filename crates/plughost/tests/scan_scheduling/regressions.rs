@@ -64,6 +64,19 @@ fn unchanged_native_cache_does_not_read_the_executable() {
         fs::File::open(&executable).unwrap_err().kind(),
         std::io::ErrorKind::PermissionDenied
     );
+    // The permissions changed the file's change time, which is of its stamp: the entry takes the
+    // new one, so that the unreadable file is one that has not changed.
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = fs::metadata(&executable).unwrap();
+        let cache = directory.path().join("cache.json");
+        let mut saved: serde_json::Value =
+            serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
+        saved["bundles"][path.to_str().unwrap()]["fingerprint"][0]["changed"] =
+            serde_json::json!([metadata.ctime(), metadata.ctime_nsec()]);
+        fs::write(cache, serde_json::to_vec(&saved).unwrap()).unwrap();
+    }
     let discovered = scanner.discover();
     let scanned = scanner.scan(&|_| {}).unwrap();
     fs::set_permissions(&executable, permissions).unwrap();
