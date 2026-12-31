@@ -25,6 +25,9 @@ use crate::audio::device::{DeviceChoice, DeviceId, DeviceInfo};
 
 /// How long the server may take to tell what it has.
 const ANSWERS: Duration = Duration::from_secs(2);
+/// How long a stream waits for the session manager, which starts after the server, and for the
+/// devices that it makes.
+const SESSION_STARTS: Duration = Duration::from_secs(2);
 
 const EPIPE: i32 = Errno::PIPE.raw_os_error();
 
@@ -161,6 +164,17 @@ impl Settings {
     }
 }
 
+/// What the server has for an audio stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Serves {
+    Audio,
+    /// No audio, as one that serves video alone beside another sound server, or none that this
+    /// backend was made for.
+    Other,
+    /// Nothing, for want of a session manager.
+    Nothing,
+}
+
 /// What the server has told so far.
 #[derive(Default)]
 pub(super) struct Graph {
@@ -182,6 +196,8 @@ pub(super) struct Graph {
     /// The names of the nodes that are the defaults.
     default_output: Option<String>,
     default_input: Option<String>,
+    /// The global ID of the metadata that holds them, which the session manager makes.
+    session: Option<u32>,
     /// Whether the server is one this backend was made for.
     supported: bool,
     /// The number of the last question answered.
@@ -193,6 +209,19 @@ pub(super) struct Graph {
 }
 
 impl Graph {
+    fn serves(&self) -> Serves {
+        match (self.nodes.is_empty(), self.session) {
+            (true, None) => Serves::Nothing,
+            (false, _) if self.supported => Serves::Audio,
+            _ => Serves::Other,
+        }
+    }
+
+    /// Whether a default device can be opened, which is known a moment after its node.
+    fn is_ready(&self) -> bool {
+        (self.devices().iter()).any(|device| device.default_input || device.default_output)
+    }
+
     pub(super) fn node(&self, id: u32) -> Option<&Node> {
         self.nodes.get(&id)
     }
@@ -549,7 +578,8 @@ impl Drop for Locked<'_> {
 impl Connection {
     /// Connects to the server and learns what it has. `None` where no library or server of
     /// PipeWire has an audio device, as one that serves video alone has not. `streams` says whether
-    /// the connection is for streams, whose thread then gets realtime scheduling.
+    /// the connection is for streams, whose thread then gets realtime scheduling, and which wait for
+    /// a session that is starting.
     pub(super) fn new(streams: bool) -> Result<Option<Connection>, AudioError> {
         let Some(library) = library::library() else {
             return Ok(None);
@@ -608,11 +638,19 @@ impl Connection {
         for _ in 0..2 {
             connection.ask(limit)?;
         }
-        let serves = {
+        if streams && connection.read(Graph::serves) == Serves::Nothing {
+            let waits = |told: &mut Told| !told.graph.lost && !told.graph.is_ready();
             let told = connection.listener.told();
-            told.graph.supported && !told.graph.nodes.is_empty()
-        };
-        Ok(serves.then_some(connection))
+            drop((connection.listener.changed).wait_timeout_while(told, SESSION_STARTS, waits));
+        }
+        match connection.read(Graph::serves) {
+            Serves::Audio => Ok(Some(connection)),
+            Serves::Other => Ok(None),
+            // ALSA serves no more: its default is a stream of this server's where PipeWire is the
+            // sound server, and waits without end for the session manager to link it.
+            Serves::Nothing if streams => Err(AudioError::NoDevice),
+            Serves::Nothing => Ok(Some(connection)),
+        }
     }
 
     /// Connects the core and listens to it and to its registry; `false` where there is no server.
@@ -889,6 +927,9 @@ unsafe extern "C" fn global(
             "settings" => &SETTINGS_EVENTS,
             _ => return,
         };
+        if name == DEFAULT_METADATA {
+            listener.update(|graph| graph.session = Some(id));
+        }
         let is_bound = (listener.bound.borrow().values())
             .any(|bound| bound.metadata.as_deref() == Some(name.as_str()));
         if !is_bound {
@@ -947,6 +988,7 @@ unsafe extern "C" fn global_remove(data: *mut c_void, id: u32) {
         unsafe { (listener.library.functions.pw_proxy_destroy)(bound.proxy) };
     }
     listener.update(|graph| {
+        graph.session.take_if(|session| *session == id);
         graph.targets.remove(&id);
         graph.playbacks.remove(&id);
         graph.clients.remove(&id);
@@ -1072,6 +1114,51 @@ mod tests {
             assert_eq!(graph.feeds(OUTPUT, INPUT), feeds, "{what}");
             assert!(graph.feeds(OUTPUT, OUTPUT), "one node for both");
         }
+    }
+
+    #[test]
+    fn a_server_without_a_session_manager_is_told_from_one_that_serves_no_audio() {
+        for (what, session, class, serves) in [
+            ("no session manager", None, None, Serves::Nothing),
+            ("video alone", Some(1), None, Serves::Other),
+            ("a session", Some(1), Some("Audio/Sink"), Serves::Audio),
+            // As a configuration without a session manager has it.
+            ("a fixed device", None, Some("Audio/Sink"), Serves::Audio),
+            ("a camera", None, Some("Video/Source"), Serves::Nothing),
+        ] {
+            let mut graph = Graph {
+                supported: true,
+                session,
+                ..Default::default()
+            };
+            graph.add_node(2, |key| {
+                let value = match key.to_str().ok()? {
+                    "media.class" => class?,
+                    "object.serial" => "2",
+                    "node.name" => "device",
+                    _ => return None,
+                };
+                Some(value.to_owned())
+            });
+            assert_eq!(graph.serves(), serves, "{what}");
+            // Without a port the device cannot be opened yet.
+            graph.default_output = Some("device".to_owned());
+            assert!(!graph.is_ready(), "{what}");
+            let port = Port {
+                node: 2,
+                index: 0,
+                direction: Direction::Output,
+                position: 0,
+                monitor: false,
+            };
+            graph.ports.insert(3, port);
+            assert_eq!(graph.is_ready(), serves == Serves::Audio, "{what}");
+        }
+        let old = Graph {
+            session: Some(1),
+            ..Default::default()
+        };
+        assert_eq!(old.serves(), Serves::Other);
     }
 
     #[test]

@@ -227,7 +227,8 @@ impl StreamRequest {
     ///
     /// # Errors
     ///
-    /// [`AudioError::NoDevice`] when a device asked for is not there, [`AudioError::Format`] for one
+    /// [`AudioError::NoDevice`] when a device asked for is not there, as none of PipeWire's is until
+    /// its session manager runs, which this waits two seconds for, [`AudioError::Format`] for one
     /// that reports a format no stream can have or a request for neither direction,
     /// [`AudioError::Busy`] for one that another stream or program has to itself,
     /// [`AudioError::RateConflict`] for one that refuses its own format,
