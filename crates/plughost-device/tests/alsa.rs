@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use plughost_device::AudioError;
 use plughost_device::audio::{
-    AudioBlock, BufferFrames, DeviceChoice, DeviceId, StreamRequest, devices,
+    AudioBlock, BufferFrames, DeviceChoice, DeviceId, Direction, StreamRequest, backend, devices,
 };
 
 /// How long a test waits for what it expects before it fails.
@@ -129,5 +129,7 @@ mod aloop_device {
         assert_eq!(refused, AudioError::Busy);
         assert!(!streams.is_empty());
         assert_eq!(listed(), free);
+        let alone = backend::device(&choice(DEVICE), Direction::Output);
+        assert_eq!(alone, Ok(Some(free)));
     }
 }

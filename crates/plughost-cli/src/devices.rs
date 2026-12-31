@@ -4,7 +4,9 @@
 use std::fmt::Write as _;
 use std::io::Write;
 
-use plughost_device::audio::{self, DeviceChoice, DeviceId, DeviceInfo, OpenStream, StreamRequest};
+use plughost_device::audio::{
+    self, DeviceChoice, DeviceId, DeviceInfo, Direction, OpenStream, StreamRequest, backend,
+};
 use plughost_device::{AudioError, Error, input_ports, output_ports};
 use serde::Serialize;
 
@@ -191,20 +193,19 @@ pub(crate) fn name(choice: &DeviceChoice, input: bool) -> Option<String> {
     if *choice == SYSTEM_SOUND {
         return Some(SYSTEM.to_owned());
     }
-    let is = |device: &Device| match choice {
-        DeviceChoice::Id(id) => device.id == id.as_str(),
-        _ if input => device.default_input,
-        _ => device.default_output,
-    };
     // Asked for again and again while it plays, when a driver's crate knows it without loading any.
-    let there = if is_driver(choice) {
-        drivers()
+    let device = if is_driver(choice) {
+        (drivers().ok()?.into_iter())
+            .find(|device| matches!(choice, DeviceChoice::Id(id) if device.id == *id))
     } else {
-        audio::devices()
+        let direction = if input {
+            Direction::Input
+        } else {
+            Direction::Output
+        };
+        backend::device(choice, direction).ok()?
     };
-    (devices(there).ok()?.into_iter())
-        .find(is)
-        .map(|device| device.name)
+    device.map(|device| device.name)
 }
 
 fn find(devices: &[Device], name: &str, input: bool) -> Result<DeviceChoice, ToolError> {

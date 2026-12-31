@@ -23,8 +23,19 @@ pub(super) fn devices() -> Result<Vec<DeviceInfo>, AudioError> {
     let Some(mut devices) = self::pipewire::devices()? else {
         return Ok(self::alsa::devices());
     };
-    devices.extend(self::alsa::cards());
+    devices.extend(self::alsa::cards(None));
     Ok(devices)
+}
+
+/// Those of [`devices`] that `choice` may be.
+pub(super) fn devices_for(choice: &DeviceChoice) -> Result<Vec<DeviceInfo>, AudioError> {
+    if let DeviceChoice::Id(id) = choice
+        && is_card(choice)
+    {
+        return Ok(self::alsa::cards(Some(id.as_str())));
+    }
+    let devices = self::pipewire::devices()?;
+    Ok(devices.unwrap_or_else(|| self::alsa::default().into_iter().collect()))
 }
 
 pub(super) fn open(request: &StreamRequest) -> Result<OpenStream, AudioError> {

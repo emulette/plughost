@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::stream::OpenStream;
+use super::stream::{Direction, OpenStream};
 use super::system;
 use crate::AudioError;
 
@@ -91,6 +91,27 @@ impl DeviceInfo {
 /// [`AudioError::System`] when the system's audio service does not answer.
 pub fn devices() -> Result<Vec<DeviceInfo>, AudioError> {
     system::devices()
+}
+
+/// The device that `choice` is in `direction`, as [`devices`] lists it, while it is there. On Linux no
+/// other sound card is opened for it, as [`devices`] does each.
+///
+/// # Errors
+///
+/// As for [`devices`].
+pub fn device(
+    choice: &DeviceChoice,
+    direction: Direction,
+) -> Result<Option<DeviceInfo>, AudioError> {
+    #[cfg(target_os = "linux")]
+    let there = system::devices_for(choice)?;
+    #[cfg(not(target_os = "linux"))]
+    let there = system::devices()?;
+    Ok(there.into_iter().find(|device| match (choice, direction) {
+        (DeviceChoice::Id(id), _) => device.id == *id,
+        (_, Direction::Input) => device.default_input,
+        (_, Direction::Output) => device.default_output,
+    }))
 }
 
 /// Whether the system lets this process record from an audio input.

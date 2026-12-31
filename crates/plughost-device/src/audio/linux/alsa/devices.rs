@@ -17,22 +17,22 @@ type Runs = (usize, f64);
 /// The devices of the system, none where it has no sound.
 pub(in crate::audio::linux) fn devices() -> Vec<DeviceInfo> {
     let mut devices = Vec::from_iter(default());
-    devices.extend(cards());
+    devices.extend(cards(None));
     devices
 }
 
-/// The devices of the sound cards, each opened by itself.
-pub(in crate::audio::linux) fn cards() -> Vec<DeviceInfo> {
+/// The devices of the sound cards, or the one of them that has the ID `only`, each opened by itself.
+pub(in crate::audio::linux) fn cards(only: Option<&str>) -> Vec<DeviceInfo> {
     let _quiet = Quiet::new();
     let mut devices = Vec::new();
     // A card that leaves while it is read is left out.
     for card in card::Iter::new().map_while(Result::ok) {
-        let _ = add(&card, &mut devices);
+        let _ = add(&card, only, &mut devices);
     }
     devices
 }
 
-fn default() -> Option<DeviceInfo> {
+pub(in crate::audio::linux) fn default() -> Option<DeviceInfo> {
     let _quiet = Quiet::new();
     let named = || {
         let hints = HintIter::new(None, c"pcm").ok()?;
@@ -52,13 +52,16 @@ fn default() -> Option<DeviceInfo> {
     })
 }
 
-/// Adds the PCM devices of `card` to `devices`.
-fn add(card: &Card, devices: &mut Vec<DeviceInfo>) -> alsa::Result<()> {
+/// Adds the PCM devices of `card`, or the one that has the ID `only`, to `devices`.
+fn add(card: &Card, only: Option<&str>, devices: &mut Vec<DeviceInfo>) -> alsa::Result<()> {
     let control = Ctl::from_card(card, true)?;
     let about = control.card_info()?;
     let (card_id, card_name) = (about.get_id()?, about.get_name()?);
     for number in DeviceIter::new(&control).filter_map(|number| u32::try_from(number).ok()) {
         let id = format!("hw:CARD={card_id},DEV={number}");
+        if only.is_some_and(|only| only != id) {
+            continue;
+        }
         let mut name = None;
         let [input, output] = [
             (Direction::Input, Way::Capture, 'c'),

@@ -80,11 +80,12 @@ pub use quantum::FixedQuantum;
 pub use stream::{AudioCallback, Direction, OpenStream, Stream, StreamChange};
 pub use virtual_device::{VirtualCall, VirtualDevice};
 
-/// What a device of another crate implements to run an [`AudioCallback`]. Not covered by semantic
-/// versioning.
+/// What a device of another crate implements to run an [`AudioCallback`], and what plughost's command
+/// line asks for besides. Not covered by semantic versioning.
 #[doc(hidden)]
 pub mod backend {
     pub use super::bridge::{Feeder, Follower, bridge};
+    pub use super::device::device;
     pub use super::driver::{Call, Driver, Reporter};
     #[cfg(any(target_os = "linux", windows))]
     pub use super::sample::SampleFormat;
