@@ -37,8 +37,11 @@ jobs:
 
   # A patch release only adds: its public API is compared with the last release on crates.io, and a
   # change that would need a new minor version stops the release before anything is uploaded.
-  semver:
-    name: Compare the public API with the last published release
+  #
+  # Then every crate is built from its package, which finds a file the package lacks. On macOS, not
+  # Linux: only macOS builds the Audio Unit, capture and remote editor code.
+  check-packages:
+    name: Compare the public API with the last release and build the packages
     needs: check-version
     runs-on: macos-15
     timeout-minutes: 45
@@ -53,15 +56,14 @@ jobs:
         uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2.10
         with:
           rust-toolchain: manual
+      - name: Build the packages
+        run: cargo publish --workspace --locked --dry-run
 
   # The environment is where a required reviewer belongs: an upload cannot be undone.
-  #
-  # macOS, not Linux: `cargo publish` builds each package before uploading it, and only macOS
-  # builds the Audio Unit, capture and remote editor code.
   publish-crates-io:
     name: Publish the crates to crates.io
-    needs: semver
-    runs-on: macos-15
+    needs: check-packages
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: crates-io
     permissions:
@@ -82,11 +84,12 @@ jobs:
         id: crates-io-auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
 
-      # Cargo publishes the members in dependency order and waits for each to reach the index.
+      # Cargo publishes the members in dependency order and waits for each to reach the index. The
+      # check-packages job built the packages, so they are not built again here.
       - name: Publish the workspace
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
-        run: cargo publish --workspace --locked
+        run: cargo publish --workspace --locked --no-verify
 
   # After the crates, so a release whose crates fail leaves npm untouched. npm's Trusted Publishing
   # exchanges this job's OIDC identity for the upload, and the package's provenance names this run.

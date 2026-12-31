@@ -150,10 +150,10 @@ passed is not run again unless the code changes after it.
    ```
 
 The Release workflow checks that the tag matches both versions and that a patch release breaks no
-public API, publishes the crates, which `cargo publish` builds from their packages first, and the
-receiver, and creates the GitHub release from the changelog section. If it fails before anything is
-published, the tag is deleted and the fixed commit goes through steps 3 and 4. A published version
-is never reused: a fix ships as the next patch.
+public API, builds the crates from their packages, publishes them and the receiver, and creates the
+GitHub release from the changelog section. If it fails before anything is published, the tag is
+deleted and the fixed commit goes through steps 3 and 4. A published version is never reused: a fix
+ships as the next patch.
 
 ## License
 
