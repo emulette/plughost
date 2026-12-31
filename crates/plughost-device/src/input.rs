@@ -16,6 +16,11 @@ use crate::watcher::Watcher;
 /// full rate, 31 250 bits a second in three-byte messages.
 const CAPACITY: usize = 1024;
 
+/// The part of the time by which the clock of the ALSA sequencer may be off: one in this many. It
+/// counts whole nanoseconds for each tick of a kernel timer, which is off by less than one in a
+/// million.
+const DRIFT: u32 = 100_000;
+
 /// A MIDI message of one to three bytes, a channel message or a system common or real-time one,
 /// and when it arrived.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +49,8 @@ impl MidiMessage {
         (bytes.chunks(3)).filter_map(move |bytes| MidiMessage::new(arrival, bytes))
     }
 
-    /// When the message arrived, read from [`Instant::now`] as the system delivered it.
+    /// When the message arrived, on the clock of [`Instant::now`]: on Linux by the kernel's stamp,
+    /// elsewhere read as the system delivered it.
     #[must_use]
     pub fn arrival(&self) -> Instant {
         self.arrival
@@ -183,6 +189,42 @@ impl Drop for MidiInput {
     }
 }
 
+/// Turns the stamps of a connection's messages into [`Instant`]s. They count from a start that the
+/// system does not tell. No message is taken before its stamp, so the start is no later than any
+/// message says, and the one taken soonest after its stamp says it best.
+#[derive(Default)]
+struct Stamps {
+    last: Option<Stamped>,
+}
+
+/// The last message, and the start as far as it is known.
+struct Stamped {
+    start: Instant,
+    stamp: Duration,
+    arrival: Instant,
+}
+
+impl Stamps {
+    /// When a message arrived that has the stamp `stamp` and is taken at `now`: never before the
+    /// one before it, though that one's time was told while the start was known less well.
+    fn arrival(&mut self, stamp: Duration, now: Instant) -> Instant {
+        let Some(mut start) = now.checked_sub(stamp) else {
+            return now;
+        };
+        if let Some(last) = &self.last {
+            start = start.min(last.start + stamp.saturating_sub(last.stamp) / DRIFT);
+        }
+        let arrival =
+            (self.last.as_ref()).map_or(start + stamp, |last| last.arrival.max(start + stamp));
+        self.last = Some(Stamped {
+            start,
+            stamp,
+            arrival,
+        });
+        arrival
+    }
+}
+
 type Open = MidiInputConnection<Writer<MidiMessage>>;
 
 /// Connects `input` to `port`, its messages pushed into `ring` with their arrival. On a failure,
@@ -198,13 +240,21 @@ fn connect(
         return Err((input, String::new()));
     };
     input.ignore(Ignore::Sysex);
+    let mut stamps = Stamps::default();
     input
         .connect(
             port,
             CLIENT,
-            |_, bytes, writer: &mut Writer<MidiMessage>| {
+            move |stamp, bytes, writer: &mut Writer<MidiMessage>| {
+                let now = Instant::now();
+                // On Linux midir takes them on a thread that the system may run late, not in the
+                // system's own call.
+                let arrival = match cfg!(target_os = "linux") {
+                    true => stamps.arrival(Duration::from_micros(stamp), now),
+                    false => now,
+                };
                 // System exclusive messages are ignored above.
-                for message in MidiMessage::all(Instant::now(), bytes) {
+                for message in MidiMessage::all(arrival, bytes) {
                     writer.push(message);
                 }
             },
@@ -302,6 +352,30 @@ mod tests {
             [[0xB2, 1, 5], [0xB2, 33, 6]]
         );
         assert_eq!(all(&[0xC2, 5]), [[0xC2, 5]]);
+    }
+
+    #[test]
+    fn a_message_taken_late_arrived_when_it_was_stamped() {
+        let start = Instant::now();
+        let mut stamps = Stamps::default();
+        let millis = Duration::from_millis;
+        for (stamp, taken, arrived) in [
+            // Nothing tells yet that the first was taken late.
+            (100, 105, 105),
+            (101, 101, 105),
+            (110, 110, 110),
+            (120, 128, 120),
+            (121, 128, 121),
+        ] {
+            let arrival = stamps.arrival(millis(stamp), start + millis(taken));
+            let off = arrival.saturating_duration_since(start + millis(arrived));
+            assert!(arrival >= start + millis(arrived), "{stamp}");
+            assert!(off < Duration::from_micros(1), "{stamp}: {off:?}");
+        }
+        // The sequencer's clock fell 10 ms behind in a day.
+        let day = Duration::from_secs(24 * 60 * 60);
+        let taken = start + day + millis(10);
+        assert_eq!(stamps.arrival(day, taken), taken);
     }
 
     #[test]
