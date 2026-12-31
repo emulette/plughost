@@ -1,4 +1,5 @@
 use super::*;
+use vst3::Steinberg::IPlugViewContentScaleSupport;
 use vst3::Steinberg::Vst::ChannelContext::IInfoListener;
 use vst3::Steinberg::Vst::{
     IAudioProcessor, IComponent, IEditController, IMidiMapping, IMidiMapping2,
@@ -35,5 +36,11 @@ fn every_plugin_interface_the_host_calls_is_reported_as_supported() {
     ] {
         assert_eq!(supported(&host, &iid), kResultOk);
     }
+    let scaled = if cfg!(target_os = "macos") {
+        kResultFalse
+    } else {
+        kResultOk
+    };
+    assert_eq!(supported(&host, &IPlugViewContentScaleSupport::IID), scaled);
     assert_eq!(supported(&host, &IParameterFinder::IID), kResultFalse);
 }

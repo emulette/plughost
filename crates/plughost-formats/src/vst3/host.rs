@@ -110,8 +110,8 @@ fn calls_interface(iid: &[u8; 16]) -> bool {
         IInfoListener::IID,
     ]
     .contains(iid)
-        // Editors are told their content scale only on Windows; macOS scales views itself.
-        || (cfg!(target_os = "windows") && *iid == IPlugViewContentScaleSupport::IID)
+        // Editors are told their content scale except on macOS, which scales views itself.
+        || (cfg!(not(target_os = "macos")) && *iid == IPlugViewContentScaleSupport::IID)
 }
 
 impl IPlugInterfaceSupportTrait for HostApplication {
