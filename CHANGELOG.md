@@ -7,14 +7,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+### Added
+
+- `write_whole` writes a file beside its path and puts it there once complete, so a write that fails leaves the earlier file.
+- `plughost scan --retry` loads the bundles again that scans skip for failing or not responding, waiting for you to answer a dialog a plugin shows.
+
 ### Changed
 
+- The scan cache's schema is 8, so the first scan with an older cache loads every plugin again.
+- `plughost run --watch`, reloads and `mcp`'s `open --copy` keep the copied bundles, and `mcp` the states it saves as the client leaves, in the user's cache folder, where they were in the folder for temporary files, from which many Linux systems run no code.
 - On Linux, the timers and file descriptors that plugins register are served as they fall due or have something, not every 10 ms.
 - On Linux, editor windows tell the window manager their process and answer its pings, so that it can offer to end a helper that hangs.
 - On Linux, a helper that crashes leaves no core dump, so that the crash is reported at once and not as a timeout: set `PLUGHOST_CORE_DUMPS=1` in its environment to get one.
 
 ### Fixed
 
+- On Linux and macOS, Ctrl+C, SIGTERM and SIGHUP end `plughost run` and `edit` as Enter does, with the state saved and held notes released, and `mcp` as the client leaving does, and a render they end leaves no partial file; a second Ctrl+C or SIGTERM ends the command at once.
+- On Linux and macOS, `plughost run` and `edit` started with `&` go on in the background, where the terminal stopped them.
+- On Linux, the `plughost` command goes on starting helpers after its executable was replaced or deleted, as by an update.
+- On Linux, helpers start where `XDG_RUNTIME_DIR` names a directory that is missing or another user's, as after `su` or in a container.
+- State files, presets, program data, chain definitions and the WAV files of `mcp`'s `listen` keep their earlier contents when a write fails partway, as on a full disk.
+- On Linux, a plugin bridged by yabridge is scanned again once its Windows plugin is updated.
+- A render whose output is a symbolic link replaces the file it leads to, where it replaced the link, and one into a device or a pipe, such as `/dev/null`, writes to it, where it failed.
+- WAV files written before their length was known, as FFmpeg writes them to a pipe, are read to their end, where they were refused.
+- On Linux and macOS, a scan no longer fails at its end when the folder of its cache cannot be synced.
+- On Linux, `plughost screenshot` takes a picture on a display of 30 bits a pixel, where it failed.
 - `plughost-device`, Linux with PipeWire: the time an output plays no longer moves by half a cycle when another program records the stream itself.
 - `plughost-device`, Linux: opening an audio device where PipeWire runs without a session manager ends with `AudioError::NoDevice` after two seconds, where it never returned.
 - `plughost-device`, Linux: a MIDI input or output connects again to a port that left and came back within a quarter of a second, where it stayed silent.
