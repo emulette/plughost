@@ -6,8 +6,10 @@
 //! through a chain together, and [`read_wav`] reads a file at the rate an application plays at.
 //!
 //! WAV files are read as RIFF files, whose sizes are counted in 32 bits, or as RF64 files, whose
-//! `ds64` chunk counts them in 64. An output whose data fits a RIFF file, up to 4 GiB, is written
-//! as one, and a longer output as an RF64 file.
+//! `ds64` chunk counts them in 64. A RIFF file written before its length was known, whose `data`
+//! chunk has the size 0xFFFFFFFF, as FFmpeg writes one to a pipe, is read to its end. An output
+//! whose data fits a RIFF file, up to 4 GiB, is written as one, and a longer output as an RF64
+//! file.
 //!
 //! [`render_wav`] reads and writes a block at a time, so it never holds a long file whole. A file
 //! whose rate differs from the chain's is converted to the chain's rate on the way in, and the

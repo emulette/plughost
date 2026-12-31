@@ -178,7 +178,7 @@ impl std::error::Error for OutputLength {}
 pub(super) enum HeaderProblem {
     /// No `fmt ` chunk, or no `data` chunk whose size the file gives.
     Chunks,
-    /// An RF64 file's `fmt ` chunk that is too short, names no channels, or has a frame size
+    /// A `fmt ` chunk that is too short, names no channels, or has a frame size
     /// other than whole bytes for each channel.
     Fmt,
 }
@@ -189,7 +189,7 @@ impl fmt::Display for HeaderProblem {
             HeaderProblem::Chunks => {
                 "the WAV file has no `fmt ` chunk, or no `data` chunk of known size"
             }
-            HeaderProblem::Fmt => "the RF64 file's `fmt ` chunk is damaged or too short",
+            HeaderProblem::Fmt => "the WAV file's `fmt ` chunk is damaged or too short",
         })
     }
 }

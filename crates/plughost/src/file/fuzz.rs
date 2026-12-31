@@ -121,6 +121,16 @@ mod tests {
         );
         // A chunk whose size the ds64 table gives is passed over.
         assert_eq!(decoded(include_bytes!("corpus/wav/rf64-table.wav")), mono);
+        // A RIFF file written before its length was known is read to its end, up to its last
+        // whole frame.
+        let mut streamed = include_bytes!("corpus/wav/riff-int24-quad.wav").to_vec();
+        let data_at = (streamed.windows(4)).position(|id| id == b"data").unwrap();
+        for size_at in [4, data_at + 4] {
+            streamed[size_at..size_at + 4].fill(0xff);
+        }
+        assert_eq!(decoded(&streamed), quad);
+        streamed.pop();
+        assert_eq!(wav(&streamed), Some((100, 100)));
         for bytes in [
             // No ds64 chunk to give the data chunk's size.
             &include_bytes!("corpus/wav/rf64-no-ds64.wav")[..],

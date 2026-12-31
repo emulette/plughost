@@ -36,6 +36,9 @@ const DS64_ENTRY: u64 = 12;
 const DS64_KEPT: u64 = 16;
 /// The 32-bit size of an RF64 file's chunk whose size its `ds64` chunk gives.
 const IN_DS64: u32 = u32::MAX;
+/// The size of a RIFF file's `data` chunk whose length was not known as its header was written,
+/// as by a program that writes to a pipe: the samples go on to the end of the file.
+const TO_THE_END: u32 = u32::MAX;
 /// Bytes an RF64 file's 64-bit RIFF size counts with the data: the header, a `ds64` chunk and the
 /// pad byte after data of odd length.
 const RF64_OVERHEAD: u64 = HEADER_BYTES as u64 + DS64_CHUNK + 1;
@@ -139,6 +142,8 @@ fn layout_of_mask(mask: u32, channels: usize) -> Option<Layout> {
 struct Chunks {
     /// Whether the file is an RF64 file rather than a RIFF one.
     rf64: bool,
+    /// Whether the size of the `data` chunk is [`TO_THE_END`] in the file.
+    to_the_end: bool,
     fmt: Option<(u64, u64)>,
     data: Option<(u64, u64)>,
 }
@@ -171,6 +176,10 @@ impl Chunks {
             file.seek(SeekFrom::Start(at))?;
             file.read_exact(&mut id)?;
             let size = match read_u32(file)? {
+                TO_THE_END if !chunks.rf64 && &id == b"data" => {
+                    chunks.to_the_end = true;
+                    end - data
+                }
                 IN_DS64 if chunks.rf64 => match ds64.size(id) {
                     Some(size) => size,
                     None => break,
@@ -304,7 +313,7 @@ impl WavFormat {
     }
 }
 
-/// How an RF64 file's samples are stored, as its `fmt ` chunk says.
+/// How a file's samples are stored, as its `fmt ` chunk says.
 struct Fmt {
     channels: u16,
     sample_rate: u32,
@@ -415,9 +424,10 @@ pub(super) struct Reader<R = BufReader<File>> {
 enum Samples<R> {
     /// A RIFF file, which hound reads.
     Riff(hound::WavReader<R>),
-    /// An RF64 file's data, `container` bytes a sample, with `left` frames still to read into
-    /// `bytes`.
-    Rf64 {
+    /// The data of a file whose data size hound does not take, an RF64 file or a RIFF file whose
+    /// data goes on [`TO_THE_END`]: `container` bytes a sample, with `left` frames still to read
+    /// into `bytes`.
+    Data {
         file: R,
         container: usize,
         left: u64,
@@ -442,7 +452,7 @@ impl<R: Read + Seek> Reader<R> {
             }
             None => None,
         };
-        let mut reader = if chunks.rf64 {
+        let mut reader = if chunks.rf64 || chunks.to_the_end {
             let (Some((fmt_at, fmt_size)), Some((data_at, data_size))) = (chunks.fmt, chunks.data)
             else {
                 return Err(FileError::Read(Box::new(HeaderProblem::Chunks)));
@@ -457,7 +467,7 @@ impl<R: Read + Seek> Reader<R> {
                 format: fmt.format,
                 frames: data_size / frame,
                 layout: None,
-                samples: Samples::Rf64 {
+                samples: Samples::Data {
                     file,
                     container: fmt.container,
                     left: data_size / frame,
@@ -530,7 +540,7 @@ impl<R: Read + Seek> Reader<R> {
                 }
             }
             (
-                Samples::Rf64 {
+                Samples::Data {
                     file,
                     container,
                     left,
