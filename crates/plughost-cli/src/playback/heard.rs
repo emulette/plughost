@@ -69,13 +69,15 @@ impl Heard {
                 bits_per_sample: 32,
                 sample_format: hound::SampleFormat::Float,
             };
-            let mut writer = hound::WavWriter::create(path, spec)?;
+            let mut wav = std::io::Cursor::new(Vec::new());
+            let mut writer = hound::WavWriter::new(&mut wav, spec)?;
             for frame in 0..channels[0].len() {
                 for channel in channels {
                     writer.write_sample(channel[frame])?;
                 }
             }
-            writer.finalize()
+            writer.finalize()?;
+            Ok(plughost::write_whole(path, wav.get_ref())?)
         };
         write().map_err(|error: hound::Error| ToolError::new(WAV_WRITE, &error))
     }

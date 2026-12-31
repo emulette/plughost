@@ -2,13 +2,12 @@
 //! `plughost render` and `plughost screenshot` restore the plugin from, in plughost's persisted
 //! state form, and `plughost state`, which loads and saves it.
 
-use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use plughost::{
     Chain, ChainSlot, FailureKind, MAX_STATE_FILE_BYTES, PluginInfo, PluginRef, PluginState,
-    StatePurpose, read_within,
+    StatePurpose, read_within, write_whole,
 };
 use serde::Serialize;
 
@@ -116,7 +115,7 @@ pub(crate) fn write(state: Option<&PluginState>, path: &Path) -> Result<bool, To
     let Some(state) = state else {
         return Ok(false);
     };
-    fs::write(path, state.to_bytes())
+    write_whole(path, &state.to_bytes())
         .map_err(|error| ToolError::new("could not write the state file", &error))?;
     Ok(true)
 }
@@ -294,6 +293,7 @@ fn write_stated(stated: &Stated, purpose: Purpose, out: &mut dyn Write) -> io::R
 mod tests {
     use super::*;
     use plughost::SpawnOptions;
+    use std::fs;
 
     fn target() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target")

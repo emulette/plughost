@@ -229,7 +229,7 @@ pub(crate) fn on_chain(
             .map_err(|error| {
                 ToolError::new("the plugin could not save the program's data", &error)
             })?;
-        std::fs::write(path, bytes)
+        plughost::write_whole(path, &bytes)
             .map_err(|error| ToolError::new("could not write the program data file", &error))?;
     }
     // Both are taken from the plugin before either file is written, so a plugin that refuses
@@ -250,7 +250,7 @@ pub(crate) fn on_chain(
         None => None,
     };
     if let (Some(path), Some(bytes)) = (request.export, exported) {
-        std::fs::write(path, bytes)
+        plughost::write_whole(path, &bytes)
             .map_err(|error| ToolError::new("could not write the preset file", &error))?;
     }
     let shown = |path: Option<&Path>| path.map(|path| path.display().to_string());

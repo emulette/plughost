@@ -2,13 +2,30 @@
 //! fails leaves the file that was there.
 
 use std::fs::{self, File};
-use std::io::{self, Seek, SeekFrom};
+use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use tempfile::NamedTempFile;
 
 /// The links followed from a path before it is taken as it is: as many as Linux follows.
 const MAX_LINKS: usize = 40;
+
+/// Writes `bytes` to the file at `path`, as [`std::fs::write`] does, but to a temporary file beside
+/// it that takes its place once complete, with its permissions: a write that fails, as on a full
+/// disk, leaves the file that was there. Where `path` is a link, the file it leads to is
+/// replaced, and a device or a pipe stays and takes the bytes. For a file of
+/// [`PluginState::to_bytes`](crate::PluginState::to_bytes), say, which
+/// [`read_within`](crate::read_within) reads.
+///
+/// # Errors
+///
+/// Fails with the error of making, writing or renaming the temporary file, as in a directory that
+/// cannot be written.
+pub fn whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let beside = Beside::new(path)?;
+    beside.file().write_all(bytes)?;
+    beside.finish()
+}
 
 /// A file written before it takes its path; dropped before that, it leaves the path as it was.
 pub(crate) struct Beside {
@@ -65,6 +82,7 @@ impl Beside {
     }
 
     /// The path the file takes.
+    #[cfg(feature = "file")]
     pub(crate) fn path(&self) -> &Path {
         &self.path
     }
@@ -98,11 +116,23 @@ fn followed(path: &Path) -> PathBuf {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::io::Write;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{FileTypeExt, symlink};
 
     use super::*;
+
+    #[test]
+    fn a_file_is_replaced_and_not_written_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("file");
+        fs::write(&path, b"earlier").unwrap();
+        // Holds the earlier file, which a write that failed partway would have damaged.
+        let mut earlier = File::open(&path).unwrap();
+        whole(&path, b"new").unwrap();
+        assert_eq!(io::read_to_string(&mut earlier).unwrap(), "earlier");
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+    }
 
     #[test]
     fn a_link_stays_and_the_file_it_leads_to_is_replaced_or_made() {
@@ -113,9 +143,7 @@ mod tests {
         symlink("elsewhere/next", &link).unwrap();
         symlink("file", elsewhere.join("next")).unwrap();
         for contents in ["made", "replaced"] {
-            let beside = Beside::new(&link).unwrap();
-            beside.file().write_all(contents.as_bytes()).unwrap();
-            beside.finish().unwrap();
+            whole(&link, contents.as_bytes()).unwrap();
             assert_eq!(fs::read_to_string(&file).unwrap(), contents);
             assert!(link.is_symlink() && elsewhere.join("next").is_symlink());
             assert!(!file.is_symlink());
@@ -133,9 +161,7 @@ mod tests {
             let pipe = pipe.clone();
             move || fs::read(pipe).unwrap()
         });
-        let beside = Beside::new(&pipe).unwrap();
-        beside.file().write_all(b"whole").unwrap();
-        beside.finish().unwrap();
+        whole(&pipe, b"whole").unwrap();
         assert_eq!(taken.join().unwrap(), b"whole");
         assert!(fs::metadata(&pipe).unwrap().file_type().is_fifo());
     }

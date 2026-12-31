@@ -79,7 +79,6 @@ mod read;
 mod realtime;
 pub mod remote;
 mod scan;
-#[cfg(feature = "file")]
 mod write;
 
 pub use chain::definition::{
@@ -137,6 +136,7 @@ pub use scan::{
     BundleScan, Catalog, HoldReason, ScanAction, ScanControl, ScanEvent, ScanItem, ScanOutcome,
     ScanPolicy, ScanStage, ScanTarget, Scanner, Source, default_directories,
 };
+pub use write::whole as write_whole;
 
 // Parser entry points for cargo-fuzz; absent from normal builds.
 #[cfg(fuzzing)]

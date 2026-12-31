@@ -117,7 +117,8 @@ impl ChainDefinition {
         stored::to_json(self)
     }
 
-    /// Writes the definition to the file at `path`, as [`Self::to_json`] gives it. State files'
+    /// Writes the definition to the file at `path`, as [`Self::to_json`] gives it and
+    /// [`write_whole`](crate::write_whole) writes it. State files'
     /// relative paths are written as they are, so they count from `path`'s directory when the
     /// file is read.
     ///
@@ -125,7 +126,7 @@ impl ChainDefinition {
     ///
     /// [`DefinitionError::Write`] for a file that cannot be written, and as [`Self::to_json`].
     pub fn write(&self, path: &Path) -> Result<(), DefinitionError> {
-        std::fs::write(path, self.to_json()?).map_err(DefinitionError::Write)
+        crate::write::whole(path, self.to_json()?.as_bytes()).map_err(DefinitionError::Write)
     }
 
     /// Starts a chain of the definition's slots with `helper` and `options`, as
