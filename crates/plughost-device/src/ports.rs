@@ -61,7 +61,7 @@ impl Port for MidiOutputPort {
 }
 
 /// The name of `port`, or `None` once it left.
-fn name<T: MidiIO<Port: Port>>(io: &T, port: &T::Port) -> Option<String> {
+pub(crate) fn name<T: MidiIO<Port: Port>>(io: &T, port: &T::Port) -> Option<String> {
     let name = io.port_name(port).ok()?;
     // midir ends an ALSA port's name with its address, which is its ID here and which the system
     // gives anew each time the port appears.
@@ -87,26 +87,6 @@ pub(crate) fn find<T: MidiIO<Port: Port>>(io: &T, wanted: &str) -> Option<T::Por
     io.ports()
         .into_iter()
         .find(|port| name(io, port).is_some_and(|found| found == wanted))
-}
-
-/// The port that had the ID `id` and the name `wanted` and left, once it is back: the port of its
-/// ID, or else the first of its name.
-pub(crate) fn find_again<T: MidiIO<Port: Port>>(io: &T, id: &str, wanted: &str) -> Option<T::Port> {
-    io.ports()
-        .into_iter()
-        .find(|port| port.system_id() == id && is_same(io, port, wanted))
-        .or_else(|| find(io, wanted))
-}
-
-/// Whether `port`, which was named `wanted`, is still among the system's ports.
-pub(crate) fn present<T: MidiIO<Port: Port>>(io: &T, port: &T::Port, wanted: &str) -> bool {
-    io.ports().contains(port) && is_same(io, port, wanted)
-}
-
-/// Whether `port`, which has the ID of a port named `wanted`, is that port. An ALSA address goes to
-/// the next port that asks for one once its port left; elsewhere an ID stays with its port.
-fn is_same<T: MidiIO<Port: Port>>(io: &T, port: &T::Port, wanted: &str) -> bool {
-    !cfg!(target_os = "linux") || name(io, port).is_some_and(|found| found == wanted)
 }
 
 /// Waits up to `timeout` for the next of `changes`.

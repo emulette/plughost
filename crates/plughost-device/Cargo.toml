@@ -17,7 +17,6 @@ categories = ["multimedia::audio"]
 [features]
 # Audio devices: `plughost_device::audio`.
 audio = [
-    "dep:alsa",
     "dep:alsa-sys",
     "dep:block2",
     "dep:dispatch2",
@@ -48,7 +47,7 @@ midir.workspace = true
 rubato = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-alsa = { workspace = true, optional = true }
+alsa.workspace = true
 alsa-sys = { workspace = true, optional = true }
 libloading = { workspace = true, optional = true }
 plughost-thread = { workspace = true, optional = true }

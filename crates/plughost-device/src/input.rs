@@ -8,8 +8,9 @@ use midir::{Ignore, MidiInputConnection, MidiInputPort};
 
 use crate::Error;
 use crate::client;
-use crate::ports::{CLIENT, PORT_CHECK, PortChange, find, find_again, names, next_change, present};
+use crate::ports::{CLIENT, PORT_CHECK, PortChange, find, names, next_change};
 use crate::queue::{Reader, Ring, Writer};
+use crate::watcher::Watcher;
 
 /// Messages the queue between the port and the callback holds: a second of a MIDI cable at its
 /// full rate, 31 250 bits a second in three-byte messages.
@@ -95,10 +96,10 @@ impl MidiInput {
     /// [`Error::NoPort`] when no input port has the name, [`Error::Connect`] when the port refuses
     /// the connection, and [`Error::Thread`] when the thread that watches it cannot start.
     pub fn open(port: &str) -> Result<(MidiInput, MidiReceiver), Error> {
-        let watcher = client::input()?;
-        let found = find(&watcher, port).ok_or_else(|| Error::NoPort {
+        let watcher = Watcher::new(client::input()?)?;
+        let found = find(&watcher.io, port).ok_or_else(|| Error::NoPort {
             name: port.to_owned(),
-            ports: names(&watcher),
+            ports: names(&watcher.io),
         })?;
         let (ring, reader) = Ring::new(CAPACITY);
         let connection =
@@ -218,8 +219,7 @@ enum Connection {
 /// What the watching thread holds besides the connection.
 struct Watch {
     name: String,
-    /// A client of its own that lists the ports: the connection's client is taken by it.
-    watcher: midir::MidiInput,
+    watcher: Watcher<midir::MidiInput>,
     ring: Arc<Ring<MidiMessage>>,
     changed: mpsc::Sender<PortChange>,
 }
@@ -231,7 +231,7 @@ impl Watch {
     fn run(self, mut connection: Connection, stop: &mpsc::Receiver<()>) {
         while let Err(mpsc::RecvTimeoutError::Timeout) = stop.recv_timeout(PORT_CHECK) {
             connection = match connection {
-                Connection::Open(open, port, id) if present(&self.watcher, &port, &self.name) => {
+                Connection::Open(open, port, id) if self.watcher.present(&port, &self.name) => {
                     Connection::Open(open, port, id)
                 }
                 Connection::Open(open, _, id) => {
@@ -244,7 +244,7 @@ impl Watch {
                     Connection::Closed(id)
                 }
                 Connection::Closed(id) => {
-                    let back = find_again(&self.watcher, &id, &self.name);
+                    let back = self.watcher.find_again(&id, &self.name);
                     let reconnected = back.and_then(|port| {
                         let open = connect(client::input().ok()?, &port, &self.ring).ok()?;
                         Some((open, port))

@@ -115,26 +115,34 @@ fn output_sends_each_message_once_it_is_due() {
     assert_eq!(output.dropped(), 0);
 }
 
+/// The port comes back once it was missed, and then at once, where ALSA gives it the address it had.
 #[test]
 fn input_tells_when_its_port_leaves_and_comes_back() {
     let name = unique("input reconnect");
-    let sending = source(&name);
+    let mut sending = source(&name);
     let (input, mut receiver) = MidiInput::open(&name).unwrap();
     assert_eq!(input.next_change(Duration::ZERO), None);
-    drop(sending);
-    assert_eq!(input.next_change(WAIT), Some(PortChange::Disconnected));
-    let mut sending = source(&name);
-    assert_eq!(input.next_change(WAIT), Some(PortChange::Connected));
-    sending.send(&[0x90, 64, 1]).unwrap();
-    let deadline = Instant::now() + WAIT;
-    let message = loop {
-        if let Some(message) = receiver.pop_before(Instant::now()) {
-            break message;
+    for at_once in [false, true] {
+        drop(sending);
+        if !at_once {
+            assert_eq!(input.next_change(WAIT), Some(PortChange::Disconnected));
         }
-        assert!(Instant::now() < deadline);
-        std::thread::yield_now();
-    };
-    assert_eq!(message.bytes(), [0x90, 64, 1]);
+        sending = source(&name);
+        if at_once {
+            assert_eq!(input.next_change(WAIT), Some(PortChange::Disconnected));
+        }
+        assert_eq!(input.next_change(WAIT), Some(PortChange::Connected));
+        sending.send(&[0x90, 64, 1]).unwrap();
+        let deadline = Instant::now() + WAIT;
+        let message = loop {
+            if let Some(message) = receiver.pop_before(Instant::now()) {
+                break message;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        };
+        assert_eq!(message.bytes(), [0x90, 64, 1]);
+    }
 }
 
 #[test]
@@ -151,10 +159,17 @@ fn output_tells_when_its_port_leaves_and_comes_back() {
         assert!(Instant::now() < deadline);
         std::thread::yield_now();
     }
-    let (_destination, received) = destination(&name);
+    let (receiving, received) = destination(&name);
     assert_eq!(output.next_change(WAIT), Some(PortChange::Connected));
     assert!(sender.send(Instant::now(), &[0x90, 62, 100]));
     assert_eq!(received.recv_timeout(WAIT).unwrap().1, [0x90, 62, 100]);
+    // Back at once, where ALSA gives it the address it had.
+    drop(receiving);
+    let (_destination, received) = destination(&name);
+    assert_eq!(output.next_change(WAIT), Some(PortChange::Disconnected));
+    assert_eq!(output.next_change(WAIT), Some(PortChange::Connected));
+    assert!(sender.send(Instant::now(), &[0x90, 64, 100]));
+    assert_eq!(received.recv_timeout(WAIT).unwrap().1, [0x90, 64, 100]);
 }
 
 /// A port that leaves may have its place in the system taken by another before it comes back.

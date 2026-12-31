@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 
 use midir::{MidiOutputConnection, MidiOutputPort};
 
-use crate::ports::{CLIENT, PORT_CHECK, PortChange, find, find_again, names, next_change, present};
+use crate::ports::{CLIENT, PORT_CHECK, PortChange, find, names, next_change};
 use crate::queue::{Reader, Ring, Writer};
+use crate::watcher::Watcher;
 use crate::{Error, client};
 
 /// Messages the queue between the callback and the sending thread holds: the 4096 events a
@@ -119,10 +120,10 @@ impl MidiOutput {
         reason = "a new ring always gives its first writer"
     )]
     pub fn open(port: &str) -> Result<(MidiOutput, MidiSender), Error> {
-        let watcher = client::output()?;
-        let found = find(&watcher, port).ok_or_else(|| Error::NoPort {
+        let watcher = Watcher::new(client::output()?)?;
+        let found = find(&watcher.io, port).ok_or_else(|| Error::NoPort {
             name: port.to_owned(),
-            ports: names(&watcher),
+            ports: names(&watcher.io),
         })?;
         let connection =
             client::output()?
@@ -371,8 +372,7 @@ impl Sending {
 /// What the watching thread holds.
 struct Watch {
     name: String,
-    /// A client of its own that lists the ports: the connection's client is taken by it.
-    watcher: midir::MidiOutput,
+    watcher: Watcher<midir::MidiOutput>,
     port: Shared,
     changed: mpsc::Sender<PortChange>,
 }
@@ -389,7 +389,7 @@ impl Watch {
                 None => return,
             };
             match open {
-                Some(port) if present(&self.watcher, &port, &self.name) => {}
+                Some(port) if self.watcher.present(&port, &self.name) => {}
                 Some(_) => {
                     let mut port = lock(&self.port);
                     if let Some(Connection::Open(open, _, id)) = port.connection.take() {
@@ -400,7 +400,7 @@ impl Watch {
                     let _ = self.changed.send(PortChange::Disconnected);
                 }
                 None => {
-                    let back = find_again(&self.watcher, &id, &self.name);
+                    let back = self.watcher.find_again(&id, &self.name);
                     let Some(port) = back else {
                         continue;
                     };

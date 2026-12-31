@@ -11,6 +11,7 @@ mod output;
 mod ports;
 mod queue;
 mod time;
+mod watcher;
 
 pub use errors::Error;
 #[cfg(feature = "audio")]
