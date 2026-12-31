@@ -71,6 +71,9 @@ fn input_takes_a_source_s_messages_with_their_arrival() {
     assert!(input_ports().unwrap().contains(&name));
     let (input, mut receiver) = MidiInput::open(&name).unwrap();
     assert_eq!(input.port(), name);
+    // ALSA has the connection as a port that takes messages.
+    let own = "plughost:plughost".to_owned();
+    assert!(!output_ports().unwrap().contains(&own));
     let sent = Instant::now();
     sending.send(&[0x90, 60, 100]).unwrap();
     sending.send(&[0xF0, 0x7D, 0x01, 0xF7]).unwrap();

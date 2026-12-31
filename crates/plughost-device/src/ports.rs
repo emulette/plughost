@@ -11,6 +11,10 @@ use crate::{Error, client};
 /// The name the system shows for this crate's MIDI clients.
 pub(crate) const CLIENT: &str = "plughost";
 
+/// The name ALSA lists the ports of this crate's own connections by: that of the client and that of
+/// the port, which are both [`CLIENT`].
+const CONNECTION: &str = "plughost:plughost";
+
 /// How often an open input or output looks for its port, to notice it leave and come back.
 pub(crate) const PORT_CHECK: Duration = Duration::from_millis(250);
 
@@ -25,7 +29,8 @@ pub enum PortChange {
     Connected,
 }
 
-/// The names of the MIDI input ports, in the system's order.
+/// The names of the MIDI input ports, in the system's order. The connections of this crate, which ALSA
+/// has as ports too, are left out.
 ///
 /// # Errors
 ///
@@ -34,7 +39,8 @@ pub fn input_ports() -> Result<Vec<String>, Error> {
     Ok(names(&client::input()?))
 }
 
-/// The names of the MIDI output ports, in the system's order.
+/// The names of the MIDI output ports, in the system's order. The connections of this crate, which ALSA
+/// has as ports too, are left out.
 ///
 /// # Errors
 ///
@@ -75,10 +81,12 @@ pub(crate) fn name<T: MidiIO<Port: Port>>(io: &T, port: &T::Port) -> Option<Stri
     Some(name)
 }
 
+/// The names of the ports, but for those of this crate's own connections.
 pub(crate) fn names<T: MidiIO<Port: Port>>(io: &T) -> Vec<String> {
     io.ports()
         .iter()
         .filter_map(|port| name(io, port))
+        .filter(|name| !cfg!(target_os = "linux") || name != CONNECTION)
         .collect()
 }
 
