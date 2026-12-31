@@ -212,8 +212,8 @@ pub struct Plugin {
     /// The size the host window last gave the embedded editor, which a failed resize restores,
     /// if the plugin told it.
     editor_size: Option<(u32, u32)>,
-    /// The scale the desktop draws at, for the GUIs opened from now on.
-    #[cfg(target_os = "linux")]
+    /// The scale the desktop or the window's monitor draws at, for the GUIs opened from now on.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     editor_scale: Option<f64>,
     /// While host edits are queued, how many blocks had processed when an idle first saw them
     /// waiting, and when: edits that waited that long with no block are flushed.
@@ -296,7 +296,7 @@ impl Plugin {
             parameters: Arc::default(),
             editor: None,
             editor_size: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
             editor_scale: None,
             idle_edits: None,
             audio_active: std::collections::HashMap::new(),
@@ -589,7 +589,7 @@ impl Plugin {
         let window = Window::from_x11_handle(parent as std::ffi::c_ulong);
         // Before the GUI's size is read and it attaches, as CLAP orders the calls. One that finds
         // the scale itself refuses.
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         if let Some(scale) = self.editor_scale {
             let _ = gui.set_scale(&handle, scale);
         }
@@ -601,10 +601,17 @@ impl Plugin {
         {
             resize(size.width, size.height);
         }
+        // An editor may ask for its size while it attaches, as baseview's do, and draws at another
+        // when refused.
+        self.shared().editor_embedded.store(true, Ordering::Relaxed);
+        let handle = self.instance.plugin_handle();
         // SAFETY: the window wraps the caller's parent view, which outlives the editor.
         let attached = unsafe { gui.set_parent(&handle, window) };
         if let Err(error) = attached {
             gui.destroy(&handle);
+            self.shared()
+                .editor_embedded
+                .store(false, Ordering::Relaxed);
             return Err(ClapError::Editor(error));
         }
         let _ = gui.show(&handle);
@@ -612,7 +619,6 @@ impl Plugin {
         let (width, height) = self.editor_size.unwrap_or_default();
         self.editor = Some(resize);
         self.shared().editor_open.store(true, Ordering::Relaxed);
-        self.shared().editor_embedded.store(true, Ordering::Relaxed);
         Ok(EditorView::Embedded { width, height })
     }
 

@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, the CLAP editor of a plugin that sizes itself as it attaches, as those built with baseview do, fills its window on a scaled display, where it drew in a part of it.
+- A CLAP editor may ask for its size while it attaches, where the request was refused.
+
 ## [0.7.1] - 2026-12-28
 
 ### Changed

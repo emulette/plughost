@@ -170,7 +170,8 @@ pub(super) struct Shared {
     pub editor_request: Mutex<Option<crate::EditorRequest>>,
     /// Whether the host has the plugin's editor open, which visibility requests need.
     pub editor_open: AtomicBool,
-    /// Whether that editor draws in the host's window, which resize requests need.
+    /// Whether that editor draws in the host's window, which resize requests need. Set before the
+    /// editor attaches.
     pub editor_embedded: AtomicBool,
     /// Host edits no block has delivered to the plugin.
     edits: Mutex<Edits>,

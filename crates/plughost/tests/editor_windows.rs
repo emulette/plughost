@@ -8,6 +8,9 @@ use std::time::{Duration, Instant};
 
 use plughost::{BlockContext, Chain, Event, Events, Layout, PluginFormat, StatePurpose};
 use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GA_ROOT, GUITHREADINFO, GW_CHILD, GetAncestor, GetClassNameW, GetClientRect,
     GetForegroundWindow, GetGUIThreadInfo, GetWindow, GetWindowPlacement, GetWindowThreadProcessId,
@@ -368,6 +371,42 @@ fn a_window_the_system_widens_past_the_editor_is_not_offered_to_it() {
             .unwrap(),
         0.0
     );
+    chain.close_editor(0).unwrap();
+}
+
+#[test]
+#[ignore = "needs helper and delay fixtures and a desktop session"]
+fn an_editor_that_asks_for_a_size_as_it_attaches_fills_its_window() {
+    let _serial = support::editor_test();
+    // The resizable variant's editor at 96 DPI, once it was told its scale and its request taken.
+    const SIZE: (u32, u32) = (400, 120);
+    // Has the sizes below in pixels, as the helper has them, not scaled for this thread, which ends
+    // with the test.
+    // SAFETY: sets this thread's DPI awareness to a constant context.
+    unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let mut chain = spawn(&[delay_variant(PluginFormat::Clap, "resizable")]);
+    chain.open_editor_without_focus(0).unwrap();
+    let pid = chain.helper_monitor().process_id();
+    let (window, _) = wait_for(|| sized_editor(pid).ok_or("the editor window never opened"));
+    // SAFETY: window queries take a handle by value and fail on a stale one.
+    let dpi = unsafe { GetDpiForWindow(window) };
+    let expected = (SIZE.0 * dpi / 96, SIZE.1 * dpi / 96);
+    wait_for(|| {
+        // The helper serves the request before it answers.
+        assert!(chain.editor_open(0).unwrap());
+        // SAFETY: window queries take a handle by value and fail on a stale one.
+        let editor = unsafe { GetWindow(window, GW_CHILD) };
+        let sizes = [window, editor].map(|window| {
+            let mut rect = RECT::default();
+            // SAFETY: window queries take a handle by value and fail on a stale one; outputs are
+            // locals.
+            unsafe { GetClientRect(window, &mut rect) };
+            (rect.right as u32, rect.bottom as u32)
+        });
+        (sizes == [expected; 2])
+            .then_some(())
+            .ok_or((expected, sizes))
+    });
     chain.close_editor(0).unwrap();
 }
 

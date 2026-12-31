@@ -25,6 +25,9 @@ use windows_sys::core::w;
 const CLASS: windows_sys::core::PCWSTR = w!("PlughostEditorWindow");
 const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
 
+/// The DPI of a monitor that is not scaled.
+const UNSCALED_DPI: f64 = 96.0;
+
 struct DpiContext(DPI_AWARENESS_CONTEXT);
 
 impl DpiContext {
@@ -47,6 +50,7 @@ struct WindowState {
     hwnd: Cell<HWND>,
     closed: Cell<bool>,
     size: Cell<(u32, u32)>,
+    /// The DPI the window changed to, until the editor is told.
     scale: Cell<Option<u32>>,
 }
 
@@ -312,6 +316,12 @@ impl EditorWindow {
 
     fn attach(&mut self, plugin: &mut dyn HostedPlugin) -> Result<(), Failure> {
         let hwnd = self.state.hwnd.get();
+        // The editor opens at the scale the window has now; one that changes meanwhile is left for
+        // `tick`.
+        self.state.scale.set(None);
+        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
+        // until the drop.
+        plugin.set_editor_scale(f64::from(unsafe { GetDpiForWindow(hwnd) }) / UNSCALED_DPI);
         let frame = Rc::clone(&self.state);
         let resize: ResizeRequest =
             Box::new(move |width, height| frame.resize_exactly(width, height));
@@ -347,16 +357,13 @@ impl EditorWindow {
             plugin.close_editor();
             return Err(error);
         }
-        // SAFETY: window calls take the handle by value; `hwnd` is this editor's window, alive
-        // until the drop.
-        self.state.scale.set(Some(unsafe { GetDpiForWindow(hwnd) }));
-        self.update_scale(plugin);
         Ok(())
     }
 
+    /// Tells the editor the scale its window changed to.
     fn update_scale(&self, plugin: &mut dyn HostedPlugin) {
         if let Some(dpi) = self.state.scale.take()
-            && let Some((width, height)) = plugin.set_editor_scale(f64::from(dpi) / 96.0)
+            && let Some((width, height)) = plugin.set_editor_scale(f64::from(dpi) / UNSCALED_DPI)
         {
             self.state.resize(width, height);
         }

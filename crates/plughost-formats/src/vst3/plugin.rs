@@ -61,8 +61,8 @@ pub struct Plugin {
     midi_learn: Option<MidiLearn>,
     audio: AudioCalls,
     editor: Option<Editor>,
-    /// The scale the desktop draws at, for the views opened from now on.
-    #[cfg(target_os = "linux")]
+    /// The scale the desktop or the window's monitor draws at, for the views opened from now on.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     editor_scale: Option<f64>,
     _host: ComWrapper<HostApplication>,
     /// Declared last: the module stays loaded until every pointer into it is released.
@@ -111,7 +111,7 @@ impl Plugin {
             midi_learn,
             audio: AudioCalls::default(),
             editor: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
             editor_scale: None,
             _host: host,
             _module: Rc::clone(module),
@@ -437,6 +437,11 @@ impl Plugin {
                 resize,
             )?
         };
+        #[cfg(target_os = "windows")]
+        let size = self
+            .editor_scale
+            .and_then(|scale| editor.set_scale(scale))
+            .unwrap_or(size);
         self.editor = Some(editor);
         Ok(size)
     }

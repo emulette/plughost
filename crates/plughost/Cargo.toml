@@ -65,7 +65,7 @@ midir.workspace = true
 x11rb.workspace = true
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
 
 [[bench]]
 name = "offline"
