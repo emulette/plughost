@@ -1,11 +1,15 @@
 //! The formats of a stream as PipeWire's plain old data ("POD"): the one offered is written, and the
-//! rate of the one agreed on is read. Each value is its size in bytes and its type, then its body,
-//! padded to 8 bytes.
+//! rate of the one agreed on is read, as is the latency of what the stream is linked to. Each value is
+//! its size in bytes and its type, then its body, padded to 8 bytes.
 
 use std::ffi::c_void;
 
+use crate::audio::Direction;
+
 const ID: u32 = 3;
 const INT: u32 = 4;
+const LONG: u32 = 5;
+const FLOAT: u32 = 6;
 const ARRAY: u32 = 13;
 const OBJECT: u32 = 15;
 const CHOICE: u32 = 19;
@@ -21,6 +25,14 @@ const SAMPLE_FORMAT: u32 = 0x1_0001;
 const RATE: u32 = 0x1_0003;
 const CHANNELS: u32 = 0x1_0004;
 const POSITION: u32 = 0x1_0005;
+
+/// The object that holds a latency.
+const LATENCY: u32 = 0x4_000b;
+
+const LATENCY_DIRECTION: u32 = 1;
+const MOST_QUANTA: u32 = 3;
+const MOST_FRAMES: u32 = 5;
+const MOST_NANOSECONDS: u32 = 7;
 
 const AUDIO: u32 = 1;
 const RAW: u32 = 1;
@@ -109,6 +121,54 @@ pub(super) fn rate(format: &[u8]) -> Option<u32> {
     (1..=i32::MAX as u32).contains(&rate).then_some(rate)
 }
 
+/// The most latency of the links of a port, whose parts add up. The least counts for nothing here: what
+/// is played is heard on the device, though a program that records it has it at once.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Latency {
+    pub quanta: f32,
+    pub frames: i32,
+    pub nanoseconds: i64,
+}
+
+impl Latency {
+    /// The frames that it is in a cycle of `quantum` frames at `rate`, below 0 where a person set it
+    /// so.
+    pub(super) fn delay(self, quantum: usize, rate: u32) -> i64 {
+        // The cast of a value beyond the range gives the nearest in it.
+        let quanta = (f64::from(self.quanta) * quantum as f64) as i64;
+        let timed = i128::from(self.nanoseconds) * i128::from(rate) / 1_000_000_000;
+        quanta
+            .saturating_add(i64::from(self.frames))
+            .saturating_add(i64::try_from(timed).unwrap_or(0))
+    }
+}
+
+/// The latency that `param` tells, and the direction of the devices that it is of; `None` when it is
+/// no latency. A part that is missing or no number is none.
+pub(super) fn latency(param: &[u8]) -> Option<(Direction, Latency)> {
+    let get = |key, is| {
+        let (kind, value) = property(param, LATENCY, key)?;
+        (kind == is).then_some(value)
+    };
+    // Of the ports it goes into: a playback is on its way to a device's inputs.
+    let direction = match word(get(LATENCY_DIRECTION, ID)?, 0)? {
+        0 => Direction::Output,
+        1 => Direction::Input,
+        _ => return None,
+    };
+    let quanta = get(MOST_QUANTA, FLOAT).and_then(|value| word(value, 0));
+    let frames = get(MOST_FRAMES, INT).and_then(|value| word(value, 0));
+    let nanoseconds = get(MOST_NANOSECONDS, LONG).and_then(|value| value.first_chunk());
+    let latency = Latency {
+        quanta: (quanta.map(f32::from_bits))
+            .filter(|quanta| quanta.is_finite())
+            .unwrap_or(0.0),
+        frames: frames.map_or(0, u32::cast_signed),
+        nanoseconds: nanoseconds.map_or(0, |bytes| i64::from_ne_bytes(*bytes)),
+    };
+    Some((direction, latency))
+}
+
 /// The type and the body of the property `key` in `object`, which is one of the type `of`.
 fn property(object: &[u8], of: u32, key: u32) -> Option<(u32, &[u8])> {
     let (kind, body, _) = split(object)?;
@@ -156,6 +216,12 @@ mod tests {
     const AGREED: [u32; 42] = [
         0xa0, 15, 0x40003, 4, 1, 0, 4, 3, 1, 0, 2, 0, 4, 3, 1, 0, 0x10001, 0, 4, 3, 0x206, 0,
         0x10003, 0, 4, 4, 48_000, 0, 0x10004, 0, 4, 4, 2, 0, 0x10005, 0, 0x10, 13, 4, 3, 3, 4,
+    ];
+    /// What `spa_latency_build` writes for a playback that a program records and a device plays: from
+    /// 0 to 1 quantum, 0 to 32 frames and 0 to 2 ms.
+    const LATENCY_TOLD: [u32; 46] = [
+        0xb0, 15, 0x4000b, 15, 1, 0, 4, 3, 0, 0, 2, 0, 4, 6, 0, 0, 3, 0, 4, 6, 0x3f800000, 0, 4, 0,
+        4, 4, 0, 0, 5, 0, 4, 4, 32, 0, 6, 0, 8, 5, 0, 0, 7, 0, 8, 5, 2_000_000, 0,
     ];
     /// Where the type of the rate is in it.
     const RATE_TYPE: usize = 25;
@@ -216,5 +282,21 @@ mod tests {
         for length in 0..format.len() {
             assert_eq!(rate(&format[..length]), None, "{length} bytes");
         }
+    }
+
+    #[test]
+    fn a_playback_that_is_recorded_too_is_as_late_as_its_device() {
+        let (direction, told) = latency(&bytes(&LATENCY_TOLD)).unwrap();
+        assert_eq!(direction, Direction::Output);
+        assert_eq!(told.delay(256, 48_000), 256 + 32 + 96);
+        assert_eq!(told.delay(128, 96_000), 128 + 32 + 192);
+
+        assert_eq!(latency(&bytes(&AGREED)), None);
+        // A quantum that is no number, and an advance that a person set.
+        let mut odd = LATENCY_TOLD;
+        odd[20] = f32::NAN.to_bits();
+        odd[32] = (-48_i32).cast_unsigned();
+        let (_, told) = latency(&bytes(&odd)).unwrap();
+        assert_eq!(told.delay(256, 48_000), 48);
     }
 }

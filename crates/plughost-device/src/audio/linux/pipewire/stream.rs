@@ -4,17 +4,17 @@ use std::cell::UnsafeCell;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::hash::{BuildHasher, RandomState};
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use rustix::io::Errno;
 
 use super::library::{
-    ANY, ASYNC, AUTOCONNECT, Data, Hook, Library, MAP_BUFFERS, PARAM_FORMAT, RT_PROCESS,
-    STATE_ERROR, STATE_UNCONNECTED, Stream, StreamBuffer, StreamEvents, TRIGGER, Time,
+    ANY, ASYNC, AUTOCONNECT, Data, Hook, Library, MAP_BUFFERS, PARAM_FORMAT, PARAM_LATENCY,
+    RT_PROCESS, STATE_ERROR, STATE_UNCONNECTED, Stream, StreamBuffer, StreamEvents, TRIGGER, Time,
 };
-use super::pod;
+use super::pod::{self, Latency};
 use super::server::{Connection, Graph, Settings};
 use super::system_sound::{self, Programs, Taker};
 use crate::AudioError;
@@ -135,6 +135,32 @@ struct Runs {
     output_delay: Option<i64>,
 }
 
+/// The latency last told of a direction. A call that reads it while it changes may find a part of it
+/// new and the rest as before, for that one time.
+#[derive(Default)]
+struct Told {
+    quanta: AtomicU32,
+    frames: AtomicI32,
+    nanoseconds: AtomicI64,
+}
+
+impl Told {
+    fn set(&self, latency: Latency) {
+        let quanta = latency.quanta.to_bits();
+        self.quanta.store(quanta, Ordering::Relaxed);
+        self.frames.store(latency.frames, Ordering::Relaxed);
+        (self.nanoseconds).store(latency.nanoseconds, Ordering::Relaxed);
+    }
+
+    fn get(&self) -> Latency {
+        Latency {
+            quanta: f32::from_bits(self.quanta.load(Ordering::Relaxed)),
+            frames: self.frames.load(Ordering::Relaxed),
+            nanoseconds: self.nanoseconds.load(Ordering::Relaxed),
+        }
+    }
+}
+
 /// What the callbacks and the stream share.
 struct Shared {
     /// What the call works with. The call only tries the lock: the stream takes it to take this out,
@@ -147,6 +173,8 @@ struct Shared {
     /// The rates agreed on, 0 before that.
     input_rate: AtomicU32,
     output_rate: AtomicU32,
+    input_latency: Told,
+    output_latency: Told,
     /// Locked before `playing` where both are, and never by the call.
     changes: Mutex<Changes>,
 }
@@ -176,6 +204,8 @@ impl Shared {
             settled: OnceLock::new(),
             input_rate: AtomicU32::new(0),
             output_rate: AtomicU32::new(0),
+            input_latency: Told::default(),
+            output_latency: Told::default(),
             changes: Mutex::new(Changes::Kept(Vec::new())),
         }
     }
@@ -192,6 +222,13 @@ impl Shared {
         match direction {
             Direction::Input => &self.input_rate,
             Direction::Output => &self.output_rate,
+        }
+    }
+
+    fn latency(&self, direction: Direction) -> &Told {
+        match direction {
+            Direction::Input => &self.input_latency,
+            Direction::Output => &self.output_latency,
         }
     }
 
@@ -327,8 +364,9 @@ impl Playing {
         if frames == 0 || !shared.is_calling() {
             return;
         }
-        let played = self.output.map(|stream| self.time(stream));
-        let recorded = self.input.map(|stream| self.time(stream));
+        let time = |stream, direction| self.time(stream, shared.latency(direction).get(), frames);
+        let played = self.output.map(|stream| time(stream, Direction::Output));
+        let recorded = self.input.map(|stream| time(stream, Direction::Input));
         let Some(time) = played.as_ref().or(recorded.as_ref()) else {
             return;
         };
@@ -401,13 +439,17 @@ impl Playing {
         );
     }
 
-    fn time(&self, stream: *mut Stream) -> Time {
+    /// The time of `stream` in a cycle of `frames`.
+    fn time(&self, stream: *mut Stream, latency: Latency, frames: usize) -> Time {
         let mut time = Time::default();
         // SAFETY: the streams are valid as long as this is in its place, and the time has the size
         // told. It fails for a stream that is just being paused, of which it tells the last time.
         unsafe {
             (self.library.functions.pw_stream_get_time_n)(stream, &raw mut time, size_of::<Time>())
         };
+        // The library tells the mean of the least and the most, which is half a quantum off as soon
+        // as a program records the stream.
+        time.delay = latency.delay(frames, time.rate[1]);
         time
     }
 }
@@ -768,16 +810,22 @@ unsafe extern "C" fn state_changed(
 
 /// # Safety
 ///
-/// `data` must satisfy [`side`]. A non-null format `value` must be a readable SPA pod
+/// `data` must satisfy [`side`]. A non-null format or latency `value` must be a readable SPA pod
 /// for the duration of this callback.
 unsafe extern "C" fn param_changed(data: *mut c_void, id: u32, value: *const c_void) {
-    if id != PARAM_FORMAT || value.is_null() {
+    if !matches!(id, PARAM_FORMAT | PARAM_LATENCY) || value.is_null() {
         return;
     }
     // SAFETY: the library gives the data it was given and a value that is valid during the call.
-    let (side, format) = unsafe { (side(data), pod::bytes(value)) };
-    let rate = format.and_then(pod::rate).unwrap_or(0);
-    (side.shared.rate(side.direction)).store(rate, Ordering::Relaxed);
+    let (side, value) = unsafe { (side(data), pod::bytes(value)) };
+    if id == PARAM_FORMAT {
+        let rate = value.and_then(pod::rate).unwrap_or(0);
+        (side.shared.rate(side.direction)).store(rate, Ordering::Relaxed);
+    } else if let Some((direction, latency)) = value.and_then(pod::latency)
+        && direction == side.direction
+    {
+        side.shared.latency(direction).set(latency);
+    }
 }
 
 /// A stream's call in each cycle, on the graph's thread.

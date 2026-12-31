@@ -27,6 +27,7 @@ pub(super) const METADATA: &CStr = c"PipeWire:Interface:Metadata";
 const INTERFACE_VERSION: u32 = 3;
 
 pub(super) const PARAM_FORMAT: u32 = 4;
+pub(super) const PARAM_LATENCY: u32 = 15;
 pub(super) const STATE_ERROR: c_int = -1;
 pub(super) const STATE_UNCONNECTED: c_int = 0;
 
