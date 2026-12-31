@@ -305,7 +305,9 @@ pub fn wav_info(path: &Path) -> Result<WavInfo, FileError> {
 /// transport plays throughout at 120 quarter notes a minute in 4/4, as [`render_files`] plays it
 /// without a MIDI file. The output, the chain's output channels, is converted to `options.sample_rate` and written in
 /// `options.format`. It is written to a temporary file next to `output` that replaces `output`
-/// once complete, so a failed render leaves `output` as it was, and `output` may be `input`.
+/// once complete, so a failed render leaves `output` as it was, and `output` may be `input`. Where
+/// `output` is a link, the file it leads to is replaced, and a device or a pipe, such as
+/// `/dev/null`, stays and takes the complete file's bytes.
 ///
 /// # Errors
 ///
@@ -657,28 +659,6 @@ fn complete<P: Process<f32, Error = Error>>(
     let body = resample.consumed().saturating_sub(progress.tail as u64);
     let tail = frames.saturating_sub(resample.at_output(body));
     Ok((frames, tail, progress))
-}
-
-/// A temporary file in `output`'s directory, with the permissions `output` has, or a new file's.
-fn temporary_beside(output: &Path) -> Result<tempfile::NamedTempFile, FileError> {
-    let write = |error: std::io::Error| FileError::Write(Box::new(error));
-    // A temporary file is made for its owner alone; the output is an ordinary file, which the
-    // umask narrows.
-    #[cfg(unix)]
-    let builder = {
-        let mut builder = tempfile::Builder::new();
-        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
-        builder
-    };
-    #[cfg(not(unix))]
-    let builder = tempfile::Builder::new();
-    let temporary = builder
-        .tempfile_in(output.parent().unwrap_or(Path::new("")))
-        .map_err(write)?;
-    if let Ok(existing) = std::fs::metadata(output) {
-        std::fs::set_permissions(temporary.path(), existing.permissions()).map_err(write)?;
-    }
-    Ok(temporary)
 }
 
 /// Feeds the file's channels to the chain's input channels as the adaptation says.

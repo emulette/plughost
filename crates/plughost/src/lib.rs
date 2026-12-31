@@ -79,6 +79,8 @@ mod read;
 mod realtime;
 pub mod remote;
 mod scan;
+#[cfg(feature = "file")]
+mod write;
 
 pub use chain::definition::{
     CHAIN_DEFINITION_SCHEMA, ChainDefinition, DefinitionError, ParameterAddress, ParameterSetting,

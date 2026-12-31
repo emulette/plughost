@@ -10,8 +10,9 @@ use super::midi::{EventFile, Message, Recorder, Song, one_file};
 use super::resample::Resample;
 use super::{
     BLOCK, FileError, FileInputs, FileOptions, MidiPorts, Sink, WavFormat, WavRendered, adapt,
-    complete, fits_channels, output_layout, temporary_beside, wav, whole_rate,
+    complete, fits_channels, output_layout, wav, whole_rate,
 };
+use crate::write::Beside;
 use crate::{
     AutomationEvent, Delivery, Error, Event, Events, InputError, Process, RenderInput,
     RenderSchedule, RenderSession, TransportChange,
@@ -19,6 +20,10 @@ use crate::{
 
 /// The most microseconds per quarter note a Standard MIDI File's tempo, 24 bits, counts.
 const MAX_TEMPO: f64 = 16_777_215.0;
+
+fn write_error(error: std::io::Error) -> FileError {
+    FileError::Write(Box::new(error))
+}
 
 /// `tempo` quarter notes a minute as whole microseconds per quarter note, as a Standard MIDI File
 /// holds it.
@@ -159,11 +164,12 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         .validate_automation(automation)
         .map_err(FileError::Render)?;
 
-    let temporary = temporary_beside(output)?;
+    let beside = |path| Beside::new(path).map_err(write_error);
+    let temporary = beside(output)?;
     let sink = RefCell::new(Sink {
         resample: Resample::new(chain_rate, sample_rate, outputs)?,
         writer: wav::Writer::new(
-            temporary.as_file(),
+            temporary.file(),
             outputs,
             options.layout,
             sample_rate,
@@ -172,9 +178,9 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
         failure: None,
     });
     // Made now, so an events path that cannot be written fails before the chain renders.
-    let events_temporary = events.map(|file| temporary_beside(file.path)).transpose()?;
+    let events_temporary = events.map(|file| beside(file.path)).transpose()?;
     // Both directories exist now that each has a temporary file.
-    if events.is_some_and(|file| one_file(file.path, output)) {
+    if (events_temporary.as_ref()).is_some_and(|events| one_file(events.path(), temporary.path())) {
         return Err(FileError::Write(Box::new(EventsOverOutput)));
     }
 
@@ -314,20 +320,16 @@ pub(super) fn render<P: Process<f32, Error = Error>>(
     // Both files are complete before either replaces its path.
     let recorder = recorder.into_inner();
     let events_left_out = recorder.as_ref().map_or(0, Recorder::left_out);
-    let written = match (events, recorder, events_temporary) {
-        (Some(file), Some(recorder), Some(events_temporary)) => {
-            recorder.write(&song.map, events_temporary.as_file())?;
-            Some((file.path, events_temporary))
+    let written = match (recorder, events_temporary) {
+        (Some(recorder), Some(events_temporary)) => {
+            recorder.write(&song.map, events_temporary.file())?;
+            Some(events_temporary)
         }
         _ => None,
     };
-    temporary
-        .persist(output)
-        .map_err(|error| FileError::Write(Box::new(error.error)))?;
-    if let Some((path, events_temporary)) = written {
-        events_temporary
-            .persist(path)
-            .map_err(|error| FileError::Write(Box::new(error.error)))?;
+    temporary.finish().map_err(write_error)?;
+    if let Some(events_temporary) = written {
+        events_temporary.finish().map_err(write_error)?;
     }
     Ok(WavRendered {
         frames,
