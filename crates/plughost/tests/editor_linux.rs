@@ -14,7 +14,7 @@ use x11rb::connection::Connection;
 use x11rb::properties::WmSizeHints;
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
-    ConnectionExt as _, EventMask, InputFocus, MapState, Window,
+    ConnectionExt as _, EventMask, InputFocus, MapState, PropMode, Window,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -289,12 +289,22 @@ fn an_editor_takes_the_size_the_user_and_the_application_give_it() {
 
 #[test]
 #[ignore = "needs helper and delay fixtures and an X11 display"]
-fn an_editor_opens_at_the_scale_of_the_desktop() {
+fn an_editor_opens_at_the_scale_of_the_desktop_and_follows_it() {
     let _serial = support::editor_test();
     let display = Display::open();
-    let (mut chain, _resources) = resizable("144");
+    let (mut chain, resources) = resizable("144");
     chain.open_editor_without_focus(0).unwrap();
-    shown_editor(&mut chain, &display, (EDITOR.0 * 3 / 2, EDITOR.1 * 3 / 2));
+    let window = shown_editor(&mut chain, &display, (EDITOR.0 * 3 / 2, EDITOR.1 * 3 / 2));
+    std::fs::write(&resources, "Xft.dpi: 192\n").unwrap();
+    // Leaves the display's own resources as they are, and tells their readers that they changed.
+    let (resources, string) = (AtomEnum::RESOURCE_MANAGER, AtomEnum::STRING);
+    display
+        .0
+        .change_property8(PropMode::APPEND, display.1, resources, string, &[])
+        .unwrap();
+    display.0.sync().unwrap();
+    let scaled = shown_editor(&mut chain, &display, (EDITOR.0 * 2, EDITOR.1 * 2));
+    assert_eq!(scaled, window);
 }
 
 #[test]

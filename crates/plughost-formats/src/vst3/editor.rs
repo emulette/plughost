@@ -124,7 +124,7 @@ impl Editor {
         unsafe { self.view.canResize() == kResultOk }
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     pub(super) fn set_scale(&self, scale: f64) -> Option<(u32, u32)> {
         send_scale(&self.view, scale).then(|| self.sized())
     }

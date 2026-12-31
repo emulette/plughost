@@ -707,16 +707,9 @@ impl HostedPlugin for Plugin {
         self.editor.as_ref().map(Editor::size)
     }
 
-    /// Keeps the desktop scale for the views opened from now on.
-    #[cfg(target_os = "linux")]
-    fn set_editor_scale(&mut self, scale: f64) -> Option<(u32, u32)> {
-        self.editor_scale = Some(scale);
-        None
-    }
-
-    /// Keeps the monitor scale for the views opened from now on, and applies it to an open one that
+    /// Keeps the scale for the views opened from now on, and applies it to an open one that
     /// supports it, whose pixel size it returns.
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     fn set_editor_scale(&mut self, scale: f64) -> Option<(u32, u32)> {
         self.editor_scale = Some(scale);
         self.editor.as_ref()?.set_scale(scale)

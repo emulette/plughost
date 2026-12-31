@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Fixed
 
+- On Linux, open editors follow the desktop's scale when it changes, where they kept the one they opened with.
 - On Linux, the window of a CLAP editor lets the user drag it only to the sizes and the ratio that the plugin hints at.
 - On Linux, editors that take part in the XEmbed protocol, as those of VSTGUI do, are told when their window becomes active and gets or loses the keyboard.
 - On Linux, an X11 error of a plugin that draws with Xlib is reported as a diagnostic and no longer ends the helper.

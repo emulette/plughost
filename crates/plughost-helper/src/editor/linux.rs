@@ -19,9 +19,9 @@ use x11rb::errors::ReplyOrIdError;
 use x11rb::properties::{AspectRatio, WmSizeHints};
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux,
-    EventMask, InputFocus, MapState, NotifyDetail, PropMode, StackMode, UNMAP_NOTIFY_EVENT,
-    UnmapNotifyEvent, Window, WindowClass,
+    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
+    ConnectionExt as _, CreateWindowAux, EventMask, InputFocus, MapState, NotifyDetail, PropMode,
+    StackMode, UNMAP_NOTIFY_EVENT, UnmapNotifyEvent, Window, WindowClass,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -110,6 +110,10 @@ struct WindowState {
     resizable: Cell<bool>,
     /// What a resizable editor told of the sizes it takes.
     hints: Cell<Option<EditorResizeHints>>,
+    /// The scale the editor was given.
+    given_scale: Cell<Option<f64>>,
+    /// The desktop changed what [`WindowState::scale`] reads since it was read.
+    resources_changed: Cell<bool>,
     /// The window itself has the keyboard, which goes to the editor's window once that shows.
     focused: Cell<bool>,
     /// The window or one in it has the keyboard.
@@ -156,6 +160,11 @@ impl WindowState {
                 ),
             )?
             .check()?;
+        // The desktop's scale is in a property of the root window.
+        connection.change_window_attributes(
+            root,
+            &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE),
+        )?;
         let replace = PropMode::REPLACE;
         connection.change_property8(
             replace,
@@ -209,6 +218,8 @@ impl WindowState {
             refused: Cell::new(None),
             resizable: Cell::new(false),
             hints: Cell::new(None),
+            given_scale: Cell::new(None),
+            resources_changed: Cell::new(false),
             focused: Cell::new(false),
             active: Cell::new(false),
             embedded: Cell::new(None),
@@ -358,6 +369,12 @@ impl WindowState {
                     if self.focused.get() {
                         let _ = self.focus_editor();
                     }
+                }
+                Event::PropertyNotify(event)
+                    if event.window == self.root
+                        && event.atom == u32::from(AtomEnum::RESOURCE_MANAGER) =>
+                {
+                    self.resources_changed.set(true);
                 }
                 Event::DestroyNotify(event) if event.window == self.window => {
                     self.closed.set(true);
@@ -595,8 +612,10 @@ impl EditorWindow {
                 .upgrade()
                 .is_some_and(|window| window.resize(width, height))
         });
+        self.state.resources_changed.set(false);
         if let Some(scale) = self.state.scale() {
             plugin.set_editor_scale(scale);
+            self.state.given_scale.set(Some(scale));
         }
         xlib::handle_errors();
         // X11 windows are numbers, which VST3 and CLAP pass in the place of a pointer.
@@ -655,6 +674,7 @@ impl EditorWindow {
             return false;
         }
         if !self.floating {
+            self.update_scale(plugin);
             if let Some(hints) = plugin.take_editor_resize_hints() {
                 self.state.resizable.set(plugin.editor_can_resize());
                 self.state.hints.set(Some(hints));
@@ -668,6 +688,21 @@ impl EditorWindow {
             self.follow(plugin);
         }
         true
+    }
+
+    /// Tells the editor the scale that the desktop changed to.
+    fn update_scale(&self, plugin: &mut dyn HostedPlugin) {
+        if !self.state.resources_changed.take() {
+            return;
+        }
+        let Some(scale) = self.state.scale() else {
+            return;
+        };
+        if self.state.given_scale.replace(Some(scale)) != Some(scale)
+            && let Some((width, height)) = plugin.set_editor_scale(scale)
+        {
+            self.state.resize(width, height);
+        }
     }
 
     /// Offers the editor the size its window has, when the editor has another, and gives the

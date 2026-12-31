@@ -750,8 +750,8 @@ pub trait HostedPlugin: sealed::Sealed {
     }
     /// Keeps the scale of the window's monitor on Windows, or of the desktop on Linux, for the
     /// editors opened from then on, which take it as they open if they support explicit scaling.
-    /// On Windows an open editor that supports it takes it too, and its resulting size in physical
-    /// pixels is returned; otherwise the result is `None`. On macOS it does nothing.
+    /// An open editor that supports it takes it too, and its resulting size in physical pixels is
+    /// returned; otherwise the result is `None`. On macOS it does nothing.
     fn set_editor_scale(&mut self, scale: f64) -> Option<(u32, u32)> {
         let _ = scale;
         None
