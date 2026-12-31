@@ -101,6 +101,8 @@ impl Host {
         processing: Arc<Processing>,
         remote: bool,
     ) -> Self {
+        #[cfg(target_os = "linux")]
+        crate::editor::report_errors_in(&responder.diagnostics);
         #[cfg(target_os = "macos")]
         if remote && !crate::remote::machine_mouse_kept() {
             responder.diagnostics.record(

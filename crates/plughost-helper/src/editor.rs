@@ -681,7 +681,7 @@ mod platform;
 
 pub(crate) use platform::EditorWindow;
 #[cfg(target_os = "linux")]
-pub(crate) use platform::destroy_closed;
+pub(crate) use platform::{destroy_closed, report_errors_in};
 
 /// Whether `region` lies within its display, which exists. No display takes remote editors on
 /// Windows.

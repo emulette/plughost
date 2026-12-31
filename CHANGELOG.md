@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Fixed
 
+- On Linux, an X11 error of a plugin that draws with Xlib is reported as a diagnostic and no longer ends the helper.
 - The timers of CLAP plugins and, on Linux, of VST3 plugins keep their pace when they are called late, where one of 16 ms was called every 20 ms.
 - On Windows, the CLAP editor of a plugin that sizes itself as it attaches, as those built with baseview do, fills its window on a scaled display, where it drew in a part of it.
 - A CLAP editor may ask for its size while it attaches, where the request was refused.

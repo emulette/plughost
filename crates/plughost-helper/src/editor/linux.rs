@@ -1,6 +1,9 @@
 //! Native editor parents: X11 windows, which a Wayland session shows through XWayland. VST3 and
 //! CLAP editors embed in X11 windows only.
 
+#[path = "linux/xlib.rs"]
+mod xlib;
+
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::os::fd::{AsRawFd, RawFd};
@@ -24,6 +27,7 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
 use crate::errors::{NO_DISPLAY, NOT_REMOTE};
+pub(crate) use xlib::report_errors_in;
 
 /// The class window managers and tests find editor windows by.
 const CLASS: &[u8] = b"plughost-editor\0PlughostEditorWindow\0";
@@ -457,6 +461,7 @@ impl EditorWindow {
         if let Some(scale) = self.state.scale() {
             plugin.set_editor_scale(scale);
         }
+        xlib::handle_errors();
         // X11 windows are numbers, which VST3 and CLAP pass in the place of a pointer.
         let parent = std::ptr::without_provenance_mut::<c_void>(self.state.window as usize);
         // SAFETY: close(), detach() and tick() detach the plugin before the native parent is
