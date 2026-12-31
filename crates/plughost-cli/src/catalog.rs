@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use plughost::{
-    BundleScan, Catalog, HoldReason, PluginId, PluginInfo, PluginRef, ScanOutcome, Scanner,
+    BundleScan, Catalog, HoldReason, PluginId, PluginInfo, PluginRef, ScanOutcome, Scanner, Source,
 };
 use serde::Serialize;
 
@@ -130,6 +130,10 @@ pub(crate) fn not_found(id: &PluginId) -> String {
 pub(crate) struct ScanArguments {
     #[command(flatten)]
     folders: Folders,
+    /// Load the bundles again that earlier scans had skipped for failing or not responding: one
+    /// at a time, in front, waiting up to 24 hours for you to answer a dialog a plugin shows
+    #[arg(long)]
+    retry: bool,
     /// Print the result, or the failure, as JSON
     #[arg(long)]
     pub json: bool,
@@ -249,17 +253,24 @@ fn audio_units(catalog: &Catalog) -> Vec<Class> {
     }
 }
 
-/// Scans the folders' bundles, loading each changed one in a helper, and keeps the results in
-/// the cache.
+/// Scans the folders' bundles, loading each changed one in a helper, and with `--retry` those
+/// earlier scans had this one skip, and keeps the results in the cache.
 pub(crate) fn scan(
     helper: &Path,
     arguments: &ScanArguments,
     out: &mut dyn Write,
 ) -> Result<Exit, ToolError> {
     let (scanner, cache) = arguments.folders.scanner(helper)?;
-    let catalog = scanner
-        .scan(&|_| {})
-        .map_err(|error| ToolError::new("scanning the plugin folders failed", &error))?;
+    let failed = |error| ToolError::new("scanning the plugin folders failed", &error);
+    let mut catalog = scanner.scan(&|_| {}).map_err(failed)?;
+    if arguments.retry {
+        // One this scan loaded has just had its try.
+        for bundle in &mut catalog.bundles {
+            if bundle.source == Source::Cache && (bundle.excluded || bundle.held.is_some()) {
+                *bundle = scanner.retry(&bundle.path).map_err(failed)?;
+            }
+        }
+    }
     let scanned = Scanned {
         cache: cache.display().to_string(),
         bundles: catalog.bundles.iter().map(bundle).collect(),

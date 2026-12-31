@@ -16,8 +16,15 @@ fn plugins() -> PathBuf {
 
 /// The JSON `plughost <command> --json` prints for `folder`, keeping its cache in `cache`.
 fn run(command: &str, folder: &Path, cache: &Path) -> serde_json::Value {
+    run_with(command, &[], folder, cache)
+}
+
+/// As [`run`], with `options` too.
+fn run_with(command: &str, options: &[&str], folder: &Path, cache: &Path) -> serde_json::Value {
     let output = Command::new(env!("CARGO_BIN_EXE_plughost"))
-        .args([command, "--json", "--folder"])
+        .arg(command)
+        .args(options)
+        .args(["--json", "--folder"])
         .arg(folder)
         .arg("--cache")
         .arg(cache)
@@ -98,4 +105,31 @@ fn list_names_what_scan_found_and_keeps_in_its_cache() {
             .to_string()
     );
     assert_eq!(after["not_inspected"], serde_json::json!([]));
+}
+
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_bundle_skipped_for_failing_is_loaded_again_only_by_a_retry() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().join("plugins");
+    std::fs::create_dir(&folder).unwrap();
+    let bundle = "plughost-test-crash-on-scan.clap";
+    copy(&plugins().join(bundle), &folder.join(bundle));
+    let cache = directory.path().join("scan-cache.json");
+    // Each scan's options with the failures in a row and the exclusion it reports.
+    for (options, failures, excluded) in [
+        (&["--retry"][..], 1, false),
+        // The scan itself loads it, and a retry does not do so again.
+        (&["--retry"], 2, true),
+        (&[], 2, true),
+        (&["--retry"], 3, true),
+    ] {
+        let scanned = run_with("scan", options, &folder, &cache);
+        let bundle = &scanned["bundles"][0];
+        assert_eq!(bundle["outcome"], "crashed");
+        assert_eq!(
+            (&bundle["failures"], &bundle["excluded"]),
+            (&failures.into(), &excluded.into())
+        );
+    }
 }

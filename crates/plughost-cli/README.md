@@ -486,7 +486,7 @@ A job of schema 1 is read as before. With `--json` the object is the job's, in
 ## scan and list
 
 ```sh
-plughost scan [--folder <dir>]... [--cache <file>] [--json]
+plughost scan [--folder <dir>]... [--cache <file>] [--retry] [--json]
 plughost list [--folder <dir>]... [--cache <file>] [--json]
 ```
 
@@ -499,8 +499,10 @@ it found in the scan cache, `plughost/scan-cache.json` in the platform's cache f
 Linux) or the `--cache` file, and an unchanged bundle is not loaded again. A bundle that fails to
 scan twice in a row is skipped until it changes, and so is one whose scan stops responding for 30
 seconds, at once: such a plugin usually waits for someone to answer a dialog, as a license check
-does. `check` loads it all the same. Answering the dialog in `edit` does not have later scans load
-it, as `edit` does not use the scan cache: delete the cache file, or scan with another `--cache`.
+does. `--retry` loads the bundles skipped so once more, one at a time in a helper that comes to the
+front, and waits up to 24 hours for the answer; one that then loads is scanned as any other from
+there on. `check` loads a skipped bundle all the same, but neither it nor `edit` uses the scan
+cache, so answering the dialog there does not have later scans load the plugin.
 `list` lists the classes the cache and the bundles' metadata name without loading any plugin code; a
 bundle whose classes are known only by loading it is listed as not inspected until `scan` loads it.
 
