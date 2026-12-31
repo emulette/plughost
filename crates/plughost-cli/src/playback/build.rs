@@ -13,7 +13,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use plughost::{PluginFormat, PluginRef};
 
-/// How the folders of copies begin, in the system's folder for temporary files.
+use crate::catalog::own_folder;
+
+/// How the folders of copies begin, in [`own_folder`].
 const FOLDER: &str = "plughost-build-";
 /// The extension of the file beside such a folder that is locked while its process runs.
 const LOCK: &str = "lock";
@@ -34,8 +36,9 @@ impl Copies {
     pub(crate) fn new(plugins: &[PluginRef]) -> io::Result<Copies> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         static CLEARED: Once = Once::new();
-        CLEARED.call_once(|| clear(&std::env::temp_dir()));
-        let folder = std::env::temp_dir().join(format!(
+        let own = own_folder();
+        CLEARED.call_once(|| clear(&own));
+        let folder = own.join(format!(
             "{FOLDER}{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -321,7 +324,7 @@ mod tests {
         drop(copies);
         assert!(left.exists() && lock.exists());
         drop(open);
-        clear(&std::env::temp_dir());
+        clear(&own_folder());
         assert!(!left.exists() && !lock.exists());
     }
 

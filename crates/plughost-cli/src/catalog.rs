@@ -57,12 +57,14 @@ impl Folders {
     fn cache(&self) -> Result<PathBuf, ToolError> {
         match &self.cache {
             Some(cache) => Ok(cache.clone()),
-            None => default_cache().ok_or_else(|| {
-                ToolError::message(
+            None => cache_folder()
+                .map(|folder| folder.join(CACHE_FILE))
+                .ok_or_else(|| {
+                    ToolError::message(
                     "the platform's cache folder is not known from the environment; give --cache"
                         .to_owned(),
                 )
-            }),
+                }),
         }
     }
 
@@ -83,8 +85,8 @@ impl Folders {
     }
 }
 
-/// `plughost/scan-cache.json` in the platform's per-user cache folder.
-fn default_cache() -> Option<PathBuf> {
+/// `plughost` in the platform's per-user cache folder.
+fn cache_folder() -> Option<PathBuf> {
     let variable = |name| std::env::var_os(name).map(PathBuf::from);
     let folder = if cfg!(windows) {
         variable("LOCALAPPDATA")
@@ -95,7 +97,16 @@ fn default_cache() -> Option<PathBuf> {
             .filter(|folder| folder.is_absolute())
             .or_else(|| variable("HOME").map(|home| home.join(".cache")))
     };
-    folder.map(|folder| folder.join("plughost").join(CACHE_FILE))
+    folder.map(|folder| folder.join("plughost"))
+}
+
+/// Where the command puts files no one named a place for: [`cache_folder`], made if it is missing.
+/// The folder for temporary files, which takes its place where there is none, can be mounted to
+/// run no code from, as `/tmp` often is, and other users write in it.
+pub(crate) fn own_folder() -> PathBuf {
+    cache_folder()
+        .filter(|folder| std::fs::create_dir_all(folder).is_ok())
+        .unwrap_or_else(std::env::temp_dir)
 }
 
 /// The classes of `definition`'s slots in `catalog`, or a failure naming the first it lacks.

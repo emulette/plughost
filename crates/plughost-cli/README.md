@@ -226,7 +226,7 @@ when the plugin refuses the snapshot's state, the run ends with the last snapsho
 and the run fails.
 
 **Reloading a build.** With `--watch`, `run` plays a copy of the plugin's bundle, which a build may
-replace meanwhile. Once the bundle has changed and stays as it is for a second, `run` opens the new
+replace meanwhile; the copy is in the scan cache's folder while it plays. Once the bundle has changed and stays as it is for a second, `run` opens the new
 build in a new helper with the state the plugin then has, plays both for a moment, and fades from
 the old to the new without a gap; a note that is held sounds on in the new build, and an open
 editor opens again. A line `r` on the standard input does
@@ -687,7 +687,8 @@ plughost mcp
 Serves the commands as the tools of a [Model Context Protocol](https://modelcontextprotocol.io)
 server on stdin and stdout, for an agent to host plugins. A client such as Claude Code starts it as
 a stdio server with the command `plughost mcp`. It ends when the client closes stdin: the states of
-the chains that play are saved to the `state_files` `play` told, and every chain closes. A chain a
+the chains that play are saved to the `state_files` `play` told, which are in the scan cache's
+folder and stay there, and every chain closes. A chain a
 call works on is given 5 seconds until then; calls that run longer end with the server, their
 helpers with them.
 What the plugins and helpers log goes to stderr.

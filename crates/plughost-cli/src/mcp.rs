@@ -38,7 +38,7 @@ use crate::playback::{
     Settings, Wake, wait,
 };
 use crate::state::Purpose;
-use crate::{Cli, Exit, ToolError, devices, execute, preset, screenshot, state};
+use crate::{Cli, Exit, ToolError, catalog, devices, execute, preset, screenshot, state};
 
 /// The schema of the session tools' own output, of those without a command of their name,
 /// counted apart from the commands' schemas, and whether it keeps to it.
@@ -1208,7 +1208,7 @@ fn state_file(handle: u64, slot: usize) -> PathBuf {
         "plughost-mcp-{}-{handle}-{slot}.plughost-state",
         std::process::id()
     );
-    std::env::temp_dir().join(name)
+    catalog::own_folder().join(name)
 }
 
 /// Saves the states of the chains that play, as the client left, and closes every chain, but for

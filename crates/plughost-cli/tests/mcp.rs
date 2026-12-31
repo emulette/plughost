@@ -28,7 +28,12 @@ struct Client {
 
 impl Client {
     fn start() -> Client {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_plughost"))
+        Client::of(&mut Command::new(env!("CARGO_BIN_EXE_plughost")))
+    }
+
+    /// A client of the server `command` runs.
+    fn of(command: &mut Command) -> Client {
+        let mut child = command
             .arg("mcp")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -122,6 +127,23 @@ impl Drop for Client {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_copied_bundle_is_in_the_user_s_cache_folder_while_it_is_open() {
+    let cache = tempfile::tempdir().unwrap();
+    let mut client = Client::of(
+        Command::new(env!("CARGO_BIN_EXE_plughost")).env("XDG_CACHE_HOME", cache.path()),
+    );
+    let bundle = plugins().join("plughost-test-delay.clap");
+    client.call("open", json!({"arguments": [bundle, "--copy"]}));
+    let own = cache.path().join("plughost");
+    let copies = || std::fs::read_dir(&own).unwrap().count();
+    assert!(copies() > 0);
+    client.leave();
+    assert_eq!(copies(), 0);
 }
 
 /// A second of a quarter-scale 1 kHz sine, in stereo at 48 kHz.
