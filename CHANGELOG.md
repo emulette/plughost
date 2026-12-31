@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - On Linux, the editors of a VST3 plugin built with VSTGUI keep running when another slot with the plugin is removed or the plugin is loaded again, where they froze or their helper crashed.
 - On Linux, a CLAP plugin named without a folder, as in `plughost render MySynth.clap`, loads from the current folder, where it was not found.
 - On Linux, a VST3 plugin that asks whether the host tells editors their scale is told that it does.
+- A program that a plugin starts no longer inherits the environment variable that marks plughost's helper, with which an application that is its own helper ran as one.
 
 ## [0.7.1] - 2026-12-28
 

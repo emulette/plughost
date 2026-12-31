@@ -14,15 +14,17 @@ fn environment(home: &Path) -> Vec<(OsString, OsString)> {
     vec![(OsString::from(name), home.as_os_str().to_owned())]
 }
 
-/// The helper processes that loaded the fixture with `home` as their support location.
+/// The helper processes that loaded the fixture with `home` as their support location, none of
+/// which passes on to the programs it starts that it is a helper.
 fn loads(home: &Path) -> usize {
     let folder = if cfg!(windows) {
         home.to_path_buf()
     } else {
         home.join("Library/Application Support")
     };
-    std::fs::read_to_string(folder.join("plughost-test/load.log"))
-        .map_or(0, |log| log.lines().count())
+    let log = std::fs::read_to_string(folder.join("plughost-test/load.log")).unwrap_or_default();
+    assert!(log.lines().all(|line| line.ends_with(" false")), "{log}");
+    log.lines().count()
 }
 
 #[test]

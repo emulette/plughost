@@ -55,6 +55,10 @@ pub fn started_as_helper() -> bool {
 /// Runs the helper until the application disconnects or asks it to shut down.
 pub fn run() -> ExitCode {
     abort_on_panic();
+    // A program a plugin starts inherits the environment, and one that is its own helper too would
+    // take itself for one.
+    // SAFETY: `main` calls this before anything else, so no other thread uses the environment.
+    unsafe { std::env::remove_var(plughost_core::ipc::HELPER_VARIABLE) };
     // The socket's name is a path on macOS, which need not be Unicode.
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let parsed = match args.as_slice() {

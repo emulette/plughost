@@ -1356,9 +1356,10 @@ fn mark_exit() {
     }
 }
 
-/// The `support-folder` variant appends its process ID to `plughost-test/load.log` in its
-/// support folder when its module is loaded, finding the folder from `APPDATA` on Windows and
-/// `HOME` elsewhere, as installed plugins do.
+/// The `support-folder` variant appends its process ID, and whether the programs it starts would
+/// take themselves for a helper, to `plughost-test/load.log` in its support folder when its module
+/// is loaded, finding the folder from `APPDATA` on Windows and `HOME` elsewhere, as installed
+/// plugins do.
 fn log_support_folder() {
     if variant() != Variant::SupportFolder {
         return;
@@ -1379,8 +1380,9 @@ fn log_support_folder() {
         .append(true)
         .open(folder.join("load.log"))
         .expect(errors::SUPPORT_FOLDER);
-    std::io::Write::write_all(&mut log, format!("{}\n", std::process::id()).as_bytes())
-        .expect(errors::SUPPORT_FOLDER);
+    let helper = std::env::var_os("PLUGHOST_HELPER").is_some();
+    let line = format!("{} {helper}\n", std::process::id());
+    std::io::Write::write_all(&mut log, line.as_bytes()).expect(errors::SUPPORT_FOLDER);
 }
 
 #[unsafe(no_mangle)]
