@@ -39,6 +39,16 @@ const UNSCALED_DPI: f64 = 96.0;
 /// signed.
 const LARGEST_SIDE: u32 = 32_767;
 
+/// The messages of the XEmbed protocol that the editor windows send, by their numbers in it.
+#[derive(Clone, Copy)]
+enum Embed {
+    Notify = 0,
+    WindowActivate = 1,
+    WindowDeactivate = 2,
+    FocusIn = 4,
+    FocusOut = 5,
+}
+
 /// How long a closed editor's window outlasts it, hidden. Editors that draw on a thread of their
 /// own may end that thread only after they are told to close, and one that finds its window gone
 /// ends the process, as Xlib does by default on an error.
@@ -73,6 +83,8 @@ x11rb::atom_manager! {
         _NET_WM_STATE,
         _NET_WM_STATE_HIDDEN,
         _NET_WM_WINDOW_TYPE,
+        _XEMBED,
+        _XEMBED_INFO,
     }
 }
 
@@ -98,6 +110,11 @@ struct WindowState {
     resizable: Cell<bool>,
     /// The window itself has the keyboard, which goes to the editor's window once that shows.
     focused: Cell<bool>,
+    /// The window or one in it has the keyboard.
+    active: Cell<bool>,
+    /// The editor's window, if it takes part in the XEmbed protocol, as VSTGUI's and JUCE's do:
+    /// those learn only from its messages whether they are in the active window.
+    embedded: Cell<Option<Window>>,
 }
 
 impl WindowState {
@@ -190,6 +207,8 @@ impl WindowState {
             refused: Cell::new(None),
             resizable: Cell::new(false),
             focused: Cell::new(false),
+            active: Cell::new(false),
+            embedded: Cell::new(None),
         })
     }
 
@@ -253,12 +272,11 @@ impl WindowState {
 
     /// Takes in what the display server and the window manager told the window.
     fn take_events(&self) {
-        let itself = |window, detail| {
-            window == self.window
-                && matches!(
-                    detail,
-                    NotifyDetail::ANCESTOR | NotifyDetail::INFERIOR | NotifyDetail::NONLINEAR
-                )
+        let itself = |detail| {
+            matches!(
+                detail,
+                NotifyDetail::ANCESTOR | NotifyDetail::INFERIOR | NotifyDetail::NONLINEAR
+            )
         };
         loop {
             let (event, sequence) = match self.connection.poll_for_event_with_sequence() {
@@ -270,6 +288,25 @@ impl WindowState {
                 }
             };
             match event {
+                Event::FocusIn(event) if event.event == self.window => {
+                    if !matches!(event.detail, NotifyDetail::POINTER) {
+                        self.set_active(true);
+                    }
+                    // The window itself was given the keyboard, by the window manager as a rule,
+                    // not a window in it. The window manager may take it from the editor to do so,
+                    // and an editor without it does not give it to the text field a click opens.
+                    if itself(event.detail) {
+                        self.focused.set(true);
+                        let _ = self.focus_editor();
+                    }
+                }
+                Event::FocusOut(event) if event.event == self.window => {
+                    self.focused.set(false);
+                    // To a window in it.
+                    if !matches!(event.detail, NotifyDetail::INFERIOR | NotifyDetail::POINTER) {
+                        self.set_active(false);
+                    }
+                }
                 Event::ConfigureNotify(event)
                     if event.window == self.window && sequence >= self.asked.get() =>
                 {
@@ -294,16 +331,11 @@ impl WindowState {
                     let _ = self.tell_window_manager(event);
                     let _ = self.connection.flush();
                 }
-                // The window itself was given the keyboard, by the window manager as a rule, not a
-                // window in it. The window manager may take it from the editor to do so, and an
-                // editor without it does not give it to the text field a click opens.
-                Event::FocusIn(event) if itself(event.event, event.detail) => {
-                    self.focused.set(true);
-                    let _ = self.focus_editor();
-                }
-                Event::FocusOut(event) if event.event == self.window => self.focused.set(false),
-                Event::MapNotify(event) if event.window != self.window && self.focused.get() => {
-                    let _ = self.focus_editor();
+                Event::MapNotify(event) if event.window != self.window => {
+                    let _ = self.embed();
+                    if self.focused.get() {
+                        let _ = self.focus_editor();
+                    }
                 }
                 Event::DestroyNotify(event) if event.window == self.window => {
                     self.closed.set(true);
@@ -361,6 +393,63 @@ impl WindowState {
                 break;
             }
         }
+        Ok(())
+    }
+
+    /// Tells the editor's window, once for each that comes, that it is embedded and whether the
+    /// window is active, if it takes part in the XEmbed protocol.
+    fn embed(&self) -> Result<(), ReplyOrIdError> {
+        let children = self.connection.query_tree(self.window)?.reply()?.children;
+        for child in children.into_iter().rev() {
+            let info = self
+                .connection
+                .get_property(false, child, self.atoms._XEMBED_INFO, AtomEnum::ANY, 0, 2)?
+                .reply()?;
+            if info.type_ == x11rb::NONE {
+                continue;
+            }
+            if self.embedded.replace(Some(child)) != Some(child) {
+                self.tell_editor(child, Embed::Notify)?;
+                if self.active.get() {
+                    self.tell_editor(child, Embed::WindowActivate)?;
+                    self.tell_editor(child, Embed::FocusIn)?;
+                }
+                self.connection.flush()?;
+            }
+            break;
+        }
+        Ok(())
+    }
+
+    /// Takes in whether the window or one in it has the keyboard, and tells the editor.
+    fn set_active(&self, active: bool) {
+        if self.active.replace(active) == active {
+            return;
+        }
+        let Some(editor) = self.embedded.get() else {
+            return;
+        };
+        let messages = match active {
+            true => [Embed::WindowActivate, Embed::FocusIn],
+            false => [Embed::FocusOut, Embed::WindowDeactivate],
+        };
+        for message in messages {
+            let _ = self.tell_editor(editor, message);
+        }
+        let _ = self.connection.flush();
+    }
+
+    fn tell_editor(&self, editor: Window, message: Embed) -> Result<(), ReplyOrIdError> {
+        /// The version of the protocol.
+        const VERSION: u32 = 0;
+        let (first, second) = match message {
+            Embed::Notify => (self.window, VERSION),
+            _ => (0, 0),
+        };
+        let data = [x11rb::CURRENT_TIME, message as u32, 0, first, second];
+        let event = ClientMessageEvent::new(32, editor, self.atoms._XEMBED, data);
+        self.connection
+            .send_event(false, editor, EventMask::NO_EVENT, event)?;
         Ok(())
     }
 
@@ -500,6 +589,7 @@ impl EditorWindow {
             return Ok(());
         };
         self.floating = false;
+        let _ = self.state.embed();
         self.state.resizable.set(plugin.editor_can_resize());
         if !self.state.resize(width, height) {
             plugin.close_editor();

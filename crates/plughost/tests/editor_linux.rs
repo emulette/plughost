@@ -298,12 +298,17 @@ fn the_keyboard_goes_to_the_editor_when_its_window_is_given_it() {
         display.0.sync().unwrap();
     };
     activate();
-    // The editor learns it over a connection the helper waits on for it.
-    wait_for(|| {
-        (plain(&mut chain, EDITOR_FOCUS) == 1.0)
-            .then_some(())
-            .ok_or("the editor was never given the keyboard")
-    });
+    // The editor learns it over a connection the helper waits on for it, from the display server
+    // and from the helper's window.
+    const FOCUSED: f64 = 1.0;
+    const TOLD_FOCUSED: f64 = 2.0;
+    let expect = |chain: &mut Chain, focus: f64| {
+        wait_for(|| match plain(chain, EDITOR_FOCUS) {
+            told if told == focus => Ok(()),
+            told => Err(told),
+        });
+    };
+    expect(&mut chain, FOCUSED + TOLD_FOCUSED);
     let focus = || display.0.get_input_focus().unwrap().reply().unwrap().focus;
     let editor = display.children(window);
     assert_eq!(editor, [focus()]);
@@ -313,6 +318,13 @@ fn the_keyboard_goes_to_the_editor_when_its_window_is_given_it() {
         let focus = focus();
         (editor == [focus]).then_some(()).ok_or(focus)
     });
+    expect(&mut chain, FOCUSED + TOLD_FOCUSED);
+    display
+        .0
+        .set_input_focus(InputFocus::PARENT, x11rb::NONE, x11rb::CURRENT_TIME)
+        .unwrap();
+    display.0.sync().unwrap();
+    expect(&mut chain, FOCUSED);
     chain.close_editor(0).unwrap();
 }
 
