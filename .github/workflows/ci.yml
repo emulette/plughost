@@ -61,16 +61,6 @@ jobs:
             libpango1.0-dev libsqlite3-dev libx11-xcb-dev libxcb-cursor-dev libxcb-keysyms1-dev \
             libxcb-util-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev xvfb xauth
           sudo locale-gen de_DE.UTF-8
-      # The tests that need a sound card or MIDI ports use ALSA's loopback card and sequencer. The
-      # verify script skips them where the runner's kernel has no such module.
-      - name: Load the ALSA loopback card and sequencer
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get install --yes --no-install-recommends "linux-modules-extra-$(uname -r)" || true
-          for module in snd-aloop snd-seq; do
-            sudo modprobe "$module" || echo "the kernel has no $module"
-          done
-          sudo chmod a+rw /dev/snd/* || true
       - name: Install the pinned toolchain
         run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
