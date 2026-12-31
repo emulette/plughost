@@ -15,6 +15,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Fixed
 
+- `plughost-device`, Linux with PipeWire: the time an output plays no longer moves by half a cycle when another program records the stream itself.
+- `plughost-device`, Linux: opening an audio device where PipeWire runs without a session manager ends with `AudioError::NoDevice` after two seconds, where it never returned.
+- `plughost-device`, Linux: a MIDI input or output connects again to a port that left and came back within a quarter of a second, where it stayed silent.
+- `plughost-device`, Linux: MIDI input is timed by the kernel's stamp of each message, where a note was late by as much as the thread that takes it.
+- `plughost-device`, Linux: MIDI input takes the RPN, NRPN and 14-bit controller events that other programs send through the ALSA sequencer, as the control changes they stand for, where they were lost.
+- `plughost-device`, Linux: the lists of MIDI ports leave out plughost's own connections, `plughost:plughost`.
+- `plughost-device`, Linux: `MidiInput::open` fails with `Error::Connect` when the ALSA sequencer has no queue left, where it panicked.
+- On Linux, `plughost run` and `mcp` no longer open every sound card to name the device they play on.
 - On Linux, open editors follow the desktop's scale when it changes, where they kept the one they opened with.
 - On Linux, the window of a CLAP editor lets the user drag it only to the sizes and the ratio that the plugin hints at.
 - On Linux, editors that take part in the XEmbed protocol, as those of VSTGUI do, are told when their window becomes active and gets or loses the keyboard.
