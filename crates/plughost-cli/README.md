@@ -158,6 +158,12 @@ without a line, as from a script or an agent that opens the editor for someone, 
 open until its window closes. The exit code is 0 when it ended so, and 2 when the command could not
 run, as for a plugin without an editor, without a display, or whose helper failed.
 
+On macOS the helper is a regular application named `plughost` while the editor is open, here and
+in `run` and `mcp`, with an icon in the Dock. An AI model's computer use finds it by that name or by
+the bundle identifier `com.studio.plughost.editor`; you allow it there once for every plugin and
+version. Quitting it from the Dock closes the editor as its window's close button does, and so does
+logging out, which leaves `edit` a few seconds to save the state.
+
 What is edited lives in the helper alone until the end saves it. When the helper ends during the
 edit, as when the plugin crashes, the edits are lost and no state is saved.
 
@@ -717,7 +723,7 @@ The session tools keep plugins open between calls:
 | `open` | Opens a plugin, prepared at 48 kHz, from the arguments that pick it: the target, `--class`, `--chain` for a chain definition, `--folder` and `--cache`; with `--copy` it opens a copy of each bundle, which a build may then replace. Returns its `handle` and the class of each slot. At most 8 are open or being opened at once |
 | `close` | Closes a handle's chain once the calls on it that started before have ended |
 | `params`, `state`, `preset`, `screenshot` | With `handle` and `slot`, 0 by default, work on the open chain: read parameters (`get`), write values (`set`) and find the parameters that take the place of a replaced class's (`compatible`); restore (`load`) and save (`save`) state files, both of the `purpose` state, `project` by default, `preset` or `duplicate`; select a factory preset (`factory`) or a user preset (`user`), import and export native preset files, and load and save the data of the factory program `program` (`load_program`, `save_program`); save a picture of the editor (`out`, and `wait`, which applies only when the editor is closed and opens for the picture). Without `handle`, they run the command with its `arguments` and take no other field; a call that mixes the two is refused |
-| `edit` | Opens (`open: true`) or closes a slot's editor, for someone to look at and operate; its window comes to the front without taking the keyboard focus |
+| `edit` | Opens (`open: true`) or closes a slot's editor, for someone to look at and operate; its window comes to the front without taking the keyboard focus. On macOS an AI model's computer use can work it, as [`edit`](#edit) says |
 | `recover` | Opens a handle's chain again in a new helper, from the state it last kept, at any time: after its helper ended, or to start over |
 | `play` | Plays a handle's chain through an audio device and returns at once. The chain plays a `source` (`tone`, `note`, `input` or `silence`) or a WAV `file`, on `output_device` and from `input_device`, by the names `run` takes, in quanta of `quantum` frames, with `midi_input` and `midi_output`; `watch` reloads its plugins as `run --watch` does. On a handle that plays, a `source`, a `file` or `watch` alone changes that and plays on, after a moment without sound where the source is or was `input`; any other field starts over. On one whose device stopped, they or no field at all play again on the same devices |
 | `playing` | How a handle plays: its devices, latency, measurements, `reloads`, and what stopped it |

@@ -13,6 +13,8 @@ mod locale;
 mod presets;
 mod process;
 #[cfg(target_os = "macos")]
+mod regular;
+#[cfg(target_os = "macos")]
 mod remote;
 mod scan;
 
@@ -146,6 +148,14 @@ fn serve(mode: Mode, name: &std::ffi::OsStr, token: u64) -> io::Result<()> {
         remote::enter();
         remote::input::install(mtm);
     }
+    #[cfg(target_os = "macos")]
+    if mode == Mode::Host
+        && std::env::var_os(plughost_core::ipc::REGULAR_APP_VARIABLE)
+            .is_some_and(|value| value == "1")
+        && let Some(mtm) = objc2::MainThreadMarker::new()
+    {
+        regular::enable(mtm);
+    }
     #[cfg(unix)]
     let name = name.to_fs_name::<interprocess::local_socket::GenericFilePath>()?;
     #[cfg(target_os = "windows")]
@@ -275,6 +285,11 @@ fn serve(mode: Mode, name: &std::ffi::OsStr, token: u64) -> io::Result<()> {
                     host.tick();
                 }
             });
+            // Between requests, so the one that saves the state is answered.
+            #[cfg(target_os = "macos")]
+            if regular::session_over() {
+                return Ok(());
+            }
             next_tick = Instant::now() + EVENT_INTERVAL;
             #[cfg(target_os = "linux")]
             {

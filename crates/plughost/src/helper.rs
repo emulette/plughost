@@ -1,5 +1,7 @@
 //! Starting and supervising one helper process.
 
+#[cfg(target_os = "macos")]
+mod bundle;
 mod listener;
 mod process;
 #[cfg(test)]
@@ -17,7 +19,9 @@ use std::time::{Duration, Instant};
 use interprocess::local_socket::prelude::*;
 use plughost_core::PluginRef;
 use plughost_core::ipc::shared::{Activity, Caller, transfer};
-use plughost_core::ipc::{HELPER_VARIABLE, PROTOCOL_VERSION, Request, Response};
+use plughost_core::ipc::{
+    HELPER_VARIABLE, PROTOCOL_VERSION, REGULAR_APP_VARIABLE, Request, Response,
+};
 use plughost_core::{FailureKind, HostIdentity};
 
 use crate::errors::Error;
@@ -33,6 +37,9 @@ const POLL: Duration = Duration::from_millis(5);
 pub(crate) enum Mode {
     Scan,
     Host,
+    /// Host mode in which the helper is a regular application while it shows an editor; as
+    /// [`Mode::Host`] but on macOS.
+    RegularApp,
     /// Host mode for remote editors: the helper never activates itself.
     Remote,
 }
@@ -49,6 +56,9 @@ pub(crate) struct Helper {
     /// A remote-mode helper, which sends progress for any request while its main thread is in a
     /// nested loop that runs.
     remote: bool,
+    /// The bundle made for the helper, which the system looks into while the helper runs.
+    #[cfg(target_os = "macos")]
+    _bundle: Option<bundle::Bundle>,
 }
 
 struct Shared {
@@ -132,7 +142,7 @@ impl Helper {
         // than in its arguments, which other users of the machine can list.
         let token = random();
         let (shared, stdin) = match mode {
-            Mode::Host | Mode::Remote => {
+            Mode::Host | Mode::RegularApp | Mode::Remote => {
                 let (sender, stdin) = transfer::Sender::new(token).map_err(Error::HelperStart)?;
                 let activity = Activity::new().map_err(Error::HelperStart)?;
                 (
@@ -150,6 +160,13 @@ impl Helper {
             ),
         };
         let mut listener = listener::Listener::new().map_err(Error::HelperStart)?;
+        #[cfg(target_os = "macos")]
+        let bundle = match mode {
+            Mode::RegularApp => bundle::Bundle::around(path).map_err(Error::HelperStart)?,
+            _ => None,
+        };
+        #[cfg(target_os = "macos")]
+        let path = bundle.as_ref().map_or(path, bundle::Bundle::executable);
         let mut command = Command::new(path);
         if cancelled() {
             return Ok(None);
@@ -157,13 +174,21 @@ impl Helper {
         command
             .arg(match mode {
                 Mode::Scan => "scan",
-                Mode::Host => "host",
+                Mode::Host | Mode::RegularApp => "host",
                 Mode::Remote => "remote",
             })
             .arg(listener.name())
             .arg(std::process::id().to_string())
             .envs(environment.iter().map(|(name, value)| (name, value)))
             .env(HELPER_VARIABLE, "1")
+            .env(
+                REGULAR_APP_VARIABLE,
+                if matches!(mode, Mode::RegularApp) {
+                    "1"
+                } else {
+                    "0"
+                },
+            )
             .stdin(stdin)
             // Plugins print to standard output; the application may use its own for data.
             .stdout(Stdio::null())
@@ -218,6 +243,8 @@ impl Helper {
             processing: false,
             end_reported: false,
             remote: matches!(mode, Mode::Remote),
+            #[cfg(target_os = "macos")]
+            _bundle: bundle,
         };
         let error = match helper.message_controlled(START_TIMEOUT, cancelled)? {
             Some(message) => match greeting(message, token) {

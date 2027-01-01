@@ -656,6 +656,10 @@ impl Host {
     /// events, applies their editor requests, and follows editor windows the user closed or
     /// resized. A failure to open a requested editor is reported as a diagnostic.
     pub(crate) fn tick(&mut self) {
+        #[cfg(target_os = "macos")]
+        if crate::regular::take_close() {
+            self.close_editors();
+        }
         self.collect_parameter_events();
         self.observe_timing();
         let calls = self.calls.clone();

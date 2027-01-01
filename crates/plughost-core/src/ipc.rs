@@ -28,6 +28,9 @@ pub const HELPER_VARIABLE: &str = "PLUGHOST_HELPER";
 /// The environment variable the application sets in a helper whose plugins keep subnormal
 /// numbers rather than flush them to zero.
 pub const KEEP_SUBNORMALS_VARIABLE: &str = "PLUGHOST_KEEP_SUBNORMALS";
+/// The environment variable the application sets in a helper that is a regular application while
+/// it shows an editor.
+pub const REGULAR_APP_VARIABLE: &str = "PLUGHOST_REGULAR_APP";
 /// Upper bound on one message. A helper whose memory a plugin corrupted could send anything.
 pub const MAX_MESSAGE_BYTES: usize = 256 << 20;
 /// The deepest submenu a menu notice carries: the helper leaves deeper ones out, and the

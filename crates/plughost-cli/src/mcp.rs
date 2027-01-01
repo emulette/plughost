@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 use clap::Parser;
-use plughost::{ChainCanceller, ParameterAddress, ParameterSetting, SpawnOptions, Transport};
+use plughost::{ChainCanceller, ParameterAddress, ParameterSetting, Transport};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, Implementation, ServerCapabilities, ServerConfig};
 use rmcp::service::RequestContext;
@@ -1340,7 +1340,7 @@ fn session(
     if let Some(copies) = &copies {
         found = found.with_bundles(&copies.plugins);
     }
-    let mut options = SpawnOptions::default();
+    let mut options = open::operated();
     options.canceller = Some(canceller);
     let mut opened = found.open_with(helper, None, &[], &options)?;
     opened.prepare(open::RATE)?;

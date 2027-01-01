@@ -10,10 +10,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 ### Added
 
 - `write_whole` writes a file beside its path and puts it there once complete, so a write that fails leaves the earlier file.
+- `SpawnOptions::regular_app`: on macOS, the helper is a regular application while it shows an editor, with an icon in the Dock, so that an AI model's computer use finds the editor and can work it.
 - `plughost scan --retry` loads the bundles again that scans skip for failing or not responding, waiting for you to answer a dialog a plugin shows.
 
 ### Changed
 
+- On macOS, the editors that `plughost edit`, `run` and `mcp` open have an icon in the Dock, which an AI model's computer use needs to work them; quitting it closes the editor as its window's close button does.
 - The scan cache's schema is 8, so the first scan with an older cache loads every plugin again.
 - `plughost run --watch`, reloads and `mcp`'s `open --copy` keep the copied bundles, and `mcp` the states it saves as the client leaves, in the user's cache folder, where they were in the folder for temporary files, from which many Linux systems run no code.
 - On Linux, the timers and file descriptors that plugins register are served as they fall due or have something, not every 10 ms.

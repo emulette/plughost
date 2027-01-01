@@ -24,6 +24,7 @@ mod platform {
     use plughost_formats::{EditorView, HostedPlugin, ResizeRequest};
 
     use crate::errors::{EXTENSION_EDITOR, FLOATING_REMOTE, NO_DISPLAY, NOT_MAIN_THREAD};
+    use crate::regular::OpenEditor;
 
     /// AppKit's level for menus (`NSPopUpMenuWindowLevel`).
     const MENU_LEVEL: isize = 101;
@@ -306,6 +307,8 @@ mod platform {
         observer: Retained<ProtocolObject<dyn NSObjectProtocol>>,
         /// A remote editor's window, which never activates the helper.
         remote: Option<Remote>,
+        /// A local editor that is open.
+        open: Option<OpenEditor>,
     }
 
     fn content_size(width: u32, height: u32) -> NSSize {
@@ -338,6 +341,7 @@ mod platform {
             }
             let mut editor = Self::new(plugin, None)?;
             editor.attach(plugin)?;
+            editor.open = Some(OpenEditor::new(editor.window.mtm()));
             if !editor.floating {
                 editor.window.center();
                 editor.bring_to_front(activate);
@@ -443,6 +447,7 @@ mod platform {
                 closed,
                 observer,
                 remote,
+                open: None,
             })
         }
 
