@@ -208,8 +208,20 @@ if [ -n "${VST3_SDK_DIR:-}" ] || [ -n "$missing" ]; then
         # shellcheck disable=SC2086 # $samples is a list of target names.
         cmake --build "$build" --target $samples > /dev/null
     else
+        # moduleinfotool opens the moduleinfo.json it writes, then loads the plugin around it. macOS 27
+        # closes files open for writing in a bundle as it first loads it, which left every moduleinfo.json
+        # empty, so the tool loads the plugin once before it opens the file. Plugins built whole without
+        # this are the same, so it takes no new number after -r. An SDK that VST3_SDK_DIR names is left as
+        # it is.
+        tool="$sdk/public.sdk/samples/vst-utilities/moduleinfotool/source/main.cpp"
+        if [ -z "${VST3_SDK_DIR:-}" ] && ! grep -q loadError "$tool"; then
+            perl -0pi -e 's/^(\s*)(auto ostream = new std::ofstream \(outputFile\);)/$1std::string loadError;\n$1VST3::Hosting::Module::create (modulePath, loadError);\n$1$2/m
+                or die "moduleinfotool no longer opens its output where the plugin is to be loaded first\n"' "$tool"
+        fi
         build="$vst3sdk/build-macos"
-        cmake -S "$sdk" -B "$build" -G Xcode -DSMTG_CREATE_PLUGIN_LINK=OFF -DSMTG_RUN_VST_VALIDATOR=OFF > /dev/null
+        # Xcode 27 refuses the SDK's own deployment target, 10.13; 12.0 is the oldest it builds for.
+        cmake -S "$sdk" -B "$build" -G Xcode -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            -DSMTG_CREATE_PLUGIN_LINK=OFF -DSMTG_RUN_VST_VALIDATOR=OFF > /dev/null
         xcodebuild -project "$build/vstsdk.xcodeproj" -configuration Release -target again \
             -target again-simple -target adelay -target note-expression-synth -target host-checker \
             -target utf16-name -quiet
