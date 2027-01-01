@@ -86,7 +86,7 @@ fn a_chain_worked_on_as_the_client_leaves_is_saved_once_it_is_not() {
             }
         });
         ready.recv().unwrap();
-        end(&server.sessions, WAIT);
+        end(&server.sessions, None, WAIT);
     });
     assert!(lock(&shared.session).is_none());
     assert!(state.exists());

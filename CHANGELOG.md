@@ -24,7 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Fixed
 
-- On Linux and macOS, Ctrl+C, SIGTERM and SIGHUP end `plughost run` and `edit` as Enter does, with the state saved and held notes released, and `mcp` as the client leaving does, and a render they end leaves no partial file; a second Ctrl+C or SIGTERM ends the command at once.
+- On Linux and macOS, Ctrl+C, SIGTERM and SIGHUP end `plughost run` and `edit` as Enter does, with the state saved and held notes released, and `mcp` as the client leaving does, and a render they end, also one of `mcp`, leaves no partial file; a second Ctrl+C or SIGTERM ends the command at once.
 - On Linux and macOS, `plughost run` and `edit` started with `&` go on in the background, where the terminal stopped them.
 - On Linux, the `plughost` command goes on starting helpers after its executable was replaced or deleted, as by an update.
 - On Linux, helpers start where `XDG_RUNTIME_DIR` names a directory that is missing or another user's, as after `su` or in a container.
