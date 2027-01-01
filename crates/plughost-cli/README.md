@@ -434,8 +434,8 @@ could not run.
 
 The output takes the place of a file of its name once it is complete, so a render that fails, or
 on Linux and macOS is ended by Ctrl+C, SIGTERM or SIGHUP, leaves the earlier file. Where the name is
-a link, the file it leads to is replaced, and a device or a pipe, such as `/dev/null`, takes the
-complete file.
+a link, the file it leads to is replaced, and a device or a pipe, such as `/dev/null`, or on Linux a
+file mounted by itself, as into a container, takes the complete file.
 
 `--json` prints one JSON object on stdout in place of the lines for people, whose fields
 [`schemas/render.json`](schemas/render.json) describes.
