@@ -4,7 +4,7 @@
 //!
 //! Every context and frame given to the plugins of one library registers with the same run loop.
 //! The library may keep the one it was given first or last for all its plugins, as the SDK's
-//! factory and VSTGUI do, and unregister at one what it registered at another.
+//! factory does, and unregister at one what it registered at another.
 
 use std::cell::RefCell;
 use std::ffi::c_void;
