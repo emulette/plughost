@@ -88,6 +88,14 @@ async fn next(
     .await
 }
 
+/// Has the process learn how its children end. One started with SIGCHLD ignored, as by a program
+/// that wants to hear of no child of its own, would not, and could not tell how a helper ended.
+#[cfg(unix)]
+pub(crate) fn follow_children() {
+    // SAFETY: the default action is no handler that could run.
+    unsafe { libc::signal(libc::SIGCHLD, libc::SIG_DFL) };
+}
+
 /// Has a helper go on at the signals that [`Signals`] takes. A service manager sends them to every
 /// process of a service, and the command still asks the helper for its plugins' state then; the
 /// helper ends with the command.

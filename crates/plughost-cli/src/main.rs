@@ -205,6 +205,8 @@ fn name_process() {
     reason = "the command prints its output and errors on standard output and error"
 )]
 fn main() -> ExitCode {
+    #[cfg(unix)]
+    signals::follow_children();
     if plughost_helper::started_as_helper() {
         #[cfg(unix)]
         signals::leave_to_command();

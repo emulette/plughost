@@ -286,3 +286,19 @@ fn idle_exit_and_recovery_are_observed_without_requests() {
     drop(chain);
     assert!(second.wait_for_exit(Duration::from_secs(2)).is_some());
 }
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs helper and fixtures (.ps1 or .sh build scripts)"]
+fn an_exit_is_observed_where_the_application_ignores_its_children() {
+    use std::os::unix::process::CommandExt;
+    let mut application = entry("idle_exit_and_recovery_are_observed_without_requests");
+    // SAFETY: `signal` may be called between the fork and the exec, and ignoring runs no handler.
+    unsafe {
+        application.pre_exec(|| {
+            libc::signal(libc::SIGCHLD, libc::SIG_IGN);
+            Ok(())
+        });
+    }
+    assert!(application.status().unwrap().success());
+}

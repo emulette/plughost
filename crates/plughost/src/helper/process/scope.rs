@@ -1,6 +1,6 @@
 //! OS containment is owned only by the application; no global process/service enumeration.
 use std::io;
-use std::process::{Child, Command};
+use std::process::{Child, Command, ExitStatus};
 
 #[cfg(unix)]
 pub(super) fn configure(command: &mut Command) {
@@ -29,7 +29,7 @@ impl Scope {
             WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
         )
         .map(|status| status.is_some())
-        .map_err(Into::into)
+        .or_else(reaped)
     }
     pub(super) fn terminate(&self) {
         let _ = rustix::process::kill_process_group(self.0, rustix::process::Signal::KILL);
@@ -53,10 +53,40 @@ impl Exit {
                 WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
             ) {
                 Err(rustix::io::Errno::INTR) => continue,
-                result => return result.map(|_| ()).map_err(Into::into),
+                result => return result.map(|_| true).or_else(reaped).map(|_| ()),
             }
         }
     }
+}
+
+/// Whether a wait that failed with `error` found that the child has ended: the system reaps it
+/// itself where the application ignores SIGCHLD.
+#[cfg(unix)]
+fn reaped(error: rustix::io::Errno) -> io::Result<bool> {
+    match error {
+        rustix::io::Errno::CHILD => Ok(true),
+        error => Err(error.into()),
+    }
+}
+
+/// Waits for the child and reaps it.
+#[cfg(unix)]
+pub(super) fn reap(child: &mut Child) -> io::Result<ExitStatus> {
+    use std::os::unix::process::ExitStatusExt;
+    /// What `wait` gives for the exit code 1, in place of a status that the system kept to itself.
+    const LOST: i32 = 1 << 8;
+    child.wait().or_else(|error| {
+        if error.raw_os_error() == Some(libc::ECHILD) {
+            Ok(ExitStatus::from_raw(LOST))
+        } else {
+            Err(error)
+        }
+    })
+}
+
+#[cfg(target_os = "windows")]
+pub(super) fn reap(child: &mut Child) -> io::Result<ExitStatus> {
+    child.wait()
 }
 
 #[cfg(target_os = "windows")]

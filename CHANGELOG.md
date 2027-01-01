@@ -27,6 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - On Linux and macOS, Ctrl+C, SIGTERM and SIGHUP end `plughost run` and `edit` as Enter does, with the state saved and held notes released, and `mcp` as the client leaving does, and a render they end, also one of `mcp`, leaves no partial file; a second Ctrl+C or SIGTERM ends the command at once.
 - On Linux and macOS, `plughost run` and `edit` started with `&` go on in the background, where the terminal stopped them.
 - On Linux, the `plughost` command goes on starting helpers after its executable was replaced or deleted, as by an update.
+- On Linux and macOS, an application that ignores SIGCHLD learns that a helper ended, where its calls waited for seconds and `HelperMonitor` never told.
 - On Linux, helpers start where `XDG_RUNTIME_DIR` names a directory that is missing or another user's, as after `su` or in a container.
 - State files, presets, program data, chain definitions and the WAV files of `mcp`'s `listen` keep their earlier contents when a write fails partway, as on a full disk.
 - On Linux, a plugin bridged by yabridge is scanned again once its Windows plugin is updated.
