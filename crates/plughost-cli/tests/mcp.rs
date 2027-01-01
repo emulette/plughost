@@ -164,7 +164,7 @@ fn a_signal_ends_the_server_as_the_client_leaving_does() {
     let mut client = Client::start();
     let bundle = plugins().join("plughost-test-delay.clap");
     client.call("open", json!({"arguments": [bundle]}));
-    signals::terminate(&client.child);
+    signals::terminate(client.child.id());
     assert!(client.child.wait().unwrap().success());
 }
 

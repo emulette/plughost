@@ -206,6 +206,8 @@ fn name_process() {
 )]
 fn main() -> ExitCode {
     if plughost_helper::started_as_helper() {
+        #[cfg(unix)]
+        signals::leave_to_command();
         #[cfg(target_os = "linux")]
         name_process();
         return plughost_helper::run();
