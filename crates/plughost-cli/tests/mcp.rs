@@ -146,6 +146,15 @@ fn a_copied_bundle_is_in_the_user_s_cache_folder_while_it_is_open() {
     assert!(copies() > 0);
     client.leave();
     assert_eq!(copies(), 0);
+
+    // One that takes no files is passed over.
+    let closed = std::os::unix::fs::PermissionsExt::from_mode(0o500);
+    std::fs::set_permissions(&own, closed).unwrap();
+    let mut client = Client::of(
+        Command::new(env!("CARGO_BIN_EXE_plughost")).env("XDG_CACHE_HOME", cache.path()),
+    );
+    client.call("open", json!({"arguments": [bundle, "--copy"]}));
+    client.leave();
 }
 
 #[cfg(unix)]

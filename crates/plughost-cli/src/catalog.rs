@@ -101,12 +101,29 @@ fn cache_folder() -> Option<PathBuf> {
 }
 
 /// Where the command puts files no one named a place for: [`cache_folder`], made if it is missing.
-/// The folder for temporary files, which takes its place where there is none, can be mounted to
-/// run no code from, as `/tmp` often is, and other users write in it.
+/// The folder for temporary files, which takes its place where there is none to write in, can be
+/// mounted to run no code from, as `/tmp` often is, and other users write in it.
 pub(crate) fn own_folder() -> PathBuf {
     cache_folder()
-        .filter(|folder| std::fs::create_dir_all(folder).is_ok())
+        .filter(|folder| std::fs::create_dir_all(folder).is_ok() && is_writable(folder))
         .unwrap_or_else(std::env::temp_dir)
+}
+
+/// Whether files can be made in `folder`, which is there: one that another user made, or that is on
+/// a file system mounted to be read only, takes none.
+#[cfg(unix)]
+fn is_writable(folder: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(folder) = std::ffi::CString::new(folder.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `folder` is a nul-terminated path that outlives the call.
+    unsafe { libc::access(folder.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
+}
+
+#[cfg(not(unix))]
+fn is_writable(_folder: &Path) -> bool {
+    true
 }
 
 /// The classes of `definition`'s slots in `catalog`, or a failure naming the first it lacks.
