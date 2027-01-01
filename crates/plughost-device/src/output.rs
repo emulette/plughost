@@ -414,7 +414,12 @@ impl Watch {
                             let id = port.id();
                             Connection::Open(open, port, id)
                         }
-                        Err(error) => Connection::Closed(error.into_inner(), id),
+                        // Of another client, as midir leaves the port it made for a connection
+                        // that failed on the ALSA sequencer, which gives a client 254 at most.
+                        Err(error) => {
+                            let next = client::output().unwrap_or_else(|_| error.into_inner());
+                            Connection::Closed(next, id)
+                        }
                     });
                 }
             }
