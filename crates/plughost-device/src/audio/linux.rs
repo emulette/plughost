@@ -5,8 +5,10 @@ mod alsa;
 mod monotonic;
 mod pipewire;
 
+use ::alsa::PCM;
+
 use super::device::{DeviceChoice, DeviceInfo, InputAccess, StreamRequest};
-use super::stream::OpenStream;
+use super::stream::{Direction, OpenStream};
 use crate::AudioError;
 
 /// Whether `choice` is a sound card opened by itself, past any sound server.
@@ -19,8 +21,15 @@ fn is_card(choice: &DeviceChoice) -> bool {
         .any(|plugin| id.as_str().starts_with(plugin))
 }
 
+/// Opens ALSA's default device in the directions it has.
+fn reach_default() -> Vec<Result<PCM, AudioError>> {
+    self::alsa::reach(
+        [Direction::Input, Direction::Output].map(|direction| (&DeviceChoice::Default, direction)),
+    )
+}
+
 pub(super) fn devices() -> Result<Vec<DeviceInfo>, AudioError> {
-    let Some(mut devices) = self::pipewire::devices()? else {
+    let Some(mut devices) = self::pipewire::devices(reach_default)? else {
         return Ok(self::alsa::devices());
     };
     devices.extend(self::alsa::cards(None));
@@ -34,7 +43,7 @@ pub(super) fn devices_for(choice: &DeviceChoice) -> Result<Vec<DeviceInfo>, Audi
     {
         return Ok(self::alsa::cards(Some(id.as_str())));
     }
-    let devices = self::pipewire::devices()?;
+    let devices = self::pipewire::devices(reach_default)?;
     Ok(devices.unwrap_or_else(|| self::alsa::default().into_iter().collect()))
 }
 
@@ -45,7 +54,12 @@ pub(super) fn open(request: &StreamRequest) -> Result<OpenStream, AudioError> {
     if cards == choices.count() {
         return self::alsa::open(request);
     }
-    match self::pipewire::connect()? {
+    let reach = || {
+        let input = request.input.iter().map(|input| (input, Direction::Input));
+        let output = (request.output.iter()).map(|output| (output, Direction::Output));
+        self::alsa::reach(input.chain(output))
+    };
+    match self::pipewire::connect(reach)? {
         // Nothing brings a card's clock and that of the graph together.
         Some(_) if cards > 0 => Err(AudioError::Unsupported),
         Some(connection) => self::pipewire::open(connection, request),

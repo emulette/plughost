@@ -579,8 +579,12 @@ impl Connection {
     /// Connects to the server and learns what it has. `None` where no library or server of
     /// PipeWire has an audio device, as one that serves video alone has not. `streams` says whether
     /// the connection is for streams, whose thread then gets realtime scheduling, and which wait for
-    /// a session that is starting.
-    pub(super) fn new(streams: bool) -> Result<Option<Connection>, AudioError> {
+    /// a session that is starting. `reach` opens the devices that serve in PipeWire's place, and is
+    /// called where the server has no session manager.
+    pub(super) fn new<T>(
+        streams: bool,
+        reach: impl FnOnce() -> Vec<Result<T, AudioError>>,
+    ) -> Result<Option<Connection>, AudioError> {
         let Some(library) = library::library() else {
             return Ok(None);
         };
@@ -638,6 +642,9 @@ impl Connection {
         for _ in 0..2 {
             connection.ask(limit)?;
         }
+        if connection.read(Graph::serves) == Serves::Nothing && connection.is_passed_by(reach)? {
+            return Ok(None);
+        }
         if streams && connection.read(Graph::serves) == Serves::Nothing {
             let waits = |told: &mut Told| !told.graph.lost && !told.graph.is_ready();
             let told = connection.listener.told();
@@ -646,11 +653,33 @@ impl Connection {
         match connection.read(Graph::serves) {
             Serves::Audio => Ok(Some(connection)),
             Serves::Other => Ok(None),
-            // ALSA serves no more: its default is a stream of this server's where PipeWire is the
-            // sound server, and waits without end for the session manager to link it.
+            // ALSA serves no more: its device is a stream of this server's, and waits without end
+            // for the session manager to link it.
             Serves::Nothing if streams => Err(AudioError::NoDevice),
             Serves::Nothing => Ok(Some(connection)),
         }
+    }
+
+    /// Whether a device that `reach` opens is there without this server, as one of another sound
+    /// server or of a card. One that leads here, by PipeWire's plug-in for ALSA or its server of
+    /// PulseAudio's protocol, is a client of this server once it is open.
+    fn is_passed_by<T>(
+        &self,
+        reach: impl FnOnce() -> Vec<Result<T, AudioError>>,
+    ) -> Result<bool, AudioError> {
+        let clients = |graph: &Graph| Vec::from_iter(graph.clients.keys().copied());
+        let before = self.read(clients);
+        let reached = reach();
+        if !(reached.iter()).any(|device| matches!(device, Ok(_) | Err(AudioError::Busy))) {
+            return Ok(false);
+        }
+        let limit = Instant::now() + ANSWERS;
+        // The server may take the first question before the client that came ahead of it.
+        for _ in 0..2 {
+            self.ask(limit)?;
+        }
+        let after = self.read(clients);
+        Ok(after.iter().all(|client| before.contains(client)))
     }
 
     /// Connects the core and listens to it and to its registry; `false` where there is no server.

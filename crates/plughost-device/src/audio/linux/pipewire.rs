@@ -17,13 +17,19 @@ use crate::audio::device::DeviceInfo;
 
 pub(super) use self::stream::open;
 
-/// The devices of the graph; `None` where PipeWire does not serve audio.
-pub(super) fn devices() -> Result<Option<Vec<DeviceInfo>>, AudioError> {
-    let connection = Connection::new(false)?;
+/// The devices of the graph; `None` where PipeWire does not serve audio. `reach` opens the devices
+/// that are listed in their place, as for [`Connection::new`].
+pub(super) fn devices<T>(
+    reach: impl FnOnce() -> Vec<Result<T, AudioError>>,
+) -> Result<Option<Vec<DeviceInfo>>, AudioError> {
+    let connection = Connection::new(false, reach)?;
     Ok(connection.map(|connection| connection.read(|graph| graph.devices())))
 }
 
-/// A connection to open a stream on; `None` where PipeWire does not serve audio.
-pub(super) fn connect() -> Result<Option<Connection>, AudioError> {
-    Connection::new(true)
+/// A connection to open a stream on; `None` where PipeWire does not serve audio. `reach` opens the
+/// devices that the stream has in its place, as for [`Connection::new`].
+pub(super) fn connect<T>(
+    reach: impl FnOnce() -> Vec<Result<T, AudioError>>,
+) -> Result<Option<Connection>, AudioError> {
+    Connection::new(true, reach)
 }

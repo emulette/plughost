@@ -127,7 +127,7 @@ fn unsatisfied(error: Error) -> AudioError {
 }
 
 /// Opens a PCM without waiting for one that is busy, which would take until it no longer is.
-fn open(name: &str, direction: Direction) -> Result<PCM, AudioError> {
+pub(super) fn open(name: &str, direction: Direction) -> Result<PCM, AudioError> {
     let name = CString::new(name).map_err(|_| AudioError::NoDevice)?;
     let direction = match direction {
         Direction::Input => alsa::Direction::Capture,

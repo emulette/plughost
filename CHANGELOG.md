@@ -35,7 +35,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - On Linux and macOS, a scan no longer fails at its end when the folder of its cache cannot be synced.
 - On Linux, `plughost screenshot` takes a picture on a display of 30 bits a pixel, where it failed.
 - `plughost-device`, Linux with PipeWire: the time an output plays no longer moves by half a cycle when another program records the stream itself.
-- `plughost-device`, Linux: opening an audio device where PipeWire runs without a session manager ends with `AudioError::NoDevice` after two seconds, where it never returned.
+- `plughost-device`, Linux: opening an audio device that PipeWire serves while it runs without a session manager ends with `AudioError::NoDevice` after two seconds, where it never returned.
 - `plughost-device`, Linux: a MIDI input or output connects again to a port that left and came back within a quarter of a second, where it stayed silent.
 - `plughost-device`, Linux: MIDI input is timed by the kernel's stamp of each message, where a note was late by as much as the thread that takes it.
 - `plughost-device`, Linux: MIDI input takes the RPN, NRPN and 14-bit controller events that other programs send through the ALSA sequencer, as the control changes they stand for, where they were lost.

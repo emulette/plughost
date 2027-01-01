@@ -14,6 +14,7 @@ use std::ffi::{c_char, c_int};
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use alsa::PCM;
 use alsa_sys::{__va_list_tag, snd_lib_error_set_local, snd_local_error_handler_t};
 use rustix::io::Errno;
 
@@ -101,6 +102,17 @@ fn name(choice: &DeviceChoice) -> Result<&str, AudioError> {
         DeviceChoice::Id(id) => Ok(id.as_str()),
         DeviceChoice::SystemSound { .. } => Err(AudioError::NoDevice),
     }
+}
+
+/// Opens the PCMs of `choices` without setting them up, which shows what serves them: a plug-in
+/// connects to its sound server as it opens, and only waits for it once it is set up.
+pub(super) fn reach<'a>(
+    choices: impl IntoIterator<Item = (&'a DeviceChoice, Direction)>,
+) -> Vec<Result<PCM, AudioError>> {
+    let _quiet = Quiet::new();
+    (choices.into_iter())
+        .map(|(choice, direction)| self::pcm::open(name(choice)?, direction))
+        .collect()
 }
 
 pub(super) fn open(request: &StreamRequest) -> Result<OpenStream, AudioError> {
