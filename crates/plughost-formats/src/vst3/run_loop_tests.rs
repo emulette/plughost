@@ -219,7 +219,9 @@ fn the_modules_of_a_library_share_their_run_loop() {
         }
         assert_eq!(first_context.unregisterEventHandler(handler), kResultTrue);
     }
+    assert!(first.is_shared());
     second.leave();
+    assert!(!first.is_shared());
     first.serve(Instant::now());
     assert_eq!(counter.calls.get(), 1);
     // SAFETY: the handler is a live local object.

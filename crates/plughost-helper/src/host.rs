@@ -731,8 +731,15 @@ impl Host {
     fn collect_parameter_events(&mut self) {
         let calls = self.calls.clone();
         for (slot, plugin) in self.slots.iter_mut().enumerate() {
+            #[cfg(target_os = "linux")]
+            let is_its_own = !plugin.idles_for_others();
+            #[cfg(not(target_os = "linux"))]
+            let is_its_own = true;
+            {
+                let _call = is_its_own.then(|| calls.enter(Caller::Main, slot));
+                plugin.idle();
+            }
             let _call = calls.enter(Caller::Main, slot);
-            plugin.idle();
             let batch = plugin.take_parameter_events();
             // A flood of values sets `resync_required` for the application, which reads the
             // values again; the cached metadata stays unless it changed, which the queues keep.

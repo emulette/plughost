@@ -81,6 +81,11 @@ impl RunLoop {
         }
     }
 
+    /// Whether several modules share it, whose plugins may all have handlers here.
+    pub(crate) fn is_shared(&self) -> bool {
+        self.modules.load(Ordering::Relaxed) > 1
+    }
+
     fn registered(&self) -> std::sync::MutexGuard<'_, Registered> {
         self.registered
             .lock()

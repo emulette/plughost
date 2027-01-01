@@ -746,6 +746,11 @@ impl HostedPlugin for Plugin {
     }
 
     #[cfg(target_os = "linux")]
+    fn idles_for_others(&self) -> bool {
+        self._module.run_loop().is_shared()
+    }
+
+    #[cfg(target_os = "linux")]
     fn idle_wakes(
         &mut self,
         descriptors: &mut Vec<(std::os::fd::RawFd, i16)>,

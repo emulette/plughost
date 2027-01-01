@@ -759,6 +759,12 @@ pub trait HostedPlugin: sealed::Sealed {
     /// Serves requests the plugin made of the owning thread (callbacks, timers). Call it
     /// regularly from that thread's event loop.
     fn idle(&mut self) {}
+    /// Whether [`idle`](Self::idle) may call handlers of other instances too, as the instances of a
+    /// VST3 library share theirs on Linux. Then a crash in it does not tell whose handler crashed.
+    #[cfg(target_os = "linux")]
+    fn idles_for_others(&self) -> bool {
+        false
+    }
     /// What a thread waiting between two calls of [`idle`](Self::idle) wakes for on Linux: adds
     /// to `descriptors` those the plugin has the thread wait on, each with its `poll` events, and
     /// returns when the plugin's next timer falls due. What the plugin asks for otherwise wakes no
