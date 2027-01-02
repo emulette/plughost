@@ -5,7 +5,9 @@ use std::fs::{self, File};
 use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use tempfile::NamedTempFile;
+#[cfg(unix)]
+use rustix::io::Errno;
+use tempfile::{NamedTempFile, PersistError};
 
 /// The links followed from a path before it is taken as it is: as many as Linux follows.
 const MAX_LINKS: usize = 40;
@@ -13,7 +15,8 @@ const MAX_LINKS: usize = 40;
 /// Writes `bytes` to the file at `path`, as [`std::fs::write`] does, but to a temporary file beside
 /// it that takes its place once complete, with its permissions: a write that fails, as on a full
 /// disk, leaves the file that was there. Where `path` is a link, the file it leads to is
-/// replaced, and a device or a pipe stays and takes the bytes. For a file of
+/// replaced. A device or a pipe stays and takes the bytes, and so does a file that is mounted by
+/// itself, which a write that fails then damages. For a file of
 /// [`PluginState::to_bytes`](crate::PluginState::to_bytes), say, which
 /// [`read_within`](crate::read_within) reads.
 ///
@@ -66,8 +69,11 @@ impl Beside {
         #[cfg(not(unix))]
         let builder = tempfile::Builder::new();
         let temporary = builder.tempfile_in(path.parent().unwrap_or(Path::new("")))?;
-        if let Some(existing) = existing {
-            fs::set_permissions(temporary.path(), existing.permissions())?;
+        // Some file systems give every file the same permissions and let only the owner set them.
+        if let Some(permissions) = existing.map(|existing| existing.permissions())
+            && temporary.as_file().metadata()?.permissions() != permissions
+        {
+            fs::set_permissions(temporary.path(), permissions)?;
         }
         Ok(Beside {
             temporary,
@@ -90,16 +96,46 @@ impl Beside {
     /// Puts the complete file in the place of the one at its path.
     pub(crate) fn finish(self) -> io::Result<()> {
         if self.stream {
-            let mut written = self.file();
-            written.seek(SeekFrom::Start(0))?;
             let mut stream = File::options().write(true).open(&self.path)?;
-            return io::copy(&mut written, &mut stream).map(drop);
+            return copy(self.file(), &mut stream);
         }
-        self.temporary
-            .persist(self.path)
-            .map(drop)
-            .map_err(|error| error.error)
+        // A file system may tell only now that it has no room, as NFS does.
+        sync(self.file())?;
+        match self.temporary.persist(&self.path) {
+            Ok(_) => Ok(()),
+            // A file mounted by itself, as into a container, can be written but not replaced.
+            Err(PersistError { error, file })
+                if cfg!(target_os = "linux") && error.kind() == io::ErrorKind::ResourceBusy =>
+            {
+                let mut mounted = File::options()
+                    .write(true)
+                    .truncate(true)
+                    .open(&self.path)?;
+                copy(file.as_file(), &mut mounted)?;
+                sync(&mounted)
+            }
+            Err(PersistError { error, .. }) => Err(error),
+        }
     }
+}
+
+/// Writes all of the file `from` to `to`.
+fn copy(mut from: &File, to: &mut File) -> io::Result<()> {
+    from.seek(SeekFrom::Start(0))?;
+    io::copy(&mut from, to).map(drop)
+}
+
+/// Waits until the system has the contents of `file` where it keeps them, or tells why it cannot.
+fn sync(file: &File) -> io::Result<()> {
+    // Not `sync_all`, which on macOS also waits for the drive to empty its own cache.
+    #[cfg(unix)]
+    return match rustix::fs::fsync(file) {
+        // The file system has no such call, as some in user space.
+        Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP) => Ok(()),
+        synced => synced.map_err(Into::into),
+    };
+    #[cfg(not(unix))]
+    file.sync_all()
 }
 
 /// Where a file written to `path` is: the end of the links there, whether or not it exists.

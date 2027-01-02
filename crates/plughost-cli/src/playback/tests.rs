@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use plughost::{ParameterAddress, ParameterSetting, ParameterValue, Transport};
+use plughost::{ParameterAddress, ParameterSetting, ParameterValue, SpawnOptions, Transport};
 use plughost_device::AudioError;
 use plughost_device::audio::{BufferFrames, DeviceChoice, Direction, VirtualCall, VirtualDevice};
 

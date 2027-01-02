@@ -668,7 +668,7 @@ fn a_render_ended_by_a_signal_leaves_the_output_as_it_was() {
         assert!(child.try_wait().unwrap().is_none(), "the render ended");
         std::thread::yield_now();
     }
-    signals::terminate(&child);
+    signals::terminate(child.id());
     assert_eq!(child.wait().unwrap().code(), Some(2));
     assert_eq!(files(), 2);
     assert_eq!(std::fs::read(&output).unwrap(), b"earlier");

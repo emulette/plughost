@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use plughost::{
     Chain, ChainLayout, ChainSlot, ChainSnapshot, FailureKind, PluginFormat, PluginRef,
-    SpawnOptions, StatePurpose,
+    StatePurpose,
 };
 use serde::Serialize;
 
@@ -249,7 +249,7 @@ impl Rebuild {
         for (slot, plugin) in slots.iter_mut().zip(plugins) {
             slot.plugin = plugin.clone();
         }
-        let options = SpawnOptions::default();
+        let options = open::operated();
         let refused = |result, error: &plughost::Error| {
             Refused::new(SwapResult::of(error, result), describe(error))
         };

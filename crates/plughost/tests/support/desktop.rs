@@ -30,6 +30,86 @@ unsafe extern "C" {
     fn CFRelease(object: *mut std::ffi::c_void);
 }
 
+/// Core Services' `AEDesc`, which its header packs to two bytes.
+#[repr(C, packed(2))]
+struct AppleEvent {
+    kind: u32,
+    data: *mut std::ffi::c_void,
+}
+
+#[link(name = "CoreServices", kind = "framework")]
+unsafe extern "C" {
+    fn AECreateDesc(
+        kind: u32,
+        data: *const std::ffi::c_void,
+        size: isize,
+        result: *mut AppleEvent,
+    ) -> i16;
+    fn AECreateAppleEvent(
+        class: u32,
+        id: u32,
+        target: *const AppleEvent,
+        return_id: i16,
+        transaction: i32,
+        result: *mut AppleEvent,
+    ) -> i16;
+    fn AEPutAttributePtr(
+        event: *mut AppleEvent,
+        keyword: u32,
+        kind: u32,
+        data: *const std::ffi::c_void,
+        size: isize,
+    ) -> i16;
+    fn AESendMessage(
+        event: *const AppleEvent,
+        reply: *mut AppleEvent,
+        mode: i32,
+        timeout: isize,
+    ) -> i32;
+    fn AEDisposeDesc(event: *mut AppleEvent) -> i16;
+}
+
+/// Asks the process `pid` to quit, as the Dock does or, with `reason`, as the system does when the
+/// user logs out (`rlgo`) or shuts down (`shut`).
+pub(crate) fn quit(pid: u32, reason: Option<&[u8; 4]>) {
+    const NO_REPLY: i32 = 1;
+    const DEFAULT_TIMEOUT: isize = -1;
+    const AUTOMATIC_RETURN_ID: i16 = -1;
+    let code = |code: &[u8; 4]| u32::from_be_bytes(*code);
+    let empty = || AppleEvent {
+        kind: code(b"null"),
+        data: std::ptr::null_mut(),
+    };
+    let (mut target, mut event, mut reply) = (empty(), empty(), empty());
+    let pid = pid as i32;
+    // SAFETY: each call reads data of the size given and writes a descriptor, which is disposed of
+    // once; without a reply asked for, `reply` stays empty.
+    unsafe {
+        let data = (&raw const pid).cast();
+        assert_eq!(AECreateDesc(code(b"kpid"), data, 4, &mut target), 0);
+        let created = AECreateAppleEvent(
+            code(b"aevt"),
+            code(b"quit"),
+            &target,
+            AUTOMATIC_RETURN_ID,
+            0,
+            &mut event,
+        );
+        assert_eq!(created, 0);
+        if let Some(reason) = reason.map(code) {
+            let data = (&raw const reason).cast();
+            let put = AEPutAttributePtr(&mut event, code(b"why?"), code(b"enum"), data, 4);
+            assert_eq!(put, 0);
+        }
+        assert_eq!(
+            AESendMessage(&event, &mut reply, NO_REPLY, DEFAULT_TIMEOUT),
+            0
+        );
+        AEDisposeDesc(&mut event);
+        AEDisposeDesc(&mut target);
+    }
+}
+
 /// Where the machine's cursor is, in the window server's global points.
 pub(crate) fn cursor() -> (f64, f64) {
     // SAFETY: an event made from no source is released once read.
@@ -238,6 +318,15 @@ fn lsappinfo(arguments: &[&str]) -> String {
         .output()
         .unwrap();
     String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+/// The bundle identifier of the process `pid` and whether it is a regular application, with an icon
+/// in the Dock, as Launch Services has them.
+pub(crate) fn application(pid: u32) -> (String, bool) {
+    let info = lsappinfo(&["info", &pid.to_string()]);
+    let (_, identifier) = info.split_once("bundleID=\"").unwrap();
+    let (identifier, _) = identifier.split_once('"').unwrap();
+    (identifier.to_owned(), info.contains("type=\"Foreground\""))
 }
 
 /// How often the front application changed, as Launch Services counts it.

@@ -3,10 +3,14 @@
 //! (`bundleExit`, `ExitDll`, `ModuleExit`) once its factory is released, or when loading fails
 //! after it was entered.
 
+#[cfg(target_os = "linux")]
+use std::cell::RefCell;
 use std::ffi::c_char;
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+#[cfg(target_os = "linux")]
+use std::rc::Weak;
 
 use plughost_core::{HostIdentity, PluginFormat, PluginId, PluginInfo, PluginKind};
 use vst3::Steinberg::{
@@ -27,6 +31,16 @@ const COMPATIBILITY_CLASS: &str = "Plugin Compatibility Class";
 /// writes on and on is not waited for.
 const MAX_COMPATIBILITY_BYTES: usize = 1 << 20;
 
+/// A factory with the context it was given.
+#[cfg(target_os = "linux")]
+type Given = (*mut IPluginFactory, Weak<ComWrapper<HostApplication>>);
+
+#[cfg(target_os = "linux")]
+thread_local! {
+    /// The factories of the modules this thread has loaded.
+    static CONTEXTS: RefCell<Vec<Given>> = const { RefCell::new(Vec::new()) };
+}
+
 /// A loaded VST3 module. Plugins created from it keep it loaded.
 pub struct Module {
     path: PathBuf,
@@ -35,7 +49,7 @@ pub struct Module {
     #[cfg(target_os = "linux")]
     run_loop: std::sync::Arc<super::run_loop::RunLoop>,
     // Some factories borrow the context; keep it alive through factory release and module exit.
-    _host: ComWrapper<HostApplication>,
+    _host: Rc<ComWrapper<HostApplication>>,
 }
 
 impl std::fmt::Debug for Module {
@@ -87,20 +101,19 @@ impl Module {
         };
         #[cfg(target_os = "linux")]
         let run_loop = super::run_loop::RunLoop::enter(binary.handle);
-        let host = ComWrapper::new(HostApplication::new(
-            identity.name.clone(),
-            #[cfg(target_os = "linux")]
-            std::sync::Arc::clone(&run_loop),
-        ));
-        // The host application is an `FUnknown`, so the context is always there.
-        if let (Some(factory3), Some(context)) = (
-            factory.cast::<IPluginFactory3>(),
-            host.as_com_ref::<FUnknown>(),
-        ) {
-            // SAFETY: the wrapper owns the context for the module lifetime. Factories may ignore
-            // the optional context, so a non-success result does not invalidate the factory.
-            unsafe { factory3.setHostContext(context.as_ptr()) };
-        }
+        let new_context = || {
+            let host = Rc::new(ComWrapper::new(HostApplication::new(
+                identity.name.clone(),
+                #[cfg(target_os = "linux")]
+                std::sync::Arc::clone(&run_loop),
+            )));
+            give_context(&factory, &host);
+            host
+        };
+        #[cfg(target_os = "linux")]
+        let host = given_context(&factory).unwrap_or_else(new_context);
+        #[cfg(not(target_os = "linux"))]
+        let host = new_context();
         Ok(Rc::new(Module {
             path: path.to_path_buf(),
             factory: ManuallyDrop::new(factory),
@@ -271,6 +284,35 @@ impl Module {
             version: String::new(),
             sdk_version: String::new(),
         })
+    }
+}
+
+/// The context that `factory` was given when another module, still loaded, was loaded from its
+/// library. It is given no other: at each, the VST3 SDK's VSTGUI support forgets the timers and
+/// descriptors that open editors registered, which then stay registered once their editor is freed.
+#[cfg(target_os = "linux")]
+fn given_context(factory: &ComPtr<IPluginFactory>) -> Option<Rc<ComWrapper<HostApplication>>> {
+    CONTEXTS.with_borrow_mut(|contexts| {
+        // A module holds its factory as long as its context, so no other factory has the address.
+        contexts.retain(|(_, context)| context.strong_count() > 0);
+        let (_, context) = (contexts.iter()).find(|(known, _)| *known == factory.as_ptr())?;
+        context.upgrade()
+    })
+}
+
+/// Gives `factory` the context `host`, which outlives it, where it takes one.
+fn give_context(factory: &ComPtr<IPluginFactory>, host: &Rc<ComWrapper<HostApplication>>) {
+    #[cfg(target_os = "linux")]
+    CONTEXTS.with_borrow_mut(|contexts| contexts.push((factory.as_ptr(), Rc::downgrade(host))));
+    // The host application is an `FUnknown`, so the context is always there.
+    if let (Some(factory3), Some(context)) = (
+        factory.cast::<IPluginFactory3>(),
+        host.as_com_ref::<FUnknown>(),
+    ) {
+        // SAFETY: the modules of the factory own the context as long as they hold the factory.
+        // Factories may ignore the optional context, so a non-success result does not invalidate
+        // the factory.
+        unsafe { factory3.setHostContext(context.as_ptr()) };
     }
 }
 

@@ -10,11 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use plughost::{Chain, ChainSlot, PluginKind, ProcessMode, SpawnOptions};
+use plughost::{Chain, ChainSlot, PluginKind, ProcessMode};
 use serde::Serialize;
 
 use crate::errors::{CHAIN, EDITOR, NO_CLASS, SCAN_FAILED, WRITE};
 use crate::json::{self, Class, Output};
+use crate::open::operated;
 use crate::signals::{Signals, read_line};
 use crate::target::{Dialogs, Discovery, Target, discover};
 use crate::{Exit, ToolError, check, state};
@@ -138,8 +139,8 @@ fn edited(helper: &Path, arguments: &Arguments, out: &mut dyn Write) -> Result<E
 
     // Dropped after the chain.
     let _signals;
-    let mut chain = Chain::spawn(helper, &[slot], &SpawnOptions::default())
-        .map_err(|error| chain_error(&error))?;
+    let mut chain =
+        Chain::spawn(helper, &[slot], &operated()).map_err(|error| chain_error(&error))?;
     let (input, output) = check::main_layouts(&mut chain, info.kind == PluginKind::Instrument)
         .map_err(|error| chain_error(&error))?;
     let mut config = chain

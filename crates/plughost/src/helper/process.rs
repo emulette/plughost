@@ -74,7 +74,9 @@ impl HelperMonitor {
         memory::footprint(self.pid).ok()
     }
 
-    /// None means no exit has been observed yet, not proof that the helper is responsive.
+    /// None means no exit has been observed yet, not proof that the helper is responsive. On Linux
+    /// and macOS it is exit code 1 for every exit while the application ignores SIGCHLD, as the
+    /// system then keeps the status to itself.
     pub fn exit_status(&self) -> Option<ExitStatus> {
         self.ended
             .0
@@ -240,7 +242,7 @@ impl State {
         }
         self.scope.terminate();
         let _ = self.child.kill();
-        let status = self.child.wait()?;
+        let status = scope::reap(&mut self.child)?;
         self.status = Some(status);
         self.monitor
             .publish(status, self.reason.unwrap_or(FailureKind::Crashed));

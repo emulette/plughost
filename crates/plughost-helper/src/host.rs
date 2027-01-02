@@ -656,6 +656,10 @@ impl Host {
     /// events, applies their editor requests, and follows editor windows the user closed or
     /// resized. A failure to open a requested editor is reported as a diagnostic.
     pub(crate) fn tick(&mut self) {
+        #[cfg(target_os = "macos")]
+        if crate::regular::take_close() {
+            self.close_editors();
+        }
         self.collect_parameter_events();
         self.observe_timing();
         let calls = self.calls.clone();
@@ -727,8 +731,15 @@ impl Host {
     fn collect_parameter_events(&mut self) {
         let calls = self.calls.clone();
         for (slot, plugin) in self.slots.iter_mut().enumerate() {
+            #[cfg(target_os = "linux")]
+            let is_its_own = !plugin.idles_for_others();
+            #[cfg(not(target_os = "linux"))]
+            let is_its_own = true;
+            {
+                let _call = is_its_own.then(|| calls.enter(Caller::Main, slot));
+                plugin.idle();
+            }
             let _call = calls.enter(Caller::Main, slot);
-            plugin.idle();
             let batch = plugin.take_parameter_events();
             // A flood of values sets `resync_required` for the application, which reads the
             // values again; the cached metadata stays unless it changed, which the queues keep.

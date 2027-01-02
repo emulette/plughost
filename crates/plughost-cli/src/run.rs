@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use plughost::{
     BarPosition, Chain, ChainDefinition, ChainLayout, ChainSlot, Layout, PluginKind, SlotState,
-    SpawnOptions, TimeSignature, Transport,
+    TimeSignature, Transport,
 };
 use serde::Serialize;
 
@@ -28,6 +28,7 @@ use crate::errors::{
     TIME_SIGNATURE, WRITE,
 };
 use crate::json::{self, Class, Output};
+use crate::open::operated;
 use crate::playback::{
     Choice, Copies, Dress, MAX_QUANTUM, Measurements, Opener, Ports, Reloaded, Session, Settings,
     Wake, wait,
@@ -404,8 +405,7 @@ fn run_on(
         Start::Target => {
             let mut slot = slot;
             slot.plugin = opened.clone();
-            Chain::spawn(helper, &[slot], &SpawnOptions::default())
-                .map_err(|error| chain_error(&error))?
+            Chain::spawn(helper, &[slot], &operated()).map_err(|error| chain_error(&error))?
         }
         Start::Definition(mut definition) => {
             // The state file, when it exists, takes the place of the definition's state.
@@ -416,7 +416,7 @@ fn run_on(
                 .open(
                     helper,
                     |id| (id == plugin.id()).then(|| opened.clone()),
-                    &SpawnOptions::default(),
+                    &operated(),
                 )
                 .map_err(|error| ToolError::new(CHAIN, &error))?
         }

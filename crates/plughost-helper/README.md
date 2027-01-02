@@ -34,6 +34,8 @@ executable inside its `Contents/MacOS` to plughost.
 [package-app.sh](https://github.com/emulette/plughost/blob/v0.7.1/scripts/macos/package-app.sh) and
 [helper.entitlements](https://github.com/emulette/plughost/blob/v0.7.1/scripts/macos/helper.entitlements)
 build a local, ad-hoc signed example; signing for distribution and notarization are up to your app.
+With `SpawnOptions::regular_app` the helper has an icon in the Dock while it shows an editor, under
+the name, icon and identifier of its bundle.
 
 ## How it runs
 

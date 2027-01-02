@@ -120,8 +120,8 @@ impl From<PluginRef> for ChainSlot {
 }
 
 /// How [`Chain::spawn`] starts a chain: the host identity it presents to plugins, its timeouts,
-/// remote mode, helper environment and subnormal numbers, which recovered chains keep, and the
-/// canceller that ends its start. Start from [`SpawnOptions::default`] and set the fields to change.
+/// remote mode, whether its helper is a regular application, helper environment and subnormal
+/// numbers, which recovered chains keep, and the canceller that ends its start. Start from [`SpawnOptions::default`] and set the fields to change.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SpawnOptions {
@@ -136,6 +136,20 @@ pub struct SpawnOptions {
     /// application has accessibility access, the machine's own mouse does not reach its windows;
     /// without it a warning diagnostic says so. Recovered chains keep it.
     pub remote: bool,
+    /// Whether the helper is a regular application while it shows an editor, with an icon in the
+    /// Dock, so that tools that control the screen, such as an AI model's computer use, find the
+    /// editor (macOS only; no effect elsewhere or with [`SpawnOptions::remote`]). By default it
+    /// stays a background application that they do not list.
+    ///
+    /// Quitting it from the Dock closes its editors and leaves the chain running. As the user logs
+    /// out or shuts down, its editors close, and it ends a few seconds later unless the chain
+    /// drops before: save what was edited once [`Chain::editor_open`] tells that the editor
+    /// closed.
+    ///
+    /// A helper whose executable is not in a `.app` bundle starts through a link in a temporary one,
+    /// with the identifier `com.studio.plughost.editor`, which is removed once the helper ended.
+    /// Recovered chains keep the mode.
+    pub regular_app: bool,
     /// A canceller made with [`ChainCanceller::new`](crate::ChainCanceller::new) that ends the
     /// start from another thread, such as a plugin that does not finish loading or restoring its
     /// state, and then the chain's calls as its [`Chain::canceller`] does. `None` leaves the start
@@ -164,6 +178,7 @@ impl SpawnOptions {
             host,
             timeouts,
             remote: false,
+            regular_app: false,
             canceller: None,
             environment: Vec::new(),
             keep_subnormals: false,
@@ -185,8 +200,8 @@ pub struct Chain {
     identity: HostIdentity,
     helper_path: PathBuf,
     helper: ChainHelper,
-    /// Whether the helper runs in remote mode.
-    remote: bool,
+    /// The mode the helper runs in.
+    mode: Mode,
     /// Variables set in the helper's environment, kept for recovery.
     environment: Vec<(OsString, OsString)>,
     plugins: Vec<PluginRef>,
@@ -293,14 +308,21 @@ impl Chain {
             slots,
             &options.host,
             options.timeouts,
-            options.remote,
+            if options.remote {
+                Mode::Remote
+            } else if options.regular_app {
+                Mode::RegularApp
+            } else {
+                Mode::Host
+            },
             &environment,
             options.canceller.as_ref(),
         )
     }
 
     /// Starts a separate chain of `slots` with this chain's helper, host identity, timeouts,
-    /// remote mode, helper environment, [`SpawnOptions::keep_subnormals`], MPE
+    /// remote mode, [`SpawnOptions::regular_app`], helper environment,
+    /// [`SpawnOptions::keep_subnormals`], MPE
     /// ([`Chain::set_mpe`]), track ([`Chain::set_track_info`]) and render quality
     /// ([`Chain::set_render_quality`]), as [`Chain::spawn`] does. Reapplies the CLAP
     /// [project path](Self::set_project_location) and [octave](Self::set_middle_c_octave) by
@@ -351,7 +373,7 @@ impl Chain {
             slots,
             &self.identity,
             self.timeouts,
-            self.remote,
+            self.mode,
             &self.environment,
             canceller,
         )?;
@@ -1163,11 +1185,11 @@ fn start(
     slots: &[ChainSlot],
     host: &HostIdentity,
     timeouts: Timeouts,
-    remote: bool,
+    mode: Mode,
     environment: &[(OsString, OsString)],
     canceller: Option<&crate::ChainCanceller>,
 ) -> Result<Chain, Error> {
-    if remote && !cfg!(target_os = "macos") {
+    if matches!(mode, Mode::Remote) && !cfg!(target_os = "macos") {
         return Err(Error::Operation {
             slot: None,
             failure: plughost_core::Failure::new(
@@ -1187,7 +1209,6 @@ fn start(
     }
     let plugins: Vec<PluginRef> = slots.iter().map(|spec| spec.plugin.clone()).collect();
     let plugins = plugins.as_slice();
-    let mode = if remote { Mode::Remote } else { Mode::Host };
     let mut process = match canceller {
         Some(canceller) => {
             let process =
@@ -1218,7 +1239,7 @@ fn start(
             helper: Some(process),
             replaced: false,
         },
-        remote,
+        mode,
         environment: environment.to_vec(),
         plugins: plugins.to_vec(),
         slot_contexts: vec![Default::default(); plugins.len()],

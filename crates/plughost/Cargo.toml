@@ -45,7 +45,7 @@ walkdir.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
-rustix = { workspace = true, features = ["event", "pipe", "process"] }
+rustix = { workspace = true, features = ["event", "fs", "pipe", "process"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-foundation.workspace = true

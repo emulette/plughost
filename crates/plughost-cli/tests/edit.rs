@@ -109,7 +109,15 @@ fn a_signal_ends_the_edit_with_its_state_saved() {
     // Reported once the editor is open.
     let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
     let open = lines.any(|line| line.unwrap().starts_with("editor open"));
-    signals::terminate(&child);
+    // A service manager asks the helper too.
+    let helpers = Command::new("pgrep")
+        .args(["-P", &child.id().to_string()])
+        .output()
+        .unwrap();
+    for helper in String::from_utf8(helpers.stdout).unwrap().lines() {
+        signals::terminate(helper.parse().unwrap());
+    }
+    signals::terminate(child.id());
     let mut output = Vec::new();
     let mut stdout = child.stdout.take().unwrap();
     stdout.read_to_end(&mut output).unwrap();

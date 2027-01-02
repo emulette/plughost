@@ -88,6 +88,30 @@ async fn next(
     .await
 }
 
+/// Has the process learn how its children end. One started with SIGCHLD ignored, as by a program
+/// that wants to hear of no child of its own, would not, and could not tell how a helper ended.
+#[cfg(unix)]
+pub(crate) fn follow_children() {
+    // SAFETY: the default action is no handler that could run.
+    unsafe { libc::signal(libc::SIGCHLD, libc::SIG_DFL) };
+}
+
+/// Has a helper go on at the signals that [`Signals`] takes. A service manager sends them to every
+/// process of a service, and the command still asks the helper for its plugins' state then; the
+/// helper ends with the command.
+#[cfg(unix)]
+pub(crate) fn leave_to_command() {
+    extern "C" fn nothing(_signal: libc::c_int) {}
+    // A handler, as the programs that plugins start would inherit that a signal is ignored.
+    let handler = nothing as extern "C" fn(libc::c_int) as libc::sighandler_t;
+    for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+        if !ignored(signal) {
+            // SAFETY: the handler does nothing, which it may at any time.
+            unsafe { libc::signal(signal, handler) };
+        }
+    }
+}
+
 /// Whether the process ignores `signal`.
 #[cfg(unix)]
 fn ignored(signal: i32) -> bool {

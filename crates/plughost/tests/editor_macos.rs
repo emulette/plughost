@@ -7,17 +7,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use plughost::{
-    BlockContext, Chain, Error, Event, Events, InputError, Layout, PluginFormat, PluginRef,
-    Scanner, StatePurpose,
+    BlockContext, Chain, ChainSlot, Error, Event, Events, FailureKind, InputError, Layout,
+    PluginFormat, PluginRef, Scanner, SpawnOptions, StatePurpose,
 };
 
 mod support;
 
 use support::desktop::{
-    Window, act, front_changes, front_kept_since, frontmost, on_screen_numbers, on_screen_owners,
-    value, wait, windows,
+    HANG, Window, act, application, front_changes, front_kept_since, frontmost, on_screen_numbers,
+    on_screen_owners, quit, value, wait, windows,
 };
-use support::{delay_variant, fixture, helper, plugins, prepare, spawn};
+use support::{delay_variant, fixture, helper, initial, plugins, prepare, spawn, target};
 
 /// 'aufx' 'dely' 'appl'
 const AU_DELAY: &str = "6175667864656C796170706C";
@@ -513,4 +513,86 @@ fn an_audio_unit_view_shows_in_a_window_that_fits_it_and_reopens() {
     // reopened view is the same.
     assert_ne!(sizes[0].0, 400.0, "{sizes:?}");
     assert_eq!(sizes[0], sizes[1]);
+}
+
+/// A chain of the delay fixture's editor variant, started by `helper` as a regular application while
+/// its editor is open.
+fn regular(helper: &std::path::Path) -> Chain {
+    let mut options = SpawnOptions::default();
+    options.regular_app = true;
+    let slot = ChainSlot::new(delay_variant(PluginFormat::Clap, "editor"));
+    Chain::spawn(helper, &[slot], &options).unwrap()
+}
+
+/// Waits until the chain's helper is a regular application, or a background one.
+fn expect_regular(chain: &mut Chain, regular: bool) {
+    let pid = chain.helper_monitor().process_id();
+    wait(
+        chain,
+        |_| application(pid).1 == regular,
+        &format!("expected the helper to be a regular application: {regular}"),
+    );
+}
+
+#[test]
+#[ignore = "needs helper and delay fixtures and a desktop session"]
+fn a_helper_is_a_regular_application_only_as_asked_and_while_an_editor_is_open() {
+    let _editor = support::editor_test();
+    let bare = target().join("helper/plughost-helper");
+    let mut chain = regular(&bare);
+    let pid = chain.helper_monitor().process_id();
+    let (made, _) = application(pid);
+    assert_eq!(made, "com.studio.plughost.editor");
+    expect_regular(&mut chain, false);
+
+    let front = frontmost();
+    chain.open_editor_without_focus(0).unwrap();
+    expect_regular(&mut chain, true);
+    assert_eq!(frontmost(), front);
+    // The Dock's quit closes the editor alone.
+    quit(pid, None);
+    wait(
+        &mut chain,
+        |chain| !chain.editor_open(0).unwrap(),
+        "the quit did not close the editor",
+    );
+    expect_regular(&mut chain, false);
+    chain.save_state(0, StatePurpose::Project).unwrap();
+
+    // A recovered chain keeps the mode.
+    let mut recovered = chain.recover(&initial(&chain)).unwrap();
+    recovered.open_editor_without_focus(0).unwrap();
+    expect_regular(&mut recovered, true);
+    drop((chain, recovered));
+
+    // A helper in a bundle keeps its own, and one not asked to stays in the background.
+    let mut bundled = regular(&helper());
+    let mut background = spawn(&[delay_variant(PluginFormat::Clap, "editor")]);
+    bundled.open_editor_without_focus(0).unwrap();
+    background.open_editor_without_focus(0).unwrap();
+    expect_regular(&mut bundled, true);
+    let own = |chain: &Chain| application(chain.helper_monitor().process_id());
+    assert_eq!(own(&bundled).0, "com.studio.plughost.helper");
+    assert_eq!(
+        own(&background),
+        ("com.studio.plughost.helper".to_owned(), false)
+    );
+}
+
+#[test]
+#[ignore = "needs helper and delay fixtures and a desktop session"]
+fn the_end_of_the_session_closes_the_editor_leaves_time_to_save_and_ends_the_helper() {
+    let _editor = support::editor_test();
+    let mut chain = regular(&target().join("helper/plughost-helper"));
+    let monitor = chain.helper_monitor();
+    chain.open_editor_without_focus(0).unwrap();
+    quit(monitor.process_id(), Some(b"rlgo"));
+    wait(
+        &mut chain,
+        |chain| !chain.editor_open(0).unwrap(),
+        "the end of the session did not close the editor",
+    );
+    chain.save_state(0, StatePurpose::Project).unwrap();
+    assert!(monitor.wait_for_exit(HANG).unwrap().success());
+    assert_eq!(monitor.end_reason(), Some(FailureKind::Crashed));
 }

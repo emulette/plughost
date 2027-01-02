@@ -10,10 +10,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 ### Added
 
 - `write_whole` writes a file beside its path and puts it there once complete, so a write that fails leaves the earlier file.
+- `SpawnOptions::regular_app`: on macOS, the helper is a regular application while it shows an editor, with an icon in the Dock, so that an AI model's computer use finds the editor and can work it.
 - `plughost scan --retry` loads the bundles again that scans skip for failing or not responding, waiting for you to answer a dialog a plugin shows.
 
 ### Changed
 
+- On macOS, the editors that `plughost edit`, `run` and `mcp` open have an icon in the Dock, which an AI model's computer use needs to work them; quitting it closes the editor as its window's close button does.
 - The scan cache's schema is 8, so the first scan with an older cache loads every plugin again.
 - `plughost run --watch`, reloads and `mcp`'s `open --copy` keep the copied bundles, and `mcp` the states it saves as the client leaves, in the user's cache folder, where they were in the folder for temporary files, from which many Linux systems run no code.
 - On Linux, the timers and file descriptors that plugins register are served as they fall due or have something, not every 10 ms.
@@ -22,9 +24,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ### Fixed
 
-- On Linux and macOS, Ctrl+C, SIGTERM and SIGHUP end `plughost run` and `edit` as Enter does, with the state saved and held notes released, and `mcp` as the client leaving does, and a render they end leaves no partial file; a second Ctrl+C or SIGTERM ends the command at once.
+- On Linux and macOS, Ctrl+C, SIGTERM and SIGHUP end `plughost run` and `edit` as Enter does, with the state saved and held notes released, and `mcp` as the client leaving does, and a render they end, also one of `mcp`, leaves no partial file; a second Ctrl+C or SIGTERM ends the command at once.
 - On Linux and macOS, `plughost run` and `edit` started with `&` go on in the background, where the terminal stopped them.
 - On Linux, the `plughost` command goes on starting helpers after its executable was replaced or deleted, as by an update.
+- On Linux and macOS, an application that ignores SIGCHLD learns that a helper ended, where its calls waited for seconds and `HelperMonitor` never told.
 - On Linux, helpers start where `XDG_RUNTIME_DIR` names a directory that is missing or another user's, as after `su` or in a container.
 - State files, presets, program data, chain definitions and the WAV files of `mcp`'s `listen` keep their earlier contents when a write fails partway, as on a full disk.
 - On Linux, a plugin bridged by yabridge is scanned again once its Windows plugin is updated.
@@ -33,7 +36,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - On Linux and macOS, a scan no longer fails at its end when the folder of its cache cannot be synced.
 - On Linux, `plughost screenshot` takes a picture on a display of 30 bits a pixel, where it failed.
 - `plughost-device`, Linux with PipeWire: the time an output plays no longer moves by half a cycle when another program records the stream itself.
-- `plughost-device`, Linux: opening an audio device where PipeWire runs without a session manager ends with `AudioError::NoDevice` after two seconds, where it never returned.
+- `plughost-device`, Linux: opening an audio device that PipeWire serves while it runs without a session manager ends with `AudioError::NoDevice` after two seconds, where it never returned.
+- `plughost-device`, Linux: a MIDI output that waits for its port to come back leaves no port behind at each try that fails.
 - `plughost-device`, Linux: a MIDI input or output connects again to a port that left and came back within a quarter of a second, where it stayed silent.
 - `plughost-device`, Linux: MIDI input is timed by the kernel's stamp of each message, where a note was late by as much as the thread that takes it.
 - `plughost-device`, Linux: MIDI input takes the RPN, NRPN and 14-bit controller events that other programs send through the ALSA sequencer, as the control changes they stand for, where they were lost.
@@ -47,7 +51,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 - The timers of CLAP plugins and, on Linux, of VST3 plugins keep their pace when they are called late, where one of 16 ms was called every 20 ms.
 - On Windows, the CLAP editor of a plugin that sizes itself as it attaches, as those built with baseview do, fills its window on a scaled display, where it drew in a part of it.
 - A CLAP editor may ask for its size while it attaches, where the request was refused.
-- On Linux, the editors of a VST3 plugin built with VSTGUI keep running when another slot with the plugin is removed or the plugin is loaded again, where they froze or their helper crashed.
+- On Linux, the editors of a VST3 plugin built with VSTGUI keep running when another slot with the plugin is added or removed, a state is restored or the plugin is loaded again, where they froze or their helper crashed.
 - On Linux, a CLAP plugin named without a folder, as in `plughost render MySynth.clap`, loads from the current folder, where it was not found.
 - On Linux, a VST3 plugin that asks whether the host tells editors their scale is told that it does.
 - A program that a plugin starts no longer inherits the environment variable that marks plughost's helper, with which an application that is its own helper ran as one.

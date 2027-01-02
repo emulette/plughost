@@ -16,11 +16,11 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, TryLockError};
 use std::time::{Duration, Instant};
 
 use clap::Parser;
-use plughost::{ChainCanceller, ParameterAddress, ParameterSetting, SpawnOptions, Transport};
+use plughost::{ChainCanceller, ParameterAddress, ParameterSetting, Transport};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, Implementation, ServerCapabilities, ServerConfig};
 use rmcp::service::RequestContext;
@@ -52,16 +52,17 @@ pub(crate) const OUTPUT: Output = Output {
 /// and leaves them open would pile up processes; this bounds the pile.
 const SESSIONS: usize = 8;
 /// How long the calls and checks at work as the client leaves may take before their chains are left
-/// unsaved: longer than a build takes to take over, and short enough for a client that waits.
+/// unsaved, and the commands at work as a signal comes, which ends them too, before they are left
+/// unfinished: longer than a build takes to take over, and short enough for a client that waits.
 const LEAVE: Duration = Duration::from_secs(5);
 
 #[derive(clap::Args)]
 pub(crate) struct Arguments {}
 
 /// Serves the tools on stdin and stdout until the client ends the connection or a signal asks the
-/// process to end, then saves the states
-/// of the chains that play, closes every chain once the call that works on it is done, within
-/// [`LEAVE`], and ends with the calls still running.
+/// process to end, then saves the states of the chains that play, closes every chain once the call
+/// that works on it is done, and after a signal lets the commands at work end, which it asks too,
+/// all within [`LEAVE`], and ends with the calls still running.
 pub(crate) fn serve(helper: &Path) -> Result<Exit, ToolError> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -74,6 +75,7 @@ pub(crate) fn serve(helper: &Path) -> Result<Exit, ToolError> {
     let served = runtime.block_on(async {
         let server = Server::new(helper.to_owned());
         let sessions = Arc::clone(&server.sessions);
+        let commands = Arc::clone(&server.commands);
         let serving = async {
             let running = server
                 .serve(rmcp::transport::stdio())
@@ -84,11 +86,12 @@ pub(crate) fn serve(helper: &Path) -> Result<Exit, ToolError> {
                 .await
                 .map_err(|error| ToolError::new(MCP_SERVE, &error))
         };
-        tokio::select! {
-            served = serving => { served?; }
-            Ok(()) = asked => {}
-        }
-        tokio::task::block_in_place(|| end(&sessions, LEAVE));
+        let ending = tokio::select! {
+            // The service gave them time already.
+            served = serving => { served?; None }
+            Ok(()) = asked => Some(&*commands),
+        };
+        tokio::task::block_in_place(|| end(&sessions, ending, LEAVE));
         Ok(Exit::Passed)
     });
     // Calls still running end with the process; their helpers end when its connections close.
@@ -131,6 +134,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(crate) struct Server {
     helper: Arc<PathBuf>,
     sessions: Arc<Mutex<Sessions>>,
+    /// Read by each command at work.
+    commands: Arc<RwLock<()>>,
 }
 
 /// A command's arguments, as on the command line after the command's name.
@@ -527,13 +532,16 @@ impl Server {
         Server {
             helper: Arc::new(helper),
             sessions: Arc::default(),
+            commands: Arc::default(),
         }
     }
 
     /// Runs the command `name` with `arguments` and `--json`, on a thread that may block.
     async fn command(&self, name: &'static str, arguments: Vec<String>) -> CallToolResult {
         let helper = Arc::clone(&self.helper);
+        let commands = Arc::clone(&self.commands);
         blocking(move || {
+            let _at_work = commands.read().unwrap_or_else(PoisonError::into_inner);
             let cli = match command_line(name, arguments) {
                 Ok(cli) => cli,
                 Err(error) => return failure(crate::output_of(name), &error),
@@ -1224,8 +1232,8 @@ fn state_file(handle: u64, slot: usize) -> PathBuf {
 }
 
 /// Saves the states of the chains that play, as the client left, and closes every chain, but for
-/// those a call still works on after `patience`.
-fn end(sessions: &Mutex<Sessions>, patience: Duration) {
+/// those a call still works on after `patience`. Within it, also waits for the `commands` at work.
+fn end(sessions: &Mutex<Sessions>, commands: Option<&RwLock<()>>, patience: Duration) {
     /// The time between two looks at the sessions that are worked on.
     const LOOK: Duration = Duration::from_millis(5);
     let until = Instant::now() + patience;
@@ -1247,7 +1255,9 @@ fn end(sessions: &Mutex<Sessions>, patience: Duration) {
             }
             false
         });
-        if open.is_empty() || Instant::now() >= until {
+        let at_work = commands
+            .is_some_and(|commands| matches!(commands.try_write(), Err(TryLockError::WouldBlock)));
+        if (open.is_empty() && !at_work) || Instant::now() >= until {
             return;
         }
         std::thread::park_timeout(LOOK);
@@ -1340,7 +1350,7 @@ fn session(
     if let Some(copies) = &copies {
         found = found.with_bundles(&copies.plugins);
     }
-    let mut options = SpawnOptions::default();
+    let mut options = open::operated();
     options.canceller = Some(canceller);
     let mut opened = found.open_with(helper, None, &[], &options)?;
     opened.prepare(open::RATE)?;

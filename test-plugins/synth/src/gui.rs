@@ -197,7 +197,9 @@ pub(crate) mod window {
 pub(crate) mod window {
     use objc2::rc::Retained;
     use objc2::{MainThreadMarker, MainThreadOnly};
-    use objc2_app_kit::{NSBackingStoreType, NSWindow, NSWindowStyleMask};
+    use objc2_app_kit::{
+        NSBackingStoreType, NSWindow, NSWindowAnimationBehavior, NSWindowStyleMask,
+    };
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
     /// Tests find the editor by its width, `SIZE.width`, among the helper's windows.
@@ -221,6 +223,9 @@ pub(crate) mod window {
             // SAFETY: the window is kept in this value until it drops, so AppKit must not release
             // it.
             unsafe { window.setReleasedWhenClosed(false) };
+            // Shown and hidden at once: a window hidden as it grows in stays listed as on screen,
+            // without a size, until it has shrunk out.
+            window.setAnimationBehavior(NSWindowAnimationBehavior::None);
             Some(Window(window))
         }
 

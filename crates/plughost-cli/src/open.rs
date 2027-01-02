@@ -228,6 +228,14 @@ impl Found {
     }
 }
 
+/// How the commands that open an editor for someone to operate start their chains: on macOS the
+/// helper is a regular application then, which an AI model's computer use finds.
+pub(crate) fn operated() -> SpawnOptions {
+    let mut options = SpawnOptions::default();
+    options.regular_app = true;
+    options
+}
+
 impl Plugin {
     /// Finds the plugin: scans the target, or reads the chain definition and finds its plugins
     /// in the scan cache.

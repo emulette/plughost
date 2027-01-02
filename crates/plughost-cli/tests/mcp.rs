@@ -146,6 +146,15 @@ fn a_copied_bundle_is_in_the_user_s_cache_folder_while_it_is_open() {
     assert!(copies() > 0);
     client.leave();
     assert_eq!(copies(), 0);
+
+    // One that takes no files is passed over.
+    let closed = std::os::unix::fs::PermissionsExt::from_mode(0o500);
+    std::fs::set_permissions(&own, closed).unwrap();
+    let mut client = Client::of(
+        Command::new(env!("CARGO_BIN_EXE_plughost")).env("XDG_CACHE_HOME", cache.path()),
+    );
+    client.call("open", json!({"arguments": [bundle, "--copy"]}));
+    client.leave();
 }
 
 #[cfg(unix)]
@@ -155,8 +164,51 @@ fn a_signal_ends_the_server_as_the_client_leaving_does() {
     let mut client = Client::start();
     let bundle = plugins().join("plughost-test-delay.clap");
     client.call("open", json!({"arguments": [bundle]}));
-    signals::terminate(&client.child);
+    signals::terminate(client.child.id());
     assert!(client.child.wait().unwrap().success());
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs the test plugins (.ps1 or .sh build scripts)"]
+fn a_signal_ends_the_server_once_its_render_left_no_partial_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let (input, output) = (
+        directory.path().join("in.wav"),
+        directory.path().join("out.wav"),
+    );
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 8,
+        sample_format: hound::SampleFormat::Int,
+    };
+    // The fixture takes a millisecond for each block, so ten minutes render for a while.
+    let mut writer = hound::WavWriter::create(&input, spec).unwrap();
+    for _ in 0..600 * spec.sample_rate {
+        writer.write_sample(0_i8).unwrap();
+    }
+    writer.finalize().unwrap();
+    let mut client = Client::start();
+    let bundle = plugins().join("plughost-test-busy-process.clap");
+    client.send(&json!({
+        "jsonrpc": "2.0",
+        "id": "render",
+        "method": "tools/call",
+        "params": {"name": "render", "arguments": {"arguments": [bundle, input, output]}},
+    }));
+    let files = || std::fs::read_dir(directory.path()).unwrap().count();
+    // The file being written is beside the input.
+    while files() < 2 {
+        assert!(
+            client.child.try_wait().unwrap().is_none(),
+            "the server ended"
+        );
+        std::thread::yield_now();
+    }
+    signals::terminate(client.child.id());
+    assert!(client.child.wait().unwrap().success());
+    assert_eq!(files(), 1);
 }
 
 #[cfg(target_os = "linux")]
