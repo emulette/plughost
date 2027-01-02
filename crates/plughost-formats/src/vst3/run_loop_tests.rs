@@ -55,8 +55,7 @@ impl IEventHandlerTrait for Counter {
 /// The run loop of a module of `library`, and the interface plugins find it at by asking the
 /// context they were given.
 fn module(library: &u8) -> (Arc<RunLoop>, ComPtr<IRunLoop>) {
-    let handle = std::ptr::from_ref(library).cast_mut().cast();
-    let run_loop = RunLoop::enter(handle);
+    let run_loop = RunLoop::enter(std::ptr::from_ref(library).addr());
     let host = ComWrapper::new(HostApplication::new(String::new(), Arc::clone(&run_loop)));
     let interface = host
         .as_com_ref::<FUnknown>()

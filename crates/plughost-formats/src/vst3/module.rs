@@ -101,7 +101,7 @@ impl Module {
             return Err(Vst3Error::NoFactory.into());
         };
         #[cfg(target_os = "linux")]
-        let run_loop = super::run_loop::RunLoop::enter(binary.handle);
+        let run_loop = super::run_loop::RunLoop::enter(binary.address);
         let new_context = || {
             let host = Arc::new(ComWrapper::new(HostApplication::new(
                 identity.name.clone(),
@@ -371,8 +371,9 @@ mod platform {
 
     pub struct Binary {
         library: Library,
-        /// What `dlopen` returned for the library, the same each time it is loaded.
-        pub(super) handle: *mut c_void,
+        /// The address `dlopen` returned for the library, the same each time it is loaded. It only
+        /// tells libraries apart: a pointer would keep `Module` from being `Send` and `Sync`.
+        pub(super) address: usize,
     }
 
     fn binary_path(path: &Path) -> Option<PathBuf> {
@@ -398,7 +399,10 @@ mod platform {
             let handle = library.into_raw();
             // SAFETY: `handle` came from `into_raw` just above.
             let library = unsafe { Library::from_raw(handle) };
-            let binary = Binary { library, handle };
+            let binary = Binary {
+                library,
+                address: handle.addr(),
+            };
             // SAFETY: ModuleEntry, ModuleExit and GetPluginFactory have these signatures in the VST3 module ABI.
             unsafe {
                 let Ok(entry) = binary.library.get::<ModuleEntry>(b"ModuleEntry\0") else {

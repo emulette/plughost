@@ -7,7 +7,6 @@
 //! factory does, and unregister at one what it registered at another.
 
 use std::cell::RefCell;
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -24,9 +23,9 @@ use super::host::HostApplication;
 use crate::timers::next_due;
 
 thread_local! {
-    /// The run loops of the libraries this thread loaded, by their handles, which are the same
-    /// however often a library is loaded.
-    static LIBRARIES: RefCell<Vec<(*mut c_void, Weak<RunLoop>)>> = const { RefCell::new(Vec::new()) };
+    /// The run loops of the libraries this thread loaded, by the addresses of their handles, which
+    /// are the same however often a library is loaded.
+    static LIBRARIES: RefCell<Vec<(usize, Weak<RunLoop>)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The handlers registered with the host contexts and editor frames of one library.
@@ -53,9 +52,9 @@ struct Timer {
 }
 
 impl RunLoop {
-    /// The run loop of the library with this handle, for one more module loaded from it, which
-    /// calls [`RunLoop::leave`] before it is unloaded.
-    pub(crate) fn enter(library: *mut c_void) -> Arc<RunLoop> {
+    /// The run loop of the library whose handle has this address, for one more module loaded from
+    /// it, which calls [`RunLoop::leave`] before it is unloaded.
+    pub(crate) fn enter(library: usize) -> Arc<RunLoop> {
         let run_loop = LIBRARIES.with_borrow_mut(|libraries| {
             libraries.retain(|(_, run_loop)| run_loop.strong_count() > 0);
             let known = libraries
