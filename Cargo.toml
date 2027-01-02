@@ -52,7 +52,7 @@ hound = "3.5"
 core-foundation-sys = "0.8.7"
 interprocess = "2.4.4"
 json5 = "1.3.3"
-jsonschema = { version = "0.65.0", default-features = false }
+jsonschema = { version = "0.68.0", default-features = false }
 libc = "0.2.191"
 libloading = "0.9.0"
 midir = "0.11.2"
@@ -106,11 +106,11 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 vst3 = "0.3.0"
 walkdir = "3.0.0"
 webrtc = "0.21.3"
-windows = "0.62.2"
-windows-core = "0.62.2"
+windows = "0.101.0"
+windows-core = "0.101.0"
 windows-registry = "0.101.0"
 windows-sys = { version = "0.101.0", features = ["Win32_UI_WindowsAndMessaging"] }
-x11rb = { version = "0.13.2", default-features = false }
+x11rb = { version = "0.14.0", default-features = false }
 
 [workspace.lints.clippy]
 allow_attributes = "deny"
