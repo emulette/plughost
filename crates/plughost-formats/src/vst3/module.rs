@@ -9,8 +9,9 @@ use std::ffi::c_char;
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 #[cfg(target_os = "linux")]
-use std::rc::Weak;
+use std::sync::Weak;
 
 use plughost_core::{HostIdentity, PluginFormat, PluginId, PluginInfo, PluginKind};
 use vst3::Steinberg::{
@@ -47,9 +48,9 @@ pub struct Module {
     factory: ManuallyDrop<ComPtr<IPluginFactory>>,
     binary: platform::Binary,
     #[cfg(target_os = "linux")]
-    run_loop: std::sync::Arc<super::run_loop::RunLoop>,
+    run_loop: Arc<super::run_loop::RunLoop>,
     // Some factories borrow the context; keep it alive through factory release and module exit.
-    _host: Rc<ComWrapper<HostApplication>>,
+    _host: Arc<ComWrapper<HostApplication>>,
 }
 
 impl std::fmt::Debug for Module {
@@ -102,10 +103,10 @@ impl Module {
         #[cfg(target_os = "linux")]
         let run_loop = super::run_loop::RunLoop::enter(binary.handle);
         let new_context = || {
-            let host = Rc::new(ComWrapper::new(HostApplication::new(
+            let host = Arc::new(ComWrapper::new(HostApplication::new(
                 identity.name.clone(),
                 #[cfg(target_os = "linux")]
-                std::sync::Arc::clone(&run_loop),
+                Arc::clone(&run_loop),
             )));
             give_context(&factory, &host);
             host
@@ -131,7 +132,7 @@ impl Module {
 
     /// The run loop of the contexts and frames that the library's plugins are given.
     #[cfg(target_os = "linux")]
-    pub(crate) fn run_loop(&self) -> &std::sync::Arc<super::run_loop::RunLoop> {
+    pub(crate) fn run_loop(&self) -> &Arc<super::run_loop::RunLoop> {
         &self.run_loop
     }
 
@@ -291,7 +292,7 @@ impl Module {
 /// library. It is given no other: at each, the VST3 SDK's VSTGUI support forgets the timers and
 /// descriptors that open editors registered, which then stay registered once their editor is freed.
 #[cfg(target_os = "linux")]
-fn given_context(factory: &ComPtr<IPluginFactory>) -> Option<Rc<ComWrapper<HostApplication>>> {
+fn given_context(factory: &ComPtr<IPluginFactory>) -> Option<Arc<ComWrapper<HostApplication>>> {
     CONTEXTS.with_borrow_mut(|contexts| {
         // A module holds its factory as long as its context, so no other factory has the address.
         contexts.retain(|(_, context)| context.strong_count() > 0);
@@ -301,9 +302,9 @@ fn given_context(factory: &ComPtr<IPluginFactory>) -> Option<Rc<ComWrapper<HostA
 }
 
 /// Gives `factory` the context `host`, which outlives it, where it takes one.
-fn give_context(factory: &ComPtr<IPluginFactory>, host: &Rc<ComWrapper<HostApplication>>) {
+fn give_context(factory: &ComPtr<IPluginFactory>, host: &Arc<ComWrapper<HostApplication>>) {
     #[cfg(target_os = "linux")]
-    CONTEXTS.with_borrow_mut(|contexts| contexts.push((factory.as_ptr(), Rc::downgrade(host))));
+    CONTEXTS.with_borrow_mut(|contexts| contexts.push((factory.as_ptr(), Arc::downgrade(host))));
     // The host application is an `FUnknown`, so the context is always there.
     if let (Some(factory3), Some(context)) = (
         factory.cast::<IPluginFactory3>(),

@@ -40,6 +40,13 @@ fn module(name: &str) -> Rc<Module> {
     unsafe { Module::load(&path) }.unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
+/// Auto traits are part of the public API, and a private field can take them away.
+#[test]
+fn a_module_is_send_and_sync() {
+    fn require<T: Send + Sync>() {}
+    require::<Module>();
+}
+
 /// Where the `no-factory` fixture marks that its module was exited.
 const EXIT_MARKER: &str = "PLUGHOST_TEST_EXIT_MARKER";
 
